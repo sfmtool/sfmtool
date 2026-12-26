@@ -727,10 +727,10 @@ impl<S: KdfScalar> KdfFile<S> {
         &self,
         block: u32,
     ) -> Result<Option<Vec<FeatureGeometry>>, KdfError> {
-        if self.geometry_corpus.is_none() {
+        let Some(corpus) = &self.geometry_corpus else {
             return Ok(None);
-        }
-        let pin = self.geometry_block(block)?;
+        };
+        let pin = self.geometry_block(corpus, block)?;
         let Cached::Geometry(rows) = &*pin else {
             unreachable!("geometry key yields geometry")
         };
@@ -832,13 +832,10 @@ impl<S: KdfScalar> KdfFile<S> {
         let node = *chunk
             .nodes
             .get(address.local as usize)
-            .ok_or_else(|| KdfError::InvalidFormat("node local index out of range".into()))?;
+            .ok_or_else(|| KdfError::InvalidQuery("node local index out of range".into()))?;
         // The parent-stored logical ID must agree with the addressed child.
-        let actual = *chunk
-            .logical_node_ids
-            .get(address.local as usize)
-            .ok_or_else(|| KdfError::InvalidFormat("node local index out of range".into()))?;
-        if actual != address.logical {
+        // Every node of the chunk has one.
+        if chunk.logical_node_ids[address.local as usize] != address.logical {
             return Err(KdfError::InvalidFormat(
                 "child logical ID does not match addressed node".into(),
             ));
@@ -855,9 +852,9 @@ impl<S: KdfScalar> KdfFile<S> {
         let node = chunk
             .nodes
             .get(address.local as usize)
-            .ok_or_else(|| KdfError::InvalidFormat("leaf local index out of range".into()))?;
+            .ok_or_else(|| KdfError::InvalidQuery("leaf local index out of range".into()))?;
         let DecodedNode::Leaf { start, len } = *node else {
-            return Err(KdfError::InvalidFormat("address is not a leaf".into()));
+            return Err(KdfError::InvalidQuery("address is not a leaf".into()));
         };
         if len as usize > self.max_leaf_features {
             return Err(KdfError::ResourceLimit(format!(
@@ -924,16 +921,16 @@ impl<S: KdfScalar> KdfFile<S> {
 
     /// Copy one feature's image-space center and affine footprint.
     pub fn feature_geometry(&self, feature_id: u32) -> Result<Option<FeatureGeometry>, KdfError> {
-        if self.geometry_corpus.is_none() {
+        let Some(corpus) = &self.geometry_corpus else {
             return Ok(None);
-        }
+        };
         let row = *self
             .storage_rows
             .get(feature_id as usize)
             .ok_or_else(|| KdfError::InvalidQuery("feature ID out of range".into()))?
             as usize;
         let q = self.metadata.descriptor_block_rows as usize;
-        let pin = self.geometry_block((row / q) as u32)?;
+        let pin = self.geometry_block(corpus, (row / q) as u32)?;
         let Cached::Geometry(rows) = &*pin else {
             unreachable!()
         };
@@ -992,11 +989,13 @@ impl<S: KdfScalar> KdfFile<S> {
         &self.metadata
     }
 
-    /// Recompute every section digest from the bytes on disk and compare.
+    /// Recompute the digest of every section an open does not read, from the
+    /// bytes on disk, and compare it with the recorded one.
     ///
-    /// This is the whole of the file's integrity check. Opening verifies the
-    /// things it reads eagerly — the metadata, the image table and the corpus
-    /// row map — and nothing else; a tree chunk, a descriptor block, a geometry block or an
+    /// With the open, this is the whole of the file's integrity check. Opening
+    /// verifies the digests of the things it reads eagerly — the metadata, the
+    /// image table and the corpus row map — and that the recorded section
+    /// digests fold to the recorded whole-file one, and nothing else; a tree chunk, a descriptor block, a geometry block or an
     /// origin block decoded on demand is checked for shape and for the
     /// constraints its content must satisfy, but its bytes are not hashed. The
     /// cost of hashing them is proportional to the whole file, which is a price
@@ -1029,56 +1028,30 @@ impl<S: KdfScalar> KdfFile<S> {
             progress,
             (origin_blocks + corpus_blocks + geometry_blocks + chunks) as u64,
         );
-        let metadata_digest = parse_hash(&self.hashes.metadata_xxh128)?;
-        let mut sections = sfmtool_archive_io::SectionDigests::new();
-        sections.push(metadata_digest);
         if has_sources {
-            // The images section is hashed at open, against this same digest.
-            sections.push(parse_hash(
-                self.hashes.images_xxh128.as_deref().expect("validated"),
-            )?);
-            sections.push(self.check_section(
+            check_section(
                 "origins",
                 self.hashes.origins_xxh128.as_deref().expect("validated"),
                 self.origin_block_digests(&blocks)?,
-            )?);
+            )?;
         }
-        // The row map is hashed at open, against this same digest.
-        sections.push(parse_hash(&self.hashes.storage_rows_xxh128)?);
-        sections.push(self.check_section(
+        check_section(
             "descriptors",
             &self.hashes.descriptors_xxh128,
             self.corpus_block_digests(&self.corpus, "descriptor", &blocks)?,
-        )?);
+        )?;
         if let Some(corpus) = self.geometry_corpus.as_ref() {
-            sections.push(self.check_section(
+            check_section(
                 "geometry",
                 self.hashes.geometry_xxh128.as_deref().expect("validated"),
                 self.corpus_block_digests(corpus, "geometry", &blocks)?,
-            )?);
+            )?;
         }
-        sections.push(self.check_section(
+        check_section(
             "trees",
             &self.hashes.trees_xxh128,
             self.tree_chunk_digests(&blocks)?,
-        )?);
-        if format_hash(sections.finish()) != self.hashes.content_xxh128 {
-            return Err(KdfError::Integrity("whole-file hash mismatch".into()));
-        }
-        Ok(())
-    }
-
-    /// Fold one section's per-item digests and compare against what is stored.
-    fn check_section(&self, what: &str, stored: &str, items: Vec<u128>) -> Result<u128, KdfError> {
-        let mut section = sfmtool_archive_io::SectionDigests::new();
-        for digest in items {
-            section.push(digest);
-        }
-        let digest = section.finish();
-        if format_hash(digest) != stored {
-            return Err(KdfError::Integrity(format!("{what} hash mismatch")));
-        }
-        Ok(digest)
+        )
     }
 
     /// Digest every block of one blocked corpus, in block order.
@@ -1177,13 +1150,13 @@ impl<S: KdfScalar> KdfFile<S> {
             .trees
             .get(tree as usize)
             .and_then(|t| t.chunks.get(chunk as usize))
-            .ok_or_else(|| KdfError::InvalidFormat("tree chunk address out of range".into()))?;
-        let declared = usize::try_from(meta.decoded_bytes)
-            .map_err(|_| KdfError::ResourceLimit("chunk decoded size exceeds usize".into()))?;
-        self.cache
-            .get_or_load(CacheKey::Tree(tree, chunk), declared, || {
-                self.load_tree_chunk(tree, chunk, meta)
-            })
+            .ok_or_else(|| KdfError::InvalidQuery("tree chunk address out of range".into()))?;
+        // Opening the file checked that the size fits a `usize`.
+        self.cache.get_or_load(
+            CacheKey::Tree(tree, chunk),
+            meta.decoded_bytes as usize,
+            || self.load_tree_chunk(tree, chunk, meta),
+        )
     }
 
     fn load_tree_chunk(
@@ -1227,7 +1200,8 @@ impl<S: KdfScalar> KdfFile<S> {
         ))
     }
 
-    /// Decode one frame out of a corpus container.
+    /// Decode one frame out of a corpus container. The caller has checked that
+    /// `block` is in the corpus, which has one more offset than blocks.
     ///
     /// A seek to a recorded offset, not a directory lookup: the container is a
     /// single ZIP entry whose stored bytes are the blocks' frames back to back.
@@ -1242,14 +1216,7 @@ impl<S: KdfScalar> KdfFile<S> {
         declared: usize,
     ) -> Result<(Vec<u8>, u64), KdfError> {
         let b = block as usize;
-        let (from, to) = match (corpus.offsets.get(b), corpus.offsets.get(b + 1)) {
-            (Some(&from), Some(&to)) => (from, to),
-            _ => {
-                return Err(KdfError::InvalidFormat(format!(
-                    "{label} block {block} is outside the corpus"
-                )))
-            }
-        };
+        let (from, to) = (corpus.offsets[b], corpus.offsets[b + 1]);
         let length = (to - from) as usize;
         if length > self.max_compressed_bytes {
             return Err(KdfError::ResourceLimit(format!(
@@ -1273,7 +1240,7 @@ impl<S: KdfScalar> KdfFile<S> {
         let q = self.metadata.descriptor_block_rows as usize;
         let start = block as usize * q;
         if start >= self.len() {
-            return Err(KdfError::InvalidFormat(
+            return Err(KdfError::InvalidQuery(
                 "descriptor block out of range".into(),
             ));
         }
@@ -1293,11 +1260,11 @@ impl<S: KdfScalar> KdfFile<S> {
             })
     }
 
-    fn geometry_block(&self, block: u32) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
-        let corpus = self
-            .geometry_corpus
-            .as_ref()
-            .ok_or_else(|| KdfError::InvalidFormat("forest has no feature geometry".into()))?;
+    fn geometry_block(
+        &self,
+        corpus: &Corpus,
+        block: u32,
+    ) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
         let q = self.metadata.descriptor_block_rows as usize;
         let start = block as usize * q;
         if start >= self.len() {
@@ -1319,12 +1286,10 @@ impl<S: KdfScalar> KdfFile<S> {
             })
     }
 
+    /// The origins of `block`, which the caller has checked is in the file.
     fn origin_block(&self, block: u32) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
         let q = self.metadata.origin_block_rows.expect("validated") as usize;
         let start = block as usize * q;
-        if start >= self.len() {
-            return Err(KdfError::InvalidQuery("origin block out of range".into()));
-        }
         let r = q.min(self.len() - start);
         let declared = r * 8;
         self.cache
@@ -1368,6 +1333,18 @@ impl<S: KdfScalar> KdfFile<S> {
                 Ok((Cached::Origin(origins), a + f))
             })
     }
+}
+
+/// Fold one section's per-item digests and compare against what is stored.
+fn check_section(what: &str, stored: &str, items: Vec<u128>) -> Result<(), KdfError> {
+    let mut section = sfmtool_archive_io::SectionDigests::new();
+    for digest in items {
+        section.push(digest);
+    }
+    if format_hash(section.finish()) != stored {
+        return Err(KdfError::Integrity(format!("{what} hash mismatch")));
+    }
+    Ok(())
 }
 
 /// Count file records in the raw central directory.
@@ -1525,10 +1502,7 @@ fn validate_metadata<S: KdfScalar>(
             let scalar = std::mem::size_of::<S>() as u64;
             let node_bytes = c.node_count as u64 * (NODE_COLUMNS as u64 * 4 + scalar);
             let feature_bytes = c.feature_count as u64 * 4;
-            let expected = node_bytes
-                .checked_add(feature_bytes)
-                .ok_or_else(|| KdfError::ResourceLimit("decoded chunk shape overflow".into()))?;
-            if c.decoded_bytes != expected {
+            if c.decoded_bytes != node_bytes + feature_bytes {
                 return Err(KdfError::InvalidFormat(
                     "declared chunk bytes disagree with its shape".into(),
                 ));

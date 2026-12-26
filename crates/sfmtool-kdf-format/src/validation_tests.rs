@@ -430,6 +430,27 @@ fn malformed_node_references_and_leaf_shapes_reach_their_validators() {
             "unused leaf fields are nonzero",
         ),
         ("unknown-kind", 1, 9, "unknown node kind"),
+        (
+            "child-logical",
+            5 * 3,
+            7,
+            "child node/logical ID out of range",
+        ),
+        ("split-dimension", 2 * 3, 2, "invalid internal split"),
+        (
+            "internal-leaf-start",
+            9 * 3,
+            1,
+            "unused internal leaf_start is nonzero",
+        ),
+        ("empty-leaf", 9 * 3 + 2, 0, "invalid leaf range"),
+        // The three one-byte splits, then the first byte of feature ID 0.
+        (
+            "leaf-split",
+            10 * 3,
+            0x0101,
+            "unused leaf fields are nonzero",
+        ),
     ];
     for (name, index, value, expected) in cases {
         let bad = dir.path().join(format!("{name}.kdf"));
@@ -441,6 +462,19 @@ fn malformed_node_references_and_leaf_shapes_reach_their_validators() {
             expected,
         );
     }
+
+    // Both leaves made internal nodes that point at the root: no leaf is left
+    // to own the chunk's three feature IDs.
+    let bad = dir.path().join("no-leaves.kdf");
+    mutate_rehashed(&good, &bad, "trees/0/chunks/0/chunk.", |raw| {
+        for index in [1, 2, 9 * 3 + 2] {
+            set_u32(raw, index, 0);
+        }
+    });
+    assert_invalid(
+        verify_kdf_counts::<u8>(&bad, roomy(), &Progress::none()).unwrap_err(),
+        "chunk feature rows are not fully owned by leaves",
+    );
 }
 
 #[test]
@@ -492,6 +526,12 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
     mutate_rehashed(&good, &out_of_range, "trees/0/chunks/0/chunk.", |raw| {
         set_u32(raw, 31, 9)
     });
+    // Decoding the chunk refuses it, before the verifier looks at the ID.
+    let file = KdfFile::<u8>::open(&out_of_range, roomy()).unwrap();
+    assert_eq!(
+        file.decoded_chunk(0, 0).unwrap_err().to_string(),
+        "invalid KDF format: feature ID out of range"
+    );
     assert_invalid(
         verify_kdf_counts::<u8>(&out_of_range, roomy(), &Progress::none()).unwrap_err(),
         "feature ID out of range",
@@ -1937,4 +1977,411 @@ fn open_refuses_what_exceeds_a_byte_limit() {
     // One byte more than the row that leaves the digests a byte short.
     let exact = metadata_limit(directory + metadata + hashes);
     assert!(KdfFile::<u8>::open(&generic, exact).is_ok());
+}
+
+/// Every rule on the metadata's fields that no other test covers, one row each,
+/// with every digest refreshed.
+#[test]
+fn metadata_that_breaks_a_rule_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let generic = write_tiny_u8(dir.path(), "generic.kdf", 1);
+    let bad = dir.path().join("bad.kdf");
+    type Edit = fn(&mut serde_json::Value);
+    const LEGEND: &str = "invalid dimension, tree count, or node legend";
+    const ROOT: &str = "nonempty tree root must be chunk 0 node 0";
+    const EMPTY: &str = "empty forest contains tree data";
+    let cases: [(Edit, &str); 13] = [
+        (
+            |m| m["format"] = "kdt".into(),
+            "unsupported format or metric",
+        ),
+        (
+            |m| m["metric"] = "l1".into(),
+            "unsupported format or metric",
+        ),
+        (|m| m["dimension"] = 0.into(), LEGEND),
+        (|m| m["trees"] = serde_json::json!([]), LEGEND),
+        (
+            |m| m["node_kinds"] = serde_json::json!(["leaf", "internal"]),
+            LEGEND,
+        ),
+        (
+            |m| m["feature_source"] = "orb_files".into(),
+            "unsupported feature source",
+        ),
+        (
+            |m| m["descriptor_block_rows"] = 0.into(),
+            "descriptor_block_rows must be positive",
+        ),
+        (
+            |m| {
+                m["feature_count"] = 0.into();
+                m["trees"][0]["chunks"] = serde_json::json!([]);
+            },
+            EMPTY,
+        ),
+        (
+            |m| {
+                m["feature_count"] = 0.into();
+                m["trees"][0]["root"] = serde_json::Value::Null;
+            },
+            EMPTY,
+        ),
+        (|m| m["trees"][0]["root"] = serde_json::json!([0, 1]), ROOT),
+        (|m| m["trees"][0]["root"] = serde_json::Value::Null, ROOT),
+        (|m| m["trees"][0]["chunks"] = serde_json::json!([]), ROOT),
+        (
+            |m| {
+                m["trees"][0]["chunks"][0]["node_count"] = 0.into();
+                m["trees"][0]["chunks"][0]["decoded_bytes"] = 12.into();
+            },
+            "empty chunk",
+        ),
+    ];
+    for (edit, expected) in cases {
+        edit_metadata(&generic, &bad, edit);
+        let expected = format!("invalid KDF format: {expected}");
+        assert_eq!(open_message(&bad, roomy()), expected);
+        assert_eq!(
+            verify_kdf(&bad, &Progress::none()).unwrap(),
+            (false, vec![expected])
+        );
+    }
+
+    // A `float32` corpus of the right width cannot have SIFT sources either.
+    let float = dir.path().join("f32.kdf");
+    write_kdf(
+        &float,
+        &tiny_f32(&[0.0, 0.0, 1.0, 1.0, 9.0, 9.0]),
+        None,
+        &KdfWriteOptions::default(),
+        &Progress::none(),
+    )
+    .unwrap();
+    edit_metadata(&float, &bad, |m| {
+        m["feature_source"] = "sift_files".into();
+        m["dimension"] = 128.into();
+    });
+    assert_eq!(
+        verify_kdf(&bad, &Progress::none()).unwrap(),
+        (
+            false,
+            vec![
+                "invalid KDF format: SIFT references require unchanged 128-D uint8 descriptors"
+                    .to_string()
+            ]
+        )
+    );
+
+    // A scalar type the format does not define is refused by whatever picks the
+    // type from the file.
+    edit_metadata(&generic, &bad, |m| {
+        m["scalar_type"] = "int8".into();
+        m["chunk_layout"][1]["dtype"] = "int8".into();
+    });
+    let unsupported = "invalid KDF format: unsupported scalar type \"int8\"";
+    assert_eq!(read_kdf_version(&bad).unwrap_err().to_string(), unsupported);
+    assert_eq!(
+        verify_kdf(&bad, &Progress::none()).unwrap(),
+        (false, vec![unsupported.to_string()])
+    );
+
+    // A missing version is left to the typed parse.
+    edit_metadata(&generic, &bad, |m| {
+        m.as_object_mut().unwrap().remove("version").unwrap();
+    });
+    let error = open_error(&bad);
+    assert!(
+        matches!(&error, KdfError::Json(e) if e.to_string().contains("missing field `version`")),
+        "{error:?}"
+    );
+}
+
+/// The digests are 32 lowercase hexadecimal digits each.
+#[test]
+fn a_digest_that_is_not_one_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = read_stored(&write_tiny_u8(dir.path(), "good.kdf", 1));
+    let bad = dir.path().join("bad.kdf");
+    let raw = decode_entry(&entries, "content_hash.json.zst");
+    let recorded: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    for field in ["trees_xxh128", "content_xxh128"] {
+        let mut value = recorded.clone();
+        value[field] = "abc".into();
+        let raw = serde_json::to_vec(&value).unwrap();
+        replace_decoded(&mut entries, "content_hash.json.zst", &raw);
+        write_stored(&bad, &entries);
+        assert_invalid(open_error(&bad), "hash is ");
+    }
+}
+
+/// The limits an open checks against what the metadata declares, and the ones
+/// it checks before it touches the file, which here does not exist.
+#[test]
+fn open_refuses_declared_sizes_over_the_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    // One chunk of 135 decoded bytes, and one descriptor block of 384.
+    let path = dir.path().join("sourced.kdf");
+    write_with_sources(&path, &sources()).unwrap();
+    assert!(KdfFile::<u8>::open(&path, roomy()).is_ok());
+    type Limit = fn(&mut KdfOpenOptions);
+    let cases: [(Limit, &str); 5] = [
+        (
+            |o| o.max_chunk_bytes = 134,
+            "declared chunk 135 exceeds max_chunk_bytes",
+        ),
+        (
+            |o| o.max_chunk_bytes = 383,
+            "declared cache item 384 exceeds max_chunk_bytes",
+        ),
+        (
+            |o| o.cache_bytes = 383,
+            "largest declared item 384 does not fit cache/in-flight limits",
+        ),
+        (
+            |o| o.max_in_flight_bytes = 383,
+            "largest declared item 384 does not fit cache/in-flight limits",
+        ),
+        (
+            |o| o.max_address_map_bytes = 14,
+            "storage row map and validation scratch require more than 14 bytes",
+        ),
+    ];
+    for (limit, expected) in cases {
+        let mut options = roomy();
+        limit(&mut options);
+        assert_eq!(
+            open_message(&path, options),
+            format!("resource limit exceeded: {expected}")
+        );
+    }
+
+    let missing = dir.path().join("missing.kdf");
+    let zeroed: [Limit; 5] = [
+        |o| o.cache_bytes = 0,
+        |o| o.max_in_flight_bytes = 0,
+        |o| o.max_compressed_bytes = 0,
+        |o| o.max_metadata_bytes = 0,
+        |o| o.max_chunk_bytes = 0,
+    ];
+    for zero in zeroed {
+        let mut options = roomy();
+        zero(&mut options);
+        assert_eq!(
+            open_message(&missing, options),
+            "resource limit exceeded: all byte limits must be positive"
+        );
+    }
+}
+
+/// A feature ID, a block or a node address the file does not have is the
+/// caller's error, `InvalidQuery`, from every accessor that takes one.
+#[test]
+fn an_argument_past_the_file_is_an_invalid_query() {
+    let dir = tempfile::tempdir().unwrap();
+    // Three features in three one-row blocks; one tree of one chunk.
+    let file = KdfFile::<u8>::open(&write_sourced(dir.path()), roomy()).unwrap();
+    let root = file.root(0).unwrap();
+    let at = |chunk, local| NodeAddress {
+        chunk,
+        local,
+        logical: local,
+    };
+    assert!(file.descriptor_block_vectors(2).is_ok());
+    assert!(file.feature_geometry_block(2).is_ok());
+    assert!(file.resolve_origins(&[2]).is_ok());
+    assert!(file.leaf(0, at(0, 2)).is_ok());
+
+    const ID: &str = "feature ID out of range";
+    const CHUNK: &str = "tree chunk address out of range";
+    let cases = [
+        (file.vector(3).err(), ID),
+        (file.vector_into(3, &mut Vec::new()).err(), ID),
+        (file.with_vectors(&[0, 3], |_, _| ()).err(), ID),
+        (file.feature_geometry(3).err(), ID),
+        (file.resolve_feature_geometry(&[0, 3]).err(), ID),
+        (
+            file.resolve_origins(&[0, 3]).err(),
+            "feature ID 3 is out of range",
+        ),
+        (
+            file.descriptor_block_vectors(3).err(),
+            "descriptor block out of range",
+        ),
+        (
+            file.descriptor_block_vectors(u32::MAX).err(),
+            "descriptor block out of range",
+        ),
+        (
+            file.feature_geometry_block(3).err(),
+            "geometry block out of range",
+        ),
+        (file.decoded_chunk(1, 0).err(), CHUNK),
+        (file.decoded_chunk(0, 1).err(), CHUNK),
+        (file.node(0, at(1, 0)).err(), CHUNK),
+        (
+            file.node(0, at(0, 3)).err(),
+            "node local index out of range",
+        ),
+        (
+            file.leaf(0, at(0, 3)).err(),
+            "leaf local index out of range",
+        ),
+        (file.leaf(0, root).err(), "address is not a leaf"),
+    ];
+    for (row, (error, expected)) in cases.into_iter().enumerate() {
+        let error = error.unwrap_or_else(|| panic!("row {row} was answered"));
+        assert_eq!(
+            error.to_string(),
+            format!("invalid query: {expected}"),
+            "row {row}"
+        );
+    }
+}
+
+/// A block is refused when it is read, not at open: for a decoded length other
+/// than its rows', for a stored length over `max_compressed_bytes`, and a leaf
+/// for more features than `max_leaf_features`.
+#[test]
+fn a_lazy_read_refuses_a_block_of_the_wrong_length_and_what_exceeds_a_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let bad = dir.path().join("bad.kdf");
+    for (length, expected) in [
+        (1, "decodes to 1 bytes, expected 2"),
+        (3, "decodes to more than the expected 2 bytes"),
+    ] {
+        mutate_frame_rehashed(
+            &good,
+            &bad,
+            "features/corpus.",
+            "features/block_offsets.",
+            1,
+            |raw| raw.resize(length, 1),
+        );
+        let expected = format!("shape mismatch: descriptor block 1 {expected}");
+        let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
+        assert_eq!(file.vector(1).unwrap_err().to_string(), expected);
+        assert_eq!(
+            verify_kdf(&bad, &Progress::none()).unwrap(),
+            (false, vec![expected])
+        );
+    }
+
+    let file = KdfFile::<u8>::open(
+        &good,
+        KdfOpenOptions {
+            max_leaf_features: 1,
+            ..roomy()
+        },
+    )
+    .unwrap();
+    let DecodedNode::Internal { left, right, .. } = file.node(0, file.root(0).unwrap()).unwrap()
+    else {
+        panic!("the root is a split")
+    };
+    assert_eq!(file.leaf(0, right).unwrap().feature_ids, [2]);
+    assert_eq!(
+        file.leaf(0, left).unwrap_err().to_string(),
+        "resource limit exceeded: leaf has 2 features; max_leaf_features=1"
+    );
+
+    // One block of 6,000 bytes that do not compress, over a limit that every
+    // entry read at open is within.
+    let wide = dir.path().join("wide.kdf");
+    let mut state = 1u32;
+    let vectors: Vec<u8> = (0..3 * 2000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let mut data = tiny_u8(&vectors, 1);
+    data.dimension = 2000;
+    let options = KdfWriteOptions {
+        target_descriptor_block_bytes: 6000,
+        ..Default::default()
+    };
+    write_kdf(&wide, &data, None, &options, &Progress::none()).unwrap();
+    let frame = stored(&read_stored(&wide), "features/corpus.3.2000.uint8.frames").len();
+    let open = |max_compressed_bytes| {
+        let options = KdfOpenOptions {
+            max_compressed_bytes,
+            ..Default::default()
+        };
+        KdfFile::<u8>::open(&wide, options).unwrap()
+    };
+    assert_eq!(open(frame).vector(0).unwrap(), vectors[..2000]);
+    assert_eq!(
+        open(frame - 1).vector(0).unwrap_err().to_string(),
+        format!(
+            "resource limit exceeded: descriptor block 0 frame is {frame} bytes, over the limit"
+        )
+    );
+}
+
+/// Bytes that decode, and describe a well-formed forest, but are not the ones
+/// the section's digest was taken of: opening and reading accept them, and the
+/// verifier refuses the file, naming the section.
+#[test]
+fn a_section_that_does_not_match_its_digest_is_a_verdict_naming_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_sourced(dir.path());
+    let recorded = stored(&read_stored(&good), "content_hash.json.zst").to_vec();
+    let bad = dir.path().join("bad.kdf");
+    let set_first_float = |raw: &mut Vec<u8>| raw[..4].copy_from_slice(&7f32.to_le_bytes());
+    let edits: [(&str, &dyn Fn()); 4] = [
+        ("origins", &|| {
+            mutate_rehashed(&good, &bad, "origins/0/image_feature_indexes.", |raw| {
+                set_u32(raw, 0, 5)
+            })
+        }),
+        ("descriptors", &|| {
+            mutate_frame_rehashed(
+                &good,
+                &bad,
+                "features/corpus.",
+                "features/block_offsets.",
+                2,
+                |raw| raw[127] = 1,
+            )
+        }),
+        ("geometry", &|| {
+            mutate_frame_rehashed(
+                &good,
+                &bad,
+                "features/geometry.",
+                "features/geometry_block_offsets.",
+                0,
+                set_first_float,
+            )
+        }),
+        ("trees", &|| {
+            mutate_rehashed(&good, &bad, "trees/0/chunks/0/chunk.", |raw| {
+                // The root's split, from 1 to 2.
+                raw[10 * 3 * 4] = 2
+            })
+        }),
+    ];
+    for (section, edit) in edits {
+        edit();
+        // With its digests refreshed the file is valid, so the digest is the
+        // only thing wrong once the recorded digests are put back.
+        assert_eq!(
+            verify_kdf(&bad, &Progress::none()).unwrap(),
+            (true, Vec::new()),
+            "{section}"
+        );
+        let mut entries = read_stored(&bad);
+        *stored_mut(&mut entries, "content_hash.json.zst") = recorded.clone();
+        write_stored(&bad, &entries);
+        assert!(KdfFile::<u8>::open(&bad, roomy()).is_ok(), "{section}");
+        assert_eq!(
+            verify_kdf(&bad, &Progress::none()).unwrap(),
+            (
+                false,
+                vec![format!("integrity mismatch: {section} hash mismatch")]
+            )
+        );
+    }
 }

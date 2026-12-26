@@ -406,6 +406,8 @@ Three files were read, chosen by missed lines from Codecov's report of `c91a6de7
 - Effort: medium.
 - Risk: low.
 
+> _Status (2026-12-26): **Done** — every case listed has a test in `validation_tests.rs` that names the error's kind and message, except SIFT sources with no workspace and SIFT digests in a generic file, which later changes had already tested. `a_section_that_does_not_match_its_digest_is_a_verdict_naming_it` changes a value in each of the four sections an open does not hash, leaving a file that is valid but for its digest, and `verify_kdf` returns `(false, ["integrity mismatch: <section> hash mismatch"])`. A block, tree chunk or node past the file, and `leaf()` on an internal node, are `InvalidQuery` from every accessor of `KdfFile`, where they were `InvalidFormat`. The whole-file digest comparison in `verify_content` could not fail, since opening the file had compared the fold of the same digests; it is removed with the other lazy-read refusals nothing can reach, branch `fix-1220-35-kdf-open-refusal-tests`._
+
 ## Carried findings
 
 Still-open findings of the 2026-11-13 report, with their status lines. A finding whose units were not read this run carries the date of the last deep read of its unit (`never` for a unit no run has read in full); its figures were re-measured at `5632b37d` by the mechanical checks. A finding whose location spans a unit read this run was re-measured by that read, and carries no marker. One open finding of that report is closed by this run's numbers; it is under "Closed since the last snapshot".
@@ -1276,4 +1278,4 @@ The fixes with the best effort-to-value ratio. Each item names a finding and lin
 |---|---|---|---|---|---|
 | `crates/sfm-explorer/src/dock.rs` | 65.63 | 465 | c91a6de7 | 2026-12-21 | finding "Test the Scene panel's requests as the dock applies them" |
 | `crates/sfm-explorer/src/viewer_3d/input.rs` | 66.13 | 212 | c91a6de7 | 2026-12-21 | finding "Test the 3D viewer's modifier and button navigation bindings" |
-| `crates/sfmtool-kdf-format/src/read.rs` | 88.00 | 159 | c91a6de7 | 2026-12-21 | finding "Test the .kdf reader's refusals at open: ZIP layout, limits, digests, frame offsets" |
+| `crates/sfmtool-kdf-format/src/read.rs` | 88.00 | 159 | c91a6de7 | 2026-12-21 | finding "Test the .kdf reader's refusals at open: ZIP layout, limits, digests, frame offsets", finding "Test the `.kdf` metadata validation's refusals, and the lazy reads' refusals and digest mismatches" |
