@@ -56,8 +56,11 @@ solve divides all of them by one power of two, that of the largest weight in the
 part, and multiplies `lam_max` back by it. Without that, products of tiny or huge
 weights would underflow or overflow. One factor serves both kinds of weight,
 since dividing them separately would shift the balance between them. It is a
-power of two because dividing by one rounds nothing, so the solve gives the same
-bits as with the weights as given, where those overflow and underflow nothing.
+power of two because dividing by one rounds nothing unless the quotient is below
+the normal range, so the solve gives the same bits as with the weights as given,
+where nothing overflows or underflows in either. Lengths can be refused at the
+divided weights that the weights as given would carry, as
+[below](#what-is-refused).
 
 ### Which frames are solved
 

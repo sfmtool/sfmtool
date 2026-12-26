@@ -783,9 +783,9 @@ type Solution = (Vec<Vector3<f64>>, f64);
 /// the largest of them: the one at or below `largest`, which brings it into
 /// `1..2`, or the smallest normal `f64` where `largest` is below that.
 ///
-/// Dividing by a power of two rounds nothing, so the solve gives the bits that
-/// the weights as they are would give, where those overflow and underflow
-/// nothing.
+/// Dividing by a power of two rounds nothing unless the quotient is below the
+/// normal range, so the solve gives the bits that the weights as they are would
+/// give, where nothing overflows or underflows in either.
 fn weight_unit(largest: f64) -> f64 {
     // The exponent bits alone.
     f64::from_bits(largest.to_bits() & f64::INFINITY.to_bits()).max(f64::MIN_POSITIVE)
@@ -849,13 +849,20 @@ impl Part {
             .map(|&e| graph.weights[e].max(length_weights[e]))
             .fold(0.0, f64::max);
         let unit = weight_unit(largest);
-        let scaled = |values: &[f64]| edges.iter().map(|&e| values[e] / unit).collect();
         Some(Self {
             n_frames: graph.n_frames,
             d: edges.iter().map(|&e| directions[e]).collect(),
             unit,
-            w: scaled(graph.weights),
-            a: scaled(length_weights),
+            w: edges.iter().map(|&e| graph.weights[e] / unit).collect(),
+            // A stated length stays stated: a weight that vanishes beside the
+            // largest is refused by `assemble`, not dropped.
+            a: edges
+                .iter()
+                .map(|&e| match length_weights[e] {
+                    a if a > 0.0 => (a / unit).max(f64::from_bits(1)),
+                    _ => 0.0,
+                })
+                .collect(),
             lengths: edges.iter().map(|&e| lengths[e]).collect(),
             frames,
             edges,

@@ -1401,6 +1401,18 @@ fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
             "the lengths or length_weights are too small: the products that eliminate the \
              scale of the lengths underflow",
         ),
+        // The length weights over the largest weight underflow to zero, which
+        // is not the same as stating no length.
+        (
+            TranslationGraph {
+                weights: &[1e200, 1e200],
+                lengths: Some(&[1.0, 1.0]),
+                length_weights: Some(&[1e-130, 1e-130]),
+                ..TWO_EDGES
+            },
+            "the lengths or length_weights are too small: the products that eliminate the \
+             scale of the lengths underflow",
+        ),
     ];
     for (graph, message) in cases {
         let error = average_translations(graph, 1, &Progress::none()).unwrap_err();

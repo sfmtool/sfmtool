@@ -127,7 +127,7 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 ///
 /// Only the ratios of ``weights`` and ``length_weights`` to each other matter:
 /// multiplying all of them by one factor multiplies ``lam_max`` by it and
-/// changes nothing else.
+/// changes nothing else but the rounding.
 ///
 /// Each round decomposes a dense matrix of three rows per frame, so the time
 /// grows with the cube of the frame count: seconds for a few hundred frames, and

@@ -40,6 +40,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,
 `average_rotations` and `fit_rotation_only`
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
+`average_translations` and `direction_reading`
+([core/geometry/translation-averaging.md](core/geometry/translation-averaging.md)),
 `rotation_init`
 ([core/geometry/rotation-init.md](core/geometry/rotation-init.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal` and
