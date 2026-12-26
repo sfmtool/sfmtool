@@ -71,7 +71,7 @@ code does with them, in
   coefficients are drawn toward zero; and `φ = η²/η₀²`, with `η₀²` the
   leftover read with no term.
 - **Which points.** Those whose stored status is `fitted` and that still have
-  at least `min_views` views (six) with a gain, not all from one
+  at least `min_views` views (four) with a gain, not all from one
   direction.
 - **One fit per view.** View `j` is compared through a fit to the point's
   *other* views, with an error covariance that also holds the largest change
@@ -324,13 +324,13 @@ The loop stops when a pass makes the same left-out set as the one it was
 given. No tolerance is needed: another pass would repeat it exactly.
 
 It could otherwise alternate between two sets. View A out makes view B look
-wrong, and B out makes A look wrong; or a point crosses the six-view minimum
+wrong, and B out makes A look wrong; or a point crosses the four-view minimum
 and back. What prevents that is a limit on changes of mind: **a view that has
 been left out, taken back and left out again stays out.** Each view then
 changes state at most three times, so with `n` views at most `3n` passes
 change anything, and the loop ends. A plain "once out, always out" rule ends
 sooner but keeps the first pass's mistakes, which are the ones expected at
-points of six to nine views.
+points of four to nine views.
 
 `3n` is a proof that it ends and not a useful limit, so there is also a bound
 on passes, `max_passes`. Its default has to come from the passes the four

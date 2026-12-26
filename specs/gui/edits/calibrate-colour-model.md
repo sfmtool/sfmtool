@@ -165,7 +165,7 @@ answers with `Finished::NoChange`: it pushes no version, and its entry says so.
 
 | | Calibrate Colour Model | Calibrate Images Not Calibrated |
 |---|---|---|
-| Version label | `Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.088, G 0.079, B 0.117 stops` | `Calibrated 2 images of seoul_bull that were not calibrated` |
+| Version label | `Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover R 0.089, G 0.078, B 0.116 stops` | `Calibrated 2 images of seoul_bull that were not calibrated` |
 | Entry | that label, then the leftover in stored levels, the points, observations and rounds, the points with a view-direction term, the response of each camera, then the serials | that label, then the leftover the records were judged against, the images left not calibrated with their reasons and the images calibrated already, then the serials |
 
 One version, a bulk edit with a new base and an empty overlay, pushed by the
@@ -190,13 +190,13 @@ ground truth, whose camera's response is not calibrated:
 
 ```text
 Calibrated the colour model of seoul_bull: 17 of 17 images, held-out leftover
-R 0.088, G 0.079, B 0.117 stops and R 3.1, G 2.6, B 3.1 stored levels, from
-259 points and 1235 observations in 4 rounds; view-direction terms: at 80 of
-259 points, leftover 0.048 stops with them and 0.058 without; vignetting kept:
+R 0.089, G 0.078, B 0.116 stops and R 3.1, G 2.6, B 3.1 stored levels, from
+259 points and 1235 observations in 4 rounds; view-direction terms: at 179 of
+259 points, leftover 0.046 stops with them and 0.058 without; vignetting kept:
 by no camera; vignetting not kept: camera 0 (not determined: its curve is not
-told from none, p 0.142, not under the 0.05 needed); response calibrated: by no
-camera; response not calibrated: camera 0 (not better: held-out leftover 2.90
-stored levels with the response, not below 2.89 without) (v3 → v4)
+told from none, p 0.126, not under the 0.05 needed); response calibrated: by no
+camera; response not calibrated: camera 0 (not determined: its coefficient is
+0.20 standard errors from zero, under the 3 needed) (v3 → v4)
 ```
 
 Where the fit on every point ended on the most rounds allowed without
@@ -283,7 +283,7 @@ refused:`.
 
 - **`Drop Colour Model`'s hover text** ends with what the model holds,
   `state::edits::colour_model_state`: *"17 of 17 images are calibrated; the
-  last joint calibration's held-out leftover is R 0.088, G 0.079, B 0.117
+  last joint calibration's held-out leftover is R 0.089, G 0.078, B 0.116
   stops; cameras with a calibrated response: 0 of 1."*, or *"No image is
   calibrated."*, which reads *"No image is calibrated; cameras with a
   calibrated response: 1 of 1."* where some camera's response is

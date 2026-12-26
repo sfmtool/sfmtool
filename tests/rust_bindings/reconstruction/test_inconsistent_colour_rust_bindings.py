@@ -300,7 +300,7 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     assert report["view_direction_term"]["point_count"] == 0
 
 
-def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
+def test_the_view_direction_term_is_used_at_points_with_four_views_or_more():
     # Photographs in memory, so that nothing is written beside them.
     recon = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
     photographs = [
@@ -316,7 +316,9 @@ def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
     figures = calibration["view_direction_term"]
     fitted = recon.point_view_direction_status == 1
     assert term["point_count"] == fitted.sum() == figures["point_count"] > 20
-    assert (on["point_judged"][fitted] >= figures["min_views"]).all()
+    assert figures["min_views"] == 4
+    assert on["point_judged"][fitted].min() == 4
+    assert (on["point_judged"][~fitted] < 4).all()
     assert term["coefficient_spread_stops"] == pytest.approx(
         figures["coefficient_spread_stops"], rel=1e-6
     )

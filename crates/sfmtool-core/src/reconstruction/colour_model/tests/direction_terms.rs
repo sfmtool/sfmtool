@@ -14,7 +14,9 @@ use super::super::calibrate::{calibrate_from_tiles_with, render_points, Calibrat
 use super::super::fit::{fit_increment, FitRow, FitTerms, TermRows};
 use super::super::gains::PointDirections;
 use super::*;
-use crate::reconstruction::inconsistent_colour::direction_term::MIN_TERM_VIEWS;
+use crate::reconstruction::inconsistent_colour::direction_term::{
+    MIN_FIGURE_VIEWS, MIN_TERM_VIEWS,
+};
 use crate::reconstruction::PointConstraintColumns;
 use crate::{
     NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
@@ -336,7 +338,7 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
     let mut made = make(&Scene {
         error: 0.02,
         spread: 0.5,
-        ..Scene::new(300, &[3, 5, 5, 5, 8], 21)
+        ..Scene::new(300, &[3, 3, 3, 3, 8], 21)
     });
     // Point 4 can have no term, as a point at infinity or one held by a
     // constraint, and point 9 is seen from one direction alone.
@@ -377,9 +379,59 @@ fn a_point_with_few_views_or_at_infinity_has_no_term_and_does_not_bend_the_recor
     }
     assert_eq!(got.view_direction_term.unwrap().point_count, 58);
     // With a level alone fitted to them, the points of few views put the
-    // records off by more than 0.02.
+    // records further off.
     let off = exposure_error(&got.model, &exposures(&made.records));
     assert!(off < 0.01, "records off by {off}");
+    for point in &mut made.tiles.points {
+        if point.views.len() == 3 {
+            point.directions = None;
+        }
+    }
+    let alone = calibrated(&made.tiles);
+    let alone = exposure_error(&alone.model, &exposures(&made.records));
+    assert!(
+        alone > 1.5 * off,
+        "{alone} with a level alone, {off} without"
+    );
+}
+
+#[test]
+fn a_point_of_four_views_has_a_term_and_one_of_three_has_none() {
+    // A third of the points each have three, four and eight views, so the
+    // figures are read from the last third.
+    let scene = Scene::new(360, &[3, 4, 8], 41);
+    let made = make(&scene);
+    let got = calibrated(&made.tiles);
+    let figures = got.view_direction_term.unwrap();
+    assert_eq!(figures.min_views, 4);
+    assert_eq!(figures.point_count, 240);
+    // The squared error of the coefficients of the points of four views, what
+    // the readings' error and the prior are expected to leave of them, and
+    // the square of the coefficients, which is the error of having no term.
+    let (mut error, mut expected, mut square) = (0.0, 0.0, 0.0);
+    for (p, truth) in made.coefficients.iter().enumerate() {
+        let term = got.point_view_direction_terms[p];
+        if p % 3 == 0 {
+            assert_eq!(term, None, "point {p}");
+            continue;
+        }
+        let fitted = Vector3::from(term.expect("a term").map(f64::from));
+        if p % 3 == 2 {
+            continue;
+        }
+        error += (fitted - truth).norm_squared();
+        square += truth.norm_squared();
+        let of_views = &made.tiles.points[p].directions.as_ref().unwrap().of_views;
+        let mean = of_views.iter().sum::<Vector3<f64>>() / 4.0;
+        let mut information = Matrix3::identity() / scene.spread.powi(2);
+        for off in of_views.iter().map(|d| d - mean) {
+            information += off * off.transpose() / scene.error.powi(2);
+        }
+        expected += information.try_inverse().unwrap().trace();
+    }
+    let ratio = error / expected;
+    assert!((0.6..1.6).contains(&ratio), "{ratio}");
+    assert!(error < 0.7 * square, "{error} of {square}");
 }
 
 /// The tiles the calibration reads of each point of `recon` it uses.
@@ -544,7 +596,8 @@ fn an_added_image_s_standard_errors_take_each_part_s_ratio_and_the_share_the_ter
 
 #[test]
 fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
-    // Nineteen points could have a term, one fewer than the figures need.
+    // Nineteen points have the six views the figures are read from, one
+    // fewer than they need. The others have the four a term needs.
     let few = make(&Scene::new(76, &[8, 4, 4, 4], 31));
     let got = calibrated(&few.tiles);
     assert_eq!(got.view_direction_term, None);
@@ -564,15 +617,24 @@ fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
 #[test]
 fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let (_dir, whole) = seoul_bull_copy();
-    // Every other point of six views or more: enough of them have a term,
-    // and the fewer the points, the fewer tiles each calibration reads.
-    let offsets = &whole.point_set.observation_offsets;
-    let mut long = 0;
-    let mask: Vec<bool> = (offsets.windows(2))
-        .map(|of_point| {
-            let is_long = of_point[1] - of_point[0] >= MIN_TERM_VIEWS;
-            long += usize::from(is_long);
-            is_long && long % 2 == 0
+    // The points with the six views the figures are read from, and every other
+    // one of those with fewer that has the views a term needs: the fewer the
+    // points, the fewer tiles each calibration reads. Image 0 keeps one view,
+    // too few for it to be calibrated, and that is of a point with no more
+    // views than a term needs, none of them by image 9.
+    let of_point = |p: usize| whole.point_set.observations_for_point(p).unwrap();
+    let seen_by = |p: usize, image: u32| of_point(p).iter().any(|o| o.image_index == image);
+    let lone = (0..whole.point_count())
+        .find(|&p| of_point(p).len() == MIN_TERM_VIEWS && seen_by(p, 0) && !seen_by(p, 9))
+        .unwrap();
+    let mut short = 0;
+    let mask: Vec<bool> = (0..whole.point_count())
+        .map(|p| {
+            let views = of_point(p).len();
+            let is_short = (MIN_TERM_VIEWS..MIN_FIGURE_VIEWS).contains(&views);
+            short += usize::from(is_short);
+            let chosen = views >= MIN_FIGURE_VIEWS || (is_short && short % 2 == 0);
+            p == lone || (chosen && !seen_by(p, 0))
         })
         .collect();
     let recon = whole.filter_points_by_mask(&mask);
@@ -593,9 +655,9 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let figures = report.view_direction_term.unwrap();
     assert_eq!(held.view_direction_figures(), Some(&figures));
     // The views of an image that is not calibrated do not count toward
-    // the six a term needs, though some points have six only with them.
+    // those a term needs, though some points have enough only with them.
     let calibrated = |image: usize| held.colour_model().model().images()[image].calibrated;
-    let mut six_only_with_the_others = 0;
+    let mut enough_only_with_the_others = 0;
     let mut fitted = 0;
     for p in 0..held.point_count() {
         let term = held.point_set.view_direction_term(p);
@@ -609,12 +671,12 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
         };
         if observed_by(&calibrated) < MIN_TERM_VIEWS {
             assert_eq!(term, None, "point {p}");
-            six_only_with_the_others +=
+            enough_only_with_the_others +=
                 usize::from(observed_by(&|image| image != 9) >= MIN_TERM_VIEWS);
         }
     }
     assert_eq!(fitted, figures.point_count);
-    assert!(six_only_with_the_others > 0);
+    assert!(enough_only_with_the_others > 0);
     assert!(
         (30..recon.point_count() as u64).contains(&fitted),
         "{fitted}"

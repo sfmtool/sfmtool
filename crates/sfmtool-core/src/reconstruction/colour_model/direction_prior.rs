@@ -6,7 +6,7 @@
 //!
 //! A fit with view-direction terms holds three coefficients per point beside
 //! the records and the curves (`fit::TermRows`), and only the points with
-//! enough views keep them as terms. How far they are drawn
+//! enough views (`MIN_TERM_VIEWS`) keep them as terms. How far they are drawn
 //! toward zero is the variance of a view's gain about its point's level and
 //! term over the variance of a coefficient between points. Both are read
 //! from held-out gains by [`DirectionTermModel::fit`], the reading clearing
@@ -24,7 +24,7 @@ use sfmtool_sfmr_format::ViewDirectionTermFigures;
 use crate::numeric::median_in_place;
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::inconsistent_colour::direction_term::{
-    directions_give_term, DirectionReading, DirectionTermModel, MIN_TERM_VIEWS,
+    directions_give_term, DirectionReading, DirectionTermModel, MIN_FIGURE_VIEWS, MIN_TERM_VIEWS,
 };
 use crate::reconstruction::inconsistent_colour::tile_gain::{gain_noise_factor, GainReading};
 
@@ -86,7 +86,8 @@ pub(super) struct HeldOutViews<'a> {
 pub(super) struct TermFigures {
     model: DirectionTermModel,
     /// The variance of a view's gain about its point's level and term with
-    /// the noise of its reading, the median view's.
+    /// the noise of its reading, the median view's of the points the figures
+    /// are read from.
     view_variance: f64,
 }
 
@@ -142,7 +143,8 @@ impl TermFigures {
     }
 
     /// The figures of the held-out gains `views`, or `None` where they give
-    /// no term ([`DirectionTermModel::fit`]). `before` is what the half fits
+    /// no term ([`DirectionTermModel::fit`]). They are read from the points
+    /// with a term that have [`MIN_FIGURE_VIEWS`] views or more. `before` is what the half fits
     /// were fitted under, `None` for half fits without terms: the error of a
     /// half fit's record is part of the gains read through it, and depends
     /// on it.
@@ -153,7 +155,8 @@ impl TermFigures {
     ) -> Result<Option<Self>, Cancelled> {
         let noise_factor = gain_noise_factor(views.light_gains.iter().flatten().flatten());
         let record_variances = views.record_variances(before);
-        let readings = views.readings(noise_factor, &record_variances);
+        let mut readings = views.readings(noise_factor, &record_variances);
+        readings.retain(|views| views.len() >= MIN_FIGURE_VIEWS);
         let Some(model) = DirectionTermModel::fit(&readings, noise_factor, progress)? else {
             return Ok(None);
         };

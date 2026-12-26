@@ -432,7 +432,7 @@ def test_the_summary_counts_the_points_with_a_view_direction_term():
         "leftover_without_term_stops": 0.0816,
         "coefficient_spread_stops": 0.15,
         "gain_noise_factor": 1.5,
-        "min_views": 6,
+        "min_views": 4,
         "point_count": 114,
     }
     assert _joint_summary(report, ["a.jpg"])[2] == (
