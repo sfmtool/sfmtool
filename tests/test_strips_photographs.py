@@ -180,7 +180,9 @@ def test_compare_strips_say_when_they_decode_photographs_again(
     )
 
     assert "--strips: The cache decoded 34 photographs whole" in output
-    assert "a tile at a time" not in output
+    # A photograph read a tile at a time has its mipmap made first, when it
+    # has none, as here.
+    assert " whole decodes, 0 mipmaps made" in output
 
 
 def test_inspect_strips_read_out_of_core_photographs_from_their_mipmaps(

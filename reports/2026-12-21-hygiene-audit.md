@@ -333,6 +333,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-26): **Done** — both tests assert ` whole decodes, 0 mipmaps made` in the line the command prints. A photograph read a tile at a time has its mipmap made first, since neither test's workspace holds one, and each assertion fails when the test is given photographs over the 1536 px threshold, branch `fix-1220-38-strips-cache-test`._
+
 **Return `None` for a tree index past the forest in `KdfFile::chunk_count` and `tree_node_count`**
 - Location (found in a test-coverage gap read; check 12): `crates/sfmtool-kdf-format/src/read.rs:645` (`chunk_count`), `:781` (`tree_node_count`).
 - Problem: both index `metadata.trees[tree]` directly, so a public call with an out-of-range tree panics; `root()` beside them returns `Option`. Today's callers in `sfmtool-core` (`persistent.rs`) pass an index in range. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics).
