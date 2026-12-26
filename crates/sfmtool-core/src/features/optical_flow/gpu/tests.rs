@@ -884,10 +884,57 @@ fn test_gpu_batch_upsamples_to_full_resolution_as_the_cpu_does() {
 }
 
 #[test]
+fn test_gpu_batch_keeps_a_constant_initial_flow_on_a_flat_image() {
+    // As `a_flat_image_keeps_a_constant_initial_flow` on the CPU: the flow
+    // comes back at its own magnitude only if the batch is given the initial
+    // flow at its first level's scale and doubles it once per level. The
+    // batch starts at the coarsest level with a threshold of 0 and after two
+    // CPU levels with one of 3000 pixels.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let (w, h) = (131, 99);
+    let img = GrayImage::new_constant(w, h, 0.5).unwrap();
+    let n = (w * h) as usize;
+    let init = FlowField::from_split(w, h, vec![3.0; n], vec![-1.5; n]).unwrap();
+    for (gpu_min_pixels, finest, on_cpu) in [(0, 0, 0), (0, 2, 0), (3000, 0, 2), (3000, 1, 2)] {
+        let params = super::super::DisFlowParams {
+            patch_stride: 1,
+            finest_scale: Some(finest),
+            coarsest_scale: Some(3),
+            gpu_min_pixels,
+            ..super::super::DisFlowParams::default_quality()
+        };
+        let (flow, timing) = super::super::solve_flow(
+            &img,
+            &img,
+            &params,
+            Some(&init),
+            Some(&gpu),
+            &Progress::none(),
+        )
+        .unwrap();
+        // The batch records no time for a level of its own.
+        let timed = timing.per_level.iter().filter(|l| l.3 > 0.0).count();
+        assert_eq!(timed, on_cpu, "threshold {gpu_min_pixels}: levels on CPU");
+        for (u, v) in flow.u_slice().iter().zip(flow.v_slice()) {
+            assert!(
+                (u - 3.0).abs() < 1e-3 && (v + 1.5).abs() < 1e-3,
+                "threshold {gpu_min_pixels}, finest {finest}: ({u}, {v})"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_gpu_vs_cpu_from_an_initial_flow() {
-    // Level 1 of the 360 x 640 image is above the GPU threshold and runs by
-    // itself. In a batch, whose pyramid and upsampling are the GPU's, it
-    // would be 0.03 px from the CPU's here, past the bound.
+    // Level 1 of the 360 x 640 image, the finest, is above the GPU threshold
+    // and runs in a batch after the coarser levels on the CPU. The rounding of
+    // the GPU's pyramid and level sends a few patches to another minimum than
+    // the CPU's: 0.031 px at most over an NVIDIA GPU on Vulkan and on DirectX
+    // 12, an Intel one on Vulkan and Microsoft's software driver. A batch that
+    // starts from zero, or from a flow not upsampled to its first level, is
+    // over 10 px off.
     let Some(gpu) = gpu_or_skip() else {
         return;
     };
@@ -915,7 +962,7 @@ fn test_gpu_vs_cpu_from_an_initial_flow() {
     let (cpu, on_gpu) = (run(None), run(Some(&gpu)));
     assert_ne!(cpu.u_slice(), on_gpu.u_slice(), "no level ran on the GPU");
     let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
-    assert!(rmse < 0.01, "rmse {rmse:.4} (max_diff={max_diff:.4})");
+    assert!(rmse < 0.1, "rmse {rmse:.4} (max_diff={max_diff:.4})");
 }
 
 #[test]

@@ -20,9 +20,8 @@ size and every finer level run on the GPU. With variational refinement on, the G
 builds the whole pyramid and runs the GPU levels in one submission through inverse
 search, densification, variational refinement and upsampling. With it off (the
 `fast` preset), only DIS inverse search and densification run on the GPU, one level
-at a time. A run from an initial flow also takes its GPU levels one at a time, each
-through inverse search, densification and, when it is on, refinement. This spec
-covers the GPU-specific architecture.
+at a time. A run from an initial flow is divided between the CPU and the GPU in the
+same way. This spec covers the GPU-specific architecture.
 
 ## Performance
 
@@ -57,7 +56,7 @@ pyramid levels:
 4. **Variational Refinement** — Jacobi iterations on intensity + gradient + smoothness energy
 5. **Flow Upsampling** — bilinear 2x upsample between pyramid levels
 
-The full GPU pipeline, for a run with refinement and no initial flow:
+The full GPU pipeline, for a run with refinement:
 
 ```
 [CPU → GPU] Upload two full-resolution images (once)
@@ -83,38 +82,17 @@ above it, they run on GPU. The threshold is checked in two places:
   least `gpu_min_pixels` pixels and fits the device's limits (below). The driver
   every flow function runs, `solve_flow` in
   [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs),
-  asks for it when a GPU context but no initial flow is given, and it answers
-  `None` when `variational_refinement` is off. Levels coarser than the batch's
+  asks for it when a GPU context is given, with or without an initial flow, and it
+  answers `None` when `variational_refinement` is off or when the finest level or
+  the full-resolution image does not fit the device. Levels coarser than the batch's
   start run on CPU; that level and every finer one run as one batch on the GPU
   through the pipeline above, with flow kept on the GPU between levels.
 - `refine_flow_at_level` in
   [`optical_flow/dis.rs`](../../../crates/sfmtool-core/src/features/optical_flow/dis.rs)
   checks the threshold for each level it is given. `run_levels` in `mod.rs`, the
   one loop over levels outside the batch, calls it with the GPU context for each
-  level. Without a batch, which is so with variational refinement off (the
-  `fast` preset) and with an initial flow (`compute_optical_flow_with_init`), a
-  level at or above the threshold runs on the GPU by itself and copies its flow
-  back to the CPU.
-
-A run from an initial flow takes no batch because the batch moves its result further
-from the CPU's. Level by level, every GPU level gets the CPU's own pyramid images,
-and the first one the CPU's flow too; the batch's own pyramid and upsampling differ
-from the CPU's by rounding, enough to send some patches of the inverse search to
-another minimum. With the `high_quality` preset and twice the flow to the next frame
-as the initial flow, the root mean square difference from the CPU over the flow's
-components is:
-
-| Pair | Level by level | In a batch |
-|------|----------------|------------|
-| Seattle Backyard 10 to 12 | 0.0001 px | 0.011 px |
-| Seattle Backyard 20 to 22 | 0.16 px | 0.33 px |
-| Dino Dog Toy 42 to 44 | 0.23 px | 1.02 px |
-
-The parity tests in `gpu/tests.rs` accept 0.5 px on Seattle Backyard 20 to 22 and
-0.01 px on the other real image pairs run through the full pipeline, among them
-Seattle Backyard 10 to 12 from an initial flow. The batch would be faster: 83 ms
-instead of 126 ms on the Dino Dog Toy pair and 13 ms instead of 15 ms on Seattle
-Backyard 10 to 12.
+  level. Without a batch, a level at or above the threshold that fits the device
+  runs on the GPU by itself and copies its flow back to the CPU.
 
 A level that would exceed the device's limits runs on the CPU whatever its size:
 the inverse search's one-dimensional dispatch, one thread per patch in workgroups
@@ -308,6 +286,23 @@ The small variational differences arise from floating-point ordering differences
 between GPU and CPU. These differences can cause DIS patches in later levels to
 converge to different local minima in occluded regions, amplifying the error for
 large frame gaps. In well-conditioned regions the error is negligible.
+
+With `high_quality`, whose finer levels run on the GPU, the flow differs from the
+CPU's by these amounts, from zero and from an initial flow of twice the flow to the
+next frame:
+
+| Pair | Initial flow | RMS per component | Median | Pixels over 0.5 px |
+|------|--------------|-------------------|--------|--------------------|
+| Seattle Backyard 10 to 12 | none | 0.034 px | 0.0001 px | 0.15% |
+| Seattle Backyard 10 to 12 | given | 0.011 px | 0.00003 px | 0.002% |
+| Seattle Backyard 20 to 22 | none | 0.30 px | 0.005 px | 4.4% |
+| Seattle Backyard 20 to 22 | given | 0.33 px | 0.0001 px | 4.0% |
+| Dino Dog Toy 42 to 44 | none | 3.7 px | 0.076 px | 30% |
+| Dino Dog Toy 42 to 44 | given | 1.0 px | 0.017 px | 19% |
+
+The two flows fit the images equally well: the median absolute difference between the
+first image and the second warped by the flow agrees within 0.03 grey levels of 255
+on every row.
 
 ## Testing
 

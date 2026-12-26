@@ -211,13 +211,9 @@ fn solve_flow(
     };
 
     // The coarsest level of the GPU batch, which runs that level and every
-    // finer one with the flow kept on the GPU between them. A run from an
-    // initial flow takes no batch: its levels run one at a time, which keeps
-    // it closer to the CPU's result.
+    // finer one with the flow kept on the GPU between them.
     #[cfg(feature = "gpu")]
-    let batch = gpu
-        .filter(|_| initial_flow.is_none())
-        .and_then(|gpu| Some((gpu, gpu.batch_start(&level_dims, finest, params)?)));
+    let batch = gpu.and_then(|gpu| Some((gpu, gpu.batch_start(&level_dims, finest, params)?)));
     #[cfg(not(feature = "gpu"))]
     let batch: Option<(&gpu::GpuFlowContext, u32)> = None;
 
@@ -398,8 +394,7 @@ pub fn compose_flow_ref(
 /// refines from there. This is useful when a chained or approximate flow is available
 /// as a starting point — the solver only needs to compute the residual correction.
 ///
-/// The levels a [`gpu::GpuFlowContext`] runs go to the GPU one at a time, with the
-/// pyramid and the upsampling on the CPU, whether or not refinement is on.
+/// A [`gpu::GpuFlowContext`] is used as [`compute_optical_flow`] uses it.
 ///
 /// Input images are single-channel grayscale f32 normalized to [0, 1].
 /// The initial flow must have the same dimensions as the input images; the
