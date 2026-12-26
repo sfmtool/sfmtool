@@ -19,9 +19,10 @@ use crate::action_log::Kind;
 use crate::background::Finished;
 use crate::bench::track_at_pixel::tests::{
     cache_far_photographs, far_plane_recon, far_plane_state, lonely_pixel, plane_state,
-    run_reported, textured_pixel, FAR_PIXEL,
+    run_reported, textured_pixel, Reported, FAR_PIXEL,
 };
 use crate::bench::track_at_pixel::{NOT_EMBEDDED_PATCHES, NOT_POSED};
+use crate::resect::tests::write_cluster_patches_like_tracks;
 use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::sift_index::tests::write_sift;
 use crate::state::AppState;
@@ -337,13 +338,15 @@ fn find_nearby_tracks_is_refused_where_create_track_here_is() {
 // ── Its bar ────────────────────────────────────────────────────────────
 
 /// The worker counts the `.sift` files it reads inside its `read .sift files`
-/// phase, and that count moves the bar over a share of its own: it leaves
-/// room for the find, whose stages move the bar on to its end one after
-/// another. Guided matching, which counts too, leaves room for the stages after
-/// it. With a file missing nothing is read, and the find has the whole of what
-/// the decode leaves.
+/// phase, and that count moves the bar over a share of its own. The read of the
+/// cluster patches, which counts nothing, moves the bar over its share when it
+/// ends. Both leave room for the find, whose stages move the bar on to its end
+/// one after another. Guided matching, which counts too, leaves room for the
+/// stages after it. A read the run does not make has no share: with no
+/// cluster-patches file or a `.sift` file missing, the other stages have it,
+/// and with both the find has the whole of what the decode leaves.
 #[test]
-fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
+fn the_reads_leave_the_find_its_share_of_the_bar() {
     let dir = tempfile::tempdir().expect("a directory");
     // The far plane's one point is out of the points source's reach, so the
     // search goes on to guided matching rather than stopping at enough points.
@@ -367,7 +370,7 @@ fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
     state.append_node(SceneNode::demo(recon));
     let id = state.selected_recon.expect("a selected reconstruction");
     cache_far_photographs(&mut state, id);
-    let mut run = || {
+    let run = |state: &mut AppState| {
         let job = state
             .find_nearby_tracks_job(ImageRef::new(id, 0), FAR_PIXEL, false, None)
             .expect("a posed image");
@@ -379,19 +382,36 @@ fn the_sift_reads_are_counted_and_leave_the_find_its_share_of_the_bar() {
         reported
     };
 
-    let reported = run();
+    let ends_at = |reported: &Reported, phase: &str, end: f32| {
+        let last = reported.last_in(phase);
+        assert!((last - end).abs() < 1e-6, "{phase} ends at {last}");
+    };
     let every = images as u64;
     let expected: Vec<_> = (0..=every).map(|done| (done, Some(every))).collect();
+
+    // The decode has the first half; the weights of what follows it are 1 for
+    // the `.sift` files, 4 for the cluster patches and 5 for the find.
+    let reported = run(&mut state);
     assert_eq!(reported.counts_in("read .sift files"), expected);
-    // The decode has the first half, the reads a tenth of what it leaves.
-    assert!((reported.last_in("decode images") - 0.5).abs() < 1e-6);
-    assert!((reported.last_in("read .sift files") - 0.55).abs() < 1e-6);
+    ends_at(&reported, "decode images", 0.5);
+    ends_at(&reported, "read .sift files", 0.5 + 0.5 / 6.0);
+
+    let patches = dir.path().join("cluster-patches.matches");
+    write_cluster_patches_like_tracks(state.node(id).expect("loaded").recon(), &patches);
+    state.adopt_current_cluster_patches(id, patches);
+    let reported = run(&mut state);
+    ends_at(&reported, "read .sift files", 0.55);
+    ends_at(&reported, "read cluster patches", 0.75);
     let guided = reported.last_in("guided");
-    assert!(0.6 < guided && guided < 0.9, "guided ends at {guided}");
+    assert!(0.76 < guided && guided < 0.95, "guided ends at {guided}");
 
     std::fs::remove_file(&paths[1]).unwrap();
-    let reported = run();
+    let reported = run(&mut state);
     assert_eq!(reported.counts_in("read .sift files"), []);
+    ends_at(&reported, "read cluster patches", 0.5 + 0.5 * 4.0 / 9.0);
+
+    state.close_index_files(id).expect("a file is open");
+    let reported = run(&mut state);
     // The points source, the first stage after the decode, is a small part of
     // the find, so it ends short of where a share for the reads would.
     let after_decode = reported

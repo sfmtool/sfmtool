@@ -1327,19 +1327,23 @@ nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` and `Create
-track at pixel` split the half the decode leaves again, 1 part in 10 to their
-reads of the `.sift` files, which count to the end of their range too, and the
-other 9 to the find or the cascade, since that is most of the run
-(`READ_AND_FIND` in
-[bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs),
-`READ_AND_BUILD` in
-[bench/track_at_pixel.rs](../../crates/sfm-explorer/src/bench/track_at_pixel.rs)).
-`Find nearby tracks` reads no `.sift` file when one is missing, and `Create
-track at pixel` reads none when there is no current SIFT index; the find or the
-cascade then has the whole half. Within its share the find gives each of its
-stages one ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md));
-the cascade reports no fraction, so the bar stands where the reads, or the
-decode when nothing is read, left it until the task ends.
+track at pixel` split the half the decode leaves again (`READS_AND_STEP` in
+[bench/track_at_pixel.rs](../../crates/sfm-explorer/src/bench/track_at_pixel.rs)):
+1 part in 10 to their reads of the `.sift` files, which count to the end of
+their range too, 4 to the read of the cluster patches, and 5 to the find or the
+cascade. The read of the cluster patches reports nothing until it is over, when
+the bar moves to the end of its share. Its 4 parts lie between what it takes on
+`dino_dog_toy`'s 85 images at up to 2,500 features an image, 12 to 20 percent
+of the three stages' time, and at up to 30,000, 62 to 75 percent.
+
+A read that the run does not make has no share, and the other stages divide the
+half by their own parts. The cluster patches are read when the node's file is
+current. `Find nearby tracks` reads no `.sift` file when one is missing, and
+`Create track at pixel` reads none when there is no current SIFT index. Within
+its share the find gives each of its stages one
+([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md)); the cascade
+reports no fraction, so the bar stands where the reads, or the decode when
+nothing is read, left it until the task ends.
 
 ## Rust API
 

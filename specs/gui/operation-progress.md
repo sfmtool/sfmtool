@@ -476,8 +476,13 @@ shows a synthesised percentage
 ([background-tasks.md](background-tasks.md)), so the bar is held
 to what it can honestly claim:
 
-- **A stage that reports nothing still advances the bar when it ends.** The bar
-  steps at every phase boundary, because something did finish.
+- **A stage that reports nothing advances the bar when it ends only if its
+  caller says so.** The end of a phase moves nothing: a phase and a split are
+  independent, so a phase can close on a range that later stages still share.
+  The caller that split the range calls `set_fraction(1.0)` on the silent
+  stage's share once the stage has returned, and the bar then steps to the end
+  of that share, because something did finish. Without that call the bar stands
+  still until a later stage reports.
 - **Smooth movement happens only where a call actually reports counts.** Nothing
   interpolates across a stage that is silent.
 - **If nothing underneath reports at all, nothing is measured**, and there is only a band that
