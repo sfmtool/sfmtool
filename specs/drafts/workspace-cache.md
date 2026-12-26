@@ -1012,8 +1012,9 @@ mipmaps had". The command's shape below is the draft's proposal.
 ([ws-mipmaps-command.md § "Orphans"](../cli/workspace/ws-mipmaps-command.md#orphans),
 `prune_mipmaps` in
 [`prune.rs`](../../crates/sfmtool-core/src/camera/mipmap/prune.rs)). Both options are
-there today. The one option of that command that has been removed, `--enable`, wrote
-the workspace's settings and deleted nothing. The viewer deletes no mip level file.
+there today. The options of that command that have been removed, `--enable` and the three
+that gave it values, wrote the workspace's settings and deleted nothing. The viewer
+deletes no mip level file.
 The other commands of the group are `sfm ws init` and `sfm ws upgrade`, and neither
 removes files.
 
@@ -1455,7 +1456,10 @@ the slow queue"). For a quick step neither fixed queue is good:
 started: the slow queue where a file the step reads is missing or an image that could
 have a `.sift` file has none, and the fast queue otherwise. With the kept key of the
 node's images, which its rows in the Scene tree need too, that costs one stat per image
-and one for each entry. It opens no file. The task stays in the queue it was given. In
+and one for each entry, and opens no file. Where no key is kept yet, or a `.sift` file has
+changed, the metadata of the `.sift` files is read first
+([Identity and staleness](#identity-and-staleness)). The task stays in the queue it was
+given. In
 the slow queue a build is also the task whose phases are listed, unless a person chose
 another.
 
@@ -1466,7 +1470,8 @@ because an entry is there and the cache takes it as missing when it opens it
 - **An entry that another task has built meanwhile** is found and not built again. The
   step then does its quick work in the slow queue.
 - **An entry that is gone or not usable** is built by the run in the fast queue. This is
-  the one case where a build is not in the slow queue. The alternative is to fail and ask
+  the one case where a build is not in the slow queue. It departs from the maintainer's
+  decision and is only the draft's proposal. The alternative is to fail and ask
   the person to start the step again, which gives them nothing but a second click. The case
   is rare, the build is shown like any other, and it can be cancelled.
 
@@ -1790,8 +1795,8 @@ Each step is one PR and leaves every surface working.
    the specs, the glossary and this repository's `.gitignore` change with it. This
    step and step 2 do not need step 1.
 4. **The index in the cache, built on demand.** Add `sift_index` with the open
-   file, the kept key and the keypoints, and with `build_missing`. A run that reads
-   the index gets it from the cache, in the viewer and in Python, where the
+   file, the kept key and the keypoints, and with `build_missing`. An op run that
+   reads the index gets it from the cache, in the viewer and in Python, where the
    `WorkspaceCache` is made for the call around the caller's photographs. So a
    miss is built from here on, though ops still receive prepared resources. The
    phases `build SIFT features` and `build SIFT index`, and the queue's line that
@@ -1847,7 +1852,7 @@ Each step is one PR and leaves every surface working.
     `specs/cli/workspace/` with its row in [cli/README.md](../cli/README.md), and tests.
     `cli.COMMANDS` has a row for the group `ws` and needs none for a command in it.
     AGENTS.md, which counts the subcommands of `ws`, changes too. This needs step 8, and
-    can come before steps 9 to 11, since files accumulate from step 4 on.
+    can come before steps 9 to 11, since files accumulate from step 3 on.
 13. **Later, each on its own**: `read_photograph`, with the first op whose
     workers load while they work; more kinds of entry; and a shared budget if a
     measurement asks for it.
