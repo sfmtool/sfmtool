@@ -18,6 +18,7 @@ from pathlib import Path
 
 import click
 
+from .._progress import _poll_counts
 from ._db_populate import _compute_descriptor_distances, _fill_sift_hashes
 
 
@@ -51,7 +52,9 @@ def _run_derive_pairs(
     source_meta = source["metadata"]
     source_hash = source["content_hash"]["content_xxh128"]
 
-    pairs_data = pairs_from_matches(source)
+    # Every few seconds, the clusters expanded so far.
+    with _poll_counts(click.echo) as progress:
+        pairs_data = pairs_from_matches(source, progress=progress)
     source_names = list(source["image_names"])
     derived_pair_count = len(pairs_data["image_index_pairs"])
     click.echo(

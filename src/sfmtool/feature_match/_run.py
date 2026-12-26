@@ -19,6 +19,7 @@ from pathlib import Path
 import click
 import numpy as np
 
+from .._progress import _poll_counts
 from .._sfmr_naming import _generate_image_descriptor
 from ..workspace import image_name_order
 from ._db_populate import (
@@ -581,15 +582,18 @@ def _materialize_clusters(
     """
     from ._cluster_matching import cluster_match
 
-    clusters, pairs = cluster_match(
-        image_paths,
-        sift_paths,
-        d=d,
-        alpha=alpha,
-        min_size=min_size,
-        preset=preset,
-        max_feature_count=max_feature_count,
-    )
+    # Every few seconds, the descriptors or clusters handled so far.
+    with _poll_counts(click.echo) as progress:
+        clusters, pairs = cluster_match(
+            image_paths,
+            sift_paths,
+            d=d,
+            alpha=alpha,
+            min_size=min_size,
+            preset=preset,
+            max_feature_count=max_feature_count,
+            progress=progress,
+        )
     cluster_count = len(clusters.cluster_starts) - 1
     click.echo(
         f"Materialized {cluster_count} track clusters: "

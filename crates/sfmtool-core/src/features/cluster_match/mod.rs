@@ -27,6 +27,7 @@ mod tests;
 pub mod covisibility;
 
 use std::borrow::Cow;
+use std::sync::{Mutex, PoisonError};
 
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
 use rayon::prelude::*;
@@ -44,6 +45,19 @@ use crate::progress::{Cancelled, Progress};
 /// precedent).
 static CLUSTER_TIMING: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var_os("SFMTOOL_CLUSTER_TIMING").is_some());
+
+/// Corpus rows, or matches, handled between two reports of progress and two
+/// checks for cancellation: a few milliseconds of the serial passes, and one
+/// unit of work of the parallel one.
+const ROWS_PER_REPORT: usize = 1 << 16;
+
+/// Clusters expanded into matches between two reports of progress: one unit
+/// of work of the parallel expansion.
+const CLUSTERS_PER_REPORT: usize = 1 << 9;
+
+/// The most blocks of consecutive lower images the matches are sorted in: one
+/// unit of work of the sort.
+const SORT_BLOCKS: usize = 1 << 8;
 
 /// Tuning for the background-floor matcher. `Default` is the production config.
 /// The k-NN query width is derived, not configured: `d + 1` (self + the `d`
@@ -242,10 +256,9 @@ fn l2_distance(a: ArrayView1<'_, u8>, b: ArrayView1<'_, u8>) -> f32 {
 ///
 /// `progress` is split between three phases: `forest build`, which reports
 /// the build's fraction of points placed, `neighbour search`, which reports
-/// the self-join's count of `descriptor` queries answered, and `clustering`.
-/// A cancel stops the build or the search and returns
-/// [`ClusterMatchError::Cancelled`]; the clustering after the search is a
-/// fraction of the time and is not interrupted.
+/// the self-join's count of `descriptor` queries answered, and `clustering`,
+/// which [`background_floor_clusters_from_neighbors`] reports into. A cancel
+/// stops whichever is running and returns [`ClusterMatchError::Cancelled`].
 pub fn background_floor_clusters(
     descriptors: ArrayView2<'_, u8>,
     image_starts: &[u32],
@@ -294,8 +307,8 @@ pub fn background_floor_clusters(
             t_query.as_secs_f64() * 1e3
         );
     }
-    let _phase = cluster_progress.phase("clustering");
-    let clusters = background_floor_clusters_from_neighbors(
+    let phase = cluster_progress.phase("clustering");
+    background_floor_clusters_from_neighbors(
         n,
         image_starts,
         params,
@@ -304,9 +317,8 @@ pub fn background_floor_clusters(
             distances_sq,
             width: k,
         },
-    )?;
-    cluster_progress.set_fraction(1.0);
-    Ok(clusters)
+        &phase,
+    )
 }
 
 /// Why [`background_floor_clusters_lazy`] produced no clusters.
@@ -314,9 +326,29 @@ pub fn background_floor_clusters(
 pub enum LazyClusterError {
     /// The inputs disagree with each other or with the corpus.
     Cluster(ClusterMatchError),
-    /// Reading the `.kdf` failed, or the join was cancelled
-    /// ([`KdfError::Cancelled`]).
+    /// Reading the `.kdf` failed.
     Kdf(KdfError),
+    /// The `progress` the matcher was given was cancelled, in the join or in
+    /// the clustering after it.
+    Cancelled,
+}
+
+impl From<ClusterMatchError> for LazyClusterError {
+    fn from(error: ClusterMatchError) -> Self {
+        match error {
+            ClusterMatchError::Cancelled => Self::Cancelled,
+            error => Self::Cluster(error),
+        }
+    }
+}
+
+impl From<KdfError> for LazyClusterError {
+    fn from(error: KdfError) -> Self {
+        match error {
+            KdfError::Cancelled(_) => Self::Cancelled,
+            error => Self::Kdf(error),
+        }
+    }
 }
 
 impl std::fmt::Display for LazyClusterError {
@@ -324,6 +356,7 @@ impl std::fmt::Display for LazyClusterError {
         match self {
             Self::Cluster(e) => e.fmt(f),
             Self::Kdf(e) => e.fmt(f),
+            Self::Cancelled => ClusterMatchError::Cancelled.fmt(f),
         }
     }
 }
@@ -345,10 +378,11 @@ impl std::error::Error for LazyClusterError {}
 /// it is always the caller's. The inputs are checked before the join, so a
 /// `d` the corpus cannot hold is refused without a search.
 ///
-/// `progress` receives the join's count of answered queries, and a cancel
-/// stops the join and returns [`KdfError::Cancelled`] inside
-/// [`LazyClusterError::Kdf`]. The clustering after the join is a fraction of
-/// its time and is not interrupted.
+/// `progress` is split between two phases, named as
+/// [`background_floor_clusters`] names them: `neighbour search`, which reports
+/// the join's count of `descriptor` queries answered, and `clustering`. A
+/// cancel stops whichever is running and returns
+/// [`LazyClusterError::Cancelled`].
 pub fn background_floor_clusters_lazy(
     forest: &LazyKdForestU8,
     image_starts: &[u32],
@@ -356,12 +390,15 @@ pub fn background_floor_clusters_lazy(
     progress: &Progress<'_>,
 ) -> Result<Clusters, LazyClusterError> {
     let n = forest.len();
-    validate_floor_corpus(n, image_starts, params).map_err(LazyClusterError::Cluster)?;
+    validate_floor_corpus(n, image_starts, params)?;
     let k = params.d + 1;
-    let (indexes, distances_sq) = forest
-        .self_join_with_distances(k, params.forest.max_leaf_checks, None, progress)
-        .map_err(LazyClusterError::Kdf)?;
-    background_floor_clusters_from_neighbors(
+    let [search_progress, cluster_progress] = progress.split([0.95, 0.05]);
+    let (indexes, distances_sq) = {
+        let phase = search_progress.phase("neighbour search");
+        forest.self_join_with_distances(k, params.forest.max_leaf_checks, None, &phase)?
+    };
+    let phase = cluster_progress.phase("clustering");
+    Ok(background_floor_clusters_from_neighbors(
         n,
         image_starts,
         params,
@@ -370,8 +407,8 @@ pub fn background_floor_clusters_lazy(
             distances_sq,
             width: k,
         },
-    )
-    .map_err(LazyClusterError::Cluster)
+        &phase,
+    )?)
 }
 
 fn validate_floor_corpus(
@@ -424,11 +461,17 @@ pub struct NeighborTable {
 /// is what lets the same clustering run over a table from the in-memory forest
 /// or from a file-backed one, and it means a corpus too large to hold can still
 /// be clustered once its neighbours are known.
+///
+/// `progress` receives the fraction of rows whose candidates are gathered, and
+/// then the count of `descriptor` rows visited as seeds. A cancel returns
+/// [`ClusterMatchError::Cancelled`]; it is checked every 65,536 rows of either
+/// pass, and between the two.
 pub fn background_floor_clusters_from_neighbors(
     n: usize,
     image_starts: &[u32],
     params: &BackgroundFloorParams,
     neighbors: &NeighborTable,
+    progress: &Progress<'_>,
 ) -> Result<Clusters, ClusterMatchError> {
     validate_floor_corpus(n, image_starts, params)?;
     let k = params.d + 1;
@@ -462,6 +505,7 @@ pub fn background_floor_clusters_from_neighbors(
         image_of[lo..hi].fill(img as u32);
     }
 
+    let [radius_progress, seed_progress] = progress.split([0.35, 0.65]);
     let timing = *CLUSTER_TIMING;
     let t = std::time::Instant::now();
 
@@ -472,32 +516,50 @@ pub fn background_floor_clusters_from_neighbors(
     // the `k` columns can be a kept candidate, so `d` slots would not suffice.
     let d = params.d;
     let alpha = params.alpha;
-    let mut cand = vec![u32::MAX; n * k];
-    let mut cand_dist = vec![f32::INFINITY; n * k];
+    // Only the first `cand_count[i]` slots of row `i` are ever read, so the
+    // buffers start as zeroed memory, which the system maps as the parallel
+    // pass first touches it, rather than filled in one serial pass that no
+    // cancel could stop.
+    let mut cand = vec![0u32; n * k];
+    let mut cand_dist = vec![0f32; n * k];
     let mut cand_count = vec![0u32; n];
-    cand.par_chunks_mut(k)
-        .zip(cand_dist.par_chunks_mut(k))
-        .zip(cand_count.par_iter_mut())
+    // The rows are counted and reported under one lock, so the fractions reach
+    // the sink in increasing order whichever worker finishes a chunk.
+    let gathered = Mutex::new(0usize);
+    cand.par_chunks_mut(ROWS_PER_REPORT * k)
+        .zip(cand_dist.par_chunks_mut(ROWS_PER_REPORT * k))
+        .zip(cand_count.par_chunks_mut(ROWS_PER_REPORT))
         .enumerate()
-        .for_each(|(i, ((crow, drow), ccount))| {
-            // An infinite floor (forest miss at the background rank) keeps
-            // nothing — the radius test below never passes.
-            let radius = alpha * dist_sq[i * k + d].sqrt();
-            let mut m = 0;
-            for c in 0..k {
-                let j = idx[i * k + c];
-                if j == u32::MAX || j as usize == i || image_of[j as usize] == image_of[i] {
-                    continue;
+        .try_for_each(|(chunk, ((crows, drows), ccounts))| {
+            radius_progress.check_cancel()?;
+            let rows = crows
+                .chunks_exact_mut(k)
+                .zip(drows.chunks_exact_mut(k))
+                .zip(ccounts.iter_mut());
+            for (i, ((crow, drow), ccount)) in (chunk * ROWS_PER_REPORT..).zip(rows) {
+                // An infinite floor (forest miss at the background rank) keeps
+                // nothing — the radius test below never passes.
+                let radius = alpha * dist_sq[i * k + d].sqrt();
+                let mut m = 0;
+                for c in 0..k {
+                    let j = idx[i * k + c];
+                    if j == u32::MAX || j as usize == i || image_of[j as usize] == image_of[i] {
+                        continue;
+                    }
+                    let dist = dist_sq[i * k + c].sqrt();
+                    if dist <= radius {
+                        crow[m] = j;
+                        drow[m] = dist;
+                        m += 1;
+                    }
                 }
-                let dist = dist_sq[i * k + c].sqrt();
-                if dist <= radius {
-                    crow[m] = j;
-                    drow[m] = dist;
-                    m += 1;
-                }
+                *ccount = m as u32;
             }
-            *ccount = m as u32;
-        });
+            let mut gathered = gathered.lock().unwrap_or_else(PoisonError::into_inner);
+            *gathered += ccounts.len();
+            radius_progress.set_fraction(*gathered as f32 / n as f32);
+            Ok::<_, Cancelled>(())
+        })?;
 
     let t_radius = t.elapsed();
     let t = std::time::Instant::now();
@@ -505,12 +567,23 @@ pub fn background_floor_clusters_from_neighbors(
     // Density-ordered seeding: walk rows densest-first (row index breaks ties,
     // so the order — and the result — is deterministic), claiming members into
     // a hard partition.
-    let mut order: Vec<u32> = (0..n as u32).collect();
-    order.par_sort_unstable_by(|&a, &b| {
-        cand_count[b as usize]
-            .cmp(&cand_count[a as usize])
-            .then(a.cmp(&b))
-    });
+    // A row has at most `k` candidates, so one counting pass sorts them:
+    // `next[c]` is where the next row with `c` candidates goes.
+    seed_progress.check_cancel()?;
+    let mut next = vec![0usize; k + 1];
+    for &count in &cand_count {
+        next[count as usize] += 1;
+    }
+    let mut start = 0;
+    for slot in next.iter_mut().rev() {
+        start += std::mem::replace(slot, start);
+    }
+    let mut order = vec![0u32; n];
+    for (row, &count) in cand_count.iter().enumerate() {
+        let slot = &mut next[count as usize];
+        order[*slot] = row as u32;
+        *slot += 1;
+    }
 
     let mut claimed = vec![false; n];
     let mut cluster_starts: Vec<u32> = vec![0];
@@ -519,45 +592,51 @@ pub fn background_floor_clusters_from_neighbors(
     // Scratch: (image, distance to seed, row) — at most one entry per image.
     let mut members: Vec<(u32, f32, u32)> = Vec::with_capacity(d + 1);
 
-    for &s in &order {
-        let si = s as usize;
-        if claimed[si] {
-            continue;
-        }
-        members.clear();
-        members.push((image_of[si], 0.0, s));
-        let count = cand_count[si] as usize;
-        for c in 0..count {
-            let j = cand[si * k + c];
-            if claimed[j as usize] {
+    let mut visited = 0usize;
+    for seeds in order.chunks(ROWS_PER_REPORT) {
+        seed_progress.check_cancel()?;
+        for &s in seeds {
+            let si = s as usize;
+            if claimed[si] {
                 continue;
             }
-            let dist = cand_dist[si * k + c];
-            let image = image_of[j as usize];
-            // One feature per image: keep the nearest to the seed, breaking
-            // distance ties by the smaller row index.
-            match members.iter_mut().find(|m| m.0 == image) {
-                Some(existing) => {
-                    if (dist, j) < (existing.1, existing.2) {
-                        existing.1 = dist;
-                        existing.2 = j;
-                    }
+            members.clear();
+            members.push((image_of[si], 0.0, s));
+            let count = cand_count[si] as usize;
+            for c in 0..count {
+                let j = cand[si * k + c];
+                if claimed[j as usize] {
+                    continue;
                 }
-                None => members.push((image, dist, j)),
+                let dist = cand_dist[si * k + c];
+                let image = image_of[j as usize];
+                // One feature per image: keep the nearest to the seed, breaking
+                // distance ties by the smaller row index.
+                match members.iter_mut().find(|m| m.0 == image) {
+                    Some(existing) => {
+                        if (dist, j) < (existing.1, existing.2) {
+                            existing.1 = dist;
+                            existing.2 = j;
+                        }
+                    }
+                    None => members.push((image, dist, j)),
+                }
             }
-        }
 
-        if members.len() >= params.min_size {
-            members.sort_unstable_by_key(|m| m.0);
-            for &(image, _, row) in &members {
-                claimed[row as usize] = true;
-                member_images.push(image);
-                member_features.push(row - image_starts[image as usize]);
+            if members.len() >= params.min_size {
+                members.sort_unstable_by_key(|m| m.0);
+                for &(image, _, row) in &members {
+                    claimed[row as usize] = true;
+                    member_images.push(image);
+                    member_features.push(row - image_starts[image as usize]);
+                }
+                cluster_starts.push(member_images.len() as u32);
+            } else {
+                claimed[si] = true;
             }
-            cluster_starts.push(member_images.len() as u32);
-        } else {
-            claimed[si] = true;
         }
+        visited += seeds.len();
+        seed_progress.count(visited as u64, Some(n as u64), "descriptor");
     }
 
     if timing {
@@ -579,6 +658,10 @@ pub fn background_floor_clusters_from_neighbors(
     })
 }
 
+/// A match as [`clusters_to_pair_matches`] sorts it: the lower and the higher
+/// image, the feature index in each, and the descriptor distance.
+type Match = (u32, u32, u32, u32, f32);
+
 /// Derived view: expand clusters into cross-image matches, bucketed by image
 /// pair. Every pair of members of one cluster that lie on different images is
 /// one match, with the lower image first; members on one image give none. A
@@ -597,10 +680,17 @@ pub fn background_floor_clusters_from_neighbors(
 /// image of `image_starts` and a feature within that image's rows
 /// ([`ClusterMatchError::MemberOutOfRange`]). The `Clusters` arrays may have
 /// any memory layout.
+///
+/// `progress` receives the count of `clusters` expanded, and then the
+/// fraction of the matches sorted and grouped by image pair. A cancel returns
+/// [`ClusterMatchError::Cancelled`]; it is checked for each cluster member,
+/// before each block of matches is sorted, and at most every 65,536 matches
+/// grouped.
 pub fn clusters_to_pair_matches(
     clusters: &Clusters,
     descriptors: ArrayView2<'_, u8>,
     image_starts: &[u32],
+    progress: &Progress<'_>,
 ) -> Result<PairMatches, ClusterMatchError> {
     let timing = *CLUSTER_TIMING;
     let t0 = std::time::Instant::now();
@@ -641,51 +731,103 @@ pub fn clusters_to_pair_matches(
     }
     let n_clusters = starts.len() - 1;
 
+    let [expand_progress, sort_progress, group_progress] = progress.split([0.35, 0.35, 0.3]);
+
     // A cluster may list its members in any order and hold several members of
     // one image, so each member pair on two images is put lower image first,
-    // and a pair on one image gives no match.
-    let mut edges: Vec<(u32, u32, u32, u32, f32)> = (0..n_clusters)
+    // and a pair on one image gives no match. The clusters are counted and
+    // reported under one lock, so the counts reach the sink in increasing
+    // order whichever worker finishes a chunk.
+    let expanded = Mutex::new(0usize);
+    let chunks: Vec<Vec<Match>> = (0..n_clusters)
+        .step_by(CLUSTERS_PER_REPORT)
+        .collect::<Vec<_>>()
         .into_par_iter()
-        .flat_map_iter(|c| {
-            let lo = starts[c] as usize;
-            let hi = starts[c + 1] as usize;
-            (lo..hi).flat_map(move |a| {
-                ((a + 1)..hi).filter_map(move |b| {
-                    let (a, b) = match images[a].cmp(&images[b]) {
-                        std::cmp::Ordering::Less => (a, b),
-                        std::cmp::Ordering::Greater => (b, a),
-                        std::cmp::Ordering::Equal => return None,
-                    };
-                    // In range: every member was checked above.
-                    let row_a = image_starts[images[a] as usize] as usize + features[a] as usize;
-                    let row_b = image_starts[images[b] as usize] as usize + features[b] as usize;
-                    let dist = l2_distance(descriptors.row(row_a), descriptors.row(row_b));
-                    Some((images[a], images[b], features[a], features[b], dist))
-                })
-            })
+        .map(|first| {
+            let end = (first + CLUSTERS_PER_REPORT).min(n_clusters);
+            let mut edges = Vec::new();
+            for c in first..end {
+                let hi = starts[c + 1] as usize;
+                for a in starts[c] as usize..hi {
+                    expand_progress.check_cancel()?;
+                    edges.extend(((a + 1)..hi).filter_map(|b| {
+                        let (a, b) = match images[a].cmp(&images[b]) {
+                            std::cmp::Ordering::Less => (a, b),
+                            std::cmp::Ordering::Greater => (b, a),
+                            std::cmp::Ordering::Equal => return None,
+                        };
+                        // In range: every member was checked above.
+                        let row_a =
+                            image_starts[images[a] as usize] as usize + features[a] as usize;
+                        let row_b =
+                            image_starts[images[b] as usize] as usize + features[b] as usize;
+                        let dist = l2_distance(descriptors.row(row_a), descriptors.row(row_b));
+                        Some((images[a], images[b], features[a], features[b], dist))
+                    }));
+                }
+            }
+            // So that each block of lower images is one slice of the chunk.
+            edges.sort_unstable_by_key(|edge: &Match| edge.0);
+            let mut expanded = expanded.lock().unwrap_or_else(PoisonError::into_inner);
+            *expanded += end - first;
+            expand_progress.count(*expanded as u64, Some(n_clusters as u64), "clusters");
+            Ok(edges)
         })
-        .collect();
+        .collect::<Result<_, Cancelled>>()?;
 
-    edges.par_sort_unstable_by(|x, y| (x.0, x.1, x.2, x.3).cmp(&(y.0, y.1, y.2, y.3)));
+    // Sort by image pair and then feature indexes, each block of lower images
+    // on its own, so that a cancel is seen between blocks.
+    let images_per_block = n_images.div_ceil(SORT_BLOCKS);
+    let firsts: Vec<usize> = (0..n_images).step_by(images_per_block).collect();
+    let sorted = Mutex::new(0usize);
+    let blocks: Vec<Vec<Match>> = firsts
+        .par_iter()
+        .map(|&first| {
+            let mut edges = Vec::new();
+            for chunk in &chunks {
+                sort_progress.check_cancel()?;
+                let start = chunk.partition_point(|edge| (edge.0 as usize) < first);
+                let rest = &chunk[start..];
+                let len = rest.partition_point(|edge| (edge.0 as usize) < first + images_per_block);
+                edges.extend_from_slice(&rest[..len]);
+            }
+            edges.sort_unstable_by_key(|edge| (edge.0, edge.1, edge.2, edge.3));
+            let mut sorted = sorted.lock().unwrap_or_else(PoisonError::into_inner);
+            *sorted += 1;
+            sort_progress.set_fraction(*sorted as f32 / firsts.len() as f32);
+            Ok(edges)
+        })
+        .collect::<Result<_, Cancelled>>()?;
+    drop(chunks);
 
+    let match_total: usize = blocks.iter().map(Vec::len).sum();
     let mut image_index_pairs: Vec<u32> = Vec::new();
     let mut match_counts: Vec<u32> = Vec::new();
-    let mut match_feature_indexes: Vec<u32> = Vec::with_capacity(edges.len() * 2);
-    let mut match_descriptor_distances: Vec<f32> = Vec::with_capacity(edges.len());
+    let mut match_feature_indexes: Vec<u32> = Vec::with_capacity(match_total * 2);
+    let mut match_descriptor_distances: Vec<f32> = Vec::with_capacity(match_total);
 
-    for &(img_lo, img_hi, feat_lo, feat_hi, dist) in &edges {
-        let is_new_pair = match image_index_pairs.rchunks(2).next() {
-            Some(last) => last != [img_lo, img_hi],
-            None => true,
-        };
-        if is_new_pair {
-            image_index_pairs.extend([img_lo, img_hi]);
-            match_counts.push(0);
+    for group in blocks
+        .iter()
+        .flat_map(|block| block.chunks(ROWS_PER_REPORT))
+    {
+        group_progress.check_cancel()?;
+        for &(img_lo, img_hi, feat_lo, feat_hi, dist) in group {
+            let is_new_pair = match image_index_pairs.rchunks(2).next() {
+                Some(last) => last != [img_lo, img_hi],
+                None => true,
+            };
+            if is_new_pair {
+                image_index_pairs.extend([img_lo, img_hi]);
+                match_counts.push(0);
+            }
+            *match_counts.last_mut().unwrap() += 1;
+            match_feature_indexes.extend([feat_lo, feat_hi]);
+            match_descriptor_distances.push(dist);
         }
-        *match_counts.last_mut().unwrap() += 1;
-        match_feature_indexes.extend([feat_lo, feat_hi]);
-        match_descriptor_distances.push(dist);
+        group_progress.set_fraction(match_descriptor_distances.len() as f32 / match_total as f32);
     }
+    // For clusters that give no match, whose loop reports nothing.
+    group_progress.set_fraction(1.0);
 
     let pair_count = match_counts.len();
     let match_count = match_descriptor_distances.len();

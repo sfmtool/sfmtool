@@ -339,6 +339,7 @@ def _setup_for_sfm_from_matches(
     """
     import numpy as np
 
+    from .._progress import _poll_counts
     from .._sfmtool.fileio import read_matches
     from ..feature_match import pairs_from_matches
 
@@ -351,7 +352,8 @@ def _setup_for_sfm_from_matches(
     # The single pairwise view: stored pairs verbatim, or the canonical
     # cluster expansion for cluster-bearing files (descriptor distances are
     # not needed to populate the DB).
-    pairs_data = pairs_from_matches(matches_data)
+    with _poll_counts(print) as progress:
+        pairs_data = pairs_from_matches(matches_data, progress=progress)
 
     metadata = matches_data["metadata"]
     ws_meta = metadata["workspace"]
@@ -482,10 +484,12 @@ def _write_matches_to_db(
     """
     import numpy as np
 
+    from .._progress import _poll_counts
     from ..feature_match import pairs_from_matches
 
     if pairs_data is None:
-        pairs_data = pairs_from_matches(matches_data)
+        with _poll_counts(print) as progress:
+            pairs_data = pairs_from_matches(matches_data, progress=progress)
 
     with pycolmap.Database.open(db_path) as db:
         db_images = db.read_all_images()

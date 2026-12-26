@@ -15,8 +15,9 @@ expansion) happens in Rust; see ``specs/core/features/track-cluster-matching.md`
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -25,6 +26,9 @@ from .._sfmtool.matching import (
     clusters_to_pair_matches as _rust_clusters_to_pair_matches,
 )
 from ..fileio import SiftFile
+
+if TYPE_CHECKING:
+    from ..progress import Progress
 
 
 class ClusterSet(NamedTuple):
@@ -53,6 +57,7 @@ def cluster_match(
     min_size: int = 2,
     preset: str = "accurate",
     max_feature_count: int | None = None,
+    progress: "Progress | None" = None,
 ) -> tuple[ClusterSet, PairArrays]:
     """Run the background-floor matcher over every image's SIFT descriptors.
 
@@ -64,6 +69,10 @@ def cluster_match(
     (cluster_starts, member_images, member_features — the primary artefact) and
     the four parallel pair arrays (image_index_pairs, match_counts,
     match_feature_indexes, match_descriptor_distances) for the .matches writer.
+
+    ``progress`` receives the matcher's phases, ``forest build``,
+    ``neighbour search`` and ``clustering``, then ``pair expansion``, with the
+    counts each reports. Cancelling it raises ``InterruptedError``.
     """
     assert len(image_paths) == len(sift_paths)
 
@@ -84,6 +93,10 @@ def cluster_match(
     else:
         corpus = np.zeros((0, 128), dtype=np.uint8)
 
+    # The expansion takes a small part of the time of the build and search.
+    match_progress, pair_progress = (
+        (None, None) if progress is None else progress.split([0.95, 0.05])
+    )
     clusters = ClusterSet(
         *_rust_background_floor_clusters(
             corpus,
@@ -92,15 +105,22 @@ def cluster_match(
             alpha=alpha,
             min_size=min_size,
             preset=preset,
+            progress=match_progress,
         )
     )
-    pairs = PairArrays(
-        *_rust_clusters_to_pair_matches(
-            clusters.cluster_starts,
-            clusters.member_images,
-            clusters.member_features,
-            corpus,
-            image_starts,
+    with (
+        nullcontext()
+        if pair_progress is None
+        else pair_progress.phase("pair expansion")
+    ) as phase:
+        pairs = PairArrays(
+            *_rust_clusters_to_pair_matches(
+                clusters.cluster_starts,
+                clusters.member_images,
+                clusters.member_features,
+                corpus,
+                image_starts,
+                progress=phase,
+            )
         )
-    )
     return clusters, pairs

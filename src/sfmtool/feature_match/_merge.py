@@ -14,6 +14,7 @@ from pathlib import Path
 import click
 import numpy as np
 
+from .._progress import _poll_counts
 from ..workspace import image_name_order
 
 
@@ -59,7 +60,8 @@ def _run_merge(paths, output_path):
     for path in input_paths:
         click.echo(f"  Reading {path.name}...")
         data = read_matches(str(path))
-        pairs_view = pairs_from_matches(data)
+        with _poll_counts(click.echo) as progress:
+            pairs_view = pairs_from_matches(data, progress=progress)
         click.echo(
             f"    {data['metadata']['image_count']} images, "
             f"{len(pairs_view['image_index_pairs'])} pairs, "
