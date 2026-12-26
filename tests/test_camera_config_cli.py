@@ -46,13 +46,18 @@ def _seoul_bull_native_intrinsics() -> dict:
 
 def test_solve_uses_camera_config(isolated_seoul_bull_17_images):
     """End-to-end: drop a camera_config.json, run sfm solve, verify intrinsics
-    in the resulting .sfmr."""
+    in the resulting .sfmr.
+
+    The workspace keeps the first five images. The lens of the config is not
+    the images' own, and a solve of all 17 with it takes many times as long."""
     from click.testing import CliRunner
 
     from sfmtool.reconstruction import SfmrReconstruction
     from sfmtool.cli import main
 
     workspace_dir = isolated_seoul_bull_17_images[0].parent
+    for image in isolated_seoul_bull_17_images[5:]:
+        image.unlink()
 
     runner = CliRunner()
     result = runner.invoke(main, ["ws", "init", str(workspace_dir)])
@@ -70,12 +75,21 @@ def test_solve_uses_camera_config(isolated_seoul_bull_17_images):
     output_path = workspace_dir / "test_solve_with_camera_config.sfmr"
     result = runner.invoke(
         main,
-        ["solve", "-i", "--output", str(output_path), str(workspace_dir)],
+        [
+            "solve",
+            "-i",
+            "--seed",
+            "42",
+            "--output",
+            str(output_path),
+            str(workspace_dir),
+        ],
     )
     assert result.exit_code == 0, result.output
     assert output_path.exists()
 
     recon = SfmrReconstruction.load(output_path)
+    assert recon.image_count >= 3
     assert recon.camera_count >= 1
     cam = recon.cameras[0]
     cam_dict = cam.to_dict()
