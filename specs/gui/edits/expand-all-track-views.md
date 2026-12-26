@@ -248,7 +248,10 @@ that is switched on and absent ends `; the SIFT index was not asked: there
 is no index file` or `the index file is stale`; what the geometry search's
 placement of the candidates did (`added_moved`, `largest_move_px` and
 `refused_at_edge`), in the words of *Geometry Search*'s own sentence, left out
-where nothing moved and nothing was refused; and the points skipped
+where nothing moved and nothing was refused; how many of the index's added
+observations moved from the pixels its warps give and how far
+(`added_sift_index_moved` and `largest_sift_index_move_px`), as `; descriptor
+search: 1 moved 3.1 texels`, left out where none did; and the points skipped
 (`skipped`), by reason, a reason with no point left out, and the whole
 clause left out where no point was skipped. The reasons are those of
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)

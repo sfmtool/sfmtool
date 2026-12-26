@@ -1714,6 +1714,47 @@ fn a_descriptor_search_reads_the_index_s_rows_by_image_name() {
     assert!(apart < 0.01, "{apart} px apart");
 }
 
+/// At the track stage the search reads the photographs it places its candidates
+/// in, and no other: with that of an image it found gone it fails naming it,
+/// and with that of an image it neither found nor aligns to gone it runs.
+#[test]
+fn a_descriptor_search_reads_the_photographs_of_what_it_found() {
+    use crate::sift_index::tests as fixture;
+
+    for (gone, read) in [
+        (fixture::FOUND_IMAGE, true),
+        (fixture::UNINDEXED_IMAGE, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, id, label) = fixture::searchable(dir.path());
+        assert!(
+            !state
+                .bench_track(id, &label)
+                .expect("on the bench")
+                .observations
+                .iter()
+                .any(|o| o.image == gone),
+            "test setup: the track is aligned to image {gone}"
+        );
+        let (path, name) = {
+            let recon = state.node(id).expect("the node").recon();
+            let name = recon.image_set.images[gone as usize].name.clone();
+            (recon.workspace_dir.join(&name), name)
+        };
+        std::fs::remove_file(&path).expect("the photograph was there");
+        state.action_log.clear();
+        let before = versions(&state, id);
+        state
+            .start_bench_descriptor_search(id, &label, 0, None, None)
+            .expect("an index is open and the image has keypoints");
+        state.finish_background_tasks();
+        let rows = rows(&state);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].1.contains(&name), read, "{}", rows[0].1);
+        assert_eq!(versions(&state, id), before + usize::from(!read));
+    }
+}
+
 /// The search needs no SIFT index, comes home as one version and one
 /// `Bench` row, and finds what the photographs show.
 ///

@@ -726,7 +726,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           The report counts the observations added, the points that gained one \
                           out of those searched, the candidates, what each source added, how \
                           many of the added moved from the projection and how far, the images \
-                          refused at the edge of the search, and \
+                          refused at the edge of the search, how many of the index's moved \
+                          from the places its warps give and how far, and \
                           the points skipped and why, and values has the same counts by name; \
                           get_op_values gives what became of each point. A run that adds no \
                           observation makes a version that holds the same reconstruction and \

@@ -61,7 +61,8 @@ that read photographs poll the flag on either side of the decode and inside the
 kernels -- between the fit's rounds and between the views the localizer or
 geometry selector renders, which is where their widened searches spend their
 time. The descriptor search polls in front of the forest query and between the
-candidates it found; the geometry search polls around reference construction,
+candidates it found, and at the track stage around the decode of the photographs
+it places them in and inside each search; the geometry search polls around reference construction,
 between scored views, and between appended candidates. The adjustment polls
 between its rounds and its iterations, the
 conversion between its three stages and the images of its `.sift` read, the
