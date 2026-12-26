@@ -181,12 +181,14 @@ let run = op.run(&inputs, &params, &ctx, &progress)?;
   ([photograph-cache.md § "Implementation notes"](../core/camera/photograph-cache.md#implementation-notes)).
   So the loading is lazy per run, not per image. The alternative is that a
   kernel asks for each image when it first samples it, which would read nothing
-  for an image that no point reaches. It costs three things: workers that want
-  one photograph wait for its decode inside the kernel's loop, a missing file
-  fails the run after part of the work is done, and the kernels stop taking a
-  prepared `&[ProjectedImage]`. Tiles are already lazy below that: a photograph
-  the cache answers holds no tile, and reads an evicted one again when a kernel
-  samples it
+  for an image that no point reaches. It costs four things: workers that want
+  one photograph wait for its decode inside the kernel's loop, the decodes in
+  progress can exceed the build budget by one whole decode for each worker
+  ([photograph-cache.md § "The build budget"](../core/camera/photograph-cache.md#the-build-budget)),
+  a missing file fails the run after part of the work is done, and the kernels
+  stop taking a prepared `&[ProjectedImage]`. Tiles are already lazy below
+  that: a photograph the cache answers holds no tile, and reads an evicted one
+  again when a kernel samples it
   ([photograph-cache.md § "Reads through the cache"](../core/camera/photograph-cache.md#reads-through-the-cache)).
 - **An absent index is an answer and not an error**, as in
   [ops.md](../ops.md#why-it-is-shaped-this-way), because the op decides what
@@ -220,9 +222,13 @@ copies differ:
 | Viewer, [`ViewSources`](../../crates/sfm-explorer/src/state/edits.rs) | the step fails (`decode`), or the image is left out (`decode_available`) | not checked |
 | Python, [`ops/photographs.rs`](../../crates/sfmtool-py/src/ops/photographs.rs), and `ImagePyramidSet.read` in [`views.rs`](../../crates/sfmtool-py/src/patches/views.rs) | the call raises | the call raises |
 | Core, `ReadViews` in [`calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs), and the same reads written out in [`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs) and [`display_bitmaps.rs`](../../crates/sfmtool-core/src/patch/display_bitmaps.rs) | the image is left out | the image is left out |
+| Viewer, `pick_reference` in [`picks.rs`](../../crates/sfm-explorer/src/track_table_panel/picks.rs), for the images of one point, with one `get` each | the image is left out | the image is left out |
 
 `read_views` would replace these. The table shows it needs a way to leave
 images out, for the callers that do so; the op runs of today all fail instead.
+`ImagePyramidSet.read` also takes a list of paths, or a `workspace_dir` other
+than the reconstruction's. `read_views` serves neither, so those two forms
+would keep a read of their own.
 
 The viewer holds one photograph cache for the whole application
 (`AppState::photographs` in [`state.rs`](../../crates/sfm-explorer/src/state.rs)),
@@ -299,12 +305,14 @@ What is kept, and how:
 - **`MissingResource`** goes away, since a context always has a cache.
 - **A failed read would reach the surface as an `OpError`.** Today the surface
   reads the files, so the error is its own: Python raises
-  `FileNotFoundError`, `OSError`, `RuntimeError` or `ValueError` by what went
-  wrong. `OpError` would gain a variant that holds the `WorkspaceCacheError`,
-  for which `OpError::is_refusal` answers `false`, with `Cancelled` becoming
+  `FileNotFoundError`, `OSError`, `RuntimeError`, `ValueError` or, for an index
+  over a memory limit, `MemoryError`, by what went wrong. `OpError` would gain
+  a variant that holds the `WorkspaceCacheError`, for which
+  `OpError::is_refusal` answers `false`, with `Cancelled` becoming
   `OpError::Cancelled`. Python would raise the same exceptions from it.
   `OpError` is `Clone` and `PartialEq` and `KdfError` is neither, so the
-  variant needs a form of `KdfError` that is, such as its kind and message.
+  variant needs a form of `KdfError` that is, such as its kind, the kind of the
+  I/O error where it holds one, and its message.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 
@@ -571,20 +579,21 @@ Each step is one PR and leaves every surface working.
    `OpContext` beside the resources it prepares, with the index file's path, and
    `Op::run` receives the context beside its resources. `sfm xform` passes the
    cache and the path to every op step, and its report and the docstrings of
-   `sfmtool.ops` stop depending on `reads`, which step 4 empties. `cache=` of
-   `sfmtool.ops` takes the new class, and the constructor for supplied
-   photographs is added for `images=` and the tests of `sfmtool-ops`. No op
-   reads through the cache yet.
+   `sfmtool.ops` stop depending on `reads`, which step 4 empties.
+   `op_info(...)["reads"]` is removed here too, since after step 4 it would say
+   that an op which reads photographs reads nothing. `cache=` of `sfmtool.ops`
+   takes the new class, and the constructor for supplied photographs is added
+   for `images=` and the tests of `sfmtool-ops`. No op reads through the cache
+   yet.
 4. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`. A test
    checks that the results equal the ones before.
 5. **Remove the declarations**: `Op::Resources`, `Op::run_reads`, `Resources`,
    `OpReads`, `Resource`, `DynOp::reads`, `DynOp::run_reads`,
-   `OpContext::with_photographs`, `OpContext::with_sift_index`,
-   `OpError::MissingResource` and `op_info(...)["reads"]`, with the code in
-   each surface that used them, and the glossary's row **resource**. By then
-   every op declares `()`. `PhotographScope` stays, as the way an op lists the
-   images it reads.
+   `OpContext::with_photographs`, `OpContext::with_sift_index` and
+   `OpError::MissingResource`, with the code in each surface that used them,
+   and the glossary's row **resource**. By then every op declares `()`.
+   `PhotographScope` stays, as the way an op lists the images it reads.
 6. **Later, each on its own**: more kinds of entry, and a shared budget if a
    measurement asks for it.
 
