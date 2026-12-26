@@ -152,8 +152,8 @@ let pairs = clusters_to_pair_matches(&clusters, corpus.view(), &image_starts, &P
 
 The bindings require `uint8` descriptors of width 128 and `uint32` offsets
 (`TypeError` for a wrong dtype), reject `d = 0`, and map `ClusterMatchError` to
-`ValueError`, except `Cancelled`, which they raise as `InterruptedError`; the `.kdf` binding raises `OSError` for a malformed or
-damaged file. They release the GIL around the core call.
+`ValueError`, except `Cancelled`, which they raise as `InterruptedError`; the
+`.kdf` binding raises `OSError` for a malformed or damaged file. They release the GIL around the core call.
 `background_floor_clusters` and `clusters_to_pair_matches` run the call on a
 thread of its own and run Python's signal handlers every 50 ms while it runs,
 so Ctrl+C stops them with or without a `progress`.
@@ -167,8 +167,8 @@ matcher's three phases and then `pair expansion`. `sfm match --cluster` prints
 the newest count from it every 5 s, such as
 `    5242880/9797632 descriptor (53%)`, so a run whose steps end sooner prints
 none. `pairs_from_matches` takes a `progress` for its expansion too, and
-`sfm match --derive-pairs` and `--merge`, `sfm to-colmap-db` and
-`sfm inspect` print its count of `clusters` the same way, `sfm inspect` on
+`sfm match --derive-pairs` and `--merge`, `sfm to-colmap-db`,
+`sfm solve` from a `.matches` file and `sfm inspect` print its count of `clusters` the same way, `sfm inspect` on
 stderr.
 
 ### Defaults
@@ -525,9 +525,13 @@ rest with `pycolmap.verify_matches`. The Python functions `run_global_sfm` and
 - **Cancellation.** The clustering and the pair expansion each check their
   input in one pass before they first look at the cancel flag; over a table of
   9.8 million rows that took the clustering about 0.3 s. After it they look at
-  the flag between short pieces of work, and neither sorts the whole corpus or
-  all the matches in one call, since a parallel sort cannot be stopped. Seeds are put in order by a counting sort on their candidate count,
-  which is at most `d + 1`. The candidate buffers are allocated zeroed, not
+  the flag between pieces of work. The longest are the counting sort that puts
+  the seeds in order by their candidate count, which is at most `d + 1`, one
+  serial pass over the rows of a few tenths of a second at that size, and the
+  sort of one block of matches. A block holds the matches of at least one lower
+  image, so with two images it holds them all. A parallel sort of the whole
+  corpus or of all the matches would be one call that cannot be stopped. The
+  candidate buffers are allocated zeroed, not
   filled, because a serial fill of `2 × N × (d + 1)` values takes longer than
   the radius pass and could not be stopped either; only the first
   `cand_count` slots of a row are read.

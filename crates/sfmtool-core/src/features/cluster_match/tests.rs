@@ -834,3 +834,56 @@ fn the_lazy_matcher_reports_its_phases_and_stops_in_them_when_asked() {
         assert_eq!(lazy.member_features, eager.member_features);
     }
 }
+
+/// The row with the most candidates is seeded first, so it takes a row that
+/// an earlier row with fewer candidates would have taken.
+#[test]
+fn the_densest_row_is_seeded_first() {
+    let table = NeighborTable {
+        indexes: vec![0, 2, 1, 1, 2, 0, 2, 1, 3, 3, 2, 1],
+        distances_sq: [0.0, 1.0, 1.0].repeat(4),
+        width: 3,
+    };
+    let params = BackgroundFloorParams {
+        d: 2,
+        alpha: 1.0,
+        ..Default::default()
+    };
+    let clusters = background_floor_clusters_from_neighbors(
+        4,
+        &[0, 2, 3, 4],
+        &params,
+        &table,
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(clusters.cluster_starts.to_vec(), [0, 3]);
+    assert_eq!(clusters.member_images.to_vec(), [0, 1, 2]);
+    assert_eq!(clusters.member_features.to_vec(), [1, 0, 0]);
+}
+
+/// Past `SORT_BLOCKS` images a block of the sort holds several lower images,
+/// and every match still comes out once, in order.
+#[test]
+fn conversion_sorts_more_images_than_blocks() {
+    let n_images = 2 * SORT_BLOCKS as u32 + 88;
+    let last = n_images - 1;
+    // One match of each other image with the last, the highest image first.
+    let clusters = clusters_of(
+        (0..n_images).map(|cluster| 2 * cluster).collect(),
+        (0..last).rev().flat_map(|image| [image, last]).collect(),
+        vec![0; 2 * last as usize],
+    );
+    let image_starts: Vec<u32> = (0..=n_images).collect();
+    let descriptors = Array2::<u8>::zeros((n_images as usize, 1));
+    let pairs = clusters_to_pair_matches(
+        &clusters,
+        descriptors.view(),
+        &image_starts,
+        &Progress::none(),
+    )
+    .unwrap();
+    let expected: Vec<[u32; 2]> = (0..last).map(|image| [image, last]).collect();
+    assert_eq!(pairs.image_index_pairs, ndarray::arr2(&expected));
+    assert_eq!(pairs.match_counts.to_vec(), vec![1; expected.len()]);
+}

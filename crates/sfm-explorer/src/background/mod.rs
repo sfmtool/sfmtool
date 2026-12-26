@@ -777,9 +777,9 @@ impl Operation {
     /// between images, `KdForestU8::build` polls it as each leaf is placed, and
     /// `sfmtool_kdf_format::write_kdf` polls it between batches of blocks and
     /// hands back `KdfError::Cancelled`. In the cluster patches: the self-join
-    /// polls it in front of every query, the decode between photographs, and
-    /// the refinement between batches of clusters; the write is the last step
-    /// and runs to its end. A file that was there is left standing, because
+    /// polls it in front of every query, the clustering every 65,536 rows, the
+    /// decode between photographs, and the refinement between batches of
+    /// clusters; the write is the last step and runs to its end. A file that was there is left standing, because
     /// both writes stream into a temporary sibling and rename over the target
     /// only once they have a whole file.
     pub(crate) const BUILD_INDEX_FILES: Operation = Operation {
