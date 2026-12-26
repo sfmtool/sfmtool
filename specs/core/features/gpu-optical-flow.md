@@ -308,8 +308,14 @@ on every row.
 
 The GPU tests in
 [`gpu/tests.rs`](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)
-compare GPU and CPU output on synthetic and checked-in images. On a machine
-with no GPU adapter each test prints a skip message and passes without
+compare GPU and CPU output on synthetic and checked-in images. Those images are small
+enough that the presets' `gpu_min_pixels` leaves every level of most of them to the CPU,
+so most tests lower it. On a checked-in image a few patches end in another minimum (see
+[GPU vs CPU Similarity](#gpu-vs-cpu-similarity)), so most of those tests limit the median
+difference and the share of pixels that differ by more than 0.1 px rather than the root
+mean square.
+
+On a machine with no GPU adapter each test prints a skip message and passes without
 running. Setting `SFMTOOL_REQUIRE_GPU` (to anything but empty or `0`) makes a
 missing adapter a test failure instead. The Linux
 `test-linux-rust (all-but-bench-and-geometry-bundle-adjust)` CI job, which

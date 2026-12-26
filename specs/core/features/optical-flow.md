@@ -484,12 +484,15 @@ datasets (dino_dog_toy 2040x1536, seattle_backyard 360x640):
 | `optical_flow/bilinear` | 1M bilinear samples |
 
 The [CPU tests](../../../crates/sfmtool-core/src/features/optical_flow/tests.rs) cover
-identity and translated synthetic images, composition, initial-flow refinement, the
+translated synthetic images, composition, the refinement of a wrong initial flow, the
 order of the pyramid levels, the scaling of an initial flow between levels, the
 size, length and parameter checks, the counts reported and the answer to a cancel at
 each of them, points and initial flows far outside the image,
-odd image sizes and full-resolution dense patches;
-the [GPU tests](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)
+odd image sizes and full-resolution dense patches. The tests of `dis.rs` and
+`variational.rs` compare each SSE2 path with the scalar one: the image gradient to the
+last bit, and the patch search and the Jacobi row, which add in another order, within
+rounding. The
+[GPU tests](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)
 check CPU/GPU agreement. Accuracy changes are evaluated with the synthetic-ground-truth
 benchmark linked in **Internal Modules**; there is no OpenCV DIS cross-validation suite.
 
