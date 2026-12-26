@@ -124,8 +124,9 @@ one point's expansion is"):
 - its track, with an observation in each image taken in, in image order,
   whose keypoint is the place where the search found the patch, up to 6 patch
   texels from its centre's projection into that image, for an
-  image the geometry proposed, and the pixel the index's affine warp carries
-  the reference observation to for an image the index proposed; for an
+  image the geometry proposed, and for an image the index proposed the place
+  where a search around the pixel the index's affine warp carries the reference
+  observation to finds the patch, or that pixel where it finds nothing; for an
   image both proposed, whichever of the two places the evaluation scored
   better;
 - the readings of each of its observations, the added ones and the ones it

@@ -26,8 +26,9 @@ a candidate observation at the place found. The descriptor
 search asks the workspace's SIFT index, a search structure over the SIFT
 descriptors of every image, for the images in which the keypoints around the
 track's reference observation are found under one affine warp, and adds each
-image the track does not yet name as a candidate observation at the pixel the
-warp carries the observation to. The evaluation scores each candidate against
+image the track does not yet name as a candidate observation where the
+photograph shows the patch near the pixel the warp carries the observation to.
+The evaluation scores each candidate against
 the point's stored bitmap and takes in the ones that clear the track's
 thresholds, whichever source proposed it. The commit's record holds the
 point's observations and the ones taken in.

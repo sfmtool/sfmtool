@@ -706,7 +706,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           observe is a candidate observation at the place found. The node's SIFT index finds each camera image in which at \
                           least sift_index.min_inliers of the keypoints around the track's \
                           reference observation match under one affine warp, and each such \
-                          camera image is a candidate observation at the pixel the warp gives; \
+                          camera image is a candidate observation where a keypoint search \
+                          finds the patch near the pixel the warp gives, or at that pixel \
+                          where it finds nothing; \
                           a camera image both propose has a candidate at each place. On a node \
                           with no SIFT index or a stale one the index is not asked, the \
                           geometry alone is, and the report says why; no index is built or \
@@ -714,8 +716,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \
-                          patch and no camera. An added keypoint is the place found or the \
-                          warp's pixel; refit_all_points afterwards localizes it with the \
+                          patch and no camera. An added keypoint is the place found or, \
+                          where the index's search finds nothing, the warp's pixel; \
+                          refit_all_points afterwards localizes it with the \
                           rest of its track. Points \
                           at infinity are searched too. A point that is skipped keeps every \
                           column it had. Reads the photograph of every camera image; one that \

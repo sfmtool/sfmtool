@@ -127,10 +127,10 @@ pub fn search_placement_images(track: &EditableTrack, report: &SearchReport) -> 
 /// true place may be outside it. A candidate found from neither start keeps the
 /// warp's place ([`SearchPlacement::NotFound`]): the descriptor match is its
 /// evidence, no score is asked of it here, and the evaluation judges it like
-/// any other. One whose camera cannot project
-/// the patch's centre, or which the patch faces away from, keeps it too, since
-/// the patch cannot be rendered as that photograph shows it. The sizes and shapes of the candidates, their verdicts, and every
-/// other observation are left as they are.
+/// any other. One whose camera cannot project the patch's centre, or which the
+/// patch faces away from, keeps it too, since the patch cannot be rendered as
+/// that photograph shows it. The sizes and shapes of the candidates, their
+/// verdicts, and every other observation are left as they are.
 ///
 /// Nothing is placed, and [`SearchMatch::placement`](super::SearchMatch::placement)
 /// stays `None`, on a track that holds no patch frame, as at the cluster stage,
