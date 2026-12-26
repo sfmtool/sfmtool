@@ -1928,7 +1928,8 @@ pub enum CellPositionsUse {
     /// They were read for the track, and each observation in an image of
     /// the fit with an answer at the place the patch moved to has that
     /// answer as its keypoint. That can be no observation: a place outside
-    /// the read square has no answer.
+    /// the read square has no answer, and a move too small to change the
+    /// track writes no keypoint.
     Used,
     /// They could not be read for the track, for the reason given, and
     /// every keypoint was carried.

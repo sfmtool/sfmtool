@@ -1396,10 +1396,29 @@ fn a_place_is_found_on_a_row_that_bends() {
 
 /// A row whose cells about a place lie on one point of its photograph, or
 /// on one line of it, has no answer there, and cannot name a place: such
-/// positions say nothing of where the place is.
+/// positions say nothing of where the place is. A row is not refused for
+/// being small: the other view's map shrunk until a cell step spans 0.017
+/// px of its photograph still answers, within a thousandth of a pixel, and
+/// shrunk to 0.007 px a step, under `MIN_STEP_PX`, it has no answer.
 #[test]
 fn cell_positions_that_span_no_area_have_no_answer() {
     let at = reference_at(5.2, 4.9);
+    // `view_at` spans the square root of 11, 3.32 px, a cell step.
+    let shrunk = |scale: f64| {
+        let mut rows = straight_rows();
+        for cell in &mut rows[1] {
+            *cell = [0, 1].map(|c| (f64::from(cell[c]) * scale) as f32);
+        }
+        rows
+    };
+    let rows = shrunk(0.005);
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    let wanted = view_at(5.2, 4.9).map(|c| c * 0.005);
+    let off = apart(read[1].expect("a small row answers"), wanted);
+    assert!(off < 1e-3, "{off} px");
+    let rows = shrunk(0.002);
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    assert_eq!(read, vec![Some(at), None]);
     let on_a_point = |_: usize| [0.0f32, 0.0];
     let on_a_line = |k: usize| [300.0 + 3.0 * (k % 11) as f32, 50.0 + 1.5 * (k % 11) as f32];
     for (case, flat) in [on_a_point as fn(usize) -> [f32; 2], on_a_line]

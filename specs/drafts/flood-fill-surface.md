@@ -540,7 +540,8 @@ its keypoints where the parent's fit shows the place of the surface
 (§ "[What a candidate inherits](#what-a-candidate-inherits)"). Where
 the surface leaves that plane, the keypoints placed from the fit are already
 sightings of the surface and not of the plane, the fit moves the centre to
-where the views agree and the normal step turns the patch, and the next candidate starts from
+where the views agree and the normal step turns the patch, and the next
+candidate starts from
 the turned frame. The sheet follows a curve one step at a time. How large a
 bend per step the fit and the normal step correct, from a start one patch
 width away, is not measured.

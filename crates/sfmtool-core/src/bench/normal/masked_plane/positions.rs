@@ -57,8 +57,8 @@ const LOCATED_STEPS: f64 = 1e-3;
 const MIN_STEP_PX: f64 = 0.01;
 
 /// The cell positions of one masked-plane fit, with what says which
-/// photographs and which grid they are of: what a translation of the patch places the
-/// moved patch's keypoints from
+/// photographs and which grid they are of: what a translation of the patch
+/// places the moved patch's keypoints from
 /// ([`translate_patch`](crate::bench::translate_patch)).
 /// [`MaskedPlaneFit::cell_positions_view`] borrows it from a fit that
 /// reported positions.
@@ -214,9 +214,10 @@ impl MaskedPlaneCellPositions<'_> {
     /// reference's image, whose photograph names the place. Neither the
     /// track's keypoints nor its patch frame are compared: a row holds
     /// places in its photograph, which stay where that photograph shows
-    /// them however the track is moved, turned or fitted after the fit. The images are indexes into the reconstruction
-    /// the fit read; a caller that keeps positions across a change of that
-    /// reconstruction's images keeps that rule.
+    /// them however the track is moved, turned or fitted after the fit. The
+    /// images are indexes into the reconstruction the fit read; a caller
+    /// that keeps positions across a change of that reconstruction's images
+    /// keeps that rule.
     pub(in crate::bench) fn of_track(
         &self,
         track: &EditableTrack,

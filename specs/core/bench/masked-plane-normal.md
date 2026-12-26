@@ -458,7 +458,8 @@ both are `None` otherwise. An estimate that holds the positions is what
 `masked_plane_fit`, to place the moved patch's keypoints from
 ([editable-track.md](editable-track.md#python-bindings)); they read its
 `cell_positions`, `cell_position_images` and `cells_per_side`, and
-the `cell_side` of its `state`'s `reading`. The report's `surface` and `included_texels` say what the step
+the `cell_side` of its `state`'s `reading`. The report's `surface` and
+`included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
 `patch_surface` holds it. `colour_reading=True` sets the colour reading,
@@ -993,7 +994,8 @@ observations in one image, at most one of them `in`
 ([editable-track.md](editable-track.md)): the row is of the `in` one, as
 the fit reads only `in` observations, or of the only one there where none
 is `in`. A row whose image the track does not observe, or holds several
-observations in with none `in`, is of no observation and places nothing. So the track's
+observations in with none `in`, is of no observation and places nothing.
+So the track's
 observations may have been reordered, removed or added since the fit, and
 each observation left is still read from its own photograph's row.
 
@@ -1996,7 +1998,8 @@ the square of the column, a pixel that row shows at a place gives back the
 other row's position of that place within 10⁻⁶ px, where a search stopped
 at its first step shorter than a cell is 0.06 to 0.09 px off; a row whose
 cells lie on one point or on one line of its photograph has no answer and
-names no place; and a row past the last, a pixel that is not
+names no place, while a row shrunk until a cell step spans 0.017 px still
+answers and one shrunk to 0.007 px a step does not; and a row past the last, a pixel that is not
 finite, rows that are not one per image of every cell, no rows, and a grid
 of fewer than two cells a side have no answer.
 

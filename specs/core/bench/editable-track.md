@@ -2409,7 +2409,9 @@ beside it whose read square holds the place, and with it:
   gives no `cells`.
 - **The report counts them.** `from_cells` is how many keypoints were
   placed from the cells, and `cell_positions` is `CellPositionsUse::Used`.
-  `Used` with a count of zero says the place had no answer.
+  `Used` with a count of zero says the place had no answer, or that the
+  move was too small to change the track (`changed` is `false`), which
+  writes no keypoint.
 - **Positions that cannot be read for the track place nothing.** That is
   so where their rows are not one of every cell per image, where two rows
   are of one image, where two `in` observations of the track are in one
@@ -2462,7 +2464,8 @@ ray and that sighting lands under the pointer, while every other sighting's slid
 point moves with the patch. A keypoint the slide refuses names no square, and
 neither does a pointer whose ray meets the square's plane behind its camera; the
 drag is refused as `NoProjection`. Given `cells`, an observation that a
-row of the positions is of names the place in place of the fit's reference: the place
+row of the positions is of names the place in place of the fit's
+reference: the place
 is what its photograph shows at the pixel, it keeps the pixel, and the
 fit's other views, the reference among them, are placed from the cells
 there, so the sighting still lands under the pointer. Through any other

@@ -1366,9 +1366,10 @@ fn translate_patch_to_pixel(
 /// does changes. A row of the positions is matched to an observation by its
 /// image (``cell_position_images``), so the track's observations may have
 /// been reordered, removed, added, moved or fitted since. Positions that
-/// cannot be read for the track (its ``cell_position_images`` name one
-/// image twice, the track has two observations in one of them, or none in
-/// the reference's) place nothing, and the report says why. A dict with no
+/// cannot be read for the track (its rows are not one of every cell for
+/// each of its ``cell_position_images``, those name one image twice, the
+/// track has two ``in`` observations in one of them, or none in the
+/// reference's) place nothing, and the report says why. A dict with no
 /// ``cell_positions``, or one whose ``cell_positions``,
 /// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
 /// not what an estimate holds, raises ``ValueError``.

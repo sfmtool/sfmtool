@@ -92,9 +92,9 @@ fn keypoint_of(track: &EditableTrack, observation: usize) -> Option<[f64; 2]> {
 /// How far each observation of `track` in an image of `fit`, other than
 /// `naming`, has its keypoint from where its photograph shows the place of
 /// the surface that the photograph of observation `naming` shows at that
-/// observation's keypoint, px, in the order of the fit's rows. `taken` is the scene as its
-/// photographs were taken, whose surface a ray from `centre` along
-/// `direction` meets at `surface(centre, direction)`.
+/// observation's keypoint, px, in the order of the fit's rows. `taken` is
+/// the scene as its photographs were taken, whose surface a ray from
+/// `centre` along `direction` meets at `surface(centre, direction)`.
 fn errors_px(
     fit: &MaskedPlaneFit,
     track: &EditableTrack,
@@ -144,8 +144,9 @@ const PLACED_BAR_PX: f64 = 0.5;
 /// photograph shows the place of the surface that the reference's
 /// photograph shows at the reference's keypoint (the worst is 0.07 px where
 /// this was written). Carried, with no positions, the worst is over 1.2 px
-/// (1.48, and the least 0.99): the carried keypoints are the projections of a point of the
-/// plane, which the surface has left. The positions change only keypoints:
+/// (1.48, and the least 0.99): the carried keypoints are the projections of
+/// a point of the plane, which the surface has left. The positions change
+/// only keypoints:
 /// the reference's, the centre, the frame, the verdicts and every other
 /// field of the track are those of the carried move, and the report counts
 /// the three keypoints placed.
@@ -554,9 +555,10 @@ fn a_drag_through_an_observation_the_fit_has_no_row_of_reads_the_cells_at_the_re
     assert!(worst(&errors) < PLACED_BAR_PX, "{errors:?} px");
 }
 
-/// With no cell positions a translation carries every keypoint: each is, to the bit, the projection of its slid
-/// point carried with the patch, worked out here from the track before the
-/// move, and the report says none were given. The keypoints are first put
+/// With no cell positions a translation carries every keypoint: each is,
+/// to the bit, the projection of its slid point carried with the patch,
+/// worked out here from the track before the move, and the report says
+/// none were given. The keypoints are first put
 /// 2 px from the centre's projections, each in another direction, so a
 /// carried keypoint is not the projection of the moved centre.
 #[test]
