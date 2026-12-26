@@ -21,8 +21,8 @@ builds the whole pyramid and runs the GPU levels in one submission through inver
 search, densification, variational refinement and upsampling. With it off (the
 `fast` preset), only DIS inverse search and densification run on the GPU, one level
 at a time. A run from an initial flow also takes its GPU levels one at a time, each
-through inverse search, densification and refinement. This spec covers the
-GPU-specific architecture.
+through inverse search, densification and, when it is on, refinement. This spec
+covers the GPU-specific architecture.
 
 ## Performance
 
@@ -96,12 +96,13 @@ above it, they run on GPU. The threshold is checked in two places:
   level at or above the threshold runs on the GPU by itself and copies its flow
   back to the CPU.
 
-A run from an initial flow takes no batch because the batch moves its result
-further from the CPU's. The CPU pyramid and upsampling give each GPU level the same
-input as on the CPU; the batch's own differ by rounding, enough to send some
-patches of the inverse search to another minimum. With the `high_quality` preset and
-twice the flow to the next frame as the initial flow, the root mean square
-difference from the CPU over the flow's components is:
+A run from an initial flow takes no batch because the batch moves its result further
+from the CPU's. Level by level, every GPU level gets the CPU's own pyramid images,
+and the first one the CPU's flow too; the batch's own pyramid and upsampling differ
+from the CPU's by rounding, enough to send some patches of the inverse search to
+another minimum. With the `high_quality` preset and twice the flow to the next frame
+as the initial flow, the root mean square difference from the CPU over the flow's
+components is:
 
 | Pair | Level by level | In a batch |
 |------|----------------|------------|
@@ -109,9 +110,11 @@ difference from the CPU over the flow's components is:
 | Seattle Backyard 20 to 22 | 0.16 px | 0.33 px |
 | Dino Dog Toy 42 to 44 | 0.23 px | 1.02 px |
 
-The parity tests in `gpu/tests.rs` accept 0.01 px on consecutive frames and 0.5 px on
-Seattle Backyard 20 to 22. The batch would be faster: 83 ms instead of 126 ms on the
-Dino Dog Toy pair and 13 ms instead of 15 ms on Seattle Backyard 10 to 12.
+The parity tests in `gpu/tests.rs` accept 0.5 px on Seattle Backyard 20 to 22 and
+0.01 px on the other real image pairs run through the full pipeline, among them
+Seattle Backyard 10 to 12 from an initial flow. The batch would be faster: 83 ms
+instead of 126 ms on the Dino Dog Toy pair and 13 ms instead of 15 ms on Seattle
+Backyard 10 to 12.
 
 A level that would exceed the device's limits runs on the CPU whatever its size:
 the inverse search's one-dimensional dispatch, one thread per patch in workgroups
