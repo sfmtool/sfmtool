@@ -118,10 +118,13 @@ const LATERAL_SKIP_PX: f64 = 1.0;
 /// do not meet, gives no candidate. The pixel's candidate has no
 /// [`NearbyCandidate::id`], and a keypoint's is named by its row.
 ///
-/// `views` holds one entry per image of `edited`, and `index` the same
-/// images, its forest's corpus included: an input with another count is
-/// [`NearbySourceError::InputMismatch`], and a forest that records no source
-/// images counts as covering none. A query that cannot be made, because the
+/// `views` holds one entry per image of `edited`, and `index` one set of
+/// keypoints per image and rows matched to the same images: an input with
+/// another count is [`NearbySourceError::InputMismatch`], and a forest with a
+/// row for none of the images, as one that records no source images, counts as
+/// covering none. What the forest finds in a row that is no image of `edited`
+/// is left out, and an image with no row is one the index knows no keypoint
+/// of. A query that cannot be made, because the
 /// index cannot be read or [`ConstellationSeedOptions::seed_radius_px`] gives
 /// no patch shape, is [`NearbySourceError::ConstellationQuery`]. `edited` is
 /// read for the image's name only.
@@ -144,7 +147,7 @@ pub fn constellation_seeds(
         &[
             ("views", views.len()),
             ("keypoints", index.keypoints.len()),
-            ("forest", index.forest.image_count().unwrap_or(0)),
+            ("forest", index.rows.image_count()),
         ],
         views,
         image,
@@ -188,7 +191,15 @@ pub fn constellation_seeds(
         let seed = ClusterSeed::from_pixel(image, stem.clone(), at, options.seed_radius_px);
         let track = seed_cluster_with(&seed, &Thresholds::default())
             .map_err(NearbySourceError::ConstellationQuery)?;
-        let report = match search_descriptors(&track, 0, keypoints, index.forest, &search, &share) {
+        let report = match search_descriptors(
+            &track,
+            0,
+            keypoints,
+            index.forest,
+            index.rows,
+            &search,
+            &share,
+        ) {
             Ok((_, report)) => report,
             // No keypoint the index knows within the radius: nothing to ask.
             Err(SearchError::NoConstellation { .. }) => continue,

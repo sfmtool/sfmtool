@@ -289,6 +289,7 @@ fn the_planted_images_are_found_and_seeded_at_the_warped_pixel_and_shape() {
         0,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &options(8),
         &Progress::none(),
     )
@@ -392,6 +393,7 @@ fn a_bar_no_image_reaches_adds_nothing() {
         0,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &options(PLANTED + 1),
         &Progress::none(),
     )
@@ -403,6 +405,95 @@ fn a_bar_no_image_reaches_adds_nothing() {
     assert_eq!(
         report.to_string(),
         format!("Searched from observation 0 of 1: no image matched the {PLANTED} keypoints of it")
+    );
+}
+
+/// The searched image, the track's own and every match are the reconstruction's
+/// images, whatever order the index has them in: over a reconstruction of the
+/// same images in another order, the same index gives the same matches under
+/// the reconstruction's own numbers.
+#[test]
+fn a_search_names_the_reconstructions_images_whatever_the_rows() {
+    let corpus = corpus();
+    let (_dir, forest) = index(&corpus);
+    let search = |names: &[&str], track: &EditableTrack| {
+        search_descriptors(
+            track,
+            0,
+            &corpus.keypoints,
+            &forest,
+            &SiftIndexRows::new(&forest, names),
+            &options(8),
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let (in_order, report) = search(
+        &["img0.jpg", "img1.jpg", "img2.jpg", "img3.jpg"],
+        &track(&[2]),
+    );
+
+    // The searched image is image 2, the held one image 0 and the found one
+    // image 3.
+    let mut moved = track(&[0]);
+    moved.observations[0].image = 2;
+    let (grown, permuted) = search(&["img2.jpg", "img3.jpg", "img0.jpg", "img1.jpg"], &moved);
+    assert_eq!(permuted.image, 2);
+    let images: Vec<u32> = permuted.matches.iter().map(|m| m.image).collect();
+    assert_eq!(images, [3, 0]);
+    assert_eq!(permuted.constellation, report.constellation);
+    for (got, want) in permuted.matches.iter().zip(&report.matches) {
+        assert_eq!(
+            SearchMatch {
+                image: want.image,
+                ..got.clone()
+            },
+            *want
+        );
+    }
+    assert_eq!(grown.observations.len(), 3);
+    assert_eq!(grown.observations[2].image, 3);
+    assert_eq!(
+        grown.observations[2].cluster,
+        in_order.observations[2].cluster
+    );
+}
+
+/// What the index finds in a row that is no image of the reconstruction is
+/// left out of the track and of the report, and an image with no row is
+/// searched as one with no features.
+#[test]
+fn a_row_with_no_image_is_left_out_and_an_image_with_no_row_has_no_features() {
+    let corpus = corpus();
+    let (_dir, forest) = index(&corpus);
+    let rows = SiftIndexRows::new(&forest, &["img0.jpg", "later.jpg", "img1.jpg"]);
+    let search = |track: &EditableTrack| {
+        search_descriptors(
+            track,
+            0,
+            &corpus.keypoints,
+            &forest,
+            &rows,
+            &options(8),
+            &Progress::none(),
+        )
+    };
+
+    // `img2.jpg` matches as well, and is not an image of the reconstruction.
+    let (grown, report) = search(&track(&[])).unwrap();
+    let images: Vec<u32> = report.matches.iter().map(|m| m.image).collect();
+    assert_eq!(images, [2]);
+    assert_eq!(grown.observations.len(), 2);
+    assert_eq!(grown.observations[1].image, 2);
+
+    let mut in_later = track(&[]);
+    in_later.observations[0].image = 1;
+    assert_eq!(
+        search(&in_later),
+        Err(SearchError::NoConstellation {
+            radius_px: RADIUS_PX,
+            keypoint_count: PLANTED + OUTSIDE,
+        })
     );
 }
 
@@ -434,6 +525,7 @@ fn a_cancel_inside_the_index_query_is_the_searchs_cancel() {
         0,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &options(8),
         &Progress::to(&cancel_on_query).cancelled_by(&flag),
     );
@@ -452,6 +544,7 @@ fn a_search_from_an_observation_with_no_place_is_refused() {
         0,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &options(8),
         &Progress::none(),
     )
@@ -464,6 +557,7 @@ fn a_search_from_an_observation_with_no_place_is_refused() {
         5,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &options(8),
         &Progress::none(),
     )
@@ -488,6 +582,7 @@ fn a_radius_that_holds_no_keypoint_is_refused_naming_the_radius() {
         0,
         &corpus.keypoints,
         &forest,
+        &SiftIndexRows::in_order(&forest),
         &SearchOptions {
             radius_px: 0.5,
             ..options(8)

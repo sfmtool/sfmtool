@@ -23,7 +23,7 @@ use sfmtool_core::bench::{
     read_sift_files, ClusterMembers, ClusterTracksOptions, ConstellationAt,
     ConstellationSeedOptions, GuidedOptions, GuidedSource, ImageDescriptors, KeypointRays,
     MatchesClusters, NearbyCandidate, NearbySource, NearbySourceError, PointsOptions,
-    SiftIndexSource,
+    SiftIndexRows, SiftIndexSource,
 };
 use sfmtool_core::features::kdforest::ImageKeypoints;
 
@@ -45,8 +45,8 @@ use crate::spatial::kdf::PyLazyKdForest;
 /// Args:
 ///     edited: The reconstruction the inputs are indexed onto; only its image
 ///         names and count are read, so any version of one base will do.
-///     forest: The SIFT index, whose corpus indexes the reconstruction's
-///         images in the reconstruction's order.
+///     forest: The SIFT index. Its images are matched to the
+///         reconstruction's by name.
 ///     keypoints: One ``(positions, affine_shapes)`` pair per image of the
 ///         reconstruction, in its order, as :class:`TrackAtPixelSources` takes
 ///         them. Read from ``sift`` when left out and ``sift`` is given.
@@ -67,7 +67,7 @@ use crate::spatial::kdf::PyLazyKdForest;
 #[pyclass(name = "NearbyTrackSources", module = "sfmtool.bench", frozen)]
 pub struct PyNearbyTrackSources {
     image_count: usize,
-    forest: Option<Py<PyLazyKdForest>>,
+    forest: Option<(Py<PyLazyKdForest>, SiftIndexRows)>,
     keypoints: Option<Vec<ImageKeypoints>>,
     clusters: Option<MatchesClusters>,
     descriptors: Option<Vec<ImageDescriptors>>,
@@ -123,6 +123,10 @@ impl PyNearbyTrackSources {
             .map(|m| MatchesClusters::new(m.data(), &names))
             .transpose()
             .map_err(value_err)?;
+        let forest = forest.map(|forest| {
+            let rows = SiftIndexRows::new(forest.borrow(py).inner(), &names);
+            (forest, rows)
+        });
         let mut descriptors = None;
         if let Some(paths) = sift {
             count_of("sift", paths.len())?;
@@ -194,15 +198,34 @@ impl PyNearbyTrackSources {
         self.clusters.as_ref()
     }
 
-    /// The SIFT index, borrowed, and the keypoints, when both are given.
-    pub(super) fn sift_index<'py>(
-        &'py self,
-        py: Python<'py>,
-    ) -> Option<(PyRef<'py, PyLazyKdForest>, &'py [ImageKeypoints])> {
-        let (Some(forest), Some(keypoints)) = (&self.forest, &self.keypoints) else {
-            return None;
-        };
-        Some((forest.bind(py).borrow(), keypoints.as_slice()))
+    /// The SIFT index, borrowed, with its rows and the keypoints, when the
+    /// index and the keypoints are given.
+    pub(super) fn sift_index<'py>(&'py self, py: Python<'py>) -> Option<BorrowedSiftIndex<'py>> {
+        let ((forest, rows), keypoints) = (self.forest.as_ref()?, self.keypoints.as_deref()?);
+        Some(BorrowedSiftIndex {
+            forest: forest.bind(py).borrow(),
+            rows,
+            keypoints,
+        })
+    }
+}
+
+/// The SIFT index of a [`PyNearbyTrackSources`], its forest borrowed from
+/// Python for the length of a query.
+pub(super) struct BorrowedSiftIndex<'py> {
+    forest: PyRef<'py, PyLazyKdForest>,
+    rows: &'py SiftIndexRows,
+    keypoints: &'py [ImageKeypoints],
+}
+
+impl BorrowedSiftIndex<'_> {
+    /// The form the core queries take.
+    pub(super) fn source(&self) -> SiftIndexSource<'_> {
+        SiftIndexSource {
+            forest: self.forest.inner(),
+            rows: self.rows,
+            keypoints: self.keypoints,
+        }
     }
 }
 
@@ -610,14 +633,10 @@ pub(super) fn constellation_seeds(
         options,
         set_constellation_option,
     )?;
-    let (Some(forest), Some(keypoints)) = (&sources.forest, &sources.keypoints) else {
+    let Some(index) = sources.sift_index(py) else {
         return Ok(PyList::empty(py).unbind());
     };
-    let forest = forest.bind(py).borrow();
-    let index = SiftIndexSource {
-        forest: forest.inner(),
-        keypoints,
-    };
+    let index = index.source();
     let (posed, pyramids) = posed_views(edited, images)?;
     let views = views_of(&posed, &pyramids);
     let found = run(py, progress.as_deref(), Watch::AtEvents, |progress| {

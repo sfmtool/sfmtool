@@ -17,10 +17,11 @@ The index is a fact about a **reconstruction**, not about a panel or a
 workspace: every track on a node's bench queries the same forest, a match it
 returns names an image by its position in the index's own image table, and the
 candidate that match becomes names an image by its position in the
-reconstruction's. Those two numbers have to be the same number, which is what
-makes "is this index still an index of this reconstruction" a question the
-viewer has to be able to answer at any moment, and the reason a node carries
-one index rather than a workspace carrying one.
+reconstruction's. A query takes the one to the other by the image's name
+(§ "Rows and images"). The index still has to be one of this reconstruction's
+images, which is what makes "is this index still an index of this
+reconstruction" a question the viewer has to be able to answer at any moment,
+and the reason a node carries one index rather than a workspace carrying one.
 
 ## Where the file lives
 
@@ -105,6 +106,57 @@ Whenever the index's state or identity changes -- it is opened, built, closed,
 or re-derived -- the cluster patches are judged again against it, because they
 are only as current as the index they were made from
 ([index-files.md](index-files.md) § "When the cluster patches are stale").
+
+## Rows and images
+
+What an index finds in an image is named by the **row** that image has in the
+index's image table, and a track or a cluster names it by its index in the
+reconstruction. `SiftIndexRows`, in core's
+[bench/sift_index.rs](../../crates/sfmtool-core/src/bench/sift_index.rs), says
+which row is which image, both ways. It is made by image name, once, where the
+index is opened for the reconstruction, and whatever reads the index goes
+through it.
+
+```rust
+pub struct SiftIndexRows { /* the image of each row, the row of each image */ }
+
+impl SiftIndexRows {
+    /// By name: `image_names` are the reconstruction's, in its order.
+    pub fn new<S: AsRef<str>>(forest: &LazyKdForestU8, image_names: &[S]) -> Self;
+    /// Row `i` as image `i`, for a caller that has no names to go by.
+    pub fn in_order(forest: &LazyKdForestU8) -> Self;
+    pub fn image(&self, row: u32) -> Option<u32>;
+    pub fn row(&self, image: u32) -> Option<u32>;
+}
+
+let rows = SiftIndexRows::new(&forest, &names);
+let index = SiftIndexSource { forest: &forest, rows: &rows, keypoints: &keypoints };
+```
+
+- **A row need not have an image.** What the index finds in a row whose image
+  the reconstruction does not hold is left out.
+- **An image need not have a row.** One with none is searched from as an image
+  with no features is.
+- **An index with a row for none of the images**, as one that records no image
+  table has, is refused by the queries that count their inputs
+  (`InputMismatch`, `SiftIndexImages`), as is one whose rows were matched to
+  another number of images than the query is given.
+
+Row `i` of a current index is image `i`, by the second test above, so for an
+index the viewer or an op run queries the rows change nothing. The order of the
+rows does affect a search's answer in two ways: images that match with equally
+many inliers are listed in the order of their rows, and each image's fit draws
+its samples from a seed that includes its row, so an index with the same
+features in another order can give a slightly different warp.
+
+The readers are `search_descriptors`, and through it the searches of Create
+Track Here, Find Nearby Tracks and Expand All Track Views, and the build of the
+cluster patches ([index-files.md](index-files.md) § "The phases"). The viewer
+holds the rows beside the forest and makes them again when it judges the index
+again; the build of the cluster patches makes its own, from the image names it was
+started with, because it may run over an index the viewer does not hold yet. The
+Python binding `sfmtool.bench.search_descriptors` is given a forest and no
+reconstruction, so it has no names and uses `in_order`.
 
 ## The Scene tree row
 
@@ -306,6 +358,7 @@ the wire in [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs).
 pub(crate) struct SiftIndex {
     pub(crate) path: PathBuf,
     pub(crate) forest: Arc<LazyKdForestU8>,
+    pub(crate) rows: Arc<SiftIndexRows>,
     pub(crate) images: usize,
     /* the staleness verdict, and what it was derived against */
 }
@@ -313,6 +366,8 @@ pub(crate) struct SiftIndex {
 impl SiftIndex {
     pub(crate) fn feature_count(&self) -> usize;
     pub(crate) fn stale_reason(&self) -> Option<&str>;
+    /// The forest and its rows, as a job takes them to its worker.
+    pub(crate) fn handle(&self) -> SiftIndexHandle;
 }
 
 /// In index_files.rs, shared with the cluster patches.
@@ -406,14 +461,23 @@ path on disk, and on one whose images have no `.sift` companion; a built index
 reading as current over both an `embedded_patches` and a `sift_files` node; each
 staleness cause producing its own sentence -- a row count, a name out of place,
 a re-extracted `.sift`, one that appeared, one that vanished -- with a superset
-index stale; a version that moves the image set re-deriving the state and one
-that does not leaving it alone; the look at an absent file being silent and
-remembered; and closing letting go of the forest, leaving the file and refusing
-the search. Two more drive the build directly, over a `Progress` that records
+index stale; a version that moves the image set re-deriving the state and the
+rows and one that does not leaving the state alone; the look at an absent file
+being silent and remembered; and closing letting go of the forest, leaving the file and
+refusing the search. Two more drive the build directly, over a `Progress` that records
 what it reports: the index half's fractions climbing past the read's share and
 past the write's, so a bar that only moved through the read would fail; and a
 cancelled rebuild leaving the index that is there byte for byte as it was, with
 no temporary file beside it.
+
+The rows are tested in core
+([bench/sift_index/tests.rs](../../crates/sfmtool-core/src/bench/sift_index/tests.rs)):
+an index matched to the same images in its order, in another order, and to
+images one of which it lacks while it holds one they lack. The staleness test
+refuses every such index but the first, so the viewer's tests hand over an index
+with its rows reversed without that test: in the place of the one a node holds for
+the descriptor search and an Expand All Track Views run, and directly to the
+cluster-patches build. Each reads it as the node's images of the same names.
 
 The Scene tree row's three texts and its menu are in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs),

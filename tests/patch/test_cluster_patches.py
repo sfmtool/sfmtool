@@ -541,7 +541,9 @@ def test_cluster_patches_says_when_it_decodes_photographs_again(
     assert decodes > 17
     hint = f"The cache decoded 17 photographs whole {decodes} times"
     assert hint in result.output
-    assert "a tile at a time" not in result.output
+    # A photograph read a tile at a time has its mipmap made first, when it
+    # has none, as here.
+    assert " whole decodes, 0 mipmaps made" in result.output
 
 
 def test_cluster_patches_reads_out_of_core_photographs_from_their_mipmaps(

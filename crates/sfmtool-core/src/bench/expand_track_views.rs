@@ -452,13 +452,14 @@ pub enum ExpandTrackViewsError {
     /// [`SiftIndexViewSourceOptions::min_inliers`] is under three.
     BadMinInliers(usize),
     /// The SIFT index handed in is not one of the value's images: it holds
-    /// keypoints for another count of images, or its forest indexes another
-    /// count.
+    /// keypoints for another count of images, its rows are matched to another
+    /// count, or none of its rows is one of the images.
     SiftIndexImages {
         /// How many images the index's keypoints are of.
         keypoints: usize,
-        /// How many images the index's forest records, `0` for one that
-        /// records none.
+        /// How many images the index's rows are matched to
+        /// ([`SiftIndexRows`](super::SiftIndexRows)), `0` where no row is one
+        /// of them.
         forest: usize,
         /// How many the value holds.
         expected: usize,
@@ -652,7 +653,10 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 /// [`SiftIndexViewSourceOptions::constellation_target`] of them
 /// ([`radius_for_feature_count`]). An observation with no indexed keypoint
 /// within that radius, as in an image with no `.sift` file, gives no
-/// candidate. The index has to be one of the value's images, in its order.
+/// candidate. The index's rows are matched to the value's images by name
+/// ([`SiftIndexSource::rows`]): what it finds in a row that is no image of the
+/// value is left out, and an observation in an image with no row gives no
+/// candidate, as one in an image with no `.sift` file does.
 ///
 /// **An image both sources propose** has two candidate observations, one
 /// at the geometry's place, where its search found the patch, and one at the
@@ -766,7 +770,7 @@ pub fn expand_track_views(
         (true, Err(why)) => (None, Some(why)),
     };
     if let Some(index) = &sift_index {
-        let forest = index.forest.image_count().unwrap_or(0);
+        let forest = index.rows.image_count();
         if index.keypoints.len() != images.len() || forest != images.len() {
             return Err(ExpandTrackViewsError::SiftIndexImages {
                 keypoints: index.keypoints.len(),
@@ -1012,6 +1016,7 @@ fn expand_one(
             from,
             keypoints,
             sift_index.forest,
+            sift_index.rows,
             &search,
             progress,
         ) {
