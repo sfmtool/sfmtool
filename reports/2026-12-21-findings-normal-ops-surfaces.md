@@ -19,6 +19,8 @@ outside that change.
 - Effort: small.
 - Risk: low; the keyword is optional.
 
+> _Status (2026-12-25): **Done** — `compute_optical_flow`, `compute_optical_flow_with_init` and `compute_optical_flow_timed` take a keyword-only `progress=None` and run through `progress::run`, so a cancel raises `InterruptedError` and Ctrl+C stops them with or without a `Progress`, branch `fix-1220-32-flow-progress`._
+
 **Core's typed choice of normal step has no caller outside its tests**
 - Location: `crates/sfmtool-core/src/bench/refine_normals.rs`
   (`RefineNormalsStep`, `RefineNormalsOptions` and `refine_normals`).

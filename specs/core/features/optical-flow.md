@@ -68,9 +68,11 @@ of the sum of the pixels of every level the call solves. The levels of a
 [GPU batch](gpu-optical-flow.md#hybrid-cpugpu-routing) run as one submission, so
 they are counted together when it ends. The count is of pixels rather than levels
 because a level has about four times the pixels of the next coarser one: with three
-or more levels the finest has about three quarters of them, and a count of levels
-would read two of three with most of the work left. The pyramid build and the final
-upsample are not counted. The functions open no phase, since one call may be one of
+or more levels the finest has about three quarters of them. On the CPU it took 50 to
+70% of the levels' time on Seoul Bull (270 × 480) and Dino Dog Toy (2040 × 1536)
+pairs with the `default` and `high_quality` presets, so a count of levels would read
+two of three with half of the work left. The pyramid build and the final upsample
+are not counted. The functions open no phase, since one call may be one of
 hundreds in a caller's loop; `compute_optical_flow_timed` returns the time of each
 stage.
 

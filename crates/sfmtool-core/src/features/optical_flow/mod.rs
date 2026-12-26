@@ -321,9 +321,9 @@ fn pixel_count(level_dims: &[(u32, u32)]) -> u64 {
 }
 
 /// How far a solve has got, in pixels rather than levels: a level has about
-/// four times the pixels of the next coarser one, and the finest takes most of
-/// the time, so a count of levels would read as nearly done with most of the
-/// work left.
+/// four times the pixels of the next coarser one, and the finest takes half or
+/// more of the levels' time, so a count of levels would read as nearly done
+/// with half of the work left.
 struct SolvedPixels<'p, 'a> {
     progress: &'p Progress<'a>,
     /// The pixels of the levels solved so far.

@@ -127,7 +127,7 @@ pub fn gpu_available() -> bool {
 ///         Cancelling it stops the call with ``InterruptedError``. The call
 ///         runs with the GIL released, and Ctrl+C stops it, raising the
 ///         signal handler's exception (``KeyboardInterrupt``), with or
-///         without a ``progress``: within about 50 ms, or, for an image of
+///         without a ``progress``: within about 0.1 s, or, for an image of
 ///         at most 512 x 512 pixels, at the end of a pyramid level. Levels
 ///         already submitted to the GPU finish first.
 ///
@@ -228,7 +228,7 @@ pub fn compute_optical_flow(
 ///         Cancelling it stops the call with ``InterruptedError``. The call
 ///         runs with the GIL released, and Ctrl+C stops it, raising the
 ///         signal handler's exception (``KeyboardInterrupt``), with or
-///         without a ``progress``: within about 50 ms, or, for an image of
+///         without a ``progress``: within about 0.1 s, or, for an image of
 ///         at most 512 x 512 pixels, at the end of a pyramid level. Levels
 ///         already submitted to the GPU finish first.
 ///
