@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ndarray::{Array1, Array2, Array3, ArrayView2, ArrayView3};
 use rayon::prelude::*;
+use sfmtool_core::bench::SiftIndexRows;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{GetError, PhotographCache, PhotographReadError, TiledPhotograph};
 use sfmtool_core::features::cluster_match::{
@@ -554,10 +555,12 @@ pub(crate) fn build(
     let [counting, clustering, reading, refining, writing] =
         progress.split([1.0 / 64.0, 32.0 / 64.0, 4.0 / 64.0, 24.0 / 64.0, 3.0 / 64.0]);
     let facts = image_facts(&plan, &counting)?;
-    let image_starts = image_starts(&facts, forest, index_path)?;
-    let clusters = cluster(forest, &image_starts, &clustering)?;
+    let rows = SiftIndexRows::new(forest, &plan.image_names);
+    let row_starts = row_starts(&facts, &rows, forest, index_path)?;
+    let clusters = cluster(forest, &row_starts, &clustering)?;
+    let (clusters, feature_ids) = clusters_of_images(&clusters, &rows, &row_starts);
     let (detected_positions, detected_shapes) =
-        member_detections(forest, &image_starts, &clusters, index_path)?;
+        member_detections(forest, &feature_ids, index_path)?;
     let photographs = read_photographs(&plan.photographs, &plan.cache, &reading)?;
     let refined = refine(
         &photographs,
@@ -663,29 +666,35 @@ fn image_facts(plan: &ClusterPlan, progress: &Progress<'_>) -> Result<Vec<ImageF
     Ok(facts)
 }
 
-/// The CSR offsets of each image's rows in the index, which holds them image
-/// by image in the node's order, each image's in `.sift` row order.
+/// The CSR offsets of the features of each row of the index's image table. The
+/// index holds its features row by row, each row's in the order of its image's
+/// `.sift` file.
 ///
 /// Checked against the index's own length, so an index over other features
 /// than the `.sift` files hold now is refused rather than clustered under the
-/// wrong image numbers.
-fn image_starts(
+/// wrong image numbers. That covers an index with features in a row that is no
+/// image of the node, or with no row for an image that has features.
+fn row_starts(
     facts: &[ImageFacts],
+    rows: &SiftIndexRows,
     forest: &LazyKdForestU8,
     index_path: &Path,
 ) -> Result<Vec<u32>, Stopped> {
-    let mut starts = Vec::with_capacity(facts.len() + 1);
+    let row_count = forest.image_count().unwrap_or(0);
+    let mut starts = Vec::with_capacity(row_count + 1);
     let mut at = 0u64;
     starts.push(0u32);
-    for image in facts {
-        at += u64::from(image.features);
+    for row in 0..row_count as u32 {
+        let image = rows.image(row).map(|image| &facts[image as usize]);
+        at += image.map_or(0, |image| u64::from(image.features));
         starts.push(u32::try_from(at).map_err(|_| {
             Stopped::Failed("The capture holds more features than a .matches file can name.".into())
         })?);
     }
-    if at != forest.len() as u64 {
+    let held: u64 = facts.iter().map(|image| u64::from(image.features)).sum();
+    if at != forest.len() as u64 || held != at {
         return Err(Stopped::Failed(format!(
-            "{} holds {} descriptors and the .sift files hold {at}, so it is not an index of \
+            "{} holds {} descriptors and the .sift files hold {held}, so it is not an index of \
              these features. Rebuild the index files.",
             index_path.display(),
             forest.len()
@@ -695,10 +704,10 @@ fn image_starts(
 }
 
 /// The background-floor clustering over the index, with `sfm match
-/// --cluster`'s defaults.
+/// --cluster`'s defaults. The members name their images by the index's rows.
 fn cluster(
     forest: &LazyKdForestU8,
-    image_starts: &[u32],
+    row_starts: &[u32],
     progress: &Progress<'_>,
 ) -> Result<Clusters, Stopped> {
     let mut phase = progress.phase("cluster features");
@@ -711,7 +720,7 @@ fn cluster(
             ..KdForestParams::accurate()
         },
     };
-    let clusters = background_floor_clusters_lazy(forest, image_starts, &params, &phase).map_err(
+    let clusters = background_floor_clusters_lazy(forest, row_starts, &params, &phase).map_err(
         |e| match e {
             LazyClusterError::Cancelled => Stopped::Cancelled,
             e => Stopped::Failed(format!("Cannot cluster the features: {e}")),
@@ -721,22 +730,61 @@ fn cluster(
     Ok(clusters)
 }
 
+/// `clusters`, whose members name their images by the index's rows, with members
+/// that name the node's images, in the ascending order of those that
+/// [`Clusters`] keeps; and each member's feature ID in the index.
+fn clusters_of_images(
+    clusters: &Clusters,
+    rows: &SiftIndexRows,
+    row_starts: &[u32],
+) -> (Clusters, Vec<u32>) {
+    let count = clusters.member_images.len();
+    let mut starts = Vec::with_capacity(clusters.cluster_starts.len());
+    let mut images = Vec::with_capacity(count);
+    let mut features = Vec::with_capacity(count);
+    let mut feature_ids = Vec::with_capacity(count);
+    let mut members: Vec<(u32, u32, u32)> = Vec::new();
+    starts.push(0);
+    for (&start, &end) in clusters
+        .cluster_starts
+        .iter()
+        .zip(clusters.cluster_starts.iter().skip(1))
+    {
+        members.clear();
+        // A row that is no image of the node has no feature here, by the check
+        // of `row_starts`, so no member is left out.
+        members.extend((start as usize..end as usize).filter_map(|member| {
+            let row = clusters.member_images[member];
+            let feature = clusters.member_features[member];
+            let image = rows.image(row)?;
+            Some((image, feature, row_starts[row as usize] + feature))
+        }));
+        members.sort_unstable();
+        for &(image, feature, id) in &members {
+            images.push(image);
+            features.push(feature);
+            feature_ids.push(id);
+        }
+        starts.push(images.len() as u32);
+    }
+    let clusters = Clusters {
+        cluster_starts: starts.into(),
+        member_images: images.into(),
+        member_features: features.into(),
+    };
+    (clusters, feature_ids)
+}
+
 /// Every member's detected position and affine shape, read out of the index's
-/// feature geometry, which holds the `.sift` values bit for bit.
+/// feature geometry, which holds the `.sift` values bit for bit. `feature_ids`
+/// has each member's feature ID in the index.
 fn member_detections(
     forest: &LazyKdForestU8,
-    image_starts: &[u32],
-    clusters: &Clusters,
+    feature_ids: &[u32],
     index_path: &Path,
 ) -> Result<(Array2<f32>, Array3<f32>), Stopped> {
-    let ids: Vec<u32> = clusters
-        .member_images
-        .iter()
-        .zip(clusters.member_features.iter())
-        .map(|(&image, &feature)| image_starts[image as usize] + feature)
-        .collect();
     let geometry = forest
-        .resolve_feature_geometry(&ids)
+        .resolve_feature_geometry(feature_ids)
         .map_err(|e| Stopped::Failed(format!("Cannot read {}: {e}", index_path.display())))?
         .ok_or_else(|| {
             Stopped::Failed(format!(
@@ -745,7 +793,7 @@ fn member_detections(
                 index_path.display()
             ))
         })?;
-    let members = ids.len();
+    let members = feature_ids.len();
     let mut positions = Array2::<f32>::zeros((members, 2));
     let mut shapes = Array3::<f32>::zeros((members, 2, 2));
     for (k, [centre, row0, row1]) in geometry.into_iter().enumerate() {

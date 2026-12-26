@@ -190,6 +190,72 @@ fn the_file_holds_what_the_two_cli_steps_make_with_the_photographs_out_of_core()
     );
 }
 
+/// The build reads the index's rows as the node's images of the same names:
+/// from an index of the same features with its rows in another order, and none
+/// for the image with no `.sift` file, it makes the same clusters, of the same
+/// features at the same places, in some order of the clusters. From an index
+/// that lacks the features of an image it makes nothing.
+#[test]
+fn the_build_reads_the_index_s_rows_by_image_name() {
+    use crate::sift_index::tests::{index_with_rows, reversed_rows};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (state, id, _) = searchable(dir.path());
+    let written = state.cluster_patches(id).expect("built").path.clone();
+    // Each cluster as its members' images, features, places and statuses.
+    let clusters_in = |path: &Path| {
+        let data = sfmtool_matches_format::read_matches(path).expect("a readable file");
+        let clusters = data.clusters.expect("clusters");
+        let positions = clusters.member_positions.expect("positions");
+        let status = data.cluster_patches.expect("patches").member_status;
+        let starts = clusters.cluster_starts.to_vec();
+        let mut each: Vec<Vec<_>> = starts
+            .windows(2)
+            .map(|w| {
+                (w[0] as usize..w[1] as usize)
+                    .map(|k| {
+                        (
+                            clusters.member_images[k],
+                            clusters.member_features[k],
+                            [positions[[k, 0]], positions[[k, 1]]].map(f32::to_bits),
+                            status[k],
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        each.sort();
+        (each, data.image_names, data.feature_counts.to_vec())
+    };
+    let want = clusters_in(&written);
+    assert!(!want.0.is_empty(), "the planted patch clusters");
+
+    let build = |row_images: &[u32], name: &str| {
+        let index = index_with_rows(&state, id, dir.path().join(name), row_images);
+        let node = state.node(id).expect("loaded");
+        let cache = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
+        let plan = super::ClusterPlan {
+            path: dir.path().join(format!("{name}.matches")),
+            ..super::ClusterPlan::of(node, &cache).expect("a saved node")
+        };
+        super::build(plan, &index.forest, &index.path, &Progress::none())
+    };
+    let mut rows = reversed_rows(&state, id);
+    let built = build(&rows, "reversed.kdf").ok().expect("it builds");
+    assert_eq!(clusters_in(&built.path), want);
+
+    rows.retain(|&image| image != crate::sift_index::tests::FOUND_IMAGE);
+    match build(&rows, "short.kdf") {
+        Err(crate::index_files::Stopped::Failed(why)) => {
+            assert!(
+                why.contains("it is not an index of these features"),
+                "{why}"
+            )
+        }
+        _ => panic!("an index without an image's features was clustered"),
+    }
+}
+
 /// Build the node's index files in `dir`, and compare the cluster-patches file
 /// with what the two CLI steps make.
 ///

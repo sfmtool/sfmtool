@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from sfmtool import bench
+from sfmtool.fileio import MatchesFile
 from sfmtool.patches import ImagePyramidSet
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction
@@ -106,8 +107,6 @@ def sift_paths(embedded):  # noqa: F811
 
 @pytest.fixture(scope="module")
 def sources(embedded, sift_index):  # noqa: F811
-    from sfmtool.fileio import MatchesFile
-
     forest, _ = sift_index
     matches = sorted(Path(embedded.workspace_dir).glob("matches/*.matches"))
     assert matches, "the fixture workspace holds a clusters .matches"
@@ -234,6 +233,34 @@ def test_the_constellation_carries_the_pixel_into_the_images_it_matches(
         bench.constellation_seeds(
             edited, pyramids, sources, image, pixel, options={"at": "nowhere"}
         )
+
+
+def test_the_index_s_images_are_matched_to_the_reconstruction_s_by_name(
+    embedded,  # noqa: F811
+    sift_index,  # noqa: F811
+    pyramids,
+    query,
+):
+    """An index is matched to the reconstruction by image name, so one over as
+    many images of other names is refused by each class that takes one."""
+    edited, image, pixel = query
+    forest, keypoints = sift_index
+    renamed = EditedReconstruction(
+        embedded.clone_with_changes(
+            image_names=[f"other/{name}" for name in embedded.image_names]
+        )
+    )
+    keypoints = [keypoints[i] for i in range(len(embedded.image_names))]
+    nearby = bench.NearbyTrackSources(renamed, forest=forest, keypoints=keypoints)
+    with pytest.raises(ValueError, match="forest"):
+        bench.constellation_seeds(edited, pyramids, nearby, image, pixel)
+
+    matches = sorted(Path(embedded.workspace_dir).glob("matches/*.matches"))
+    at_pixel = bench.TrackAtPixelSources(
+        renamed, forest, keypoints, MatchesFile(str(matches[0]))
+    )
+    with pytest.raises(ValueError, match="forest"):
+        bench.build_track_at_pixel(edited, pyramids, at_pixel, image, pixel)
 
 
 def test_a_source_without_its_input_finds_nothing(embedded, pyramids, query):  # noqa: F811

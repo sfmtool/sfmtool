@@ -25,16 +25,16 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{
     build_track_at_pixel, BenchItem, ClusterSeed, EditableTrack, MatchesClusters, MemberRefusal,
-    SiftIndexSource, StageRecord, TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelReport,
-    TrackAtPixelSources,
+    StageRecord, TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelReport, TrackAtPixelSources,
 };
-use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
+use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::{version_step_text, Actor, Kind};
 use crate::background::{Finished, Job, Operation};
 use crate::index_files::IndexFileState;
 use crate::scene::{ImageRef, ReconId};
+use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
 use crate::state::AppState;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -265,8 +265,8 @@ impl AppState {
         // so the states read below are the node's as it stands.
         self.refresh_index_files(id);
         let index_note = self.index_files_note(id);
-        let forest = (self.sift_index_state(id) == IndexFileState::Current)
-            .then(|| self.sift_index(id).map(|index| Arc::clone(&index.forest)))
+        let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
+            .then(|| self.sift_index(id).map(SiftIndex::handle))
             .flatten();
         let cluster_patches = (self.cluster_patches_state(id) == IndexFileState::Current)
             .then(|| self.cluster_patches(id).map(|file| file.path.clone()))
@@ -285,7 +285,7 @@ impl AppState {
         // Every image's `.sift` file, for the keypoints the constellation
         // member queries the index with; read on the worker, and only when
         // there is an index to query.
-        let sift_files: Vec<PathBuf> = match forest {
+        let sift_files: Vec<PathBuf> = match sift_index {
             Some(_) => (0..image_names.len())
                 .map(|i| recon.sift_path_for_image(i))
                 .collect(),
@@ -304,7 +304,7 @@ impl AppState {
             image_stem,
             label: label.map(str::to_string),
             index_note,
-            forest,
+            sift_index,
             sift_files,
             cluster_patches,
             image_names,
@@ -491,7 +491,7 @@ struct Plan {
     label: Option<String>,
     index_note: Option<String>,
     /// The SIFT index, when it is current.
-    forest: Option<Arc<LazyKdForestU8>>,
+    sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order, when there is an index.
     sift_files: Vec<PathBuf>,
     /// The cluster-patches file, when it is current.
@@ -603,10 +603,10 @@ fn run(
 ) -> Finished {
     let [p_sift, p_clusters, p_build] = split_reads_and_step(
         progress,
-        plan.forest.is_some(),
+        plan.sift_index.is_some(),
         plan.cluster_patches.is_some(),
     );
-    let keypoints = if plan.forest.is_some() {
+    let keypoints = if plan.sift_index.is_some() {
         let phase = p_sift.phase("read keypoints");
         read_keypoints(&plan.sift_files, &phase)
     } else {
@@ -623,8 +623,8 @@ fn run(
         return Finished::Cancelled;
     }
     let sources = TrackAtPixelSources {
-        sift_index: match (&plan.forest, &keypoints) {
-            (Some(forest), Some(keypoints)) => Some(SiftIndexSource { forest, keypoints }),
+        sift_index: match (&plan.sift_index, &keypoints) {
+            (Some(index), Some(keypoints)) => Some(index.source(keypoints)),
             _ => None,
         },
         clusters: clusters.as_ref(),

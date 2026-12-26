@@ -22,11 +22,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rayon::prelude::*;
 use sfmtool_archive_io::parse_hash_bytes;
-use sfmtool_core::bench::{sift_index_path, sift_index_staleness as staleness};
+use sfmtool_core::bench::{
+    sift_index_path, sift_index_staleness as staleness, SiftIndexRows, SiftIndexSource,
+};
 use sfmtool_core::features::kdforest::{
-    FeatureGeometry, FeatureOrigin, KdForestError, KdForestParams, KdForestU8, KdfError,
-    KdfOpenOptions, KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions,
-    LazyKdForestU8,
+    FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestError, KdForestParams, KdForestU8,
+    KdfError, KdfOpenOptions, KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata,
+    KdfWriteOptions, LazyKdForestU8,
 };
 use sfmtool_core::progress::Progress;
 use sfmtool_core::{progress_note, SfmrReconstruction};
@@ -56,6 +58,10 @@ pub(crate) struct SiftIndex {
     /// clone of the handle rather than opening the file a second time and
     /// paying for a second cache.
     pub(crate) forest: Arc<LazyKdForestU8>,
+    /// Which of the forest's rows is which of the node's images, by name. Made
+    /// when the file is opened or built, and again when a version lands whose
+    /// image set differs, as [`Self::stale_reason`] is.
+    pub(crate) rows: Arc<SiftIndexRows>,
     /// How many images the corpus carries, which is the node's own count when
     /// the index is current.
     pub(crate) images: usize,
@@ -81,6 +87,39 @@ impl SiftIndex {
     pub(crate) fn stale_reason(&self) -> Option<&str> {
         self.stale.as_deref()
     }
+
+    /// The index as a job takes it to a worker.
+    pub(crate) fn handle(&self) -> SiftIndexHandle {
+        SiftIndexHandle {
+            forest: Arc::clone(&self.forest),
+            rows: Arc::clone(&self.rows),
+        }
+    }
+}
+
+/// An open SIFT index and which of its rows is which of the node's images, as
+/// a job that queries it holds them on its worker.
+pub(crate) struct SiftIndexHandle {
+    pub(crate) forest: Arc<LazyKdForestU8>,
+    pub(crate) rows: Arc<SiftIndexRows>,
+}
+
+impl SiftIndexHandle {
+    /// The form core's queries take, with every image's keypoints.
+    pub(crate) fn source<'a>(&'a self, keypoints: &'a [ImageKeypoints]) -> SiftIndexSource<'a> {
+        SiftIndexSource {
+            forest: &self.forest,
+            rows: &self.rows,
+            keypoints,
+        }
+    }
+}
+
+/// Which row of `forest` is which image of `recon`, by name.
+fn index_rows(forest: &LazyKdForestU8, recon: &SfmrReconstruction) -> Arc<SiftIndexRows> {
+    let images = &recon.image_set.images;
+    let names: Vec<&str> = images.iter().map(|image| image.name.as_str()).collect();
+    Arc::new(SiftIndexRows::new(forest, &names))
 }
 
 /// Where `node`'s index goes: the `.sfmr`'s sibling, named after its stem,
@@ -207,21 +246,22 @@ impl AppState {
         // Re-derived only when the image set the judgement was about has moved,
         // which is the read of every `.sift` metadata; otherwise the version is
         // noted and the verdict stands.
-        let (stale, images) = match moved {
-            false => (None, 0),
-            true => (
+        let judged = moved.then(|| {
+            (
                 staleness(&index.forest, node.recon(), &index.path),
                 corpus_images(&index.forest),
-            ),
-        };
+                index_rows(&index.forest, node.recon()),
+            )
+        });
         let index = self
             .sift_indexes
             .get_mut(&id)
             .and_then(Option::as_mut)
             .expect("just read");
-        if moved {
+        if let Some((stale, images, rows)) = judged {
             index.stale = stale;
             index.images = images;
+            index.rows = rows;
             index.node_images = fingerprint;
         }
         index.checked_at = serial;
@@ -236,9 +276,8 @@ impl AppState {
     /// **A file that opens is adopted**, current or stale: a person who asked
     /// for this one wants to see what is in it and why it will not do, and the
     /// row says which. What a stale index does not do is answer a search --
-    /// [`Self::sift_index_search_refusal`] is the one gate on that, so a match's
-    /// corpus image index and the candidate's node image index cannot come
-    /// apart.
+    /// [`Self::sift_index_search_refusal`] is the one gate on that, so a search
+    /// answers over exactly the node's images and features.
     pub(crate) fn open_sift_index(
         &mut self,
         id: ReconId,
@@ -256,6 +295,7 @@ impl AppState {
         let fingerprint = image_fingerprint(node.recon());
         let features = forest.len();
         let images = corpus_images(&forest);
+        let rows = index_rows(&forest, node.recon());
         let text = match &stale {
             None => format!(
                 "Opened the SIFT index of {label}: {} with {features} descriptors",
@@ -271,6 +311,7 @@ impl AppState {
             Some(SiftIndex {
                 path: path.clone(),
                 forest: Arc::new(forest),
+                rows,
                 images,
                 stale,
                 node_images: fingerprint,
@@ -352,11 +393,13 @@ impl AppState {
         let checked_at = node.history.current_version().serial.as_u64();
         let node_images = image_fingerprint(node.recon());
         let images = corpus_images(&forest);
+        let rows = index_rows(&forest, node.recon());
         self.sift_indexes.insert(
             id,
             Some(SiftIndex {
                 path,
                 forest,
+                rows,
                 images,
                 stale,
                 node_images,

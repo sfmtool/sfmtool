@@ -19,11 +19,12 @@ use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, Tiled
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::PatchCloud;
-use sfmtool_core::CameraIntrinsics;
+use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::{CameraIntrinsics, SfmrReconstruction};
 
 use crate::flow::warp::extract_image_u8;
-use crate::photographs::{get_photographs, PyPhotographCache};
-use crate::progress::PyProgress;
+use crate::photographs::{get_photographs, workspace_cache_err, PyPhotographCache};
+use crate::progress::{run, PyProgress, Watch};
 use crate::PySfmrReconstruction;
 
 /// Validate that image `i` (dimensions `w × h`) matches its camera's resolution.
@@ -34,13 +35,19 @@ pub(crate) fn check_image_matches_camera(
     h: u32,
 ) -> PyResult<()> {
     if w != cam.width || h != cam.height {
-        return Err(PyValueError::new_err(format!(
-            "image {i} is {w}x{h} but its camera is {}x{}; \
-             pass full-resolution images",
-            cam.width, cam.height
-        )));
+        return Err(image_size_err(i, (w, h), (cam.width, cam.height)));
     }
     Ok(())
+}
+
+/// The exception for image `i`, of size `image`, where its camera is of size
+/// `camera`.
+pub(crate) fn image_size_err(i: usize, image: (u32, u32), camera: (u32, u32)) -> PyErr {
+    let ((w, h), (cw, ch)) = (image, camera);
+    PyValueError::new_err(format!(
+        "image {i} is {w}x{h} but its camera is {cw}x{ch}; \
+         pass full-resolution images"
+    ))
 }
 
 /// Extract each numpy image and make the tiled photograph a kernel reads of
@@ -92,6 +99,25 @@ pub(super) fn build_photographs_from_cameras(
     build_photographs_from_image_list(py, images, |i, src| {
         check_image_matches_camera(&cameras[i], i, src.width(), src.height())
     })
+}
+
+/// The photograph of every image of `recon`, in order, read from its own
+/// workspace through `cache` by a [`WorkspaceCache`] made for the call.
+fn read_reconstruction(
+    py: Python<'_>,
+    recon: &SfmrReconstruction,
+    cache: Arc<PhotographCache>,
+    progress: Option<&PyProgress>,
+) -> PyResult<Vec<TiledPhotograph>> {
+    let cache = WorkspaceCache::new(&recon.workspace_dir, cache);
+    let every: Vec<usize> = (0..recon.image_count()).collect();
+    let read = run(py, progress, Watch::Polled, |progress| {
+        cache.read_views(recon, &every, progress)
+    })?
+    .map_err(workspace_cache_err)?;
+    // A clone copies no pixel: it reads through the same cache.
+    let photographs = read.photographs().iter().flatten();
+    Ok(photographs.map(|p| TiledPhotograph::clone(p)).collect())
 }
 
 /// The per-image photographs a kernel call reads: either owned (built from a numpy
@@ -553,21 +579,32 @@ impl PyImagePyramidSet {
         cache: Option<PyRef<'_, PyPhotographCache>>,
         progress: Option<PyRef<'_, PyProgress>>,
     ) -> PyResult<Self> {
-        let (paths, cameras) = if recon_or_paths.cast::<PyCameraViews>().is_ok() {
+        let cache = match &cache {
+            Some(cache) => Arc::clone(&cache.inner),
+            None => Arc::new(PhotographCache::new(PhotographCacheOptions::default())),
+        };
+        let progress = progress.as_deref();
+        let pyramids = if recon_or_paths.cast::<PyCameraViews>().is_ok() {
             return Err(PyTypeError::new_err(
                 "ImagePyramidSet.read needs an SfmrReconstruction or a list of photograph \
                  paths; a CameraViews names no photographs",
             ));
         } else if let Ok(recon) = recon_or_paths.extract::<PyRef<'_, PySfmrReconstruction>>() {
             let recon = recon.inner();
-            let dir = workspace_dir.unwrap_or_else(|| recon.workspace_dir.clone());
-            let paths: Vec<PathBuf> = recon
-                .image_set
-                .images
-                .iter()
-                .map(|image| dir.join(&image.name))
-                .collect();
-            (paths, Some(PosedViews::from_reconstruction(recon).cameras))
+            match workspace_dir {
+                None => read_reconstruction(py, recon, cache, progress)?,
+                Some(dir) => {
+                    let paths: Vec<PathBuf> = (recon.image_set.images.iter())
+                        .map(|image| dir.join(&image.name))
+                        .collect();
+                    let pyramids = get_photographs(py, &cache, &paths, progress)?;
+                    for (i, photograph) in pyramids.iter().enumerate() {
+                        let (width, height) = photograph.layout().level_size(0);
+                        check_image_matches_camera(&recon.image_intrinsics(i), i, width, height)?;
+                    }
+                    pyramids
+                }
+            }
         } else if let Ok(paths) = recon_or_paths.extract::<Vec<PathBuf>>() {
             if workspace_dir.is_some() {
                 return Err(PyValueError::new_err(
@@ -575,27 +612,12 @@ impl PyImagePyramidSet {
                      pass a list of whole photograph paths without it",
                 ));
             }
-            (paths, None)
+            get_photographs(py, &cache, &paths, progress)?
         } else {
             return Err(PyTypeError::new_err(
                 "ImagePyramidSet.read needs an SfmrReconstruction or a list of photograph paths",
             ));
         };
-        let own;
-        let cache = match &cache {
-            Some(cache) => &cache.inner,
-            None => {
-                own = PhotographCache::new(PhotographCacheOptions::default());
-                &own
-            }
-        };
-        let pyramids = get_photographs(py, cache, &paths, progress.as_deref())?;
-        if let Some(cameras) = cameras {
-            for (i, photograph) in pyramids.iter().enumerate() {
-                let (width, height) = photograph.layout().level_size(0);
-                check_image_matches_camera(&cameras[i], i, width, height)?;
-            }
-        }
         Ok(Self {
             pyramids: Arc::new(pyramids),
         })

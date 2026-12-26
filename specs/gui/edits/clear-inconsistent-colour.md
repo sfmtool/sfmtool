@@ -107,13 +107,14 @@ Calibrate Colour Model does. Nothing is read there. On the worker it:
 
 1. **decodes the photographs** through `ViewSources::decode`, in a `decode
    images` phase. A photograph that cannot be read **fails the run** with
-   *"Cannot read <image>."* and no version is pushed, as the calibration does:
+   *"Cannot read <image>."*, as one that is not its camera's size does with the
+   two sizes, and no version is pushed, as the calibration does:
    a run with one photograph left out would leave its views not judged for a
    reason the entry does not give;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
 3. calls `clear_inconsistent_colour_at_views` on that value with
    `ClearInconsistentColourOptions::default()`, the views and a region pool
-   made for the call. Every image is given a view (`DecodedViews::views`): an
+   made for the call. Every image is given a view (`ReadViews::views`): an
    image no point observes holds the decode's one-pixel placeholder, which
    nothing samples, since it has no view to judge. A slot of `None` there would
    make the step drop the stored bitmaps of the points whose reference view it

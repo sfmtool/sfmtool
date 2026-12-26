@@ -137,11 +137,12 @@ impl AppState {
     ///
     /// What crosses to the worker is a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, and the photographs'
-    /// sources: the paths of the photographs, which the worker asks the
-    /// viewer's photograph cache for, reading those it does not hold. A
-    /// photograph that cannot be read leaves that image out of every point's
-    /// references rather than refusing the step; the target's own was
-    /// checked for before the step began.
+    /// sources, which the worker asks for every image, reading those the
+    /// viewer's photograph cache does not hold. A photograph that cannot be
+    /// read, or is not the size its camera says, leaves that image out of
+    /// every point's references, and refuses the step where it is the
+    /// target's own. Before the step begins, the target's photograph is only
+    /// known to be a file or in the cache.
     pub(crate) fn add_image_to_tracks_job(&self, image: ImageRef) -> Result<Job, String> {
         let id = image.recon;
         let node = self
@@ -165,8 +166,10 @@ impl AppState {
         Ok(Box::new(move |progress| {
             let refuse = |why: String| format!("Add {name} to tracks in {label} refused: {why}");
             let [decode, work] = progress.split(crate::state::edits::DECODE_AND_STEP);
-            let Ok(views) = sources.decode_available(&decode) else {
-                return Finished::Cancelled;
+            let views = match sources.decode_available(index, &decode) {
+                Ok(views) => views,
+                Err(_) if progress.is_cancelled() => return Finished::Cancelled,
+                Err(why) => return Finished::Failed(refuse(why)),
             };
 
             // Materialise only when there is an overlay to fold in, as the
@@ -183,7 +186,7 @@ impl AppState {
                 None => &edited.base,
             };
 
-            let slots = views.source_slots();
+            let slots: Vec<_> = views.photographs().iter().map(Option::as_deref).collect();
             let (next, report) = match add_image_to_tracks(
                 source,
                 index,

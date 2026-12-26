@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::SfmrReconstruction;
 
 use super::{newest, versions};
@@ -205,6 +206,29 @@ fn a_photograph_that_cannot_be_read_fails_the_run_and_names_the_image() {
         "{}",
         entry.text
     );
+}
+
+#[test]
+fn a_photograph_that_is_not_its_cameras_size_fails_the_run_and_names_the_image() {
+    let (mut state, id) = refit_state(None);
+    let recon = state.scene[0].recon();
+    let name = recon.image_set.images[1].name.clone();
+    let camera = &recon.image_set.cameras[0];
+    let (w, h) = (camera.width, camera.height);
+    let halved = ImageU8::new(w / 2, h / 2, 3, vec![90; (w / 2 * (h / 2) * 3) as usize]).unwrap();
+    state.insert_photograph(id, 1, halved);
+    start(&mut state, id, NormalStep::grown_plane()).expect("the gate reads no photograph");
+    state.finish_background_tasks();
+
+    assert_eq!(versions(&state), 1);
+    let entry = newest(&state);
+    assert!(entry.failed, "{}", entry.text);
+    let why = format!(
+        "{name} is {} x {} px, but its camera is {w} x {h} px.",
+        w / 2,
+        h / 2
+    );
+    assert!(entry.text.ends_with(&why), "{}", entry.text);
 }
 
 #[test]

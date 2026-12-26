@@ -1360,19 +1360,22 @@ reads them: the file reads and the pyramid builds are seconds of work in their
 own right, and a step that did them on the GUI thread would freeze the frame --
 and hold the wire's reply window shut -- for all of it before the task it defers
 to had begun. So what the gesture does here is clone a handful of
-handles: `ViewSources` carries the node's cameras and poses, the path of each
-photograph the step reads, and a clone of the viewer's photograph cache
+handles: `ViewSources` carries the node's reconstruction, the images whose
+photographs the step reads, and a workspace cache
+([../core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md))
+over the viewer's photograph cache
 (`AppState::photographs`, [../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)).
-On the worker `ViewSources::decode` asks the cache for every path at once
-(`PhotographCache::get_many`), which hands back what it holds and decodes the
-rest in parallel, under a `decode images` phase whose note says how many it
+On the worker `ViewSources::decode` asks the cache for every image at once
+(`WorkspaceCache::read_views`), which looks for the files, hands back what it
+holds and decodes the rest in parallel, under a `decode images` phase whose note says how many it
 read from disk, how many it reused from the cache, how many it read from mip
 level files and how many mipmaps it made when either is not 0, and how full
 the cache is afterwards. The cache keeps each photograph's tiles, cut from
 its pyramid, rather than the bare photograph, so a photograph the viewer had whole is
 neither decoded, nor copied, nor pyramided a second time, and what the worker decodes stays in the cache for the next step
-and the panels. A photograph that cannot be read is the
-worker's refusal, arriving as the task's failed row rather than as a refusal of
+and the panels. A photograph that cannot be read (*"Cannot read
+<image>."*), or is not the size its camera says (*"<image> is 12 x 16 px, but
+its camera is 16 x 12 px."*), is the worker's refusal, arriving as the task's failed row rather than as a refusal of
 the gesture -- which is honest: whether a file is readable is not a question the
 gesture can answer without doing the read. Beside those views the worker gets a
 clone of the value at the cursor and a clone of the track, so it holds no
@@ -1441,7 +1444,7 @@ named or not at all.
 cancellable. What crosses to the worker is what a photometric step's worker
 gets (`ViewSources` for every image of the node, since the cascade may look in
 any of them, and a clone of the value at the cursor), plus what the members
-read beside the photographs: the SIFT index's forest handle and every image's
+read beside the photographs: the SIFT index's forest handle and rows and every image's
 `.sift` path, read there into the keypoints the constellation member queries
 with, and the cluster-patches `.matches` path, read there into the clusters
 the clusters member searches. **An index file is handed over only when it is

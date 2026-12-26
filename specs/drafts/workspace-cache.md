@@ -17,6 +17,12 @@ photograph's mipmap is today. So would the cluster-patches file, which holds the
 index's features grouped into candidate tracks and which the viewer's *Resect
 Image* reads. The declarations would then go away.
 
+The cache exists for photographs, and
+[core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
+describes it: a surface asks it for a set of a reconstruction's images as views.
+This draft proposes the rest, that ops receive the cache, and that the index and
+the cluster patches join it.
+
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
 [mipmap directory](../core/camera/mipmaps.md) is.
@@ -27,8 +33,9 @@ The draft would change these specs when built:
 - [operations.md](operations.md): [Images as a port](operations.md#images-as-a-port),
   the settled choice on how an op declares what its run reads, and the
   context a pipeline shares.
-- [core/camera/photograph-cache.md](../core/camera/photograph-cache.md): the
-  photograph cache would become one part of the workspace cache.
+- [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md): the
+  requests for one photograph, for the index and for the cluster patches, and
+  who holds a cache.
 - [gui/sift-index.md](../gui/sift-index.md),
   [gui/index-files.md](../gui/index-files.md) and
   [workspace.md § "The SIFT Index"](../workspace/workspace.md#the-sift-index):
@@ -59,15 +66,13 @@ are given beside each choice, and
 
 ## Proposed Rust API
 
-The module would be `sfmtool_core::workspace::cache`.
+The module is `sfmtool_core::workspace::cache`. Its
+[standing spec](../core/workspace/workspace-cache.md#rust-api) gives what it has:
+`new`, `photographs`, `read_views`, `read_available_views`, `check_photographs`,
+`stats`, `ReadViews` and the errors about photographs. What this draft would add,
+`options` as a third argument of `new` among it:
 
 ```rust
-/// What has been loaded from one workspace's files, shared by everything that
-/// reads them. Every method takes `&self`, and a clone is another handle on
-/// the same cache.
-#[derive(Clone)]
-pub struct WorkspaceCache { /* Arc of the shared state */ }
-
 #[derive(Clone, Debug)]
 pub struct WorkspaceCacheOptions {
     /// How an index file is opened, its block cache's bytes included.
@@ -92,22 +97,6 @@ impl WorkspaceCache {
         photographs: Arc<PhotographCache>,
         options: WorkspaceCacheOptions,
     ) -> Self;
-
-    /// The photograph cache, for code that reads photographs or tiles by path.
-    pub fn photographs(&self) -> &Arc<PhotographCache>;
-
-    /// The views of `recon` for a kernel, with the photographs of `images`
-    /// read and every other image a placeholder that no kernel samples.
-    /// `images` is all that a run reads, or what it has found that it needs
-    /// so far: a run can call this again with others. The misses decode in
-    /// parallel within the build budget. Not for a call from inside a parallel
-    /// loop, which takes `read_photograph`.
-    pub fn read_views(
-        &self,
-        recon: &SfmrReconstruction,
-        images: &[usize],
-        progress: &Progress<'_>,
-    ) -> Result<ReadViews, WorkspaceCacheError>;
 
     /// The photograph of one image of `recon`, for a run whose workers find
     /// out while they work which image they need. Can be called from any
@@ -142,21 +131,6 @@ impl WorkspaceCache {
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError>;
-
-    /// Whether the photographs of `images` can be expected to be read: each
-    /// file is there and none is remembered as unreadable. Decodes nothing.
-    pub fn check_photographs(
-        &self,
-        recon: &SfmrReconstruction,
-        images: &[usize],
-    ) -> Result<(), WorkspaceCacheError>;
-
-    pub fn stats(&self) -> WorkspaceCacheStats;
-}
-
-impl ReadViews {
-    /// One view per image, borrowing the cameras, poses and photographs here.
-    pub fn views(&self) -> Vec<ProjectedImage<'_>>;
 }
 
 /// An open index, and which of its images is which of the reconstruction it
@@ -168,10 +142,7 @@ impl OpenSiftIndex {
 }
 
 pub enum WorkspaceCacheError {
-    /// The photograph of this image cannot be read.
-    Photograph { image: String, error: GetError },
-    /// The photograph is not the size its camera says.
-    PhotographSize { image: String, photograph: (u32, u32), camera: (u32, u32) },
+    // ... those about photographs, `OtherWorkspace` and `Cancelled`
     /// The index file or a `.sift` file cannot be read, or the index cannot
     /// be built.
     SiftIndex(KdfError),
@@ -180,9 +151,6 @@ pub enum WorkspaceCacheError {
     /// The cluster-patches file cannot be read, or cannot be built for a reason
     /// that none of the others names.
     ClusterPatches(MatchesError),
-    /// The reconstruction belongs to another workspace.
-    OtherWorkspace { reconstruction: PathBuf, cache: PathBuf },
-    Cancelled,
 }
 ```
 
@@ -262,7 +230,10 @@ fn run(
         Err(SiftIndexAbsent::NotBuilt) // not asked for: the source is off
     };
     let images = PhotographScope::All.images(&inputs.reconstruction);
-    let read = ctx.cache.read_views(&recon, &images, &p_read)?;
+    let read = {
+        let phase = p_read.phase("decode images");
+        ctx.cache.read_views(&recon, &images, &phase)?
+    };
     let pool = RegionPool::for_kernel_call();
     let index = index.as_ref().map(|index| index.source()).map_err(|why| *why);
     let (next, report) =
@@ -320,7 +291,7 @@ let grown = tracks
   it runs. The cache serves both, and neither is the rule. See
   [When an op loads](#when-an-op-loads).
 - **There are two requests because the photograph cache has two.** `read_views`
-  would call `PhotographCache::get_many`, which decodes misses in parallel on
+  calls `PhotographCache::get_many`, which decodes misses in parallel on
   the rayon pool. `read_photograph` would call `PhotographCache::get`, which
   answers an `Arc<TiledPhotograph>` or an error that says why, and is what code
   already inside a parallel loop calls
@@ -409,23 +380,15 @@ made canonical, so two reconstructions of one workspace share its entries.
 One cache can serve several workspaces: it reads each workspace's
 `mipmap_options` for itself.
 
-What is not on request is the step above it. Every caller works out which
-photographs it needs, asks for all of them, and builds the views. The code that
-does this for a reconstruction's images is written several times, and the
-copies differ:
-
-| Where | A photograph that cannot be read | One that is not its camera's size |
-|-------|----------------------------------|-----------------------------------|
-| Viewer, [`ViewSources`](../../crates/sfm-explorer/src/state/edits.rs) | the step fails (`decode`), or the image is left out (`decode_available`) | not checked |
-| Python, [`ops/photographs.rs`](../../crates/sfmtool-py/src/ops/photographs.rs), and `ImagePyramidSet.read` in [`views.rs`](../../crates/sfmtool-py/src/patches/views.rs) | the call raises | the call raises |
-| Core, `ReadViews` in [`calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs), and the same reads written out in [`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs) and [`display_bitmaps.rs`](../../crates/sfmtool-core/src/patch/display_bitmaps.rs) | the image is left out | the image is left out |
-| Viewer, `pick_reference` in [`picks.rs`](../../crates/sfm-explorer/src/track_table_panel/picks.rs), for the images of one point, with one `get` each | the image is left out | the image is left out |
-
-`read_views` would replace these. The table shows it needs a way to leave
-images out, for the callers that do so; the op runs of today all fail instead.
-`ImagePyramidSet.read` also takes a list of paths, or a `workspace_dir` other
-than the reconstruction's. `read_views` serves neither, so those two forms
-would keep a read of their own.
+The step above it, from a reconstruction and a set of its images to the views
+of them, is the workspace cache's `read_views`, or `read_available_views` for a
+caller that leaves out an image whose photograph cannot be read or is not its
+camera's size
+([workspace-cache.md § "Who reads through it"](../core/workspace/workspace-cache.md#who-reads-through-it)).
+What is not on request is what comes before it: the surface that starts an op
+run works out which photographs the run reads and asks for them, not the op.
+Core's functions that take a `&PhotographCache` share the code of
+`read_available_views` and take no workspace cache.
 
 The viewer holds one photograph cache for the whole application
 (`AppState::photographs` in [`state.rs`](../../crates/sfm-explorer/src/state.rs)),
@@ -438,7 +401,8 @@ makes one.
 `<stem>-sift-index.kdf`, and not one file per workspace
 ([gui/sift-index.md](../gui/sift-index.md#where-the-file-lives)). Core's
 [`sift_index.rs`](../../crates/sfmtool-core/src/bench/sift_index.rs) names it
-(`sift_index_path`), judges it (`sift_index_staleness`) and reads the keypoints
+(`sift_index_path`), judges it (`sift_index_staleness`), matches its rows to the
+reconstruction's images by name (`SiftIndexRows`) and reads the keypoints
 (`read_sift_index_keypoints`). A reconstruction saved under another name does
 not find the index of the old one.
 
@@ -556,8 +520,9 @@ The declarations also give the following behaviours.
 
 **Today no surface refuses a run up front because a file cannot be read.**
 The viewer's gate, `op_refusal`, is asked in each frame a menu is drawn, so it
-reads no file. A missing photograph is reported from the worker, after
-`get_many` has decoded every other photograph, and before the kernel starts.
+reads no file. A missing photograph is reported from the worker, before any is
+decoded, and one that does not decode after `get_many` has decoded the others.
+Both come before the kernel starts.
 `OpError::MissingResource` does not cover this: it means that the surface did
 not prepare something the op declared, which is a programming error.
 
@@ -568,12 +533,11 @@ What is kept, and how:
   each such op on a reconstruction whose photographs are missing, and assert
   that it fails before it reports a phase of its own. It is given up for what
   an op loads while it works, where a missing file fails the run partway.
-- **`check_photographs`** is the cheap question to the cache. `read_views` would
-  ask it first, so a missing file fails the call at the cost of one stat per
-  image, before it decodes anything. For an op that loads at the start this
-  is earlier than today. It covers only the images it is given, so before a
-  run it can cover only what is known by then, and nothing that the op finds
-  out while it works. It cannot find a file that is there and does not
+- **`check_photographs`** is the cheap question to the cache. `read_views` asks
+  it first, so a missing file fails the call at the cost of one stat per
+  image, before it decodes anything. It covers only the images it is given, so
+  before a run it can cover only what is known by then, and nothing that the op
+  finds out while it works. It cannot find a file that is there and does not
   decode, unless the cache already remembers the failure.
 - **Before the run starts**, a surface cannot ask it for one op, since only the
   op knows which images it reads. The draft proposes not to ask, as today.
@@ -634,12 +598,12 @@ its state from the cache when the run ends.
 The viewer splits the bar 1:9 between decoding and running, and gives decoding
 no share where the run reads no photograph. Python splits it 1:1. With loading
 inside the run, an op that loads at the start would divide its own `Progress`
-once for every surface, as `calibrate_colour_model` in core does with 1:5. The
-phase `decode images`
-and its note, how many photographs were read from disk and how many were reused,
-would come from `read_views`. The viewer writes a phase `read regions` after
-the run from the region pool's counts; the op would write it, and Python would
-get it too.
+once for every surface, as `calibrate_colour_model` in core does with 1:5.
+`read_views` opens no phase, since its callers name theirs differently, so each
+op would open the phase `decode images` around it and write the note, how many
+photographs were read from disk and how many were reused, from
+`ReadViews::tally`. The viewer writes a phase `read regions` after the run from
+the region pool's counts; the op would write it, and Python would get it too.
 
 A share that is fixed in advance is wrong in both directions: a warm cache
 finishes it at once and a cold one can take longer than the kernel. The cache
@@ -759,26 +723,10 @@ files: `.sift`, `.kdf`, the cluster-patches files and the mip level files.
 ### Which workspace a reconstruction belongs to
 
 A cache serves one workspace, and refuses a reconstruction of another with
-`OtherWorkspace`. The two directories to compare are the cache's and the
-reconstruction's `workspace_dir`. One workspace can be spelled in several ways.
-[`resolve_workspace_dir`](../../crates/sfmtool-archive-io/src/workspace.rs)
-gives a reconstruction read from a file its canonical directory where the
-file's relative path finds it, and otherwise the recorded absolute path as
-written, or an ancestor of the file's path as the caller spelled it. The Python
-constructor of a reconstruction takes any path. Comparing the paths as written
-could therefore refuse a reconstruction of the cache's own workspace.
-
-The proposal is to compare them as the viewer's `same_file`
-([`save.rs`](../../crates/sfm-explorer/src/state/save.rs)) compares two files:
-canonically where both exist, and as written otherwise. Paths that are equal as
-written need no look at the disk. The viewer would find a node's cache by the
-same rule. A reconstruction made in memory has an empty `workspace_dir`, which
-matches only a cache made with an empty one.
-
-The rule decides only which cache serves a reconstruction. Photographs keep the
-key they have today, the reconstruction's own `workspace_dir` joined with the
-image's name, so two spellings of one workspace cost a second decode and are
-never wrong.
+`OtherWorkspace`, by the rule in
+[workspace-cache.md](../core/workspace/workspace-cache.md#which-workspace-a-reconstruction-belongs-to):
+the two directories are equal as written, or both exist and are canonically the
+same. The viewer would find a node's cache by the same rule.
 
 ## The SIFT index per workspace
 
@@ -908,22 +856,36 @@ record later, beside the format version. Adding it changes every key once.
 
 ### Rows and images
 
-Today the image index of a hit is the reconstruction's own, because the rows are
-the reconstruction's images in order. An index that several reconstructions share
-cannot promise that. The builder would write the rows sorted by name, without the
-images that have no `.sift` file, and `SiftIndexSource` would gain the map
-between the index's rows and the reconstruction's images, made by name. These
-read the row as the image today and would use the map:
+Today the rows of an index that is not stale are the reconstruction's images in
+order. An index that several reconstructions share cannot promise that. The
+builder would write the rows sorted by name, without the images that have no
+`.sift` file.
 
-- `search_descriptors`, and the searches of Create Track at Pixel and Find
-  Nearby Tracks.
-- `expand_track_views`, which refuses an index with another number of images.
-- The viewer's cluster-patches build, which takes the index's features image by
-  image in the reconstruction's order.
+Every reader already matches the rows to the reconstruction's images by name,
+through `SiftIndexRows`, which `SiftIndexSource` holds
+([gui/sift-index.md](../gui/sift-index.md#rows-and-images)): a hit in a row that
+is no image of the reconstruction is left out, and an image with no row is
+searched from as one with no features. The readers are:
+
+- `search_descriptors`, and through it the viewer's descriptor search, Create
+  Track Here, Find Nearby Tracks and `expand_track_views`. The last three refuse
+  rows matched to another number of images than they are given, or to none, and
+  not an index with another number of rows.
+- The viewer's cluster-patches build, which takes the index's features row by
+  row and names each cluster's members by the node's images.
+- The Python binding `sfmtool.bench.search_descriptors`, which is given a forest
+  and no reconstruction, so it has no names to match and takes each row for the
+  image of its number. With the builder above that would be wrong, so step 3 has
+  to give it the names or the reconstruction.
 
 The search breaks ties between images by row, and seeds each image's fit with it.
 So a reconstruction whose images are not sorted by name can get slightly
 different matches than from today's index.
+
+A query also takes the nearest descriptors of the whole index, so in an index over
+more images than the reconstruction's, hits in the others take the places of hits
+in its own. The [key](#the-key) names exactly the images of the reconstruction
+that have a `.sift` file, so an index found by it has no such rows.
 
 ### Where it lives
 
@@ -1695,7 +1657,7 @@ separate budgets hurt.
 
 ## Which crate
 
-The proposal is `sfmtool-core`, as `workspace::cache`. Core has
+The cache is in `sfmtool-core`, as `workspace::cache`. Core has
 `PhotographCache` and `LazyKdForest`, and core functions such as
 `calibrate_colour_model` take a `&PhotographCache`, so a later change can give
 them the workspace cache instead. `sfmtool-ops`, the viewer and `sfmtool-py`
@@ -1730,14 +1692,16 @@ says how the two are matched.
 
 **Viewer.** Two workspaces open at once must not each have a quarter of
 physical memory for photographs, which is why `new` takes the photograph cache
-as an `Arc`. A node would keep the key of its images and the state that its row
+as an `Arc`. Today each step makes a `WorkspaceCache` of its node's workspace
+over the application's photograph cache, which is the same as keeping one, since
+it holds nothing else. Once it holds an index, the application has to keep one
+per workspace. A node would keep the key of its images and the state that its row
 shows, `none` or `current`, and `SiftIndex::forest` would move into the cache.
 *Open...* adopts a `.kdf` from any path today, and shows a stale one as stale. It
 could stay for a file whose [own key](#the-key) is the node's, and refuse any
-other. `none` then means that no run has needed an index yet. The other steps
-that read photographs through `ViewSources` could move to `read_views` one at a
-time. The *Cluster Patches* row would show `none` or `current` in the same way, from
-the [key](#the-key-of-the-cluster-patches) of the node's cluster patches.
+other. `none` then means that no run has needed an index yet. The *Cluster
+Patches* row would show `none` or `current` in the same way, from the
+[key](#the-key-of-the-cluster-patches) of the node's cluster patches.
 `AppState::sift_cache`, keyed by a node's image, could be a later kind of entry.
 
 **Python.** The class would be
@@ -1778,20 +1742,17 @@ one does.
 
 Each step is one PR and leaves every surface working.
 
-1. **The cache with photographs.** Add `WorkspaceCache` with `read_views`,
-   `check_photographs` and `stats`. Move the readers in
-   [Photographs](#photographs) onto `read_views`. This gives the viewer the
-   size check it lacks.
-2. **Rows by name.** `SiftIndexSource` gains the map between the index's rows and
-   the reconstruction's images, and the readers in
-   [Rows and images](#rows-and-images) use it. The file stays where it is and is
-   judged as today, so every result stays the same.
+1. **The cache with photographs.** This is built, as
+   [workspace-cache.md](../core/workspace/workspace-cache.md) describes.
+2. **Rows by name.** This is built, as
+   [gui/sift-index.md](../gui/sift-index.md#rows-and-images) describes.
 3. **The index moves to the workspace.** Add `SiftIndexKey`, and move the build to
    core. In the same PR the viewer's *Build Index Files* writes the index at the
    key's path and the viewer looks for it there, and so do the op runs of Python
    and `sfm xform`, so that no surface looks where another does not write.
    `sift_index_path`, `sift_index_staleness` and `sift_index_file=` go, `NotBuilt`
-   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, and
+   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, the
+   Python `search_descriptors` is given what it needs to match rows by name, and
    the specs, the glossary and this repository's `.gitignore` change with it. This
    step and step 2 do not need step 1.
 4. **The index in the cache, built on demand.** Add `sift_index` with the open
@@ -1864,8 +1825,6 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 
 ## Testing
 
-- A second `read_views` over the same images decodes nothing, by `stats`.
-- A missing photograph fails `read_views` with no decode counted.
 - An index is opened once for two runs, and again after it is rebuilt.
 - Two reconstructions with the same images in another order have one key and
   share one open index, and a hit names the right image in each.
@@ -1942,9 +1901,6 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
   gets to it, naming the image, and returns no output.
 - A run cancelled while it loads returns `Cancelled`, in either form.
 - `read_photograph` called from many workers for one image decodes it once.
-- A reconstruction whose `workspace_dir` is another spelling of the cache's
-  directory is served, and one of another workspace is refused with
-  `OtherWorkspace`.
 
 ## Open questions
 
@@ -1967,8 +1923,10 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
   as today. An op that loads while it works can fail later, and asking before
   the run would not find every such file.
 - **How does an op leave images out?** Every op of today fails on an unreadable
-  photograph, and the viewer's Add Image to Tracks leaves the image out.
-  `read_views` could take a policy, or there could be a second method.
+  photograph, and the viewer's Add Image to Tracks leaves the image out. The
+  cache has a second method for the callers that do so, `read_available_views`.
+  Whether an op may call it, and how its outcome names the images left out, is
+  open.
 - **How many open indexes does a workspace keep**, and what closes one? Today
   closing a node closes its index, unless a run still holds it. An index that
   several nodes share could close with the last of them, or stay until the bound

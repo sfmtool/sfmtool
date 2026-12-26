@@ -17,7 +17,7 @@ use pyo3::types::{PyDict, PyList};
 use sfmtool_core::bench::{
     commit as core_commit, find_nearby_tracks as core_find_nearby_tracks, FarFieldTrigger,
     FarFieldWhen, LayerRankBy, NearbyFinding, NearbySource, NearbyTrackOptions, NearbyTrackSources,
-    NearbyTracks, SiftIndexSource, SourceReport, StopRule,
+    NearbyTracks, SourceReport, StopRule,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 
@@ -239,10 +239,7 @@ pub(super) fn find_nearby_tracks(
     let core_sources = NearbyTrackSources {
         clusters: sources.clusters(),
         guided: sources.guided(),
-        sift_index: sift.as_ref().map(|(forest, keypoints)| SiftIndexSource {
-            forest: forest.inner(),
-            keypoints,
-        }),
+        sift_index: sift.as_ref().map(|index| index.source()),
     };
     // The tracks are built on the rayon pool, whose workers cannot run
     // Python's signal handlers, so the query goes on a thread of its own while

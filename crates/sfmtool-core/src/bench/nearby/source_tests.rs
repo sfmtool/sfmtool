@@ -23,6 +23,7 @@ use sfmtool_sift_format::{
     SIFT_FORMAT_VERSION,
 };
 
+use crate::bench::sift_index::SiftIndexRows;
 use crate::bench::tests::scene::{
     edited as scene_edited, fixture_points, Scene, PANORAMA_W, PLANE_Z,
 };
@@ -784,14 +785,22 @@ fn constellation_index(scene: &Scene) -> (tempfile::TempDir, LazyKdForestU8, Vec
     (dir, lazy, keypoints)
 }
 
+/// The rows of `forest` as the first `images` of the scene's images.
+fn rows_as(forest: &LazyKdForestU8, images: usize) -> SiftIndexRows {
+    let names: Vec<String> = (0..images).map(|i| format!("image_{i}.jpg")).collect();
+    SiftIndexRows::new(forest, &names)
+}
+
 #[test]
 fn the_constellation_carries_the_pixel_into_every_image_it_matches() {
     let scene = Scene::from_centers(&FOUR, PLANE_Z);
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
     let (_dir, forest, keypoints) = constellation_index(&scene);
+    let rows = rows_as(&forest, 4);
     let index = SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     };
     let pixel = scene.project(0, ON_PLANE);
@@ -877,8 +886,10 @@ fn a_constellation_query_that_cannot_be_made_is_refused() {
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
     let (dir, forest, keypoints) = constellation_index(&scene);
+    let rows = rows_as(&forest, 4);
     let index = SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     };
     let pixel = scene.project(0, ON_PLANE);
@@ -942,42 +953,54 @@ fn a_constellation_query_that_cannot_be_made_is_refused() {
 }
 
 #[test]
-fn a_forest_over_more_images_than_the_reconstruction_is_refused() {
-    // The forest indexes all four images, and the reconstruction, its views
-    // and its keypoints only the first three, so the query would match image
-    // 3, which has no camera.
-    let (_dir, forest, mut keypoints) = constellation_index(&Scene::from_centers(&FOUR, PLANE_Z));
-    keypoints.truncate(3);
-    let scene = Scene::from_centers(&FOUR[..3], PLANE_Z);
+fn an_index_matched_to_other_images_is_refused_and_a_row_of_none_is_left_out() {
+    let (_dir, forest, keypoints, scene) = forest_over_four_images();
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
-    let index = SiftIndexSource {
-        forest: &forest,
-        keypoints: &keypoints,
-    };
     let pixel = scene.project(0, ON_PLANE);
-    let found = constellation_seeds(
-        &edited,
-        &views,
-        &index,
-        0,
-        pixel,
-        &ConstellationSeedOptions::default(),
-        &Progress::none(),
-    );
-    assert!(matches!(
-        found,
-        Err(NearbySourceError::InputMismatch {
-            input: "forest",
-            got: 4,
-            image_count: 3,
-        })
-    ));
+    let seeds = |rows: &SiftIndexRows| {
+        constellation_seeds(
+            &edited,
+            &views,
+            &SiftIndexSource {
+                forest: &forest,
+                rows,
+                keypoints: &keypoints,
+            },
+            0,
+            pixel,
+            &ConstellationSeedOptions::default(),
+            &Progress::none(),
+        )
+    };
+
+    // Rows matched to all four images would name image 3, which has no
+    // camera; and rows of none of the images match nothing.
+    let none = SiftIndexRows::new(&forest, &["a.jpg", "b.jpg", "c.jpg"]);
+    for (rows, count) in [(rows_as(&forest, 4), 4), (none, 0)] {
+        match seeds(&rows) {
+            Err(NearbySourceError::InputMismatch {
+                input: "forest",
+                got,
+                image_count: 3,
+            }) => assert_eq!(got, count),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    // Matched to the three the reconstruction has, the same forest finds
+    // those, and what it finds in the fourth row is left out.
+    let found = seeds(&rows_as(&forest, 3)).expect("valid");
+    assert_eq!(found.len(), 1);
+    let mut images: Vec<u32> = found[0].sightings.iter().map(|s| s.0).collect();
+    images.sort_unstable();
+    assert_eq!(images, [0, 1, 2]);
 }
 
 /// The constellation fixture's forest over all four images, beside a scene,
 /// views and keypoints of only the first three, for the tests that the
-/// callers of the constellation refuse that forest.
+/// constellation and its callers refuse that forest where its rows are matched
+/// to all four.
 fn forest_over_four_images() -> (
     tempfile::TempDir,
     LazyKdForestU8,
@@ -995,13 +1018,15 @@ fn forest_over_four_images() -> (
 }
 
 #[test]
-fn finding_the_nearby_tracks_refuses_a_forest_over_more_images() {
+fn finding_the_nearby_tracks_refuses_an_index_matched_to_more_images() {
     let (_dir, forest, keypoints, scene) = forest_over_four_images();
+    let rows = rows_as(&forest, 4);
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
     let sources = NearbyTrackSources {
         sift_index: Some(SiftIndexSource {
             forest: &forest,
+            rows: &rows,
             keypoints: &keypoints,
         }),
         ..NearbyTrackSources::default()
@@ -1032,16 +1057,18 @@ fn finding_the_nearby_tracks_refuses_a_forest_over_more_images() {
 }
 
 #[test]
-fn building_the_track_at_a_pixel_refuses_a_forest_over_more_images() {
+fn building_the_track_at_a_pixel_refuses_an_index_matched_to_more_images() {
     use crate::bench::track_at_pixel::{
         build_track_at_pixel, TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelSources,
     };
     let (_dir, forest, keypoints, scene) = forest_over_four_images();
+    let rows = rows_as(&forest, 4);
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
     let sources = TrackAtPixelSources {
         sift_index: Some(SiftIndexSource {
             forest: &forest,
+            rows: &rows,
             keypoints: &keypoints,
         }),
         ..TrackAtPixelSources::default()
@@ -1122,8 +1149,10 @@ fn a_cancelled_progress_stops_every_source() {
 
     let edited = scene_edited(&scene, ON_PLANE);
     let (_dir, forest, keypoints) = constellation_index(&scene);
+    let rows = rows_as(&forest, 4);
     let index = SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     };
     let options = ConstellationSeedOptions::default();
@@ -1308,8 +1337,10 @@ fn the_constellation_query_runs_under_the_callers_progress() {
     let views = scene.views();
     let edited = scene_edited(&scene, ON_PLANE);
     let (_dir, forest, keypoints) = constellation_index(&scene);
+    let rows = rows_as(&forest, 4);
     let index = SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     };
     let pixel = scene.project(0, ON_PLANE);
@@ -1463,6 +1494,7 @@ fn each_stage_of_a_find_moves_the_bar_over_a_share_of_its_own() {
     let f = features(&scene);
     let (descriptors, rays) = guided_parts(&f, scene.len());
     let (_dir, forest, keypoints) = constellation_index(&scene);
+    let rows = rows_as(&forest, 4);
     let every_source = NearbyTrackSources {
         clusters: Some(&clusters),
         guided: Some(GuidedSource {
@@ -1472,6 +1504,7 @@ fn each_stage_of_a_find_moves_the_bar_over_a_share_of_its_own() {
         }),
         sift_index: Some(SiftIndexSource {
             forest: &forest,
+            rows: &rows,
             keypoints: &keypoints,
         }),
     };
