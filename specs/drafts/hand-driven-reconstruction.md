@@ -195,8 +195,12 @@ workspace, and the clusters file built from it moves with it.
 The maintainer has since decided that an index is identified by its set of
 images, so for the SIFT index the key and place in
 [workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
-stand in place of the ones below; the filtered search and the clusters file's
-place are open there. The maintainer has also decided that a run builds a missing
+stand in place of the ones below; the filtered search is open there. The
+cluster-patches file that *Resect Image* reads is decided too: it is derived as the
+index is, into a cache directory of the workspace
+([workspace-cache.md § "The cluster patches per workspace"](workspace-cache.md#the-cluster-patches-per-workspace)),
+in place of the chosen file of § 2. Whether a person can also give a node a file
+of their own is open there. The maintainer has also decided that a run builds a missing
 index itself, and that draft proposes to remove *Build Index Files* for that reason.
 
 - **Where they live.** A workspace's index files are under

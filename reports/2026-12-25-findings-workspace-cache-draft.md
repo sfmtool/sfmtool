@@ -14,3 +14,10 @@ Findings made while writing the draft
 - Risk: low: text only, though a test that compares the op's doc text would change with it.
 
 > _Status (2026-12-25): **Needs decision** — the maintainer has decided that the index becomes the workspace's ([`specs/drafts/workspace-cache.md`](../specs/drafts/workspace-cache.md) § "The SIFT index per workspace", PR #1893). Until that is built the sentences are still wrong about the code. The choice is whether to correct them now, or leave them until the index moves and check them then._
+
+**`index-files.md` leaves *Find Nearby Tracks* out of the steps that read the index files**
+- Location: `specs/gui/index-files.md` § "What reads them", "Three steps read the files".
+- Problem: the list names the descriptor search, *Create Track Here* and *Resect Image*. *Find Nearby Tracks* reads both files too, each only while it is current (`crates/sfm-explorer/src/bench/nearby_tracks.rs`), as [`specs/gui/bench.md`](../specs/gui/bench.md) says.
+- Proposed fix: add *Find Nearby Tracks* to the list, and say "Four steps".
+- Effort: small.
+- Risk: low: text only.
