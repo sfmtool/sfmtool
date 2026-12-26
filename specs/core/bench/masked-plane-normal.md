@@ -119,6 +119,7 @@ pub struct MaskedPlaneNormalOptions {
     pub colour_reading: bool,                  // false: every point read by ZNCC
     pub resolution: u32,                       // 24; 2..=1024
     pub warm_start: Option<MaskedPlaneState>,  // None; per-track state, not in the schema
+    pub report_cell_positions: bool,           // false; fills MaskedPlaneFit::cell_positions, not in the schema
 }
 
 impl MaskedPlaneNormalOptions {
@@ -188,6 +189,7 @@ pub struct MaskedPlaneFit {
     pub samples: u64,
     pub warm_start: MaskedPlaneWarmStart,
     pub state: Option<MaskedPlaneState>,
+    pub cell_positions: Option<Vec<Vec<[f32; 2]>>>,  // per view and cell, photograph px; None unless asked for
     pub surface: Option<MaskedPlaneSurface>,         // what it measured of the patch surface
     pub colour_test: Option<MaskedPlaneColourTest>,  // how that surface's bits were decided
     pub read_by_colour: bool,          // the masked fit read the views by colour
@@ -235,6 +237,22 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   or was found by another step: the stage runs Grown Plane Normal at its own
   constants, so a caller that wants another start runs a step of its choice
   first and then this one at `Given`.
+- **Where each photograph shows each cell is reported only when asked for.**
+  `MaskedPlaneNormalOptions::report_cell_positions` fills
+  `MaskedPlaneFit::cell_positions`
+  (§ [The cells' positions in the photographs](#the-cells-positions-in-the-photographs)),
+  for a caller that places something beside the patch from what the views
+  matched there. It is off by default because of its size: two `f32` per cell
+  and view, 78 KB for the 35 × 35 cells of the defaults' largest read square
+  in eight views, six times the per-cell state, and up to 4 MB at the
+  largest grid the settings allow, which a caller that runs the step over
+  every point of a reconstruction would hold for each. Like `warm_start` it
+  is not in the schema, so no form, wire tool or text form of the step sets
+  it, and through `DynOp` it is always `false`: the positions are an array a
+  caller's code reads, and the viewer's Action Log and the wire's results,
+  which carry a report's values, carry neither it nor the state. A typed
+  caller and the Python binding set it. It changes nothing else the step
+  does or reports.
 - **The per-cell state is a value the caller holds**, not state in core.
   `MaskedPlaneState` is in the report, and `MaskedPlaneNormalOptions::warm_start`
   takes it back. A state is used only when it was laid for the patch's
@@ -372,7 +390,11 @@ the classes as words (`"member"`, `"off"`, `"no_height"`, `"unknown"`,
 `"unseen"`), `grown_plane_skipped` as `"per_cell_state"`, `"measured_surface"`
 or `None`, and `state` as a dict that `warm_start` takes back, whose `reading`
 dict holds the settings its cells were read with. A refusal raises
-`ValueError`. The report's `surface` and `included_texels` say what the step
+`ValueError`. `report_cell_positions=True` adds `cell_positions` to the
+estimate, a `float32` array of shape `(1 + len(views), cells_per_side ** 2,
+2)` with `[nan, nan]` for a cell with no match in a view
+(§ [The cells' positions in the photographs](#the-cells-positions-in-the-photographs));
+it is `None` otherwise. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
 `patch_surface` holds it. `colour_reading=True` sets the colour reading,
@@ -712,6 +734,68 @@ round is the Grown Plane stage's answer. A track of two views is read as any
 other, with one view against the reference: the tilt is fixed by the height
 varying across the square along that view's parallax and both axes, so it
 converges, or stops with one of these reasons and keeps Grown Plane's answer.
+
+### The cells' positions in the photographs
+
+With `MaskedPlaneNormalOptions::report_cell_positions`, the report's
+`cell_positions` says where each view of the fit shows each cell of the read
+square in its photograph. It holds one row per view, the reference's first
+and then those of `MaskedPlaneFit::views` in their order, and in each row one
+`[x, y]` per cell, row-major as the state's classes are, in photograph pixels
+in the convention of the track's keypoints.
+
+- **Which round.** The positions are read in the last round that fitted a
+  tilt, which is the round the report's `state` takes its classes and heights
+  from, on that round's plane. After `ConvergedReadBack` that plane is the
+  answer's; after every other ending the answer is one step from it. A fit
+  that fitted no round reports no positions, as it reports no state.
+- **Which views.** The views the masked fit chose (§ [The views](#the-views)),
+  in the last pass where a pass left a view out
+  (§ [The colour reading](#the-colour-reading)). The surface's reading of
+  every `in` view gives no positions.
+- **The reference's position of a cell** is where the cell's centre projects
+  through the reference's camera: the centre's place on the round's read
+  square slid onto the reference's keypoint
+  (§ [Where a view is read](#where-a-view-is-read)). It is given for every
+  cell whose centre projects into the camera's model, on the photograph or
+  off it; the class `unseen` says which cells the reference's photograph does
+  not hold.
+- **Another view's position of a cell** is where that view's photograph
+  holds what the reference's holds at the cell. The cell's centre is moved,
+  on the view's crop, by the view's offset and by the cell's shift beyond
+  it (§ [One cell in one view](#one-cell-in-one-view)), each as it was
+  measured, before the recentring on a median that the heights use. That
+  place on the read square slid onto the view's keypoint is projected through
+  the view's camera, which gives the pixel the view's render read there (to
+  within the 0.02 px by which a fisheye's or a panorama's render grid is
+  interpolated). The slide puts the square where the view's keypoint says its
+  photograph shows the centre, the offset moves it to where the reference's
+  content was found, and the shift moves each cell to where its own content
+  was found. So a position is a place in the photograph that was matched,
+  and it does not depend on the pose projecting that place rightly: under a
+  pose that projects the point 60 px from its keypoint, the positions are
+  still where the photograph shows the cells. A cell off the plane has its
+  shift in its position, so its positions follow the surface and not the
+  plane.
+- **A view with no keypoint**, or whose keypoint's ray gives no slid patch,
+  has its positions on the square as it stands, at the centre's projection,
+  moved by its offset and the cells' shifts
+  (§ [Where a view is read](#where-a-view-is-read)).
+- **No match** is `[NaN, NaN]`. A cell has no match in a view where its
+  shift was not measured there in that round (the reference's cell has a
+  sample off the photograph or no texture, the best shift lies on the search
+  bound, or its match is under `MIN_VIEW_ZNCC`, or under the colour test's
+  bar where the point is read by colour), where the view was not rendered in
+  that round (`MAX_VIEW_ANGLE_DEG`), which leaves its whole row without a
+  match, and where the place does not project into the camera's model. A
+  match is one cell's, of `cell_side` samples: among cells of repeating
+  texture some match at a wrong shift within the search's reach, as they do
+  in the fit, and a reader that needs one place per view from many cells
+  takes a robust summary of them.
+
+A cell's positions across the views that matched it are sightings of one
+place of the surface, the one the reference's photograph shows at the cell.
+The step only reports them: it writes no keypoint from them.
 
 ### The colour reading
 
@@ -1584,7 +1668,11 @@ other misfits of the same arithmetic, a window's sum being of at most a
 few thousand terms of like size. The misfit is summed row by row in four
 lanes, the same way for every shift. The cell's texture, its information
 and the shared error's covariance are `f64`, as the ZNCC reading's
-per-cell quantities are. The answer is the same for any thread count.
+per-cell quantities are. A reported cell position is `f32`, computed in
+`f64` and stored narrowed: a coordinate of a photograph up to 16,384 px wide
+keeps 0.001 px, against a cell's shift measured to some hundredths of a
+sample, and the array is half the size. The answer is the same for any
+thread count.
 
 ## Constants of the masked fit
 
@@ -1708,6 +1796,30 @@ would give the fit of two views against the reference, not of three. And
 with every keypoint 1 px from its projection, each in another direction,
 the fit reads all three views against the reference and ends within 0.3°
 of the plane (§ [Where a view is read](#where-a-view-is-read)).
+
+The cells' positions are tested there against the photographs: the place
+of the surface that the reference's photograph shows at its position of a
+cell is found by casting that pixel's ray from the camera the photograph was
+taken with, and each other view's position of the cell is compared with
+where the camera its photograph was taken with projects that place. On the
+textured plane through right poses, with the keypoints where the photographs
+show the point and again with each 1.5 px from there in another direction
+(so that each view's offset is over a pixel), more than three quarters of
+the cells are matched in the three views and every matched cell is within
+half a pixel, half of them within 0.15 px (0.26 and 0.06 where the test was
+written, every cell matched), and the track and the rest of the report are
+those of the step run without the positions, which reports none. Through
+the poses of the wrong-pose test, which project the point 55 to 70 px from
+where the photographs show it, the same bars hold against the cameras the
+photographs were taken with (0.30 and 0.09). And on a plane that folds 8°
+away from the cameras 1.2 half-extents from the centre, every matched cell
+is within 0.6 px of where the photograph shows the folded surface (0.42,
+the median 0.07), more than a hundred of them cells past the fold that the
+view shows over 1.2 px, and up to 3 px, from where it would show the plane
+on the reference's ray. The Python test, on a point of seoul_bull, checks
+that the binding returns the array only when asked, of the stated shape and
+type, the reference's row about its keypoint and each other view's matched
+cells within the read square's reach of its own.
 
 The renders are tested in
 [masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):

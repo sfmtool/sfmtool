@@ -50,6 +50,7 @@ fn views(
         .map(|&b| {
             let cells = grid.cells();
             ViewCells {
+                offset: [0.0; 2],
                 ok: vec![true; cells],
                 shift: (0..cells)
                     .map(|k| [height(k) * b[0], height(k) * b[1]])
@@ -400,6 +401,7 @@ fn reader<'a>(
             plane: test_plane(n, x, y),
             slots: Vec::new(),
             max_angle_deg: 0.0,
+            cell_positions: None,
         }))
     }
 }
@@ -577,6 +579,7 @@ fn no_member_cells_or_no_reference_keeps_the_start() {
             plane: test_plane(n, x, y),
             slots: Vec::new(),
             max_angle_deg: 0.0,
+            cell_positions: None,
         }))
     };
     let fitted = rounds(
@@ -698,6 +701,7 @@ fn too_few_cells_after_a_step_keeps_where_the_step_left_the_plane() {
             plane: test_plane(n, x, y),
             slots: Vec::new(),
             max_angle_deg: 0.0,
+            cell_positions: None,
         }))
     };
     let fitted = rounds(

@@ -95,7 +95,7 @@ pub use report::{
     MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 
-use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells};
+use cells::{read_views, summarise, Analysis, CellGrid, ColourCrops, ReferenceCells, ViewCells};
 use colour::colour_crop;
 pub(crate) use colour::FlaggedViewPolicy;
 use common_plane::CommonPlane;
@@ -221,6 +221,16 @@ pub struct MaskedPlaneNormalOptions {
     /// [`MaskedPlaneState::reading`] is not [`Self::reading`].
     #[param(skip)]
     pub warm_start: Option<MaskedPlaneState>,
+    /// Whether the report gives, for each view of the fit, where its
+    /// photograph shows each cell of the read square
+    /// ([`MaskedPlaneFit::cell_positions`]). `false`: the positions are two
+    /// numbers per cell and view, 78 KB at the defaults with eight views and
+    /// six times the per-cell state, which a caller that runs the step over
+    /// every point of a reconstruction would hold for each. They are for a
+    /// caller that places something beside the patch from what the views
+    /// matched. The setting changes nothing else the step does or reports.
+    #[param(skip)]
+    pub report_cell_positions: bool,
 }
 
 impl Default for MaskedPlaneNormalOptions {
@@ -232,6 +242,7 @@ impl Default for MaskedPlaneNormalOptions {
             colour_reading: false,
             resolution: DEFAULT_RESOLUTION,
             warm_start: None,
+            report_cell_positions: false,
         }
     }
 }
@@ -251,6 +262,7 @@ impl MaskedPlaneNormalOptions {
             resolution,
             start: _,
             warm_start: _,
+            report_cell_positions: _,
         } = *self;
         MaskedPlaneReading {
             read_half_extents,
@@ -303,13 +315,16 @@ impl MaskedPlaneNormalOptions {
         // the fit holds the last round's beside its own, and the surface's
         // reading its own alone.
         let fitted = sizes.views.min(MAX_VIEWS) as u64;
+        // The cells' positions, where they are reported: 8 bytes, the last
+        // fitted round's beside the round's own.
+        let positions = if self.report_cell_positions { 16 } else { 0 };
         // A value that holds surfaces has every view read once more.
         let (views, view_cells) = match sizes.surface_resolution {
             Some(_) => {
                 let all = sizes.views as u64;
-                (all, (all * 128).max(fitted * 184))
+                (all, (all * 128).max(fitted * (184 + positions)))
             }
-            None => (fitted, fitted * 184),
+            None => (fitted, fitted * (184 + positions)),
         };
         // The crops, and the tilt fit's square matrices, two unknowns a view.
         let crops = held
@@ -441,7 +456,10 @@ impl MaskedPlaneNormalOptions {
 /// The report carries the Grown Plane stage's report, the masked fit's
 /// outcome, rounds, σ, member cells, the class shares over the patch's
 /// square and the read square, and the per-cell state the next call can
-/// start from through [`MaskedPlaneNormalOptions::warm_start`].
+/// start from through [`MaskedPlaneNormalOptions::warm_start`]. Under
+/// [`MaskedPlaneNormalOptions::report_cell_positions`] it also carries where
+/// each view of the fit shows each cell in its photograph
+/// ([`MaskedPlaneFit::cell_positions`]).
 ///
 /// Refused, as every normal step refuses them, for a track at the cluster
 /// stage, one with no patch, one at infinity, one with fewer than two `in`
@@ -839,6 +857,7 @@ fn masked_pass(
             images: chosen.iter().map(|&k| attempted[k].1).collect(),
         }),
         mean_view,
+        cell_positions: options.report_cell_positions,
         options,
     };
     drop(setup);
@@ -882,6 +901,8 @@ fn masked_pass(
                     policy,
                     images: order.iter().map(|&k| attempted[k].1).collect(),
                 }),
+                // The report's positions are the masked fit's.
+                cell_positions: false,
                 ..reader
             };
             let facing = if fitted.normal.dot(&mean_view) < 0.0 {
@@ -964,6 +985,7 @@ fn masked_pass(
         samples: fitted.samples,
         warm_start: fitted.warm_start,
         state: fitted.state,
+        cell_positions: fitted.cell_positions,
         surface: None,
         colour_test: None,
         read_by_colour: colour_fit.is_some(),
@@ -1292,6 +1314,9 @@ struct Reader<'a, 'v> {
     /// colour; `None` where it is read by ZNCC.
     colour: Option<ColourViews<'a>>,
     mean_view: Vector3<f64>,
+    /// Whether each reading gives where each view's photograph shows each
+    /// cell ([`Reading::cell_positions`]).
+    cell_positions: bool,
     options: &'a MaskedPlaneNormalOptions,
 }
 
@@ -1320,6 +1345,10 @@ struct Reading {
     /// The largest angle between the plane's normal and a rendered view's
     /// line of sight, degrees.
     max_angle_deg: f64,
+    /// Where each of the reader's views' photographs shows each cell, as
+    /// [`MaskedPlaneFit::cell_positions`] gives it, where the reader was
+    /// asked for it.
+    cell_positions: Option<Vec<Vec<[f32; 2]>>>,
 }
 
 /// The round before, as the read-back and the next round need it.
@@ -1352,6 +1381,8 @@ struct Fitted {
     samples: u64,
     warm_start: MaskedPlaneWarmStart,
     state: Option<MaskedPlaneState>,
+    /// The last fitted round's [`Reading::cell_positions`].
+    cell_positions: Option<Vec<Vec<[f32; 2]>>>,
 }
 
 /// `n` tilted by the height gradient `g` along `x` and `y`.
@@ -1549,6 +1580,9 @@ impl Reader<'_, '_> {
             let _phase = progress.detail_phase("classes");
             summarise(&cells, &read, grid, before)
         };
+        let cell_positions = self
+            .cell_positions
+            .then(|| self.cell_positions(&crop_grid, grid, &slots, &read));
         Ok(Some(Reading {
             analysis,
             normal: plane.normal,
@@ -1557,7 +1591,41 @@ impl Reader<'_, '_> {
             plane,
             slots,
             max_angle_deg,
+            cell_positions,
         }))
+    }
+
+    /// Where each of the reader's views' photographs shows each cell of
+    /// `grid`, one row per view in the views' order, as
+    /// [`MaskedPlaneFit::cell_positions`] states it: the reference's cells
+    /// at their centres, and a cell that `read` measured in the view at
+    /// `slots`' index of it at its centre moved by the view's offset and the
+    /// cell's shift, each on the view's crop of `crop_grid`
+    /// ([`CropGrid::photograph_positions`]). `[NaN, NaN]` for a cell a view
+    /// did not measure, and for every cell of a view that is not in `slots`.
+    fn cell_positions(
+        &self,
+        crop_grid: &CropGrid,
+        grid: &CellGrid,
+        slots: &[usize],
+        read: &[ViewCells],
+    ) -> Vec<Vec<[f32; 2]>> {
+        let cells = grid.cells();
+        let mut rows = vec![vec![[f32::NAN; 2]; cells]; self.views.len()];
+        let place = |j: usize, at: &dyn Fn(usize) -> Option<[f64; 2]>| {
+            crop_grid.photograph_positions(&self.views[j], self.keypoints[j], (0..cells).map(at))
+        };
+        if let Some(row) = rows.first_mut() {
+            *row = place(0, &|k| Some(grid.centre(k)));
+        }
+        for (&j, view) in slots.iter().zip(read) {
+            rows[j] = place(j, &|k| {
+                let [x, y] = grid.centre(k);
+                let (o, s) = (view.offset, view.shift[k]);
+                view.ok[k].then_some([x + o[0] + s[0], y + o[1] + s[1]])
+            });
+        }
+        rows
     }
 
     /// The masked fit's rounds from `start`.
@@ -1611,6 +1679,7 @@ impl Fitted {
             samples: 0,
             warm_start,
             state: None,
+            cell_positions: None,
         }
     }
 }
@@ -1645,11 +1714,13 @@ where
         // report's shares and state are read from: the last round fitted.
         let mut before: Option<Vec<MaskedPlaneCellClass>> = warm.map(|s| s.classes.clone());
         let mut last_analysis: Option<Analysis> = None;
+        // The same round's cell positions, where the reader gives them.
+        let mut last_positions: Option<Vec<Vec<[f32; 2]>>> = None;
         let mut previous: Option<Previous> = None;
         let mut last_turn: Option<Vector3<f64>> = None;
         let mut halvings = 0u32;
         for round in 0..=MAX_ROUNDS {
-            let Some(reading) = read(normal, before.as_deref(), round)? else {
+            let Some(mut reading) = read(normal, before.as_deref(), round)? else {
                 fitted.outcome = MaskedPlaneOutcome::NoReference;
                 break;
             };
@@ -1727,6 +1798,7 @@ where
             });
             before = Some(analysis.classes.clone());
             last_analysis = Some(analysis);
+            last_positions = reading.cell_positions.take();
             let turn = next - reading.normal;
             if last_turn.is_some_and(|t| turn.dot(&t) < 0.0) && step < REVERSAL_SIGMAS * sigma_along
             {
@@ -1762,6 +1834,7 @@ where
                     .as_ref()
                     .map_or_else(|| vec![false; grid.cells()], |p| p.selected.clone()),
             });
+            fitted.cell_positions = last_positions;
         }
     }
     Ok(fitted)

@@ -59,6 +59,7 @@ fn a_setting_reaches_the_configured_step_and_an_unknown_one_is_refused() {
         colour_reading: true,
         resolution: 32,
         warm_start: None,
+        report_cell_positions: false,
     };
     assert_eq!(format!("{step:?}"), format!("{expected:?}"));
     assert!(step.colour_reading());

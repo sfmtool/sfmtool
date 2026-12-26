@@ -467,7 +467,10 @@ its input track. Its params are the step's own options struct
 frame and two `in` observations, each of whose observations names an image of
 the reconstruction. Its run calls the core step function. The masked-plane
 normal's `warm_start` is no param, so through `DynOp` it is always `None`; a
-typed caller that sets it gives the step its state.
+typed caller that sets it gives the step its state. Its
+`report_cell_positions` is no param either, and through `DynOp` always
+`false`: it adds a per-cell array to the report that only a typed caller
+reads.
 
 **Refine All Normals.** It reads a reconstruction and writes the next version
 of it. Its params are `normal`, an op choice of the `track_normal` family

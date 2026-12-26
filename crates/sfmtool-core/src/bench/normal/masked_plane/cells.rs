@@ -270,6 +270,11 @@ impl ReferenceCells {
 
 /// One view's reading of every cell against the reference.
 pub(super) struct ViewCells {
+    /// The view's offset against the reference ([`view_offset`]), `[x, y]`
+    /// samples: the cells were searched for in the view's render moved by
+    /// it, so the reference's content at grid coordinates `q` is in the
+    /// view's render at `q` plus this plus the cell's shift.
+    pub(super) offset: [f64; 2],
     /// Whether each cell's shift was measured: the search found a peak inside
     /// its reach with a ZNCC of at least the floor.
     pub(super) ok: Vec<bool>,
@@ -479,6 +484,7 @@ fn read_view_at(
     let noise2 = reference.noise.powi(2) + noise_of(crop).powi(2);
     let cells = grid.cells();
     let mut view = ViewCells {
+        offset,
         ok: vec![false; cells],
         shift: vec![[0.0; 2]; cells],
         match_at_plane: vec![f64::NAN; cells],

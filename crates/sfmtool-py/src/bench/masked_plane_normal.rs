@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use numpy::{PyArray1, PyReadonlyArray1};
+use numpy::{PyArray1, PyArray3, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -174,6 +174,19 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         None => None,
     };
     d.set_item("state", state)?;
+    let positions = match &fit.cell_positions {
+        Some(rows) => {
+            let cells = rows.first().map_or(0, Vec::len);
+            let flat: Vec<f32> = rows.iter().flatten().flatten().copied().collect();
+            Some(
+                ndarray::Array3::from_shape_vec((rows.len(), cells, 2), flat)
+                    .map(|a| PyArray3::from_owned_array(py, a))
+                    .map_err(value_err)?,
+            )
+        }
+        None => None,
+    };
+    d.set_item("cell_positions", positions)?;
     d.set_item("surface", fit.surface.map(|s| s.name()))?;
     d.set_item(
         "included_texels",
@@ -264,8 +277,26 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// (``reading``, the settings its cells were read with, ``half_extent``,
 /// ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``, ``surface``, ``included_texels``, ``colour_test``,
-/// ``read_by_colour``, ``left_out`` and ``over_colour_limit``.
+/// ``None``, ``cell_positions``, ``surface``, ``included_texels``,
+/// ``colour_test``, ``read_by_colour``, ``left_out`` and
+/// ``over_colour_limit``.
+///
+/// ``report_cell_positions=True`` adds to the report where each view of the
+/// fit shows each cell of the read square in its photograph:
+/// ``cell_positions`` is then a ``float32`` array of shape ``(1 +
+/// len(views), cells_per_side ** 2, 2)``, row 0 the ``reference``
+/// observation's and row ``1 + i`` that of ``views[i]``, each cell's ``[x,
+/// y]`` in photograph pixels as a keypoint is, the cells row-major as
+/// ``state["classes"]`` is. They are read in the last round that fitted a
+/// tilt, the round ``state`` is from. The reference's position of a cell is
+/// where the cell's centre projects in its photograph. Another view's is
+/// where its photograph holds what the reference's holds there: the cell's
+/// centre moved by the view's offset and the cell's shift, on the read
+/// square slid onto the view's keypoint, through the view's camera. A cell a
+/// view did not match in that round is ``[nan, nan]``, as is every cell of a
+/// view that was not rendered in it. ``cell_positions`` is ``None`` by
+/// default, and where ``state`` is ``None``. The setting changes nothing
+/// else the step does or reports.
 ///
 /// ``colour_reading=True`` reads a point through the reconstruction's colour
 /// model where the colour test judges every view the step reads of it: the
@@ -323,6 +354,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
     start = "grown_plane",
     warm_start = None,
     colour_reading = false,
+    report_cell_positions = false,
     read_half_extents = None,
     cell_side = None,
     resolution = None,
@@ -337,6 +369,7 @@ fn masked_plane_normal(
     start: &str,
     warm_start: Option<&Bound<'_, PyDict>>,
     colour_reading: bool,
+    report_cell_positions: bool,
     read_half_extents: Option<f64>,
     cell_side: Option<u32>,
     resolution: Option<u32>,
@@ -347,6 +380,7 @@ fn masked_plane_normal(
         start: parse_start(start)?,
         warm_start: warm_start.map(parse_state).transpose()?,
         colour_reading,
+        report_cell_positions,
         read_half_extents: read_half_extents.unwrap_or(d.read_half_extents),
         cell_side: cell_side.unwrap_or(d.cell_side),
         resolution: resolution.unwrap_or(d.resolution),
