@@ -1013,20 +1013,30 @@ fn the_filter_reports_and_is_cancelled_in_every_phase() {
     for (got, want) in out.point_set.points.iter().zip(&expected.point_set.points) {
         assert_eq!(got.rms_reprojection_error, want.rms_reprojection_error);
     }
-    let images = seen.entries.len() - 6;
+    // The images the rescored points are seen in, and every image.
+    let images = seen.entries.len() - 8;
+    let all_images = sift_only.image_count();
     assert!(images > 1);
     let mut entries = vec!["> Take out rows".to_string(), "> Score points again".into()];
     entries.extend((0..=images).map(|k| format!("{k}/{images} images")));
     entries.extend(["0/10 points", "10/10 points", "> Compute depth statistics"].map(String::from));
+    entries.extend([
+        format!("0/{all_images} images"),
+        format!("{all_images}/{all_images} images"),
+    ]);
     assert_eq!(seen.entries, entries);
     seen.check_fraction();
 
-    cancel_at_each_entry("> Compute depth statistics", filter, |result, at| {
-        assert!(
-            matches!(result, Err(PointSubsetError::Cancelled)),
-            "cancelled at {at}"
-        );
-    });
+    cancel_at_each_entry(
+        &format!("{all_images}/{all_images} images"),
+        filter,
+        |result, at| {
+            assert!(
+                matches!(result, Err(PointSubsetError::Cancelled)),
+                "cancelled at {at}"
+            );
+        },
+    );
     assert_eq!(sift_only.point_count(), 20);
     assert_eq!(sift_only.point_set.tracks.len(), 40);
 }

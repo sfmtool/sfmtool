@@ -72,6 +72,13 @@ pub enum SfmrError {
         /// Its `metadata.version`.
         version: u32,
     },
+
+    /// The caller asked the call to stop, through its `Progress`.
+    ///
+    /// Carried as a variant with a `From` so that `progress.check_cancel()?`
+    /// propagates out of a call by the same mechanism as every other failure.
+    #[error("{0}")]
+    Cancelled(#[from] sfmtool_progress::Cancelled),
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);

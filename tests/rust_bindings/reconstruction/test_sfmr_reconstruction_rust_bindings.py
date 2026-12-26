@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from sfmtool.fileio import read_sfmr_content_hash, read_sfmr_metadata
+from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.patches import PatchCloud
 from tests.conftest import SEOUL_BULL_GROUND_TRUTH, without_odd_finite_frames
@@ -1070,3 +1071,78 @@ def test_inspect_point_refuses_an_index_past_the_points():
             match=f"^point index {index} is past the reconstruction's {n} points$",
         ):
             recon.inspect_point(index)
+
+
+def _with_a_repeat_observation() -> SfmrReconstruction:
+    """The ground truth with the first observation of the first point stated a
+    second time, 5 px off."""
+    recon = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
+    rows = np.insert(np.arange(recon.observation_count), 1, 0)
+    keypoints = recon.keypoints_xy[rows]
+    keypoints[1] += 5.0
+    return recon.clone_with_changes(
+        track_image_indexes=recon.track_image_indexes[rows],
+        track_point_indexes=recon.track_point_indexes[rows],
+        track_feature_indexes=np.arange(len(rows), dtype=np.uint32),
+        keypoints_xy=keypoints,
+        patches=None,
+    )
+
+
+@pytest.mark.parametrize("call", ["from_data", "drop_repeat_observations"])
+def test_a_progress_receives_the_reports_and_stops_the_call(
+    call, seoul_bull_workspace_once
+):
+    """The call counts the images it reads and the images whose depth
+    statistics are done, its fraction runs once to the end, and a cancelled
+    ``Progress`` and an exception from ``on_event`` are raised from it."""
+    if call == "from_data":
+        from sfmtool.fileio import read_sfmr
+
+        data = read_sfmr(seoul_bull_workspace_once)
+        # Without the column, the pixels are read from the `.sift` files.
+        del data["keypoints_xy"]
+        n = len(data["image_names"])
+
+        def run(progress):
+            return SfmrReconstruction.from_data(
+                seoul_bull_workspace_once.parent, data, progress=progress
+            )
+
+        phases = ["keypoints", "Compute depth statistics"]
+    else:
+        repeated = _with_a_repeat_observation()
+        n = repeated.image_count
+
+        def run(progress):
+            return repeated.drop_repeat_observations(progress=progress)
+
+        phases = ["Compute depth statistics"]
+
+    events = []
+    result = run(Progress(on_event=events.append))
+    if call == "from_data":
+        assert result.keypoints_xy is not None
+    else:
+        assert result[1] == {"observations_dropped": 1, "points_changed": 1}
+    assert [e.phase for e in events if isinstance(e, Event.Enter)] == phases
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    reads = [(k, n, "image") for k in range(1, n + 1)] if call == "from_data" else []
+    assert counts == [*reads, (0, n, "images"), (n, n, "images")]
+    fractions = [e.of_whole for e in events if isinstance(e, Event.Fraction)]
+    # Never back, but for the rounding of the shares' ends.
+    assert np.all(np.diff(fractions) >= -1e-6)
+    assert fractions[-1] == pytest.approx(1.0)
+
+    cancelled = Progress()
+    cancelled.cancel()
+    with pytest.raises(InterruptedError):
+        run(cancelled)
+
+    # An exception from the handler stops the call and is raised from it.
+    def refuse(event):
+        if isinstance(event, Event.Enter) and event.phase == phases[-1]:
+            raise RuntimeError("stop here")
+
+    with pytest.raises(RuntimeError, match="stop here"):
+        run(Progress(on_event=refuse))

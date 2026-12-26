@@ -513,6 +513,8 @@ Still-open findings of the 2026-11-13 report, with their status lines. A finding
 > _Status (2026-12-23): **Partially done** — `EditedReconstruction.prune_covered_observations`, one of the binding sites listed, is removed; `sfmtool.ops.run`, which runs the op in its place, takes `progress=None` and raises `InterruptedError` when it is cancelled. The other sites are unchanged, branch `op-run-python`._
 >
 > _Status (2026-12-25): **Partially done** — `sfmtool.bench.search_descriptors`, one of the binding sites listed (`bench.rs:2362`), takes a keyword `progress=None` and runs through `progress::run`, so a cancel and Ctrl+C stop it. The other functions the finding lists are unchanged, branch `fix-1220-52-kdf-query-limits`._
+>
+> _Status (2026-12-25): **Partially done** — `SfmrReconstruction.from_data` and `drop_repeat_observations`, two of the binding sites listed, take a keyword `progress=None` and run through `progress::run`, so a cancel and Ctrl+C stop them, except while `from_data` scores the reprojection errors, its last step. `sfmtool-sfmr-format` now depends on `sfmtool-progress`, for `compute_depth_statistics`, and its `SfmrError` has a `Cancelled` variant; its whole-file reader, writers and verifier still take no `&Progress`, so a write passes `Progress::none()` to that function. The other functions the finding lists are unchanged, branch `fix-1220-57-depth-stats-progress`._
 
 **Panics reachable from Python in the sweep bindings and from Rust callers of the solvers and writers**
 - Location (check 12): the public core functions still documenting or asserting a `# Panics` on caller input, listed under Problem.

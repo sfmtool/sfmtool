@@ -225,8 +225,11 @@ def test_a_progress_receives_the_phases_of_both_calls(recon):
         "Compute depth statistics",
     ]
     counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
-    assert {unit for _, _, unit in counts} == {"points"}
-    assert counts[-1][0] == counts[-1][1] > 0
+    points = [(done, total) for done, total, unit in counts if unit == "points"]
+    images = [(done, total) for done, total, unit in counts if unit == "images"]
+    assert len(points) + len(images) == len(counts)
+    assert points[-1][0] == points[-1][1] > 0
+    assert images[-1] == (recon.image_count, recon.image_count)
     fractions = [e.of_whole for e in events if isinstance(e, Event.Fraction)]
     # Never back, but for the rounding of the shares' ends.
     assert np.all(np.diff(fractions) >= -1e-6)

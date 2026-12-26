@@ -359,12 +359,12 @@ impl From<ReconstructionError> for PointSubsetError {
 /// The shares of [`SfmrReconstruction::filter_observations_by_mask`]'s
 /// progress range given to taking out the rows, to scoring the points again
 /// and to the depth statistics, where the keypoints are inline: about the
-/// time each took on a reconstruction of 940,000 observations.
-const ROWS_SCORES_AND_DEPTHS: [f32; 3] = [0.1, 0.1, 0.8];
+/// time each took on a reconstruction of 5 million observations.
+const ROWS_SCORES_AND_DEPTHS: [f32; 3] = [0.4, 0.35, 0.25];
 
 /// [`ROWS_SCORES_AND_DEPTHS`] where scoring the points again reads the
 /// `.sift` files first.
-const ROWS_READS_AND_DEPTHS: [f32; 3] = [0.05, 0.75, 0.2];
+const ROWS_READS_AND_DEPTHS: [f32; 3] = [0.1, 0.8, 0.1];
 
 /// How many points a loop handles between two cancellation checks.
 const CHECK_EVERY: usize = 1 << 14;
@@ -702,9 +702,10 @@ impl SfmrReconstruction {
     /// `progress` receives three phases, each in a share of its range:
     /// `Take out rows`; `Score points again`, with a count of the `images`
     /// whose `.sift` file is read, where there are no inline keypoints, and
-    /// then of the `points` scored; and `Compute depth statistics`. The cancel
-    /// flag is read before each phase, before each `.sift` read and between
-    /// blocks of the points scored.
+    /// then of the `points` scored; and `Compute depth statistics`, with a
+    /// count of the `images` whose statistics are done. The cancel flag is read
+    /// before each phase, before each `.sift` read, and between blocks of the
+    /// points scored and of the observations the statistics are made from.
     ///
     /// # Errors
     ///
@@ -767,10 +768,9 @@ impl SfmrReconstruction {
         // the value carries normals, and this call does not mean to touch any
         // normal, so it runs with them switched off.
         let has_normals = std::mem::replace(&mut out.point_set.has_normals, false);
-        let derived = out.recompute_depth_statistics();
+        let derived = out.recompute_depth_statistics(&phase);
         out.point_set.has_normals = has_normals;
-        derived.map_err(|e| ReconstructionError::Unsupported(e.to_string()))?;
-        phase.set_fraction(1.0);
+        derived?;
         Ok(out)
     }
 }
