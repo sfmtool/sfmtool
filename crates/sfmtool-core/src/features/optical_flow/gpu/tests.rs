@@ -94,7 +94,8 @@ fn test_gpu_vs_cpu_variational() {
     );
 }
 
-/// Check that the GPU's flow is the CPU's but for a share of the pixels.
+/// Check that the GPU's flow is finite, that a level ran on the GPU, and that
+/// its flow is the CPU's but for a share of the pixels.
 ///
 /// The two round differently, which on a few patches decides which minimum the
 /// search ends in, so the root mean square of the differences depends on the
@@ -103,6 +104,12 @@ fn test_gpu_vs_cpu_variational() {
 /// DirectX 12, an Intel one on Vulkan and Microsoft's software driver;
 /// `max_share` is the share that may differ by more than 0.1 px.
 fn assert_flows_agree(cpu: &FlowField, gpu: &FlowField, max_share: f64) {
+    let mut values = gpu.u_slice().iter().chain(gpu.v_slice());
+    assert!(
+        values.all(|v| v.is_finite()),
+        "the GPU's flow is not finite"
+    );
+    assert!(cpu.u_slice() != gpu.u_slice(), "no level ran on the GPU");
     let either: Vec<f32> = (0..cpu.u_slice().len())
         .map(|i| {
             let du = (cpu.u_slice()[i] - gpu.u_slice()[i]).abs();

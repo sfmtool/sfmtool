@@ -481,8 +481,9 @@ fn jacobi_pixel_scalar_to_row(
 /// All other arrays are global, indexed by `row*w + col`.
 ///
 /// # Safety
-/// Caller must ensure `row` is an interior row (0 < row < h-1), and that the
-/// slices have the lengths above. Below `w = 6` the scalar tail does the row.
+/// Caller must ensure `row` is an interior row (0 < row < h-1), that `du_row`
+/// and `dv_row` hold `w` values and that the other slices hold `w * h`. Below
+/// `w = 6` the scalar tail does the row.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "sse2")]
 #[allow(clippy::too_many_arguments)]

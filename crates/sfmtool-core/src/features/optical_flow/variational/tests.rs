@@ -56,7 +56,7 @@ fn pseudo_random_values(w: usize, h: usize, seed: u32, low: f32, high: f32) -> V
 /// The two add the neighbours in different orders, so they do not agree to the
 /// last bit. With flows up to 4 px and updates up to 1 px, the Laplacian is a
 /// sum of 12 terms whose partial sums stay under 40, so each path rounds it by
-/// less than 11 * 40 * 2^-24 = 2.7e-5. The division by at least 4 * alpha
+/// at most 11 * 40 * 2^-24, about 2.6e-5. The division by at least 4 * alpha
 /// leaves a quarter of that, and the other terms add about 2e-6, so the two
 /// differ by less than 2e-5. Without smoothness (alpha 0) a diagonal can be
 /// zero, which keeps the old update.

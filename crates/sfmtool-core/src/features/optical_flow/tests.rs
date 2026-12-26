@@ -143,11 +143,13 @@ pub(super) fn pseudo_random_image(width: u32, height: u32, seed: u32) -> GrayIma
 pub(super) fn max_flow_error(flow: &FlowField, truth: (f32, f32), margin: u32) -> f32 {
     (margin..flow.height() - margin)
         .flat_map(|row| (margin..flow.width() - margin).map(move |col| (col, row)))
-        .map(|(col, row)| {
+        .flat_map(|(col, row)| {
             let (dx, dy) = flow.pixel(col, row);
-            (dx - truth.0).abs().max((dy - truth.1).abs())
+            [(dx - truth.0).abs(), (dy - truth.1).abs()]
         })
-        .fold(0.0, f32::max)
+        // NaN orders last, so a NaN flow gives a NaN error, which no limit accepts.
+        .max_by(f32::total_cmp)
+        .unwrap()
 }
 
 #[test]
