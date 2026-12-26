@@ -16,8 +16,8 @@ use std::path::Path;
 
 use zip::ZipArchive;
 
-use crate::read::{frame_decode_error, parse_metadata_of_a_read_version};
-use crate::types::{KdfError, Metadata, NODE_COLUMNS};
+use crate::read::{decode_json_entry, parse_metadata_of_a_read_version};
+use crate::types::{KdfError, NODE_COLUMNS};
 
 /// One bucket of entries, named by the role its entries play.
 ///
@@ -227,7 +227,7 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
     let mut buckets: BTreeMap<&'static str, KdfSection> = BTreeMap::new();
     let mut payload_compressed = 0u64;
     let mut payload_decoded = 0u64;
-    let mut metadata_index = None;
+    let mut metadata_raw = None;
     let mut json_entries: Vec<(usize, String)> = Vec::new();
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
@@ -236,9 +236,6 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
             return Err(KdfError::InvalidFormat(format!(
                 "directory ZIP entry is forbidden: {name}"
             )));
-        }
-        if name == "metadata.json.zst" {
-            metadata_index = Some(i);
         }
         // `entry.size()` is the stored zstd frame, not the decoded array; see
         // `decoded_bytes_from_name`. JSON entries carry no shape in their name,
@@ -277,31 +274,20 @@ pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary,
         }
         let mut frame = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut frame)?;
-        sfmtool_archive_io::check_one_zst_frame(name, &frame)?;
-        let decoded = zstd::bulk::decompress(&frame, max_metadata_bytes)?.len() as u64;
+        let raw = decode_json_entry(name, &frame, max_metadata_bytes)?;
+        let decoded = raw.len() as u64;
         payload_decoded = add_bytes(payload_decoded, decoded)?;
         if let Some(bucket) = buckets.get_mut(section_of(name)) {
             bucket.decoded_bytes += decoded;
         }
+        if name == "metadata.json.zst" {
+            metadata_raw = Some(raw);
+        }
     }
 
-    let index = metadata_index
+    let metadata_raw = metadata_raw
         .ok_or_else(|| KdfError::InvalidFormat("metadata.json.zst is missing".into()))?;
-    let metadata: Metadata = {
-        let mut entry = archive.by_index(index)?;
-        if entry.size() > max_metadata_bytes as u64 {
-            return Err(KdfError::ResourceLimit(format!(
-                "metadata.json.zst decodes to {} bytes, over the {max_metadata_bytes}-byte limit",
-                entry.size()
-            )));
-        }
-        let mut frame = Vec::new();
-        std::io::Read::read_to_end(&mut entry, &mut frame)?;
-        sfmtool_archive_io::check_one_zst_frame("metadata.json.zst", &frame)?;
-        let raw = zstd::bulk::decompress(&frame, max_metadata_bytes)
-            .map_err(|e| frame_decode_error("metadata.json.zst", e))?;
-        parse_metadata_of_a_read_version(&raw)?
-    };
+    let metadata = parse_metadata_of_a_read_version(&metadata_raw)?;
 
     Ok(KdfSummary {
         feature_count: metadata.feature_count as u64,

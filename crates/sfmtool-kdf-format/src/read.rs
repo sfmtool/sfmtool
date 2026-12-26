@@ -90,6 +90,62 @@ pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
     ))
 }
 
+/// Decode one zstd frame, named by `what`, or return `None` when it decodes to
+/// more than `limit` bytes.
+///
+/// The one-call decoder reports a buffer that is too small with the same kind
+/// of error as a damaged frame. A frame it refuses is therefore decoded once
+/// more as a stream, keeping nothing and stopping one byte past `limit`, to
+/// tell the two apart.
+fn decode_at_most(what: &str, frame: &[u8], limit: usize) -> Result<Option<Vec<u8>>, KdfError> {
+    match decode_frame(frame, limit) {
+        Ok(raw) => Ok(Some(raw).filter(|raw| raw.len() <= limit)),
+        Err(e) => {
+            let decoded = zstd::Decoder::with_buffer(frame).and_then(|stream| {
+                std::io::copy(
+                    &mut stream.take((limit as u64).saturating_add(1)),
+                    &mut std::io::sink(),
+                )
+            });
+            if decoded.is_ok_and(|n| n > limit as u64) {
+                Ok(None)
+            } else {
+                Err(frame_decode_error(what, e))
+            }
+        }
+    }
+}
+
+/// Decode one zstd frame, named by `what`, that must decode to `expected`
+/// bytes. Another length is a [`KdfError::ShapeMismatch`].
+fn decode_exactly(what: &str, frame: &[u8], expected: usize) -> Result<Vec<u8>, KdfError> {
+    match decode_at_most(what, frame, expected)? {
+        Some(raw) if raw.len() == expected => Ok(raw),
+        Some(raw) => Err(KdfError::ShapeMismatch(format!(
+            "{what} decodes to {} bytes, expected {expected}",
+            raw.len()
+        ))),
+        None => Err(KdfError::ShapeMismatch(format!(
+            "{what} decodes to more than the expected {expected} bytes"
+        ))),
+    }
+}
+
+/// Decode the stored bytes of the JSON entry `name`, whose decoded length
+/// nothing declares. One longer than `limit` is a [`KdfError::ResourceLimit`].
+pub(crate) fn decode_json_entry(
+    name: &str,
+    stored: &[u8],
+    limit: usize,
+) -> Result<Vec<u8>, KdfError> {
+    sfmtool_archive_io::check_one_zst_frame(name, stored)?;
+    decode_at_most(name, stored, limit)?.ok_or_else(|| {
+        KdfError::ResourceLimit(format!(
+            "{name} decodes to more than its limit of {limit} bytes"
+        ))
+    })
+}
+
 /// Reopen the same Windows file object with independent synchronous I/O state.
 /// `try_clone` duplicates the handle but shares that state; reopening by path
 /// could attach to a replacement file after an atomic rename.
@@ -194,14 +250,15 @@ fn locate_corpus(
         (blocks + 1) * 8,
         options.max_compressed_bytes,
     )?;
-    let offsets: Vec<u64> = bytes_to_pod(offsets_name, &raw, blocks + 1)?;
-    let stored = *entries
-        .get(container)
-        .ok_or_else(|| KdfError::InvalidFormat(format!("{container} is missing")))?;
-    let data_start = archive
-        .by_name(container)?
+    let offsets: Vec<u64> = bytes_to_pod(&raw);
+    let entry = archive.by_name(container)?;
+    let stored = entry.compressed_size();
+    // `zip` gives no offset only for an entry it has not located, and
+    // `by_name` locates it.
+    let data_start = entry
         .data_start()
         .ok_or_else(|| KdfError::InvalidFormat(format!("{container} has no data offset")))?;
+    drop(entry);
     if offsets[0] != 0 {
         return Err(KdfError::InvalidFormat(format!(
             "{label} block offsets do not start at zero"
@@ -388,11 +445,7 @@ impl<S: KdfScalar> KdfFile<S> {
                     "directory ZIP entry is forbidden: {name}"
                 )));
             }
-            directory_bytes = directory_bytes
-                .checked_add(name.len() + 64)
-                .ok_or_else(|| {
-                    KdfError::ResourceLimit("ZIP directory accounting overflow".into())
-                })?;
+            directory_bytes += name.len() + 64;
             if directory_bytes > options.max_metadata_bytes {
                 return Err(KdfError::ResourceLimit(
                     "ZIP directory exceeds max_metadata_bytes".into(),
@@ -412,12 +465,9 @@ impl<S: KdfScalar> KdfFile<S> {
                 )));
             }
         }
-        let remaining = options
-            .max_metadata_bytes
-            .checked_sub(directory_bytes)
-            .ok_or_else(|| {
-                KdfError::ResourceLimit("ZIP directory exhausts metadata budget".into())
-            })?;
+        // Each subtraction from the budget is of something already refused for
+        // being larger than what is left of it.
+        let remaining = options.max_metadata_bytes - directory_bytes;
         let metadata_raw = read_bounded_json_raw(
             &mut archive,
             &entries,
@@ -431,9 +481,7 @@ impl<S: KdfScalar> KdfFile<S> {
         // rather than a deserializer's account of where the JSON stopped
         // matching.
         let metadata = parse_metadata(&metadata_raw)?;
-        let remaining = remaining
-            .checked_sub(metadata_raw.len())
-            .ok_or_else(|| KdfError::ResourceLimit("metadata exceeds budget".into()))?;
+        let remaining = remaining - metadata_raw.len();
         // Bounded by the metadata budget alone, not by `max_compressed_bytes`.
         // The hash directory is metadata read once at open, while
         // `max_compressed_bytes` exists to cap a per-query decode buffer; tying
@@ -449,9 +497,7 @@ impl<S: KdfScalar> KdfFile<S> {
             return Err(KdfError::Integrity("metadata hash mismatch".into()));
         }
         let images_metadata_raw = if metadata.feature_source == "sift_files" {
-            let remaining = remaining.checked_sub(hash_raw.len()).ok_or_else(|| {
-                KdfError::ResourceLimit("metadata and hash directory exceed budget".into())
-            })?;
+            let remaining = remaining - hash_raw.len();
             Some(read_bounded_json_raw(
                 &mut archive,
                 &entries,
@@ -506,7 +552,7 @@ impl<S: KdfScalar> KdfFile<S> {
         if format_hash(xxh3_128(&raw)) != hashes.storage_rows_xxh128 {
             return Err(KdfError::Integrity("storage-row hash mismatch".into()));
         }
-        let storage_rows: Vec<u32> = bytes_to_pod(&name, &raw, metadata.feature_count as usize)?;
+        let storage_rows: Vec<u32> = bytes_to_pod(&raw);
         validate_permutation(
             &storage_rows,
             metadata.feature_count as usize,
@@ -1159,9 +1205,9 @@ impl<S: KdfScalar> KdfFile<S> {
             self.max_compressed_bytes,
         )?;
         drop(archive);
-        let columns: Vec<u32> = bytes_to_pod(&name, &raw[..spans.nodes_end], NODE_COLUMNS * m)?;
-        let splits: Vec<S> = bytes_to_pod(&name, &raw[spans.nodes_end..spans.splits_end], m)?;
-        let feature_ids: Vec<u32> = bytes_to_pod(&name, &raw[spans.splits_end..spans.total], p)?;
+        let columns: Vec<u32> = bytes_to_pod(&raw[..spans.nodes_end]);
+        let splits: Vec<S> = bytes_to_pod(&raw[spans.nodes_end..spans.splits_end]);
+        let feature_ids: Vec<u32> = bytes_to_pod(&raw[spans.splits_end..spans.total]);
         let nodes = decode_nodes(&self.metadata, tree as usize, &columns, &splits, m, p)?;
         if feature_ids
             .iter()
@@ -1219,14 +1265,7 @@ impl<S: KdfScalar> KdfFile<S> {
         // Bound the decode by what the caller declared: a frame that expands
         // beyond its block's row count is malformed, and refusing it here keeps
         // the cache's reservation honest.
-        let raw = decode_frame(&frame, declared)
-            .map_err(|e| frame_decode_error(&format!("{label} block {block}"), e))?;
-        if raw.len() != declared {
-            return Err(KdfError::ShapeMismatch(format!(
-                "{label} block {block} decoded to {} bytes, expected {declared}",
-                raw.len()
-            )));
-        }
+        let raw = decode_exactly(&format!("{label} block {block}"), &frame, declared)?;
         Ok((raw, length as u64))
     }
 
@@ -1244,11 +1283,7 @@ impl<S: KdfScalar> KdfFile<S> {
             .get_or_load(CacheKey::Descriptor(block), declared, || {
                 let (raw, compressed) =
                     self.read_corpus_frame(&self.corpus, "descriptor", block, declared)?;
-                let values: Vec<S> = bytes_to_pod(
-                    &corpus_entry_name::<S>(self.len(), self.dim()),
-                    &raw,
-                    r * self.dim(),
-                )?;
+                let values: Vec<S> = bytes_to_pod(&raw);
                 if values.iter().any(|&x| !x.is_finite()) {
                     return Err(KdfError::InvalidFormat(
                         "descriptor block contains non-finite vector".into(),
@@ -1274,8 +1309,7 @@ impl<S: KdfScalar> KdfFile<S> {
             .get_or_load(CacheKey::Geometry(block), declared, || {
                 let (raw, compressed) =
                     self.read_corpus_frame(corpus, "geometry", block, declared)?;
-                let values: Vec<FeatureGeometry> =
-                    bytes_to_pod(&geometry_entry_name(self.len()), &raw, rows)?;
+                let values: Vec<FeatureGeometry> = bytes_to_pod(&raw);
                 if values.iter().flatten().flatten().any(|v| !v.is_finite()) {
                     return Err(KdfError::InvalidFormat(
                         "geometry block contains non-finite value".into(),
@@ -1313,8 +1347,8 @@ impl<S: KdfScalar> KdfFile<S> {
                     self.max_compressed_bytes,
                 )?;
                 drop(archive);
-                let images: Vec<u32> = bytes_to_pod(&a_name, &a_raw, r)?;
-                let features: Vec<u32> = bytes_to_pod(&f_name, &f_raw, r)?;
+                let images: Vec<u32> = bytes_to_pod(&a_raw);
+                let features: Vec<u32> = bytes_to_pod(&f_raw);
                 let origins: Vec<FeatureOrigin> = images
                     .into_iter()
                     .zip(features)
@@ -1358,9 +1392,7 @@ fn central_directory_entry_count(mut file: std::fs::File, start: u64) -> Result<
         let extra = u16::from_le_bytes([fixed[26], fixed[27]]) as i64;
         let comment = u16::from_le_bytes([fixed[28], fixed[29]]) as i64;
         file.seek(SeekFrom::Current(name + extra + comment))?;
-        count = count
-            .checked_add(1)
-            .ok_or_else(|| KdfError::ResourceLimit("ZIP entry count overflow".into()))?;
+        count += 1;
     }
     Ok(count)
 }
@@ -1806,13 +1838,16 @@ fn decode_nodes<S: KdfScalar>(
     Ok(out)
 }
 
+/// The decoded bytes of the JSON entry `name`, of which neither the stored nor
+/// the decoded length may exceed `limit`.
 pub(crate) fn read_bounded_json_raw(
     archive: &mut ZipArchive<std::fs::File>,
     entries: &HashMap<String, u64>,
     name: &str,
     limit: usize,
 ) -> Result<Vec<u8>, KdfError> {
-    read_exact_or_bounded(archive, entries, name, None, limit).map(|v| v.0)
+    let stored = read_stored_bytes(archive, entries, name, limit)?;
+    decode_json_entry(name, &stored, limit)
 }
 fn read_exact_raw(
     archive: &mut ZipArchive<std::fs::File>,
@@ -1821,8 +1856,10 @@ fn read_exact_raw(
     expected: usize,
     limit: usize,
 ) -> Result<Vec<u8>, KdfError> {
-    read_exact_or_bounded(archive, entries, name, Some(expected), limit).map(|v| v.0)
+    read_exact_counted(archive, entries, name, expected, limit).map(|v| v.0)
 }
+/// The decoded bytes of the array entry `name`, which must be `expected` bytes
+/// long, and its stored length, which may not exceed `limit`.
 fn read_exact_counted(
     archive: &mut ZipArchive<std::fs::File>,
     entries: &HashMap<String, u64>,
@@ -1830,15 +1867,17 @@ fn read_exact_counted(
     expected: usize,
     limit: usize,
 ) -> Result<(Vec<u8>, u64), KdfError> {
-    read_exact_or_bounded(archive, entries, name, Some(expected), limit)
+    let stored = read_stored_bytes(archive, entries, name, limit)?;
+    sfmtool_archive_io::check_one_zst_frame(name, &stored)?;
+    let raw = decode_exactly(name, &stored, expected)?;
+    Ok((raw, stored.len() as u64))
 }
-fn read_exact_or_bounded(
+fn read_stored_bytes(
     archive: &mut ZipArchive<std::fs::File>,
     entries: &HashMap<String, u64>,
     name: &str,
-    expected: Option<usize>,
     limit: usize,
-) -> Result<(Vec<u8>, u64), KdfError> {
+) -> Result<Vec<u8>, KdfError> {
     let compressed_size = *entries
         .get(name)
         .ok_or_else(|| KdfError::InvalidFormat(format!("missing entry {name}")))?;
@@ -1847,43 +1886,22 @@ fn read_exact_or_bounded(
             "compressed entry {name} exceeds its resource limit"
         )));
     }
-    let mut entry = archive.by_name(name)?;
     let mut compressed = Vec::with_capacity(compressed_size as usize);
-    entry.read_to_end(&mut compressed)?;
-    sfmtool_archive_io::check_one_zst_frame(name, &compressed)?;
-    let decode_limit = expected.unwrap_or(limit);
-    let raw = zstd::bulk::decompress(&compressed, decode_limit)
-        .map_err(|e| frame_decode_error(name, e))?;
-    if let Some(expected) = expected {
-        if raw.len() != expected {
-            return Err(KdfError::ShapeMismatch(format!(
-                "{name}: expected {expected} bytes, got {}",
-                raw.len()
-            )));
-        }
-    }
-    Ok((raw, compressed_size))
+    archive.by_name(name)?.read_to_end(&mut compressed)?;
+    Ok(compressed)
 }
 
-fn bytes_to_pod<T: bytemuck::Pod>(
-    name: &str,
-    raw: &[u8],
-    count: usize,
-) -> Result<Vec<T>, KdfError> {
-    if raw.len() != count * std::mem::size_of::<T>() {
-        return Err(KdfError::ShapeMismatch(format!(
-            "{name}: typed length mismatch"
-        )));
-    }
-    if raw.is_empty() {
-        return Ok(Vec::new());
-    }
-    if let Ok(v) = bytemuck::try_cast_slice(raw) {
-        Ok(v.to_vec())
-    } else {
-        let mut out = vec![T::zeroed(); count];
-        bytemuck::cast_slice_mut(&mut out).copy_from_slice(raw);
-        Ok(out)
+/// The elements `raw` holds. Every caller has checked the byte length against
+/// the element count.
+fn bytes_to_pod<T: bytemuck::Pod>(raw: &[u8]) -> Vec<T> {
+    match bytemuck::try_cast_slice(raw) {
+        Ok(v) => v.to_vec(),
+        // `raw` is not aligned for `T`, as a decoded buffer need not be.
+        Err(_) => {
+            let mut out = vec![T::zeroed(); raw.len() / std::mem::size_of::<T>()];
+            bytemuck::cast_slice_mut(&mut out).copy_from_slice(raw);
+            out
+        }
     }
 }
 /// Read the four `images/` entries of a file with SIFT sources, whose
@@ -1942,17 +1960,9 @@ fn read_image_table(
     }
     Ok(KdfImageTable {
         names,
-        feature_tool_hashes: bytes_to_hashes(&f_name, &f_raw, count)?,
-        sift_content_hashes: bytes_to_hashes(&s_name, &s_raw, count)?,
+        feature_tool_hashes: bytes_to_pod(&f_raw),
+        sift_content_hashes: bytes_to_pod(&s_raw),
     })
-}
-fn bytes_to_hashes(name: &str, raw: &[u8], count: usize) -> Result<Vec<[u8; 16]>, KdfError> {
-    if raw.len() != count * 16 {
-        return Err(KdfError::ShapeMismatch(format!(
-            "{name}: hash array length mismatch"
-        )));
-    }
-    Ok(raw.as_chunks::<16>().0.to_vec())
 }
 fn validate_permutation(rows: &[u32], n: usize, what: &str) -> Result<(), KdfError> {
     let mut seen = vec![false; n];

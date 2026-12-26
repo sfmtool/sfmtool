@@ -1636,3 +1636,305 @@ fn declared_sizes_that_overflow_are_refused_by_the_summary() {
         "the entries' declared sizes overflow",
     );
 }
+
+/// The error of opening the file at `path` under `options`, as its message,
+/// whose first words name the kind of the error.
+fn open_message(path: &Path, options: KdfOpenOptions) -> String {
+    match KdfFile::<u8>::open(path, options) {
+        Ok(_) => panic!("malformed KDF unexpectedly opened: {}", path.display()),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Set element `index` of the `uint64` offsets entry named by `prefix` to what
+/// `value` makes of the array.
+fn set_offset(
+    entries: &mut StoredEntries,
+    prefix: &str,
+    index: usize,
+    value: impl Fn(&[u64]) -> u64,
+) {
+    let name = entry_starting_with(entries, prefix);
+    let raw = decode_entry(entries, &name);
+    let mut offsets: Vec<u64> = bytemuck::pod_read_unaligned::<[u64; 4]>(&raw).to_vec();
+    offsets[index] = value(&offsets);
+    replace_decoded(entries, &name, bytemuck::cast_slice(&offsets));
+}
+
+/// Opening checks the digests, the lengths and the frame offsets of what it
+/// reads. A digest is refreshed only in the row whose check comes after it.
+#[test]
+fn open_refuses_entries_that_break_a_digest_a_length_or_an_offset_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let generic = write_tiny_u8(dir.path(), "generic.kdf", 1);
+    let sourced = write_sourced(dir.path());
+    let bad = dir.path().join("bad.kdf");
+    let corpus_bytes = stored(&read_stored(&generic), "features/corpus.3.2.uint8.frames").len();
+    let geometry_bytes = stored(
+        &read_stored(&sourced),
+        "features/geometry.3.3.2.float32.frames",
+    )
+    .len();
+    const ROWS: &str = "features/storage_rows.3.uint32.zst";
+    const BLOCKS: &str = "features/block_offsets.";
+    const GEOMETRY: &str = "features/geometry_block_offsets.";
+    fn set_rows(entries: &mut StoredEntries, rows: &[u32]) {
+        replace_decoded(entries, ROWS, bytemuck::cast_slice(rows));
+    }
+    type Edit = fn(&mut StoredEntries);
+    let cases: [(&Path, Edit, String); 14] = [
+        (
+            &generic,
+            |e| {
+                let raw = decode_entry(e, "metadata.json.zst");
+                let mut value: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+                value["target_chunk_bytes"] = 1.into();
+                let raw = serde_json::to_vec(&value).unwrap();
+                replace_decoded(e, "metadata.json.zst", &raw);
+            },
+            "integrity mismatch: metadata hash mismatch".into(),
+        ),
+        (
+            &generic,
+            |e| set_rows(e, &[1, 0, 2]),
+            "integrity mismatch: storage-row hash mismatch".into(),
+        ),
+        (
+            &generic,
+            |e| set_rows(e, &[0, 1]),
+            format!("shape mismatch: {ROWS} decodes to 8 bytes, expected 12"),
+        ),
+        (
+            &generic,
+            |e| set_rows(e, &[0, 1, 2, 3]),
+            format!("shape mismatch: {ROWS} decodes to more than the expected 12 bytes"),
+        ),
+        (
+            &generic,
+            |e| {
+                set_rows(e, &[0, 1, 3]);
+                refresh_hashes(e);
+            },
+            "invalid KDF format: storage row map contains out-of-range row".into(),
+        ),
+        (
+            &sourced,
+            |e| {
+                let names = serde_json::to_vec(&["bull.jpg"]).unwrap();
+                replace_decoded(e, "images/names.json.zst", &names);
+            },
+            "shape mismatch: image names count mismatch".into(),
+        ),
+        (
+            &generic,
+            |e| set_offset(e, BLOCKS, 0, |_| 1),
+            "invalid KDF format: descriptor block offsets do not start at zero".into(),
+        ),
+        (
+            &generic,
+            |e| set_offset(e, BLOCKS, 1, |o| o[2] + 1),
+            "invalid KDF format: descriptor block offsets are not monotonic".into(),
+        ),
+        (
+            &generic,
+            |e| set_offset(e, BLOCKS, 3, |o| o[3] - 1),
+            format!(
+                "invalid KDF format: descriptor block offsets end at {} but \
+                 features/corpus.3.2.uint8.frames stores {corpus_bytes} bytes",
+                corpus_bytes - 1
+            ),
+        ),
+        (
+            &generic,
+            |e| set_offset(e, BLOCKS, 3, |o| o[3] + 1),
+            format!(
+                "invalid KDF format: descriptor block offsets end at {} but \
+                 features/corpus.3.2.uint8.frames stores {corpus_bytes} bytes",
+                corpus_bytes + 1
+            ),
+        ),
+        (
+            &sourced,
+            |e| set_offset(e, GEOMETRY, 0, |_| 1),
+            "invalid KDF format: geometry block offsets do not start at zero".into(),
+        ),
+        (
+            &sourced,
+            |e| set_offset(e, GEOMETRY, 1, |o| o[2] + 1),
+            "invalid KDF format: geometry block offsets are not monotonic".into(),
+        ),
+        (
+            &sourced,
+            |e| set_offset(e, GEOMETRY, 3, |o| o[3] - 1),
+            format!(
+                "invalid KDF format: geometry block offsets end at {} but \
+                 features/geometry.3.3.2.float32.frames stores {geometry_bytes} bytes",
+                geometry_bytes - 1
+            ),
+        ),
+        (
+            &generic,
+            |e| e.retain(|(name, _)| name != "metadata.json.zst"),
+            "invalid KDF format: missing entry metadata.json.zst".into(),
+        ),
+    ];
+    for (good, edit, expected) in cases {
+        let mut entries = read_stored(good);
+        edit(&mut entries);
+        write_stored(&bad, &entries);
+        assert_eq!(open_message(&bad, roomy()), expected);
+        // Each is a verdict on the file for the verifier, not an error.
+        assert_eq!(
+            verify_kdf(&bad, &Progress::none()).unwrap(),
+            (false, vec![expected])
+        );
+    }
+}
+
+/// A `.kdf` holds stored entries only, no directory and no two entries of one
+/// name.
+#[test]
+fn open_refuses_a_zip_layout_the_container_does_not_allow() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let bad = dir.path().join("bad.kdf");
+    let entries = read_stored(&good);
+    // Write `entries` with the options `options_of` gives for each name, then
+    // whatever `finish` adds.
+    let write = |options_of: &dyn Fn(&str) -> SimpleFileOptions,
+                 finish: &dyn Fn(&mut zip::ZipWriter<std::fs::File>)| {
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&bad).unwrap());
+        for (name, stored) in &entries {
+            archive.start_file(name, options_of(name)).unwrap();
+            archive.write_all(stored).unwrap();
+        }
+        finish(&mut archive);
+        archive.finish().unwrap();
+    };
+    let store = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflate = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    write(&|_| store, &|archive| {
+        archive.add_directory("trees", store).unwrap();
+    });
+    assert_eq!(
+        open_message(&bad, roomy()),
+        "invalid KDF format: directory ZIP entry is forbidden: trees/"
+    );
+
+    let corpus = entry_starting_with(&entries, "features/corpus.");
+    write(
+        &|name| if name == corpus { deflate } else { store },
+        &|_| {},
+    );
+    assert_eq!(
+        open_message(&bad, roomy()),
+        format!("invalid KDF format: ZIP entry is not STORE: {corpus}")
+    );
+
+    // Two names of different bytes that read as one: `é` as UTF-8, and byte
+    // 0x82, which is not UTF-8 and so is read as code page 437.
+    write(&|_| store, &|archive| {
+        archive.start_file("\u{e9}.zst", store).unwrap();
+        archive.start_file("~.zst", store).unwrap();
+    });
+    let mut bytes = std::fs::read(&bad).unwrap();
+    for at in 0..bytes.len() {
+        if bytes[at..].starts_with(b"~.zst") {
+            bytes[at] = 0x82;
+        }
+    }
+    std::fs::write(&bad, bytes).unwrap();
+    assert_eq!(
+        open_message(&bad, roomy()),
+        "invalid KDF format: duplicate ZIP entry: \u{e9}.zst"
+    );
+}
+
+/// What opening reads as metadata shares one budget, `max_metadata_bytes`:
+/// the ZIP directory, `metadata.json.zst`, the digests and
+/// `images/metadata.json.zst`, each refused when it is larger than what the
+/// ones before it leave.
+#[test]
+fn open_refuses_what_exceeds_a_byte_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let generic = write_tiny_u8(dir.path(), "generic.kdf", 1);
+    let entries = read_stored(&generic);
+    let decoded = |name: &str| decode_entry(&entries, name).len();
+    let directory: usize = entries.iter().map(|(name, _)| name.len() + 64).sum();
+    let metadata = decoded("metadata.json.zst");
+    let hashes = decoded("content_hash.json.zst");
+
+    let sourced = write_sourced(dir.path());
+    let sourced_entries = read_stored(&sourced);
+    let sourced_budget = sourced_entries
+        .iter()
+        .map(|(name, _)| name.len() + 64)
+        .sum::<usize>()
+        + decode_entry(&sourced_entries, "metadata.json.zst").len()
+        + decode_entry(&sourced_entries, "content_hash.json.zst").len();
+
+    // Names enough for the table to outgrow a limit the rest fits in.
+    let many = dir.path().join("many-images.kdf");
+    let mut many_sources = sources();
+    many_sources.image_names = (0..200).map(|i| format!("{i:03}.jpg")).collect();
+    many_sources.feature_tool_hashes = vec![[1; 16]; 200];
+    many_sources.sift_content_hashes = vec![[2; 16]; 200];
+    write_with_sources(&many, &many_sources).unwrap();
+
+    let metadata_limit = |max_metadata_bytes| KdfOpenOptions {
+        max_metadata_bytes,
+        ..roomy()
+    };
+    let compressed_limit = |max_compressed_bytes| KdfOpenOptions {
+        max_compressed_bytes,
+        ..roomy()
+    };
+    let cases = [
+        (
+            &generic,
+            metadata_limit(directory - 1),
+            "ZIP directory exceeds max_metadata_bytes".to_string(),
+        ),
+        (
+            &generic,
+            metadata_limit(directory + metadata - 1),
+            format!(
+                "metadata.json.zst decodes to more than its limit of {} bytes",
+                metadata - 1
+            ),
+        ),
+        (
+            &generic,
+            metadata_limit(directory + metadata + hashes - 1),
+            format!(
+                "content_hash.json.zst decodes to more than its limit of {} bytes",
+                hashes - 1
+            ),
+        ),
+        (
+            &sourced,
+            metadata_limit(sourced_budget + 1),
+            "compressed entry images/metadata.json.zst exceeds its resource limit".into(),
+        ),
+        (
+            &many,
+            metadata_limit(5000),
+            "decoded image table exceeds max_metadata_bytes".into(),
+        ),
+        (
+            &generic,
+            compressed_limit(16),
+            "compressed entry metadata.json.zst exceeds its resource limit".into(),
+        ),
+    ];
+    for (path, options, expected) in cases {
+        assert_eq!(
+            open_message(path, options),
+            format!("resource limit exceeded: {expected}")
+        );
+    }
+    // One byte more than the row that leaves the digests a byte short.
+    let exact = metadata_limit(directory + metadata + hashes);
+    assert!(KdfFile::<u8>::open(&generic, exact).is_ok());
+}

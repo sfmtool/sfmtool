@@ -662,6 +662,10 @@ one frame can still decode, but it breaks the container's one-frame rule, so
 it is an `InvalidFormat` failure, which `verify_kdf` returns as a verdict.
 Reading such a corpus block refuses it in the same way, naming the corpus and
 block (`descriptor block 0`); opening the file reads no block, so it does not.
+A frame that decodes to more or fewer bytes than its entry's name or its block's
+row count gives is a `ShapeMismatch`, so it is a verdict too. A JSON entry's name
+gives no length, and one that decodes to more bytes than its limit is a
+`ResourceLimit` error, from the summary as from an open.
 
 The writer streams descriptor and geometry frames into their ZIP entries and
 retains the offsets and hashes; it does not buffer the complete compressed corpus.
