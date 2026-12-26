@@ -317,8 +317,11 @@ def test_the_view_direction_term_is_used_at_points_with_four_views_or_more():
     fitted = recon.point_view_direction_status == 1
     assert term["point_count"] == fitted.sum() == figures["point_count"] > 20
     assert figures["min_views"] == 4
-    assert on["point_judged"][fitted].min() == 4
-    assert (on["point_judged"][~fitted] < 4).all()
+    judged = on["point_judged"]
+    # A point at infinity is seen from one direction and has none.
+    finite = recon.positions_xyzw[:, 3] != 0
+    np.testing.assert_array_equal(fitted, finite & (judged >= 4))
+    assert (judged[finite] == 3).any() and (judged[finite] == 4).any()
     assert term["coefficient_spread_stops"] == pytest.approx(
         figures["coefficient_spread_stops"], rel=1e-6
     )
