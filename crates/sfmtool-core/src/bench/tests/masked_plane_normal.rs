@@ -823,13 +823,14 @@ fn cells_are_reported_where_the_photographs_show_them_through_wrong_poses() {
 /// plane. And each position in the reference's row is within half a pixel
 /// (0.06 where this was written) of where the reference's camera shows the
 /// centre of the cell of that index, laid out from the state's `side`,
-/// `spacing` and `cells_per_side` on the answer's plane. Where this was
+/// `spacing`, `cells_per_side` and `reading.cell_side` on the answer's
+/// plane. Where this was
 /// written, positions with the cells transposed, with the rows or the
 /// columns reversed, or moved along the row-major order by one cell or by
 /// one grid row with wrapping, failed both (heights 0.35 to 0.41 off,
 /// places 61 to 91 px), and positions one cell along the rows or the
-/// columns from their own, in either direction, failed the second by 4.2 px
-/// and passed the first (heights under 0.1 off).
+/// columns from their own, in either direction, failed the second by 4.2
+/// to 4.3 px and passed the first (heights under 0.1 off).
 #[test]
 fn cells_off_the_plane_are_reported_on_the_surface() {
     let n = truth();

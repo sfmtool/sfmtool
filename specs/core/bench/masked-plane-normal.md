@@ -1826,13 +1826,14 @@ half-extents of the folded surface's height where the reference's
 photograph shows it at that cell's position (0.05). And each position in
 the reference's row is within half a pixel (0.06) of where the reference's
 camera shows the centre of the cell of that index, laid out from the
-state's `side`, `spacing` and `cells_per_side` on the answer's plane. When
+state's `side`, `spacing`, `cells_per_side` and `reading.cell_side` on the
+answer's plane. When
 the test was written, positions with the cells transposed, with the rows or
 the columns reversed, or moved along the row-major order by one cell or by
 one grid row with wrapping, failed both checks (heights 0.35 to 0.41 off,
 places 61 to 91 px off). Positions one cell along the rows or the columns
-from their own, in either direction, failed the second by 4.2 px and passed
-the first, so the second check is the one that fixes each cell's place.
+from their own, in either direction, failed the second by 4.2 to 4.3 px and
+passed the first, so the second check is the one that catches those.
 The Python test, on a point of seoul_bull, checks
 that the binding returns the array only when asked, of the stated shape and
 type, the reference's row about its keypoint and each other view's matched
