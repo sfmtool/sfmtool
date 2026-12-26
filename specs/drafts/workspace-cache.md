@@ -484,7 +484,7 @@ the viewer's
 |-------|------------------------------|
 | The node's SIFT index | the descriptors, which it clusters, and each member's detected position and shape |
 | Each `.sift` file's metadata | the feature count, the image size and two hashes. No keypoint and no descriptor |
-| Every image's photograph, through the photograph cache | the pixels the members are refined on. For a photograph over 1536 px these come from its mipmap, so they depend on the workspace's `mipmap_options` |
+| Every image's photograph, through the photograph cache | the pixels the members are refined on. The reduced levels among them depend on the gamma in the workspace's `mipmap_options`, and for a photograph over 1536 px, which is read from its mipmap, on the JPEG qualities there too |
 | Settings | fixed in the code: the defaults of `sfm match --cluster` and of `sfm cluster-patches` |
 | The reconstruction | its image names in order, the workspace it records, and the camera's size for an image without a `.sift` file. No pose, point or track |
 
@@ -970,10 +970,12 @@ The key would be the XXH3-128 of a compact JSON record, as the
   extracted from, so it stands for the photographs too. The key can be computed
   without an index file, so a cluster-patches file is found and used where the
   index it was made from has been deleted.
-- **The build's settings**, those the file already records under
-  `matching_options` and `refine_options`. They are constants, so they change the
-  key only when a release changes a default. Today such a file still reads as
-  current.
+- **The build's settings**: those of the clustering, which the file already records
+  under `matching_options`, and every field of `ClusterRefineParams`. The file's
+  `refine_options` leave some of these out today: the window, the iteration and
+  convergence limits, and the piecewise stage, which is off. The settings are all
+  constants, so they change the key only when a release changes a default. Today a
+  file made with the old default still reads as current.
 - **The workspace's `mipmap_options`.** The refinement reads reduced levels, which
   are averaged through the gamma set there, and the mip level files of a large
   photograph are JPEGs of the qualities set there. Changing the options would build
@@ -1042,7 +1044,7 @@ directory. The key holds no format version, so an upgraded file keeps its name.
 
 `sfm cluster-patches` stays as it is. It writes the same format and not the same
 file: its input is a clusters file that the caller names, its settings are the
-caller's, and the output goes where the caller says. The cache would neither look
+caller's, and the output goes where the caller says or beside the input. The cache would neither look
 for such a file nor write one, so no file has two homes. The Python functions that
 take `cluster_patches_path=` stay as they are too.
 
@@ -1057,10 +1059,11 @@ chosen one. It is an [open question](#open-questions).
 
 ### Resect Image builds on a miss
 
-*Resect Image* reads the file and computes its answer on the GUI thread today, in tens
-of milliseconds
-([resect-image.md § "Performance"](../gui/edits/resect-image.md#performance)). A
-build cannot run there. The whole step would run on a worker, with these
+*Resect Image* reads the file and computes its answer on the GUI thread today.
+[resect-image.md § "Performance"](../gui/edits/resect-image.md#performance) gives
+tens of milliseconds for it, and
+[background-tasks.md](../gui/background-tasks.md#why-the-work-moves-off-the-frame)
+838 ms. A build cannot run there. The whole step would run on a worker, with these
 consequences:
 
 - **As an op.** [operations.md § "Scope"](operations.md#scope) counts the edits of
@@ -1077,7 +1080,7 @@ consequences:
   the version is pushed when the task ends. Today it is there at once. Over MCP,
   `resect_camera_image` would answer as the tools of the other background tasks do.
 - **Which queue** is open. A build belongs on the slow one. There, an edit that takes
-  milliseconds when the file is present would wait behind a bundle adjustment of
+  under a second when the file is present would wait behind a bundle adjustment of
   another node.
 - **When it refuses.** A missing file no longer greys the entry. Too few posed images
   still does. A run that gets no file, for one of the
@@ -1085,6 +1088,9 @@ consequences:
   `NotBuilt` means that there is no cluster-patches file with the key. As today, it
   does not go on with the tracks alone
   ([resect-image.md § "Invocation"](../gui/edits/resect-image.md#invocation)).
+  [hand-driven-reconstruction.md](hand-driven-reconstruction.md#resect-images-options)
+  proposes an option that lets a person choose the tracks alone, and such a run
+  would need no file.
 
 **One miss can start three builds.** The cluster patches need the index, and the
 index needs the `.sift` files:
@@ -1094,7 +1100,7 @@ index needs the `.sift` files:
 | nothing | nothing |
 | the cluster patches | the cluster patches |
 | these and the index | the index, then the cluster patches |
-| these and `.sift` files | the missing `.sift` files, the index and the cluster patches |
+| `.sift` files | the missing `.sift` files, then the index and the cluster patches. The new `.sift` files change both keys, so files made without those images are not used |
 
 So one click of *Resect Image* on a reconstruction whose `.sift` files are missing
 would extract the features of every image. A photograph of at most 1536 px would be
