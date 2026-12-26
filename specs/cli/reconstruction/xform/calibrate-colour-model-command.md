@@ -162,19 +162,19 @@ ground truth with no value:
     ...done (0.0s)
   318 near-identical pairs, bars from near_identical_pairs
   Calibrated 17 of 17 images from 259 points and 1235 observations in 4 rounds
-  Held-out leftover: R 0.088, G 0.079, B 0.117 stops (common 0.090, chromatic 0.048); R 3.1, G 2.6, B 3.1 stored levels
-  View-direction terms: at 80 of 259 points, leftover 0.048 stops with them and 0.058 without
+  Held-out leftover: R 0.089, G 0.078, B 0.116 stops (common 0.090, chromatic 0.047); R 3.1, G 2.6, B 3.1 stored levels
+  View-direction terms: at 179 of 259 points, leftover 0.046 stops with them and 0.058 without
   Vignetting kept: by no camera
-  Vignetting not kept: camera 0 (not determined: its curve is not told from none, p 0.142, not under the 0.05 needed)
+  Vignetting not kept: camera 0 (not determined: its curve is not told from none, p 0.126, not under the 0.05 needed)
   Response calibrated: by no camera
-  Response not calibrated: camera 0 (not better: held-out leftover 2.90 stored levels with the response, not below 2.89 without)
+  Response not calibrated: camera 0 (not determined: its coefficient is 0.20 standard errors from zero, under the 3 needed)
 ```
 
 On `dino_dog_toy`'s ground truth, whose camera keeps its response, the
 response line reads:
 
 ```
-  Response calibrated: camera 0 to stored level 236, -1.29 stops there
+  Response calibrated: camera 0 to stored level 236, -0.81 stops there
 ```
 
 - **The stage lines and their notes** are the calibration's own, reported

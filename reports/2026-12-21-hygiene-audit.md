@@ -127,12 +127,16 @@ All 13 files (3,973 lines) of `crates/sfmtool-core/src/features/optical_flow/` o
 - Effort: medium.
 - Risk: low — signature changes for the bindings, `benches/optical_flow.rs` and the doc examples.
 
+> _Status (2026-12-25): **Done** — the three Rust entry points already took a `&Progress` and returned `OpticalFlowError::Cancelled`. They now also report, after each pyramid level and after a GPU batch, a count of the `pixels` solved rather than of levels, since the finest level takes half or more of the levels' time, and look for a cancel before a GPU batch and before returning, so one made while the batch or the last level runs is answered. `sfmtool.flow`'s three `compute_optical_flow*` functions take `progress=None` and run through `progress::run`, which polls for signals. The flows are unchanged. The Python loops over many flows take no `progress` of their own: `reports/2026-12-25-findings-fix-1220-32-flow-progress.md`. Branch `fix-1220-32-flow-progress`._
+
 **Merge the three coarse-to-fine level loops into one driver**
 - Location: `crates/sfmtool-core/src/features/optical_flow/mod.rs:229-251` (CPU levels before the GPU levels), `:302-324` (the all-CPU path), `:445-455` (`compute_optical_flow_with_init`); `VariationalParams` built at `dis.rs:82-90`, `:178-186` and `mod.rs:102-108`; the forwarder `dis.rs:41-50`.
 - Problem: three loops do the same steps (upsample, `resize_flow_to`, `refine_flow_at_level`), and only the first two record timing. `compute_optical_flow_with_init` is a near-copy of `compute_optical_flow_timed` (pyramid build, level loop, final upsample) that never takes the multi-level GPU path, so a GPU caller with an initial flow uploads and reads back the flow at every level. The per-level `VariationalParams` is built three times, carrying the `saturating_mul(scale_index + 1)` rule twice, and `refine_flow_at_level` only forwards to `refine_flow_at_level_inner`.
 - Proposed fix: one private `run_levels(pyr_a, pyr_b, flow, levels, params, gpu, &mut timing)`; `compute_optical_flow_with_init` calls the timed driver with an `Option<&FlowField>` seed; `VariationalParams::for_level(&DisFlowParams, scale)`; inline `refine_flow_at_level_inner`.
 - Effort: medium.
 - Risk: medium — the GPU branch's seed-level pyramid and final-upsample flag must keep their behaviour; the `gpu/tests.rs` CPU/GPU parity tests cover it.
+
+> _Status (2026-12-25): **Done** — the three flow functions run one driver, `solve_flow`, whose `run_levels` is the only loop over levels outside the GPU batch, and `VariationalParams::for_level` builds the per-level parameters (`refine_flow_at_level_inner` was already gone). A refined GPU run from an initial flow now takes the batch too: 83 ms instead of 126 ms with `high_quality` on Dino Dog Toy 42 to 44. Its flow is further from the CPU's than before but fits the images as well, and the parity test of such a run accepts 0.1 px. Every other result is byte-identical to before. Branch `fix-1220-31-flow-level-driver`._
 
 **Keep one central-difference gradient and one flow warp**
 - Location: `crates/sfmtool-core/src/features/optical_flow/dis.rs:198-234` (`compute_gradients`, scalar) beside `variational.rs:618-704` (`compute_image_gradients`, SSE2 with scalar borders); `interp.rs:44-64` (`#[cfg(test)] warp_image`) beside `variational.rs:747-763` (`warp_by_flow`).
@@ -513,6 +517,8 @@ Still-open findings of the 2026-11-13 report, with their status lines. A finding
 > _Status (2026-12-23): **Partially done** — `EditedReconstruction.prune_covered_observations`, one of the binding sites listed, is removed; `sfmtool.ops.run`, which runs the op in its place, takes `progress=None` and raises `InterruptedError` when it is cancelled. The other sites are unchanged, branch `op-run-python`._
 >
 > _Status (2026-12-25): **Partially done** — `sfmtool.bench.search_descriptors`, one of the binding sites listed (`bench.rs:2362`), takes a keyword `progress=None` and runs through `progress::run`, so a cancel and Ctrl+C stop it. The other functions the finding lists are unchanged, branch `fix-1220-52-kdf-query-limits`._
+>
+> _Status (2026-12-25): **Partially done** — `SfmrReconstruction.from_data` and `drop_repeat_observations`, two of the binding sites listed, take a keyword `progress=None` and run through `progress::run`, so a cancel and Ctrl+C stop them, except while `from_data` scores the reprojection errors, its last step. `sfmtool-sfmr-format` now depends on `sfmtool-progress`, for `compute_depth_statistics`, and its `SfmrError` has a `Cancelled` variant; its whole-file reader, writers and verifier still take no `&Progress`, so a write passes `Progress::none()` to that function. The other functions the finding lists are unchanged, branch `fix-1220-57-depth-stats-progress`._
 
 **Panics reachable from Python in the sweep bindings and from Rust callers of the solvers and writers**
 - Location (check 12): the public core functions still documenting or asserting a `# Panics` on caller input, listed under Problem.

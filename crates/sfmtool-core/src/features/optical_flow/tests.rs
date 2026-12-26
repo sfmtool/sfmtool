@@ -131,7 +131,7 @@ fn test_horizontal_shift() {
 
 /// A smooth texture with structure on both axes, sampled at `(x - dx, y)`, so
 /// the flow from the `dx = 0` image to this one is `(dx, 0)` everywhere.
-fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
+pub(super) fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
     let mut img = GrayImage::new_constant(width, height, 0.0).unwrap();
     for row in 0..height {
         for col in 0..width {
@@ -574,6 +574,67 @@ fn test_compute_optical_flow_with_init_shift() {
 }
 
 #[test]
+fn a_flat_image_keeps_a_constant_initial_flow() {
+    // A flat image moves no patch, and stride 1 covers every pixel, so the
+    // initial flow comes back at its own magnitude only if it was halved once
+    // per level down to the coarsest and doubled once per level back up to
+    // full resolution.
+    let (w, h) = (65, 49);
+    let img = GrayImage::new_constant(w, h, 0.5).unwrap();
+    let n = (w * h) as usize;
+    let init = FlowField::from_split(w, h, vec![3.0; n], vec![-1.5; n]).unwrap();
+    for (finest, coarsest) in [(0, 0), (2, 2), (0, 3), (1, 3)] {
+        let params = DisFlowParams {
+            patch_size: 4,
+            patch_stride: 1,
+            finest_scale: Some(finest),
+            coarsest_scale: Some(coarsest),
+            variational_refinement: false,
+            ..DisFlowParams::default_quality()
+        };
+        let flow =
+            compute_optical_flow_with_init(&img, &img, &params, &init, None, &Progress::none())
+                .unwrap();
+        for (u, v) in flow.u_slice().iter().zip(flow.v_slice()) {
+            assert!(
+                (u - 3.0).abs() < 1e-4 && (v + 1.5).abs() < 1e-4,
+                "levels {coarsest} to {finest}: ({u}, {v})"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_flow_function_solves_the_same_levels_coarse_to_fine() {
+    let (w, h) = (131, 99);
+    let img_a = smooth_texture(w, h, 0.0);
+    let img_b = smooth_texture(w, h, 3.0);
+    let params = DisFlowParams {
+        finest_scale: Some(1),
+        coarsest_scale: Some(3),
+        ..DisFlowParams::default_quality()
+    };
+    let none = Progress::none();
+    let (timed, timing) = compute_optical_flow_timed(&img_a, &img_b, &params, None, &none).unwrap();
+    assert_eq!(timing.levels_processed, 3);
+    let levels: Vec<_> = timing.per_level.iter().map(|l| (l.0, l.1, l.2)).collect();
+    assert_eq!(levels, [(3, 16, 12), (2, 32, 24), (1, 65, 49)]);
+    // Solved at half resolution, so a missing final upsample gives half this.
+    let du: Vec<f64> = timed.u_slice().iter().map(|&u| f64::from(u)).collect();
+    let median = crate::numeric::median(&du);
+    assert!((median - 3.0).abs() < 0.2, "median dx {median}");
+
+    let plain = compute_optical_flow(&img_a, &img_b, &params, None, &none).unwrap();
+    let zero = FlowField::new(w, h).unwrap();
+    let from_zero =
+        compute_optical_flow_with_init(&img_a, &img_b, &params, &zero, None, &none).unwrap();
+    for flow in [plain, from_zero] {
+        assert_eq!(flow.u_slice(), timed.u_slice());
+        assert_eq!(flow.v_slice(), timed.v_slice());
+    }
+}
+
+#[test]
 fn gray_image_get_pixel_answers_none_past_the_image() {
     // 3 x 2: a column past the width would read the next row's first pixel
     // if the bounds went unchecked.
@@ -728,4 +789,88 @@ fn a_one_pixel_image_has_a_flow() {
     };
     let flow = compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
     assert_eq!(flow.u_slice(), &[0.0]);
+}
+
+/// The three levels of a 131 x 99 image that [`progress_params`] solves,
+/// coarsest first, in pixels: 16 x 12, 32 x 24 and 65 x 49.
+pub(super) const LEVEL_PIXELS: [u64; 3] = [192, 768, 3185];
+
+/// Solves levels 3 to 1, so the final upsample follows the last level.
+pub(super) fn progress_params() -> DisFlowParams {
+    DisFlowParams {
+        finest_scale: Some(1),
+        coarsest_scale: Some(3),
+        ..DisFlowParams::default_quality()
+    }
+}
+
+/// Run `solve` under a `Progress` that is cancelled from the sink at count
+/// number `cancel_at` (from 1; 0 cancels before the solve starts), and return
+/// whether it gave a flow, its error, and every event it reported.
+pub(super) fn solve_cancelled_at<T>(
+    cancel_at: Option<usize>,
+    solve: impl FnOnce(&Progress<'_>) -> Result<T, OpticalFlowError>,
+) -> (Option<OpticalFlowError>, Vec<String>) {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    let cancel = AtomicBool::new(cancel_at == Some(0));
+    let events = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        let mut events = events.lock().unwrap();
+        // The fraction a count sets follows it and says nothing more.
+        if matches!(event, Event::Fraction { .. }) {
+            return;
+        }
+        events.push(match event {
+            Event::Count { done, total, unit } => format!("{done}/{total:?} {unit}"),
+            other => format!("{other:?}"),
+        });
+        if Some(events.len()) == cancel_at {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    let error = solve(&Progress::to(&sink).cancelled_by(&cancel)).err();
+    (error, events.into_inner().unwrap())
+}
+
+/// The counts reported when the first `n` levels end one at a time.
+pub(super) fn level_counts(n: usize) -> Vec<String> {
+    let total: u64 = LEVEL_PIXELS.iter().sum();
+    (1..=n)
+        .map(|n| {
+            let done: u64 = LEVEL_PIXELS[..n].iter().sum();
+            format!("{done}/{:?} pixels", Some(total))
+        })
+        .collect()
+}
+
+#[test]
+fn every_flow_function_counts_its_levels_and_answers_a_cancel() {
+    let img_a = smooth_texture(131, 99, 0.0);
+    let img_b = smooth_texture(131, 99, 3.0);
+    let zero = FlowField::new(131, 99).unwrap();
+    let params = progress_params();
+    type Solve<'a> = &'a dyn Fn(&Progress<'_>) -> Result<(), OpticalFlowError>;
+    let plain: Solve = &|p| compute_optical_flow(&img_a, &img_b, &params, None, p).map(drop);
+    let timed: Solve = &|p| compute_optical_flow_timed(&img_a, &img_b, &params, None, p).map(drop);
+    let with_init: Solve =
+        &|p| compute_optical_flow_with_init(&img_a, &img_b, &params, &zero, None, p).map(drop);
+    for (name, solve) in [("plain", plain), ("timed", timed), ("with_init", with_init)] {
+        assert_eq!(
+            solve_cancelled_at(None, solve),
+            (None, level_counts(3)),
+            "{name}"
+        );
+        // A cancel stops the levels after it, and one asked for as the last
+        // level is counted, before the final upsample, is not lost.
+        for level in 0..=3 {
+            assert_eq!(
+                solve_cancelled_at(Some(level), solve),
+                (Some(OpticalFlowError::Cancelled), level_counts(level)),
+                "{name}, cancelled at count {level}"
+            );
+        }
+    }
 }

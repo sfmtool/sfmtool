@@ -4254,7 +4254,7 @@ version 21 file it has exactly these eight keys:
       "leftover_without_term_stops": 0.085,
       "coefficient_spread_stops": 0.21,
       "gain_noise_factor": 1.6,
-      "min_views": 6,
+      "min_views": 4,
       "point_count": 180
     }
   },
@@ -4658,6 +4658,8 @@ point is `fitted`, and `null` where none is:
 They are outputs of a fit over the photographs of the whole reconstruction.
 With them, a writer that has the photographs of one point can fit that
 point's term again, or give the error of a brightness the term predicts.
+`min_views` belongs to the file's own terms and can differ between files: a
+reader that fits a term again asks for the file's count.
 `point_count` is a record of that fit: the points that are `fitted` now can
 be fewer. A file whose calibration's `state` is `not_calibrated` holds no
 figures, so no point of it is `fitted`.

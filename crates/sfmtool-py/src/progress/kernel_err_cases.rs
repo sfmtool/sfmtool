@@ -28,6 +28,7 @@ use sfmtool_core::bench::{
     FitError, NearbyTracksError, PatchReadError, StageError, WorkingCause,
 };
 use sfmtool_core::camera::PhotographReadError;
+use sfmtool_core::features::optical_flow::OpticalFlowError;
 use sfmtool_core::patch::cloud::PatchCloudError;
 use sfmtool_core::patch::keypoint_localize::LocalizeError;
 use sfmtool_core::patch::spawn::SpawnError;
@@ -316,6 +317,9 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         "input",
         PatchKernelError::Input(view_out_of_range())
     );
+
+    case!(OpticalFlowError, "cancelled", OpticalFlowError::Cancelled);
+    case!(OpticalFlowError, "input", OpticalFlowError::PatchSizeZero);
 
     case!(
         RansacPhotometricError,

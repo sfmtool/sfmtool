@@ -848,6 +848,124 @@ fn test_gpu_levels_smaller_than_a_patch_match_cpu() {
 }
 
 #[test]
+fn test_gpu_batch_upsamples_to_full_resolution_as_the_cpu_does() {
+    // The levels of a 131 x 99 image are 131 x 99, 65 x 49, 32 x 24 and
+    // 16 x 12 pixels. With a threshold of 3000 pixels the CPU runs levels 3
+    // and 2 and the GPU level 1; with 0 the GPU runs them all.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = super::super::tests::smooth_texture(131, 99, 0.0);
+    let img_b = super::super::tests::smooth_texture(131, 99, 3.0);
+    for (gpu_min_pixels, finest, on_cpu) in [(3000, 1, vec![3, 2]), (0, 1, vec![]), (0, 2, vec![])]
+    {
+        let params = super::super::DisFlowParams {
+            finest_scale: Some(finest),
+            coarsest_scale: Some(3),
+            gpu_min_pixels,
+            ..super::super::DisFlowParams::default_quality()
+        };
+        let none = Progress::none();
+        let cpu = super::super::compute_optical_flow(&img_a, &img_b, &params, None, &none).unwrap();
+        let (on_gpu, timing) =
+            super::super::compute_optical_flow_timed(&img_a, &img_b, &params, Some(&gpu), &none)
+                .unwrap();
+        let levels: Vec<u32> = timing.per_level.iter().map(|l| l.0).collect();
+        assert_eq!(levels, (finest..=3).rev().collect::<Vec<_>>());
+        // The batch records no time for a level of its own.
+        let timed = timing.per_level.iter().filter(|l| l.3 > 0.0);
+        assert_eq!(timed.map(|l| l.0).collect::<Vec<_>>(), on_cpu);
+        let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
+        assert!(
+            rmse < 0.01,
+            "threshold {gpu_min_pixels}, finest {finest}: rmse {rmse:.4} (max_diff={max_diff:.4})"
+        );
+    }
+}
+
+#[test]
+fn test_gpu_batch_keeps_a_constant_initial_flow_on_a_flat_image() {
+    // As `a_flat_image_keeps_a_constant_initial_flow` on the CPU: the flow
+    // comes back at its own magnitude only if the batch is given the initial
+    // flow at its first level's scale and doubles it once per level. The
+    // batch starts at the coarsest level with a threshold of 0 and after two
+    // CPU levels with one of 3000 pixels.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let (w, h) = (131, 99);
+    let img = GrayImage::new_constant(w, h, 0.5).unwrap();
+    let n = (w * h) as usize;
+    let init = FlowField::from_split(w, h, vec![3.0; n], vec![-1.5; n]).unwrap();
+    for (gpu_min_pixels, finest, on_cpu) in [(0, 0, 0), (0, 2, 0), (3000, 0, 2), (3000, 1, 2)] {
+        let params = super::super::DisFlowParams {
+            patch_stride: 1,
+            finest_scale: Some(finest),
+            coarsest_scale: Some(3),
+            gpu_min_pixels,
+            ..super::super::DisFlowParams::default_quality()
+        };
+        let (flow, timing) = super::super::solve_flow(
+            &img,
+            &img,
+            &params,
+            Some(&init),
+            Some(&gpu),
+            &Progress::none(),
+        )
+        .unwrap();
+        // The batch records no time for a level of its own.
+        let timed = timing.per_level.iter().filter(|l| l.3 > 0.0).count();
+        assert_eq!(timed, on_cpu, "threshold {gpu_min_pixels}: levels on CPU");
+        for (u, v) in flow.u_slice().iter().zip(flow.v_slice()) {
+            assert!(
+                (u - 3.0).abs() < 1e-3 && (v + 1.5).abs() < 1e-3,
+                "threshold {gpu_min_pixels}, finest {finest}: ({u}, {v})"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_gpu_vs_cpu_from_an_initial_flow() {
+    // Level 1 of the 360 x 640 image, the finest, is above the GPU threshold
+    // and runs in a batch after the coarser levels on the CPU. The rounding of
+    // the GPU's pyramid and level sends a few patches to another minimum than
+    // the CPU's: 0.031 px at most over an NVIDIA GPU on Vulkan and on DirectX
+    // 12, an Intel one on Vulkan and Microsoft's software driver. A batch that
+    // starts from zero, or from a flow not upsampled to its first level, is
+    // over 10 px off.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = load_test_image("seattle_backyard_10.jpg");
+    let img_b = load_test_image("seattle_backyard_12.jpg");
+    let (w, h) = (img_a.width(), img_a.height());
+    let ramp = |start: f32, period: u32, step: f32| -> Vec<f32> {
+        (0..w * h)
+            .map(|i| start + (i % period) as f32 * step)
+            .collect()
+    };
+    let init = FlowField::from_split(w, h, ramp(2.0, 97, 0.01), ramp(-1.0, 53, 0.02)).unwrap();
+    let params = super::super::DisFlowParams::high_quality();
+    let run = |gpu| {
+        super::super::compute_optical_flow_with_init(
+            &img_a,
+            &img_b,
+            &params,
+            &init,
+            gpu,
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let (cpu, on_gpu) = (run(None), run(Some(&gpu)));
+    assert_ne!(cpu.u_slice(), on_gpu.u_slice(), "no level ran on the GPU");
+    let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
+    assert!(rmse < 0.1, "rmse {rmse:.4} (max_diff={max_diff:.4})");
+}
+
+#[test]
 fn test_gpu_patch_stride_caps_at_the_longer_side() {
     let params = |patch_stride| super::super::DisFlowParams {
         patch_stride,
@@ -906,4 +1024,45 @@ fn test_gpu_dis_stride_beyond_the_image_matches_cpu() {
     }
     let (rmse, max_diff) = flow_rmse(&cpu, &gpu);
     assert!(rmse < 0.01, "rmse {rmse:.4} (max_diff={max_diff:.4})");
+}
+
+#[test]
+fn test_gpu_batch_counts_its_levels_together_and_answers_a_cancel() {
+    use super::super::tests::{
+        level_counts, progress_params, smooth_texture, solve_cancelled_at, LEVEL_PIXELS,
+    };
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = smooth_texture(131, 99, 0.0);
+    let img_b = smooth_texture(131, 99, 3.0);
+    let cancelled = Some(super::super::OpticalFlowError::Cancelled);
+    let all = level_counts(LEVEL_PIXELS.len());
+    let last = &all[2..];
+    // The number of levels the CPU runs before the batch, by the threshold.
+    for (gpu_min_pixels, on_cpu) in [(0, 0), (3000, 2)] {
+        let params = super::super::DisFlowParams {
+            gpu_min_pixels,
+            ..progress_params()
+        };
+        let run = |cancel_at| {
+            solve_cancelled_at(cancel_at, |progress| {
+                super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), progress)
+            })
+        };
+        let counts = [&all[..on_cpu], last].concat();
+        assert_eq!(run(None), (None, counts.clone()), "{gpu_min_pixels}");
+        // Before the batch: it is not run, so it is not counted.
+        assert_eq!(
+            run(Some(on_cpu)),
+            (cancelled.clone(), all[..on_cpu].to_vec()),
+            "{gpu_min_pixels}"
+        );
+        // Once the batch has ended.
+        assert_eq!(
+            run(Some(on_cpu + 1)),
+            (cancelled.clone(), counts),
+            "{gpu_min_pixels}"
+        );
+    }
 }

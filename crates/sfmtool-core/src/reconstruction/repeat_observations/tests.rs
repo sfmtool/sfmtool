@@ -324,7 +324,9 @@ fn the_depth_statistics_follow_the_tracks_and_the_normals_stay() {
 
     let mut derived = after.clone();
     derived.point_set.has_normals = false;
-    derived.recompute_depth_statistics().unwrap();
+    derived
+        .recompute_depth_statistics(&Progress::none())
+        .unwrap();
     assert_eq!(
         after.image_set.depth_histogram_counts,
         derived.image_set.depth_histogram_counts
@@ -365,4 +367,46 @@ fn a_value_without_repeats_comes_back_unchanged() {
     for (a, b) in after.point_set.points.iter().zip(&before.point_set.points) {
         assert_eq!(a.rms_reprojection_error, b.rms_reprojection_error);
     }
+}
+
+/// The call counts the `.sift` files it reads, where the pixels come from
+/// them, and then the images of the depth statistics, with the fraction
+/// running once from the start to the end. A cancel at any of these is
+/// returned as the cancellation.
+#[test]
+fn the_drop_reports_its_reads_and_the_depth_statistics_and_can_be_cancelled() {
+    use crate::analysis::reprojection_noise::tests::{
+        as_sift_only, cancel_at_each_entry, reported,
+    };
+    let inline = scene(&scene_points());
+    let dir = tempfile::tempdir().unwrap();
+    let sift_only = as_sift_only(&inline, &dir);
+    let depths = ["> Compute depth statistics", "0/3 images", "3/3 images"];
+    let reads = ["0/3 images", "1/3 images", "2/3 images", "3/3 images"];
+    for (recon, entries) in [
+        (&inline, depths.to_vec()),
+        (&sift_only, [&reads[..], &depths[..]].concat()),
+    ] {
+        let drop = |p: &Progress<'_>| recon.drop_repeat_observations(p);
+        let (result, seen) = reported(None, drop);
+        assert_eq!(result.unwrap().1.observations_dropped, 5);
+        assert_eq!(seen.entries, entries);
+        seen.check_fraction();
+        cancel_at_each_entry("3/3 images", drop, |result, at| {
+            assert!(
+                matches!(result, Err(ReconstructionError::Cancelled)),
+                "cancelled at {at}"
+            );
+        });
+    }
+
+    // Nothing to drop: nothing is counted, and the fraction still ends full.
+    let clean = inline
+        .drop_repeat_observations(&Progress::none())
+        .unwrap()
+        .0;
+    let (result, seen) = reported(None, |p| clean.drop_repeat_observations(p));
+    assert_eq!(result.unwrap().1, RepeatObservationsReport::default());
+    assert!(seen.entries.is_empty(), "{:?}", seen.entries);
+    seen.check_fraction();
 }

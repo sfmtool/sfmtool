@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::geometry::RotQuaternion;
+use crate::progress::Progress;
 use crate::Se3Transform;
 use nalgebra::{UnitQuaternion, Vector3 as V3};
 use ndarray::{Array2, Array4, Axis};
@@ -197,7 +198,7 @@ fn se3_transform_scales_a_distance_with_the_scene() {
 /// else into the normals would be caught.
 fn demo_with_depth_statistics() -> SfmrReconstruction {
     let mut recon = SfmrReconstruction::demo(64);
-    recon.recompute_depth_statistics().unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
     let odd = nalgebra::Vector3::new(0.48f32, -0.6, 0.64);
     for point in recon.point_set.points.iter_mut() {
         point.normal = odd;
@@ -257,7 +258,9 @@ fn se3_transform_scales_the_depth_statistics_and_keeps_the_counts() {
     // The multiplication is the answer a re-derivation from the transformed
     // poses and points gives.
     let mut rederived = out.clone();
-    rederived.recompute_depth_statistics().unwrap();
+    rederived
+        .recompute_depth_statistics(&Progress::none())
+        .unwrap();
     for i in 0..out.image_set.images.len() {
         for (ours, theirs) in depth_lengths(&out, i)
             .into_iter()

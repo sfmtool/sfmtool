@@ -1336,6 +1336,12 @@ This also makes it visible in a pipeline which steps read photographs, which
 decided: an image set held for a whole pipeline costs memory that a step
 reading its own photographs through the shared photograph cache does not.
 
+[workspace-cache.md](workspace-cache.md#images-as-a-port) proposes an
+alternative for a reconstruction's own photographs: each run reads them through
+a cache of the workspace's files, given in its context, and no port carries
+them. If that is adopted, an image port is left for images an op makes that are
+not files of the workspace.
+
 ## The `Op` trait
 
 This section is the proposal. The trait as built, in `sfmtool-ops`, is in
@@ -1529,7 +1535,9 @@ that name is left.
 - **`queue`** (`Queue::Slow` or `Queue::Fast`) becomes `OpMeta`'s cost class,
   which the viewer maps to a queue. It stays fixed per op rather than
   estimated from the reconstruction's size, for the reason the spec gives:
-  the same op always waits behind the same work.
+  the same op always waits behind the same work. The maintainer has since decided
+  one exception: a step that has to build index files runs in the slow queue
+  ([workspace-cache.md § "Which queue a run that builds uses"](workspace-cache.md#which-queue-a-run-that-builds-uses)).
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
@@ -1825,6 +1833,10 @@ does not change.
   two ops, or give each a `Replaces` port of a new object type for the
   node's attached file set (its `.sift` files, its index and its
   cluster-patches file), which states the reason in the type. Not decided.
+  The question goes away with both builds: the maintainer has since decided that
+  a run builds what it needs, and that the two operations are removed once every
+  step that reads the files can build them
+  ([workspace-cache.md § "Menu entries to remove"](workspace-cache.md#menu-entries-to-remove)).
 - **How the CLI spells a binding.** An op choice and its settings are the text
   form `[OP][,KEY=VALUE]...` ([params.md](../params.md#the-text-form)), which
   sets every param. How a pair says that its value comes from an earlier step
@@ -1895,6 +1907,8 @@ does not change.
   maintainer's call.
 - **Images as a port**: whether an owned `ImageSet` is worth its memory
   against each op reading through the photograph cache.
+  [workspace-cache.md](workspace-cache.md) proposes the second, with one cache
+  for a workspace's photographs and SIFT index.
 - **The frame of a geometric field type.** Whether every geometric field
   type carries a frame, or the frame is optional and a field without one
   binds to any frame ([Geometric field types](#geometric-field-types)).
@@ -2063,6 +2077,8 @@ gives the reasons:
   none, and the op that reads it decides whether an absent index is refused,
   where the settings ask for it, or reported in the values. Expand All Track
   Views reports it, and asks its other source alone.
+  [workspace-cache.md](workspace-cache.md) proposes to replace the
+  declarations with a cache that a run loads through.
 - **What `check` covers**: the settings alone (`check_params`), and the settings
   with the inputs, which refuses all that the run refuses without reading a
   file. The op gives the reason; a surface may add its own remedy.
@@ -2140,7 +2156,8 @@ One op at a time, each step leaving every surface working:
    port, in step 6 with the bench's tasks; the `PerPoint` value, which step 5
    built; the facts, which
    wait for pipelines; and the `ImageSet` port, in place of the photographs
-   `OpContext` passes today.
+   `OpContext` passes today, unless the workspace cache replaces both
+   ([workspace-cache.md § "Migration"](workspace-cache.md#migration)).
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op. Done:
    [Evaluation of the first op family](#evaluation-of-the-first-op-family).

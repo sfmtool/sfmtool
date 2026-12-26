@@ -289,7 +289,8 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     _, low = calibrated.clear_inconsistent_colour(images, texel_quantile=0.9)
     assert low["bar"] < report["bar"]
     # The report states the view-direction term only where it is on, as by
-    # default. The scene's five views of a point are too few for one.
+    # default. The scene has five views of a point, too few for the figures of
+    # the terms to be read from, so its calibration stores no term.
     _, off = calibrated.clear_inconsistent_colour(images, view_direction_term=False)
     assert off["view_direction_term"] is None
     assert set(report["view_direction_term"]) == {
@@ -300,7 +301,7 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     assert report["view_direction_term"]["point_count"] == 0
 
 
-def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
+def test_the_view_direction_term_is_used_at_points_with_four_views_or_more():
     # Photographs in memory, so that nothing is written beside them.
     recon = SfmrReconstruction.load(SEOUL_BULL_GROUND_TRUTH)
     photographs = [
@@ -316,7 +317,12 @@ def test_the_view_direction_term_is_used_at_points_with_six_views_or_more():
     figures = calibration["view_direction_term"]
     fitted = recon.point_view_direction_status == 1
     assert term["point_count"] == fitted.sum() == figures["point_count"] > 20
-    assert (on["point_judged"][fitted] >= figures["min_views"]).all()
+    assert figures["min_views"] == 4
+    judged = on["point_judged"]
+    # A point at infinity is seen from one direction and has none.
+    finite = recon.positions_xyzw[:, 3] != 0
+    np.testing.assert_array_equal(fitted, finite & (judged >= 4))
+    assert (judged[finite] == 3).any() and (judged[finite] == 4).any()
     assert term["coefficient_spread_stops"] == pytest.approx(
         figures["coefficient_spread_stops"], rel=1e-6
     )

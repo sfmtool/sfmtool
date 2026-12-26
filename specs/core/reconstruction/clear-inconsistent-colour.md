@@ -533,20 +533,29 @@ the stored figures.
 **Which points have a term.** A point has one where
 
 - its stored status is `fitted`; and
-- at least `min_views` of its judged views (6 in a file the calibration
+- at least `min_views` of its judged views (4 in a file the calibration
   writes) have a gain, as defined for the tile gains above, and their
   directions are not all one. This is the condition the calibration fits a
   term under, asked again because observations and photographs can have gone
   since.
 
-A view is compared through a fit that leaves it out, so six views leave five,
-one more than the level and the three coefficients. Every view of a point
+The step asks for the stored count and for no count of its own. In a file
+whose calibration gave terms from six views, only points of six views or more
+are stored as `fitted`, and the step gives none of them a term once it has
+fewer. Calibrating again gives terms from four.
+
+A view is compared through a fit that leaves it out, so at four views three
+gains are read for the level and the three coefficients. What they do not
+determine, the prior below settles: that part of `β` stays near zero, and the
+covariance `C` holds the spread `τ²` for it. The comparison then has a wider
+expected error, so a view that differs at such a point is found less often
+([Limits](#limits)). Every view of a point
 with no term is compared as with the option off, except that the noise
 floors, the bar and the minimum region are those of the whole reconstruction.
 
 A reconstruction that stores no term has no figures
 (`calibration.view_direction_term` is `null`): its calibration found too few
-points that could have one or no dependence on the direction, it is not
+points to read the figures from or no dependence on the direction, it is not
 calibrated, or edits have dropped the last term. The option then changes
 nothing. The step derives no figures of its own.
 
@@ -616,8 +625,8 @@ each at the last value of the other until both settle:
 
 `η₀²` is read as `η²` is, with `β = 0`, and `φ = η²/η₀²` is the share of
 the variance of a view's brightness that the term leaves. No point has a term
-where fewer than twenty points could have one, where `τ²` comes out zero, or
-where `η²` is not below `η₀²`.
+where fewer than twenty points have the six views the figures are read from,
+where `τ²` comes out zero, or where `η²` is not below `η₀²`.
 
 **The comparison.** Before the consensus of view `j` is taken, the light of
 each other view `k` is multiplied by `2^(β·(d_j − d_k))`, which brings it to
@@ -657,8 +666,11 @@ The calibration's records leave the dependence on the direction to the terms,
 so with the option off the views of a point that has one disagree by more
 than they do under records fitted without terms.
 
-**Measured** on 2026-12-24 on copies of the ground truths, each calibrated,
-as bar; views flagged / kept whole / retired; flagged texels:
+**Measured** on 2026-12-24 on copies of the ground truths, each calibrated
+with a term at its points of six views or more and at no other
+([colour-model.md § The view-direction terms in the fit](colour-model.md#the-view-direction-terms-in-the-fit)
+has the change to a term from four views), as bar; views flagged / kept whole /
+retired; flagged texels:
 
 | Ground truth | Option off | Option on |
 |---|---|---|
@@ -915,20 +927,22 @@ report and result are the same for every thread count.
   trend with the direction. With the view-direction term on, the term takes
   up part of it, and those views are flagged less.
 - **A view that differs can move the terms of the point's other views.** On
-  synthetic points of 6 to 14 views spread over a cone of 65° (coefficients
+  synthetic points of 4 to 14 views spread over a cone of 65° (coefficients
   drawn at a spread of 0.4 stops, views off by a leftover of 0.08), one view
   0.5 stops off moves the prediction of another view by more than the
   expected error of its comparison in 12% of the other views at six views, 9%
-  at seven, 7% at eight, 3% at ten and 1% at fourteen, and at worst by about
+  at seven, 7% at eight, 3% at ten and 1% at fourteen, and in 4% at four views
+  and 13% at five. At six views and more it moves it at worst by about
   4.5 expected errors. The other views are still flagged less often than with
   the option off, 0.9% against 2.3% at six views, because the expected error
   is wider where the views are few. It is wider for the view that differs
-  too, which is flagged in 37% of the points of six views and in 85% of those
-  of ten. With two views 0.5 stops off, the other views are flagged more
-  often with the option on than off where a point has six to nine views:
-  3.4% against 2.3% at six and 1.8% against 1.6% at nine. The step solves each
-  term once, with the other views it goes on to flag still among them;
-  removing those views and running the step again on the result removes their
+  too, which is flagged in 15% of the points of four views, 21% of those of
+  five, 37% of those of six and 85% of those of ten. With two views 0.5
+  stops off, the other views are flagged more often with the option on than
+  off where a point has six to nine views: 3.4% against 2.3% at six and 1.8%
+  against 1.6% at nine; points of four and five views were not measured with
+  two. The step solves each term once, with the other views it goes on to flag
+  still among them; removing those views and running the step again on the result removes their
   effect on the solves, and calibrating again removes their effect on the
   stored figures.
 - **A view has a part in its own prediction where the views read different

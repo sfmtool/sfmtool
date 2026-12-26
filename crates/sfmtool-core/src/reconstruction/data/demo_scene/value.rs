@@ -159,9 +159,14 @@ impl DemoScene {
             // is read.
             e => unreachable!("the demo scene's errors are scored from its own keypoints: {e}"),
         })?;
+        // Silenced: the scene has five images, so these take too little time to
+        // report, and a report would move the bar past the bitmaps to come.
         recon
-            .recompute_depth_statistics()
-            .expect("the demo scene's columns agree with each other");
+            .recompute_depth_statistics(&progress.silenced())
+            .map_err(|e| match e {
+                crate::reconstruction::ReconstructionError::Cancelled => DemoSceneError::Cancelled,
+                e => unreachable!("the demo scene's columns agree with each other: {e}"),
+            })?;
         {
             let phase = progress.phase("patch bitmaps");
             self.render_bitmaps(&mut recon, &poses, &phase)?;

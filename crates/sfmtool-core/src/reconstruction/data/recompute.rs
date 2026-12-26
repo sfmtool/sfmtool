@@ -22,8 +22,6 @@ use std::ops::Range;
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use ndarray::Array2;
 
-use sfmtool_sfmr_format::SfmrError;
-
 use crate::camera::CameraIntrinsics;
 use crate::progress::Progress;
 
@@ -588,7 +586,21 @@ impl SfmrReconstruction {
     /// normal, so a missing one stays zero. A reconstruction without normals
     /// gets none. A caller that wants every normal computed again from the
     /// geometry zeroes them first.
-    pub fn recompute_depth_statistics(&mut self) -> Result<(), SfmrError> {
+    ///
+    /// `progress` is passed to that function, which counts the `images` whose
+    /// statistics are done and reads the cancel flag as it goes. The results
+    /// are written once all are computed, so a call that fails or is cancelled
+    /// leaves the reconstruction as it was.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::Cancelled`] when `progress` was cancelled, and
+    /// [`ReconstructionError::Unsupported`] when a track names an image or a
+    /// point the reconstruction does not have.
+    pub fn recompute_depth_statistics(
+        &mut self,
+        progress: &Progress<'_>,
+    ) -> Result<(), ReconstructionError> {
         use ndarray::Array1;
 
         let image_count = self.image_set.images.len();
@@ -630,7 +642,12 @@ impl SfmrReconstruction {
             &positions_xyzw,
             &image_indexes,
             &point_indexes,
-        )?;
+            progress,
+        )
+        .map_err(|e| match e {
+            sfmtool_sfmr_format::SfmrError::Cancelled(cancelled) => cancelled.into(),
+            e => ReconstructionError::Unsupported(e.to_string()),
+        })?;
 
         // Store results back
         self.image_set.depth_statistics = result.depth_statistics;

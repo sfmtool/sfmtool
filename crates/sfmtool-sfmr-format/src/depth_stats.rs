@@ -8,10 +8,21 @@
 
 use nalgebra::{Matrix3, UnitQuaternion, Vector3};
 use ndarray::{Array1, Array2};
+use sfmtool_progress::{Cancelled, Progress};
 
 use crate::types::{DepthStatistics, ImageDepthStats, ObservedDepthStats, SfmrError};
 
 const NUM_HISTOGRAM_BUCKETS: u32 = 128;
+
+/// How many observations a loop here handles before it reads the cancel flag
+/// again: a few milliseconds' work. The loop over the images reads it at the
+/// first image that starts after that many.
+const OBSERVATION_BLOCK: usize = 65_536;
+
+/// The shares of [`compute_depth_statistics`]'s progress range given to the
+/// mean viewing normals, to gathering each image's observations and to the
+/// images' statistics: about the time each took on 5 million observations.
+const NORMALS_ROWS_AND_IMAGES: [f32; 3] = [0.15, 0.15, 0.7];
 
 /// Compute per-image camera centers in world coordinates from per-image camera extrinsics.
 ///
@@ -64,18 +75,23 @@ fn compute_camera_centers(
 ///   track observations. Each observation `i` means "image `image_indexes[i]`
 ///   sees point `point_indexes[i]`", where image indices index into
 ///   `camera_centers` and point indices index into `positions_xyz`.
+///
+/// `progress` is moved, and its cancel flag read, between blocks of
+/// [`OBSERVATION_BLOCK`] observations.
 fn compute_mean_viewing_normals(
     positions_xyz: &Array2<f64>,
     camera_centers: &Array2<f64>,
     image_indexes: &Array1<u32>,
     point_indexes: &Array1<u32>,
-) -> Array2<f32> {
+    progress: &Progress<'_>,
+) -> Result<Array2<f32>, Cancelled> {
     let num_points = positions_xyz.shape()[0];
     let num_obs = image_indexes.len();
     let mut normals = Array2::<f64>::zeros((num_points, 3));
 
     // Accumulate directions from each point toward its observing cameras
     for obs in 0..num_obs {
+        between_blocks(obs, num_obs, progress)?;
         let point_idx = point_indexes[obs] as usize;
         let image_idx = image_indexes[obs] as usize;
 
@@ -102,7 +118,18 @@ fn compute_mean_viewing_normals(
         }
     }
 
-    result
+    Ok(result)
+}
+
+/// At the start of each block of [`OBSERVATION_BLOCK`] of a loop's `total`
+/// observations, read `progress`'s cancel flag and move its fraction to `obs`.
+#[inline]
+fn between_blocks(obs: usize, total: usize, progress: &Progress<'_>) -> Result<(), Cancelled> {
+    if obs.is_multiple_of(OBSERVATION_BLOCK) {
+        progress.check_cancel()?;
+        progress.set_fraction(obs as f32 / total as f32);
+    }
+    Ok(())
 }
 
 /// Compute depths of observed 3D points in a single camera's coordinate frame.
@@ -203,10 +230,18 @@ pub struct DepthStatsResult {
 /// - `image_indexes`, `point_indexes`: parallel `(M,)` arrays representing
 ///   track observations. Each observation `i` means "image `image_indexes[i]`
 ///   sees point `point_indexes[i]`", where image indices index into the
-///   camera pose arrays and point indices index into `positions_xyzw`.
+///   camera pose arrays and point indices index into `positions_xyzw`. An
+///   observation stated twice counts once in its image's statistics.
+///
+/// `progress` receives a count of the `images` whose statistics are done,
+/// after the part of its range that the normals and gathering each image's
+/// observations take. The cancel flag is read between blocks of 65,536
+/// observations, and, as the images' statistics are computed, before the first
+/// image that starts after that many.
 ///
 /// # Errors
 ///
+/// [`SfmrError::Cancelled`] when `progress` was cancelled,
 /// [`SfmrError::InvalidFormat`] when an array is not of the shape above or an
 /// observation names an image or point past the end of its array, and
 /// [`SfmrError::ShapeMismatch`] when `image_indexes` and `point_indexes`
@@ -217,7 +252,9 @@ pub fn compute_depth_statistics(
     positions_xyzw: &Array2<f64>,
     image_indexes: &Array1<u32>,
     point_indexes: &Array1<u32>,
+    progress: &Progress<'_>,
 ) -> Result<DepthStatsResult, SfmrError> {
+    progress.check_cancel()?;
     let num_images = quaternions_wxyz.shape()[0];
     let num_points = positions_xyzw.shape()[0];
     let num_buckets = NUM_HISTOGRAM_BUCKETS as usize;
@@ -286,6 +323,7 @@ pub fn compute_depth_statistics(
                 mean_z: None,
             },
         };
+        progress.set_fraction(1.0);
         return Ok(DepthStatsResult {
             mean_viewing_normals_xyz: Array2::zeros((num_points, 3)),
             depth_statistics: DepthStatistics {
@@ -320,26 +358,59 @@ pub fn compute_depth_statistics(
     let camera_centers = compute_camera_centers(quaternions_wxyz, translations_xyz);
 
     // Compute estimated normals
-    let mean_viewing_normals_xyz =
-        compute_mean_viewing_normals(positions_xyz, &camera_centers, image_indexes, point_indexes);
+    let [p_normals, p_rows, p_images] = progress.split(NORMALS_ROWS_AND_IMAGES);
+    let mean_viewing_normals_xyz = compute_mean_viewing_normals(
+        positions_xyz,
+        &camera_centers,
+        image_indexes,
+        point_indexes,
+        &p_normals,
+    )?;
 
-    // Build mapping: image_index -> set of observed point indices
-    let mut image_to_points: Vec<Vec<u32>> = vec![Vec::new(); num_images];
-    for obs in 0..image_indexes.len() {
-        let img_idx = image_indexes[obs] as usize;
-        let pt_idx = point_indexes[obs];
-        // Use sorted insert to deduplicate (like Python's set)
-        let points = &mut image_to_points[img_idx];
-        if !points.contains(&pt_idx) {
-            points.push(pt_idx);
-        }
+    // The point of each observation, image by image: image `i` owns the rows
+    // `image_offsets[i]..image_offsets[i + 1]`, in observation order.
+    let num_obs = image_indexes.len();
+    let mut image_offsets = vec![0usize; num_images + 1];
+    for &img in image_indexes {
+        image_offsets[img as usize + 1] += 1;
+    }
+    for i in 0..num_images {
+        image_offsets[i + 1] += image_offsets[i];
+    }
+    let mut next_row = image_offsets.clone();
+    let mut image_points = vec![0u32; num_obs];
+    for (obs, (&img, &pt)) in image_indexes.iter().zip(point_indexes).enumerate() {
+        between_blocks(obs, num_obs, &p_rows)?;
+        let row = &mut next_row[img as usize];
+        image_points[*row] = pt;
+        *row += 1;
     }
 
     // Compute per-image statistics
     let mut observed_depth_histogram_counts = Array2::<u32>::zeros((num_images, num_buckets));
     let mut depth_stats_images = Vec::with_capacity(num_images);
+    // The image each point was last taken for, so that a point an image
+    // observes twice is taken once without a search of the image's points.
+    let mut last_image = vec![u32::MAX; num_points];
+    let mut observed_points: Vec<u32> = Vec::new();
+    let mut observations_since_check = OBSERVATION_BLOCK;
 
     for img_idx in 0..num_images {
+        if observations_since_check >= OBSERVATION_BLOCK {
+            p_images.check_cancel()?;
+            p_images.count(img_idx as u64, Some(num_images as u64), "images");
+            observations_since_check = 0;
+        }
+        let rows = image_offsets[img_idx]..image_offsets[img_idx + 1];
+        observations_since_check += rows.len();
+        observed_points.clear();
+        for &pt_idx in &image_points[rows] {
+            let last = &mut last_image[pt_idx as usize];
+            if *last != img_idx as u32 {
+                *last = img_idx as u32;
+                observed_points.push(pt_idx);
+            }
+        }
         let qw = quaternions_wxyz[[img_idx, 0]];
         let qx = quaternions_wxyz[[img_idx, 1]];
         let qy = quaternions_wxyz[[img_idx, 2]];
@@ -353,12 +424,11 @@ pub fn compute_depth_statistics(
             camera_centers[[img_idx, 2]],
         );
 
-        let observed_points = &image_to_points[img_idx];
         let infinity_count = observed_points
             .iter()
             .filter(|&&pt_idx| is_infinity[pt_idx as usize])
             .count() as u32;
-        let mut depths = compute_observed_depths(&r, &center, positions_xyz, observed_points);
+        let mut depths = compute_observed_depths(&r, &center, positions_xyz, &observed_points);
 
         if depths.is_empty() {
             depth_stats_images.push(ImageDepthStats {
@@ -404,6 +474,8 @@ pub fn compute_depth_statistics(
             },
         });
     }
+    p_images.check_cancel()?;
+    p_images.count(num_images as u64, Some(num_images as u64), "images");
 
     Ok(DepthStatsResult {
         mean_viewing_normals_xyz,

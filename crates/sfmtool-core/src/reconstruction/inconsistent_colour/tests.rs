@@ -1008,9 +1008,9 @@ fn a_glare_view_is_flagged_through_the_direction_term_and_no_other_view_is() {
             assert_eq!(flagged_rows(views, true), vec![glare], "trend {size}");
         }
     }
-    // Among six views, the fewest that have a term.
-    let six = spread_directions(MIN_TERM_VIEWS);
-    for glare in 0..MIN_TERM_VIEWS {
+    // Among six views.
+    let six = spread_directions(6);
+    for glare in 0..6 {
         let views = views_from(&six, |row, _| if row == glare { 1.3 } else { 0.0 });
         assert_eq!(flagged_rows(views, true), vec![glare]);
     }
@@ -1072,15 +1072,100 @@ fn readings_of(
 }
 
 #[test]
+fn four_views_have_a_term_that_removes_part_of_a_trend_and_three_have_none() {
+    let views = |count: usize| views_from(&spread_directions(count), |_, d| trend(d));
+    // The largest difference of a view of `views` from the others, in
+    // expected errors: the square root of its largest `q`.
+    let largest = |views: &[View]| {
+        let refs: Vec<&View> = views.iter().collect();
+        let read: Vec<&[bool]> = views.iter().map(|v| v.read.as_slice()).collect();
+        let common = vec![false; refs.len()];
+        (compare(&refs, &read, &read, &common, R, &TERM_ERROR_MODEL).iter())
+            .flat_map(|view| view.q.iter().copied())
+            .fold(0.0_f32, f32::max)
+            .sqrt()
+    };
+    let mut three = views(3);
+    assert!(!term_model().take_terms(&mut three, R));
+    assert!(three.iter().all(|view| view.direction_term.is_none()));
+    let mut four = views(4);
+    let without = largest(&four);
+    assert!(term_model().take_terms(&mut four, R));
+    assert!(four.iter().all(|view| view.direction_term.is_some()));
+    let with = largest(&four);
+    assert!(with < 0.8 * without, "{with} against {without}");
+    // One of four views left out leaves too few, and one of five does not.
+    for (count, enough) in [(4, false), (5, true)] {
+        let mut views = views(count);
+        views[1].left_out = true;
+        assert_eq!(term_model().take_terms(&mut views, R), enough);
+        for view in &views {
+            assert_eq!(view.direction_term.is_some(), enough, "{count} views");
+        }
+    }
+}
+
+#[test]
+fn a_term_of_four_views_is_finite_whatever_the_directions_and_gains() {
+    // Three of the four in one direction, all four on one arc, and four
+    // directions within a hundredth of a degree: the three a view is compared
+    // through leave at least one coefficient to the shrinkage alone.
+    let one = direction_at(20.0, 30.0);
+    let layouts = [
+        vec![one, one, one, direction_at(50.0, 200.0)],
+        (0..4).map(|k| direction_at(15.0 * k as f64, 0.0)).collect(),
+        (0..4)
+            .map(|k| direction_at(30.0 + 0.0025 * k as f64, 0.0))
+            .collect(),
+        spread_directions(4),
+    ];
+    // Gains that agree, one that differs, and gains so far apart that each is
+    // an outlier to the others.
+    let gains = [[0.0; 4], [0.0, 1.3, 0.0, 0.0], [0.0, 3.0, 7.0, 13.0]];
+    let models = [
+        term_model(),
+        // Coefficients known to spread far, and views with no leftover.
+        DirectionTermModel {
+            coefficient_variance: 1e6,
+            ..term_model()
+        },
+        DirectionTermModel {
+            leftover_variance: 0.0,
+            ..term_model()
+        },
+    ];
+    for directions in &layouts {
+        for gains in gains {
+            let views = readings_of(directions, |k, _| gains[k]);
+            for model in &models {
+                for skip in 0..4 {
+                    let term =
+                        (model.term(&views, Some(skip), &views[skip].direction)).expect("a term");
+                    let own = directions[skip].map(|d| d as f32);
+                    for from in directions {
+                        let from = from.map(|d| d as f32);
+                        assert!(term.stops_between(from, own).is_finite(), "{term:?}");
+                        assert!(term.variance_between(from, own).is_finite(), "{term:?}");
+                    }
+                    assert!(term.coefficients.iter().all(|b| b.is_finite()), "{term:?}");
+                }
+                assert!((model.own_errors(&views).iter())
+                    .all(|error| error.is_some_and(f64::is_finite)));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_moderate_outlying_view_moves_few_predictions_past_their_error_and_flags_no_more_good_views() {
-    // Points of six and of seven views, their coefficients drawn at the
+    // Points of four to seven views, their coefficients drawn at the
     // model's spread of 0.4 stops and each view off by its leftover of 0.08,
     // with one view 0.3 or 0.5 stops brighter or darker than that: four to
     // six leftovers, which few views cannot always tell from a trend.
     const POINTS: usize = 600;
     let model = term_model();
     let mut state = 23;
-    for count in [MIN_TERM_VIEWS, MIN_TERM_VIEWS + 1] {
+    for count in MIN_TERM_VIEWS..=7 {
         let directions = spread_directions(count);
         // View `j` less the median of the others, each brought to its
         // direction by `term`, the brightness the term gives that direction
@@ -1240,6 +1325,18 @@ fn the_spread_of_the_coefficients_and_the_leftover_are_read_from_the_points() {
         assert!(model.coefficient_variance.sqrt() < 0.1, "{model:?}");
         assert!(model.leftover_share > 0.85, "{model:?}");
     }
+    // Points of four and five views have a term under the figures but no part
+    // in them, however far their coefficients spread.
+    let more = points(300, 0.4, &mut state);
+    let mut with_few = more.clone();
+    with_few.extend((0..600).map(|p| {
+        let own = [0; 3].map(|_| 3.0 * f64::from(normal(&mut state)));
+        readings_of(&spread_directions(4 + p % 2), |_, d| {
+            (0..3).map(|a| own[a] * d[a]).sum()
+        })
+    }));
+    assert!(fit(&more).is_some());
+    assert_eq!(fit(&with_few), fit(&more));
     // Too few points, or none that can have a term, give no model.
     let few = points(MIN_FIT_POINTS - 1, 0.4, &mut state);
     assert_eq!(fit(&few), None);
@@ -1501,7 +1598,9 @@ fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
         assert_eq!(flagged(&but_one, p), flagged(want, p), "point {p}");
     }
 
-    // Under figures whose terms need six views, no point of five has one.
+    // Under figures whose terms need six views, as those of a calibration
+    // that gave a term from six are, no point of five has one: the stored
+    // count is asked for, not that of a calibration made now.
     let six = ViewDirectionTermFigures {
         min_views: 6,
         ..FIGURES

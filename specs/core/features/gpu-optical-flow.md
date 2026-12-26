@@ -20,7 +20,8 @@ size and every finer level run on the GPU. With variational refinement on, the G
 builds the whole pyramid and runs the GPU levels in one submission through inverse
 search, densification, variational refinement and upsampling. With it off (the
 `fast` preset), only DIS inverse search and densification run on the GPU, one level
-at a time. This spec covers the GPU-specific architecture.
+at a time. A run from an initial flow is divided between the CPU and the GPU in the
+same way. This spec covers the GPU-specific architecture.
 
 ## Performance
 
@@ -55,7 +56,7 @@ pyramid levels:
 4. **Variational Refinement** — Jacobi iterations on intensity + gradient + smoothness energy
 5. **Flow Upsampling** — bilinear 2x upsample between pyramid levels
 
-The full GPU pipeline:
+The full GPU pipeline, for a run with refinement:
 
 ```
 [CPU → GPU] Upload two full-resolution images (once)
@@ -77,21 +78,21 @@ The `gpu_min_pixels` field on `DisFlowParams` (default: 50,000, roughly 224×224
 controls per-level routing. Below the threshold, DIS and variational run on CPU;
 above it, they run on GPU. The threshold is checked in two places:
 
-- `compute_optical_flow_timed` in
-  [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs)
-  picks a `gpu_start_scale`: the coarsest pyramid level that has at least
-  `gpu_min_pixels` pixels and fits the device's limits (below). It does this
-  only when a GPU context is given and `variational_refinement` is on. Levels
-  coarser than `gpu_start_scale` run on CPU; that level and every finer one run
-  as one batch on the GPU through the pipeline above, with flow kept on the GPU
-  between levels.
+- `GpuFlowContext::batch_start` picks the coarsest pyramid level that has at
+  least `gpu_min_pixels` pixels and fits the device's limits (below). The driver
+  every flow function runs, `solve_flow` in
+  [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs),
+  asks for it when a GPU context is given, with or without an initial flow, and it
+  answers `None` when `variational_refinement` is off or when the finest level or
+  the full-resolution image does not fit the device. Levels coarser than the batch's
+  start run on CPU; that level and every finer one run as one batch on the GPU
+  through the pipeline above, with flow kept on the GPU between levels.
 - `refine_flow_at_level` in
   [`optical_flow/dis.rs`](../../../crates/sfmtool-core/src/features/optical_flow/dis.rs)
-  checks the threshold for each level it is given. With variational refinement
-  off (the `fast` preset), `gpu_start_scale` is `None` and the all-CPU loop calls
-  `refine_flow_at_level` with the GPU context, so each level at or above the
-  threshold runs DIS on the GPU and copies its flow back to the CPU. The same
-  per-level check applies in `compute_optical_flow_with_init`.
+  checks the threshold for each level it is given. `run_levels` in `mod.rs`, the
+  one loop over levels outside the batch, calls it with the GPU context for each
+  level. Without a batch, a level at or above the threshold that fits the device
+  runs on the GPU by itself and copies its flow back to the CPU.
 
 A level that would exceed the device's limits runs on the CPU whatever its size:
 the inverse search's one-dimensional dispatch, one thread per patch in workgroups
@@ -285,6 +286,23 @@ The small variational differences arise from floating-point ordering differences
 between GPU and CPU. These differences can cause DIS patches in later levels to
 converge to different local minima in occluded regions, amplifying the error for
 large frame gaps. In well-conditioned regions the error is negligible.
+
+With `high_quality`, whose finer levels run on the GPU, the flow differs from the
+CPU's by these amounts, from zero and from an initial flow of twice the flow to the
+next frame:
+
+| Pair | Initial flow | RMS per component | Median | Pixels over 0.5 px |
+|------|--------------|-------------------|--------|--------------------|
+| Seattle Backyard 10 to 12 | none | 0.034 px | 0.0001 px | 0.15% |
+| Seattle Backyard 10 to 12 | given | 0.011 px | 0.00003 px | 0.002% |
+| Seattle Backyard 20 to 22 | none | 0.30 px | 0.005 px | 4.4% |
+| Seattle Backyard 20 to 22 | given | 0.33 px | 0.0001 px | 4.0% |
+| Dino Dog Toy 42 to 44 | none | 3.7 px | 0.076 px | 30% |
+| Dino Dog Toy 42 to 44 | given | 1.0 px | 0.017 px | 19% |
+
+The two flows fit the images equally well: the median absolute difference between the
+first image and the second warped by the flow agrees within 0.03 grey levels of 255
+on every row.
 
 ## Testing
 

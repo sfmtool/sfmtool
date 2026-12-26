@@ -59,11 +59,29 @@ The image pair must have equal dimensions, and `initial_flow` must have those sa
 dimensions. Every field of `DisFlowParams` has a range, given under
 [Parameters](#parameters), and the functions check the fields against the image
 before any work. A mismatch or an out-of-range field returns an
-`OpticalFlowError` that names it. `progress` is looked at for a cancel before
-each patch and each variational iteration, on the CPU path, and after each
-pyramid level, and a cancelled call returns `OpticalFlowError::Cancelled`; the
-functions report no phase through it. `None` selects the CPU path. A reusable GPU
-context can be passed when the crate's default `gpu` feature is enabled.
+`OpticalFlowError` that names it. For the `gpu` argument, `None` selects the CPU
+path. A reusable GPU context can be passed when the crate's default `gpu` feature
+is enabled.
+
+After each pyramid level `progress` receives a count of the `pixels` solved so far,
+of the sum of the pixels of every level the call solves. The levels of a
+[GPU batch](gpu-optical-flow.md#hybrid-cpugpu-routing) run as one submission, so
+they are counted together when it ends. The count is of pixels rather than levels
+because a level has about four times the pixels of the next coarser one: with three
+or more levels the finest has about three quarters of them. On the CPU it took 50 to
+70% of the levels' time on Seoul Bull (270 × 480) and Dino Dog Toy (2040 × 1536)
+pairs with the `default` and `high_quality` presets, so a count of levels would read
+two of three with half of the work left. The pyramid build and the final upsample
+are not counted. The functions open no phase, since one call may be one of
+hundreds in a caller's loop; `compute_optical_flow_timed` returns the time of each
+stage.
+
+A cancelled call returns `OpticalFlowError::Cancelled`. On the CPU the cancel is
+looked for before each patch and each variational iteration. It is also looked for
+before and after each level, before a GPU batch, and once more before the flow is
+returned, so a cancel made while the GPU batch or the final upsample runs is
+answered too. None is looked for while the pyramids are built. Work already
+submitted to the GPU finishes first.
 
 ```rust
 use sfmtool_core::features::optical_flow::{
@@ -141,7 +159,8 @@ illumination changes.
 ### Algorithm Steps
 
 1. Build Gaussian image pyramids for both images (scale factor 2)
-2. At the coarsest level, initialize flow to zero
+2. At the coarsest level, initialize flow to zero, or to the initial flow
+   downsampled by 2 per level
 3. At each pyramid level (coarsest to finest):
    a. Upsample flow from coarser level (x2 spatially, x2 magnitude). A level
       an odd number of pixels wide or high is one pixel wider or higher than
@@ -311,6 +330,12 @@ each level (sigma = 1.0, separable, even tap count for between-pixel centering).
 
 ### Internal Modules
 
+**`mod.rs`** runs the steps above in one driver, `solve_flow`, which the three flow
+functions call with or without an initial flow. Its `run_levels` holds the loop over
+pyramid levels, coarsest to finest, that every level goes through except those in a
+[GPU batch](gpu-optical-flow.md#hybrid-cpugpu-routing), and records each level's timing
+and counts its pixels.
+
 **`dis.rs`** runs DIS at a single pyramid level: grid creation, patch inverse search
 (parallelized via rayon), outlier rejection, densification, and optionally variational
 refinement. Densification uses photometric-error-weighted averaging where each patch's
@@ -361,7 +386,8 @@ the preset, one for each `DisFlowParams` field and named as it: `patch_size`, `p
 `grad_descent_iterations`, `finest_scale`, `coarsest_scale`,
 `variational_refinement`, `variational_jacobi_iterations`,
 `variational_outer_iterations_base`, `variational_alpha`, `variational_gamma`,
-`variational_delta`, `normalize_patches` and `gpu_min_pixels`. Each defaults to
+`variational_delta`, `normalize_patches` and `gpu_min_pixels`, and for `progress`,
+described below. Each override defaults to
 `None`, which keeps the preset's value; no keyword sets a scale back to
 automatic, so a caller wanting an automatic scale picks a preset that has one.
 They are keywords rather than a parameters object because a call then names only
@@ -378,6 +404,20 @@ flow_u, flow_v = compute_optical_flow(
 An image or flow field with no pixels, arrays whose shapes differ and a value out of
 the range in [Parameters](#parameters) raise `ValueError`, the last with the core's
 message, and a negative integer raises `OverflowError` before reaching it.
+
+`progress`, default `None`, is a `sfmtool.progress.Progress`, which receives the
+count of `pixels` described under [Public Rust Interface](#public-rust-interface)
+and stops the call with `InterruptedError` when cancelled
+([python-progress.md](../../python-progress.md)). With or without one, the GIL is
+released and Ctrl+C stops a call made on the main thread: the flow runs on a thread
+of its own while the calling thread looks for signals every 50 ms. The thread is
+used at every image size, since the overrides can make the flow of a small image
+take seconds. It adds 0.1 to 0.3 ms to the flow of a 64 × 64 crop with the `fast`
+preset, which takes 0.09 ms without it, and about 1 ms to the 2.9 ms of a 270 × 480
+pair. A caller that runs many flows and reports a count of its own passes each flow
+`progress.silenced()`, which passes on a cancel and drops the flow's counts.
+`compose_flow` and `advect_points` take no `progress`: each is one pass over a field
+or a list of points.
 
 ## Initial Flow Support
 
@@ -445,7 +485,9 @@ datasets (dino_dog_toy 2040x1536, seattle_backyard 360x640):
 
 The [CPU tests](../../../crates/sfmtool-core/src/features/optical_flow/tests.rs) cover
 identity and translated synthetic images, composition, initial-flow refinement, the
-size, length and parameter checks, points and initial flows far outside the image,
+order of the pyramid levels, the scaling of an initial flow between levels, the
+size, length and parameter checks, the counts reported and the answer to a cancel at
+each of them, points and initial flows far outside the image,
 odd image sizes and full-resolution dense patches;
 the [GPU tests](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)
 check CPU/GPU agreement. Accuracy changes are evaluated with the synthetic-ground-truth

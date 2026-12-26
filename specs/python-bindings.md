@@ -829,6 +829,10 @@ says, with or without a `Progress`:
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   `sfmtool.matching.background_floor_clusters` and `clusters_to_pair_matches`
   ([track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
+  `sfmtool.flow.compute_optical_flow`, `compute_optical_flow_with_init` and
+  `compute_optical_flow_timed`, which can go hundreds of milliseconds between two
+  reports
+  ([optical-flow.md](core/features/optical-flow.md#python-bindings)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
   ([cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md)) and
   `PatchCloud.select_views`, `localize_keypoints`, `refine_keypoints`,
@@ -933,7 +937,7 @@ shared ones to the same table. The split is by who is at fault:
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
 | The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give, or passes an option out of range (`.kdf`'s `InvalidQuery`, `InvalidOptions` and `ScalarType`) | `ValueError` | `ValueError` |
-| The call stopped because its `Progress` was cancelled (`.sift`'s `Cancelled`) | `InterruptedError` | `InterruptedError` |
+| The call stopped because its `Progress` was cancelled (the `Cancelled` of `.sift` and `.sfmr`) | `InterruptedError` | `InterruptedError` |
 
 Every format's verifier, `verify_<fmt>`, returns `(is_valid, errors)`:
 `(True, [])` for a file that passes, and `(False, [reason, …])` for one whose
@@ -1128,7 +1132,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [flow/optical.rs](../crates/sfmtool-py/src/flow/optical.rs) | `compute_optical_flow`, `compute_optical_flow_with_init`, `compute_optical_flow_timed`, `compose_flow`, `advect_points`, `gpu_available`, `matcher_image_to_gray` | [optical-flow.md](core/features/optical-flow.md), [gpu-optical-flow.md](core/features/gpu-optical-flow.md) |
+| [flow/optical.rs](../crates/sfmtool-py/src/flow/optical.rs) | `compute_optical_flow`, `compute_optical_flow_with_init` and `compute_optical_flow_timed`, whose `progress=None`, a `sfmtool.progress.Progress`, receives the count of `pixels` solved and stops them when cancelled (§ "Signal handlers during a run"), `compose_flow`, `advect_points`, `gpu_available`, `matcher_image_to_gray` | [optical-flow.md](core/features/optical-flow.md), [gpu-optical-flow.md](core/features/gpu-optical-flow.md) |
 | [flow/warp.rs](../crates/sfmtool-py/src/flow/warp.rs) | `WarpMap`, whose `remap_bilinear(image, *, image_index=None)` samples an array or one photograph of an `ImagePyramidSet` at full resolution (`render_source_tile` with the bilinear sampler) and whose `from_patch(patch, camera, cam_from_world, resolution, *, surface=None)` maps the patch's grid flat or through a `BitmapSurface` (`WarpMap::from_patch_surface`), and `ImagePyramid` | [image-warping.md](core/camera/image-warping.md); `from_patch` in [patch-cloud.md](core/patch/patch-cloud.md#through-a-patch-surface) |
 
 ### `spatial`

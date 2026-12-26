@@ -2052,15 +2052,22 @@ channels share.
 
 **Which points have a term.** A point has one where it has a patch frame that
 gives a normal, is not at infinity, is not held or given a range by a
-constraint, and has at least six used views (`MIN_TERM_VIEWS`) of images the
+constraint, and has at least four used views (`MIN_TERM_VIEWS`) of images the
 fit holds, not all from one direction. It is the rule of the term that
 clearing inconsistent colour fits, read on the calibration's own views. Only
 these points' terms are divided out of the gains, counted, and stored. A
 rerun of the fit that leaves a group of photographs out
 ([What is kept](#what-is-kept)) keeps the choice made on all of them.
 
+A point of four views has four gains for its level and its three
+coefficients, and nothing left over to check them by. The shrinkage settles
+what the views do not determine: it adds `λ` to each diagonal element of the
+coefficients' system, which therefore has one solution whatever the
+directions are, and a component the views say little of stays near zero. The
+count of views asked for is stored with the terms, as `min_views`.
+
 **The other points' coefficients are eliminated too, and then not kept.** A
-point of three to five views has too few to say what its coefficients are, but
+point of two or three views has too few to say what its coefficients are, but
 its patch looks different from each side as much as any other's. Fitted with a
 level alone, its views would be taken to err by the noise of a reading,
 0.02 stops on `seattle_backyard`, where a coefficient has a spread of a stop
@@ -2071,7 +2078,8 @@ that what they say along the directions counts for little. It leaves the
 chromatic part alone, which a lower weight for the point would not. Nothing is
 reported for such a point: it is not fitted in the file, its coefficients are
 zero, and it is in no figure.
-In a simulation with the views and directions of the four ground truths, the
+In a simulation in which the points of fewer than six views had no term, with
+the views and directions of the four ground truths, the
 measured `τ` and `η` below, records and coefficients drawn at random and the
 fit's Huber weights, the exposure offsets came out this far off, as a standard
 deviation in stops over the images (the range of four draws, measured on
@@ -2089,7 +2097,8 @@ point at infinity share one direction, so its coefficients change nothing.
 
 **The figures** `η`, `η₀`, `τ` and `k` are read by `DirectionTermModel::fit`,
 as [clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)
-defines them, on the points that have a term. It reads each view's gain as that step does:
+defines them, on the points that have a term and at least six used views with
+a gain (`MIN_FIGURE_VIEWS`). It reads each view's gain as that step does:
 the median over its texels of the base-2 logarithm of its light over the
 per-texel median light of its point's views. The gains are held-out ones: a
 point's views are read through the records of the half fit that did not see the
@@ -2098,6 +2107,14 @@ its variance in that half fit is taken out of `η²`. The coefficients
 themselves are fitted to the gains the records are fitted to
 ([The gain of a view](#the-gain-of-a-view)), since they are unknowns of the
 same rows.
+
+The figures ask for more views than a term does because of how they are read.
+`η` comes from the error of each view against the fit to the point's other
+views, and `τ` from coefficients fitted with no shrinkage. With six views a
+fit has five gains for its four unknowns; with four or five it has no gain to
+spare, and its errors would say more of the prior than of the photographs.
+The points of four and five views have terms under figures they had no part
+in. The median view of `T` is that of the points the figures are read from.
 
 **The figures and the fit agree.** The figures depend on the records, and the
 records on `λ`. The calibration first runs the pair of half fits with no term
@@ -2113,10 +2130,10 @@ is, on the pair that holds the terms kept. Every step is a function of the
 photographs and the options, so two runs give the same bits.
 
 **Where no point has a term.** Where the first pair's figures give none (fewer
-than twenty points could have one, `τ²` comes out zero, or `η²` is not below
-`η₀²`), no fit holds a term and the calibration is, to the bit, the one that
-knows no direction. `view_direction_term` is then `None`, as it is where no
-image is calibrated.
+than twenty points have the views they are read from, `τ²` comes out zero, or
+`η²` is not below `η₀²`), no fit holds a term and the calibration is, to the
+bit, the one that knows no direction. `view_direction_term` is then `None`, as
+it is where no image is calibrated.
 
 **What the data do not determine.** Move one vector `a` from every point's
 coefficients to the images, adding to each image's exposure offset what
@@ -2134,7 +2151,8 @@ the shared part is the patches'.
 the records. A highlight on one view of six bends its point's coefficients.
 
 **Measured** with the default options on copies of the ground truths on
-2026-12-23. `η`, `η₀` and `τ` are in stops, and the exposure offsets' changes
+2026-12-23, with a term at the points of six views or more and at no other.
+`η`, `η₀` and `τ` are in stops, and the exposure offsets' changes
 are against the calibration that fits no term:
 
 | Ground truth | Points with a term, of those used | `η` | `η₀` | `τ` | `k` | Exposure offsets move, median / largest |
@@ -2182,6 +2200,23 @@ and calibrating with the photographs decoded (the better of two runs):
   On `seattle_backyard` the flagged texels with the option off go from 12,117 to
   22,592, and of the views that become flagged 134 of 147 are of points with a
   term.
+
+**Measured with a term from four views,** on copies of the ground truths on
+2026-12-25, against a term from six views on the same day. The figures `η`
+and `τ` are in stops. The views flagged are those of clearing inconsistent
+colour at its defaults, with the terms, on the file calibrated the same way:
+all of them, and those at points of four and of five views.
+
+| Ground truth | Points with a term | `η` | `τ` | Bar | Views flagged | At four views | At five |
+|---|---|---|---|---|---|---|---|
+| `seoul_bull_sculpture`, second | 73 → 177 of 253 | 0.041 → 0.041 | 0.189 → 0.189 | 61.79 → 62.21 | 47 → 46 | 11 → 10 | 10 → 10 |
+| `seattle_backyard` | 180 → 243 of 275 | 0.022 → 0.022 | 0.992 → 0.983 | 11.60 → 11.89 | 372 → 367 | 6 → 5 | 13 → 14 |
+| `kerry_park`, first | 233 → 310 of 380 | 0.094 → 0.094 | 0.264 → 0.253 | 102.58 → 103.18 | 95 → 94 | 3 → 3 | 5 → 4 |
+| `kerry_park`, second | 237 → 316 of 376 | 0.098 → 0.099 | 0.249 → 0.243 | 110.97 → 110.95 | 116 → 98 | 4 → 3 | 5 → 5 |
+| `dino_dog_toy` | 1020 → 1186 of 1231 | 0.069 → 0.068 | 0.403 → 0.402 | 7.98 → 8.01 | 1640 → 1641 | 21 → 26 | 30 → 27 |
+
+On `kerry_park`'s second ground truth the minimum region goes from 32 texels to
+38, and fewer of its views are flagged at almost the same bar.
 
 ### What is kept
 
@@ -3450,9 +3485,9 @@ others is `b_p` and what the settled model leaves, and their median is
 - **The point's term stays, and is not an unknown of the fit.** It is read
   from the calibrated views alone, which takes two of them. Without it the
   records of three images withheld from `seoul_bull_sculpture`'s
-  calibration and added come out 0.047, 0.074 and 0.074 stops from their
+  calibration and added come out 0.058, 0.074 and 0.070 stops from their
   joint records, each brighter than the images around it; with it they are
-  0.036, 0.008 and 0.037 ([below](#what-it-reports)). `b_p` for a view
+  0.028, 0.008 and 0.026 ([below](#what-it-reports)). `b_p` for a view
   against the median of `R` views and for one of those against the median
   of the `R − 1` others is not the same amount exactly; the difference is
   not modelled. `s_p,ch` is also what the calibrated views read low by, not
@@ -3916,7 +3951,10 @@ holds:
 - on a copy of `seoul_bull_sculpture`: three images withheld from a joint
   calibration and added through the photograph cache, each within 0.05
   stops of its record from a joint calibration of all seventeen, which is
-  the test that fails without the point's own term.
+  the test that fails without the point's own term. The records of the other
+  fourteen are within 0.07 stops between the two joint calibrations: 0.038 at
+  most as the photographs are, and up to 0.062 with every byte of them moved
+  by one level at random.
 
 [colour_model/tests/response.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/response.rs)
 holds the response, from the curve to the calibration that decides it:
@@ -3999,16 +4037,21 @@ holds the response, from the curve to the calibration that decides it:
   not calibrated, for a reason the test does not name, its covered level
   207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.003 of 0.089 in red and
-  within 0.002 of 0.079 in green and 0.117 in blue, and in stored levels
-  within 0.07 of 3.125 in red and within 0.05 of 2.56 in green and 3.15 in
-  blue. The leftovers differ between platforms, red the most (0.0882 stops
-  and 3.105 levels on Windows, 0.0905 and 3.165 on macOS on arm64): the
-  last steps of `λ` are close to the 2% that ends them, so the last bits
-  of the arithmetic decide how many are taken. The reason
-  is not pinned because on real photographs the figures each condition
-  compares can sit near their bars (here `NotBetter`, the pooled leftover
-  in stored levels higher with the response by 0.009); each reason is
+  the bit, with the leftover in stops within 0.008 of 0.089 in red and
+  0.1175 in blue and within 0.006 of 0.0785 in green, and in stored levels
+  within 0.15 of 3.15, 2.59 and 3.17. The leftovers depend on the decoder of
+  the photographs and on the last bits of the arithmetic: the last steps of
+  `λ` are close to the 2% that ends them, so a small change decides how many
+  are taken. Over calibrations with a share of the photographs' bytes, from a
+  thousandth to all, moved by one level at random (on Windows, 2026-12-25),
+  they were 0.086 to 0.092, 0.076 to 0.081 and 0.114 to 0.121 stops and 3.10
+  to 3.21, 2.53 to 2.65 and 3.10 to 3.24 levels; each bound is about twice as
+  wide as the farthest of these is from its middle, or more. A calibration
+  that reads each half through its own fit is outside green's, at 0.070 stops.
+  The reason is not pinned because on real photographs the figures each
+  condition compares can sit near their bars: 58 of 80 such calibrations gave
+  `NotBetter`, by which the pooled leftover in stored levels is not lower with
+  the response, and 22 `NotDetermined`, at a `z` of about 0.2. Each reason is
   tested on its own below, with a wide margin.
 - **The keep rule** in its two parts. On the half fits
   (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%
@@ -4096,20 +4139,30 @@ where it says otherwise:
   records take the shared part, the coefficients have a mean of zero, and the
   records are recentred as without terms. The same on the linear system alone:
   its coefficients sum to zero to within a millionth of the largest.
-- **Which points have a term**: a point of 3 or 5 views, one that can have
+- **Which points have a term**: a point of 3 views, one that can have
   none and one seen from one direction have none and are not counted, although
   they look as different from each side as the others, and the exposure offsets
-  are within 0.01 stops, where they are more than 0.02 off with a level alone
-  fitted to those points. The repeats that settle the shrinkage are counted
+  are within 0.01 stops, and more than 1.5 times as far off with a level alone
+  fitted to the points of 3 views. The repeats that settle the shrinkage are counted
   from one, inside their phase. On the demo scene's photographs, a point
   held by a constraint, one given a range and one at infinity can have no term
   and every other point can, and the point at infinity alone has one direction
   in all its views.
-- **No term**: with nineteen points that could have one, the calibration is, to
-  the bit, that of the same tiles with no direction.
-- **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with every
-  other point of six views or more and one image withheld: the points hold the
-  reported terms, as many as the figures count, and none where fewer than six
+- **A term from four views**: with a third of the points each of 3, 4 and 8
+  views, every point of 4 and of 8 has a term and none of 3 has. The squared
+  error of the coefficients at 4 views is within a factor of 1.6 of what the
+  errors and the prior leave, and under 0.7 of the coefficients' own square,
+  which is the error of having no term.
+- **The shrinkage without the points of few views**: a hundred points of 8
+  views, and the same beside two hundred of 4 and 5 whose gains have twenty
+  times the noise, give the same figures and the same `λ`.
+- **No term**: with nineteen points of 8 views, and three times as many of 4,
+  which could have a term but do not count toward the figures, the calibration
+  is, to the bit, that of the same tiles with no direction.
+- **The reconstruction's terms**, on a copy of `seoul_bull_sculpture` with the
+  points of six views or more and every other one of four or five, one image
+  withheld and one with a single view, which is not calibrated: the points
+  hold the reported terms, as many as the figures count, and none where fewer than four
   of a point's observations are by calibrated images, a second run gives the
   same content hash, and the image added on its own is calibrated with every
   term and figure as it was.

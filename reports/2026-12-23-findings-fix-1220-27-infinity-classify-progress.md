@@ -32,6 +32,8 @@ scores and the rescoring of points a `Progress`, on the branch
   which does not depend on `sfmtool-progress`).
 - **Risk:** Low.
 
+> _Status (2026-12-25): **Done** — `recompute_depth_statistics` and the format crate's `compute_depth_statistics` under it take a `&Progress`, count the `images` whose statistics are done, read the cancel flag between blocks of 65,536 observations, and leave the reconstruction unchanged when cancelled. `filter_observations_by_mask` and `drop_repeat_observations` pass them a phase `Compute depth statistics`, and the bindings `from_data` and `drop_repeat_observations` take `progress`. The pass no longer searches an image's points once per observation, which made its time grow with the square of the observations per image, branch `fix-1220-57-depth-stats-progress`._
+
 **The pycolmap bundle adjustment step classifies points without a `Progress`**
 
 - **Location:** the `refined.classify_points_at_infinity()` call in

@@ -23,6 +23,11 @@ use crate::reconstruction::data::{
     SfmrReconstruction,
 };
 
+/// The shares of [`SfmrReconstruction::drop_repeat_observations`]'s progress
+/// range given to reading `.sift` files, where it reads any, and to the depth
+/// statistics.
+const READS_AND_DEPTHS: [f32; 2] = [0.8, 0.2];
+
 /// What [`SfmrReconstruction::drop_repeat_observations`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RepeatObservationsReport {
@@ -60,8 +65,11 @@ impl SfmrReconstruction {
     /// back as it is, content hashes included, and reads no file.
     ///
     /// `progress` receives a count of the `images` whose `.sift` file is read,
-    /// where the pixels come from `.sift` files, and is how the call is asked
-    /// to stop; a cancel is read between stages and before each read. Pass
+    /// where the pixels come from `.sift` files, and then the phase `Compute
+    /// depth statistics`, with a count of the `images` whose statistics are
+    /// done; a value with no repeat observation reports neither. It is also how
+    /// the call is asked to stop; a cancel is read between stages, before each
+    /// read and as the depth statistics are computed. Pass
     /// `&Progress::none()` to report nothing and never stop.
     ///
     /// # Example
@@ -114,9 +122,15 @@ impl SfmrReconstruction {
             }
         }
         if groups.is_empty() {
+            progress.set_fraction(1.0);
             return Ok((self.clone(), RepeatObservationsReport::default()));
         }
         progress.check_cancel()?;
+        let [p_pixels, p_depths] = progress.split(if self.keypoints_xy().is_some() {
+            [0.0, 1.0]
+        } else {
+            READS_AND_DEPTHS
+        });
 
         // The pixels of every observation of a changed point: the groups rank
         // on them, and the changed points are scored again on them.
@@ -126,7 +140,7 @@ impl SfmrReconstruction {
                 images[observation.image_index as usize] = true;
             }
         }
-        let pixels = self.observation_pixels(&images, progress)?;
+        let pixels = self.observation_pixels(&images, &p_pixels)?;
         progress.check_cancel()?;
 
         let intrinsics = self.image_set.all_image_intrinsics();
@@ -211,14 +225,14 @@ impl SfmrReconstruction {
         for (point, error) in rescored {
             out.point_set.points[point].rms_reprojection_error = error;
         }
-        // The histograms count one entry per observation. The derivation also
-        // fills each missing normal with the point's mean viewing normal when
+        // The statistics are derived again from the shortened tracks, though
+        // they count a point once per image. The derivation also fills each missing normal with the point's mean viewing normal when
         // the value carries normals, and this call does not mean to touch any
         // normal, so it runs with them switched off.
         let has_normals = std::mem::replace(&mut out.point_set.has_normals, false);
-        let derived = out.recompute_depth_statistics();
+        let derived = out.recompute_depth_statistics(&p_depths.phase("Compute depth statistics"));
         out.point_set.has_normals = has_normals;
-        derived.map_err(|e| ReconstructionError::Unsupported(e.to_string()))?;
+        derived?;
 
         progress_info!(
             progress,

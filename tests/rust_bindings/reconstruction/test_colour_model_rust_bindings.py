@@ -190,8 +190,9 @@ def test_a_joint_calibration_returns_the_calibrated_reconstruction_and_its_repor
     assert record["held_out_record_variance_ratio_chromatic"] == ratio
     even = 2 * recon.image_count / report["observation_count"]
     assert 0.9 * even < ratio < 1.5 * even
-    # Five images give no point the six views a view-direction term needs, so
-    # there is no term, and the records are the same part of both parts.
+    # Five images give no point the six views the figures of the view-direction
+    # terms are read from, so there is no term, and the records are the same
+    # part of both parts.
     assert report["held_out_record_variance_ratio_common"] == ratio
     assert record["held_out_record_variance_ratio_common"] == ratio
     assert report["view_direction_term"] is None

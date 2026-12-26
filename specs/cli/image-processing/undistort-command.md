@@ -400,10 +400,13 @@ the `sfmtool.progress.Progress` it is given
 ([python-progress.md](../../python-progress.md)): a phase per image, named by
 the image and noting `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once the
 image's files are written, and after each image a count of the `images`
-undistorted. It saves the output `.sfmr` under the same `Progress`. The command
+undistorted. It builds the output reconstruction under a silenced child of the
+`Progress`, which can be cancelled and reports nothing, and saves the `.sfmr`
+under the `Progress` itself. The command
 prints each image's line from its `on_event` handler, pairing the phase's name
 and note with the count that follows it. Cancelling the `Progress` stops the
-run before the next image, or in the save, with `InterruptedError`, and the
+run before the next image, or while the output reconstruction is built or
+saved, with `InterruptedError`, and the
 files already written are left, as for any other failure
 ([Error behavior](#error-behavior)).
 

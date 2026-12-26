@@ -72,15 +72,7 @@ pub(crate) fn refine_flow_at_level(
             if params.variational_refinement {
                 // Combined DIS + variational in a single GPU submission.
                 // Eliminates redundant image uploads and flow round-trips.
-                let var_params = VariationalParams {
-                    delta: params.variational_delta,
-                    gamma: params.variational_gamma,
-                    alpha: params.variational_alpha,
-                    jacobi_iterations: params.variational_jacobi_iterations,
-                    outer_iterations: params
-                        .variational_outer_iterations_base
-                        .saturating_mul(scale_index + 1),
-                };
+                let var_params = VariationalParams::for_level(params, scale_index);
                 let t_combined = Instant::now();
                 gpu_ctx.run_dis_and_variational(ref_image, tgt_image, flow, params, &var_params);
                 let total = t_combined.elapsed().as_secs_f64();
@@ -176,15 +168,7 @@ pub(crate) fn refine_flow_at_level(
     #[cfg(not(feature = "gpu"))]
     let _ = gpu;
     if params.variational_refinement {
-        let var_params = VariationalParams {
-            delta: params.variational_delta,
-            gamma: params.variational_gamma,
-            alpha: params.variational_alpha,
-            jacobi_iterations: params.variational_jacobi_iterations,
-            outer_iterations: params
-                .variational_outer_iterations_base
-                .saturating_mul(scale_index + 1),
-        };
+        let var_params = VariationalParams::for_level(params, scale_index);
         let t_var = Instant::now();
         variational_refine(ref_image, tgt_image, flow, &var_params, progress);
         timing.var_secs = t_var.elapsed().as_secs_f64();
