@@ -830,8 +830,8 @@ says, with or without a `Progress`:
   `sfmtool.matching.background_floor_clusters` and `clusters_to_pair_matches`
   ([track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
   `sfmtool.flow.compute_optical_flow`, `compute_optical_flow_with_init` and
-  `compute_optical_flow_timed` on an image of more than 512 × 512 pixels, which
-  can go hundreds of milliseconds between two reports
+  `compute_optical_flow_timed`, which can go hundreds of milliseconds between two
+  reports
   ([optical-flow.md](core/features/optical-flow.md#python-bindings)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
   ([cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md)) and
@@ -896,7 +896,6 @@ says, with or without a `Progress`:
   `sfmtool.fileio.read_sift`, `read_sift_partial`, `write_sift` and
   `verify_sift` ([sift-file-format.md](formats/sift-file-format.md#implementations)),
   which count the archive's `entry`s,
-  the three flow functions above on an image of at most 512 × 512 pixels,
   and a read of the photograph cache that it answers from the tiles or mipmap
   files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).

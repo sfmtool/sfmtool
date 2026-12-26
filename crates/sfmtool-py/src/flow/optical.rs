@@ -66,24 +66,6 @@ fn gray_image(name: &str, image: &PyReadonlyArray2<'_, u8>) -> PyResult<optical_
     optical_flow::GrayImage::from_u8(width, height, &data).map_err(value_err)
 }
 
-/// The most pixels of an image whose flow runs on the calling thread.
-const CALLING_THREAD_PIXELS: u64 = 512 * 512;
-
-/// How the flow of an image of `image`'s size watches for signals.
-///
-/// The flow of a small image takes from a fraction of a millisecond to a few
-/// tens of them, less than the 50 ms between two polls, so it runs on the
-/// calling thread, where it answers a signal at each level it counts and pays
-/// for no thread. A larger one can go hundreds of milliseconds between two
-/// levels, so it is polled.
-fn flow_watch(image: &optical_flow::GrayImage) -> Watch {
-    if u64::from(image.width()) * u64::from(image.height()) <= CALLING_THREAD_PIXELS {
-        Watch::AtEvents
-    } else {
-        Watch::Polled
-    }
-}
-
 /// The `(width, height)` of the flow field whose components are the arguments
 /// `names`. The core takes one size for both, so two components of different
 /// shapes and one length are told apart only here.
@@ -127,9 +109,9 @@ pub fn gpu_available() -> bool {
 ///         Cancelling it stops the call with ``InterruptedError``. The call
 ///         runs with the GIL released, and Ctrl+C stops it, raising the
 ///         signal handler's exception (``KeyboardInterrupt``), with or
-///         without a ``progress``: within about 0.1 s, or, for an image of
-///         at most 512 x 512 pixels, at the end of a pyramid level. Levels
-///         already submitted to the GPU finish first.
+///         without a ``progress``: within about 0.1 s, or a little longer
+///         while the pyramids of a large image are built. Levels already
+///         submitted to the GPU finish first.
 ///
 /// Returns:
 ///     Tuple of two (H, W) numpy arrays of float32: (flow_u, flow_v)
@@ -190,7 +172,7 @@ pub fn compute_optical_flow(
     let gray_a = gray_image("img_a", &img_a)?;
     let gray_b = gray_image("img_b", &img_b)?;
 
-    let flow = run(py, progress.as_deref(), flow_watch(&gray_a), |progress| {
+    let flow = run(py, progress.as_deref(), Watch::Polled, |progress| {
         optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu, progress)
     })?
     .map_err(kernel_err)?;
@@ -228,9 +210,9 @@ pub fn compute_optical_flow(
 ///         Cancelling it stops the call with ``InterruptedError``. The call
 ///         runs with the GIL released, and Ctrl+C stops it, raising the
 ///         signal handler's exception (``KeyboardInterrupt``), with or
-///         without a ``progress``: within about 0.1 s, or, for an image of
-///         at most 512 x 512 pixels, at the end of a pyramid level. Levels
-///         already submitted to the GPU finish first.
+///         without a ``progress``: within about 0.1 s, or a little longer
+///         while the pyramids of a large image are built. Levels already
+///         submitted to the GPU finish first.
 ///
 /// Returns:
 ///     Tuple of two (H, W) numpy arrays of float32: (flow_u, flow_v)
@@ -303,7 +285,7 @@ pub fn compute_optical_flow_with_init(
     let init_flow =
         optical_flow::FlowField::from_split(init_w, init_h, init_u, init_v).map_err(value_err)?;
 
-    let flow = run(py, progress.as_deref(), flow_watch(&gray_a), |progress| {
+    let flow = run(py, progress.as_deref(), Watch::Polled, |progress| {
         optical_flow::compute_optical_flow_with_init(
             &gray_a, &gray_b, &params, &init_flow, gpu, progress,
         )
@@ -490,7 +472,7 @@ pub fn compute_optical_flow_timed(
     let gray_a = gray_image("img_a", &img_a)?;
     let gray_b = gray_image("img_b", &img_b)?;
 
-    let (flow, timing) = run(py, progress.as_deref(), flow_watch(&gray_a), |progress| {
+    let (flow, timing) = run(py, progress.as_deref(), Watch::Polled, |progress| {
         optical_flow::compute_optical_flow_timed(&gray_a, &gray_b, &params, gpu, progress)
     })?
     .map_err(kernel_err)?;

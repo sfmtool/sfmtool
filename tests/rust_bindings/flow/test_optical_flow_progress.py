@@ -21,8 +21,8 @@ _TOTAL = 192 + 768 + 3185
 _COUNTS = [(192, _TOTAL), (192 + 768, _TOTAL), (_TOTAL, _TOTAL)]
 
 
-def _pair(width=131, height=99) -> tuple[np.ndarray, np.ndarray]:
-    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+def _pair() -> tuple[np.ndarray, np.ndarray]:
+    y, x = np.mgrid[0:99, 0:131].astype(np.float64)
     a, b = (
         np.round(255 * (0.5 + 0.2 * np.sin(0.4 * (x - dx)) + 0.2 * np.cos(0.33 * y)))
         for dx in (0.0, 1.5)
@@ -71,45 +71,28 @@ def test_progress_counts_pixels_and_changes_no_flow(flow):
         np.testing.assert_array_equal(with_progress, without)
 
 
-# A small image's flow runs on the calling thread, which runs the signal
-# handlers when the first level is counted. A larger one's runs on a thread of
-# its own, and the handlers run before it starts.
-_SIZES = pytest.mark.parametrize(
-    ("size", "counted"),
-    [((131, 99), 192), ((640, 480), None)],
-    ids=["calling_thread", "own_thread"],
-)
-
-
-def _counted(progress):
-    count = progress.collected().count()
-    return None if count is None else count.done
-
-
-@_SIZES
 @_FLOWS
-def test_a_cancel_during_the_call_stops_the_flow(flow, size, counted):
+def test_a_cancel_during_the_call_stops_the_flow(flow):
     """The cancel lands after the binding's own check of it, so
     ``InterruptedError`` is the kernel's answer, given before it counts
-    another level."""
-    a, b = _pair(*size)
+    a level."""
+    a, b = _pair()
     progress = Progress()
     ended = cancel_as_called(
         _NAMES[flow], progress, lambda: flow(a, b, progress=progress)
     )
     assert ended == ["c_exception"]
-    assert _counted(progress) == counted
+    assert progress.collected().count() is None
 
 
 @pytest.mark.parametrize("given", [False, True], ids=["no_progress", "progress"])
-@_SIZES
 @_FLOWS
-def test_ctrl_c_stops_the_flow(flow, size, counted, given):
+def test_ctrl_c_stops_the_flow(flow, given):
     """A SIGINT pending as the call starts has its handler's exception raised
-    from the call, with or without a ``Progress``."""
-    a, b = _pair(*size)
+    from the call before a level is counted, with or without a ``Progress``."""
+    a, b = _pair()
     progress = Progress() if given else None
     ended = ctrl_c_as_called(_NAMES[flow], lambda: flow(a, b, progress=progress))
     assert ended == ["c_exception"]
     if given:
-        assert _counted(progress) == counted
+        assert progress.collected().count() is None

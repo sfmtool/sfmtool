@@ -518,13 +518,7 @@ nothing while it waits, so it passes `Watch::Polled`, and a Ctrl+C during the
 wait is answered within about 50 ms. The answer is the slot's state when
 asked: when another thread starts a build of the same photograph just after,
 the read waits for it on the calling thread and answers Ctrl+C once that
-build ends, which is the worst case. `sfmtool.flow`'s `compute_optical_flow`,
-`compute_optical_flow_with_init` and `compute_optical_flow_timed` choose by the
-image's size: `Watch::AtEvents` up to 512 × 512 pixels, where the flow usually
-takes less than one 50 ms wait and a thread would add up to a few times its own
-time, and `Watch::Polled` above
-([core/features/optical-flow.md](core/features/optical-flow.md#python-bindings)).
-Every other binding passes
+build ends, which is the worst case. Every other binding passes
 `Watch::AtEvents`.
 
 The sink never calls Python, and takes the GIL only for that signal check: it

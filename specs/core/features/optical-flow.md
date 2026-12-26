@@ -80,7 +80,8 @@ A cancelled call returns `OpticalFlowError::Cancelled`. On the CPU the cancel is
 looked for before each patch and each variational iteration. It is also looked for
 before and after each level, before a GPU batch, and once more before the flow is
 returned, so a cancel made while the GPU batch or the final upsample runs is
-answered too. Work already submitted to the GPU finishes first.
+answered too. None is looked for while the pyramids are built. Work already
+submitted to the GPU finishes first.
 
 ```rust
 use sfmtool_core::features::optical_flow::{
@@ -408,16 +409,12 @@ message, and a negative integer raises `OverflowError` before reaching it.
 count of `pixels` described under [Public Rust Interface](#public-rust-interface)
 and stops the call with `InterruptedError` when cancelled
 ([python-progress.md](../../python-progress.md)). With or without one, the GIL is
-released and Ctrl+C stops a call made on the main thread. The flow of an image of
-more than 512 × 512 pixels runs on a thread of its own while the calling thread
-looks for signals every 50 ms. That of a smaller image, which usually takes less
-than those 50 ms, runs on the calling thread and looks for them at each count:
-starting a thread slowed the flow of a 64 × 64 crop with the `fast` preset from
-0.09 ms to between 0.2 and 0.4 ms, and that of a 270 × 480 pair from 2.9 ms to
-3.9 ms. Each such look takes the GIL, so a small flow takes longer while another
-thread runs Python code: 53 ms instead of 27 ms for a 270 × 480 pair with the
-`default` preset beside a thread that never releases it by itself. Flow-based
-matching, whose main thread mostly runs Rust code, is not slower. A caller that runs many flows and reports a count of its own passes each flow
+released and Ctrl+C stops a call made on the main thread: the flow runs on a thread
+of its own while the calling thread looks for signals every 50 ms. The thread is
+used at every image size, since the overrides can make the flow of a small image
+take seconds. It adds 0.1 to 0.3 ms to the flow of a 64 × 64 crop with the `fast`
+preset, which takes 0.09 ms without it, and about 1 ms to the 2.9 ms of a 270 × 480
+pair. A caller that runs many flows and reports a count of its own passes each flow
 `progress.silenced()`, which passes on a cancel and drops the flow's counts.
 `compose_flow` and `advect_points` take no `progress`: each is one pass over a field
 or a list of points.

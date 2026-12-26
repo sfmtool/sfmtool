@@ -22,7 +22,10 @@ change.
   `KeyboardInterrupt` there, but the flow under way runs to its end before the
   process can exit. In a script that ran a flow of a 3840 × 3840 pair the same
   way, on a `ThreadPoolExecutor`, the worker ended 4.7 s after the interrupt
-  on a busy machine.
+  on a busy machine. The drawing function in
+  [`src/sfmtool/visualization/_flow_display.py`](../src/sfmtool/visualization/_flow_display.py)
+  that `sfm flow` calls computes one flow and takes no `progress` either;
+  Ctrl+C stops it, since it runs on the main thread.
 - **Proposed fix:** a keyword-only `progress=None` on each, with a count of
   the images done, `progress.check_cancel()` in the loop and
   `progress.silenced()` passed to each flow, so that a flow's count of pixels
