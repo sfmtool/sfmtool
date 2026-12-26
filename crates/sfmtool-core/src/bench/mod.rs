@@ -163,8 +163,8 @@ pub use refit_points::{
     RefitPointsReport, RefitRange,
 };
 pub use search::{
-    search_descriptors, Found, SearchError, SearchMatch, SearchOptions, SearchReport,
-    DEFAULT_RADIUS_PX,
+    place_search_candidates, search_descriptors, search_placement_images, Found, SearchError,
+    SearchMatch, SearchOptions, SearchPlacement, SearchReport, SearchStart, DEFAULT_RADIUS_PX,
 };
 pub use sift_index::{
     read_sift_index_keypoints, sift_index_path, sift_index_staleness, SiftIndexRows,

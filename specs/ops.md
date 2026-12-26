@@ -547,14 +547,16 @@ how many candidate images the sources admitted, how many were added and
 in which images, how many of them each source or both proposed and on how
 many images the sources disagreed, how many the geometry found away from the
 projection, how far at most, and how many images it refused at the edge of its
-search, or why the point was skipped; the totals
+search, how many the index's search found away from the place its warp gives and
+how far at most, or why the point was skipped; the totals
 over the points, with the count of points skipped for each reason; and
 `sift_index_skipped`. Its outcome sentence gives the observations added and
 the points that gained one, then the sources asked: "all from the geometry"
 or "all from the SIFT index" for one source, the counts from the geometry,
 from the SIFT index and from both with the count of disagreements for two,
 and for an index that is switched on and absent, that it was not asked and
-why; then what the geometry moved and refused at its edge, where there is any.
+why; then what the geometry moved and refused at its edge, and what the descriptor
+search moved, where there is any.
 The statuses go by the indexes of the output, or of the input as it was
 given where the run added nothing.
 

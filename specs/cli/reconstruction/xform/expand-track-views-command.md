@@ -173,7 +173,10 @@ no index file` or `the index file is stale`. Then comes what the geometry search
 did in placing the patches, where there is any: `; geometry search: 2 moved up to
 4.2 texels, 1 refused at the edge of the search`, the observations added at least
 half a texel from the projection with the longest of those moves, and the
-candidates refused because their best match was at the edge of the search. Where
+candidates refused because their best match was at the edge of the search. Then
+comes what the descriptor search moved, where it moved any: `; descriptor search:
+1 moved 3.1 texels`, the observations added at the index's places at least half
+a texel from the pixel its warp gives. Where
 points were skipped, the line goes on with the count for each reason that has
 one, as `; skipped: 2 no patch frame, 1 observation turned out`. A run that adds no
 observation writes the reconstruction as it came. The example is the six

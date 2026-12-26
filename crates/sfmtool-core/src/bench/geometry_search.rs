@@ -25,7 +25,9 @@ use crate::reconstruction::edited::EditedReconstruction;
 use super::patch_surface::RenderSurface;
 use super::search::Found;
 use super::steps::{add_observation, ObservationSeed};
-use super::track::{ClusterPayload, EditableTrack, Provenance, Stage, StageKind, Verdict};
+use super::track::{
+    ClusterPayload, EditableTrack, Provenance, Stage, StageKind, TrackPayload, Verdict,
+};
 
 /// Tunables for [`search_geometry`].
 #[derive(Debug, Clone, Default)]
@@ -191,6 +193,16 @@ pub struct GeometrySearchReport {
 /// one is the search's sub-texel step, which nearly every candidate takes.
 pub(super) const MOVED_PX: f64 = 0.5;
 
+/// How many candidates moved ([`MOVED_PX`]) and the furthest move, for a
+/// report's sentence; `None` where none did.
+pub(super) fn moved_text(moved: usize, largest_move_px: f64) -> Option<String> {
+    match moved {
+        0 => None,
+        1 => Some(format!("1 moved {largest_move_px:.1} texels")),
+        _ => Some(format!("{moved} moved up to {largest_move_px:.1} texels")),
+    }
+}
+
 /// What the placement of candidates did, for a report's sentence: how many
 /// moved ([`MOVED_PX`]) and the furthest move, then how many images were
 /// refused at the edge of the search, each left out where it is none. `None`
@@ -200,12 +212,7 @@ pub(super) fn placement_text(
     largest_move_px: f64,
     refused_at_edge: usize,
 ) -> Option<String> {
-    let mut parts = Vec::new();
-    match moved {
-        0 => {}
-        1 => parts.push(format!("1 moved {largest_move_px:.1} texels")),
-        _ => parts.push(format!("{moved} moved up to {largest_move_px:.1} texels")),
-    }
+    let mut parts: Vec<String> = moved_text(moved, largest_move_px).into_iter().collect();
     if refused_at_edge > 0 {
         parts.push(format!(
             "{refused_at_edge} refused at the edge of the search"
@@ -356,19 +363,7 @@ pub fn search_geometry(
         .site()
         .ok_or(GeometrySearchError::NoPlace { observation })?;
 
-    // The selected row is the explicit reference, then the accepted sightings
-    // supply the rest of the robust basis. First-seen wins for two observations
-    // in one image, matching view selection's own deduplication rule.
-    let mut reference_rows = vec![observation];
-    reference_rows.extend(
-        track
-            .observations
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| (row.verdict == Verdict::In && i != observation).then_some(i)),
-    );
-    let mut seen = BTreeSet::new();
-    reference_rows.retain(|&i| seen.insert(track.observations[i].image));
+    let reference_rows = reference_rows(track, observation);
 
     let mut reference_views = Vec::with_capacity(reference_rows.len());
     let mut reference_pixels = Vec::with_capacity(reference_rows.len());
@@ -392,15 +387,7 @@ pub fn search_geometry(
         min_relative_zncc: track.thresholds.geometry_search_min_relative_zncc,
         ..options.selection.clone()
     };
-    // The candidates are aligned to the observation the track's bitmap is
-    // rendered from, where the basis holds it.
-    let placement = CandidatePlacement {
-        reference: payload
-            .reference
-            .and_then(|r| reference_rows.iter().position(|&row| row == r)),
-        reach: track.thresholds.max_shift_px,
-        min_relative_zncc_long_move: track.thresholds.geometry_search_min_relative_zncc_long_move,
-    };
+    let placement = candidate_placement(track, payload, &reference_rows);
     let surface = options.render_surface(track, edited);
     let selection = select_patch_views(
         patch,
@@ -506,4 +493,39 @@ pub fn search_geometry(
                 .count(),
         },
     ))
+}
+
+/// The observations a search from `observation` takes its reference
+/// appearance from: the selected row, then the track's `in` observations in
+/// their order. First-seen wins for two observations in one image, as in view
+/// selection's own deduplication.
+pub(super) fn reference_rows(track: &EditableTrack, observation: usize) -> Vec<usize> {
+    let mut rows = vec![observation];
+    rows.extend(
+        track
+            .observations
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| (row.verdict == Verdict::In && i != observation).then_some(i)),
+    );
+    let mut seen = BTreeSet::new();
+    rows.retain(|&i| seen.insert(track.observations[i].image));
+    rows
+}
+
+/// How a search of `track` places its candidates against the observations
+/// `rows`: aligned to the observation the track's bitmap is rendered from,
+/// where they hold it, and looked for as far as the track's shift bar.
+pub(super) fn candidate_placement(
+    track: &EditableTrack,
+    payload: &TrackPayload,
+    rows: &[usize],
+) -> CandidatePlacement {
+    CandidatePlacement {
+        reference: payload
+            .reference
+            .and_then(|r| rows.iter().position(|&row| row == r)),
+        reach: track.thresholds.max_shift_px,
+        min_relative_zncc_long_move: track.thresholds.geometry_search_min_relative_zncc_long_move,
+    }
 }

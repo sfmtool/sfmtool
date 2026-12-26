@@ -895,14 +895,14 @@ fn the_index_alone_adds_the_views_the_evaluation_takes_in() {
     );
 
     // The point's own observations sit where they sat, and each added one
-    // where the image's warp carried the reference observation, within a
-    // pixel of the point's projection.
+    // where the photograph shows the patch, which with the poses right is the
+    // patch centre's projection.
     for image in [0, 1] {
         assert_eq!(keypoint_in(&out, 0, image), keypoint_in(&recon, 0, image));
     }
     for image in [2, FIFTH] {
         let off = off_projection(scene, &out, 0, image);
-        assert!(off < 1.0, "image {image} is {off} px off");
+        assert!(off < 0.3, "image {image} is {off} px off");
     }
     let (before, after) = (record_of(&recon, 0), record_of(&out, 0));
     assert_eq!(after.point.position, before.point.position);
@@ -961,6 +961,35 @@ fn the_index_s_rows_are_read_as_the_images_of_the_same_names() {
 }
 
 #[test]
+fn the_index_s_candidate_is_added_where_the_photograph_shows_the_patch() {
+    // The index's keypoints of image 2 are 4 px from where the image shows
+    // them, so its warp puts the patch that far off, and the observation is
+    // added on the patch.
+    let scene = scene();
+    let recon = point_value(scene);
+    let index = five_view_index(Some((2, 4.0)));
+    let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(false, true));
+    assert_eq!(by_source(&report, 0), (0, 2, 0, 0));
+    let off = off_projection(scene, &out, 0, 2);
+    assert!(off < 0.3, "{off} px off");
+    assert_eq!((report.added_moved, report.added_sift_index_moved), (0, 1));
+    let moved = report.largest_sift_index_move_px;
+    assert!((3.0..5.0).contains(&moved), "moved {moved} texels");
+    assert_eq!(
+        report.sift_index_placement_text(),
+        Some(format!("1 moved {moved:.1} texels"))
+    );
+
+    // The geometry finds the same place from the same start, so with both
+    // sources the image has the geometry's candidate alone, and nothing of
+    // the index's own is added.
+    let (both, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
+    assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
+    assert_eq!(report.added_sift_index_moved, 0);
+    assert!(off_projection(scene, &both, 0, 2) < 0.3);
+}
+
+#[test]
 fn an_image_both_sources_propose_is_added_at_the_index_s_place_where_only_that_place_holds() {
     // The fifth camera's pose is wrong by 16 px. At bars of zero the
     // geometry admits the fifth image at the best match within 6 texels of
@@ -1001,10 +1030,9 @@ fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
     let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
-    // An image both propose has a candidate at each source's place. Here
-    // the two places are within a tenth of a pixel and score alike, and the
-    // one taken in is the geometry's, the earlier row: the record is the one
-    // a run of the geometry alone writes.
+    // The index's search starts from the projection too, so it finds the
+    // geometry's places, and the record is the one a run of the geometry alone
+    // writes.
     let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &sources(true, false));
     assert_eq!(searched(&alone_report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&alone_report, 0), (2, 0, 0, 0));

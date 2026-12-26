@@ -22,23 +22,31 @@
 //! each found image a seed position and shape, whether the observation being
 //! searched from was a detected feature or a hand-placed pixel.
 //!
-//! The step reads no photograph. It reads the index, which is file I/O, so a
-//! caller that must not block runs it where its other I/O runs.
+//! The query reads no photograph. It reads the index, which is file I/O, so a
+//! caller that must not block runs it where its other I/O runs. On a track that
+//! holds a patch frame, a second step looks for the patch around the place the
+//! warp gives in each found image's photograph and moves the candidate onto it
+//! ([`place_search_candidates`]).
 
 use std::collections::BTreeSet;
 
+use crate::camera::PhotographReadError;
 use crate::features::kdforest::{
     constellation_from_keypoints, ConstellationParams, FeatureSources, ImageKeypoints, KdfError,
     LazyKdForestU8,
 };
 use crate::progress::{Cancelled, Progress};
 
+use super::geometry_search::{moved_text, MOVED_PX};
 use super::sift_index::SiftIndexRows;
 use super::steps::{add_observation, reference_shape, ObservationSeed};
 use super::track::{EditableTrack, Provenance};
 
+pub(super) mod place;
 #[cfg(test)]
 mod tests;
+
+pub use place::{place_search_candidates, search_placement_images, SearchPlacement, SearchStart};
 
 /// The radius the search takes when a caller names none, in source-image px.
 ///
@@ -113,6 +121,16 @@ pub enum SearchError {
     },
     /// The index refused, in its own words.
     Index(String),
+    /// An image whose photograph the placement reads is past the views the
+    /// caller supplied ([`place_search_candidates`]).
+    NoSuchImage {
+        /// The image index named.
+        image: u32,
+        /// How many views were supplied.
+        view_count: usize,
+    },
+    /// A photograph could not be read ([`place_search_candidates`]).
+    Photograph(PhotographReadError),
     /// The caller asked the search to stop.
     Cancelled,
 }
@@ -142,6 +160,12 @@ impl std::fmt::Display for SearchError {
                  out of {keypoint_count} in the image"
             ),
             SearchError::Index(message) => write!(f, "the SIFT index refused: {message}"),
+            SearchError::NoSuchImage { image, view_count } => write!(
+                f,
+                "image {image} is past the {view_count} views supplied to place the search's \
+                 candidates in"
+            ),
+            SearchError::Photograph(e) => write!(f, "a photograph could not be read: {e}"),
             SearchError::Cancelled => write!(f, "the search was cancelled"),
         }
     }
@@ -204,6 +228,12 @@ pub struct SearchMatch {
     pub pixel: [f64; 2],
     /// What the search did about it.
     pub found: Found,
+    /// What looking for the patch in the image's photograph came to
+    /// ([`place_search_candidates`]). `None` where it was not looked for, and a
+    /// candidate then stands at [`Self::pixel`]: before that step, for an image
+    /// that was not added, on a track with no patch frame, and on one that
+    /// gives the search nothing to align to.
+    pub placement: Option<SearchPlacement>,
 }
 
 /// What one search did.
@@ -241,6 +271,34 @@ impl SearchReport {
             .filter(|m| matches!(m.found, Found::AlreadyInTrack { .. }))
             .count()
     }
+
+    /// How many candidates stand half a texel or more from the place the warp
+    /// gives, where their photographs show the patch.
+    pub fn moved(&self) -> usize {
+        self.moves().filter(|&m| m >= MOVED_PX).count()
+    }
+
+    /// The furthest a candidate stands from the place the warp gives, in
+    /// patch-grid px; `0` with none moved.
+    pub fn largest_move_px(&self) -> f64 {
+        self.moves().fold(0.0, f64::max)
+    }
+
+    /// How many candidates were looked for in their photographs and not found,
+    /// and so stand where the warp puts them.
+    pub fn not_found(&self) -> usize {
+        self.matches
+            .iter()
+            .filter(|m| m.placement == Some(SearchPlacement::NotFound))
+            .count()
+    }
+
+    fn moves(&self) -> impl Iterator<Item = f64> + '_ {
+        self.matches.iter().filter_map(|m| match m.placement {
+            Some(SearchPlacement::Found { moved_px, .. }) => Some(moved_px),
+            _ => None,
+        })
+    }
 }
 
 impl std::fmt::Display for SearchReport {
@@ -257,7 +315,14 @@ impl std::fmt::Display for SearchReport {
                 self.constellation
             );
         }
-        write_found(f, self.matches.len(), self.added(), self.already_in_track())
+        write_found(f, self.matches.len(), self.added(), self.already_in_track())?;
+        if let Some(text) = moved_text(self.moved(), self.largest_move_px()) {
+            write!(f, ", {text}")?;
+        }
+        match self.not_found() {
+            0 => Ok(()),
+            n => write!(f, ", {n} not found near the matched place"),
+        }
     }
 }
 
@@ -318,6 +383,11 @@ pub(super) fn write_found(
 /// it is a row the next reading measures and the thresholds propose a verdict
 /// for. The step sets no verdict and moves
 /// no observation that was already on the track.
+///
+/// **The warp's place can be a few texels off.** This call reads no photograph,
+/// so at the track stage a caller that has them hands its answer to
+/// [`place_search_candidates`], which looks for the patch around that place and
+/// moves each candidate onto it.
 ///
 /// `progress` names one phase, `query index`: the corpus reads that resolve the
 /// searched image's keypoints to feature IDs, the forest traversal, and the
@@ -459,6 +529,7 @@ pub fn search_descriptors(
             affine: candidate.affine,
             pixel,
             found: outcome,
+            placement: None,
         });
     }
 

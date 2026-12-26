@@ -709,6 +709,19 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; geometry \
          search: 2 moved up to 3.0 texels, 4 refused at the edge of the search"
     );
+    // And what the descriptor search moved.
+    report.added_sift_index_moved = 1;
+    report.largest_sift_index_move_px = 3.12;
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, false), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; geometry \
+         search: 2 moved up to 3.0 texels, 4 refused at the edge of the search; descriptor \
+         search: 1 moved 3.1 texels"
+    );
+    (
+        report.added_sift_index_moved,
+        report.largest_sift_index_move_px,
+    ) = (0, 0.0);
     (
         report.added_moved,
         report.largest_move_px,
