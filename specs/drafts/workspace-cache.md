@@ -143,9 +143,9 @@ fn run(
     progress: &Progress<'_>,
 ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
     let (recon, map) = inputs.merged(progress);
-    let [p_read, p_run] = progress.split([1.0, 9.0]);
+    let [p_index, p_read, p_run] = progress.split([0.2, 0.8, 9.0]);
     let index = if params.sift_index.enabled {
-        ctx.cache.sift_index(&recon, ctx.sift_index_file, &p_read)?
+        ctx.cache.sift_index(&recon, ctx.sift_index_file, &p_index)?
     } else {
         Err(SiftIndexAbsent::NoFile) // not read: the source is off
     };
@@ -179,10 +179,14 @@ let run = op.run(&inputs, &params, &ctx, &progress)?;
   `PhotographCache::get_many` decodes misses in parallel, and code that is
   already inside a parallel loop calls `get` instead
   ([photograph-cache.md § "Implementation notes"](../core/camera/photograph-cache.md#implementation-notes)).
-  A kernel that fetched one image at a time from its loop would lose the
-  parallel reads. So the loading is lazy per run, not
-  per image. Tiles are already lazy below that: a photograph the cache answers
-  holds no tile, and reads an evicted one again when a kernel samples it
+  So the loading is lazy per run, not per image. The alternative is that a
+  kernel asks for each image when it first samples it, which would read nothing
+  for an image that no point reaches. It costs three things: workers that want
+  one photograph wait for its decode inside the kernel's loop, a missing file
+  fails the run after part of the work is done, and the kernels stop taking a
+  prepared `&[ProjectedImage]`. Tiles are already lazy below that: a photograph
+  the cache answers holds no tile, and reads an evicted one again when a kernel
+  samples it
   ([photograph-cache.md § "Reads through the cache"](../core/camera/photograph-cache.md#reads-through-the-cache)).
 - **An absent index is an answer and not an error**, as in
   [ops.md](../ops.md#why-it-is-shaped-this-way), because the op decides what
@@ -207,16 +211,17 @@ One cache can serve several workspaces: it reads each workspace's
 `mipmap_options` for itself.
 
 What is not on request is the step above it. Every caller works out which
-photographs it needs, asks for all of them, and builds the views. Three places
-do this for a reconstruction's images, and they differ:
+photographs it needs, asks for all of them, and builds the views. The code that
+does this for a reconstruction's images is written several times, and the
+copies differ:
 
 | Where | A photograph that cannot be read | One that is not its camera's size |
 |-------|----------------------------------|-----------------------------------|
 | Viewer, [`ViewSources`](../../crates/sfm-explorer/src/state/edits.rs) | the step fails (`decode`), or the image is left out (`decode_available`) | not checked |
-| Python ops, [`ops/photographs.rs`](../../crates/sfmtool-py/src/ops/photographs.rs) | the run raises | the run raises |
-| Core, `ReadViews` in [`calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs) | the image is left out | the image is left out |
+| Python, [`ops/photographs.rs`](../../crates/sfmtool-py/src/ops/photographs.rs), and `ImagePyramidSet.read` in [`views.rs`](../../crates/sfmtool-py/src/patches/views.rs) | the call raises | the call raises |
+| Core, `ReadViews` in [`calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs), and the same reads written out in [`inconsistent_colour.rs`](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour.rs) and [`display_bitmaps.rs`](../../crates/sfmtool-core/src/patch/display_bitmaps.rs) | the image is left out | the image is left out |
 
-`read_views` would replace the three. The table shows it needs a way to leave
+`read_views` would replace these. The table shows it needs a way to leave
 images out, for the callers that do so; the op runs of today all fail instead.
 
 The viewer holds one photograph cache for the whole application
@@ -292,6 +297,14 @@ What is kept, and how:
   once when a person starts the run and never by a menu. It would list the
   images a second time, which is the declaration again in another form.
 - **`MissingResource`** goes away, since a context always has a cache.
+- **A failed read would reach the surface as an `OpError`.** Today the surface
+  reads the files, so the error is its own: Python raises
+  `FileNotFoundError`, `OSError`, `RuntimeError` or `ValueError` by what went
+  wrong. `OpError` would gain a variant that holds the `WorkspaceCacheError`,
+  for which `OpError::is_refusal` answers `false`, with `Cancelled` becoming
+  `OpError::Cancelled`. Python would raise the same exceptions from it.
+  `OpError` is `Clone` and `PartialEq` and `KdfError` is neither, so the
+  variant needs a form of `KdfError` that is, such as its kind and message.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 
@@ -547,7 +560,7 @@ one does.
 Each step is one PR and leaves every surface working.
 
 1. **The cache with photographs.** Add `WorkspaceCache` with `read_views`,
-   `check_photographs` and `stats`. Move the three readers in
+   `check_photographs` and `stats`. Move the readers in
    [Photographs](#photographs) onto `read_views`. This gives the viewer the
    size check it lacks.
 2. **The index.** Add `sift_index` with the open file, the verdict and the
@@ -555,10 +568,13 @@ Each step is one PR and leaves every surface working.
    Python op run, from a `WorkspaceCache` made for the call around the caller's
    photographs. Ops still receive prepared resources.
 3. **The cache in the context.** Every surface passes a `WorkspaceCache` in
-   `OpContext` beside the resources it prepares, `sfm xform` passes one to
-   every op step, `cache=` of `sfmtool.ops` takes the new class, and the
-   constructor for supplied photographs is added for `images=` and the tests of
-   `sfmtool-ops`. No op reads through the cache yet.
+   `OpContext` beside the resources it prepares, with the index file's path, and
+   `Op::run` receives the context beside its resources. `sfm xform` passes the
+   cache and the path to every op step, and its report and the docstrings of
+   `sfmtool.ops` stop depending on `reads`, which step 4 empties. `cache=` of
+   `sfmtool.ops` takes the new class, and the constructor for supplied
+   photographs is added for `images=` and the tests of `sfmtool-ops`. No op
+   reads through the cache yet.
 4. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`. A test
    checks that the results equal the ones before.
@@ -598,6 +614,10 @@ and no preparation code, so doing steps 1 to 5 first saves work there.
   move to the workspace.
 - **Is a fact about what an op reads kept?** Either none, or one flag in
   `OpMeta` for texts and for a pipeline's early check.
+- **Is loading at the start of a run lazy enough?** The proposal is that an op
+  asks for all its photographs in one call. The alternative, a kernel that asks
+  for each image when it first samples it, and its cost are in
+  [Why it is shaped this way](#why-it-is-shaped-this-way).
 - **Should a surface ask whether the files are there before it starts a run?**
   The proposal is no: the run asks as its first act. In the viewer the run is
   then refused in the Action Log a moment after it starts, as today.
