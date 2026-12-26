@@ -43,10 +43,21 @@ Two freedoms are invisible to pairwise readings and are gauged, not solved:
 the shift (`sum_j c_j = 0`) and the overall scale
 (`sum_ij w_ij d_ij . (c_j - c_i) = sum_ij w_ij`, the centres are scaled so the
 weighted mean baseline projects to one). Both sums run over the part of the
-graph that is solved ([below](#which-frames-are-solved)). The shift gauge is
+graph that is solved ([below](#which-frames-are-solved)), with the weights of
+the round being solved, so after [reweighting](#reweighting) an edge that the
+others contradict counts less in the scale as well. The shift gauge is
 applied by lifting the three translation directions out of the spectrum of `B`
 (adding `trace(B) / 3n` times the projector onto them), so that the null space
 read below is never the trivial one.
+
+Multiplying every `w_ij` and `a_ij` by one factor multiplies `B` by it and
+leaves the centres where they are, so only the ratios of the weights matter. The
+solve divides all of them by one power of two, that of the largest weight in the
+part, and multiplies `lam_max` back by it. Without that, products of tiny or huge
+weights would underflow or overflow. One factor serves both kinds of weight,
+since dividing them separately would shift the balance between them. It is a
+power of two because dividing by one rounds nothing, so the solve gives the same
+bits as with the weights as given, where those overflow and underflow nothing.
 
 ### Which frames are solved
 
@@ -89,7 +100,8 @@ the true centres: the constellation is what the form sends to zero. The solve
 is therefore `argmin x^T B x` under the scale gauge, read from the
 eigendecomposition of `B`, and not a linear system posed against `B`. Where `B`
 is positive definite the two coincide and the answer is `B^{-1} v` with `v` the
-gauge vector; where `B` is singular the linear solve returns the component of
+gauge vector; where `B` is singular the answer is the null vector, scaled to
+meet the gauge, and the linear solve returns the component of
 the answer orthogonal to the null space, which is the one part of the answer
 the measurement does not carry. The null space is read at the numerical rank
 tolerance, `eps * dim * lambda_max`, and nothing set by the caller.
@@ -229,6 +241,23 @@ own, which is a property of the capture rather than of a solve. Its
 which is every frame of a colinear path only where its directions agree to
 round-off. Its `solved` is always false, since it solves nothing.
 
+### Time and cancellation
+
+Each round decomposes the dense matrix of the part, in time that grows with the
+cube of its frames, and the direction reading does so once. Measured through
+Python on a machine with other work on it, with ten edges per frame, one
+decomposition took 0.3 s for 200 frames, 2.5 s for 400 and 28 s for 800, and the
+default five rounds took 1.5 s for 200 frames and 12 s for 400.
+
+Both functions therefore take a `&Progress`. `average_translations` reports the
+count of finished rounds, from zero, in the unit `rounds`, and checks for
+cancellation before each. `direction_reading` reports its one decomposition as
+the phase `decompose` and checks before it. A decomposition that has started
+cannot be stopped, so a cancel waits for the round to end, and one that arrives
+in the last round or in the direction reading's decomposition comes too late:
+the function returns its result. The binding raises the exception of a signal
+handler such as Ctrl+C's in that case too.
+
 ## Relative lengths from two-view depths
 
 A pair's direction fixes the pair's geometry up to how long its baseline is,
@@ -318,8 +347,8 @@ and are bound in the geometry module of the bindings, under
 returning NumPy arrays and a census dict:
 
 - `average_translations(edges, directions, weights, lengths=None,
-  length_weights=None, *, n_frames, rounds=...)`: `edges` an `(m, 2)` frame
-  index array, `directions` `(m, 3)` unit rows, `weights` `(m,)`, `lengths`
+  length_weights=None, *, n_frames, rounds=..., progress=None)`: `edges` an
+  `(m, 2)` frame index array, `directions` `(m, 3)` unit rows, `weights` `(m,)`, `lengths`
   `(m,)` with NaN for an edge that states none and `length_weights` `(m,)`,
   where NaN, zero or a negative value states no length.
   `n_frames` is keyword-only and has no default, because nothing in the edges
@@ -327,8 +356,8 @@ returning NumPy arrays and a census dict:
   lambda (m,), residual (m,), census)`. The centres of loose frames, and
   `lambda` and `residual` of the edges to them, are NaN. All three arrays are
   empty and the census's `solved` false when the solve returns nothing.
-- `direction_reading(edges, directions, weights, n_frames)`: the census
-  alone.
+- `direction_reading(edges, directions, weights, n_frames, *,
+  progress=None)`: the census alone.
 - `relative_lengths(edge_of_row, frame_of_row, point_of_row, depth_of_row,
   n_edges, rounds=..., min_tied=...)`: one row per `(edge, frame, point)`
   depth. Returns `(lengths (m,), scatter (m,), n_tied (m,))`.
@@ -340,8 +369,10 @@ Arrays are accepted in either memory order and returned C-contiguous.
 ### What is refused
 
 Each Rust function returns a `TranslationAveragingError` for input it cannot
-use, and the binding raises it as a `ValueError` with the same message. The
-binding itself checks only what the Rust interface cannot express: the column
+use, and the binding raises it as a `ValueError` with the same message. A
+cancelled `Progress` is its `Cancelled`, which the binding raises as an
+`InterruptedError`. The binding itself checks only what the Rust interface
+cannot express: the column
 count of a two-dimensional array, and an index that no `u32` holds.
 
 - An array whose length does not match the edges, rows or rays; the message
@@ -353,18 +384,25 @@ count of a two-dimensional array, and an index that no `u32` holds.
   lower the cost the more the edge disagrees; zero leaves the edge out). More
   than `MAX_AVERAGING_FRAMES` (4096) frames are refused, because the form is a
   dense `3n × 3n` matrix, 1.2 GB at that count, whose decomposition takes time
-  in `n^3`. `average_translations` also refuses zero rounds.
+  in `n^3`. `average_translations` also refuses zero rounds, and a length that is
+  negative or infinite with a positive length weight, since it is a distance. An
+  edge whose length weight is NaN, zero or negative states no length, and its
+  length is not checked.
 - For the same two, magnitudes in the part solved that `f64` arithmetic cannot
-  carry: a form that overflows, and a decomposition that is not finite. The
+  carry: a form that overflows, or whose largest eigenvalue does at the weights
+  as given, and a decomposition that is not finite. The
   decomposition can give NaN eigenvalues for a finite form, so it is checked
   before the eigenvalues are ordered. `average_translations` also refuses
-  lengths whose `a L^2` or `(a L)^2` leaves the range of a normal `f64`,
+  lengths whose `a L^2` or `(a L)^2` leaves the range of a normal `f64`, with
+  the weights divided as [the objective](#the-objective) says,
   because the elimination of `s` divides one by the other and would silently
   drop out of a form that is itself finite, and a centre, `lambda` or residual
   that is not finite.
 - For `relative_lengths`: an edge index outside `n_edges`, a depth that is not
   finite and positive, and more than `MAX_LENGTH_EDGES` edges, which is every
-  pair of 4096 frames, because it allocates per edge.
+  pair of 4096 frames, because it allocates per edge. Also an edge whose fitted
+  length is not a finite positive `f64`. The fit is in logarithms, so depths near
+  the two ends of the `f64` range can have a ratio that no `f64` holds.
 - For `orientation_reading`: a frame index with no centre, an angular bound
   that is NaN, and, among the rays the reading uses, one whose norm is more
   than `1e-9` from one or whose centre is not finite. A ray that is its point's
@@ -414,6 +452,15 @@ false and the census is that of an empty form.
   back carrying the graph's largest direction residual, and the rest of the
   constellation is still recovered. The weights themselves are internal, so
   what the test reads is the outcome they produce.
+- **Scale of the weights.** Weights of `2^-1000` and `2^1000` on every edge, with
+  and without lengths, give the bits that weights of one give, with `lam_max`
+  scaled, and weights from 1e-320 to 1e300 give the true centres. Heavy edges
+  that cancel in the scale gauge do not make a graph one that states no baseline.
+- **Scale gauge.** After several rounds on noisy directions, the mean of `lambda`
+  at the weights of the last round is one, and two frames joined by one edge are
+  one apart.
+- **Progress.** The rounds are counted, and a cancel stops the call before the
+  next round.
 - **Relative lengths.** Two edges sharing tied rows at a known depth ratio
   recover that ratio; an edge with fewer tied rows than the floor returns NaN;
   a graph with no tied rows returns all NaN.

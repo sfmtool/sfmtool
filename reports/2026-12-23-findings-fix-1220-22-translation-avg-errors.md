@@ -26,6 +26,13 @@ functions to return errors for bad input, on branch
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-25): **Done** — both take a `&Progress`, and their
+> bindings `progress=None`. `average_translations` counts its `rounds` and checks
+> for cancellation before each; `direction_reading` reports the phase
+> `decompose` and checks before it. A decomposition that has started runs to its
+> end: 2.5 s for 400 frames and 28 s for 800, on a machine with other work on it,
+> branch `fix-1220-56-translation-avg-leftovers`._
+
 **Return an error from `SfmrReconstruction::demo` for a point count it cannot make** (low priority)
 - Location: `crates/sfmtool-core/src/reconstruction/data/demo.rs`, `demo`.
 - Problem: `demo` is public and takes any `num_points`. More than `MAX_SPHERE_POINTS` (2²⁴) panics in its `expect` on `evenly_distributed_sphere_points`; before that function returned an error, a count such as `1 << 62` panicked on the allocation instead. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics). Only tests call it, with small counts; the viewer's demo menu builds a `DemoScene`. Worked out from the code, not run.
@@ -40,6 +47,14 @@ functions to return errors for bad input, on branch
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-25): **Done** — the direction weights and length
+> weights of the part solved are divided by one power of two, that of the largest
+> of them, and `lam_max` is multiplied back by it. The null vector is also no
+> longer multiplied by its product with the scale gauge, whose square
+> underflowed. Equal weights from `1e-320` to `1e300` give the true centres; at
+> `1e308` the eigenvalue overflows, which is still refused,
+> branch `fix-1220-56-translation-avg-leftovers`._
+
 **Refuse a negative relative length in `average_translations`** (low priority)
 - Location: `crates/sfmtool-core/src/geometry/translation_averaging.rs`, `TranslationGraph::stated_lengths`.
 - Problem: a length is a distance, but a finite negative one with a positive weight is taken as stated. On the same exact graph, negating one of 28 correct lengths left a form with no null space (`n_null` 0 instead of 1) and centres that correlate 0.9987 with the true ones instead of 1, with `solved` true and nothing that names the edge. Measured through Python.
@@ -47,9 +62,19 @@ functions to return errors for bad input, on branch
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-25): **Done** — a negative or infinite length with a
+> positive length weight is refused with an error that names the edge. An
+> infinite one counted as stating no length before, which only NaN was
+> documented to do,
+> branch `fix-1220-56-translation-avg-leftovers`._
+
 **Keep `relative_lengths` finite for depths at the ends of the `f64` range** (low priority)
 - Location: `crates/sfmtool-core/src/geometry/translation_averaging.rs`, `relative_lengths`, `out.lengths[e] = x[e].exp()`.
 - Problem: the fit is in logarithms and the length is their exponential, so depths far enough apart give a length that is infinite: two edges with depths of `1e-310` and `1.7e308` return lengths of `inf` and `7.7e-310`. The doc comment says a length is either a value or NaN. Measured through Python; depths of real pairs are many orders of magnitude from this.
 - Proposed fix: return an error when a stated length is not finite and positive.
 - Effort: low.
 - Risk: low.
+
+> _Status (2026-12-25): **Done** — an edge whose fitted length is not a
+> finite positive `f64` is refused with an error that names it,
+> branch `fix-1220-56-translation-avg-leftovers`._
