@@ -1694,8 +1694,9 @@ and a view whose pose holds its camera 0.2 scene units across its line of
 sight from where the photograph was taken, 10 px of the point's projection,
 lines up read at its keypoint as it does through the right pose, with its
 camera standing against the grid within the slide's second order of where
-the photograph was taken from, and read with no keypoint lines up no better
-than a crop moved two samples.
+the photograph was taken from, and read with no keypoint differs from the
+first view's crop by more than three quarters of what a crop moved two
+samples does.
 The structure tensor of a ramp, the noise threshold, the information floor and
 the Immerkaer estimate, on white noise over a slope, are tested in
 [masked_plane/texture/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/texture/tests.rs).

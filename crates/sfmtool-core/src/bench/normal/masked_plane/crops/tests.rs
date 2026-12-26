@@ -280,8 +280,8 @@ fn crops_on_the_photographed_plane_line_up() {
 /// view's as it does through the right pose, and its camera stands against
 /// the grid where the photograph was taken from, to the slide's second
 /// order. Read with no keypoint it is read at the projection: its crop
-/// lines up no better than a crop moved two samples, and its camera stands
-/// where the pose puts it.
+/// differs from the first view's by more than three quarters of what a crop
+/// moved two samples does, and its camera stands where the pose puts it.
 #[test]
 fn a_view_is_read_at_its_keypoint() {
     let camera = pinhole();

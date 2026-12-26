@@ -20,6 +20,13 @@ change.
 - Effort: medium.
 - Risk: medium: the second option changes stored visibility bits for tracks whose keypoints are off their projections.
 
+**The measurements behind `max_fits` were taken with the normal step reading at the projections**
+- Location: [`specs/core/bench/fill-surface-gaps-measurements.md`](../specs/core/bench/fill-surface-gaps-measurements.md) § "How many fits", and [`specs/core/bench/fill-surface-gaps.md`](../specs/core/bench/fill-surface-gaps.md) § "Acceptance", "Settled", which gives `max_fits` its default of 8 from them.
+- Problem: a fill-in is turned by the masked-plane normal and then fitted until its centre settles. The tables count, on the dino and seoul_bull ground truths, how many fill-ins 3 and 8 fits leave unsettled, measured on the trees at #1794 and #1806, when the normal step read each view at the centre's projection. It now reads each view at its keypoint, and the count of fits a fill-in takes can change with that: the scene of the test `a_fill_in_that_settles_in_its_second_fit_is_written` (`crates/sfmtool-core/src/bench/tests/fill_surface_gaps.rs`) took four fits before this branch, moving 0.48, 0.17, 0.12 and 0.004 half-extents, and takes two on it, moving 0.57 and then under 0.05, ending within 0.1 half-extents of the surface both ways. That is confirmed by running the test. The tables themselves were not measured again on this branch, so whether their counts, and the reasons given for the default of 8, still hold is not known. The sentence of § "Settled" that a view moves at most one grid px a fit is about the fit and is not changed. This breaks no standard in [`specs/STANDARDS.md`](../specs/STANDARDS.md): each table names the tree it was measured on.
+- Proposed fix: run the measurement of § "How many fits" again on the three ground truths at `max_fits` 3 and 8, replace the tables, and decide from the new counts whether 8 is still the default to keep. No test now covers a fill-in that needs more than two fits; add a scene that does if the new measurement shows such fill-ins exist.
+- Effort: medium.
+- Risk: low: a measurement and spec text, and a default only if the counts say so.
+
 ## GUI
 
 **The viewer hands a masked-plane per-cell state to a track whose keypoints or verdicts changed since the state was read**
