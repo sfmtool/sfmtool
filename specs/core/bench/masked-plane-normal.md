@@ -478,10 +478,13 @@ views read at the projections.
 **What the poses decide.** A keypoint says where a photograph shows the
 point, and the poses say how the views stand to one another. The normal the
 step gives is the one that fits both as they are, so it is estimated against
-the poses the reconstruction holds and changes as they do: a later pose
-refinement reads the patches, the next normal is estimated through the
-refined poses, and the two improve each other in turns. The step moves no
-camera (§ "Non-goals"). The poses are read in three places:
+the poses the reconstruction holds and changes as they do: a keypoint
+localization places the keypoints against the patch as the step turned it
+([patch-keypoint-localization.md](../patch/patch-keypoint-localization.md)),
+a later pose refinement fits the poses to those keypoints, the next normal
+is estimated through the refined poses, and the normals and the poses
+improve each other in turns. The step moves no camera (§ "Non-goals"). The
+poses are read in three places:
 
 - The slid square stands at the centre's distance from the camera, in the
   plane facing it. Where the photograph was taken from a camera displaced
@@ -512,8 +515,9 @@ at the keypoint. Where the pose is right and view `k`'s keypoint is off by
 the angle `α` at the camera, the slid square stands off the round's plane by
 `a_k · n`, with `a_k = q_k − c` and `n` the plane's normal, so the view's
 render of the plane differs in scale by at most `tan α · tan θ`, `θ` the
-view's angle to the normal, and the fit's normal turns by a part of `α`. On
-the plane of the tests through right poses, with the patch 25 px wide at a
+view's angle to the normal, to first order in `α`, and the fit's normal
+turns with it. On the plane of the tests through right poses, with the
+patch 25 px wide at a
 focal length of 200 px, every keypoint 1 px from its projection, each in
 another direction, leaves the fit 0.11° off the plane, where keypoints at
 the projections leave 0.03° (§ "Testing"). The fit's σ does not include a
