@@ -37,7 +37,8 @@ The draft would change these specs when built:
 - [gui/edits/resect-image.md](../gui/edits/resect-image.md): *Resect Image* would
   run on a worker and build the cluster-patches file where it is missing.
 - [gui/background-tasks.md](../gui/background-tasks.md): the phases that a run
-  reports for what it builds, and the queue such a run uses.
+  reports for what it builds, what its queue's line shows meanwhile, and the queue
+  such a run uses.
 - [cli/workspace/ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md):
   the command would leave the two cache directories alone.
 
@@ -997,9 +998,8 @@ at the cost of a build. The ways to remove files that the draft sees:
 - **A command**, as `sfm ws mipmaps --prune` is for mipmaps. It could delete each
   index that no reconstruction can ask for as the files are now: one of an older
   format version, or one of whose images has no `.sift` file any more, or one with
-  another content hash. It
-  cannot tell that an index is unused only because no reconstruction has that
-  set of images, unless it reads every `.sfmr` file of the workspace.
+  another content hash. It cannot tell that an index is unused only because no
+  reconstruction has that set of images, unless it reads every `.sfmr` file of the workspace.
 - **A bound on the directory's size**, applied by a build. It needs an order in
   which to delete, and nothing records when an index was last used.
 
@@ -1128,7 +1128,8 @@ time, no `.gitignore` written, and listed in this repository's own. The recorded
 `relative_path` to the workspace would be `..`.
 
 **Growth** is as for the index: each new set of images, extraction or format version
-leaves an old file, as does each change of the settings in the key, and [whatever removes old indexes](#growth-and-cleanup) should remove these too.
+leaves an old file, as does each change of the settings in the key, and
+[whatever removes old indexes](#growth-and-cleanup) should remove these too.
 
 **Existing files are ignored.** sfmtool 0.3, 0.4 and 0.4.1 write
 `<stem>-cluster-patches.matches`. As with the old index files, nothing would look
@@ -1345,6 +1346,11 @@ and not a task or a quiet task of its own. The name says which cache:
 | `build SIFT index` | `read descriptors`, `build forest`, `write index` | images, while it reads | in all three |
 | `build cluster patches` | `count features`, `cluster features`, `read photographs`, `refine patches`, `write cluster patches` | images, descriptors, images, clusters | in all but the last, which reports nothing until the file is written |
 
+- **The queue's line names the cache while it is built.** The line would show
+  `SIFT features`, `SIFT index` or `cluster patches` in place of the operation's name,
+  which stays on hover, and the operation's name again when the build is done. The
+  phase list can be another task's, so without this the maintainer's requirement would
+  not be met: the bar would move and not say that a cache is being built.
 - **The status names the cache too**, since the newest phases are what the panel
   keeps in view and the outer phase's row can scroll out of it. The index's and the
   cluster patches' builds would set one, such as `Building the SIFT index of 85
@@ -1371,8 +1377,8 @@ have to build, neither fixed queue is good:
 
 - **In the fast queue**, a build of minutes holds up opening a file, every other bench
   step and the quiet tasks that keep the panels current. If a slow task is running,
-  the phase list is that task's until a person clicks the other line, so the bar
-  moves and does not say that a cache is being built.
+  the phase list is that task's until a person clicks the other line, so only the
+  queue's line says that a cache is being built.
 - **In the slow queue**, a step that takes under a second when its files are present
   waits behind a bundle adjustment of another node, and its own node is locked while
   it waits.
@@ -1691,7 +1697,8 @@ Each step is one PR and leaves every surface working.
    the index gets it from the cache, in the viewer and in Python, where the
    `WorkspaceCache` is made for the call around the caller's photographs. So a
    miss is built from here on, though ops still receive prepared resources. The
-   phases `build SIFT features` and `build SIFT index` come with it. Tests
+   phases `build SIFT features` and `build SIFT index`, and the queue's line that
+   names the cache, come with it. Tests
    on checked-in workspaces and the rule in AGENTS.md change here. The menu entries
    stay.
 5. **The cache in the context.** Every surface passes a `WorkspaceCache` in
@@ -1789,7 +1796,8 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
   cluster-patches file and no temporary file.
 - *Resect Image* on a node with nothing built reports the phases `build SIFT features`,
   `build SIFT index` and `build cluster patches`, in that order, and with everything
-  built none of them. Cancelled in each of the three, it pushes no version, and the
+  built none of them. While each is open the queue's line names that cache, also when
+  the phase list is another task's. Cancelled in each of the three, it pushes no version, and the
   Action Log row says it was cancelled.
 - *Resect Image* with its cluster patches present goes to the fast queue, and without
   them to the slow one, if that proposal is taken.
