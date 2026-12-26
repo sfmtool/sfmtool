@@ -1535,7 +1535,9 @@ that name is left.
 - **`queue`** (`Queue::Slow` or `Queue::Fast`) becomes `OpMeta`'s cost class,
   which the viewer maps to a queue. It stays fixed per op rather than
   estimated from the reconstruction's size, for the reason the spec gives:
-  the same op always waits behind the same work.
+  the same op always waits behind the same work. The maintainer has since decided
+  one exception: a step that has to build index files runs in the slow queue
+  ([workspace-cache.md § "Which queue a run that builds uses"](workspace-cache.md#which-queue-a-run-that-builds-uses)).
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
@@ -1831,10 +1833,10 @@ does not change.
   two ops, or give each a `Replaces` port of a new object type for the
   node's attached file set (its `.sift` files, its index and its
   cluster-patches file), which states the reason in the type. Not decided.
-  The question goes away if both builds do: the maintainer has since decided that
-  a run builds what it needs, and
-  [workspace-cache.md § "Building on demand"](workspace-cache.md#building-on-demand)
-  proposes to remove the two operations.
+  The question goes away with both builds: the maintainer has since decided that
+  a run builds what it needs, and that the two operations are removed once every
+  step that reads the files can build them
+  ([workspace-cache.md § "Menu entries to remove"](workspace-cache.md#menu-entries-to-remove)).
 - **How the CLI spells a binding.** An op choice and its settings are the text
   form `[OP][,KEY=VALUE]...` ([params.md](../params.md#the-text-form)), which
   sets every param. How a pair says that its value comes from an earlier step

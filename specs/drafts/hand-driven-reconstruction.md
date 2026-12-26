@@ -196,7 +196,7 @@ The maintainer has since decided that an index is identified by its set of
 images, so for the SIFT index the key and place in
 [workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
 stand in place of the ones below. The index is in `<workspace>/.sfm-sift-indexes/`,
-and that draft lets it serve only a reconstruction with exactly its images, so the
+and it serves only a reconstruction with exactly its images, so the
 index over the whole workspace and the filtered search below are not chosen. The
 cluster-patches file that *Resect Image* reads is decided too: it is derived as the
 index is, into `<workspace>/.sfm-cluster-patches/`, for exactly the images it was
@@ -207,7 +207,8 @@ files again at each run that asks, a cost that
 [workspace-cache.md § "Which reconstructions share one"](workspace-cache.md#which-reconstructions-share-one)
 gives. Whether a person can also give a node a file
 of their own is open there. The maintainer has also decided that a run builds a missing
-index itself, and that draft proposes to remove *Build Index Files* for that reason.
+index itself, and that *Build Index Files* is removed once every step that reads the
+files can build them.
 
 - **Where they live.** A workspace's index files are under
   `<workspace>/indexes/`, named after the last component of the feature folder
