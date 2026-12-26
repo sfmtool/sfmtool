@@ -803,26 +803,45 @@ fn cells_are_reported_where_the_photographs_show_them_through_wrong_poses() {
     assert!(median < 0.15, "{median} px");
 }
 
-/// Past 1.2 half-extents along one axis the plane folds 8 degrees away from
-/// the cameras, about the line there, so the read square's cells past the
-/// fold are up to 0.06 scene units behind the patch's plane, and a view
-/// shows them up to 3 px from where it would show the plane on the
-/// reference's ray. The positions of the cells a view matched there follow
-/// the surface: every matched cell is within 0.6 px of where the photograph
-/// shows the folded surface (0.42 where this was written, the median 0.07),
-/// and more than a hundred of them are cells that place is more than 1.2 px,
-/// twice that, from where the view would show the plane, so each of those
-/// is nearer the surface than the plane. A row holds the cells in the
-/// state's order: the height the state gives each cell is within 0.1
-/// half-extents of the surface's height where the reference's photograph
-/// shows it at that cell's position (0.05 where this was written), over
-/// every cell with a height, more than thirty of them over 0.12 half-extents
-/// behind the plane.
+/// Past 1.1 half-extents along a direction 30 degrees from the first axis of
+/// `basis`, which is along neither axis of the read square, the plane folds
+/// 8 degrees away from the cameras about the line there, and a view shows
+/// the read square's cells past the fold up to 3.9 px from where it would
+/// show the plane on the reference's ray. The positions of the cells a view
+/// matched there follow the surface: every matched cell is within 0.6 px of
+/// where the photograph shows the folded surface (0.38 where this was
+/// written, the median 0.06), and more than a hundred of them (119) are
+/// cells that place is more than 1.2 px, twice that, from where the view
+/// would show the plane, so each of those is nearer the surface than the
+/// plane.
+///
+/// Two more assertions are about which cell each position belongs to. The
+/// height the state gives each cell is within 0.1 half-extents of the
+/// surface's height where the reference's photograph shows it at that
+/// cell's position (0.05 where this was written), over every cell with a
+/// height, more than thirty of them (45) over 0.12 half-extents behind the
+/// plane. And each position in the reference's row is within half a pixel
+/// (0.06 where this was written) of where the reference's camera shows the
+/// centre of the cell of that index, laid out from the state's `side`,
+/// `spacing` and `cells_per_side` on the answer's plane. Where this was
+/// written, positions with the cells transposed, with the rows or the
+/// columns reversed, or moved along the row-major order by one cell or by
+/// one grid row with wrapping, failed both (heights 0.35 to 0.41 off,
+/// places 61 to 91 px), and positions one cell along the rows or the
+/// columns from their own, in either direction, failed the second by 4.2 px
+/// and passed the first (heights under 0.1 off).
 #[test]
 fn cells_off_the_plane_are_reported_on_the_surface() {
     let n = truth();
+    // The direction in the plane that the fold lies across, 30 degrees from
+    // the first axis of `basis`, and the direction along the fold's line.
     let (a, b) = basis(n);
-    let edge = 1.2 * 0.25;
+    let turn = 30f64.to_radians();
+    let (a, b) = (
+        a * turn.cos() + b * turn.sin(),
+        b * turn.cos() - a * turn.sin(),
+    );
+    let edge = 1.1 * 0.25;
     let fold = 8f64.to_radians();
     // The folded part's normal, and its in-plane direction across the fold.
     let folded = n * fold.cos() + a * fold.sin();
@@ -876,4 +895,34 @@ fn cells_off_the_plane_are_reported_on_the_surface() {
     }
     assert!(past_the_fold > 30, "{past_the_fold} cells past the fold");
     assert!(worst_height < 0.1, "{worst_height} half-extents");
+
+    // The reference's row is the cells' centres on the read square, in the
+    // state's order: cell `k` is in column `k % cells_per_side` of row
+    // `k / cells_per_side`, the columns along the square's first axis and
+    // the rows down the reference camera's up direction on the plane. Every
+    // keypoint here is at its projection, so the square is centred on the
+    // point, and it is laid on the answer's plane, which the last fitted
+    // round's is within a step of.
+    let view = &scene.views()[reference];
+    let up = view.cam_from_world.to_rotation_matrix().transpose() * -Vector3::y();
+    let to_camera = view.cam_from_world.inverse_translation_origin() - WORLD;
+    let normal = Vector3::from(fit.normal);
+    let normal = if normal.dot(&to_camera) < 0.0 {
+        -normal
+    } else {
+        normal
+    };
+    let down = -(up - normal * normal.dot(&up)).normalize();
+    let along = normal.cross(&down);
+    let (side, cell) = (f64::from(state.side), f64::from(state.reading.cell_side));
+    let per_side = state.cells_per_side as usize;
+    let centre = |i: usize| (i as f64 + 1.0) * cell / 2.0 - side / 2.0;
+    let mut worst_place = 0f64;
+    for (k, &at) in rows[0].iter().enumerate() {
+        let on_square = along * centre(k % per_side) + down * centre(k / per_side);
+        let place = Point3::from(WORLD.coords + on_square * state.spacing);
+        let expected = scene.project(reference, place);
+        worst_place = worst_place.max(distance_px(at.map(f64::from), expected));
+    }
+    assert!(worst_place < 0.5, "{worst_place} px");
 }

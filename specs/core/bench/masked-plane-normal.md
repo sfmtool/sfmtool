@@ -1815,15 +1815,25 @@ those of the step run without the positions, which reports none. Through
 the poses of the wrong-pose test, which project the point 55 to 70 px from
 where the photographs show it, the same bars hold against the cameras the
 photographs were taken with (0.30 and 0.09). And on a plane that folds 8°
-away from the cameras 1.2 half-extents from the centre, every matched cell
-is within 0.6 px of where the photograph shows the folded surface (0.42,
-the median 0.07), more than a hundred of them cells past the fold that the
-view shows over 1.2 px, and up to 3 px, from where it would show the plane
-on the reference's ray. There the rows' cells are also checked to be the
-state's: the height the state gives each cell is within 0.1 half-extents of
-the folded surface's height where the reference's photograph shows it at
-that cell's position (0.05), which positions in another cell order would
-miss by over 0.2. The Python test, on a point of seoul_bull, checks
+away from the cameras 1.1 half-extents from the centre, about a line along
+neither axis of the read square, every matched cell is within 0.6 px of
+where the photograph shows the folded surface (0.38, the median 0.06), more
+than a hundred of them (119) cells past the fold that the view shows over
+1.2 px, and up to 3.9 px, from where it would show the plane on the
+reference's ray. That test also checks which cell each position belongs to,
+in two ways. The height the state gives each cell is within 0.1
+half-extents of the folded surface's height where the reference's
+photograph shows it at that cell's position (0.05). And each position in
+the reference's row is within half a pixel (0.06) of where the reference's
+camera shows the centre of the cell of that index, laid out from the
+state's `side`, `spacing` and `cells_per_side` on the answer's plane. When
+the test was written, positions with the cells transposed, with the rows or
+the columns reversed, or moved along the row-major order by one cell or by
+one grid row with wrapping, failed both checks (heights 0.35 to 0.41 off,
+places 61 to 91 px off). Positions one cell along the rows or the columns
+from their own, in either direction, failed the second by 4.2 px and passed
+the first, so the second check is the one that fixes each cell's place.
+The Python test, on a point of seoul_bull, checks
 that the binding returns the array only when asked, of the stated shape and
 type, the reference's row about its keypoint and each other view's matched
 cells within the read square's reach of its own.
