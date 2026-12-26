@@ -734,9 +734,9 @@ photograph, and only a site's fill-in is measured:
 - points at infinity are no pair, are counted, and are left as they were;
 - a fill-in is dropped as not converged, with too few views, and with too
   small a mask;
-- a fill-in on a bumped, tilted surface that settles in its fourth fit is
+- a fill-in on a bumped, tilted surface that settles in its second fit is
   written at the default `max_fits`, on that surface, and dropped as not
-  converged at three;
+  converged at one;
 - every whole-run refusal and every setting `check` refuses;
 - a photograph that cannot be read fails the run;
 - the stages, the counts, and cancellation before and during the run.

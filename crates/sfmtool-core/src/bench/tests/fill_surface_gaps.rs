@@ -715,16 +715,17 @@ fn a_fill_in_that_fails_acceptance_is_dropped_with_its_reason() {
     assert_eq!(report.accepted(), 1, "{report:?}");
 }
 
-/// A fill-in whose views need four fits to reach their places on its measured
-/// surface is written at the default `max_fits`, on the surface the
-/// photographs show, and three fits drop it as not converged. The surface is
-/// a plane tilted 35 degrees from the neighbours' with a low bump at the gap,
-/// and at the middle of the gap the neighbours' plane is a fifth of a
-/// half-extent behind the tilted plane. The four fits move the centre by
-/// 0.48, 0.17, 0.12 and 0.004 half-extents, none of them near the 0.05 that
-/// settles it.
+/// A fill-in whose centre needs two fits to settle on its measured surface
+/// is written at the default `max_fits`, on the surface the photographs
+/// show, and one fit drops it as not converged. The surface is a plane
+/// tilted 35 degrees from the neighbours' with a low bump at the gap, and at
+/// the middle of the gap the neighbours' plane is a fifth of a half-extent
+/// behind the tilted plane. The first fit moves the centre by 0.57
+/// half-extents and the second by less than the 0.05 that settles it. The
+/// normal step reads each view at its keypoint; when it read the views at
+/// the centre's projections, this fill-in took four fits.
 #[test]
-fn a_fill_in_that_settles_in_its_fourth_fit_is_written() {
+fn a_fill_in_that_settles_in_its_second_fit_is_written() {
     // How far the surface stands in front of the plane `z = PLANE_Z`.
     let height = |x: f64, y: f64| 0.7 * x + 0.05 * (-(x * x + y * y) / (2.0 * HALF * HALF)).exp();
     let azimuths: Vec<f64> = (0..6).map(|k| 60.0 * f64::from(k)).collect();
@@ -771,7 +772,7 @@ fn a_fill_in_that_settles_in_its_fourth_fit_is_written() {
         &scene,
         &recon,
         &FillSurfaceGapsOptions {
-            max_fits: 3,
+            max_fits: 1,
             ..FillSurfaceGapsOptions::default()
         },
     );

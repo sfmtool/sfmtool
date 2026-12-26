@@ -76,7 +76,9 @@ pub(super) struct CellGrid {
     /// How far beyond the read square every view is rendered, samples: room
     /// for the view's own offset search and the cells' search.
     pub(super) margin: usize,
-    /// The reach of the search for a view's own offset, samples.
+    /// The reach of the search for a view's own offset, samples: how far
+    /// the view's keypoint may put the reference's content from where the
+    /// reference's keypoint puts it.
     pub(super) offset_reach: usize,
     /// Scene units per sample.
     pub(super) spacing: f64,
@@ -299,7 +301,9 @@ fn slope(centre: Vector3<f64>, p: Vector3<f64>, normal: Vector3<f64>) -> Vector3
 /// How cell `k`'s content moves in the render of the view whose camera
 /// centre is `centre`, relative to the reference's (camera centre
 /// `reference_centre`), per scene unit of height above `plane`, `[x, y]`
-/// samples.
+/// samples. Each centre is where its camera stands against the grid
+/// ([`Crop::centre`]), so each view's ray slope is taken where that view
+/// reads the cell, on its square slid onto its keypoint.
 pub(super) fn parallax_of(
     centre: Vector3<f64>,
     reference_centre: Vector3<f64>,
@@ -341,7 +345,8 @@ fn bilinear(grey: &[f32], valid: &[bool], side: usize, at: [f64; 2]) -> f32 {
 /// The view's offset against the reference: the central third of the
 /// reference's patch square searched for in the view's render within
 /// `grid.offset_reach`, refined along each axis by a parabola; zero where
-/// the search could not read.
+/// the search could not read. Both renders are at their views' keypoints,
+/// so the offset is what the two keypoints leave between them.
 fn view_offset(
     reference: &ReferenceCells,
     patch: &WorkingPatch,

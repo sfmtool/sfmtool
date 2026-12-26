@@ -5,21 +5,23 @@
 //! look at the point from around it: a textured plane from a start inside
 //! the masked fit's reach and from one far outside it (where Grown Plane
 //! brings it in), a plane with a step to another surface beside the patch,
-//! two views, the per-cell state a second call starts from, and the
-//! refusals and cancellation.
+//! two views, the per-cell state a second call starts from, views whose
+//! poses are wrong read at their keypoints, and the refusals and
+//! cancellation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::scene::{Scene, WORLD};
 use super::textured_scene::{
-    basis, camera, centres, degrees, edited_of, four_views, grain, meet, plane, texture, tilted,
-    track_facing, truth, DISTANCE,
+    basis, camera, centres, degrees, edited_of, edited_with_half_extent, four_views, grain, meet,
+    plane, texture, tilted, track_facing, truth, DISTANCE,
 };
 use super::*;
 use crate::bench::{
     masked_plane_normal, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome,
     MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneWarmStart,
 };
+use crate::camera::CameraModel;
 
 fn run(
     scene: &Scene,
@@ -421,4 +423,224 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
     let (_, report) = run(&scene, &edited, &turned, &other);
     let ignored = fit_of(&report);
     assert!(ignored.grown_plane.is_some() && ignored.grown_plane_skipped.is_none());
+}
+
+/// The focal length of [`long_lens_scene`]'s cameras, px: eight times the
+/// textured scene's, so that a photograph's content several patch widths
+/// from where a pose projects it is a few degrees from it, as it is in a
+/// real photograph, and not a quarter of the field of view.
+const LONG_FOCAL: f64 = 1600.0;
+/// The patch's width in a photograph of that camera facing it, px.
+const PATCH_WIDTH_PX: f64 = 25.0;
+
+/// `track` with each observation's keypoint at its image's entry of `seen`,
+/// or with no keypoint on any observation.
+fn with_keypoints(track: &EditableTrack, seen: Option<&[[f64; 2]]>) -> EditableTrack {
+    let mut track = track.clone();
+    for observation in &mut track.observations {
+        observation.track = seen.map(|seen| {
+            let p = seen[observation.image as usize];
+            TrackMeasurement {
+                keypoint: Some([p[0] as f32, p[1] as f32]),
+                ..TrackMeasurement::default()
+            }
+        });
+    }
+    track
+}
+
+fn distance_px(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// A texture that repeats nowhere, at `[a, b]` in px of a long-lens
+/// photograph facing it: smooth noise on lattices 3 and 7 px apart, about
+/// one unit of standard deviation. Two places of it more than 7 px apart
+/// share nothing, which the sum of plane waves [`texture`] is made of does
+/// not give: there a place far away still holds the same waves, and
+/// correlates with this one in those whose phases happen to agree.
+fn speckle(a: f64, b: f64) -> f64 {
+    let lattice = |x: f64, y: f64, seed: f64| {
+        let (x0, y0) = (x.floor(), y.floor());
+        let ease = |t: f64| t * t * (3.0 - 2.0 * t);
+        let (sx, sy) = (ease(x - x0), ease(y - y0));
+        let at = |i: f64, j: f64| grain([i, j, seed], [0.0; 3], 1.0);
+        let top = at(x0, y0) * (1.0 - sx) + at(x0 + 1.0, y0) * sx;
+        let bottom = at(x0, y0 + 1.0) * (1.0 - sx) + at(x0 + 1.0, y0 + 1.0) * sx;
+        top * (1.0 - sy) + bottom * sy
+    };
+    lattice(a / 3.0, b / 3.0, 1.0) + lattice(a / 7.0, b / 7.0, 2.0)
+}
+
+/// The plane of [`truth`] under [`speckle`], with noise of 2 grey levels,
+/// photographed by the four cameras 25 degrees off its normal at a focal
+/// length of [`LONG_FOCAL`]; and where each photograph shows the point.
+fn long_lens_scene() -> (Scene, Vec<[f64; 2]>) {
+    let mut long = camera();
+    long.model = CameraModel::Pinhole {
+        focal_length_x: LONG_FOCAL,
+        focal_length_y: LONG_FOCAL,
+        principal_point_x: f64::from(long.width) / 2.0,
+        principal_point_y: f64::from(long.height) / 2.0,
+    };
+    let n = truth();
+    let (e1, e2) = basis(n);
+    let px = DISTANCE / LONG_FOCAL;
+    let surface = move |c: [f64; 3], d: [f64; 3]| {
+        let (cv, dv) = (Vector3::from(c), Vector3::from(d));
+        let value = meet(cv, dv, n).map_or(128.0, |t| {
+            let p = cv + dv * t - WORLD.coords;
+            128.0 + 30.0 * speckle(p.dot(&e1) / px, p.dot(&e2) / px)
+        });
+        value + grain(c, d, 2.0)
+    };
+    let scene = Scene::looking_at(&four_views(), WORLD, long, surface);
+    let seen = (0..scene.len()).map(|i| scene.project(i, WORLD)).collect();
+    (scene, seen)
+}
+
+/// The value over `scene`'s poses with a patch [`PATCH_WIDTH_PX`] wide 6
+/// degrees off the plane, and its track with every keypoint at its image's
+/// entry of `seen`.
+fn long_lens_track(scene: &Scene, seen: &[[f64; 2]]) -> (EditedReconstruction, EditableTrack) {
+    let half = PATCH_WIDTH_PX / 2.0 * DISTANCE / LONG_FOCAL;
+    let edited = edited_with_half_extent(scene, truth(), half);
+    let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
+    let track = with_keypoints(&track, Some(seen));
+    (edited, track)
+}
+
+/// Every view's pose holds its camera moved across its line of sight from
+/// where the photograph was taken, in four directions, so that the point
+/// projects 55, 60, 65 and 70 px from where the photograph shows it: more
+/// than two patch widths, and more than eight times the offset search's
+/// reach. Every keypoint is where its photograph shows the point. Read at
+/// the keypoints, the masked fit reads every view and settles on the plane,
+/// and moves no keypoint. Read at the projections, which is how the same
+/// track is read with its keypoints removed, no view shows the reference's
+/// content within the search's reach, and the fit does not settle on the
+/// plane.
+#[test]
+fn views_whose_poses_are_wrong_are_read_at_their_keypoints() {
+    let (mut scene, seen) = long_lens_scene();
+    for (i, centre) in four_views().iter().enumerate() {
+        let sight = (WORLD.coords - Vector3::from(*centre)).normalize();
+        let (a, b) = basis(sight);
+        let turn = (40.0 + 90.0 * i as f64).to_radians();
+        let px = 55.0 + 5.0 * i as f64;
+        let by = (a * turn.cos() + b * turn.sin()) * (px * DISTANCE / LONG_FOCAL);
+        scene.displace_camera(i, by);
+    }
+    let (edited, track) = long_lens_track(&scene, &seen);
+    let (turned, report) = run(&scene, &edited, &track, &given());
+    let fit = fit_of(&report);
+    // The offset search's reach, in px of a photograph facing the plane.
+    let spacing = fit.spacing.expect("a view saw the plane");
+    let reach_px = f64::from((fit.side / 12).max(3)) * spacing * LONG_FOCAL / DISTANCE;
+    for (i, &at) in seen.iter().enumerate() {
+        let off = distance_px(at, scene.project(i, WORLD));
+        assert!(off > 2.0 * PATCH_WIDTH_PX, "view {i} is {off} px off");
+        assert!(off > 8.0 * reach_px, "view {i}: {off} px, reach {reach_px}");
+    }
+    assert!(fit.outcome.converged(), "{fit}");
+    assert_eq!(fit.views.len(), 3);
+    assert_eq!(fit.fit_views, 3, "{fit}");
+    let patch = fit.patch.expect("the reference sees the patch");
+    assert!(patch.mask > 0.9, "{fit}");
+    // Half a degree is the bar of the same plane read through right poses.
+    // A slid patch stands at the centre's distance from its camera along
+    // the line of sight, which is `tan² α` further along the keypoint's ray
+    // than the photographed point, `α` the angle between the two: at most
+    // (70 / 1600)², 0.2%, here, a change of scale that moves the edge of
+    // the read square by under a tenth of a sample.
+    let after = degrees(patch_frame_of(&turned).normal(), truth());
+    assert!(after < 0.5, "{after}° off\n{fit}");
+    for (before, after) in track.observations.iter().zip(&turned.observations) {
+        let keypoint = |o: &Observation| o.track.as_ref().and_then(|m| m.keypoint);
+        assert_eq!(keypoint(before), keypoint(after));
+    }
+
+    let bare = with_keypoints(&track, None);
+    let (turned, report) = run(&scene, &edited, &bare, &given());
+    let fit = fit_of(&report);
+    let after = degrees(patch_frame_of(&turned).normal(), truth());
+    // Three times the bar above. It ends 13 degrees off where this was
+    // written, further than it started: cells matched by chance, at a ZNCC
+    // over the floor, turn it.
+    assert!(after > 1.5, "{after}° off\n{fit}");
+}
+
+/// Where every keypoint is at its pose's projection of the point, reading
+/// the views at their keypoints is reading them at the projections. A view
+/// with no keypoint is read at the projection, so the fit of the track is
+/// the fit of the same track with one keypoint removed and with all of them
+/// removed, to within a millionth of a degree and with the same views,
+/// rounds and classes. The fit's own σ is some tenths of a degree, and the
+/// slide onto an exact keypoint is the rounding of one ray. Were the view
+/// with no keypoint left out, the fit would be that of two views against
+/// the reference, not three.
+#[test]
+fn keypoints_at_the_projections_read_as_the_projections_do() {
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
+    for observation in &track.observations {
+        let keypoint = observation.track.as_ref().and_then(|m| m.keypoint);
+        let [x, y] = keypoint.expect("a point's observation has a keypoint");
+        let at = scene.project(observation.image as usize, WORLD);
+        assert!(distance_px([f64::from(x), f64::from(y)], at) < 1e-4);
+    }
+    let (_, report) = run(&scene, &edited, &track, &given());
+    let anchored = fit_of(&report);
+    assert!(anchored.outcome.converged(), "{anchored}");
+    assert_eq!(anchored.fit_views, 3, "{anchored}");
+    let mut one_bare = track.clone();
+    one_bare.observations[anchored.views[0]].track = None;
+    for bare in [one_bare, with_keypoints(&track, None)] {
+        let (_, report) = run(&scene, &edited, &bare, &given());
+        let projected = fit_of(&report);
+        let apart = degrees(
+            Vector3::from(anchored.normal),
+            Vector3::from(projected.normal),
+        );
+        assert!(apart < 1e-6, "{apart}° apart\n{anchored}\n{projected}");
+        assert_eq!(anchored.reference, projected.reference);
+        assert_eq!(anchored.views, projected.views);
+        assert_eq!(anchored.fit_views, projected.fit_views);
+        assert_eq!(anchored.outcome, projected.outcome);
+        assert_eq!(anchored.steps_deg.len(), projected.steps_deg.len());
+        assert_eq!(anchored.member_cells, projected.member_cells);
+        let classes = |fit: &MaskedPlaneFit| fit.state.as_ref().map(|s| s.classes.clone());
+        assert_eq!(classes(anchored), classes(projected));
+    }
+}
+
+/// Through right poses, a keypoint that is not where its photograph shows
+/// the point has its view read in the wrong place, and the fit follows the
+/// keypoint as it would under a pose that projects the point wrongly. Every
+/// keypoint is 1 px from its projection, each in another direction, at a
+/// focal length of 200 px. The slid squares then stand off the plane and
+/// change each render's scale by at most `tan α · tan θ`, `α` the angle of
+/// 1 px and `θ` the 25 degrees between a view and the normal: 0.2%. The fit
+/// reads every view and ends within 0.3 degrees of the plane: 0.11 where
+/// this was written, and 0.03 with the keypoints at the projections.
+#[test]
+fn keypoints_a_pixel_off_their_projections_turn_the_fit_little() {
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
+    let off: Vec<[f64; 2]> = (0..scene.len())
+        .map(|i| {
+            let [x, y] = scene.project(i, WORLD);
+            let turn = (40.0 + 90.0 * i as f64).to_radians();
+            [x + turn.cos(), y + turn.sin()]
+        })
+        .collect();
+    let track = with_keypoints(&track, Some(&off));
+    let (turned, report) = run(&scene, &edited, &track, &given());
+    let fit = fit_of(&report);
+    assert!(fit.outcome.converged(), "{fit}");
+    assert_eq!(fit.fit_views, 3, "{fit}");
+    let after = degrees(patch_frame_of(&turned).normal(), truth());
+    assert!(after < 0.3, "{after}° off\n{fit}");
 }

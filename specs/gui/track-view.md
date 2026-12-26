@@ -1254,7 +1254,8 @@ Normal first, then renders every chosen `in` view on that plane over a square
 three patch widths across, classes small cells of the square by whether the
 views agree on one height for them near the plane, and fits the plane to the
 member cells connected to the centre, round by round, turning the patch to
-where the rounds end. It reads no keypoint and moves no sighting. Its version is
+where the rounds end. It reads each view at its keypoint, as *Grown Plane
+Normal* does, and moves no sighting. Its version is
 `Masked-plane normal of <label>`, and its Action Log row adds the step's own
 report: what the Grown Plane stage did (or that it was skipped for the per-cell
 state given or for the measured patch surface), how the masked fit ended and after how

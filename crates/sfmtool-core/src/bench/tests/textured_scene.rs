@@ -140,8 +140,17 @@ pub(super) fn plane(
 /// Every image of `scene` observing one point at `WORLD`, on a patch facing
 /// `facing`.
 pub(super) fn edited_of(scene: &Scene, facing: Vector3<f64>) -> EditedReconstruction {
+    edited_with_half_extent(scene, facing, HALF)
+}
+
+/// [`edited_of`] with a patch of half-extent `half`.
+pub(super) fn edited_with_half_extent(
+    scene: &Scene,
+    facing: Vector3<f64>,
+    half: f64,
+) -> EditedReconstruction {
     let (_, up) = basis(facing);
-    let patch = OrientedPatch::from_center_normal(WORLD, facing, up, [HALF, HALF]);
+    let patch = OrientedPatch::from_center_normal(WORLD, facing, up, [half, half]);
     let observing: Vec<u32> = (0..scene.len() as u32).collect();
     EditedReconstruction::new(Arc::new(fixture_of(scene, WORLD, 1.0, &observing, &patch)))
 }

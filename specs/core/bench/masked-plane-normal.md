@@ -6,7 +6,9 @@ masked-plane normal estimates that normal from a wider area than the patch
 covers, using only the parts of that area that lie on the patch's plane. It
 first runs the grown-plane normal, which fits one plane to the photographs over
 the patch itself. It then renders every photograph that sees the point onto
-that plane over a square three times as wide as the patch, cuts the square into
+that plane over a square three times as wide as the patch, each photograph
+about the point's keypoint in it, the place where that photograph sees the
+patch's centre, cuts the square into
 small overlapping cells, and measures in each cell how far each photograph's
 render is displaced from a reference photograph's. A cell whose displacements
 fit one height above the plane, and whose height is near zero, is a **member**
@@ -14,8 +16,12 @@ of the plane; a cell at another height, or with no consistent height, is left
 out. The plane's tilt is fitted to the member cells connected to the patch's
 centre, the plane is turned by part of that tilt, and the reading is repeated
 on the turned plane until the tilt left is small. Moving neither the patch's
-centre nor any of the point's image positions, it turns the patch to the plane
-it ends on.
+centre nor any of the point's keypoints, it turns the patch to the plane
+it ends on. It reads the keypoints, as the grown-plane normal does: a
+photograph is read where its keypoint says it shows the point, not where its
+camera's pose projects the point, so the step needs the keypoints to be right
+and does not need the poses to put the point on them
+(§ [Where a view is read](#where-a-view-is-read)).
 
 It is a bench step, `sfmtool_core::bench::masked_plane_normal`: it takes an
 editable track at the track stage, as the bench's other normal step does
@@ -246,8 +252,16 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   does not check that the state was read on this patch's placement; a caller
   that keeps states keeps that rule (the viewer hands a state out only while
   the track carries the patch frame the step left it at, § "The toolbar"
-  of [../../gui/track-view.md](../../gui/track-view.md)). The state is held in
-  memory only: no file format stores it.
+  of [../../gui/track-view.md](../../gui/track-view.md)). The placement
+  includes the keypoints: a state's cells were read with each view at its
+  keypoint (§ [Where a view is read](#where-a-view-is-read)), and the state
+  records no keypoint, as it records no centre, pose or view, so the step
+  cannot tell a state read at other keypoints from one read at these. Given
+  such a state, the first round continues the hysteresis from classes read
+  at the earlier keypoints and fits the cells selected then, and each later
+  round classes the cells from its own reading. The state is held in
+  memory only: no file format stores it, so no state read by a build that
+  placed the views by projection is ever given to this one.
 - **A measured patch surface in its own frame is continued from.** Under
   `GrownPlaneFirst`, with no state the step can use, the Grown Plane stage is
   also skipped where the track carries a measured patch surface stated against
@@ -387,13 +401,137 @@ their parallax directions, which is what fixes a height. A view more than
 `MAX_VIEW_ANGLE_DEG` from a round's plane is not rendered in that round; a
 round whose reference is not rendered ends the fit (`NoReference`).
 
+### Where a view is read
+
+A keypoint marks where its photograph sees the patch's centre
+([editable-track.md](editable-track.md) § "Placing, sizing and turning by
+hand", and the **keypoint** entry of [../../GLOSSARY.md](../../GLOSSARY.md)). Where a view's keypoint is
+not at the projection of the centre, that photograph sees the patch slid
+across its line of sight until its centre is on the keypoint's ray, at `q_k`,
+the point where that ray meets the plane through the centre that faces the
+camera. Every view the step reads is read on that **slid patch**
+(`OrientedPatch::seen_at_keypoint`): the round's read square, moved so that
+its centre is at `q_k`, is the square view `k` is rendered through. The
+reference view has a keypoint and is read at it like the others. The slide
+moves the centre alone, by an amount that depends on the centre, the camera
+and the keypoint and not on the plane, so `q_k` is one point through every
+round, each round turns view `k`'s square about `q_k`, and the slid squares
+are parallel copies of one square with one normal, one pair of axes and one
+sample spacing. A keypoint any distance from the projection is carried into
+the fit this way; nothing has to find the view's content again.
+
+The keypoints are the track's as the step is given it: the Grown Plane
+stage moves none, and neither does the masked fit.
+
+What is read at the slid patch of each view:
+
+- **its crop** of the read square, by ZNCC and by colour alike (the colour
+  reading takes the same render into the common colour space), in the
+  rounds and in the surface's reading over every `in` view;
+- **its angle to the round's plane**, which `MAX_VIEW_ANGLE_DEG` and the
+  surface's continuity rule read, and whether the plane projects into its
+  camera there: both are taken from the camera's centre to `q_k`;
+- **its pixel size on the patch**, from which the read square's sample
+  spacing is laid (§ [The read square and its cells](#the-read-square-and-its-cells)):
+  the square facing the view is put at `q_k`;
+- **its parallax**: the ray slope of view `k` at a cell is taken at the
+  cell's place on view `k`'s slid square (§ [One cell in one view](#one-cell-in-one-view)).
+
+The Grown Plane stage, the texel renders that decide the surface's
+membership, the colour rule's renders and the reading the step ends with
+read each view at its keypoint by the same slid patch
+([grown-plane-normal.md](grown-plane-normal.md), § "Which texels are the
+surface", § "The colour rule"), so from its first stage to the rows it
+writes the step reads one square per view.
+
+What is not read there:
+
+- **The choice of views and of the reference**, and the mean viewing
+  direction that says which way the plane faces, read each camera's
+  direction from the patch's centre. They decide which views are read and
+  not where a view is read, a direction a few degrees off chooses views as
+  well spread, and directions taken from the slid patches would let the
+  keypoints' noise decide between two views at equal angles.
+- **The read square's axes** come from the reference camera's up direction,
+  which is a direction and has no place.
+- **The first two visibility rules** (§ "Visibility bits") test the stored
+  surface where the frame puts it, through each camera's pose, as
+  `surface_seen_texels` does for every reader of a stored surface.
+
+**A view with no keypoint**, or whose keypoint's ray gives no slid patch (a
+ray at or past a right angle to the line of sight, or a camera at the
+centre), is read on the square as it stands, at the centre's projection.
+That is what `seen_at_keypoint` gives such a view everywhere a tile is cut,
+the surface's texel renders included, so the fit and the surface read the
+view through one square. The view stays in `MaskedPlaneFit::views`, and its
+offset search (§ [One cell in one view](#one-cell-in-one-view)) finds its
+content where the pose puts it within that search's reach. Where the pose is
+further off, its cells are not measured and it gives the fit nothing. The
+Grown Plane stage leaves such a view out instead
+([grown-plane-normal.md](grown-plane-normal.md)), because it has no search
+to find the view's shift with.
+
+**Where every keypoint is at the projection of the centre** the slid
+squares are the square as it stands, and the fit is what it is with the
+views read at the projections.
+
+**What the poses decide.** A keypoint says where a photograph shows the
+point, and the poses say how the views stand to one another. The normal the
+step gives is the one that fits both as they are, so it is estimated against
+the poses the reconstruction holds and changes as they do: a keypoint
+localization places the keypoints against the patch as the step turned it
+([patch-keypoint-localization.md](../patch/patch-keypoint-localization.md)),
+a later pose refinement fits the poses to those keypoints, the next normal
+is estimated through the refined poses, and the normals and the poses
+improve each other in turns. The step moves no camera (§ "Non-goals"). The
+poses are read in three places:
+
+- The slid square stands at the centre's distance from the camera, in the
+  plane facing it. Where the photograph was taken from a camera displaced
+  across its line of sight from its pose, the photographed surface is nearer
+  along the keypoint's ray by `tan² α` of that distance, `α` the angle at the
+  camera between the keypoint's ray and the line to the centre. The view's
+  render differs in scale by that share: 0.2% for a keypoint 70 px from the
+  projection at a focal length of 1,600 px, 9% for 60 px at 200 px.
+- A pose whose camera is turned by `θ` from the one the photograph was taken
+  with renders the plane as the true camera would render a plane turned by
+  `θ` about the camera, so that view's render differs from the reference's
+  by more than a shift, and the view moves the tilt fit: the normal is the
+  one that fits the turned pose.
+- The parallax of a cell is computed from the poses' camera centres
+  (§ [One cell in one view](#one-cell-in-one-view)), so the baseline between
+  two poses scales the heights the cells are given and decides which cells
+  are off the plane.
+
+So a pose that puts its camera in the wrong place across its line of sight
+leaves the normal where right poses put it, to the scale above (the
+wrong-pose test, § "Testing"), and a pose that is turned, or that changes
+the directions between the cameras, changes the normal.
+
+**A keypoint that is not where its photograph shows the point.** The step
+takes the keypoints as right. It cannot tell a keypoint that is off from a
+pose that projects the point in the wrong place: either way the view is read
+at the keypoint. Where the pose is right and view `k`'s keypoint is off by
+the angle `α` at the camera, the slid square stands off the round's plane by
+`a_k · n`, with `a_k = q_k − c` and `n` the plane's normal, so the view's
+render of the plane differs in scale by at most `tan α · tan θ`, `θ` the
+view's angle to the normal, to first order in `α`, and the fit's normal
+turns with it. On the plane of the tests through right poses, with the
+patch 25 px wide at a
+focal length of 200 px, every keypoint 1 px from its projection, each in
+another direction, leaves the fit 0.11° off the plane, where keypoints at
+the projections leave 0.03° (§ "Testing"). The fit's σ does not include a
+keypoint's error. Before the step read keypoints, a keypoint's error did
+not reach the fit.
+
 ### The read square and its cells
 
 The read square is centred on the patch's centre, `read_half_extents` patch
-half-extents to a side-half. Its sample spacing is set once per call, at about
+half-extents to a side-half, and each view reads it slid onto that view's
+keypoint (§ [Where a view is read](#where-a-view-is-read)). Its sample spacing is set once per call, at about
 one photograph pixel of the finest view: `finest` is the largest half-size of
 the patch over every `in` view, each measured on a square of the patch's
-half-extent facing that view (the square root of the area its half-vectors span
+half-extent facing that view at the centre of its slid patch (the square root of the area its half-vectors span
 in the photograph), and the square is `2 · read_half_extents · finest` samples a
 side, made even and kept between `MIN_READ_SAMPLES` and a cap. The cap is twice
 the patch resolution over the read square: a patch of `resolution` samples a
@@ -420,11 +558,13 @@ the normal, so that every round reads the same cells of the plane's own frame
 whatever the start's in-plane turn.
 
 Each view is rendered onto the round's plane as an oriented patch with the
-square's frame, through the view's camera model
+square's frame, slid onto the view's keypoint, through the view's camera model
 ([camera/warp_map.rs](../../../crates/sfmtool-core/src/camera/warp_map.rs)), so
 lens distortion, a fisheye's included, is taken out and each render shows the
 photograph as it would look on that plane. All the views share one grid, so a
-shift is in one unit across them. Where the plane is right, the views' renders
+shift is in one unit across them, and a sample of the grid is the same place
+of the patch in every view: so many samples from the centre, which each view
+puts at its own keypoint. Where the plane is right, the views' renders
 of the surface on it line up, and what displacement is left measures a height
 off the plane.
 
@@ -437,8 +577,17 @@ cells' search.
 
 Each view is first moved by its own offset: the central third of the
 reference's patch square is searched for in the view's render, and its best
-whole shift refined along each axis by a parabola. That offset takes up the
-point's own error along the view's ray, which the plane does not model. Then
+whole shift refined along each axis by a parabola. Both renders are at their
+views' keypoints, so the offset is only what the keypoints leave: how far
+the view's keypoint is from the place in its photograph that shows what the
+reference's keypoint marks, with what the slid square's distance from the
+camera leaves at the centre (§ [Where a view is read](#where-a-view-is-read)).
+The search reaches `max(side / 12, 3)` samples, a quarter of the patch's
+width at the default read square. That is a bound on how far apart two
+keypoints may put the same surface, not on how far a pose may project the
+centre from a keypoint: a view whose keypoint is off its content by more
+has few cells measured, as the grown-plane normal leaves out a view whose
+keypoint is off by more than its growth recovers. Then
 each cell's template from the reference is searched for in the moved render,
 every whole shift within `CELL_REACH` samples scored by zero-normalised cross
 correlation (ZNCC) from summed-area tables, the best refined along each axis on
@@ -464,13 +613,21 @@ stripes.
 
 The **parallax** of a cell in a view is how far its content moves in that
 view's render, relative to the reference's, per scene unit of height above the
-plane: the difference of the two cameras' in-plane ray slopes at the cell.
+plane: the difference of the two cameras' in-plane ray slopes at the cell,
+each slope taken where its view reads the cell, at the cell's place on that
+view's slid square. With `a_k = q_k − c` the move of view `k`'s slid square
+from the centre `c`, the ray of view `k` at the cell whose place on the
+round's plane is `p` runs from `p + a_k` to the camera's centre `C_k`, which
+is the ray from `p` to `C_k − a_k`; the code keeps `C_k − a_k` per view.
+Where the keypoints are at the projections every `a_k` is zero and the
+slopes are those at `p`.
 
 ### One height per cell
 
 Each view's measured shifts are first recentred on their median over the
 patch's own cells (at least three), since the plane predicts the same shift
-everywhere on it and the median takes out what remains of the view's offset.
+everywhere on it and the median takes out what remains of the view's offset
+after its keypoint and its offset search.
 Each cell's height `h` is then the weighted least-squares fit of
 `e_k = h · b_k` over the views `k` that measured it, `e_k` the recentred shift,
 `b_k` the parallax and the weight the information; its σ is `1 / √(Σ bᵀ W b)`,
@@ -513,6 +670,12 @@ The tilt `g` is a height gradient along the square's axes: the plane's normal
 of the mask at in-plane position `p` gives two equations,
 `e_k(p) = o_k + (g · p) b_k(p)`: the recentred shift is the view's remaining
 offset `o_k` plus the parallax of the height the tilted plane puts the cell at.
+`p` is the cell's position from the read square's centre, which each view
+reads at its own slid centre `q_k`. A tilt turns every view's slid square
+about its own `q_k`, so it puts the cell at the height `g · p` in every view,
+and the slide adds no term to the model: a track whose keypoints are at the
+projections is fitted as it is at the projections, and one whose keypoints
+are off them is fitted with the same equations about each view's `q_k`.
 The unknowns are `g` and every view's offset. Each row is weighted by the
 cell's information over `OVERLAP` times the noise scale squared (neighbouring
 cells share samples, so their information is not independent) and reweighted
@@ -719,8 +882,10 @@ colours are not consistent, and the colour model is what makes them so.
 
 The answer is turned to face as the given normal did, and the track is turned
 once, from the normal it was given to the answer, by the bench's tilt with its
-tilt cap, and read back, its bitmap rendered, as every normal step ends. No
-keypoint is read or written and the centre does not move.
+tilt cap, and read back, its bitmap rendered, as every normal step ends. The
+keypoints are read, as where each view is rendered
+(§ [Where a view is read](#where-a-view-is-read)); none is written, and the
+centre does not move.
 
 ## The measured patch surface
 
@@ -1260,7 +1425,11 @@ none has been varied one at a time.
   window the caller places, of which the nine-cell layout's `read_cell` is one
   case; `CellTemplate::from_window`); the tilt's covariance is the grown-plane
   normal's `schur_tilt`; the `in` views and the mean viewing direction are the
-  normal steps' shared helpers in `bench/normal.rs`. What is the step's own is
+  normal steps' shared helpers in `bench/normal.rs`; the slid patch a view
+  is read on is `OrientedPatch::seen_at_keypoint`, the function every tile
+  on the bench is cut through, called in `crops` on the round's read square
+  and on the probe a view's angle is measured at, and in `half_px` on the
+  patch. What is the step's own is
   in its submodules: `crops` (each round's grid and the views' renders on it),
   `common_plane` (the round's plane and its axes), `texture` (the structure
   tensors, the noise threshold, the information floor and Immerkaer's noise
@@ -1511,12 +1680,46 @@ of `MaskedPlaneReading`, is ignored with its reason; at the default start a
 usable state skips the Grown Plane stage and the patch stays within 0.2°, while
 an unusable one leaves the stage to run; a start 89° off, which puts every view
 past the view-angle bar, ends `NoReference` with the start kept; and a bearing,
-bad options and a cancel are refused or stop the step.
+bad options and a cancel are refused or stop the step. Reading at the
+keypoints is tested there on the same plane, under a texture of smooth noise
+that repeats nowhere, photographed by four cameras of
+a focal length of 1,600 px, each pose then given a camera centre moved
+across its line of sight so that it projects the point 55 to 70 px, more
+than two patch widths and more than eight times the offset search's reach,
+from where the photograph shows it, with every keypoint where its
+photograph shows the point: from 6° off, the masked fit reads all three
+views against the reference and settles within half a degree, the bar of
+the same plane through right poses, since the slid squares' distance changes
+a render's scale by at most 0.2% there, and moves no keypoint; the same
+track with its keypoints removed, which is read at the projections, ends
+more than 1.5° off the plane, three times that bar (13° where the test was
+written, further off than it started, turned by cells that match by chance
+at a ZNCC over `MIN_VIEW_ZNCC`). The texture is noise because a sum of
+plane waves, which the other scenes' texture is, still correlates with
+itself 60 px away in the waves whose phases happen to agree there, and a
+fit read at the projections then follows those waves to the plane. And on
+the scene of right
+poses, where every keypoint is within 10⁻⁴ px of its projection, the fit of
+the track is the fit of the same track with one keypoint removed and with
+all of them removed, each view with no keypoint being read at the
+projection, within 10⁻⁶ degrees and with the same reference, views, outcome,
+rounds, member cells and classes; a view left out for having no keypoint
+would give the fit of two views against the reference, not of three. And
+with every keypoint 1 px from its projection, each in another direction,
+the fit reads all three views against the reference and ends within 0.3°
+of the plane (§ [Where a view is read](#where-a-view-is-read)).
 
 The renders are tested in
 [masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):
 a view too oblique to the plane or centred at the point is left out, the grid's
-axes come from the patch's, and the renders of a photographed plane line up.
+axes come from the patch's, and the renders of a photographed plane line up;
+and a view whose pose holds its camera 0.2 scene units across its line of
+sight from where the photograph was taken, 10 px of the point's projection,
+lines up read at its keypoint as it does through the right pose, with its
+camera standing against the grid within the slide's second order of where
+the photograph was taken from, and read with no keypoint differs from the
+first view's crop by more than three quarters of what a crop moved two
+samples does.
 The structure tensor of a ramp, the noise threshold, the information floor and
 the Immerkaer estimate, on white noise over a slope, are tested in
 [masked_plane/texture/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/texture/tests.rs).
@@ -1730,7 +1933,15 @@ the colour limit as observation indexes.
   self-similarity are ZNCC readings at every point, as the file's columns
   say.
 - **Moving the centre or the keypoints.** It turns the patch about its centre
-  and moves neither, like the grown-plane normal.
+  and moves neither, like the grown-plane normal. It reads the keypoints and
+  takes them as right.
+- **Correcting a pose.** The step moves no camera. It reads each view at
+  its keypoint, so a pose that projects the point in the wrong place does
+  not misplace the view, and it estimates the normal against the poses as
+  they stand: the direction and the distance each pose reads its view from
+  are part of the estimate
+  (§ [Where a view is read](#where-a-view-is-read)), and the normal improves
+  as the poses do.
 - **A curved surface model.** It fits one plane to the cells on it and leaves
   out the rest; it does not fit curvature.
 - **Storing the per-cell state.** The state lives in memory, in the caller's

@@ -3101,7 +3101,9 @@ plane's tilt to the **member** cells (those whose height fits every view and
 is near zero) connected to the centre, in damped rounds until the tilt left is
 small. It reports `NormalEstimate::MaskedPlane`, with the Grown Plane stage's
 report, the masked fit's outcome and the per-cell state a later call on the
-same patch can start from. It reads no keypoint. In a reconstruction that
+same patch can start from. It reads each view at its keypoint, on the slid
+patch that view sees, as `grown_plane_normal` does, and writes no keypoint.
+In a reconstruction that
 holds patch surfaces it also measures the patch's surface, turns the patch to
 the surface's plane at its centre where that plane's slope is significant, and
 puts the surface on the track it returns, which a commit then writes (§ "The
