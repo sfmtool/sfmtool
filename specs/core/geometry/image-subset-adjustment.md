@@ -220,7 +220,8 @@ with a σ. σ is the last pass's, read at its solve's residuals.
 adjusted points, held, every other row read as unplaced, and judged fitting
 or stuck at the [placement noise level](#the-placement-noise-level) σ′. An
 image with fewer than `min_observations` observations of adjusted finite
-points keeps its pose and is reported `Unconstrained`. Then every point that is not adjusted
+points keeps its pose and is reported `Unconstrained`. Then every point that
+is not adjusted
 is triangulated from its observations in the **posed images**: the subset's
 images the passes left fitting and the other images whose refinement ended
 `Fitting`. A stuck, unconstrained or unconverged image's pose is not one to
@@ -323,9 +324,10 @@ gives more badly placed images
 
 **No count of observations is asked beyond `min_observations`.** An image
 judged from few observations is wrongly called fitting more often than one
-judged from many, but no bound on the count, or on the share of the image's
-observations that are of adjusted points, was found that follows from what a
-pose needs and leaves the rightly placed images in
+judged from many, but no bound on the count, on the share of the image's
+observations that are of adjusted points, or on the displacement its pose's
+covariance predicts was found that follows from what a pose needs and leaves
+the rightly placed images in
 ([measurements](image-subset-adjustment-measurements.md#the-evidence-an-image-is-placed-from)).
 The report gives each image's `observations_of_finite_points` and
 `inliers_after`, which a caller can test.

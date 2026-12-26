@@ -210,7 +210,8 @@ threshold read at the pose the refinement reached. The image subset
 adjustment reads the inlier counts and this test at a noise level of its own,
 its [placement noise
 level](image-subset-adjustment.md#the-placement-noise-level), since the σ
-its points were placed at understates the noise of the images it refines. An image whose
+its points were placed at understates the noise of the images it refines. An
+image whose
 last solve ran out of its budget is `NotConverged`.
 
 **The report.** `start_cost` and `cost` are one function at two poses: the
