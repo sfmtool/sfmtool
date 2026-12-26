@@ -192,6 +192,13 @@ needs its index adopted by hand or built again. The index describes the
 workspace's `.sift` files, not one reconstruction, so it moves to the
 workspace, and the clusters file built from it moves with it.
 
+The maintainer has since decided that an index is identified by its set of
+images, so for the SIFT index the key and place in
+[workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
+stand in place of the ones below; the filtered search and the clusters file's
+place are open there. The maintainer has also decided that a step builds a
+missing index itself, which removes *Build Index Files*.
+
 - **Where they live.** A workspace's index files are under
   `<workspace>/indexes/`, named after the last component of the feature folder
   the `.sift` files are in: `<feature_type>-<hash>-sift-index.kdf` and

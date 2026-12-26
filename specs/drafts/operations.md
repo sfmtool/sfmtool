@@ -1831,6 +1831,10 @@ does not change.
   two ops, or give each a `Replaces` port of a new object type for the
   node's attached file set (its `.sift` files, its index and its
   cluster-patches file), which states the reason in the type. Not decided.
+  The question goes away if both builds do: the maintainer has since decided that
+  a run builds what it needs, and
+  [workspace-cache.md § "Building on demand"](workspace-cache.md#building-on-demand)
+  proposes to remove the two operations.
 - **How the CLI spells a binding.** An op choice and its settings are the text
   form `[OP][,KEY=VALUE]...` ([params.md](../params.md#the-text-form)), which
   sets every param. How a pair says that its value comes from an earlier step

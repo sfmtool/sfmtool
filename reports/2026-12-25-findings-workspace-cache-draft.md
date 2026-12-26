@@ -12,3 +12,5 @@ Findings made while writing the draft
 - Proposed fix: say "the reconstruction's SIFT index" in each place, unless the index moves to the workspace first, as [`specs/drafts/hand-driven-reconstruction.md`](../specs/drafts/hand-driven-reconstruction.md) § "The workspace's index files" proposes.
 - Effort: small.
 - Risk: low: text only, though a test that compares the op's doc text would change with it.
+
+> _Status (2026-12-25): **Needs decision** — the maintainer has decided that the index becomes the workspace's ([`specs/drafts/workspace-cache.md`](../specs/drafts/workspace-cache.md) § "The SIFT index per workspace", PR #1893). Until that is built the sentences are still wrong about the code. The choice is whether to correct them now, or leave them until the index moves and check them then._
