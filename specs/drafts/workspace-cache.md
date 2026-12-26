@@ -965,7 +965,8 @@ today it asks the geometry alone, and it can add other observations for it.
 - **Two processes** would both do the work, as for a mipmap. Neither sees a half
   written file, and the last rename wins. For an index this repeats minutes of
   work and gigabytes of memory, which a mipmap does not. A lock file would avoid
-  it, and nothing in sfmtool uses one, so the draft proposes none.
+  it. No writer of a workspace's files uses one (the viewer locks only its
+  temporary demo workspaces), so the draft proposes none.
 - **A workspace that cannot be written.** A mipmap is then held in memory. The
   searches take a forest that is read from a file (`LazyKdForestU8`), so the same
   is not possible for an index without changing them. The draft proposes the
