@@ -458,7 +458,8 @@ projects the patch as a direction, the evaluation reads it as a bearing, and
 the record is written with `w = 0` and a zero normal, as a commit writes a
 bearing. The descriptor search's query reads the observation's pixel and the
 index and nothing of the point, so it asks the same of a bearing as of a finite
-point, and its candidates are placed as the geometry's are. Nothing in the function divides by `w`.
+point, and its candidates are placed as the geometry's are. Nothing in the
+function divides by `w`.
 
 ### Points that are skipped
 

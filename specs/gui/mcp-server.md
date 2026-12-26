@@ -6171,7 +6171,8 @@ version"). The sentence carries the counts of the op's values: the observations
 added, the points that gained one out of the points searched, the candidates,
 what each source added or why the SIFT index was not asked, how many of the
 added the geometry moved, how far, and how many images it refused at the edge
-of its search, how many the descriptor search moved and how far, and the points skipped by reason. The reply's `values` has them
+of its search, how many the descriptor search moved and how far, and the points
+skipped by reason. The reply's `values` has them
 by name, and `get_op_values` gives what became of each point. A run that adds
 no observation makes a version that holds the same reconstruction, and answers
 `changed: false` with the same sentence. What § "`prune_covered_observations`"

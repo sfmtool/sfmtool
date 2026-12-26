@@ -265,8 +265,8 @@ pub enum ExpandTrackViewsOutcome {
         /// centre's projection, where the geometry's search starts, than the
         /// largest reprojection error the track's thresholds take in, by the
         /// distance a reprojection error is, which on an `EQUIRECTANGULAR`
-        /// camera goes the shorter way round the panorama. They are counted whether or not the evaluation took the
-        /// candidate in.
+        /// camera goes the shorter way round the panorama. They are counted
+        /// whether or not the evaluation took the candidate in.
         source_disagreements: usize,
         /// How many of the added observations stand where the geometry found
         /// the patch half a texel or more from the patch centre's projection.

@@ -2639,7 +2639,8 @@ At the track stage that pixel is then corrected against the photograph
 is the one everything that draws an observation uses: the track stage's keypoint,
 else the cluster stage's refined position or its seed. There is no third source:
 the query takes no reconstruction to project the track's point with, so an
-observation with neither is refused rather than guessed at. The shape falls through the same order `add_observation` does: the
+observation with neither is refused rather than guessed at. The shape falls
+through the same order `add_observation` does: the
 observation's own, else the cluster's reference's, else the identity.
 
 **An image the track already names is left alone**, whatever the verdict on it.
