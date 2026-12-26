@@ -410,8 +410,51 @@ observation with its keypoint; and the thresholds. It has no origin, so
 writing it creates a point. Before the move its verdicts are handed back to
 the thresholds and its `out` observations are dropped, as Surface Tiling Mode
 does, since an observation refused for the parent's ground is not a refusal
-about the candidate's. The move carries each kept observation's keypoint by
-the displacement and turns `out` any that leaves its photograph.
+about the candidate's.
+
+The move gives the candidate its keypoints, and they come from the parent's
+masked-plane fit where that fit has an answer and from the displacement
+otherwise. The parent's last masked-plane normal reads a square three patch
+widths across and reports where each of its views' photographs shows each
+cell of it
+([core/bench/masked-plane-normal.md](../core/bench/masked-plane-normal.md#the-cells-positions-in-the-photographs)),
+and a candidate one patch width away is inside that square. `translate_patch`
+given those positions
+([core/bench/editable-track.md](../core/bench/editable-track.md#placing-sizing-and-turning-by-hand))
+carries the keypoint of the fit's reference by the displacement, which
+names a place in that photograph, and puts each other view of the fit where
+its own photograph shows that place. Those keypoints are measured on the
+surface as it is, so they hold where the surface has left the parent's
+plane within one step and where the poses are wrong, which is where a
+keypoint carried by the displacement is off. An observation that is not a
+view of the fit, and a view with too few matched cells about the place, is
+carried by the displacement, as every observation is where the parent has no
+usable fit. Either way a keypoint that leaves its photograph is turned
+`out`. The move's report counts the keypoints placed from the fit, and the
+run reports the count per candidate.
+
+This asks two things of the run:
+
+- **The parent's last masked-plane normal reports cell positions**
+  (`MaskedPlaneNormalOptions::report_cell_positions`), and the run keeps that
+  fit's positions with the accepted patch until every cell beside it has
+  been tried. The start patch has no such fit when the run begins, so the
+  run makes one of it first.
+- **The positions name the parent's observations by index, and must still
+  name them in the copy.** The step that follows the parent's last
+  masked-plane normal is a fit, which moves no keypoint, so the positions
+  are of the accepted parent. Dropping the copy's `out` observations
+  renumbers the ones kept, so the run states the positions for the copy
+  with each view's new index and leaves out the rows of dropped views
+  (`MaskedPlaneCellPositions` is stated field by field). The move checks
+  that the keypoints are where the fit read them and ignores positions that
+  fail, with the reason in its report, so a mistake here costs the placed
+  keypoints and does not place wrong ones.
+
+The centre is moved by the displacement on the parent's plane, and the
+sequence's first fit triangulates it from the keypoints. Whether the centre
+should start at the height the parent's fit gives the cells at that place
+is the "Placement" question of § "[Open questions](#open-questions)".
 
 The copy also carries its parent's patch surface, stated against the
 parent's frame, and a moved patch reads it from its own frame
@@ -483,9 +526,12 @@ for a person to look at.
 
 ### Following a slope or a bend
 
-A candidate is placed in its parent's plane with its parent's normal. Where
-the surface leaves that plane, the fit moves the centre to where the views
-agree and the normal step turns the patch, and the next candidate starts from
+A candidate is placed in its parent's plane with its parent's normal, with
+its keypoints where the parent's fit shows the place of the surface
+(§ "[What a candidate inherits](#what-a-candidate-inherits)"). Where
+the surface leaves that plane, the keypoints placed from the fit are already
+sightings of the surface and not of the plane, the fit moves the centre to
+where the views agree and the normal step turns the patch, and the next candidate starts from
 the turned frame. The sheet follows a curve one step at a time. How large a
 bend per step the fit and the normal step correct, from a start one patch
 width away, is not measured.
@@ -1018,7 +1064,9 @@ ended it, and each continuity test's reading on both sides of that edge.
   the height its parent's measured surface predicts there, extended as Fill
   Surface Gaps extends a surface toward a site. On the couch throw's roll
   the parent's plane is up to 0.38 patch widths from where the hand-laid
-  neighbour is.
+  neighbour is. The keypoints do not wait on this: they are placed from the
+  parent's fit, and the sequence's first fit triangulates the centre from
+  them.
 - **Revisiting**: whether sheet patches are measured again once their
   neighbours exist, as the band behind the frontier of
   [surface-co-solve.md](surface-co-solve.md) would, or whether the refit and

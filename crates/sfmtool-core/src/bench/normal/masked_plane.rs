@@ -45,6 +45,8 @@
 //! - `colour`: a view's reading of the cells by colour, and the policy for
 //!   a view the colour test flags;
 //! - `fit`: the tilt fitted to the selected cells;
+//! - `positions`: the reported cell positions read at a place between
+//!   cells, for a step that lays a patch beside this one;
 //! - `report`: the report's public types;
 //! - `surface`: the patch surface measured from the last plane's cells, in
 //!   a value that holds patch surfaces.
@@ -82,6 +84,7 @@ mod colour;
 mod common_plane;
 mod crops;
 mod fit;
+mod positions;
 mod report;
 pub(crate) mod surface;
 mod texture;
@@ -89,6 +92,7 @@ mod texture;
 #[cfg(test)]
 mod tests;
 
+pub use positions::MaskedPlaneCellPositions;
 pub use report::{
     MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneOutcome,
     MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,

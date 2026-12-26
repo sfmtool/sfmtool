@@ -49,10 +49,10 @@ pub use grown_plane::{
 #[cfg(test)]
 pub(in crate::bench) use grown_plane::{grown_plane_turning, Tuning as GrownPlaneTuning};
 pub use masked_plane::{
-    masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading, MaskedPlaneShares,
-    MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface,
-    MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
+    masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneCellPositions, MaskedPlaneColourTest,
+    MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading,
+    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneSurface, MaskedPlaneWarmStart, MASKED_PLANE_NORMAL,
 };
 
 /// The default patch resolution of the normal steps, samples a side: that of

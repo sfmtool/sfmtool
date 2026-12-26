@@ -222,8 +222,9 @@ fn anchor(
     pixel: [f64; 2],
     progress: &Progress<'_>,
 ) -> Result<EditableTrack, String> {
-    let (moved, _) = translate_patch_to_pixel(track, ctx.edited, Viewpoint::Observation(q), pixel)
-        .map_err(|e| e.to_string())?;
+    let (moved, _) =
+        translate_patch_to_pixel(track, ctx.edited, Viewpoint::Observation(q), pixel, None)
+            .map_err(|e| e.to_string())?;
     read(ctx, &moved, progress)
 }
 

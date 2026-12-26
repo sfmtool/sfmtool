@@ -27,6 +27,7 @@ use crate::reconstruction::ObservationReading;
 
 use super::evaluate::{bitmap_target, clear_row_scores, restate_reference_view};
 use super::fit::FitOptions;
+use super::normal::MaskedPlaneCellPositions;
 use super::stage::{set_stage, StageError};
 use super::track::{
     ClusterMeasurement, ClusterPayload, EditableTrack, Observation, Origin, PatchFileRows,
@@ -1616,7 +1617,14 @@ pub fn resize_patch(
             let (_, patch) = track_payload_mut(&mut next);
             patch.half_extent = [half_length, half_length];
         }
-        follow_centre(&mut next, edited, patch, Vector3::zeros(), patch.center);
+        follow_centre(
+            &mut next,
+            edited,
+            patch,
+            Vector3::zeros(),
+            patch.center,
+            &[],
+        );
         return Ok((
             next,
             ResizeReport {
@@ -1661,7 +1669,7 @@ pub fn resize_patch(
         // already left.
         *position = Some(center);
     }
-    follow_centre(&mut next, edited, patch, displacement, center);
+    follow_centre(&mut next, edited, patch, displacement, center, &[]);
     Ok((
         next,
         ResizeReport {
@@ -1903,6 +1911,28 @@ pub struct TranslateToPixelReport {
     /// The pixel that was asked for, when it sat off the photograph and was
     /// brought inside it. `None` for a pixel that named a place on the picture.
     pub clamped_from: Option<[f64; 2]>,
+    /// How many of the keypoints written were placed from the cell positions
+    /// given, and not carried ([`TranslateReport::from_cells`]).
+    pub from_cells: usize,
+    /// What became of the cell positions given
+    /// ([`TranslateReport::cell_positions`]).
+    pub cell_positions: CellPositionsUse,
+}
+
+/// What became of the masked-plane fit's cell positions a translation was
+/// given to place keypoints from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellPositionsUse {
+    /// None were given: every keypoint was carried.
+    NotGiven,
+    /// They are of the track as it was given, and each view of the fit with
+    /// an answer at the place the patch moved to has that answer as its
+    /// keypoint. That can be no view: a place outside the read square has no
+    /// answer.
+    Used,
+    /// They are not of the track as it was given, for the reason given, and
+    /// every keypoint was carried.
+    Ignored(&'static str),
 }
 
 /// Move the patch across its own plane until the square drawn from
@@ -1939,11 +1969,18 @@ pub struct TranslateToPixelReport {
 /// and [`Unmeasured::NoProjection`] as
 /// its reason, which is the truth about it: the patch is no longer in that
 /// photograph.
+///
+/// `cells` are [`translate_patch`]'s. Through a [`Viewpoint::Observation`]
+/// that is a view of the fit, the place the cell positions are read at is the
+/// pixel in that observation's photograph, so that sighting still lands
+/// under the pointer and the fit's other views are placed from it; through
+/// any other viewpoint the place is the one [`translate_patch`] reads.
 pub fn translate_patch_to_pixel(
     track: &EditableTrack,
     edited: &EditedReconstruction,
     viewpoint: Viewpoint,
     pixel: [f64; 2],
+    cells: Option<&MaskedPlaneCellPositions<'_>>,
 ) -> Result<(EditableTrack, TranslateToPixelReport), TrackEditError> {
     if !pixel.iter().all(|c| c.is_finite()) {
         return Err(TrackEditError::BadPixel(pixel));
@@ -1991,7 +2028,7 @@ pub fn translate_patch_to_pixel(
         }
     }
     let by = Vector3::new(offset.dot(&patch.u_axis), offset.dot(&patch.v_axis), 0.0);
-    let (next, slid) = translate_patch(track, edited, by)?;
+    let (next, slid) = translate(track, edited, by, cells, viewpoint.observation())?;
     // Where the pointer's square now sits. For a sighting that is its new
     // keypoint, which the move put on the pixel: its slid point was carried by
     // the offset onto the pointer's ray. For the patch as it stands it is the
@@ -2015,6 +2052,8 @@ pub fn translate_patch_to_pixel(
             placed: slid.placed,
             changed: slid.changed,
             clamped_from: pointed.clamped_from,
+            from_cells: slid.from_cells,
+            cell_positions: slid.cell_positions,
         },
     ))
 }
@@ -2046,6 +2085,14 @@ pub struct TranslateReport {
     /// `NO_EFFECT_FRACTION` of the patch's own half-length is a centre that
     /// stayed where it was.
     pub changed: bool,
+    /// How many of the keypoints written were placed from the cell positions
+    /// given, and not carried: the views of the fit with an answer at the
+    /// place the patch moved to, less the one whose carried keypoint names
+    /// that place. `0` unless [`Self::cell_positions`] is
+    /// [`CellPositionsUse::Used`].
+    pub from_cells: usize,
+    /// What became of the cell positions given.
+    pub cell_positions: CellPositionsUse,
 }
 
 /// Move the patch by `by`, read on its **own orthonormal axes** `[u, v, n]` in
@@ -2100,10 +2147,46 @@ pub struct TranslateReport {
 /// refused as [`TrackEditError::BadPixel`]; a moved centre whose squared
 /// distance from the origin is not finite is refused as
 /// [`TrackEditError::BadPlace`].
+///
+/// **With `cells`, a view of the fit is placed where its photograph shows the
+/// place the patch moved to.** `cells` are the cell positions of a
+/// masked-plane fit of `track` as it is given
+/// ([`MaskedPlaneFit::cell_positions_view`](super::MaskedPlaneFit::cell_positions_view)):
+/// where each view's photograph shows each cell of a square three patch
+/// widths across, measured in the photographs. Carrying is right where the
+/// surface is the patch's plane and the poses are right; the positions hold
+/// where the surface leaves the plane and where a pose is wrong. The place is
+/// named by the fit's reference: the pixel its keypoint is carried to. Each
+/// other view of the fit with an answer there
+/// ([`MaskedPlaneCellPositions::at_pixel`]) takes it as its keypoint, with
+/// the off-photograph rule a carried keypoint has; the reference, every
+/// observation that is not a view of the fit and every view with no answer
+/// are carried as with no `cells`. The centre, the frame, the verdicts' rule
+/// and the measurements are what they are with none.
+/// [`TranslateReport::from_cells`] counts the keypoints so placed. Positions
+/// that are not of `track` as it stands (`MaskedPlaneCellPositions::of_track`
+/// says what is checked) place nothing: every keypoint is carried and
+/// [`TranslateReport::cell_positions`] is [`CellPositionsUse::Ignored`] with
+/// the reason, as the masked-plane normal ignores a per-cell state that does
+/// not fit. With `None` every keypoint is carried.
 pub fn translate_patch(
     track: &EditableTrack,
     edited: &EditedReconstruction,
     by: Vector3<f64>,
+    cells: Option<&MaskedPlaneCellPositions<'_>>,
+) -> Result<(EditableTrack, TranslateReport), TrackEditError> {
+    translate(track, edited, by, cells, None)
+}
+
+/// [`translate_patch`], with the observation whose carried keypoint names the
+/// place `cells` are read at: `anchor` where it is a view of the fit, else
+/// the fit's reference.
+fn translate(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    by: Vector3<f64>,
+    cells: Option<&MaskedPlaneCellPositions<'_>>,
+    anchor: Option<usize>,
 ) -> Result<(EditableTrack, TranslateReport), TrackEditError> {
     let named = [by.x, by.y, by.z];
     if !named.iter().all(|c| c.is_finite()) {
@@ -2135,6 +2218,12 @@ pub fn translate_patch(
         moved: 0.0,
         placed: 0,
         changed: false,
+        from_cells: 0,
+        cell_positions: match cells.map(|cells| cells.of_track(track)) {
+            None => CellPositionsUse::NotGiven,
+            Some(Ok(())) => CellPositionsUse::Used,
+            Some(Err(why)) => CellPositionsUse::Ignored(why),
+        },
     };
     if asked == 0.0 || asked <= NO_EFFECT_FRACTION * patch.half_extent[0].abs() {
         return Ok((track.clone(), unchanged));
@@ -2162,7 +2251,14 @@ pub fn translate_patch(
         // `w = 1`, the unit bearing at `w = 0`.
         *position = Some(center);
     }
-    let placed = follow_centre(&mut next, edited, patch, displacement, center);
+    let from_cells = match (cells, unchanged.cell_positions) {
+        (Some(cells), CellPositionsUse::Used) => {
+            keypoints_from_cells(track, edited, patch, displacement, center, cells, anchor)
+        }
+        _ => Vec::new(),
+    };
+    let (placed, from_cells) =
+        follow_centre(&mut next, edited, patch, displacement, center, &from_cells);
     Ok((
         next,
         TranslateReport {
@@ -2170,9 +2266,86 @@ pub fn translate_patch(
             moved: (center - was).norm(),
             placed,
             changed: true,
+            from_cells,
             ..unchanged
         },
     ))
+}
+
+/// The keypoint each observation of `track` takes from `cells` under a move
+/// of the patch `was` by `displacement` to `centre`: `None` for an
+/// observation that is carried.
+///
+/// The place is the pixel the naming observation's keypoint is carried to,
+/// in that observation's photograph: `anchor`'s where it is a view of the
+/// fit, else the fit's reference's. That observation is carried, so it
+/// keeps the pixel that names the place, and every other view of the fit
+/// takes its answer there. No answer at all where the naming observation's
+/// carried keypoint does not project, and where its row has no place for it
+/// ([`MaskedPlaneCellPositions::at_pixel`]).
+fn keypoints_from_cells(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    was: &OrientedPatch,
+    displacement: Vector3<f64>,
+    centre: Point3<f64>,
+    cells: &MaskedPlaneCellPositions<'_>,
+    anchor: Option<usize>,
+) -> Vec<Option<[f64; 2]>> {
+    let mut from_cells = vec![None; track.observations.len()];
+    let naming = anchor
+        .filter(|&observation| cells.row_of(observation).is_some())
+        .unwrap_or(cells.reference);
+    let answers = (|| {
+        let observation = track.observations.get(naming)?;
+        let (camera, cam_from_world) = view_of(edited, observation.image).ok()?;
+        let keypoint = observation.track.as_ref().and_then(|m| m.keypoint);
+        let pixel = carried_keypoint(
+            &camera,
+            &cam_from_world,
+            was,
+            keypoint,
+            displacement,
+            centre,
+        )?;
+        cells.at_pixel(cells.row_of(naming)?, pixel)
+    })();
+    for (row, answer) in answers.into_iter().flatten().enumerate() {
+        let slot = cells
+            .observation_of(row)
+            .filter(|&observation| observation != naming)
+            .and_then(|observation| from_cells.get_mut(observation));
+        if let Some(slot) = slot {
+            *slot = answer;
+        }
+    }
+    from_cells
+}
+
+/// Where a step that moves the patch `was` by `displacement` to `centre`
+/// carries one sighting's `keypoint` in its photograph: the slid point
+/// carried with the patch, or the projection of `centre` for a sighting
+/// never localized. `None` where the keypoint's ray gives no slid point and
+/// where the carried point does not project.
+fn carried_keypoint(
+    camera: &crate::camera::CameraIntrinsics,
+    cam_from_world: &crate::geometry::RigidTransform,
+    was: &OrientedPatch,
+    keypoint: Option<[f32; 2]>,
+    displacement: Vector3<f64>,
+    centre: Point3<f64>,
+) -> Option<[f64; 2]> {
+    let project = |at: Point3<f64>| camera.project_homogeneous(cam_from_world, at.coords, was.w);
+    match keypoint {
+        // The slid point, carried with the patch.
+        Some(keypoint) => {
+            let at = [f64::from(keypoint[0]), f64::from(keypoint[1])];
+            was.carried_slide_center(camera, cam_from_world, at, displacement)
+                .and_then(project)
+        }
+        // Never localized, so there is no slid point.
+        None => project(centre),
+    }
 }
 
 /// Where a pixel named from one [`Viewpoint`] meets the square drawn there.
@@ -2382,12 +2555,13 @@ pub fn tilt_patch(
     }
     // The centre does not move, so no keypoint does: only a sighting never
     // localized is placed, at the centre's projection.
-    let placed = follow_centre(
+    let (placed, _) = follow_centre(
         &mut next,
         edited,
         patch_frame,
         Vector3::zeros(),
         patch_frame.center,
+        &[],
     );
     Ok((
         next,
@@ -2573,7 +2747,14 @@ pub fn spin_patch(
         }
         // The centre does not move, so no keypoint does: only a sighting never
         // localized is placed, at the centre's projection.
-        follow_centre(&mut next, edited, patch, Vector3::zeros(), patch.center);
+        follow_centre(
+            &mut next,
+            edited,
+            patch,
+            Vector3::zeros(),
+            patch.center,
+            &[],
+        );
     }
     Ok((
         next,
@@ -2874,19 +3055,28 @@ fn track_payload_mut(
 /// that row. A row turned `out` here takes the reference-view restatement a
 /// painting gives one.
 ///
+/// **A sighting with an entry in `from_cells` takes that pixel in place of
+/// its carried one.** `from_cells` holds, by observation, the keypoints a
+/// translation places from a masked-plane fit's cell positions
+/// (`keypoints_from_cells`); it is empty for every other step, and an
+/// observation past its end has none. Such a sighting is judged against its
+/// photograph as a carried one is.
+///
 /// Returns how many keypoints were written, which is how many photographs still
-/// hold the patch.
+/// hold the patch, and how many of them came from `from_cells`.
 fn follow_centre(
     track: &mut EditableTrack,
     edited: &EditedReconstruction,
     was: &OrientedPatch,
     displacement: Vector3<f64>,
     centre: Point3<f64>,
-) -> usize {
+    from_cells: &[Option<[f64; 2]>],
+) -> (usize, usize) {
     let still = displacement == Vector3::zeros();
     let mut placed = 0;
+    let mut placed_from_cells = 0;
     let mut turned_out = false;
-    for observation in &mut track.observations {
+    for (index, observation) in track.observations.iter_mut().enumerate() {
         let keypoint = observation.track.as_ref().and_then(|m| m.keypoint);
         // The pixel the step leaves this sighting at, and whether that pixel
         // is on the photograph. `None` for the second means the photograph
@@ -2900,18 +3090,21 @@ fn follow_centre(
             }
             _ => match view_of(edited, observation.image) {
                 Ok((camera, cam_from_world)) => {
-                    let project = |at: Point3<f64>| {
-                        camera.project_homogeneous(&cam_from_world, at.coords, was.w)
-                    };
-                    let pixel = match keypoint {
-                        // The slid point, carried with the patch.
-                        Some(keypoint) => {
-                            let at = [f64::from(keypoint[0]), f64::from(keypoint[1])];
-                            was.carried_slide_center(&camera, &cam_from_world, at, displacement)
-                                .and_then(project)
+                    let pixel = match from_cells.get(index).copied().flatten() {
+                        // Where the photograph shows the place the patch
+                        // moved to.
+                        Some(pixel) => {
+                            placed_from_cells += 1;
+                            Some(pixel)
                         }
-                        // Never localized, so there is no slid point.
-                        None => project(centre),
+                        None => carried_keypoint(
+                            &camera,
+                            &cam_from_world,
+                            was,
+                            keypoint,
+                            displacement,
+                            centre,
+                        ),
                     };
                     (
                         pixel,
@@ -2954,7 +3147,7 @@ fn follow_centre(
     if turned_out {
         restate_reference_view(track);
     }
-    placed
+    (placed, placed_from_cells)
 }
 
 /// Whether `pixel` lies on the photograph: inside `[0, width) x [0, height)`,

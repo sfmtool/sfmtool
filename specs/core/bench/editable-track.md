@@ -385,17 +385,24 @@ pub fn translate_patch_to_pixel(
     edited: &EditedReconstruction,
     viewpoint: Viewpoint,                // the image the pixel is in, and its square
     pixel: [f64; 2],                     // where that square's centre should land
+    cells: Option<&MaskedPlaneCellPositions<'_>>,  // as translate_patch's
 ) -> Result<(EditableTrack, TranslateToPixelReport), TrackEditError>;
 
 /// The move itself: `by` is read on the patch's **own orthonormal axes**
 /// `[u, v, n]`, in scene units. `u` and `v` slide it across its own plane and
 /// `n` along its outward normal, which is the one direction a pixel cannot
-/// name; a mixed `by` does both at once.
+/// name; a mixed `by` does both at once. `cells` are the cell positions of a
+/// masked-plane fit of the track as it is given, to place the views' keypoints
+/// from; `None` carries every keypoint.
 pub fn translate_patch(
     track: &EditableTrack,
     edited: &EditedReconstruction,
     by: Vector3<f64>,                    // [u, v, n], scene units
+    cells: Option<&MaskedPlaneCellPositions<'_>>,
 ) -> Result<(EditableTrack, TranslateReport), TrackEditError>;
+
+/// What became of the cell positions a translation was given.
+pub enum CellPositionsUse { NotGiven, Used, Ignored(&'static str) }
 
 pub fn sight_observation(
     track: &EditableTrack,
@@ -471,14 +478,16 @@ impl Edge {
 }
 
 pub struct TranslateToPixelReport {
-    pub observation: usize,
+    pub observation: Option<usize>,      // None through Viewpoint::Image
     pub image: u32,
-    pub pixel: [f64; 2],                 // where the centre now projects in it
+    pub pixel: [f64; 2],                 // where the pointer's square now sits in it
     pub center: Point3<f64>,
     pub moved: f64,                      // scene units
     pub placed: usize,                   // keypoints written
     pub changed: bool,
     pub clamped_from: Option<[f64; 2]>,  // the pixel asked for, when off the picture
+    pub from_cells: usize,               // as TranslateReport's
+    pub cell_positions: CellPositionsUse,
 }
 
 /// `TranslateToPixelReport` without the photograph: a caller that names a
@@ -491,6 +500,8 @@ pub struct TranslateReport {
     pub moved: f64,                      // scene units
     pub placed: usize,                   // keypoints written
     pub changed: bool,
+    pub from_cells: usize,               // of them, placed from the cell positions
+    pub cell_positions: CellPositionsUse,
 }
 
 pub struct SightReport {
@@ -2327,6 +2338,70 @@ whose carried point no longer projects, is left with no keypoint and
 untouched. Nothing is pinned: where the patch is
 says nothing about whether any sighting belongs to it.
 
+**Given a masked-plane fit's cell positions, a view of the fit is placed
+where its photograph shows the place the patch moved to.** Carrying a
+keypoint is right where the surface is the patch's plane and the poses are
+right: the carried keypoint is the projection, through the view's pose, of a
+point of the plane. A patch laid beside another is one patch width away,
+where a curved or bent surface has left the plane, and the poses of a
+reconstruction that is still being solved are not yet right. The
+masked-plane normal reads a square three patch widths across and, asked to,
+reports where each of its views' photographs shows each cell of that square
+([masked-plane-normal.md](masked-plane-normal.md#the-cells-positions-in-the-photographs)).
+Those positions are measured in the photographs, on the surface as it is,
+so they hold where a carried keypoint does not. `cells` is that report,
+`MaskedPlaneFit::cell_positions_view` of a fit of the track as it is given
+to the step, and with it:
+
+- **The place is named by one observation's carried keypoint.** That
+  observation is the fit's reference: the pixel its keypoint is carried to
+  is a pixel of its photograph, and the place is what that photograph shows
+  there. The reference is carried, so it keeps that pixel.
+- **Each other view of the fit with an answer at the place takes it as its
+  keypoint**
+  (`MaskedPlaneCellPositions::at_pixel`,
+  [masked-plane-normal.md](masked-plane-normal.md#reading-the-positions-at-a-place)):
+  where its photograph shows the place of the surface that the reference's
+  shows at that pixel. A view with a keypoint and one with none are placed
+  alike. A keypoint so placed is judged against its photograph as a carried
+  one is, and turned `out` and unpinned where it is off it.
+- **Everything else is carried, as with no `cells`:** an observation that
+  is not a view of the fit, and a view with no answer at the place, which
+  is so where the place is outside the fit's read square, where too few of
+  the view's cells about it are matched, and where the reference's carried
+  keypoint does not project.
+- **Nothing else changes.** The centre moves by `by` on the patch's plane,
+  and the frame, the rule for verdicts and pins, the dropped measurements
+  and bitmap and the refusals are those of the step with no `cells`. The
+  keypoints placed from the cells are sightings of the place of the surface
+  on the reference's ray, which where the surface has left the plane is not
+  the moved centre; `fit` on the moved track triangulates the centre from
+  them. The same holds for a `by` with a part along the normal: the placed
+  keypoints are sightings of the surface, not of a point the move lifted
+  off it, so a caller that moves a patch off the surface to keep it there
+  gives no `cells`.
+- **The report counts them.** `from_cells` is how many keypoints were
+  placed from the cells, and `cell_positions` is `CellPositionsUse::Used`.
+  `Used` with a count of zero says the place had no answer.
+- **Positions that are not of the track as it stands place nothing.** The
+  step checks what the positions can be checked by
+  ([masked-plane-normal.md](masked-plane-normal.md#reading-the-positions-at-a-place),
+  "Whether the positions are of a track"): their shape, that their views
+  are observations of the track, and that the keypoints are where the fit
+  read them, which they are not once the patch has been moved. A patch
+  turned or resized about its centre since the fit has its keypoints where
+  they were, and the positions are used: they are places in the
+  photographs, whatever the frame. Where
+  a check fails every keypoint is carried, and `cell_positions` is
+  `CellPositionsUse::Ignored` with the reason, as the masked-plane normal
+  ignores a per-cell state that does not fit and says why. It is not a
+  refusal: the move a caller asked for is still the right move, and the
+  carried keypoints are what the step gives with no positions. A caller
+  that needs the positions used reads the report.
+
+With `None` every keypoint is carried, and nothing of the positions is
+read.
+
 **A sighting a patch step moves off its photograph is turned `out` and
 unpinned.** Off means a keypoint outside `[0, width) x [0, height)` or no
 keypoint at all. A step moves a sighting when it changes its keypoint, drops
@@ -2363,7 +2438,12 @@ keypoint's ray, centred at `q_i`, so the move carries `q_i` onto the pointer's
 ray and that sighting lands under the pointer, while every other sighting's slid
 point moves with the patch. A keypoint the slide refuses names no square, and
 neither does a pointer whose ray meets the square's plane behind its camera; the
-drag is refused as `NoProjection`. An image
+drag is refused as `NoProjection`. Given `cells`, an observation that is a
+view of the fit names the place in place of the fit's reference: the place
+is what its photograph shows at the pixel, it keeps the pixel, and the
+fit's other views, the reference among them, are placed from the cells
+there, so the sighting still lands under the pointer. Through any other
+viewpoint the fit's reference names the place, as in `translate_patch`. An image
 the track has no sighting in draws the patch as it stands (the viewer's ghost
 outline), so through `Viewpoint::Image` the patch's own centre lands under the
 pointer; any image with a camera is accepted, one the track observes included,
@@ -3916,7 +3996,16 @@ shows.
 `translate_patch` takes the displacement `by` as three numbers on the patch's
 own `[u, v, n]` axes, and `tilt_patch` the outward normal as three numbers of
 any non-zero length; both take the reconstruction. `translate_patch`'s report
-carries `by`, `center`, `moved`, `placed` and `changed`; `tilt_patch`'s carries
+carries `by`, `center`, `moved`, `placed`, `changed`, `from_cells`,
+`cell_positions` and `cell_positions_reason`. It and `translate_patch_to_pixel`
+take the keyword `masked_plane_fit`, `None` by default: the `estimate` dict
+of a `masked_plane_normal` call on the track that was given
+`report_cell_positions=True`, which the binding reads the cell positions
+from, as `masked_plane_normal` reads a `warm_start` from a `state` dict.
+`cell_positions` is `"not_given"`, `"used"` or `"ignored"`, with
+`cell_positions_reason` the reason for the last and `None` otherwise. A dict
+that is not such an estimate, or whose `cell_positions` is `None`, raises
+`ValueError`. `tilt_patch`'s carries
 `degrees`, `asked`, `normal`, `stopped` (`None`, or a dict of the
 `observation` and `image` whose cap ended the turn), `placed` and `changed`.
 
@@ -4390,6 +4479,58 @@ side gives real baseline. These fits classify at a stated 0.5 px
   count, and with the distance only for a place; extreme numbers print in
   exponent notation.
 - Two sightings of which one gives a ray are `TooFewRays`.
+
+### [bench/tests/keypoints_from_cells.rs](../../../crates/sfmtool-core/src/bench/tests/keypoints_from_cells.rs)
+
+A translation given a masked-plane fit's cell positions, against where the
+photographs of synthetic scenes show the place the patch moved to: the
+place of the surface on the ray of the naming observation's carried
+keypoint, cast from the camera its photograph was taken with, projected by
+the camera each other photograph was taken with. The fold scene's fit is
+made once and read by every test that uses it.
+
+- **Past a fold.** On a plane that folds 8° away 1.1 half-extents from the
+  centre, the patch is moved one patch width across the fold. With the
+  positions the three other views' keypoints are within half a pixel of
+  that place (0.07 px where the test was written); carried, the worst is
+  over 1.2 px (1.48, the least 0.99). The reference's keypoint, the centre
+  and every field of the track but the keypoints are those of the carried
+  move, and the report counts three.
+- **Through wrong poses.** On the textured plane read through poses that
+  hold each camera 55 to 70 px across its line of sight and 4% nearer or
+  farther along it, with every keypoint where its photograph shows the
+  point, the same bars hold for a move of one patch width (0.11 px against
+  1.89). The poses are wrong along the line of sight as well as across it
+  because a pose moved only across it still carries a keypoint by the
+  right amount.
+- **Where the fit has no answer.** A move of two patch widths, outside the
+  read square, places none and gives the carried track to the bit. A view
+  whose row has no match within four cell steps of the place, and a view
+  that is not among the positions' views, is carried to the bit while the
+  other two views are placed as they are with every row, and the report
+  counts two.
+- **A wrong match.** The cell nearest the place put 3 px from its position
+  in one view moves that view's keypoint by under 0.05 px (0.016) and no
+  other; with the cell kept in the fit it moves it by 0.24 px.
+- **Positions not of the track.** A row short, a view past the track's
+  last observation, a view named twice, the reference's keypoint 1 px from
+  where the fit read it and another view's 30 px from there each give the
+  carried track to the bit with `Ignored` and that reason. The track with
+  its patch turned a degree, or resized by a tenth, uses the positions. A
+  fit that reported no positions gives no `cell_positions_view`.
+- **No positions.** Every keypoint of a move with `None` is, to the bit,
+  the projection of its slid point carried with the patch, worked out in
+  the test from the track before the move, with the keypoints first put
+  2 px from the centre's projections so that a carried keypoint is over a
+  pixel from the moved centre's projection.
+- **A drag through a view of the fit.** `translate_patch_to_pixel` through
+  an observation that is a view of the fit and not its reference leaves
+  that observation's keypoint the carried one, at the pixel, and places
+  the reference and the two other views within half a pixel of where their
+  photographs show the place the dragged photograph shows at the pixel
+  (0.06 px), where the carried ones are over a pixel from it (1.23).
+  Through the reference's image named as such, the three other views are
+  placed within the same bar.
 
 ### [bench/tests/normal.rs](../../../crates/sfmtool-core/src/bench/tests/normal.rs)
 

@@ -707,6 +707,7 @@ fn a_reading_after_the_patch_moves_scores_the_rows_and_the_bars_judge_them() {
         &edited,
         Viewpoint::Observation(0),
         [pixel[0] + 0.5, pixel[1]],
+        None,
     )
     .expect("a pixel on the sensor");
     assert!(moved.track().unwrap().bitmap.is_none(), "the move drops it");

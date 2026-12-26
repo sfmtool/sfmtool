@@ -24,6 +24,8 @@ from sfmtool.bench import (
     fit,
     grown_plane_normal,
     masked_plane_normal,
+    translate_patch,
+    translate_patch_to_pixel,
 )
 from sfmtool.fileio import read_image_rgb
 from sfmtool.patches import ImagePyramidSet
@@ -568,6 +570,13 @@ def masked(v02_track, ground_truth):
     return masked_plane_normal(v02_track, edited, images)
 
 
+@pytest.fixture(scope="module")
+def masked_with_positions(v02_track, ground_truth):
+    """``masked_plane_normal`` from ``v02_track``, reporting cell positions."""
+    edited, images = ground_truth
+    return masked_plane_normal(v02_track, edited, images, report_cell_positions=True)
+
+
 class TestMaskedPlaneNormal:
     def test_the_report_carries_both_stages(self, v02_track, ground_truth, masked):
         turned, report = masked
@@ -621,14 +630,11 @@ class TestMaskedPlaneNormal:
         np.testing.assert_allclose(e["start_normal"], _normal(v02_track), atol=1e-9)
 
     def test_the_cells_positions_are_returned_when_asked_for(
-        self, v02_track, ground_truth, masked
+        self, v02_track, masked, masked_with_positions
     ):
-        edited, images = ground_truth
         plain_track, plain = masked
         assert plain["estimate"]["cell_positions"] is None
-        turned, report = masked_plane_normal(
-            v02_track, edited, images, report_cell_positions=True
-        )
+        turned, report = masked_with_positions
         e = report["estimate"]
         positions = e["cell_positions"]
         cells = e["cells_per_side"] ** 2
@@ -655,6 +661,67 @@ class TestMaskedPlaneNormal:
         # Asking for the positions changes nothing else.
         np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
         assert e["state"]["classes"] == plain["estimate"]["state"]["classes"]
+
+    def test_a_translation_places_keypoints_from_the_fit_given_back(
+        self, ground_truth, masked, masked_with_positions
+    ):
+        edited, _ = ground_truth
+        turned, report = masked_with_positions
+        e = report["estimate"]
+        # Half a patch width along the patch's first axis, inside the read
+        # square, which reaches one and a half.
+        by = (float(np.linalg.norm(turned.patch_frame["u_halfvec"])), 0.0, 0.0)
+        carried, plain = translate_patch(turned, edited, by)
+        assert plain["cell_positions"] == "not_given"
+        assert plain["cell_positions_reason"] is None and plain["from_cells"] == 0
+
+        placed, used = translate_patch(turned, edited, by, masked_plane_fit=e)
+        assert used["cell_positions"] == "used"
+        assert used["cell_positions_reason"] is None
+        assert 0 < used["from_cells"] <= len(e["views"])
+        # Only views of the fit other than its reference are placed from the
+        # cells, each near where it was carried to; nothing else changes.
+        before, after = _keypoints(carried), _keypoints(placed)
+        differing = [i for i in range(len(before)) if before[i] != after[i]]
+        assert len(differing) == used["from_cells"]
+        assert set(differing) <= set(e["views"])
+        for i in differing:
+            assert np.abs(np.subtract(before[i], after[i])).max() < 3.0
+        np.testing.assert_array_equal(used["center"], plain["center"])
+        assert placed.patch_frame.keys() == carried.patch_frame.keys()
+        for key, value in placed.patch_frame.items():
+            np.testing.assert_array_equal(value, carried.patch_frame[key])
+
+        # Through a view of the fit, that sighting lands on the pixel and the
+        # fit's other views are placed from it.
+        view = e["views"][0]
+        pixel = after[view]
+        dragged, drag = translate_patch_to_pixel(
+            turned, edited, view, pixel, masked_plane_fit=e
+        )
+        assert drag["cell_positions"] == "used" and drag["from_cells"] > 0
+        np.testing.assert_allclose(_keypoints(dragged)[view], pixel, atol=1e-3)
+
+        # Positions that are not of the track place nothing, and say why.
+        named_twice = dict(e, reference=e["views"][0])
+        same, ignored = translate_patch(
+            turned, edited, by, masked_plane_fit=named_twice
+        )
+        assert ignored["cell_positions"] == "ignored"
+        assert (
+            ignored["cell_positions_reason"]
+            == "its views are not observations of this track, each named once"
+        )
+        assert ignored["from_cells"] == 0
+        assert _keypoints(same) == before
+
+        # A dict that holds no cell positions, or is not an estimate, is
+        # refused.
+        with pytest.raises(ValueError, match="holds no cell positions"):
+            translate_patch(turned, edited, by, masked_plane_fit=masked[1]["estimate"])
+        no_views = {k: v for k, v in e.items() if k != "views"}
+        with pytest.raises(ValueError, match='has no "views"'):
+            translate_patch(turned, edited, by, masked_plane_fit=no_views)
 
     def test_a_state_returned_is_taken_back(self, ground_truth, masked):
         edited, images = ground_truth

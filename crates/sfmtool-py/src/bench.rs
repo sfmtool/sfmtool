@@ -35,10 +35,10 @@ use sfmtool_core::bench::{
     sight_observation as core_sight_observation, spin_patch as core_spin_patch,
     split as core_split, tilt_patch as core_tilt_patch, translate_patch as core_translate_patch,
     translate_patch_to_pixel as core_translate_patch_to_pixel,
-    unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, ClusterSeed, CreateTrackOptions, Edge,
-    EditableTrack, EvaluateOptions, EvaluateReport, FitOptions, FitReport, Found,
-    GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed, Provenance,
-    ResizeReport, SearchError, SearchOptions, SearchReport, StageKind, TiltReport,
+    unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, CellPositionsUse, ClusterSeed,
+    CreateTrackOptions, Edge, EditableTrack, EvaluateOptions, EvaluateReport, FitOptions,
+    FitReport, Found, GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed,
+    Provenance, ResizeReport, SearchError, SearchOptions, SearchReport, StageKind, TiltReport,
     TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -61,6 +61,7 @@ mod far_field;
 mod fill_surface_gaps;
 mod layers;
 mod masked_plane_normal;
+use masked_plane_normal::CellPositions;
 mod measurement;
 mod nearby;
 mod nearby_tracks;
@@ -1283,22 +1284,32 @@ fn set_reference(
 /// the patch's own half-length of where it started did not move, and the track
 /// comes back as it was.
 ///
+/// ``masked_plane_fit`` is :func:`translate_patch`'s. Where ``observation``
+/// is a view of that fit, the place the cell positions are read at is
+/// ``pixel`` in its photograph: that sighting still lands under ``pixel``,
+/// and the fit's other views, its reference among them, are placed from it.
+///
 /// Returns ``(EditableTrack, report)`` carrying ``observation``, ``image``,
 /// ``pixel`` (where that observation's sighting now sits), ``center``, ``moved``,
-/// ``placed``, ``changed``, ``clamped`` and ``clamped_from``.
+/// ``placed``, ``changed``, ``clamped``, ``clamped_from``, ``from_cells``,
+/// ``cell_positions`` and ``cell_positions_reason``.
 #[pyfunction]
+#[pyo3(signature = (track, edited, observation, pixel, *, masked_plane_fit = None))]
 fn translate_patch_to_pixel(
     py: Python<'_>,
     track: &PyEditableTrack,
     edited: &PyEditedReconstruction,
     observation: usize,
     pixel: [f64; 2],
+    masked_plane_fit: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
+    let cells = masked_plane_fit.map(CellPositions::parse).transpose()?;
     let (next, report) = core_translate_patch_to_pixel(
         &track.inner,
         &edited.inner,
         Viewpoint::Observation(observation),
         pixel,
+        cells.as_ref().map(CellPositions::view).as_ref(),
     )
     .map_err(value_err)?;
     let d = PyDict::new(py);
@@ -1314,6 +1325,7 @@ fn translate_patch_to_pixel(
     d.set_item("changed", report.changed)?;
     d.set_item("clamped", report.clamped_from.is_some())?;
     d.set_item("clamped_from", report.clamped_from)?;
+    set_cell_positions_use(&d, report.from_cells, report.cell_positions)?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
@@ -1333,21 +1345,47 @@ fn translate_patch_to_pixel(
 /// no longer projects is left with no keypoint. The axes, the normal and the size are
 /// untouched and nothing is pinned.
 ///
+/// ``masked_plane_fit`` is the ``estimate`` dict of a
+/// :func:`masked_plane_normal` call on this track that was given
+/// ``report_cell_positions=True``, or ``None``. With it, each view of that fit
+/// is placed where its photograph shows the place the patch moved to, read
+/// from the fit's cell positions, in place of its carried keypoint: the place
+/// is the pixel the fit's ``reference`` observation's keypoint is carried to,
+/// and every other view of the fit with an answer there takes it. The
+/// reference, an observation that is not a view of the fit and a view with
+/// no answer (the place is outside the fit's read square, or too few of the
+/// view's cells about it are matched) are carried. Carrying is right where
+/// the surface is the patch's plane and the poses are right; the positions
+/// were measured in the photographs, so they hold where the surface leaves
+/// the plane and where a pose is wrong. Nothing else the step does changes.
+/// Pass the fit of the track as that call returned it: positions that are
+/// not of the track as it stands (other observations, or a keypoint moved
+/// since, as every keypoint is by a move of the patch) place nothing, and
+/// the report says why. A dict that is not such an estimate, or one with no
+/// ``cell_positions``, raises ``ValueError``.
+///
 /// Returns ``(EditableTrack, report)`` carrying ``by``, ``center``, ``moved``,
-/// ``placed`` and ``changed``. Raises ``ValueError`` with the reason when the
-/// move is refused -- a cluster, a track with no patch, a ``by`` that is not
-/// finite, or a normal part on a bearing.
+/// ``placed``, ``changed``, ``from_cells`` (how many keypoints were placed
+/// from the cell positions), ``cell_positions`` (``"not_given"``,
+/// ``"used"`` or ``"ignored"``) and ``cell_positions_reason`` (why they
+/// were ignored, else ``None``). Raises ``ValueError`` with the reason when
+/// the move is refused -- a cluster, a track with no patch, a ``by`` that is
+/// not finite, or a normal part on a bearing.
 #[pyfunction]
+#[pyo3(signature = (track, edited, by, *, masked_plane_fit = None))]
 fn translate_patch(
     py: Python<'_>,
     track: &PyEditableTrack,
     edited: &PyEditedReconstruction,
     by: [f64; 3],
+    masked_plane_fit: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
+    let cells = masked_plane_fit.map(CellPositions::parse).transpose()?;
     let (next, report) = core_translate_patch(
         &track.inner,
         &edited.inner,
         nalgebra::Vector3::new(by[0], by[1], by[2]),
+        cells.as_ref().map(CellPositions::view).as_ref(),
     )
     .map_err(value_err)?;
     let d = PyDict::new(py);
@@ -1362,12 +1400,31 @@ fn translate_patch(
     d.set_item("moved", report.moved)?;
     d.set_item("placed", report.placed)?;
     d.set_item("changed", report.changed)?;
+    set_cell_positions_use(&d, report.from_cells, report.cell_positions)?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
         },
         d.unbind(),
     ))
+}
+
+/// Write what a translation did with the cell positions it was given into
+/// its report: `from_cells`, `cell_positions` as a word and
+/// `cell_positions_reason`.
+fn set_cell_positions_use(
+    d: &Bound<'_, PyDict>,
+    from_cells: usize,
+    cell_positions: CellPositionsUse,
+) -> PyResult<()> {
+    let (word, why) = match cell_positions {
+        CellPositionsUse::NotGiven => ("not_given", None),
+        CellPositionsUse::Used => ("used", None),
+        CellPositionsUse::Ignored(reason) => ("ignored", Some(reason)),
+    };
+    d.set_item("from_cells", from_cells)?;
+    d.set_item("cell_positions", word)?;
+    d.set_item("cell_positions_reason", why)
 }
 
 /// Turn the patch of a track-stage `track` about its centre, by the least

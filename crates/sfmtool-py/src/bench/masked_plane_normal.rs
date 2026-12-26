@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Python binding for the masked-plane normal (`masked_plane_normal`), and
-//! the dict forms of its report and of the per-cell state it leaves.
+//! the dict forms of its report, of the per-cell state it leaves and of the
+//! cell positions a translation of the patch takes back.
 
 use std::sync::Arc;
 
-use numpy::{PyArray1, PyArray3, PyReadonlyArray1};
+use numpy::{PyArray1, PyArray3, PyReadonlyArray1, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
-    masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
+    masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass,
+    MaskedPlaneCellPositions, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneReading,
+    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_params::{ParamField, ParamPath, Params};
@@ -112,6 +114,83 @@ fn parse_state(d: &Bound<'_, PyDict>) -> PyResult<MaskedPlaneState> {
         heights,
         selected,
     })
+}
+
+/// The cell positions of a masked-plane fit, read back from the dict form of
+/// its report ([`fit_dict`]) for a translation of the patch to place
+/// keypoints from.
+pub(super) struct CellPositions {
+    reference: usize,
+    views: Vec<usize>,
+    side: u32,
+    cell_side: u32,
+    cells_per_side: u32,
+    rows: Vec<Vec<[f32; 2]>>,
+}
+
+impl CellPositions {
+    /// The positions a `masked_plane_fit` dict holds. A dict that is not a
+    /// masked-plane normal's estimate with cell positions is a `ValueError`;
+    /// whether the positions are of the track being moved is the step's to
+    /// say.
+    pub(super) fn parse(d: &Bound<'_, PyDict>) -> PyResult<Self> {
+        fn within<'py>(d: &Bound<'py, PyDict>, key: &str) -> PyResult<Bound<'py, PyAny>> {
+            d.get_item(key)?
+                .filter(|value| !value.is_none())
+                .ok_or_else(|| PyValueError::new_err(format!("masked_plane_fit has no {key:?}")))
+        }
+        let get = |key: &str| within(d, key);
+        let positions = d
+            .get_item("cell_positions")?
+            .filter(|value| !value.is_none())
+            .ok_or_else(|| {
+                PyValueError::new_err(
+                    "masked_plane_fit holds no cell positions; run masked_plane_normal with \
+                     report_cell_positions=True",
+                )
+            })?;
+        let positions: PyReadonlyArray3<'_, f32> = positions.extract().map_err(|_| {
+            PyValueError::new_err("masked_plane_fit's cell_positions is not a float32 array")
+        })?;
+        let positions = positions.as_array();
+        if positions.shape()[2] != 2 {
+            return Err(PyValueError::new_err(
+                "masked_plane_fit's cell_positions is not of shape (views, cells, 2)",
+            ));
+        }
+        let rows = positions
+            .outer_iter()
+            .map(|row| row.outer_iter().map(|at| [at[0], at[1]]).collect())
+            .collect();
+        let state = get("state")?;
+        let state = state
+            .cast::<PyDict>()
+            .map_err(|_| PyValueError::new_err("masked_plane_fit's state is not a dict"))?;
+        let reading = within(state, "reading")?;
+        let reading = reading
+            .cast::<PyDict>()
+            .map_err(|_| PyValueError::new_err("masked_plane_fit's state has no reading dict"))?;
+        Ok(CellPositions {
+            reference: get("reference")?.extract()?,
+            views: get("views")?.extract()?,
+            side: get("side")?.extract()?,
+            cell_side: within(reading, "cell_side")?.extract()?,
+            cells_per_side: get("cells_per_side")?.extract()?,
+            rows,
+        })
+    }
+
+    /// The form the core steps take.
+    pub(super) fn view(&self) -> MaskedPlaneCellPositions<'_> {
+        MaskedPlaneCellPositions {
+            reference: self.reference,
+            views: &self.views,
+            side: self.side,
+            cell_side: self.cell_side,
+            cells_per_side: self.cells_per_side,
+            rows: &self.rows,
+        }
+    }
 }
 
 /// The dict form of the masked-plane normal's report.

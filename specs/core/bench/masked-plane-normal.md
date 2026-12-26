@@ -202,7 +202,35 @@ pub enum MaskedPlaneColourTest { Applied, NotAvailable, PhotographsMissing }
 
 pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64,
                                pub unknown: f64, pub mask: f64 }
+
+/// A fit's cell positions, with what says which track and which grid they
+/// are of. Borrowed from a fit, or stated by a caller that holds one in
+/// another form.
+pub struct MaskedPlaneCellPositions<'a> {
+    pub reference: usize,           // MaskedPlaneFit::reference
+    pub views: &'a [usize],         // MaskedPlaneFit::views
+    pub side: u32,                  // MaskedPlaneFit::side
+    pub cell_side: u32,             // the state's reading.cell_side
+    pub cells_per_side: u32,        // MaskedPlaneFit::cells_per_side
+    pub rows: &'a [Vec<[f32; 2]>],  // MaskedPlaneFit::cell_positions
+}
+
+impl MaskedPlaneFit {
+    /// None for a fit that reported no cell positions.
+    pub fn cell_positions_view(&self) -> Option<MaskedPlaneCellPositions<'_>>;
+}
+
+impl MaskedPlaneCellPositions<'_> {
+    pub fn row_of(&self, observation: usize) -> Option<usize>;  // 0 the reference, 1 + i views[i]
+    pub fn observation_of(&self, row: usize) -> Option<usize>;
+    /// Where each view's photograph shows the place of the surface that row
+    /// `row`'s photograph shows at `pixel`: one entry per row.
+    pub fn at_pixel(&self, row: usize, pixel: [f64; 2]) -> Option<Vec<Option<[f64; 2]>>>;
+}
 ```
+
+`MaskedPlaneCellPositions` is in
+[bench/normal/masked_plane/positions.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/positions.rs).
 
 ### Why it is shaped this way
 
@@ -253,6 +281,26 @@ pub struct MaskedPlaneShares { pub member: f64, pub off: f64, pub no_height: f64
   which carry a report's values, carry neither it nor the state. A typed
   caller and the Python binding set it. It changes nothing else the step
   does or reports.
+- **The positions are read at a place through a borrowed type of their
+  own.** `MaskedPlaneCellPositions` holds the rows and the fields of the fit
+  that say which observations and which grid they are of, and
+  `MaskedPlaneFit::cell_positions_view` borrows it from a fit. The steps
+  that place keypoints from the positions, `translate_patch` and
+  `translate_patch_to_pixel`
+  ([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)),
+  take it and not the whole `MaskedPlaneFit`, because a caller can hold a
+  fit in another form: the Python binding holds the report as a dict and
+  states this type from six of its entries, where it could not state the
+  Grown Plane stage's report and the rest of the fit. A place is named by a
+  pixel of one view's photograph, `at_pixel(row, pixel)`, because that is
+  what a caller has without the fit's geometry: a step that moves a patch
+  has the pixel one observation's keypoint is carried to. The cells' grid
+  lies on the plane of the last fitted round, which the report does not
+  give and which after most endings is not the answer's plane
+  (§ [The cells' positions in the photographs](#the-cells-positions-in-the-photographs)),
+  so a place is not brought to the grid by projecting it onto a plane. It is
+  found through the row of the view that names it
+  (§ [Reading the positions at a place](#reading-the-positions-at-a-place)).
 - **The per-cell state is a value the caller holds**, not state in core.
   `MaskedPlaneState` is in the report, and `MaskedPlaneNormalOptions::warm_start`
   takes it back. A state is used only when it was laid for the patch's
@@ -394,7 +442,12 @@ dict holds the settings its cells were read with. A refusal raises
 estimate, a `float32` array of shape `(1 + len(views), cells_per_side ** 2,
 2)` with `[nan, nan]` for a cell with no match in a view
 (§ [The cells' positions in the photographs](#the-cells-positions-in-the-photographs));
-it is `None` otherwise. The report's `surface` and `included_texels` say what the step
+it is `None` otherwise. An estimate that holds the positions is what
+`sfmtool.bench.translate_patch` and `translate_patch_to_pixel` take back as
+`masked_plane_fit`, to place the moved patch's keypoints from
+([editable-track.md](editable-track.md#python-bindings)); they read its
+`reference`, `views`, `side`, `cells_per_side` and `cell_positions`, and
+the `cell_side` of its `state`'s `reading`. The report's `surface` and `included_texels` say what the step
 measured of the patch surface (§ "The measured patch surface"), both `None`
 over a reconstruction that holds none, and the returned track's
 `patch_surface` holds it. `colour_reading=True` sets the colour reading,
@@ -798,7 +851,158 @@ in the convention of the track's keypoints.
 
 A cell's positions across the views that matched it are sightings of one
 place of the surface, the one the reference's photograph shows at the cell.
-The step only reports them: it writes no keypoint from them.
+The step only reports them: it writes no keypoint from them. A translation
+of the patch that is given them writes the moved patch's keypoints from them
+([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)),
+by the reading below.
+
+### Reading the positions at a place
+
+`MaskedPlaneCellPositions::at_pixel(row, pixel)` answers, for each view of
+the fit, where its photograph shows the place of the surface that the
+photograph of row `row` shows at `pixel`. The answer has one entry per row,
+in photograph pixels as a keypoint is, and row `row`'s own entry is `pixel`.
+
+**A row is a map from the grid to a photograph.** A place of the grid is
+counted in cell steps, the half cell from one cell to the next, along the
+grid's columns and its rows from the first cell. The reference's row is the
+projection of the cells' centres, and has every cell whose centre projects
+into its camera's model. Another view's row is
+that view's matches: it has gaps, and among cells of repeating texture some
+of its matches are at a wrong shift.
+
+**No plane is assumed.** The place is found on the grid through the row of
+the view that names it, and every other row is read at that grid place. The
+reading uses no camera, no pose and no plane: not the plane the cells were
+laid on, which the report does not give, and not the answer's. What the
+reference's photograph shows at a cell is one place of the surface whatever
+plane the cell was laid on, so two rows read at one grid place are two
+sightings of one place of the surface.
+
+**A row's estimate at a place** is a straight-line fit, by least squares, of
+photograph position against grid place, to the cells that row matched
+within `WINDOW_STEPS` cell steps of the place along each axis: at most the
+25 cells of a five by five block, which at the default cell is 16 samples
+between its outer cells' centres, a third of a patch's width at the cap on
+the read square. Over that span a surface a patch can be laid on is near a
+plane and a camera's projection near a straight-line map, and the fit gives
+both the position at the place, between cells, and the position's change
+per cell step, which finding the place uses.
+
+**A cell matched in the wrong place is left out.** After a fit, each cell
+of the block is given its distance from the fit, in pixels. A cell is left
+out where that distance is over `REJECT_MEDIANS` times the median distance
+of the cells in the fit (the median of
+[`sfmtool_core::numeric`](../numeric.md)) and over `REJECT_FLOOR_SAMPLES`
+of a sample, taken in the row's own pixels from the fit's change per step.
+The fit is then repeated on the cells kept, up to `REJECT_PASSES` times and
+until the set no longer changes; every cell of the block is judged at each
+pass, so a cell that a first fit left out because a wrong match pulled that
+fit can come back. Right matches scatter about the fit by some hundredths
+to tenths of a sample, and a cell matched at a wrong shift is off by a
+sample or more, up to `CELL_REACH`. Three medians is 3.5 σ of the right
+matches' scatter along one axis (the median distance of noise of σ along
+each of two axes is 1.18 σ), and the floor keeps positions that fit to
+rounding, as the reference's do, from leaving one another out. One wrong
+cell among eight or more moves the first fit by a share of its own error,
+so it stays the cell furthest from that fit.
+
+**A row has no estimate at a place** where:
+
+- fewer than `MIN_CELLS` cells are in the fit. Eight cells of a five by
+  five block cannot lie on one line, so the fit has a change per step along
+  both axes, and their 16 equations over the fit's six numbers leave ten
+  to find a wrong match by;
+- the mean grid place of the cells in the fit is over `MAX_MEAN_STEPS` cell
+  steps from the place. The cells then lie to one side of the place, and
+  the estimate would be the fit carried beyond its cells.
+
+So a place outside the read square has no estimate in any row: past the
+outer cells' centres by more than half a cell step, and by more than 0.37
+where the place lies midway between cells along the edge, the cells within
+two steps of it lie to one side. A place in a part of the square where a
+view matched too few cells has none in that view's row, and a view that was
+not rendered in the round, whose row is all `[NaN, NaN]`, has none anywhere.
+
+**Finding the place.** The search starts at the cell of row `row` whose
+position is nearest `pixel`, or, where that cell is on the grid's edge, at
+the cell one in from it, since the cells about an edge cell lie to one
+side of it. The row is estimated there, and the place is
+moved by the grid step that, by the estimate's change per step, takes the
+estimate onto `pixel`. That is repeated, at most `LOCATE_ITERATIONS` times,
+until a step is under `LOCATED_STEPS` of a cell step. The whole answer is
+`None` where row `row` has no estimate at a place the search reaches, or
+its cells span no area there, or the steps do not settle: `pixel` is then
+not a place that row shows inside the read square with enough matched cells
+about it. It is also `None` for a `row` past the last, a `pixel` that is
+not finite, and rows that are not one per view of `cells_per_side` squared
+cells with at least two cells a side. No input panics.
+
+The reference's row has the cells of the whole read square, so it names any
+place of it. Another view's row names a place only where that view matched the
+cells about it.
+
+**Cost and precision.** One call scans the naming row once and makes at most
+`LOCATE_ITERATIONS` fits of that row and one of each other row, each of at
+most 25 cells and three passes. The
+arithmetic is `f64` over the stored `f32` positions: a fit solves from
+differences of thousandths of a pixel between coordinates of hundreds or
+thousands, which sums in `f32` would round away, and the fits are too few
+for the wider type to cost anything.
+
+| Constant | Value | Meaning |
+|----------|-------|---------|
+| `WINDOW_STEPS` | 2 cell steps | how far from a place a cell is read for it, along each axis |
+| `MIN_CELLS` | 8 | the fewest cells an estimate is fitted to |
+| `REJECT_MEDIANS` | 3 | a cell further from the fit than this many median distances is left out |
+| `REJECT_FLOOR_SAMPLES` | 0.1 samples | and only where it is also this far from the fit |
+| `REJECT_PASSES` | 3 | how many times the fit is repeated after leaving cells out |
+| `MAX_MEAN_STEPS` | 1 cell step | the furthest the fitted cells' mean place may be from the place |
+| `LOCATE_ITERATIONS` | 8 | the most steps taken to find a pixel's place on the grid |
+| `LOCATED_STEPS` | 0.001 cell steps | a place is found once a step is shorter than this |
+| `SAME_KEYPOINT_SAMPLES` | 0.1 samples | how far the reference's keypoint may be from where its row puts the grid's centre, for the positions to be of a track |
+| `REACH_SLACK_SAMPLES` | 2 samples | what is allowed beyond the two searches' reaches between another view's keypoint and where its row puts the centre |
+
+The constants are in
+[positions.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/positions.rs).
+
+**Whether the positions are of a track.** A step that places keypoints from
+the positions first checks them against the track it is given, and uses
+them only where nothing checked says they are of another track or of this
+one before it was changed (`MaskedPlaneCellPositions::of_track`, which the
+bench's steps call):
+
+- there is one row per view, each of `cells_per_side` squared cells, with
+  at least two cells a side;
+- the reference and the views are observations of the track, each named
+  once;
+- the reference observation's keypoint is within `SAME_KEYPOINT_SAMPLES` of
+  where the reference's row puts the grid's centre. The reference is read
+  with the read square's centre on its keypoint
+  (§ [Where a view is read](#where-a-view-is-read)), so the two agree to
+  rounding for the track the fit read, and differ for another track, for a
+  track whose patch was moved since (a move carries every keypoint) and for
+  a reference whose keypoint was placed again;
+- each other view's keypoint is within the offset search's reach, the
+  cells' reach and `REACH_SLACK_SAMPLES` of where its row puts the grid's
+  centre, in samples by that row's own change per step. A view's match of
+  the centre is no further than the two reaches from the keypoint it was
+  read at (§ [One cell in one view](#one-cell-in-one-view)), so a keypoint
+  further off is not the one the fit read: the observation is of another
+  image, or was placed again. A view with no keypoint, or with too few
+  cells matched about the centre, is not checked.
+
+The patch's frame is not checked. A position is a place in a photograph,
+and the place a caller names is a pixel, so positions read after the patch
+was turned, spun or resized about its centre, none of which moves a
+keypoint, are still where the photographs show the place. Nor could the
+frame be checked against the report: over a reconstruction that holds patch
+surfaces the step leaves the patch at the measured surface's normal at its
+centre, which is not always `MaskedPlaneFit::normal`
+(§ [The frame](#the-frame)). The positions record no image, so a track whose
+observations name other images with keypoints at these places is not told
+apart; a caller that keeps a fit keeps that rule, as it does for a per-cell
+state.
 
 ### The colour reading
 
@@ -1521,8 +1725,8 @@ none has been varied one at a time.
   `common_plane` (the round's plane and its axes), `texture` (the structure
   tensors, the noise threshold, the information floor and Immerkaer's noise
   estimator), `cells` (the cells, each view's reading, the heights, the classes
-  and the mask), `fit` (the tilt fit) and `report`, beside `colour` and
-  `surface`.
+  and the mask), `fit` (the tilt fit), `report` and `positions` (the cell
+  positions read at a place), beside `colour` and `surface`.
 - **What reads the photographs, and how.** Every place the step compares
   views, from its entry to the rows it writes, with what the place decides
   and what it reads at a point read by colour (§ "The colour reading"):
@@ -1754,7 +1958,19 @@ cell that had none; a ramp, whose gradients all point one way, is read
 with under two thirds of the information of a wave of the cell's width
 with smaller gradients, in every cell; and the strict policy's two limits
 are those of clearing inconsistent colour, a view at the limit being under
-it and one texel more over it.
+it and one texel more over it. Reading the positions at a place is tested
+in the same file on rows that are straight-line maps of a grid of 11 cells
+a side: a place between cells named through either row has the other row's
+answer where that row's map puts the place, within 10⁻⁶ px, and the naming
+row's entry is the pixel given; a place 0.3 cell steps past the outer
+cells' centres, and one 0.4 steps in from a corner of them, has an answer
+and one 0.7 steps past, or far outside, has none; a view with eight
+matched cells about a place has an answer there and with seven has none,
+while the reference still names the place and the view itself cannot; two
+cells put 3 px and 2 px from their places leave the answer beside them
+where it was, within 10⁻⁶ px; and a row past the last, a pixel that is not
+finite, rows that are not one per view of every cell and a grid of fewer
+than two cells a side have no answer.
 
 The step is tested end to end in
 [bench/tests/masked_plane_normal.rs](../../../crates/sfmtool-core/src/bench/tests/masked_plane_normal.rs)
@@ -1837,7 +2053,18 @@ passed the first, so the second check is the one that catches those.
 The Python test, on a point of seoul_bull, checks
 that the binding returns the array only when asked, of the stated shape and
 type, the reference's row about its keypoint and each other view's matched
-cells within the read square's reach of its own.
+cells within the read square's reach of its own. The translations that
+place keypoints from the positions are tested in
+[bench/tests/keypoints_from_cells.rs](../../../crates/sfmtool-core/src/bench/tests/keypoints_from_cells.rs)
+([editable-track.md](editable-track.md#benchtestskeypoints_from_cellsrs)),
+and their bindings by a Python test on the same point: a translation by
+half a patch width given the estimate back reports `used`, places some of
+the estimate's views and only those, each within 3 px of where it is
+carried, with the centre and the frame those of the carried move; a drag
+through a view of the fit leaves that sighting on the pixel; an estimate
+whose reference is one of its views is `ignored` with the reason and
+gives the carried keypoints; and an estimate with no positions, or with
+no `views`, raises `ValueError`.
 
 The renders are tested in
 [masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):
