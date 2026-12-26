@@ -230,6 +230,38 @@ fn a_camera_the_patch_faces_away_from_is_not_searched() {
 }
 
 #[test]
+fn a_centre_that_projects_outside_the_photograph_is_searched_from_the_warp() {
+    // Turned by 0.45 rad, the camera projects the patch's centre left of the
+    // photograph, which shows the patch where it did.
+    let mut scene = four_cameras(2.0);
+    let shown_at = scene.project(CANDIDATE, WORLD);
+    scene.misplace_camera(CANDIDATE, 0.45, 0.0);
+    let projected = scene.project(CANDIDATE, WORLD);
+    assert!(projected[0] < -5.0, "test setup: {projected:?}");
+    let (edited, track) = observed(&scene);
+    let (placed, report) = place(&scene, &edited, &track, off(shown_at, 3.0, -2.5));
+    let (start, pixel, _) = found(&placed, &report);
+    assert_eq!(start, SearchStart::Warp);
+    let error = distance(pixel, shown_at);
+    assert!(error < 0.5, "{error} px from where the image shows it");
+}
+
+#[test]
+fn a_camera_with_the_centre_behind_it_is_not_searched() {
+    // Turned by 95 degrees either way, the camera has the patch's centre
+    // behind it, and a warp's place on the side it turned from is under 90
+    // degrees from the centre's direction.
+    for (degrees, warp) in [(95.0_f64, [5.0, 130.0]), (-95.0, [155.0, 100.0])] {
+        let mut scene = four_cameras(2.0);
+        scene.misplace_camera(CANDIDATE, degrees.to_radians(), 0.0);
+        let (edited, track) = observed(&scene);
+        let (placed, report) = place(&scene, &edited, &track, warp);
+        assert_eq!(report.matches[0].placement, Some(SearchPlacement::NotFound));
+        assert_eq!(placed.observations[3].site(), Some(warp));
+    }
+}
+
+#[test]
 fn nothing_is_placed_at_the_cluster_stage_or_with_nothing_to_align_to() {
     // Every camera's principal point is 7 px from the right edge, so each
     // photograph cuts the patch off.

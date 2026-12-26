@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 
 use crate::camera::sampler::{RegionPool, ViewRegions};
 use crate::camera::PhotographReadError;
+use crate::patch::keypoint_localize::project_unclipped;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::stored_bitmap::BitmapSurface;
 use crate::patch::view_selection::{Placed, Placer};
@@ -269,12 +270,16 @@ pub(in crate::bench) fn place_warped(
         let view = &views[image as usize];
         let surface = tile_surface(surface.as_ref(), image);
         let mut regions = ViewRegions::new(view.source, pool);
-        let faces = patch.is_front_facing(view.cam_from_world);
         let warp_offset = placer.offset(patch, view, warp);
         let near = warp_offset.is_some_and(|[u, v]| u.hypot(v) <= placer.reach());
-        let starts: &[SearchStart] = if !faces {
-            // Rendered from behind, the patch is its own mirror image, and a
-            // match of that says nothing of where the photograph shows it.
+        // Rendered from behind, the patch is its own mirror image, and moved
+        // onto the ray of a camera that cannot project its centre, as one
+        // with the centre behind it, it is a patch that camera does not see.
+        // A match of either says nothing of where the photograph shows it. A
+        // centre that projects outside the photograph is searched.
+        let sees = patch.is_front_facing(view.cam_from_world)
+            && project_unclipped(view, &patch.center, patch.w).is_some();
+        let starts: &[SearchStart] = if !sees {
             &[]
         } else if near {
             &[SearchStart::Projection, SearchStart::Warp]

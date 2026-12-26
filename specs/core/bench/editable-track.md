@@ -4560,7 +4560,11 @@ chosen by the test:
   warp's place finds the patch.
 - A candidate found from neither start keeps the warp's place and is counted in
   the sentence, and is found at a larger `max_shift_px`.
-- A camera behind the plane is not searched.
+- A centre that projects outside the photograph is searched from the warp's
+  place, and the patch is found.
+- A camera behind the plane is not searched, nor is one turned so that the
+  patch's centre is behind it, with the warp's place under 90 degrees from the
+  centre's direction.
 - At the cluster stage, and on a track whose photographs each cut the patch off,
   the track and the report come back as they went in, the first with no
   photograph named or read.
