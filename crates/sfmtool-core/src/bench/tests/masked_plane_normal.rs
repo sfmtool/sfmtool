@@ -614,3 +614,33 @@ fn keypoints_at_the_projections_read_as_the_projections_do() {
         assert_eq!(classes(anchored), classes(projected));
     }
 }
+
+/// Through right poses, a keypoint that is not where its photograph shows
+/// the point has its view read in the wrong place, and the fit follows the
+/// keypoint as it would under a pose that projects the point wrongly. Every
+/// keypoint is 1 px from its projection, each in another direction, at a
+/// focal length of 200 px. The slid squares then stand off the plane and
+/// change each render's scale by at most `tan α · tan θ`, `α` the angle of
+/// 1 px and `θ` the 25 degrees between a view and the normal: 0.2%. The fit
+/// reads every view and ends within 0.3 degrees of the plane: 0.11 where
+/// this was written, and 0.03 with the keypoints at the projections.
+#[test]
+fn keypoints_a_pixel_off_their_projections_turn_the_fit_little() {
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
+    let off: Vec<[f64; 2]> = (0..scene.len())
+        .map(|i| {
+            let [x, y] = scene.project(i, WORLD);
+            let turn = (40.0 + 90.0 * i as f64).to_radians();
+            [x + turn.cos(), y + turn.sin()]
+        })
+        .collect();
+    let track = with_keypoints(&track, Some(&off));
+    let (turned, report) = run(&scene, &edited, &track, &given());
+    let fit = fit_of(&report);
+    assert!(fit.outcome.converged(), "{fit}");
+    assert_eq!(fit.fit_views, 3, "{fit}");
+    let after = degrees(patch_frame_of(&turned).normal(), truth());
+    assert!(after < 0.3, "{after}° off\n{fit}");
+}

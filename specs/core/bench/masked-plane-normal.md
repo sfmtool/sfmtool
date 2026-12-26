@@ -491,9 +491,12 @@ view's pose, in three places:
   `θ` about the camera, so that view's render differs from the reference's
   by more than a shift, and the view moves the tilt fit. On the scene of
   the wrong-pose test (§ "Testing") with the camera centres right, one pose
-  of the four turned by 2.15° (60 px) left the fit 0.37° off the plane and
-  all four turned by that much in different directions 0.30° off, where
-  right poses left it 0.02° off; 0.72° of turn left 0.11° in both cases.
+  of the four turned by 2.15° (60 px) left the fit 0.02° to 0.93° off the
+  plane, over each of the four views turned about each of three axes across
+  its line of sight, and all four turned by that much about different axes
+  0.26° to 0.56° off, where right poses left it 0.02° off; 0.72° of turn
+  left about 0.1°, with one pose turned and with all four. Measured with
+  tests that were not committed.
 - The parallax of a cell is computed from the poses' camera centres
   (§ [One cell in one view](#one-cell-in-one-view)), so a wrong baseline
   scales the heights the cells are given and moves which cells are off the
@@ -503,6 +506,36 @@ So the fit is right under a pose that puts its camera in the wrong place
 across its line of sight, and is biased by a pose that is turned or that
 changes the directions between the cameras. Correcting a pose is not this
 step's work (§ "Non-goals").
+
+**A keypoint that is not where its photograph shows the point.** The step
+takes the keypoints as right. It cannot tell a keypoint that is off from a
+pose that projects the point in the wrong place: either way the view is read
+at the keypoint. Where the pose is right and view `k`'s keypoint is off by
+the angle `α` at the camera, the slid square stands off the round's plane by
+`a_k · n`, with `a_k = q_k − c` and `n` the plane's normal, so the view's
+render of the plane differs in scale by at most `tan α · tan θ`, `θ` the
+view's angle to the normal, and the fit's normal turns by a part of `α`. On
+the plane of the tests through right poses, with the patch 25 px wide at a
+focal length of 200 px (§ "Testing"), keypoints 1 px from the projections,
+in one view or in all four, left the fit 0.02° to 0.22° off the plane and
+keypoints 4 px from them 0.08° to 1.0°, where keypoints at the projections
+leave 0.03°; at a focal length of 1,600 px, 4 px left at most 0.11°. The
+fit's σ does not include this: it was 0.014° to 0.016° in the fits of 1 px.
+Before the step read keypoints, a keypoint's error did not reach the fit.
+
+On photographs, the distance of the keypoints from the projections moves
+the fit by about its σ. On `seoul_bull_sculpture_ground_truth_v02.sfmr`,
+whose keypoints are about 0.1 px from the projections, the normals of the
+fit read at the keypoints and read at the projections differ by a median of
+1.0°, 0.9 of the fit's weak σ, and by 7° at the 90th percentile, over 92 of
+its points; on `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`, by a
+median of 2.4°, 1.2 σ, over 106. The read square's samples and spacing,
+the reference and the views are the same in the two readings of every one
+of those points but one, so the difference comes from where the crops are
+rendered. On the plane of the tests, keypoints 0.1 px
+from the projections leave the fit 0.01° to 0.04° off the plane, where
+keypoints at the projections leave 0.03° and its σ is 0.014°.
+Measured 2026-12-25, with tests and a build that were not committed.
 
 ### The read square and its cells
 
@@ -1684,7 +1717,10 @@ the track is the fit of the same track with one keypoint removed and with
 all of them removed, each view with no keypoint being read at the
 projection, within 10⁻⁶ degrees and with the same reference, views, outcome,
 rounds, member cells and classes; a view left out for having no keypoint
-would give the fit of two views against the reference, not of three.
+would give the fit of two views against the reference, not of three. And
+with every keypoint 1 px from its projection, each in another direction,
+the fit reads all three views against the reference and ends within 0.3°
+of the plane (§ [Where a view is read](#where-a-view-is-read)).
 
 The renders are tested in
 [masked_plane/crops/tests.rs](../../../crates/sfmtool-core/src/bench/normal/masked_plane/crops/tests.rs):
