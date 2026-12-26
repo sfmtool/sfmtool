@@ -9,21 +9,17 @@
 //! `sfm web-export` renders it to fill its patch atlas. Both call
 //! [`render_display_patch_bitmaps`], so the two draw the same patches.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use ndarray::Array4;
 
 use crate::camera::sampler::RegionPool;
-use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
-use crate::geometry::RigidTransform;
+use crate::camera::{PhotographCache, PhotographReadError};
 use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
-use crate::patch::normal_refine::ProjectedImage;
 use crate::patch::stored_bitmap::{
     render_patch_cloud_bitmaps, CloudRenderError, PatchBitmapColumn, UnreferencedPoints,
 };
 use crate::patch::PatchCloud;
 use crate::progress::Progress;
+use crate::workspace::cache::read_available;
 use crate::{progress_note, SfmrReconstruction};
 
 /// Render `recon`'s patch bitmap column at its stored frames and keypoints,
@@ -105,80 +101,35 @@ pub fn render_patch_bitmap_column(
         return Ok(None);
     };
     let [decode, render] = progress.split([1.0, 3.0]);
-    let images = &recon.image_set.images;
-    let total = images.len();
-    // Each image is sampled through its intrinsics: its camera's with its
-    // adjustment applied, which keeps the camera's size.
-    let intrinsics = recon.image_set.all_image_intrinsics();
-    let sources = {
-        let mut phase = decode.phase("decode photographs");
-        let paths: Vec<PathBuf> = images
-            .iter()
-            .map(|image| recon.workspace_dir.join(&image.name))
-            .collect();
-        let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let (found, tally) = photographs.get_many(&refs, &phase)?;
-        // A photograph that is not the size its camera says would be sampled
-        // at the wrong pixels, so it is left out like an unreadable one. The
-        // size is the layout's, which a read's pixels are checked against.
-        let mut sources: Vec<Option<Arc<TiledPhotograph>>> = found
-            .into_iter()
-            .zip(&intrinsics)
-            .map(|(source, camera)| {
-                source
-                    .filter(|source| source.layout().level_size(0) == (camera.width, camera.height))
-            })
-            .collect();
-        // The reference-view rule compares a point's views with each other,
-        // so a photograph of another channel count than the first kept is
-        // left out too. The cache decodes every file to RGB; only an image a
-        // caller put in the cache itself can differ.
-        let channels = sources.iter().flatten().next().map(|s| s.channels());
-        for source in &mut sources {
-            if source.as_ref().map(|s| s.channels()) != channels {
-                *source = None;
-            }
+    let total = recon.image_set.images.len();
+    let mut phase = decode.phase("decode photographs");
+    let every: Vec<usize> = (0..total).collect();
+    let read = read_available(recon, photographs, &every, &phase)?;
+    let mut views = read.available_views();
+    // The reference-view rule compares a point's views with each other, so a
+    // photograph of another channel count than the first kept is left out too.
+    // The cache decodes every file to RGB; only an image a caller put in the
+    // cache itself can differ.
+    let channels = views.iter().flatten().next().map(|v| v.source.channels());
+    for view in &mut views {
+        if view.as_ref().map(|v| v.source.channels()) != channels {
+            *view = None;
         }
-        let read = sources.iter().filter(|p| p.is_some()).count();
-        let mut note = format!("{read} of {total} read");
-        if tally.reused > 0 {
-            note += &format!(", {} reused from the cache", tally.reused);
-        }
-        if tally.mipmaps_made > 0 {
-            note += &format!(", {} mipmaps made", tally.mipmaps_made);
-        }
-        progress_note!(phase, "{note}");
-        sources
-    };
-    if sources.iter().all(Option::is_none) {
+    }
+    let kept = views.iter().flatten().count();
+    let mut note = format!("{kept} of {total} read");
+    let tally = read.tally();
+    if tally.reused > 0 {
+        note += &format!(", {} reused from the cache", tally.reused);
+    }
+    if tally.mipmaps_made > 0 {
+        note += &format!(", {} mipmaps made", tally.mipmaps_made);
+    }
+    progress_note!(phase, "{note}");
+    drop(phase);
+    if kept == 0 {
         return Ok(None);
     }
-    let poses: Vec<RigidTransform> = images
-        .iter()
-        .map(|image| {
-            let q = image.quaternion_wxyz;
-            RigidTransform::from_wxyz_translation(
-                [q.w, q.i, q.j, q.k],
-                [
-                    image.translation_xyz.x,
-                    image.translation_xyz.y,
-                    image.translation_xyz.z,
-                ],
-            )
-        })
-        .collect();
-    let views: Vec<Option<ProjectedImage<'_>>> = intrinsics
-        .iter()
-        .zip(&poses)
-        .zip(&sources)
-        .map(|((camera, cam_from_world), source)| {
-            source.as_ref().map(|source| ProjectedImage {
-                camera,
-                cam_from_world,
-                source,
-            })
-        })
-        .collect();
     let mut phase = render.phase("render");
     // At the patch surface's resolution where `recon` holds one, since the
     // bitmap and the height field share one texel grid; at the default

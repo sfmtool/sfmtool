@@ -633,7 +633,9 @@ if done.changed:
 - **The photographs** are prepared where the run reads them
   ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
   reads the files `workspace_dir / image_name` of the images in the op's
-  `PhotographScope`, in colour, through a `PhotographCache`: the caller's, given
+  `PhotographScope`, in colour, with the workspace cache's `read_views`
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)),
+  through a `PhotographCache`: the caller's, given
   as `cache`, so that calls share the photographs' tiles and mipmaps, or one of
   the run's own at the default budgets. The file of an image outside the scope
   need not exist. A caller that holds the photographs gives them as `images`

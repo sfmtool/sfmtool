@@ -627,15 +627,21 @@ picks* (`Operation::TRACK_TABLE_REFERENCE_PICKS`;
   are held, and pruning only when one has moved), and queues, updates or stops
   the task.
 - **One task, one pick at a time.** The task takes the next point from a list
-  it shares with the GUI thread, decodes the photographs of the point's track
-  through the photograph cache, runs the rule, sends the pick back with a wake
-  of the window, and takes the next. Each frame the driver replaces the list
-  with the points named that have no pick, leaving out the one in hand, so a
-  row that leaves the view is taken off it, and the task ends once the list is
-  empty. Each pick gives the decode the first half of the task's range and the
-  rule the second (`DECODE_AND_STEP`, as the bench steps do), and spans the
-  whole range, since the list changes as the rows scroll; nothing draws a
-  quiet task's fraction.
+  it shares with the GUI thread, reads the photographs of the point's track in
+  one request through the photograph cache, runs the rule, sends the pick back
+  with a wake of the window, and takes the next. Each frame the driver replaces
+  the list with the points named that have no pick, leaving out the one in hand,
+  so a row that leaves the view is taken off it, and the task ends once the list
+  is empty. Each pick counts the photographs it has read as `images`. It gives
+  the decode the first half of the task's range and the rule the second
+  (`DECODE_AND_STEP`, as the bench steps do), and spans the whole range, since
+  the list changes as the rows scroll; nothing draws a quiet task's fraction.
+- **Every image is read through its camera.** The request copies the camera and
+  pose of every image of the reconstruction, not only of those in the track, and
+  is refused, giving no pick, where one image cannot be read through its camera
+  (`ImageSet::check_image_intrinsics`). No file opens with such an image: a file
+  where an image names a camera it does not hold, or has an adjustment its
+  camera cannot take, is refused when it is opened.
 - **An edit cancels it.** When the document serial at its node's cursor moves
   while it runs, or the node is closed, it is asked to stop through its
   `Progress`, and a pick that comes back for a serial the node has left is

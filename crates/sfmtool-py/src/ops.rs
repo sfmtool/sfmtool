@@ -27,7 +27,6 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
 
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
-use crate::patches::views::PosedViews;
 use crate::photographs::PyPhotographCache;
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
@@ -290,20 +289,20 @@ fn run_checked<'py>(
         Some(scope) => {
             // Refuse the reconstruction before a photograph is read.
             op.check(&inputs, params).map_err(op_failed)?;
-            let posed = PosedViews::from_reconstruction(&input.base);
-            let source = photographs::source(&posed, images, cache.as_deref())?;
+            let source = photographs::source(&input.base, images, cache.as_deref())?;
             run(py, progress.as_deref(), Watch::Polled, |progress| {
                 let index = prepare_sift_index(progress)?;
                 let read;
-                let (sources, progress) = match &source {
-                    photographs::Source::Given(given) => (given.as_slice(), *progress),
+                let (views, progress) = match &source {
+                    photographs::Source::Given(posed, given) => {
+                        (posed.views(given.as_slice()), *progress)
+                    }
                     photographs::Source::Files(cache) => {
                         let [reading, running] = progress.split(photographs::READ_AND_RUN);
-                        read = photographs::read(&input, &posed, scope, cache, &reading)?;
-                        (&read[..], running)
+                        read = photographs::read(&input, scope, cache, &reading)?;
+                        (read.views(), running)
                     }
                 };
-                let views = posed.views(sources);
                 let pool = RegionPool::for_kernel_call();
                 let mut ctx = OpContext::new().with_photographs(Photographs {
                     images: &views,
