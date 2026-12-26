@@ -36,8 +36,8 @@ The five archive format crates
 writers and verifiers on them. The sixth,
 [sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes one
 JSON text rather than an archive and uses `validate_image_name`,
-`write_atomically`, `parse_hash` and `check_read_version`. Two other crates use only the hashing
-functions. `sfmtool-core`'s in-memory reconstruction hash in
+`write_atomically`, `parse_hash` and `check_read_version`. Two other crates use
+only the hashing functions. `sfmtool-core`'s in-memory reconstruction hash in
 [reconstruction/edited.rs](../../crates/sfmtool-core/src/reconstruction/edited.rs)
 calls `format_hash` so it spells a digest the way the files do, and both
 `sfmtool-core` and `sfm-explorer` call `parse_hash_bytes` to compare a `.sift`
@@ -809,7 +809,7 @@ checks each rule on a camera's parameters, over every model in the table.
   (`validate_image_name`): every format that stores image names refuses the
   same ones. So is the comparison of a file's version with the versions a
   reader reads (`check_read_version`), which each format crate calls with its
-  own two constants.
+  own constants.
 - **No verification.** Recomputing and comparing digests is each format crate's
   `verify_*` function, since only the format knows its sections and its
   structural constraints.
