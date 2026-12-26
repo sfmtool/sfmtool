@@ -19,7 +19,7 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use sfmtool_core::progress::{Event, Progress};
 
-use super::{index_path, BuildPlan, INDEX_FILE_SUFFIX};
+use super::{build_index, index_path, index_rows, BuildPlan, BuiltIndex, INDEX_FILE_SUFFIX};
 use crate::action_log::Kind;
 use crate::background::Finished;
 use crate::index_files::IndexFileState;
@@ -293,6 +293,71 @@ pub(crate) fn searchable_with(
 fn plan_at(state: &AppState, id: ReconId, path: PathBuf) -> BuildPlan {
     let plan = BuildPlan::of(state.node(id).expect("loaded")).expect("a saved node");
     BuildPlan { path, ..plan }
+}
+
+/// An index of the node's `.sift` files whose rows are the node's images
+/// `row_images`, in that order, written at `path` by the build.
+pub(crate) fn index_with_rows(
+    state: &AppState,
+    id: ReconId,
+    path: PathBuf,
+    row_images: &[u32],
+) -> BuiltIndex {
+    let plan = plan_at(state, id, path);
+    let mut sources = Vec::new();
+    for (row, image) in (0..).zip(row_images) {
+        sources.extend(
+            plan.sources
+                .iter()
+                .filter(|(of, _)| of == image)
+                .map(|(_, path)| (row, path.clone())),
+        );
+    }
+    let image_names = row_images
+        .iter()
+        .map(|&image| plan.image_names[image as usize].clone())
+        .collect();
+    let plan = BuildPlan {
+        sources,
+        image_names,
+        ..plan
+    };
+    build_index(plan, &Progress::none())
+        .ok()
+        .expect("the index is built")
+}
+
+/// The node's images in reverse, without the one that has no `.sift` file: the
+/// rows of an index that is over the node's features and not in its order.
+pub(crate) fn reversed_rows(state: &AppState, id: ReconId) -> Vec<u32> {
+    let images = state.node(id).expect("loaded").image_count() as u32;
+    (0..images)
+        .rev()
+        .filter(|&image| image != UNINDEXED_IMAGE)
+        .collect()
+}
+
+/// Put [`reversed_rows`]' index, written in `dir`, in the place of the one the
+/// node holds, matched to the node by name as an open matches it.
+///
+/// The staleness test refuses such a file, so an open would hold it as stale
+/// and nothing would query it. The held index is changed instead, and keeps
+/// the verdict of the index it had.
+pub(crate) fn hold_reversed_index(state: &mut AppState, id: ReconId, dir: &Path) {
+    let row_images = reversed_rows(state, id);
+    let built = index_with_rows(state, id, dir.join("reversed.kdf"), &row_images);
+    let rows = index_rows(&built.forest, state.node(id).expect("loaded").recon());
+    let held = state.sift_indexes.get_mut(&id).and_then(Option::as_mut);
+    let held = held.expect("an index is open");
+    held.forest = Arc::new(built.forest);
+    held.rows = rows;
+}
+
+/// Have the index the node holds take each row for the image of its number.
+pub(crate) fn hold_rows_in_order(state: &mut AppState, id: ReconId) {
+    let held = state.sift_indexes.get_mut(&id).and_then(Option::as_mut);
+    let held = held.expect("an index is open");
+    held.rows = Arc::new(sfmtool_core::bench::SiftIndexRows::in_order(&held.forest));
 }
 
 // ── Where the file goes ─────────────────────────────────────────────────
@@ -653,8 +718,15 @@ fn a_version_re_derives_the_state_only_when_it_moves_the_image_set() {
     state
         .delete_image(ImageRef::new(id, 5))
         .expect("an image the node can lose");
+    let row_of_6 = |state: &AppState| state.sift_index(id).expect("open").rows.image(6);
+    assert_eq!(row_of_6(&state), Some(6));
     state.refresh_sift_index(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+    assert_eq!(
+        row_of_6(&state),
+        Some(5),
+        "the rows are matched to the images the node has now"
+    );
 }
 
 // ── Opening on sight, and letting go ────────────────────────────────────

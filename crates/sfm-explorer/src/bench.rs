@@ -2747,8 +2747,8 @@ impl AppState {
     /// holds every image's positions and shapes for the overlay, and a second
     /// reading of the same file per gesture would be a second cache. What
     /// crosses to the worker is that keypoint set, a clone of the track, and a
-    /// clone of the forest handle -- the forest owns its own query pool and
-    /// block cache, so the clone is a handle and not a copy.
+    /// clone of the handles on the forest and its rows -- the forest owns its own
+    /// query pool and block cache, so the clone is a handle and not a copy.
     pub(crate) fn bench_search_job(
         &mut self,
         id: ReconId,
@@ -2766,12 +2766,10 @@ impl AppState {
             .get(observation)
             .ok_or_else(|| format!("{label} has no observation {observation}."))?;
         let image = ImageRef::new(id, row.image as usize);
-        let forest = Arc::clone(
-            &self
-                .sift_index(id)
-                .ok_or_else(|| "No SIFT index is open.".to_string())?
-                .forest,
-        );
+        let index = self
+            .sift_index(id)
+            .ok_or_else(|| "No SIFT index is open.".to_string())?
+            .handle();
         let keypoints = self.image_keypoints(image)?;
         let radius_px = match radius_px {
             Some(radius) => radius as f32,
@@ -2789,7 +2787,8 @@ impl AppState {
                 &track,
                 observation,
                 &keypoints,
-                &forest,
+                &index.forest,
+                &index.rows,
                 &options,
                 progress,
             ) {

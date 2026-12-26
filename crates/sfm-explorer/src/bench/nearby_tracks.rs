@@ -26,9 +26,9 @@ use std::sync::Arc;
 use sfmtool_core::bench::{
     self, find_nearby_tracks, read_sift_files, BenchItem, CreateTrackOptions, GuidedSource,
     ImageDescriptors, KeypointRays, NearbyTrackOptions, NearbyTrackSources, NearbyTracks,
-    NearbyTracksError, SiftIndexSource,
+    NearbyTracksError,
 };
-use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
+use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 
@@ -38,6 +38,7 @@ use crate::background::{Finished, Job, Operation};
 use crate::document::{CreatedPoints, PointMap};
 use crate::index_files::IndexFileState;
 use crate::scene::{ImageRef, PointRef};
+use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
 use crate::state::AppState;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -246,8 +247,8 @@ impl AppState {
             ));
         }
         self.refresh_index_files(id);
-        let forest = (self.sift_index_state(id) == IndexFileState::Current)
-            .then(|| self.sift_index(id).map(|index| Arc::clone(&index.forest)))
+        let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
+            .then(|| self.sift_index(id).map(SiftIndex::handle))
             .flatten();
         let cluster_patches = (self.cluster_patches_state(id) == IndexFileState::Current)
             .then(|| self.cluster_patches(id).map(|file| file.path.clone()))
@@ -278,7 +279,7 @@ impl AppState {
                 label: label.map(str::to_string),
                 ..NearbyTrackOptions::default()
             },
-            forest,
+            sift_index,
             sift_files,
             cluster_patches,
             image_names,
@@ -608,7 +609,7 @@ struct Plan {
     commit: bool,
     options: NearbyTrackOptions,
     /// The SIFT index, when it is current.
-    forest: Option<Arc<LazyKdForestU8>>,
+    sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order.
     sift_files: Vec<PathBuf>,
     /// The cluster-patches file, when it is current.
@@ -677,8 +678,8 @@ fn run(
             descriptors,
             rays: &rays,
         }),
-        sift_index: match (&plan.forest, &sift) {
-            (Some(forest), Some((keypoints, _))) => Some(SiftIndexSource { forest, keypoints }),
+        sift_index: match (&plan.sift_index, &sift) {
+            (Some(index), Some((keypoints, _))) => Some(index.source(keypoints)),
             _ => None,
         },
     };
