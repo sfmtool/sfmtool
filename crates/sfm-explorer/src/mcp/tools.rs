@@ -863,6 +863,8 @@ pub(crate) fn parse(
                 max_projection_error_px: args.optional_f64("max_projection_error_px")?,
                 geometry_search_min_relative_zncc: args
                     .optional_f64("geometry_search_min_relative_zncc")?,
+                geometry_search_min_relative_zncc_long_move: args
+                    .optional_f64("geometry_search_min_relative_zncc_long_move")?,
             },
         },
         "split_bench_track" => Command::SplitBenchTrack {

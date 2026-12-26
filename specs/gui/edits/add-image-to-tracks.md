@@ -52,15 +52,17 @@ which reads `ImageMenu::add_to_tracks_refusal` in
 The step is a **background operation**, `Add image to tracks`
 (`Operation::ADD_IMAGE_TO_TRACKS`), so the window stays live while it runs and
 the Background panel shows its progress and offers Cancel. What crosses to the
-worker is a clone of the value at the cursor, per image the path to read the
-photograph from, and a clone of the viewer's photograph cache
-(`AppState::view_sources_for`). On the worker the cache hands back the
+worker is a clone of the value at the cursor and a workspace cache over the
+viewer's photograph cache (`AppState::view_sources_for`). On the worker the cache hands back the
 photographs it holds and decodes the rest in parallel, with the cancel flag
 polled before each decode, and keeps them for later steps
 ([../../core/camera/photograph-cache.md](../../core/camera/photograph-cache.md));
-one that cannot be read is left out of every point's references rather than
-refusing the step (`ViewSources::decode_available`). The overlay is folded in when there is one,
-and the core operation runs with its defaults and a region pool made for the
+one that cannot be read, or is not the size its camera says, is left out of
+every point's references (`ViewSources::decode_available`). Where it is the
+photograph of the image being added, the step fails instead, pushing no version,
+with the reason the other steps give: *"Cannot read <image>."*, or *"<image> is
+12 x 16 px, but its camera is 16 x 12 px."*. The overlay is folded in when there
+is one, and the core operation runs with its defaults and a region pool made for the
 call, so in a reconstruction that holds patch surfaces a measured point's new
 view is placed and scored through its surface
 ([../../core/reconstruction/add-image-to-tracks.md § Through a measured patch surface](../../core/reconstruction/add-image-to-tracks.md#through-a-measured-patch-surface)); a read of a photograph that fails, which a whole pyramid read in place
@@ -92,8 +94,10 @@ observations taken out: the step runs on the worker, lands as one version that
 keeps every point and rejoins the image to its tracks, writes the Action Log
 sentence, and undo takes the observations out again; an image already in every
 track pushes no version; the refusals are the greyed entry's sentences (unposed
-image, no patch frames, no photograph, no points, busy node); the outcome text
-names the refusals most first. `image_menu/tests.rs` checks the entry sits
+image, no patch frames, no photograph, no points, busy node); a photograph of
+the added image that is not its camera's size, or does not decode, fails the
+step with its reason and pushes no version; the outcome text names the refusals
+most first. `image_menu/tests.rs` checks the entry sits
 between `Resect Image` and `Move Camera` and is greyed with the step's reason in
 both places; `background/tests.rs` holds the operation to its `cancellable`
 claim; the MCP catalog and parse tests cover the tool.

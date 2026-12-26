@@ -186,8 +186,9 @@ pub use track::{
     ClusterMeasurement, ClusterPayload, ClusterTemplate, EditableTrack, Observation, Origin,
     PatchFileRows, Provenance, RepaintMark, Stage, StageKind, Thresholds, TrackMeasurement,
     TrackPayload, TrackSource, Unmeasured, Verdict, BENCH_CLUSTER_MIN_ZNCC,
-    BENCH_CLUSTER_MIN_ZNCC_MIDDLE, BENCH_MAX_PROJECTION_ERROR_PX, BENCH_MAX_SHIFT_PX,
-    BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS, BENCH_MIN_ZNCC, BENCH_MIN_ZNCC_MIDDLE,
+    BENCH_CLUSTER_MIN_ZNCC_MIDDLE, BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE,
+    BENCH_MAX_PROJECTION_ERROR_PX, BENCH_MAX_SHIFT_PX, BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS,
+    BENCH_MIN_ZNCC, BENCH_MIN_ZNCC_MIDDLE,
 };
 pub use track_at_pixel::{
     build_track_at_pixel, CandidateKind, CandidateRecord, CascadeMember, ClusterMember,

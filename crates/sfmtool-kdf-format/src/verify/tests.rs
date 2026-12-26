@@ -178,8 +178,10 @@ fn verify_kdf_reports_a_damaged_file() {
 
     let (valid, errors) = super::verify_kdf(&damaged, &Progress::none()).unwrap();
     assert!(!valid);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].starts_with("integrity mismatch: "), "{errors:?}");
+    assert_eq!(
+        errors,
+        ["integrity mismatch: whole-file digest composition mismatch"]
+    );
 }
 
 /// A file that is not a ZIP archive cannot be checked at all, so it is an

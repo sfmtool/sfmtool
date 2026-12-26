@@ -472,10 +472,10 @@ fn the_job_stops_when_cancelled() {
     assert!(super::job::job_stops_when_cancelled());
 }
 
-/// A pick cancelled while it fetched its last view's photograph, as a `get`
-/// that stops waiting on another caller's decode leaves it, gives no answer
-/// rather than a point without a pick. The cancel flag is set when the
-/// fetch reports its last count, so only the check after the loop sees it.
+/// A pick cancelled while its last view's photograph was fetched gives no
+/// answer rather than a point without a pick. The cancel flag is set when the
+/// fetch reports its last count, so only a check after every photograph was
+/// asked for sees it.
 #[test]
 fn a_pick_cancelled_at_its_last_photograph_gives_no_answer() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -492,16 +492,16 @@ fn a_pick_cancelled_at_its_last_photograph_gives_no_answer() {
     let view = edited.point(point).unwrap();
     assert!(view.patch_frame().is_some());
     assert_eq!(view.observations().len(), 3);
-    let photographs = PhotographCache::new(PhotographCacheOptions {
+    let photographs = Arc::new(PhotographCache::new(PhotographCacheOptions {
         budget_bytes: 0,
         ..Default::default()
-    });
+    }));
     let cancel = AtomicBool::new(false);
     let sink = |event: Event<'_>| {
         if let Event::Count {
             done,
             total: Some(total),
-            unit: "photographs",
+            unit: "images",
         } = event
         {
             if done == total {

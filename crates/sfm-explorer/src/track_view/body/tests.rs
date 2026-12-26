@@ -2154,6 +2154,7 @@ fn the_boxes_follow_the_focused_item_s_own_thresholds() {
     let bars = Thresholds {
         min_zncc: 0.94,
         geometry_search_min_relative_zncc: 0.62,
+        geometry_search_min_relative_zncc_long_move: 0.9,
         ..Thresholds::default()
     };
     state
@@ -2210,12 +2211,17 @@ fn drag_frames(from: egui::Pos2, to: egui::Pos2) -> Vec<Vec<egui::Event>> {
 }
 
 /// Where to press to drag the box whose label is `label`, painted at `named`.
-/// The geometry search box comes one gap to the right of its label; a box of
+/// A geometry search box comes one gap to the right of its label; a box of
 /// the threshold row comes one gap to the left of the unit written after it.
 pub(super) fn box_point(label: &str, named: egui::Rect) -> egui::Pos2 {
     let spacing = egui::Spacing::default();
     let to_centre = spacing.item_spacing.x + 0.5 * spacing.interact_size.x;
-    let x = if label == super::GEOMETRY_SEARCH_LABEL {
+    let x = if [
+        super::GEOMETRY_SEARCH_LABEL,
+        super::GEOMETRY_SEARCH_LONG_MOVE_LABEL,
+    ]
+    .contains(&label)
+    {
         named.right() + to_centre
     } else {
         named.left() - to_centre
@@ -2319,8 +2325,8 @@ fn there_is_no_apply_thresholds_button() {
 /// judges, under that column's heading and before the next one: the two ZNCC
 /// bars stacked under *ZNCC*, whole over mid as the cell prints them, the
 /// self-similarity bar under *Self-similarity* and the shift bar under
-/// *Shift*. The geometry search bar judges no column and stays above the
-/// table.
+/// *Shift*. The two geometry search bars judge no column and stay above the
+/// table, one under the other.
 #[test]
 fn each_threshold_box_stands_under_the_heading_of_what_it_judges() {
     let (state, _id, _label, mut panel, ctx) = on_the_bench();
@@ -2376,9 +2382,14 @@ fn each_threshold_box_stands_under_the_heading_of_what_it_judges() {
         rect(super::MIN_ZNCC_MIDDLE_LABEL),
     );
     assert!(mid.top() >= whole.bottom(), "mid is not under whole");
+    let long_move = rect(super::GEOMETRY_SEARCH_LONG_MOVE_LABEL);
     assert!(
-        rect(super::GEOMETRY_SEARCH_LABEL).bottom() < rect("ZNCC").top(),
-        "the geometry search bar is not above the table"
+        rect(super::GEOMETRY_SEARCH_LABEL).bottom() <= long_move.top(),
+        "the two geometry search bars are not on lines of their own"
+    );
+    assert!(
+        long_move.bottom() < rect("ZNCC").top(),
+        "the geometry search bars are not above the table"
     );
 }
 

@@ -525,8 +525,11 @@ def test_read_camrig_binding_round_trip(tmp_path: Path):
 
 
 def test_solve_uses_camrig(isolated_seoul_bull_17_images: list[Path]):
-    """An auto-discovered .camrig supplies the camera for `sfm solve`."""
+    """An auto-discovered .camrig supplies the camera for `sfm solve`. The
+    workspace keeps the first five images, which is enough for a solve."""
     workspace_dir = isolated_seoul_bull_17_images[0].parent
+    for image in isolated_seoul_bull_17_images[5:]:
+        image.unlink()
     runner = CliRunner()
 
     assert runner.invoke(main, ["ws", "init", str(workspace_dir)]).exit_code == 0
@@ -541,7 +544,16 @@ def test_solve_uses_camrig(isolated_seoul_bull_17_images: list[Path]):
 
     output_path = workspace_dir / "camrig_solve.sfmr"
     result = runner.invoke(
-        main, ["solve", "-i", "--output", str(output_path), str(workspace_dir)]
+        main,
+        [
+            "solve",
+            "-i",
+            "--seed",
+            "42",
+            "--output",
+            str(output_path),
+            str(workspace_dir),
+        ],
     )
     assert result.exit_code == 0, result.output
     # The resolver announces the .camrig it used, and notes it overrides the
@@ -553,7 +565,7 @@ def test_solve_uses_camrig(isolated_seoul_bull_17_images: list[Path]):
     from sfmtool.reconstruction import SfmrReconstruction
 
     recon = SfmrReconstruction.load(output_path)
-    assert recon.image_count > 0
+    assert recon.image_count >= 3
     assert recon.camera_count > 0
 
 

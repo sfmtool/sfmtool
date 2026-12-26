@@ -19,8 +19,8 @@ use crate::progress::Progress;
 use crate::{progress_note, SfmrReconstruction};
 
 use super::calibrate::{
-    point_tiles, record_refusal, record_standard_errors, render_view, seen_and_clipped, ReadViews,
-    RenderedView,
+    point_tiles, read_photographs, record_refusal, record_standard_errors, render_view,
+    seen_and_clipped, RenderedView,
 };
 use super::fit::huber_location;
 use super::gains::{
@@ -316,8 +316,15 @@ pub fn calibrate_uncalibrated_images(
             }
         }
     }
-    let read = ReadViews::read(recon, photographs, Some(&wanted), &decode)?;
-    calibrate_uncalibrated_images_at_views(recon, &read.views(), pool, settled, options, &rest)
+    let read = read_photographs(recon, photographs, Some(&wanted), &decode)?;
+    calibrate_uncalibrated_images_at_views(
+        recon,
+        &read.available_views(),
+        pool,
+        settled,
+        options,
+        &rest,
+    )
 }
 
 /// Calibrate the images `settled.model` holds as not calibrated against its

@@ -20,6 +20,7 @@ const GEOMETRY: &str = "Geometry";
 const SIFT_INDEX: &str = "SIFT index";
 const ENABLED: &str = "Enabled";
 const BAR: &str = "Min relative zncc";
+const LONG_MOVE_BAR: &str = "Min relative zncc long move";
 
 fn open(size: egui::Vec2) -> Open {
     Open::of(EXPAND, prunable_node("/runs/run_a.sfmr"), size)
@@ -57,12 +58,16 @@ fn the_section_s_settings_are_the_op_s_and_are_kept() {
     let mut open = open(LARGE);
     assert!(open.driver.paints("Expand All Track Views"));
     assert!(open.driver.paints("Runs on run_a, as one version."));
-    let with_bar = |bar: f64| {
+    let with_bars = |bar: f64, long_move: f64| {
         let mut params = EXPAND.params_schema().default_value();
-        params["geometry"] = json!({ "enabled": true, "min_relative_zncc": bar });
+        params["geometry"] = json!({
+            "enabled": true,
+            "min_relative_zncc": bar,
+            "min_relative_zncc_long_move": long_move,
+        });
         ConfiguredOp::new(EXPAND, params).expect("taken")
     };
-    assert_eq!(open.made(), Some(&with_bar(0.7)));
+    assert_eq!(open.made(), Some(&with_bars(0.7, 0.85)));
     assert!(open.driver.all(Role::CheckBox, ENABLED).is_empty());
     open.open_geometry();
     assert!(open.driver.the(Role::CheckBox, ENABLED).enabled);
@@ -74,11 +79,12 @@ fn the_section_s_settings_are_the_op_s_and_are_kept() {
         assert!(open.driver.the(Role::SpinButton, setting).enabled);
     }
     open.type_number(BAR, "0.5");
+    open.type_number(LONG_MOVE_BAR, "0.9");
     open.click("Cancel");
     assert!(!open.up());
 
     open.ask();
-    assert_eq!(open.made(), Some(&with_bar(0.5)));
+    assert_eq!(open.made(), Some(&with_bars(0.5, 0.9)));
 }
 
 /// `Run` starts the op, which reads the photographs and pushes a version.

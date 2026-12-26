@@ -1,0 +1,499 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The workspace cache: what has been loaded from one workspace's files, for
+//! the code that reads them through a reconstruction. It holds photographs,
+//! through the [`PhotographCache`] it is made with, and answers a set of a
+//! reconstruction's images as the views the patch kernels take.
+//!
+//! `specs/core/workspace/workspace-cache.md` describes it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::camera::image::{Gamma, ImageU8};
+use crate::camera::{
+    CameraIntrinsics, GetError, GetManyTally, PhotographCache, PhotographCacheStats,
+    TiledPhotograph,
+};
+use crate::geometry::RigidTransform;
+use crate::patch::normal_refine::ProjectedImage;
+use crate::progress::{Cancelled, Progress};
+use crate::SfmrReconstruction;
+
+/// What has been loaded from one workspace's files, shared by everything that
+/// reads them. Every method takes `&self`, and a clone is another handle on
+/// the same cache.
+///
+/// ```no_run
+/// use std::sync::Arc;
+///
+/// use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
+/// use sfmtool_core::progress::Progress;
+/// use sfmtool_core::workspace::cache::WorkspaceCache;
+/// use sfmtool_core::SfmrReconstruction;
+///
+/// # fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
+/// let photographs = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
+/// let cache = WorkspaceCache::new(&recon.workspace_dir, photographs);
+/// let read = cache.read_views(&recon, &[0, 1], &Progress::none())?;
+/// let views = read.views(); // one per image of `recon`, for a kernel
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Debug)]
+pub struct WorkspaceCache {
+    shared: Arc<Shared>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    workspace_dir: PathBuf,
+    photographs: Arc<PhotographCache>,
+}
+
+/// What [`WorkspaceCache::stats`] reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkspaceCacheStats {
+    /// The photograph cache's, which count every workspace that shares it.
+    pub photographs: PhotographCacheStats,
+}
+
+/// Why a [`WorkspaceCache`] has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceCacheError {
+    /// The photograph of this image cannot be read.
+    Photograph {
+        /// The image's name.
+        image: String,
+        /// Why, naming the file. Never [`GetError::Cancelled`].
+        error: GetError,
+    },
+    /// The photograph is not the size its camera says, so a kernel would
+    /// sample it at the wrong pixels.
+    PhotographSize {
+        /// The image's index in the reconstruction.
+        index: usize,
+        /// The image's name.
+        image: String,
+        /// The photograph's width and height.
+        photograph: (u32, u32),
+        /// The camera's width and height.
+        camera: (u32, u32),
+    },
+    /// An image index is past the reconstruction's images.
+    NoSuchImage {
+        /// The index asked for.
+        index: usize,
+        /// How many images the reconstruction has.
+        image_count: usize,
+    },
+    /// An image of the reconstruction cannot be read through its camera
+    /// ([`ImageSet::check_image_intrinsics`](crate::reconstruction::ImageSet::check_image_intrinsics)
+    /// says why), so it has no view.
+    Cameras(String),
+    /// The reconstruction belongs to another workspace.
+    OtherWorkspace {
+        /// The reconstruction's workspace directory.
+        reconstruction: PathBuf,
+        /// The cache's.
+        cache: PathBuf,
+    },
+    /// The caller's `Progress` was cancelled.
+    Cancelled,
+}
+
+impl std::fmt::Display for WorkspaceCacheError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Photograph { image, error } => {
+                write!(f, "the photograph of {image} cannot be read: {error}")
+            }
+            Self::PhotographSize {
+                index,
+                image,
+                photograph: (w, h),
+                camera: (cw, ch),
+            } => write!(
+                f,
+                "image {index} ({image}) is {w}x{h} but its camera is {cw}x{ch}"
+            ),
+            Self::NoSuchImage { index, image_count } => write!(
+                f,
+                "image {index} is past the reconstruction's {image_count} images"
+            ),
+            Self::Cameras(why) => write!(f, "{why}"),
+            Self::OtherWorkspace {
+                reconstruction,
+                cache,
+            } => write!(
+                f,
+                "the reconstruction's workspace is {:?} and the cache is of {:?}",
+                reconstruction.display().to_string(),
+                cache.display().to_string()
+            ),
+            Self::Cancelled => write!(f, "{Cancelled}"),
+        }
+    }
+}
+
+impl std::error::Error for WorkspaceCacheError {}
+
+impl From<Cancelled> for WorkspaceCacheError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl WorkspaceCache {
+    /// A cache for the workspace at `workspace_dir`, reading its photographs
+    /// through `photographs`, which several workspaces can share. Reads
+    /// nothing.
+    pub fn new(workspace_dir: &Path, photographs: Arc<PhotographCache>) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                workspace_dir: workspace_dir.to_path_buf(),
+                photographs,
+            }),
+        }
+    }
+
+    /// The workspace directory, as [`Self::new`] was given it.
+    pub fn workspace_dir(&self) -> &Path {
+        &self.shared.workspace_dir
+    }
+
+    /// The photograph cache, for code that reads photographs or tiles by path.
+    pub fn photographs(&self) -> &Arc<PhotographCache> {
+        &self.shared.photographs
+    }
+
+    /// The views of `recon` for a kernel, with the photographs of `images`
+    /// read, each `recon`'s workspace directory joined with the image's name.
+    /// Every other image has a one-pixel placeholder, which no kernel may
+    /// sample. `images` can be in any order and hold an image twice.
+    ///
+    /// The files are looked for first, as [`Self::check_photographs`] does, so
+    /// a missing one fails the call before anything is decoded. The misses
+    /// are then decoded in parallel ([`PhotographCache::get_many`], which
+    /// counts `images` through `progress` and polls it for cancellation), so
+    /// this is not for a call from inside a parallel loop. It opens no phase:
+    /// the caller names one and writes its note from [`ReadViews::tally`].
+    ///
+    /// # Errors
+    ///
+    /// The first image, by index, whose photograph cannot be read, and
+    /// otherwise the first whose photograph is not its camera's size.
+    /// Another workspace's reconstruction, an image index it does not have and
+    /// a camera that cannot be used are refused before a file is looked for.
+    pub fn read_views(
+        &self,
+        recon: &SfmrReconstruction,
+        images: &[usize],
+        progress: &Progress<'_>,
+    ) -> Result<ReadViews, WorkspaceCacheError> {
+        let images = self.images_of(recon, images)?;
+        check_cameras(recon)?;
+        self.look_for(recon, &images, &progress.silenced())?;
+        let paths = photograph_paths(recon, &images);
+        let (found, tally) = get_many(&self.shared.photographs, &paths, progress)?;
+        let mut photographs = Vec::with_capacity(images.len());
+        for ((&image, path), found) in images.iter().zip(&paths).zip(found) {
+            photographs.push(match found {
+                Some(photograph) => photograph,
+                // `get` answers why from the failure the cache remembered.
+                None => (self.shared.photographs.get(path, progress))
+                    .map_err(|error| photograph_error(recon, image, error))?,
+            });
+        }
+        let mut read = ReadViews::of(recon, tally);
+        for (image, photograph) in images.into_iter().zip(photographs) {
+            let (size, camera) = (photograph.layout().level_size(0), read.camera_size(image));
+            if size != camera {
+                return Err(WorkspaceCacheError::PhotographSize {
+                    index: image,
+                    image: recon.image_set.images[image].name.clone(),
+                    photograph: size,
+                    camera,
+                });
+            }
+            read.photographs[image] = Some(photograph);
+        }
+        Ok(read)
+    }
+
+    /// [`Self::read_views`] for a caller that can do without some of its
+    /// photographs: an image whose photograph cannot be read, or is not its
+    /// camera's size, is left out as an image not asked for is, and has no
+    /// view in [`ReadViews::available_views`].
+    ///
+    /// # Errors
+    ///
+    /// Every [`WorkspaceCacheError`] but the two about a photograph.
+    pub fn read_available_views(
+        &self,
+        recon: &SfmrReconstruction,
+        images: &[usize],
+        progress: &Progress<'_>,
+    ) -> Result<ReadViews, WorkspaceCacheError> {
+        let images = self.images_of(recon, images)?;
+        check_cameras(recon)?;
+        let photographs = &self.shared.photographs;
+        Ok(read_available(recon, photographs, &images, progress)?)
+    }
+
+    /// Whether the photographs of `images` can be expected to be read: each
+    /// file is there, and none is remembered as unreadable. Decodes nothing,
+    /// at the cost of one stat per image
+    /// ([`PhotographCache::check_file`]). Counts `images` through `progress`
+    /// and polls it for cancellation before each.
+    ///
+    /// `Ok` is no promise: a file that is there and does not decode is found
+    /// only by a read, and so is a photograph that is not its camera's size.
+    ///
+    /// # Errors
+    ///
+    /// [`WorkspaceCacheError::Photograph`] for the first image, by index,
+    /// that fails, or [`WorkspaceCacheError::NoSuchImage`],
+    /// [`WorkspaceCacheError::OtherWorkspace`] or
+    /// [`WorkspaceCacheError::Cancelled`].
+    pub fn check_photographs(
+        &self,
+        recon: &SfmrReconstruction,
+        images: &[usize],
+        progress: &Progress<'_>,
+    ) -> Result<(), WorkspaceCacheError> {
+        let images = self.images_of(recon, images)?;
+        self.look_for(recon, &images, progress)
+    }
+
+    /// What the cache holds and has done.
+    pub fn stats(&self) -> WorkspaceCacheStats {
+        WorkspaceCacheStats {
+            photographs: self.shared.photographs.stats(),
+        }
+    }
+
+    /// `images` ascending, each once, when `recon` is of this workspace and
+    /// has them all.
+    fn images_of(
+        &self,
+        recon: &SfmrReconstruction,
+        images: &[usize],
+    ) -> Result<Vec<usize>, WorkspaceCacheError> {
+        if !same_directory(&recon.workspace_dir, &self.shared.workspace_dir) {
+            return Err(WorkspaceCacheError::OtherWorkspace {
+                reconstruction: recon.workspace_dir.clone(),
+                cache: self.shared.workspace_dir.clone(),
+            });
+        }
+        let mut images = images.to_vec();
+        images.sort_unstable();
+        images.dedup();
+        let image_count = recon.image_set.images.len();
+        match images.iter().find(|&&image| image >= image_count) {
+            Some(&index) => Err(WorkspaceCacheError::NoSuchImage { index, image_count }),
+            None => Ok(images),
+        }
+    }
+
+    /// [`Self::check_photographs`] of images [`Self::images_of`] answered.
+    fn look_for(
+        &self,
+        recon: &SfmrReconstruction,
+        images: &[usize],
+        progress: &Progress<'_>,
+    ) -> Result<(), WorkspaceCacheError> {
+        for (k, (&image, path)) in (images.iter())
+            .zip(photograph_paths(recon, images))
+            .enumerate()
+        {
+            progress.check_cancel()?;
+            (self.shared.photographs.check_file(&path))
+                .map_err(|error| photograph_error(recon, image, error))?;
+            progress.count(k as u64 + 1, Some(images.len() as u64), "images");
+        }
+        Ok(())
+    }
+}
+
+/// The cameras, poses and photographs of a reconstruction's images, which the
+/// views the patch kernels take borrow. Holds no borrow of the reconstruction
+/// or the cache, so it can cross to another thread and outlive both.
+#[derive(Clone)]
+pub struct ReadViews {
+    /// Per image, its camera with its intrinsic adjustment applied.
+    cameras: Vec<CameraIntrinsics>,
+    /// Per image, its `cam_from_world` pose.
+    poses: Vec<RigidTransform>,
+    /// Per image, its photograph, `None` for an image not asked for or left
+    /// out.
+    photographs: Vec<Option<Arc<TiledPhotograph>>>,
+    /// What [`Self::views`] gives an image with no photograph.
+    placeholder: TiledPhotograph,
+    tally: GetManyTally,
+    wrong_size: usize,
+}
+
+impl ReadViews {
+    /// The views of `recon`'s images with no photograph yet.
+    fn of(recon: &SfmrReconstruction, tally: GetManyTally) -> Self {
+        let images = &recon.image_set.images;
+        let cameras = (recon.image_set.all_image_intrinsics().into_iter())
+            .map(|camera| camera.into_owned())
+            .collect();
+        let poses = (images.iter())
+            .map(|image| {
+                let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
+                RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
+            })
+            .collect();
+        let one_pixel = ImageU8::new(1, 1, 3, vec![0; 3])
+            .expect("the data holds one byte per channel of every pixel");
+        Self {
+            cameras,
+            poses,
+            photographs: vec![None; images.len()],
+            placeholder: TiledPhotograph::from_image(one_pixel, Gamma::SRGB),
+            tally,
+            wrong_size: 0,
+        }
+    }
+
+    fn camera_size(&self, image: usize) -> (u32, u32) {
+        let camera = &self.cameras[image];
+        (camera.width, camera.height)
+    }
+
+    /// One view per image of the reconstruction, in order. An image with no
+    /// photograph, because it was not asked for or was left out, has a
+    /// one-pixel placeholder, which every such image shares.
+    pub fn views(&self) -> Vec<ProjectedImage<'_>> {
+        (0..self.cameras.len())
+            .map(|image| self.view(image).unwrap_or(self.placeholder_view(image)))
+            .collect()
+    }
+
+    /// One entry per image of the reconstruction, in order: its view, or
+    /// `None` for an image with no photograph.
+    pub fn available_views(&self) -> Vec<Option<ProjectedImage<'_>>> {
+        (0..self.cameras.len())
+            .map(|image| self.view(image))
+            .collect()
+    }
+
+    /// One entry per image of the reconstruction, in order: its photograph,
+    /// or `None` for an image with none.
+    pub fn photographs(&self) -> &[Option<Arc<TiledPhotograph>>] {
+        &self.photographs
+    }
+
+    /// How the photographs were found, for the note of the caller's phase. One
+    /// that was read and is not its camera's size counts as read here.
+    pub fn tally(&self) -> &GetManyTally {
+        &self.tally
+    }
+
+    /// How many images [`WorkspaceCache::read_available_views`] left out
+    /// because their photograph is not their camera's size.
+    pub fn wrong_size_count(&self) -> usize {
+        self.wrong_size
+    }
+
+    fn view(&self, image: usize) -> Option<ProjectedImage<'_>> {
+        let source = self.photographs[image].as_deref()?;
+        Some(ProjectedImage {
+            source,
+            ..self.placeholder_view(image)
+        })
+    }
+
+    fn placeholder_view(&self, image: usize) -> ProjectedImage<'_> {
+        ProjectedImage {
+            camera: &self.cameras[image],
+            cam_from_world: &self.poses[image],
+            source: &self.placeholder,
+        }
+    }
+}
+
+/// [`WorkspaceCache::read_available_views`] for the functions of this crate
+/// that take a [`PhotographCache`]: the photographs of `images`, each an index
+/// into `recon`'s images, read from `recon`'s own workspace, so there is no
+/// other workspace to refuse. An image whose photograph cannot be read or is
+/// not its camera's size is left out.
+pub(crate) fn read_available(
+    recon: &SfmrReconstruction,
+    photographs: &PhotographCache,
+    images: &[usize],
+    progress: &Progress<'_>,
+) -> Result<ReadViews, Cancelled> {
+    let paths = photograph_paths(recon, images);
+    let (found, tally) = get_many(photographs, &paths, progress)?;
+    let mut read = ReadViews::of(recon, tally);
+    for (&image, photograph) in images.iter().zip(found) {
+        let Some(photograph) = photograph else {
+            continue;
+        };
+        if photograph.layout().level_size(0) == read.camera_size(image) {
+            read.photographs[image] = Some(photograph);
+        } else {
+            read.wrong_size += 1;
+        }
+    }
+    Ok(read)
+}
+
+/// The file of each of `images`: `recon`'s workspace directory joined with the
+/// image's name, which is also the photograph cache's key.
+fn photograph_paths(recon: &SfmrReconstruction, images: &[usize]) -> Vec<PathBuf> {
+    (images.iter())
+        .map(|&image| {
+            recon
+                .workspace_dir
+                .join(&recon.image_set.images[image].name)
+        })
+        .collect()
+}
+
+#[allow(clippy::type_complexity)]
+fn get_many(
+    photographs: &PhotographCache,
+    paths: &[PathBuf],
+    progress: &Progress<'_>,
+) -> Result<(Vec<Option<Arc<TiledPhotograph>>>, GetManyTally), Cancelled> {
+    let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    photographs.get_many(&paths, progress)
+}
+
+fn check_cameras(recon: &SfmrReconstruction) -> Result<(), WorkspaceCacheError> {
+    (recon.image_set.check_image_intrinsics()).map_err(WorkspaceCacheError::Cameras)
+}
+
+fn photograph_error(
+    recon: &SfmrReconstruction,
+    image: usize,
+    error: GetError,
+) -> WorkspaceCacheError {
+    match error {
+        GetError::Cancelled => WorkspaceCacheError::Cancelled,
+        error => WorkspaceCacheError::Photograph {
+            image: recon.image_set.images[image].name.clone(),
+            error,
+        },
+    }
+}
+
+/// Whether `a` and `b` name one directory: equal as written, which needs no
+/// look at the disk, or canonically where both exist.
+fn same_directory(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
+#[cfg(test)]
+mod tests;

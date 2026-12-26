@@ -8,8 +8,7 @@
 use super::super::calibrate::{
     calibrate_at_views, calibrate_from_tiles, calibrate_from_tiles_with, hashed_group,
     in_first_half, response_reason_on_half_fits, response_reason_on_jackknife, response_z,
-    CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, ReadViews, Rendered, ResponseTerm,
-    TrimHold,
+    CalibrationTestOptions, HalfFitEvidence, JackknifeEvidence, Rendered, ResponseTerm, TrimHold,
 };
 use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, ResponseTables};
 use super::super::*;
@@ -759,8 +758,8 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
         budget_bytes: 1 << 30,
         ..Default::default()
     });
-    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
-    let views = read.views();
+    let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
+    let views = read.available_views();
     let options = ColourCalibrationOptions::default();
     let run = |term| {
         calibrate_at_views(

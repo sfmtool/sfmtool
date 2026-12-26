@@ -702,8 +702,8 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
         budget_bytes: 1 << 30,
         ..Default::default()
     });
-    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
-    let mut views = read.views();
+    let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
+    let mut views = read.available_views();
     let withheld = views[9].take();
     let options = ColourCalibrationOptions::default();
     let run = || {

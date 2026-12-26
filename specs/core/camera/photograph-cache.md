@@ -141,6 +141,13 @@ impl PhotographCache {
     /// for the eviction order.
     pub fn keeps_every_tile(&self, path: &Path) -> bool;
 
+    /// Whether a read of `path` can be expected to succeed, decoding nothing:
+    /// `NotFound` when there is no such file, the failure remembered for the
+    /// file as it is now, and otherwise `Ok`, which is no promise. A path
+    /// given to `insert` needs no file while a tile of it is kept. One stat
+    /// of the file. What `WorkspaceCache::check_photographs` asks.
+    pub fn check_file(&self, path: &Path) -> Result<(), GetError>;
+
     /// Whether a read of `path` would be answered from what the cache holds,
     /// without making a mipmap, decoding the photograph whole or waiting on
     /// another caller doing either: its slot is in the map and not being
@@ -1164,9 +1171,11 @@ reconstruction's photographs goes through it except the ones under
   Points*, *Convert to Patch Surfaces*, *Fill Surface Gaps* and *Expand All
   Track Views* in
   [state/edits/](../../../crates/sfm-explorer/src/state/edits/))
-  build a `ViewSources` on the GUI thread, which holds per image the path to
-  read or nothing, and a clone of the cache. The worker calls `get_many` inside
-  the `decode images` phase, whose note gives how many were read from disk and
+  build a `ViewSources` on the GUI thread, which holds the reconstruction, the
+  images to read, and a workspace cache over this one
+  ([workspace-cache.md](../workspace/workspace-cache.md)). The worker calls its
+  `read_views`, or `read_available_views` for *Add image to tracks*, inside the
+  `decode images` phase, whose note gives how many were read from disk and
   how many reused, how many were read from mip level files and how many
   mipmaps made when either is not 0, and how full the cache is afterwards
   ([edits.rs](../../../crates/sfm-explorer/src/state/edits.rs);
@@ -1193,9 +1202,10 @@ reconstruction's photographs goes through it except the ones under
   [index-files.md](../../gui/index-files.md)).
 - **The Track Table's reference picks**, a quiet task that picks the
   reference observation of each visible point that stores none, read the
-  photographs of the point's track with `get`, one at a time on the task's
-  thread, on a clone of the cache the task carries, and leave out a
-  photograph that cannot be read
+  photographs of the point's track with one `read_available_views` of a
+  workspace cache over a clone of the cache the task carries, and leave out a
+  photograph that cannot be read or is not its camera's size. A pick's
+  progress counts `images`, as every `get_many` does
   ([picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs);
   [track-table.md](../../gui/track-table.md) § "The reference photograph").
 - **Image Detail** never reads or decodes on the GUI thread, at any budget.

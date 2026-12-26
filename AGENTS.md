@@ -268,7 +268,7 @@ empty-handed". Name the thing and say what it does.
     the `xform` sub-commands nest in `cli/reconstruction/xform/`
   - `core/` — algorithm design, one subdir per `sfmtool-core` module
     (`analysis/`, `camera/`, `features/`, `geometry/`, `patch/`,
-    `reconstruction/`, `spherical/`)
+    `reconstruction/`, `spherical/`, `workspace/`)
   - `formats/` — on-disk formats, one per format crate
   - `gui/` — `sfm-explorer` design, flat
   - `workspace/` — workspace layout and its config files

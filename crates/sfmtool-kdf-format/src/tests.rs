@@ -255,9 +255,11 @@ fn corruption_in_lazy_descriptor_is_deferred_until_access() {
         // block 0 means damaging the first frame in it. Byte 8 is inside that
         // frame and past its magic, so reading the block fails to decode it —
         // and does so when the block is asked for, not at open. What a read
-        // cannot tell is whether an intact frame holds the right bytes; that is
-        // the whole-file verification below, which recomputes the corpus section
-        // digest and finds this.
+        // cannot tell is whether a frame that decodes holds the right bytes; only
+        // the full verification compares those with the section digest, as
+        // `a_section_that_does_not_match_its_digest_is_a_verdict_naming_it`
+        // tests. The verification below fails to decode this frame, as the read
+        // does.
         if name.starts_with("features/corpus.") {
             assert!(raw.len() > 8, "corpus container is unexpectedly small");
             raw[8] ^= 0x55;

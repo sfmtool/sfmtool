@@ -193,6 +193,8 @@ fn set_option(
         "thresholds.max_zncc_self_similarity_radius" => b.max_zncc_self_similarity_radius,
         "thresholds.max_projection_error_px" => b.max_projection_error_px,
         "thresholds.geometry_search_min_relative_zncc" => b.geometry_search_min_relative_zncc,
+        "thresholds.geometry_search_min_relative_zncc_long_move" =>
+            b.geometry_search_min_relative_zncc_long_move,
     }
     Ok(())
 }

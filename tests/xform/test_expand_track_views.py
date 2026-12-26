@@ -48,7 +48,11 @@ def test_parse_without_keys_is_the_defaults(param):
     assert transform.reads_photographs
     assert transform.reads_sift_index
     assert op_info(transform.op_id)["defaults"] == {
-        "geometry": {"enabled": True, "min_relative_zncc": 0.7},
+        "geometry": {
+            "enabled": True,
+            "min_relative_zncc": 0.7,
+            "min_relative_zncc_long_move": 0.85,
+        },
         "sift_index": {"enabled": True, "constellation_target": 50, "min_inliers": 8},
     }
     assert transform.description() == "Expand all track views"
@@ -153,11 +157,15 @@ def test_the_transform_adds_observations_and_prints_the_ops_outcome():
     text = printed.getvalue()
     found = re.search(
         r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\), all from "
-        r"the geometry; the SIFT index was not asked: there is no index file\n",
+        r"the geometry; the SIFT index was not asked: there is no index file; geometry "
+        r"search: (\d+) moved up to (\d\.\d) texels, \d+ refused at the edge of the "
+        r"search\n",
         text,
     )
     assert found, text
-    added, expanded, candidates = map(int, found.groups())
+    added, expanded, candidates, moved = map(int, found.groups()[:4])
+    assert moved <= added
+    assert 0.5 <= float(found[5]) <= 6.0
     assert 1 <= expanded <= added <= candidates
     assert out.observation_count == recon.observation_count + added
     grew = 0
@@ -247,7 +255,7 @@ def test_cli_reads_the_index_file_beside_the_input(seoul_bull_ground_truth_sfmr)
     assert not output_sfmr.exists()
     without = run("sift_index.enabled=off")
     assert without.exit_code == 0, without.output
-    assert re.search(r"\(\d+ candidates?\), all from the geometry\n", without.output)
+    assert re.search(r"\(\d+ candidates?\), all from the geometry[;\n]", without.output)
 
 
 def test_cli_a_bad_setting_is_rejected_before_loading(seoul_bull_ground_truth_sfmr):

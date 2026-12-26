@@ -380,6 +380,7 @@ class TestTheEditableTrack:
             "max_zncc_self_similarity_radius": 2.5,
             "max_projection_error_px": 40.0,
             "geometry_search_min_relative_zncc": 0.7,
+            "geometry_search_min_relative_zncc_long_move": 0.85,
         }
 
 
@@ -1810,6 +1811,9 @@ class TestTheGeometrySearch:
             "self_agreement",
             "added",
             "already_in_track",
+            "moved",
+            "largest_move_px",
+            "refused_at_edge",
             "sentence",
             "matches",
         }
@@ -1819,7 +1823,16 @@ class TestTheGeometrySearch:
         assert grown.observation_count == track.observation_count + report["added"]
         held = {o["image"] for o in track.observations}
         for match in report["matches"]:
-            assert set(match) >= {"image", "zncc", "pixel", "found"}
+            assert set(match) >= {
+                "image",
+                "zncc",
+                "pixel",
+                "projection",
+                "moved_px",
+                "found",
+            }
+            # The search looks no further than the track's own shift bar.
+            assert 0 <= match["moved_px"] <= track.thresholds["max_shift_px"]
             if match["found"] == "added":
                 assert match["image"] not in held
                 row = grown.observations[match["observation"]]
@@ -1839,8 +1852,8 @@ class TestTheGeometrySearch:
             bench_module.search_geometry(track, 0, edited, images)
 
     def test_a_measured_point_is_searched_through_its_surface(self):
-        """Over seoul_bull v02 in patch surfaces, with point 2's surface
-        measured by the masked-plane normal, the search reads point 2 through
+        """Over seoul_bull v02 in patch surfaces, with point 5's surface
+        measured by the masked-plane normal, the search reads point 5 through
         its surface: its self-agreement and scores differ from those of the
         same track searched over the value with no patch surfaces. Point 1,
         left unmeasured, is searched the same, number for number."""
@@ -1850,10 +1863,10 @@ class TestTheGeometrySearch:
         recon = SfmrReconstruction.load(str(path)).to_patch_surfaces()
         images = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
         recon, _ = refine_all_normals(
-            recon, images, point_indexes=[2], normal="masked_plane_normal"
+            recon, images, point_indexes=[5], normal="masked_plane_normal"
         )
         status = np.asarray(recon.patch_surface_status)
-        assert status[2] and not status[1], "test setup: point 2 alone is measured"
+        assert status[5] and not status[1], "test setup: point 5 alone is measured"
         surfaced = EditedReconstruction(recon)
         flat = EditedReconstruction(recon.drop_patch_surfaces(images)[0])
 
@@ -1864,8 +1877,8 @@ class TestTheGeometrySearch:
                 (m["image"], m["zncc"]) for m in report["matches"]
             ]
 
-        through = searched(2, surfaced)
-        on_the_square = searched(2, flat)
+        through = searched(5, surfaced)
+        on_the_square = searched(5, flat)
         assert through[1], "test setup: the search admits an image"
         assert through[0] != on_the_square[0]
         assert through[1] != on_the_square[1]

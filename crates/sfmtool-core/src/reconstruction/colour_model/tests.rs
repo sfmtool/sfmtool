@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 
 use rayon::prelude::*;
 
-use super::calibrate::{calibrate_from_tiles, ReadViews, Rendered, ResponseTerm};
+use super::calibrate::{calibrate_from_tiles, Rendered, ResponseTerm};
 use super::calibrate_images::{calibrate_images_from_tiles, split_views, Referenced};
 use super::fit::{fit_increment, huber_location, FitRow, FitTerms};
 use super::gains::{
@@ -2880,8 +2880,8 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
         ..Default::default()
     });
     let options = ColourCalibrationOptions::default();
-    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
-    let views = read.views();
+    let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
+    let views = read.available_views();
     assert!(views.iter().all(|view| view.is_some()));
     let calibrate = |views: &[Option<ProjectedImage<'_>>]| {
         calibrate_colour_model_at_views(

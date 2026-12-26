@@ -134,13 +134,14 @@ All Points does. Nothing is read there. On the worker it:
 
 1. **decodes the photographs** through `ViewSources::decode`, in a `decode
    images` phase. A photograph that cannot be read **fails the run** with
-   *"Cannot read <image>."* and no version is pushed, as `sfm xform` refuses
+   *"Cannot read <image>."*, as one that is not its camera's size does with the
+   two sizes, and no version is pushed, as `sfm xform` refuses
    it: a model fitted with one photograph silently left out would leave its
    image not calibrated for a reason the entry does not give;
 2. **folds the overlay in** where it is not empty, in a `materialise` phase;
 3. calls `SfmrReconstruction::calibrate_colour_model` or
    `calibrate_uncalibrated_images` on that value with
-   `ColourCalibrationOptions::default()`, the views (`DecodedViews::view_slots`:
+   `ColourCalibrationOptions::default()`, the views (`ReadViews::available_views`:
    one per image, `None` for an image no point observes, which is then not
    calibrated, as it is with its photograph) and a region pool made for the
    call. Their phases (`render tiles`, then `fit colour model` or `fit colour

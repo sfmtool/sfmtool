@@ -1174,7 +1174,7 @@ the build budget, the tiles and the view-region pyramids are core, and only
 drawing tiles as textures and the viewer's *Build mipmaps* task are the
 viewer's own. Core keeps no global state, so every count, slot and tile
 belongs to one `PhotographCache`, and there is no implicit process-wide
-cache: a binding that reads photographs by path (`ImagePyramidSet.read`,
+cache: a binding that reads photographs from their files (`ImagePyramidSet.read`,
 `write_web_export`) takes `cache=`, and without it makes a cache of the
 default budgets for that call or set, so a script that wants reuse across
 calls holds one cache and passes it. The submodule is its own rather than

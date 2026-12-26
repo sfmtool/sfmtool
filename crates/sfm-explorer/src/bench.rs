@@ -2372,10 +2372,11 @@ impl AppState {
     /// did them here would hold the frame -- and the wire's reply window --
     /// for the whole of it before the task it defers to had begun. What
     /// crosses to the worker is [`crate::state::edits::ViewSources`] -- the
-    /// path of each photograph and a handle on the viewer's photograph cache,
-    /// which hands back what it holds and decodes the rest in parallel -- with
-    /// a clone of the value at the cursor and a clone of the track, so the
-    /// worker holds no reference into the scene.
+    /// reconstruction, the images whose photographs the step reads, and a
+    /// workspace cache over the viewer's photograph cache, which hands back
+    /// what it holds and decodes the rest in parallel -- with a clone of the
+    /// value at the cursor and a clone of the track, so the worker holds no
+    /// reference into the scene.
     ///
     /// **What the track alone decides is decided here**, through
     /// [`sfmtool_core::bench::fit_preconditions`], which carries the two-`in`

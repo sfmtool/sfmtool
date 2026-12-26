@@ -118,8 +118,8 @@ fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
         budget_bytes: 1 << 30,
         ..Default::default()
     });
-    let read = ReadViews::read(&recon, &cache, None, &Progress::none()).unwrap();
-    let views = read.views();
+    let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
+    let views = read.available_views();
     let calibrate = |recon: &SfmrReconstruction, left_out: Option<&[bool]>| {
         let options = ColourCalibrationOptions::default();
         recon

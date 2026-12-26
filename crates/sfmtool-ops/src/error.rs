@@ -144,6 +144,7 @@ impl OpError {
             OpError::ExpandTrackViews(e) => match e {
                 ExpandTrackViewsError::NoSource
                 | ExpandTrackViewsError::BadMinRelativeZncc(_)
+                | ExpandTrackViewsError::BadMinRelativeZnccLongMove(_)
                 | ExpandTrackViewsError::BadConstellationTarget(_)
                 | ExpandTrackViewsError::BadMinInliers(_)
                 | ExpandTrackViewsError::NoKeypoints

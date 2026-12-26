@@ -1122,6 +1122,7 @@ pub(crate) struct ThresholdChange {
     pub(crate) max_zncc_self_similarity_radius: Option<f64>,
     pub(crate) max_projection_error_px: Option<f64>,
     pub(crate) geometry_search_min_relative_zncc: Option<f64>,
+    pub(crate) geometry_search_min_relative_zncc_long_move: Option<f64>,
 }
 
 impl ThresholdChange {
@@ -1154,6 +1155,9 @@ impl ThresholdChange {
         }
         if let Some(value) = self.geometry_search_min_relative_zncc {
             next.geometry_search_min_relative_zncc = value;
+        }
+        if let Some(value) = self.geometry_search_min_relative_zncc_long_move {
+            next.geometry_search_min_relative_zncc_long_move = value;
         }
         next
     }

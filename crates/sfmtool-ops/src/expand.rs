@@ -111,8 +111,9 @@ impl Op for ExpandAllTrackViews {
 /// What one expansion did: the observations added and the points that gained
 /// one, out of the points searched and the candidates the sources admitted;
 /// then the sources asked, with what each added where both were, and why
-/// the SIFT index was not asked where it is switched on and absent; then the
-/// points skipped, by reason, where there are any.
+/// the SIFT index was not asked where it is switched on and absent; then what
+/// the geometry's placement of the candidates did, and the points skipped, by
+/// reason, each where there is any.
 fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) -> String {
     let mut text = format!(
         "added {} to {} of {} points ({})",
@@ -149,6 +150,9 @@ fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) ->
         }
     } else {
         text.push_str(", all from the geometry");
+    }
+    if let Some(placement) = report.placement_text() {
+        text.push_str(&format!("; geometry search: {placement}"));
     }
     let ExpandTrackViewsSkipCounts {
         no_observations,

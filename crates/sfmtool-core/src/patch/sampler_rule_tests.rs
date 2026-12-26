@@ -404,6 +404,7 @@ fn the_kernels_choose_the_sampler_the_bench_reads() {
                     &[0, 1],
                     Some(&some_kps[..2]),
                     |_| None,
+                    None,
                     &params,
                     &Progress::none()
                 )

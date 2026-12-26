@@ -394,7 +394,8 @@ Mode"):
    track evaluated, so an image whose content does not match is turned `out`
    by the same bars that judge a track on the bench.
 4. **`search_geometry`** from the reference's observation proposes more
-   images, and an evaluation judges them. Where step 3 turned the reference
+   images, each at the place where it finds the patch, and an evaluation
+   judges them. Where step 3 turned the reference
    `out`, the search starts from the first `in` observation that has a pixel,
    and where there is none it is skipped. A search that refuses the track for
    any reason but a cancelled run or a photograph that cannot be read adds no

@@ -655,7 +655,7 @@ impl AppState {
                 (Some(value), Some(PointMap::Rows(map)))
             };
             let source: &SfmrReconstruction = materialised.as_ref().unwrap_or(&edited.base);
-            let views = decoded.view_slots();
+            let views = decoded.available_views();
             let pool = RegionPool::for_kernel_call();
             let options = ColourCalibrationOptions::default();
             let calibrated = match kind {

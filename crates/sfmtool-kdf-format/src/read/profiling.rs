@@ -134,7 +134,7 @@ fn profile_corpus_misses() {
         // read does not hash, and the digest it would produce is folded into a
         // section digest the whole-file verify recomputes.
         std::hint::black_box(format_hash(xxh3_128(&raw)));
-        std::hint::black_box(bytes_to_pod::<u8>("profile", &raw, declared).unwrap());
+        std::hint::black_box(bytes_to_pod::<u8>(&raw));
         totals[2] += start.elapsed();
     }
     for mode in [0, 1, 2] {
@@ -183,9 +183,7 @@ fn profile_corpus_misses() {
                                     .0
                             };
                             std::hint::black_box(format_hash(xxh3_128(&raw)));
-                            std::hint::black_box(
-                                bytes_to_pod::<u8>("profile", &raw, declared).unwrap(),
-                            );
+                            std::hint::black_box(bytes_to_pod::<u8>(&raw));
                         }
                     }
                 });

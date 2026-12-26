@@ -796,7 +796,7 @@ fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
         (
             json!({ "bar": 0.5 }),
             "expand_all_track_views refuses `geometry.bar`: unknown key; the keys here are \
-             `enabled`, `min_relative_zncc`",
+             `enabled`, `min_relative_zncc`, `min_relative_zncc_long_move`",
         ),
     ] {
         let refused = parse(json!({ "reconstruction_label": "demo", "geometry": geometry }))

@@ -11,17 +11,14 @@
 //! response.
 
 use std::cmp::Ordering::{self, Less};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
-use std::sync::Arc;
 
 use nalgebra::Vector3;
 use rayon::prelude::*;
 use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
-use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
-use crate::geometry::RigidTransform;
+use crate::camera::{PhotographCache, PhotographReadError};
 use crate::numeric::{
     median_in_place, median_variance, quantile_in_place, quantile_of_counts, splitmix64,
 };
@@ -34,6 +31,7 @@ use crate::reconstruction::inconsistent_colour::direction_term::{
     direction_to_camera, in_patch_frame,
 };
 use crate::reconstruction::inconsistent_colour::tile_gain::{tile_half, GainReading};
+use crate::workspace::cache::{read_available, ReadViews};
 use crate::{progress_note, SfmrReconstruction};
 
 use super::direction_prior::{points_with_term, DirectionPrior, HeldOutViews, TermFigures};
@@ -821,8 +819,8 @@ pub fn calibrate_colour_model(
     options.validate()?;
     check_left_out_views(recon, left_out_views)?;
     let [decode, rest] = progress.split([1.0, 5.0]);
-    let read = ReadViews::read(recon, photographs, None, &decode)?;
-    let views = read.views();
+    let read = read_photographs(recon, photographs, None, &decode)?;
+    let views = read.available_views();
     calibrate_colour_model_at_views(recon, &views, left_out_views, pool, options, &rest)
 }
 
@@ -844,80 +842,24 @@ fn check_left_out_views(
     }
 }
 
-/// The views of a reconstruction's images, read through a photograph cache:
-/// what [`calibrate_colour_model`] and
-/// [`calibrate_uncalibrated_images`](super::calibrate_uncalibrated_images)
-/// make their views of.
-pub(super) struct ReadViews<'r> {
-    intrinsics: Vec<std::borrow::Cow<'r, crate::camera::CameraIntrinsics>>,
-    poses: Vec<RigidTransform>,
-    sources: Vec<Option<Arc<TiledPhotograph>>>,
-}
-
-impl<'r> ReadViews<'r> {
-    /// Read the photographs of `recon`'s images, each `recon`'s workspace
-    /// directory joined with the image's name, in a phase `decode
-    /// photographs` of `progress`: every image's, or with `wanted` only
-    /// those it marks. An image whose photograph cannot be read, or is not
-    /// the size its camera says, has no view, as an image not wanted has
-    /// none.
-    pub(super) fn read(
-        recon: &'r SfmrReconstruction,
-        photographs: &PhotographCache,
-        wanted: Option<&[bool]>,
-        progress: &Progress<'_>,
-    ) -> Result<Self, ColourCalibrationError> {
-        let images = &recon.image_set.images;
-        let intrinsics = recon.image_set.all_image_intrinsics();
-        let mut phase = progress.phase("decode photographs");
-        let indexes: Vec<usize> = (0..images.len())
-            .filter(|&image| wanted.is_none_or(|wanted| wanted[image]))
-            .collect();
-        let paths: Vec<PathBuf> = indexes
-            .iter()
-            .map(|&image| recon.workspace_dir.join(&images[image].name))
-            .collect();
-        let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let (found, _) = photographs.get_many(&refs, &phase)?;
-        let mut sources: Vec<Option<Arc<TiledPhotograph>>> = vec![None; images.len()];
-        for (image, source) in indexes.iter().zip(found) {
-            // A photograph that is not the size its camera says would be
-            // sampled at the wrong pixels, so it is left out like an
-            // unreadable one.
-            let camera = &intrinsics[*image];
-            sources[*image] = source
-                .filter(|source| source.layout().level_size(0) == (camera.width, camera.height));
-        }
-        let read = sources.iter().filter(|s| s.is_some()).count();
-        progress_note!(phase, "{read} of {} read", indexes.len());
-        let poses = images
-            .iter()
-            .map(|image| {
-                let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
-                RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
-            })
-            .collect();
-        Ok(Self {
-            intrinsics,
-            poses,
-            sources,
-        })
-    }
-
-    /// Each image's view, `None` for an image with no photograph.
-    pub(super) fn views(&self) -> Vec<Option<ProjectedImage<'_>>> {
-        (self.intrinsics.iter())
-            .zip(&self.poses)
-            .zip(&self.sources)
-            .map(|((camera, cam_from_world), source)| {
-                source.as_ref().map(|source| ProjectedImage {
-                    camera,
-                    cam_from_world,
-                    source,
-                })
-            })
-            .collect()
-    }
+/// Read the photographs of `recon`'s images through `photographs`, in a phase
+/// `decode photographs` of `progress`: every image's, or with `wanted` only
+/// those it marks. An image whose photograph cannot be read, or is not the
+/// size its camera says, has no view, as an image not wanted has none.
+pub(in crate::reconstruction) fn read_photographs(
+    recon: &SfmrReconstruction,
+    photographs: &PhotographCache,
+    wanted: Option<&[bool]>,
+    progress: &Progress<'_>,
+) -> Result<ReadViews, Cancelled> {
+    let mut phase = progress.phase("decode photographs");
+    let images: Vec<usize> = (0..recon.image_set.images.len())
+        .filter(|&image| wanted.is_none_or(|wanted| wanted[image]))
+        .collect();
+    let read = read_available(recon, photographs, &images, &phase)?;
+    let found = read.photographs().iter().flatten().count();
+    progress_note!(phase, "{found} of {} read", images.len());
+    Ok(read)
 }
 
 /// Calibrate `recon`'s colour model from its own tracks, given each image's

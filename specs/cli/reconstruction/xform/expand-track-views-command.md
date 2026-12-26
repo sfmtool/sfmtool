@@ -45,6 +45,7 @@ setting's name. The sources are `geometry` and `sift_index`:
 |---|---|
 | `geometry.enabled` | whether the geometry is asked for views, `on` by default |
 | `geometry.min_relative_zncc` | the fraction of a track's own self-agreement that an image's ZNCC to the track's reference appearance has to reach to be a candidate, in `0` to `1`, 0.7 by default |
+| `geometry.min_relative_zncc_long_move` | the fraction it has to reach as well where the patch was found further than half the distance searched, 3 of 6 texels, from its projection, in `0` to `1`, 0.85 by default |
 | `sift_index.enabled` | whether the SIFT index is asked for views, `on` by default |
 | `sift_index.constellation_target` | how many of the image's keypoints around the reference observation the index is queried with, from 1, 50 by default |
 | `sift_index.min_inliers` | the fewest of those keypoints whose matches in an image have to agree on one affine warp for the image to be a candidate, from 3 |
@@ -71,7 +72,7 @@ the key and points to `--op-help expand_all_track_views`:
 
 - a key the op does not have, with the keys at its level
   (`` `geometry.radius`: unknown key; the keys here are `enabled`,
-  `min_relative_zncc` ``);
+  `min_relative_zncc`, `min_relative_zncc_long_move` ``);
 - a value of another type or outside the setting's range;
 - a repeated key, and a key with no `=`;
 - every source switched off, `geometry.enabled=off,sift_index.enabled=off`,
@@ -121,7 +122,8 @@ that gains an observation is rewritten as a commit of its track writes it
 one point's expansion is"):
 
 - its track, with an observation in each image taken in, in image order,
-  whose keypoint is the patch centre's projection into that image for an
+  whose keypoint is the place where the search found the patch, up to 6 patch
+  texels from its centre's projection into that image, for an
   image the geometry proposed, and the pixel the index's affine warp carries
   the reference observation to for an image the index proposed; for an
   image both proposed, whichever of the two places the evaluation scored
@@ -153,7 +155,7 @@ views (geometry.min_relative_zncc=0.5)`.
 The step prints the op's outcome, one line:
 
 ```
-  added 3 observations to 3 of 6 points (7 candidates), all from the geometry; the SIFT index was not asked: there is no index file
+  added 5 observations to 4 of 6 points (8 candidates), all from the geometry; the SIFT index was not asked: there is no index file; geometry search: 4 moved up to 1.4 texels, 8 refused at the edge of the search
 ```
 
 `added N observations to E of S points` is the report's `added`, `expanded`
@@ -165,11 +167,15 @@ one source; for both, `: G from the geometry, I from the SIFT index and B
 from both, which disagreed on D candidates`, the observations added in images
 only the geometry proposed or the two placed apart, in images only the index
 proposed and in images the two agreed on, and the images the two placed
-further apart than the track's largest reprojection error; and for an index that is switched on and was not asked, `; the SIFT
-index was not asked: there is no index file` or `the index file is stale`.
-Where points were
-skipped, the line goes on with the count for each reason that has one, as `;
-skipped: 2 no patch frame, 1 observation turned out`. A run that adds no
+further apart than the track's largest reprojection error; and for an index
+that is switched on and was not asked, `; the SIFT index was not asked: there is
+no index file` or `the index file is stale`. Then comes what the geometry search
+did in placing the patches, where there is any: `; geometry search: 2 moved up to
+4.2 texels, 1 refused at the edge of the search`, the observations added at least
+half a texel from the projection with the longest of those moves, and the
+candidates refused because their best match was at the edge of the search. Where
+points were skipped, the line goes on with the count for each reason that has
+one, as `; skipped: 2 no patch frame, 1 observation turned out`. A run that adds no
 observation writes the reconstruction as it came. The example is the six
 points of the seoul_bull ground truth that the tests run on, with one
 observation taken out of three of the tracks.
@@ -188,11 +194,11 @@ with status 1 and writes nothing.
 `--expand-track-views` runs at its place in the command line, like every
 `xform` operation.
 
-- **The added keypoints are not localized.** An added observation's keypoint
-  is where the patch centre projects, or where the index's warp puts the
-  reference observation, not a keypoint localized in the
-  photograph, and the point is not triangulated again. `--refine-keypoints`
-  after it aligns each observation to the point's reference render.
+- **The points are not triangulated again.** An added observation's keypoint
+  is where the geometry search found the patch, or where the index's warp puts
+  the reference observation, which is not localized in the photograph.
+  `--refine-keypoints` after it aligns each observation to the point's
+  reference render.
 - **The patches are trusted.** The search projects each patch as it is
   stored and the evaluation scores the candidates on it, so a step that
   turns or moves the patches, such as `--refine-normals`, changes what a

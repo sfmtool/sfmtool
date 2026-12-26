@@ -42,11 +42,11 @@ use std::sync::{Arc, Mutex};
 
 use sfmtool_core::camera::sampler::{RegionPool, ViewRegions};
 use sfmtool_core::camera::PhotographCache;
-use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::keypoint_subpixel::KeypointSubpixelParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::stored_bitmap::{render_reference, BitmapSurface};
 use sfmtool_core::progress::Progress;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::EditedReconstruction;
 
 use crate::background::{Operation, QuietJob, QuietRank, QuietSource};
@@ -157,10 +157,11 @@ impl ReferencePicks {
 /// stored keypoints: an index into its track, `Some(None)` where the rule
 /// picks none, and `None` when `progress` was cancelled.
 ///
-/// The photographs of the point's track are read through `photographs`, in the
-/// first share of `progress`'s range ([`DECODE_AND_STEP`]); a photograph that
-/// cannot be read, or is not the size its camera says, is left out of the
-/// views, as the open's display render leaves it out. The rule runs in the
+/// The photographs of the point's track are read through `photographs`, by one
+/// request of the workspace cache for them all, in the first share of
+/// `progress`'s range ([`DECODE_AND_STEP`]); a photograph that cannot be
+/// read, or is not the size its camera says, is left out of the views, as the
+/// open's display render leaves it out. The rule runs in the
 /// second share, over the views left, through
 /// `stored_bitmap::render_reference` at the reconstruction's patch resolution
 /// ([`crate::bench::patch_resolution`]): the pick an evaluation would make
@@ -174,7 +175,7 @@ impl ReferencePicks {
 /// point at infinity is picked for as any other.
 pub(super) fn pick_reference(
     edited: &EditedReconstruction,
-    photographs: &PhotographCache,
+    photographs: &Arc<PhotographCache>,
     point: u32,
     progress: &Progress<'_>,
 ) -> Option<Option<u32>> {
@@ -187,50 +188,32 @@ pub(super) fn pick_reference(
     let recon = &edited.base;
     let [decode, rule] = progress.split(DECODE_AND_STEP);
     let observations = view.observations();
-    // The observation each view is, its keypoint, its pose and its photograph.
-    let mut found = Vec::with_capacity(observations.len());
-    for (k, observation) in observations.iter().enumerate() {
-        if decode.is_cancelled() {
-            return None;
-        }
-        let index = observation.image_index as usize;
-        let read = (|| {
-            let keypoint = view.keypoint_xy(k)?;
-            let image = recon.image_set.images.get(index)?;
-            let camera = crate::scene::image_intrinsics(&recon.image_set, index)?;
-            let source = photographs
-                .get(&crate::state::photograph_path(recon, index)?, &decode)
-                .ok()?;
-            (source.layout().level_size(0) == (camera.width, camera.height)).then_some((
-                k,
-                camera,
-                crate::scene::cam_from_world(image),
-                [f64::from(keypoint[0]), f64::from(keypoint[1])],
-                source,
-            ))
-        })();
-        found.extend(read);
-        decode.count(k as u64 + 1, Some(observations.len() as u64), "photographs");
-    }
-    // A `get` cancelled while it waited on another caller's decode left its
-    // view out; that is no answer, not a point without a pick.
-    if decode.is_cancelled() {
-        return None;
-    }
+    // Each observation with a keypoint: its index in the track, its image and
+    // its keypoint.
+    let placed: Vec<(usize, usize, [f64; 2])> = (observations.iter().enumerate())
+        .filter_map(|(k, observation)| {
+            let image = observation.image_index as usize;
+            let [x, y] = view.keypoint_xy(k)?;
+            (image < recon.image_count()).then_some((k, image, [f64::from(x), f64::from(y)]))
+        })
+        .collect();
+    let images: Vec<usize> = placed.iter().map(|&(_, image, _)| image).collect();
+    let cache = WorkspaceCache::new(&recon.workspace_dir, Arc::clone(photographs));
+    let read = match cache.read_available_views(recon, &images, &decode) {
+        Ok(read) => read,
+        Err(WorkspaceCacheError::Cancelled) => return None,
+        Err(_) => return Some(None),
+    };
+    let available = read.available_views();
+    // The observation each view is, its keypoint and the view.
+    let found: Vec<(usize, [f64; 2], ProjectedImage<'_>)> = (placed.iter())
+        .filter_map(|&(k, image, keypoint)| Some((k, keypoint, available[image]?)))
+        .collect();
     if found.len() < 2 {
         return Some(None);
     }
-    let poses: Vec<RigidTransform> = found.iter().map(|f| f.2.clone()).collect();
-    let views: Vec<ProjectedImage<'_>> = found
-        .iter()
-        .zip(&poses)
-        .map(|(f, cam_from_world)| ProjectedImage {
-            camera: &f.1,
-            cam_from_world,
-            source: &f.4,
-        })
-        .collect();
-    let keypoints: Vec<Option<[f64; 2]>> = found.iter().map(|f| Some(f.3)).collect();
+    let views: Vec<ProjectedImage<'_>> = found.iter().map(|f| f.2).collect();
+    let keypoints: Vec<Option<[f64; 2]>> = found.iter().map(|f| Some(f.1)).collect();
     let params = KeypointSubpixelParams {
         resolution: crate::bench::patch_resolution(recon),
         ..KeypointSubpixelParams::default()

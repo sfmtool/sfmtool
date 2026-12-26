@@ -695,6 +695,26 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; the \
          SIFT index was not asked: the index file is stale"
     );
+    // What the geometry moved, and the images it refused at its edge.
+    report.sift_index_skipped = None;
+    (report.added_moved, report.largest_move_px) = (1, 2.96);
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, false), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; geometry \
+         search: 1 moved 3.0 texels"
+    );
+    (report.added_moved, report.refused_at_edge) = (2, 4);
+    assert_eq!(
+        ExpandAllTrackViews::text(&sources(true, false), &report).outcome,
+        "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; geometry \
+         search: 2 moved up to 3.0 texels, 4 refused at the edge of the search"
+    );
+    (
+        report.added_moved,
+        report.largest_move_px,
+        report.refused_at_edge,
+    ) = (0, 0.0, 0);
+    report.sift_index_skipped = Some(SiftIndexAbsent::Stale);
     let none = ExpandTrackViewsReport {
         searched: 6,
         sift_index_skipped: Some(SiftIndexAbsent::NoFile),

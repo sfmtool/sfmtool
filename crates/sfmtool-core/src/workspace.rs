@@ -19,12 +19,15 @@
 //! `sfmtool-archive-io`'s too, re-exported here.
 //! [`upgrade`] brings a version 2 workspace's files to the current file
 //! versions: [`upgrade_workspace`].
+//! [`cache`] holds what has been loaded from a workspace's files:
+//! [`cache::WorkspaceCache`].
 //! [`marker`] writes a new `sfmtool` workspace's `.sfm-workspace.json`
 //! ([`write_sfmtool_workspace_marker`]).
 //! [`photograph_files`] holds the rule for which files are photographs by
 //! the extension of their name, [`PHOTOGRAPH_EXTENSIONS`], with
 //! [`is_photograph_file_name`].
 
+pub mod cache;
 pub mod feature_options;
 pub mod marker;
 pub mod mipmap_options;

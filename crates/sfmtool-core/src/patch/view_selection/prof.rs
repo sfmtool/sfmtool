@@ -37,6 +37,11 @@ pub static REFERENCE: Phase = Phase::new("reference_build");
 pub static TRACK_SCORE: Phase = Phase::new("track_zncc");
 /// Candidate-view ZNCC scoring against the reference (the expansion vetting).
 pub static CAND_SCORE: Phase = Phase::new("candidate_zncc");
+/// The renders of the track views as the references candidates are placed
+/// against, in a selection that places them.
+pub static PLACE_REFERENCE: Phase = Phase::new("place_reference");
+/// The keypoint search of each candidate, in a selection that places them.
+pub static PLACE: Phase = Phase::new("candidate_place");
 
 // Sub-phases (nest inside REFERENCE / TRACK_SCORE / CAND_SCORE; not part of
 // the leaf partition).
@@ -89,7 +94,7 @@ pub static N_AFFINE_FALLBACK: AtomicU64 = AtomicU64::new(0);
 /// scores since an affine map cannot follow heights.
 pub static N_SURFACE: AtomicU64 = AtomicU64::new(0);
 
-const PHASES: [&Phase; 11] = [
+const PHASES: [&Phase; 13] = [
     &TOTAL,
     &REFERENCE,
     &REF_SUPPORT,
@@ -97,6 +102,8 @@ const PHASES: [&Phase; 11] = [
     &REF_CONSENSUS,
     &TRACK_SCORE,
     &CAND_SCORE,
+    &PLACE_REFERENCE,
+    &PLACE,
     &ZNCC_RENDER,
     &AFFINE_MAP,
     &AFFINE_SAMPLE,

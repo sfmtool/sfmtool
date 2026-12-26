@@ -1065,7 +1065,10 @@ pub struct Origin {
 /// [`Self::geometry_search_min_relative_zncc`]'s default is read from view
 /// selection's own parameter type rather than written out again, so the bench and the batch
 /// pass start from the same bar and moving it is the person choosing to
-/// differ. The others are the bench's own. [`BENCH_MAX_SHIFT_PX`]: on the bench the bar is also how far a
+/// differ. The others are the bench's own.
+/// [`BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE`]: the batch pass scores
+/// a view at its projection, and has no long move to judge.
+/// [`BENCH_MAX_SHIFT_PX`]: on the bench the bar is also how far a
 /// fit may move a sighting, and the cluster refinement's 3 px turned away walks
 /// a person wanted. [`BENCH_CLUSTER_MIN_ZNCC`] and
 /// [`BENCH_CLUSTER_MIN_ZNCC_MIDDLE`]: the cluster refinement's `0.85` judges
@@ -1119,6 +1122,9 @@ pub struct Thresholds {
     /// point's projection is judged by its own bar,
     /// [`Self::max_projection_error_px`].
     ///
+    /// It is also how far from the patch's projection a geometry search looks
+    /// for the patch in a photograph.
+    ///
     /// At the track stage it is also the bound on a fit's walk: a sighting the
     /// fit's kernels would move further than this from where it sat keeps its
     /// place ([`TrackMeasurement::walked_px`]).
@@ -1160,6 +1166,14 @@ pub struct Thresholds {
     /// to admit it. It judges no observation of the track: the evaluation, the
     /// painting and [`apply_thresholds`](super::apply_thresholds) do not read it.
     pub geometry_search_min_relative_zncc: f64,
+    /// The fraction of the track's own self-agreement a geometry search asks
+    /// of a **long move**: a candidate it found further from the patch's
+    /// projection than half of [`Self::max_shift_px`], which is how far the
+    /// search looks. Such a candidate has to reach this bar and
+    /// [`Self::geometry_search_min_relative_zncc`]. The default is
+    /// [`BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE`]. It judges no
+    /// observation of the track either.
+    pub geometry_search_min_relative_zncc_long_move: f64,
 }
 
 /// The bench's default [`Thresholds::max_shift_px`], in patch-grid px.
@@ -1237,6 +1251,16 @@ pub const BENCH_CLUSTER_MIN_ZNCC_MIDDLE: f64 = 0.7;
 /// self-similarity radius" of `specs/core/bench/editable-track.md`.
 pub const BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS: f64 = 2.5;
 
+/// The bench's default
+/// [`Thresholds::geometry_search_min_relative_zncc_long_move`]: `0.85`.
+///
+/// The search takes the best match within its reach. The further that match is
+/// from the projection, the more likely it is another piece of the surface that
+/// looks alike, so a long move has to match better. A short one keeps the lower
+/// bar, which a right place seen at a slant or in other light often only just
+/// clears.
+pub const BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE: f64 = 0.85;
+
 // The bench and the localizer start from the same bar.
 const _: () = assert!(
     BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS
@@ -1271,6 +1295,8 @@ impl Default for Thresholds {
             max_zncc_self_similarity_radius: BENCH_MAX_ZNCC_SELF_SIMILARITY_RADIUS,
             max_projection_error_px: BENCH_MAX_PROJECTION_ERROR_PX,
             geometry_search_min_relative_zncc: ViewSelectParams::default().min_relative_zncc,
+            geometry_search_min_relative_zncc_long_move:
+                BENCH_GEOMETRY_SEARCH_MIN_RELATIVE_ZNCC_LONG_MOVE,
         }
     }
 }

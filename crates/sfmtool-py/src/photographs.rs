@@ -9,7 +9,7 @@
 //! `check_mipmaps` and `prune_mipmaps`, which check the mipmaps of
 //! photographs and delete a mipmap directory's orphan files, as
 //! `sfm ws mipmaps --check` and `--prune` do; and [`get_photographs`], the
-//! read behind `ImagePyramidSet.read`.
+//! read behind `ImagePyramidSet.read` of a list of paths.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,8 +31,10 @@ use sfmtool_core::camera::{
     TiledPhotograph,
 };
 use sfmtool_core::progress::{Cancelled, Progress};
+use sfmtool_core::workspace::cache::WorkspaceCacheError;
 
 use crate::helpers::read_only;
+use crate::patches::views::image_size_err;
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
 
 /// A budget given in bytes: the default when `None`, refused when negative.
@@ -64,6 +66,26 @@ pub(crate) fn get_err(e: GetError) -> PyErr {
         GetError::Workspace(_) => PyRuntimeError::new_err(e.to_string()),
         GetError::Unreadable(_) | GetError::TooLarge { .. } => PyIOError::new_err(e.to_string()),
         GetError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+    }
+}
+
+/// The Python exception for a workspace cache's answer that is no photographs:
+/// [`get_err`]'s for a photograph that cannot be read, `InterruptedError` for a
+/// cancelled read, and `ValueError` for the rest, a photograph that is not its
+/// camera's size among them.
+pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
+    match e {
+        WorkspaceCacheError::Photograph { error, .. } => get_err(error),
+        WorkspaceCacheError::PhotographSize {
+            index,
+            photograph,
+            camera,
+            ..
+        } => image_size_err(index, photograph, camera),
+        WorkspaceCacheError::Cancelled => cancelled_err(Cancelled),
+        WorkspaceCacheError::NoSuchImage { .. }
+        | WorkspaceCacheError::Cameras(_)
+        | WorkspaceCacheError::OtherWorkspace { .. } => PyValueError::new_err(e.to_string()),
     }
 }
 
@@ -184,7 +206,8 @@ impl PyPhotographLayout {
 ///     ValueError: for a negative budget.
 #[pyclass(name = "PhotographCache", module = "sfmtool.photographs", frozen)]
 pub struct PyPhotographCache {
-    pub(crate) inner: PhotographCache,
+    /// Shared, so a workspace cache made for one call can read through it.
+    pub(crate) inner: Arc<PhotographCache>,
 }
 
 #[pymethods]
@@ -202,7 +225,7 @@ impl PyPhotographCache {
             ..PhotographCacheOptions::default()
         };
         Ok(Self {
-            inner: PhotographCache::new(options),
+            inner: Arc::new(PhotographCache::new(options)),
         })
     }
 
@@ -607,7 +630,7 @@ pub(crate) fn get_photographs(
     .map_err(get_err)
 }
 
-/// The read of [`get_photographs`], for a caller already inside a run.
+/// The read of [`get_photographs`], inside its run.
 ///
 /// A path `get_many` could not answer is asked of `get`, which answers why
 /// from the failure the cache remembered.
@@ -616,7 +639,7 @@ pub(crate) fn get_photographs(
 ///
 /// Why the first path that has no photograph has none, or
 /// [`GetError::Cancelled`].
-pub(crate) fn read_photographs(
+fn read_photographs(
     cache: &PhotographCache,
     paths: &[PathBuf],
     progress: &Progress<'_>,

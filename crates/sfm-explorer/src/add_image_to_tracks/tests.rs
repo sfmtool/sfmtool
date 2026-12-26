@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use ndarray::Array2;
+use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::{ObservationSource, SfmrReconstruction, TrackObservation};
 
 use super::*;
@@ -209,6 +210,56 @@ fn the_refusals_are_the_greyed_entrys_sentences() {
             .add_image_to_tracks_refusal(ImageRef::new(id, 0))
             .as_deref(),
         Some(NO_POINTS_HINT)
+    );
+}
+
+/// Run the step on image 0 and give the Action Log's row for its failure,
+/// after which the node must have the one version it began with.
+fn failure_of_the_step(state: &mut AppState, id: ReconId) -> String {
+    state
+        .start_add_image_to_tracks(ImageRef::new(id, 0))
+        .expect("the gate does not read the photograph");
+    state.finish_background_tasks();
+    assert_eq!(state.node(id).unwrap().history.versions().len(), 1);
+    let entry = newest(state);
+    assert!(entry.failed, "{}", entry.text);
+    entry.text.clone()
+}
+
+#[test]
+fn a_target_photograph_of_another_size_than_its_camera_refuses_with_both_sizes() {
+    let (mut state, id) = untracked_state();
+    let recon = state.node(id).unwrap().recon();
+    let label = state.node(id).unwrap().label.clone();
+    let name = recon.image_set.images[0].name.clone();
+    let camera = &recon.image_set.cameras[0];
+    let (w, h) = (camera.width, camera.height);
+    state.insert_photograph(id, 0, ImageU8::new(8, 6, 3, vec![90; 8 * 6 * 3]).unwrap());
+    assert_eq!(
+        failure_of_the_step(&mut state, id),
+        format!(
+            "Add image_0.jpg to tracks in {label} refused: \
+             {name} is 8 x 6 px, but its camera is {w} x {h} px."
+        )
+    );
+}
+
+#[test]
+fn a_target_photograph_that_does_not_decode_refuses_as_unreadable() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut recon = without_image(plane_recon(), 0);
+    recon.workspace_dir = dir.path().to_path_buf();
+    let name = recon.image_set.images[0].name.clone();
+    let path = dir.path().join(&name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"no photograph").unwrap();
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(recon));
+    let id = state.scene[0].id;
+    let label = state.scene[0].label.clone();
+    assert_eq!(
+        failure_of_the_step(&mut state, id),
+        format!("Add image_0.jpg to tracks in {label} refused: Cannot read {name}.")
     );
 }
 
