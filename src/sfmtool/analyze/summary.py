@@ -399,7 +399,8 @@ def print_matches_summary(path: Path, verbose: bool = False) -> None:
         # (descriptor distances are NaN for the latter — no .sift lookup here).
         from ..feature_match import pairs_from_matches
 
-        pairs_view = pairs_from_matches(data)
+        with _poll_counts(echo_count) as progress:
+            pairs_view = pairs_from_matches(data, progress=progress)
         pair_label = (
             "Matches per pair (derived)" if has_clusters else "Matches per pair"
         )

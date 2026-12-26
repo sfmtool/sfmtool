@@ -429,6 +429,9 @@ pub(crate) struct SceneNode {
     /// ([`SceneNode::item_reading`]), which Measurement View and the drawing of
     /// the focused item share.
     item_reading: ItemReadingCache,
+    /// Why each op asked about cannot run on the version this node shows
+    /// ([`crate::state::edits::op_refusal`]).
+    pub(crate) op_refusals: crate::state::edits::OpRefusals,
     /// The runs of Fill Surface Gaps that made a version of this node, oldest
     /// first, each with its report
     /// ([`SceneNode::fill_surface_gaps_run`] reads the one that applies to
@@ -480,6 +483,7 @@ impl SceneNode {
             display_thumbnails,
             measurement_readings: std::sync::Mutex::new(None),
             item_reading: std::sync::Mutex::new(None),
+            op_refusals: Default::default(),
             fill_surface_gaps_runs: Vec::new(),
             #[cfg(test)]
             item_resolutions: std::sync::atomic::AtomicUsize::new(0),

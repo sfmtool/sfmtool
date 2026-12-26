@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use nalgebra::{DMatrix, DVector, Matrix3, Point3, SymmetricEigen, Vector3};
 
 use crate::numeric::{median, median_in_place};
+use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::triangulation::points::smallest_pairwise_cosine;
 use crate::reconstruction::triangulation::triangulate_batch;
 
@@ -168,12 +169,20 @@ pub enum TranslationAveragingError {
         /// The weight.
         weight: f64,
     },
+    /// A length that an edge states is negative or infinite.
+    RelativeLength {
+        /// The first such edge.
+        edge: usize,
+        /// The length.
+        length: f64,
+    },
     /// The weights, lengths or length weights are so large that the form built
     /// from them overflows.
     FormOverflow,
     /// The lengths or length weights are so small that the products that
     /// eliminate the scale from the form underflow, which would leave the form
-    /// without the elimination.
+    /// without the elimination. The length weights count as small here beside
+    /// the largest weight of the part, whatever their own size.
     LengthsUnderflow,
     /// The form is finite, but its decomposition or the centres read off it are
     /// not: the weights, lengths and length weights are too large, too small
@@ -194,6 +203,12 @@ pub enum TranslationAveragingError {
         row: usize,
         /// The depth.
         depth: f64,
+    },
+    /// The relative length fitted to an edge is not a finite positive `f64`:
+    /// its depths are too far in size from those of the other edges.
+    LengthOutOfRange {
+        /// The first such edge.
+        edge: usize,
     },
     /// A ray names a frame that `centres` does not hold.
     FrameOfRay {
@@ -221,6 +236,8 @@ pub enum TranslationAveragingError {
     },
     /// `angular_bound` is NaN.
     AngularBound,
+    /// The [`Progress`] was cancelled.
+    Cancelled,
 }
 
 impl std::fmt::Display for TranslationAveragingError {
@@ -277,6 +294,9 @@ impl std::fmt::Display for TranslationAveragingError {
             Self::Weight { edge, weight } => {
                 write!(f, "weights[{edge}] = {weight} is negative or not finite")
             }
+            Self::RelativeLength { edge, length } => {
+                write!(f, "lengths[{edge}] = {length} is negative or infinite")
+            }
             Self::FormOverflow => write!(
                 f,
                 "the weights, lengths or length_weights are too large: the form built from \
@@ -301,6 +321,11 @@ impl std::fmt::Display for TranslationAveragingError {
                     "depth_of_row[{row}] = {depth} is not finite and positive"
                 )
             }
+            Self::LengthOutOfRange { edge } => write!(
+                f,
+                "the depths of edge {edge} are too far in size from those of the other edges: \
+                 its relative length is not a finite positive number"
+            ),
             Self::FrameOfRay {
                 ray,
                 frame,
@@ -318,11 +343,18 @@ impl std::fmt::Display for TranslationAveragingError {
                  not finite"
             ),
             Self::AngularBound => write!(f, "angular_bound is NaN"),
+            Self::Cancelled => write!(f, "the translation averaging was cancelled"),
         }
     }
 }
 
 impl std::error::Error for TranslationAveragingError {}
+
+impl From<Cancelled> for TranslationAveragingError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
 
 /// Refuse an `array` that does not hold one entry for each of `expected`
 /// things of the kind `per` names.
@@ -462,7 +494,8 @@ pub struct TranslationGraph<'a> {
     /// negative.
     pub weights: &'a [f64],
     /// Relative baseline length per edge on one common scale, `NaN` where the
-    /// edge states none. `None` is no length anywhere.
+    /// edge states none. One with a positive length weight is not negative and
+    /// not infinite. `None` is no length anywhere.
     pub lengths: Option<&'a [f64]>,
     /// How far each length is trusted; an entry that is NaN, or at or below
     /// zero, states no length. `None` is no length anywhere.
@@ -534,23 +567,25 @@ impl TranslationGraph<'_> {
         Ok(())
     }
 
-    /// The length statements, already zeroed where an edge states none, and
-    /// the flag saying which edges did state one.
-    fn stated_lengths(&self) -> (Vec<f64>, Vec<f64>, Vec<bool>) {
+    /// The lengths and their weights, both zero where an edge states none; the
+    /// weight of a stated one is positive. A stated length that is negative or
+    /// infinite is refused.
+    fn stated_lengths(&self) -> Result<(Vec<f64>, Vec<f64>), TranslationAveragingError> {
         let m = self.n_edges();
         let mut ell = vec![0.0; m];
         let mut a = vec![0.0; m];
-        let mut stated = vec![false; m];
         for e in 0..m {
             let l = self.lengths.map_or(f64::NAN, |v| v[e]);
             let w = self.length_weights.map_or(0.0, |v| v[e]);
-            if l.is_finite() && w > 0.0 {
+            if !l.is_nan() && w > 0.0 {
+                if l < 0.0 || l.is_infinite() {
+                    return Err(TranslationAveragingError::RelativeLength { edge: e, length: l });
+                }
                 ell[e] = l;
                 a[e] = w;
-                stated[e] = true;
             }
         }
-        (ell, a, stated)
+        Ok((ell, a))
     }
 }
 
@@ -571,10 +606,10 @@ impl TranslationGraph<'_> {
 /// little noise turns the edge between them.
 ///
 /// The scale gauge is `sum_ij w_ij d_ij . (c_j - c_i) = sum_ij w_ij` over the
-/// part's edges (the centres are scaled so the weighted mean baseline projects
-/// to one) and the shift gauge is `sum_j c_j = 0` over its frames. Both are
-/// exactly the freedoms the pairwise readings cannot see, so fixing them adds
-/// nothing.
+/// part's edges, with the weights of the last round (the centres are scaled so
+/// the weighted mean baseline projects to one), and the shift gauge is
+/// `sum_j c_j = 0` over its frames. Both are exactly the freedoms the pairwise
+/// readings cannot see, so fixing them adds nothing.
 ///
 /// `rounds` rounds of reweighting follow the solve, each charging every edge's
 /// direction residual and length slip against the median of that half over the
@@ -582,18 +617,29 @@ impl TranslationGraph<'_> {
 /// constellation's own typical edge. Reweighting never raises a weight above the
 /// one the caller passed.
 ///
+/// Only the ratios of the direction weights and length weights to each other
+/// matter: multiplying all of them by one factor multiplies
+/// [`AveragingCensus::lam_max`] by it and changes nothing else but the rounding.
+///
+/// Each round decomposes a dense matrix of `3n` rows for the `n` frames of the
+/// part, in time that grows with `n^3`. `progress` receives the count of
+/// finished rounds in the unit `rounds` and is checked for cancellation before
+/// each round; a round that has started runs to its end.
+///
 /// # Errors
 ///
 /// [`TranslationAveragingError`]: `TooManyFrames`; `Length` or `TriplesLength`
 /// when an array does not match `edge_i`; `EdgeFrame`, `SelfEdge`,
-/// `DirectionNotUnit` or `Weight` for the first edge that has one; `NoRounds`
-/// when `rounds` is zero; and `FormOverflow`, `LengthsUnderflow` or
+/// `DirectionNotUnit`, `Weight` or `RelativeLength` for the first edge that has
+/// one; `NoRounds` when `rounds` is zero; `Cancelled` when `progress` was
+/// cancelled; and `FormOverflow`, `LengthsUnderflow` or
 /// `SolveNotFinite` for magnitudes in the part that the arithmetic cannot carry.
 /// A graph with no solution is not an error: it comes back with
 /// [`AveragingCensus::solved`] false.
 pub fn average_translations(
     graph: TranslationGraph<'_>,
     rounds: usize,
+    progress: &Progress<'_>,
 ) -> Result<TranslationAveraging, TranslationAveragingError> {
     let directions = graph.unpack()?;
     graph.check_lengths()?;
@@ -601,8 +647,8 @@ pub fn average_translations(
         return Err(TranslationAveragingError::NoRounds);
     }
     let (n, m) = (graph.n_frames, graph.n_edges());
-    let (lengths, length_weights, stated) = graph.stated_lengths();
-    let n_lengths = stated.iter().filter(|&&s| s).count();
+    let (lengths, length_weights) = graph.stated_lengths()?;
+    let n_lengths = length_weights.iter().filter(|&&a| a > 0.0).count();
     let unsolved = |census| TranslationAveraging {
         centres: Vec::new(),
         lambda: Vec::new(),
@@ -622,14 +668,16 @@ pub fn average_translations(
     let mut residual = vec![0.0f64; edges.len()];
     let mut census = AveragingCensus::unsolved(n);
 
-    for _round in 0..rounds {
+    progress.count(0, Some(rounds as u64), "rounds");
+    for round in 0..rounds {
+        progress.check_cancel()?;
         let (solution, read) = part.solve(&w, &a)?;
         let Some((x, along)) = solution else {
             return Ok(unsolved(read));
         };
         census = read;
         // The gauge scale, then the shift gauge: the centres are mean-centred.
-        let k = part.w.iter().sum::<f64>() / along;
+        let k = w.iter().sum::<f64>() / along;
         centres = x.iter().map(|v| v * k).collect::<Vec<_>>();
         let mean = centres.iter().sum::<Vector3<f64>>() / centres.len() as f64;
         for centre in &mut centres {
@@ -656,6 +704,7 @@ pub fn average_translations(
         for (e, a) in a.iter_mut().enumerate() {
             *a = part.a[e] / (1.0 + slip(e) / floor);
         }
+        progress.count(round as u64 + 1, Some(rounds as u64), "rounds");
     }
 
     // What was not solved states nothing.
@@ -689,16 +738,25 @@ pub fn average_translations(
 /// frame of a colinear path only where its directions agree to round-off: noise
 /// hides that its spacing is free.
 ///
+/// The decomposition is the one of a round of [`average_translations`].
+/// `progress` receives it as the phase `decompose` and is checked for
+/// cancellation before it; once started, it runs to its end.
+///
 /// # Errors
 ///
 /// As [`average_translations`], apart from the lengths and the rounds.
 pub fn direction_reading(
     graph: TranslationGraph<'_>,
+    progress: &Progress<'_>,
 ) -> Result<AveragingCensus, TranslationAveragingError> {
     let directions = graph.unpack()?;
     let none = vec![0.0; graph.n_edges()];
     match Part::of(&graph, &directions, &none, &none) {
-        Some(part) => Ok(part.solve(&part.w, &part.a)?.1),
+        Some(part) => {
+            progress.check_cancel()?;
+            let _phase = progress.phase("decompose");
+            Ok(part.solve(&part.w, &part.a)?.1)
+        }
         None => Ok(AveragingCensus::unsolved(graph.n_frames)),
     }
 }
@@ -721,6 +779,18 @@ fn median_floor(values: &[f64]) -> f64 {
 /// projected baselines at the weights of the solve.
 type Solution = (Vec<Vector3<f64>>, f64);
 
+/// The power of two that the weights of a part are divided by, `largest` being
+/// the largest of them: the one at or below `largest`, which brings it into
+/// `1..2`, or the smallest normal `f64` where `largest` is below that.
+///
+/// Dividing by a power of two rounds nothing unless the quotient is below the
+/// normal range, so the solve gives the bits that the weights as they are would
+/// give, where nothing overflows or underflows in either.
+fn weight_unit(largest: f64) -> f64 {
+    // The exponent bits alone.
+    f64::from_bits(largest.to_bits() & f64::INFINITY.to_bits()).max(f64::MIN_POSITIVE)
+}
+
 /// The part of a graph that is solved, with its frames and edges numbered on
 /// their own.
 struct Part {
@@ -734,9 +804,14 @@ struct Part {
     ends: Vec<(usize, usize)>,
     /// Unit direction of each edge.
     d: Vec<Vector3<f64>>,
-    /// The caller's direction weight of each edge.
+    /// What the caller's direction weights and length weights are divided by,
+    /// the [`weight_unit`] of them all: only their ratios matter, and products
+    /// of tiny or huge weights would underflow or overflow.
+    unit: f64,
+    /// The caller's direction weight of each edge, over [`Self::unit`].
     w: Vec<f64>,
-    /// The caller's length weight of each edge, zero where it states no length.
+    /// The caller's length weight of each edge, over [`Self::unit`]; zero where
+    /// it states no length.
     a: Vec<f64>,
     /// Relative length of each edge, zero where it states none.
     lengths: Vec<f64>,
@@ -769,13 +844,26 @@ impl Part {
                 Some((e, (place[i]?, place[j]?)))
             })
             .unzip();
-        let pick = |values: &[f64]| edges.iter().map(|&e| values[e]).collect();
+        let largest = edges
+            .iter()
+            .map(|&e| graph.weights[e].max(length_weights[e]))
+            .fold(0.0, f64::max);
+        let unit = weight_unit(largest);
         Some(Self {
             n_frames: graph.n_frames,
             d: edges.iter().map(|&e| directions[e]).collect(),
-            w: pick(graph.weights),
-            a: pick(length_weights),
-            lengths: pick(lengths),
+            unit,
+            w: edges.iter().map(|&e| graph.weights[e] / unit).collect(),
+            // A stated length stays stated: a weight that vanishes beside the
+            // largest is refused by `assemble`, not dropped.
+            a: edges
+                .iter()
+                .map(|&e| match length_weights[e] {
+                    a if a > 0.0 => (a / unit).max(f64::from_bits(1)),
+                    _ => 0.0,
+                })
+                .collect(),
+            lengths: edges.iter().map(|&e| lengths[e]).collect(),
             frames,
             edges,
             ends,
@@ -874,7 +962,8 @@ impl Part {
         }
     }
 
-    /// The solution at the direction weights `w` and the length weights `a`.
+    /// The solution at the direction weights `w` and the length weights `a`,
+    /// both over [`Self::unit`], which the census's `lam_max` is multiplied by.
     /// `None` where the part leaves more than its scale free, or its one null
     /// vector is the scale of only some of its frames.
     ///
@@ -905,8 +994,13 @@ impl Part {
         let lam_max = lam[dim - 1].max(0.0);
         let tol = f64::EPSILON * dim as f64 * lam_max;
         let n_null = lam.iter().filter(|&&v| v <= tol).count();
+        // The largest eigenvalue at the caller's own weights.
+        let lam_max_unscaled = lam_max * self.unit;
+        if !lam_max_unscaled.is_finite() {
+            return Err(TranslationAveragingError::FormOverflow);
+        }
         let mut census = AveragingCensus {
-            lam_max,
+            lam_max: lam_max_unscaled,
             lam1_rel: lam[0] / lam_max,
             lam2_rel: lam[1] / lam_max,
             gap: if lam[1] > 0.0 {
@@ -931,10 +1025,15 @@ impl Part {
             }
         }
         let mut x = DVector::<f64>::zeros(dim);
-        for k in if n_null == 1 { 0..1 } else { 0..dim } {
-            let column = eig.eigenvectors.column(order[k]);
-            let along = column.dot(&gauge);
-            x += column * if n_null == 1 { along } else { along / lam[k] };
+        if n_null == 1 {
+            // As it is, not times its product with the gauge: heavy edges can
+            // cancel in the gauge, and the square of what is left can underflow.
+            x += eig.eigenvectors.column(order[0]);
+        } else {
+            for k in 0..dim {
+                let column = eig.eigenvectors.column(order[k]);
+                x += column * (column.dot(&gauge) / lam[k]);
+            }
         }
         let along = gauge.dot(&x);
         if !along.is_finite() {
@@ -957,7 +1056,7 @@ impl Part {
     }
 
     /// Whether a null vector of the form, as `centres`, is the scale of all the
-    /// frames, `lam_next` being the next eigenvalue.
+    /// frames, `lam_next` being the next eigenvalue at the weights `w`.
     ///
     /// Where the directions among some of the frames contradict each other and
     /// those among the others agree, the null vector is the scale of the others,
@@ -968,13 +1067,10 @@ impl Part {
     /// longer than that is not wrong by itself: the bound takes the noise of the
     /// whole graph to be in one edge, so on a long path every edge can be below it.
     fn resolves(&self, centres: &[Vector3<f64>], w: &[f64], lam_next: f64) -> bool {
-        // The centres are as large as the weights, whose cube can overflow or
-        // vanish.
-        let size = centres.iter().map(|c| c.amax()).fold(0.0, f64::max);
         let mut cost = 0.0;
         let mut edges = Vec::with_capacity(self.ends.len());
         for (e, &(i, j)) in self.ends.iter().enumerate() {
-            let baseline = (centres[j] - centres[i]) / size;
+            let baseline = centres[j] - centres[i];
             let off = (baseline - self.d[e] * baseline.dot(&self.d[e])).norm();
             cost += w[e] * (off * off);
             edges.push((baseline.norm(), off));
@@ -1201,8 +1297,9 @@ fn conjugate_gradient(
 /// # Errors
 ///
 /// [`TranslationAveragingError`]: `TooManyEdges`; `Length` when an array does
-/// not match `edge_of_row`; and `EdgeOfRow` or `Depth` for the first row that
-/// has one.
+/// not match `edge_of_row`; `EdgeOfRow` or `Depth` for the first row that has
+/// one; and `LengthOutOfRange` for the first edge whose length no positive
+/// `f64` holds, as between depths at the two ends of the `f64` range.
 pub fn relative_lengths(
     rows: DepthRows<'_>,
     rounds: usize,
@@ -1307,7 +1404,11 @@ pub fn relative_lengths(
     }
     for e in 0..n_edge {
         if has[e] {
-            out.lengths[e] = x[e].exp();
+            let length = x[e].exp();
+            if !length.is_finite() || length <= 0.0 {
+                return Err(TranslationAveragingError::LengthOutOfRange { edge: e });
+            }
+            out.lengths[e] = length;
         }
     }
     Ok(out)

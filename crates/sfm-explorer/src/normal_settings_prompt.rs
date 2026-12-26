@@ -12,10 +12,11 @@
 //! its two targets, and the check that greys `Run`, which is the schema's,
 //! the chosen step's own, and the gate that the entries running the steps at
 //! their defaults ask. The answer is a [`NormalStep`], which goes to the start
-//! function those entries go to.
+//! function those entries go to: on a reconstruction, as Refine All Normals
+//! with that step, to [`AppState::start_op`].
 
 use sfmtool_core::bench::NormalError;
-use sfmtool_ops::{OpError, RefineAllNormalsOptions};
+use sfmtool_ops::{OpError, RefineAllNormals, RefineAllNormalsOptions};
 use sfmtool_params::{ParamPath, Params, Schema};
 
 use crate::bench::{FocusedItem, ViewOnlyStep};
@@ -23,7 +24,9 @@ use crate::normal_step::NormalStep;
 use crate::property_sheet::{Problem, PropertySheet};
 use crate::scene::ReconId;
 use crate::settings_prompt::{Settings, SettingsPrompt, TargetNow};
+use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::AppState;
+use crate::viewer_3d::Viewer3D;
 
 #[cfg(test)]
 mod tests;
@@ -167,9 +170,13 @@ impl AppState {
             NormalTarget::Recon(id) => {
                 let node = self.node(id)?;
                 let busy = self.edit_refusal(id);
+                let made = self.normal_settings_prompt.made();
+                let op = made
+                    .and_then(|step| step.refine_all().ok())
+                    .unwrap_or_else(|| ConfiguredOp::at_defaults(&RefineAllNormals));
                 Some(TargetNow {
                     label: node.label.clone(),
-                    refusal: crate::state::edits::refine_refusal(node, busy.as_deref()),
+                    refusal: op_refusal(node, busy.as_deref(), &op),
                 })
             }
             NormalTarget::Track(FocusedItem { node: id, item }) => {
@@ -187,19 +194,32 @@ impl AppState {
 
     /// Draw the settings dialog where it is open. `Run` starts the step on a
     /// worker, through the function that the entries running it at its defaults
-    /// go to, which writes a refusal to the Action Log itself.
-    pub(crate) fn show_normal_settings(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.normal_settings_prompt.target() else {
-            return;
-        };
+    /// go to, which writes a refusal to the Action Log itself. On a
+    /// reconstruction it first ends a camera held in hand on the node, as `Run`
+    /// of every op's dialog does ([`AppState::show_op_settings`]).
+    ///
+    /// Gives the node the held camera's move was committed on, whose panel
+    /// caches the caller drops.
+    pub(crate) fn show_normal_settings(
+        &mut self,
+        ctx: &egui::Context,
+        viewer: &mut Viewer3D,
+    ) -> Option<ReconId> {
+        let target = self.normal_settings_prompt.target()?;
         let now = self.normal_target_now(target);
-        let answer = self.normal_settings_prompt.show(ctx, now.as_ref());
-        let (Some(step), Some(now)) = (answer, now) else {
-            return;
-        };
-        let _ = match target {
-            NormalTarget::Recon(id) => self.start_refine_all_normals(id, step),
-            NormalTarget::Track(track) => self.start_bench_normal(track.node, &now.label, step),
-        };
+        let step = self.normal_settings_prompt.show(ctx, now.as_ref())?;
+        match target {
+            NormalTarget::Recon(id) => {
+                // The dialog checked the step, so its settings are taken.
+                let op = step.refine_all().ok()?;
+                let moved = crate::camera_lock::exit_implicitly_for(viewer, self, id);
+                let _ = self.start_op(id, &op);
+                moved
+            }
+            NormalTarget::Track(track) => {
+                let _ = self.start_bench_normal(track.node, &now?.label, step);
+                None
+            }
+        }
     }
 }

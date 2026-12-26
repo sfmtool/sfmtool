@@ -82,6 +82,28 @@ def test_solve_no_paths():
     assert "Must provide image paths" in result.output
 
 
+def test_solve_hands_over_an_image_the_paths_name_twice_once(
+    tmp_path: Path, monkeypatch
+):
+    """An image named by its directory and by its own path is handed to the
+    solve once: a COLMAP database refuses a repeated image name. The solve is
+    replaced by a function that records its images."""
+    (tmp_path / ".sfm-workspace.json").write_text('{"version": 2}')
+    images = [tmp_path / f"a_{i}.jpg" for i in (1, 2, 3)]
+    for path in images:
+        path.touch()
+    solved = []
+    monkeypatch.setattr(
+        "sfmtool._solve_driver._run_sfm",
+        lambda paths, *args, **kwargs: solved.append(paths),
+    )
+    result = CliRunner().invoke(main, ["solve", "-i", str(images[2]), str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    [paths] = solved
+    assert paths[0] == images[2]
+    assert sorted(paths) == images
+
+
 def test_solve_incremental(isolated_seoul_bull_17_images: list[Path]):
     """Test incremental SfM on a small set of images."""
     workspace_dir = isolated_seoul_bull_17_images[0].parent

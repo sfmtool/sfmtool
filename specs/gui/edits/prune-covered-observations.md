@@ -136,12 +136,14 @@ dropped, how many pinned rows were spared, and how many rows carried no usable
 footprint. Each clause appears only when its count is non-zero, so a run that
 spared nothing does not say so.
 
-**A prune that retires nothing pushes no version.** The operation ran and found
-nothing to do, which is a success and not a refusal, so the row reads
+**A prune that retires nothing pushes a version of the same reconstruction**, so
+that one Undo takes back one run whatever it found. The operation ran and found
+nothing to do, which is a success and not a refusal. The row reads
 `Pruned covered observations in seoul_bull: no effect, no observation is covered
-by a finer one` and the history is untouched. A version that changed nothing
-would be a row a reader cannot tell from one that did something, and it would
-cost an undo to get past.
+by a finer one`, then the serials, and the version's label is that sentence, so a
+reader of the Edit History panel can tell it from a prune that retired something.
+Pending point edits stay pending, the selection stays, and a node that was clean
+stays clean.
 
 A refusal pushes no version and writes one failed entry, `Prune covered
 observations of <node> refused: `, then the words the greyed menu entry
@@ -155,8 +157,8 @@ The core function's own tests are
 [../../core/reconstruction/prune-covered-observations.md](../../core/reconstruction/prune-covered-observations.md)
 § "Testing". The viewer's one run path, the settings dialog of an op and the
 tool of an op are tested on this op ([../../ops.md](../../ops.md) § "Testing"):
-the version core gives, no version for a run that retires nothing or is
-cancelled, and the refusals.
+the version core gives, a version of the same reconstruction for a run that
+retires nothing, none for a cancelled one, and the refusals.
 
 - **The Scene tree entry** is live on a node with patch frames, drawn directly
   under `Expand All Track Views...`, and reports the node it was opened on; drawn and dead without patch frames and

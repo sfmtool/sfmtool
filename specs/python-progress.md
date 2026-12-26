@@ -40,10 +40,15 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,
 `average_rotations` and `fit_rotation_only`
 ([core/geometry/rotation-only-start.md](core/geometry/rotation-only-start.md)),
+`average_translations` and `direction_reading`
+([core/geometry/translation-averaging.md](core/geometry/translation-averaging.md)),
 `rotation_init`
 ([core/geometry/rotation-init.md](core/geometry/rotation-init.md)),
 `NamedImageLists.resolve`, `sfmtool.bench.grown_plane_normal` and
-`masked_plane_normal`, `sfmtool.matching.refine_cluster_patches`,
+`masked_plane_normal`, `sfmtool.matching.background_floor_clusters` and
+`clusters_to_pair_matches`
+([core/features/track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
+`sfmtool.matching.refine_cluster_patches`,
 `PatchCloud`'s `from_reconstruction`, `from_tracks`, `select_views`,
 `localize_keypoints`, `refine_keypoints`, `validate_member_coherence`,
 `render_bitmaps` and `read_observations`,
@@ -397,8 +402,9 @@ module), which starts no thread for a binding that runs on the calling thread.
 `_poll_counts` does the same for a call that counts more than one unit: every
 5 s it prints the newest count against its own total and in its own unit, so a
 call that ends sooner prints nothing. `sfm xform
---classify-points-at-infinity` and `--select-points` and the COLMAP import's
-reclassification print those lines to stdout, and `sfm analyze
+--classify-points-at-infinity` and `--select-points`, `sfm match`'s
+`--cluster`, `--derive-pairs` and `--merge`, `sfm to-colmap-db`, `sfm solve`
+from a `.matches` file and the COLMAP import's reclassification print those lines to stdout, and `sfm analyze
 --depth-reliability` and `sfm inspect` print them to stderr, so that their
 reports on stdout hold no count line.
 
@@ -476,7 +482,8 @@ The bindings that pass `Watch::Polled` are `refine_normals`,
 `expand_track_views`, `sfmtool.ops.run`, `find_nearby_tracks`,
 `bundle_adjust_point_subset_at_focals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
-`ImagePyramidSet.read`, `refine_cluster_patches`, `PatchCloud`'s
+`ImagePyramidSet.read`, `clusters_to_pair_matches`,
+`refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`,
 `spawn_candidate_tracks`, `PerSphericalTileSourceStack.build_rotation_only`,

@@ -45,6 +45,8 @@ use jiff::Timestamp;
 use sfmtool_core::bench::{Bench, BenchItem, MeasurementKind};
 use sfmtool_core::{EditedReconstruction, Se3Transform, SfmrReconstruction};
 
+use crate::state::edits::OpRun;
+
 /// What one step did to point indexes, which is the core edits' own vocabulary:
 /// every edit that can be a step of a history answers in it, so a version keeps
 /// the map its edit handed back rather than one translated here.
@@ -146,9 +148,14 @@ pub(crate) struct Version {
     /// over a clean value is clean, because saving any of them would write the
     /// same bytes.
     pub(crate) document_serial: VersionSerial,
+    /// What the op run that made this version reported, or `None` for a
+    /// version that no op run made. Its records per point go with the value
+    /// when the budget releases the version.
+    pub(crate) op_run: Option<OpRun>,
     /// What this version holds that its predecessor did not, as the budget
-    /// counts it: the unshared half of the value plus the items of the bench
-    /// its predecessor's bench does not share.
+    /// counts it: the unshared half of the value, the items of the bench its
+    /// predecessor's bench does not share, and the records per point of the op
+    /// run that made it.
     pub(crate) unshared_bytes: u64,
 }
 
@@ -252,6 +259,7 @@ impl History {
                 bench: Arc::new(Bench::new()),
                 transform: Se3Transform::identity(),
                 document_serial: serial,
+                op_run: None,
                 unshared_bytes,
             }],
             cursor: 0,
@@ -619,6 +627,34 @@ impl History {
         )
     }
 
+    /// Append the version a finished op run made, with what it reported: the
+    /// next value and the map to it, or `None` for a run that left its input
+    /// unchanged.
+    ///
+    /// An unchanged run's version shares the document half of the version
+    /// before it, as a bench step's does, so its pending edits stay pending
+    /// and a clean node stays clean. Every finished run makes a version, so
+    /// that one Undo takes back one run.
+    pub(crate) fn push_op_run(
+        &mut self,
+        next: Option<(EditedReconstruction, PointMap)>,
+        run: OpRun,
+        label: impl Into<String>,
+    ) -> VersionSerial {
+        let bench = Arc::clone(&self.versions[self.cursor].bench);
+        let (value, map) = match next {
+            Some((value, map)) => (Some(value), map),
+            None => (None, PointMap::Removed(Vec::new())),
+        };
+        let serial = self.push_pair(value, bench, None, map, label, None);
+        let version = &mut self.versions[self.cursor];
+        version.unshared_bytes += run.bytes();
+        version.op_run = Some(run);
+        // The push counted the version without the run.
+        self.enforce_budget();
+        serial
+    }
+
     /// Append the next version stating as many of the three halves as the step
     /// changed. A commit of a bench item, and a measurement step committed
     /// with it while Auto-Commit is ticked, state two, the value and the
@@ -691,6 +727,7 @@ impl History {
             bench,
             transform,
             document_serial,
+            op_run: None,
             unshared_bytes,
         });
         self.cursor = self.versions.len() - 1;
@@ -752,7 +789,8 @@ impl History {
     /// Release the oldest values until the unshared bytes held fit
     /// [`HISTORY_BUDGET_BYTES`].
     ///
-    /// Values only: the maps and the version rows stay, so the history still
+    /// Values and, with each, the records per point of the op run that made
+    /// the version: the maps and the version rows stay, so the history still
     /// says what happened and an index can still be followed through a version
     /// the viewer can no longer return to. The version at the cursor is never
     /// released -- it is what the node is showing.
@@ -767,6 +805,9 @@ impl History {
         while held > HISTORY_BUDGET_BYTES && i < self.cursor {
             if let Some(version) = self.versions.get_mut(i) {
                 if version.value.take().is_some() {
+                    if let Some(run) = &mut version.op_run {
+                        run.release();
+                    }
                     held -= version.unshared_bytes;
                 }
             }

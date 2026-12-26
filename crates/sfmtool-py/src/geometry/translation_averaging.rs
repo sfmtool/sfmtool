@@ -7,17 +7,27 @@
 
 use numpy::PyUntypedArrayMethods;
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::helpers::value_err;
+use crate::progress::{run, PyProgress, Watch};
 use sfmtool_core::geometry::translation_averaging::{
     average_translations as core_average, direction_reading as core_direction_reading,
     orientation_reading as core_orientation_reading, relative_lengths as core_relative_lengths,
-    AveragingCensus, DepthRows, OrientationRays, TranslationGraph, CG_STEPS, CG_TOL, IRLS_ROUNDS,
-    LENGTH_IRLS_ROUNDS, MIN_TIED_ROWS,
+    AveragingCensus, DepthRows, OrientationRays, TranslationAveragingError, TranslationGraph,
+    CG_STEPS, CG_TOL, IRLS_ROUNDS, LENGTH_IRLS_ROUNDS, MIN_TIED_ROWS,
 };
+
+/// The Python exception for a call that returned no result:
+/// `InterruptedError` for a cancellation, `ValueError` for refused input.
+fn averaging_err(e: TranslationAveragingError) -> PyErr {
+    match e {
+        TranslationAveragingError::Cancelled => PyInterruptedError::new_err(e.to_string()),
+        _ => value_err(e),
+    }
+}
 
 /// The `(m, 2)` edge array as two index vectors. An index no `u32` holds is
 /// refused here, since the core takes `u32`s; the core checks the rest against
@@ -112,7 +122,16 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 ///
 /// ``rounds`` rounds of reweighting follow the solve, each charging every edge's
 /// direction residual and length slip against the median of that half over the
-/// part. Reweighting never raises a weight above the one passed in.
+/// part. Reweighting never raises a weight above the one passed in. The scale
+/// gauge is taken with the weights of the last round.
+///
+/// Only the ratios of ``weights`` and ``length_weights`` to each other matter:
+/// multiplying all of them by one factor multiplies ``lam_max`` by it and
+/// changes nothing else but the rounding.
+///
+/// Each round decomposes a dense matrix of three rows per frame, so the time
+/// grows with the cube of the frame count: seconds for a few hundred frames, and
+/// minutes for a thousand.
 ///
 /// Args:
 ///     edges: (n_edge, 2) int64 frame indices, ``i`` then ``j``.
@@ -120,11 +139,15 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 ///     weights: (n_edge,) float64 direction weights, each finite and not
 ///         negative.
 ///     lengths: (n_edge,) float64 relative baseline lengths on one common
-///         scale, NaN where the edge states none. None is no length anywhere.
+///         scale, NaN where the edge states none. One with a positive length
+///         weight must not be negative or infinite. None is no length anywhere.
 ///     length_weights: (n_edge,) float64 length weights; an entry that is NaN,
 ///         or at or below zero, states no length. None is no length anywhere.
 ///     n_frames: How many frames the edge indices address, at most 4096.
 ///     rounds: Reweighting rounds, at least one.
+///     progress: A ``sfmtool.progress.Progress`` that receives the count of
+///         finished rounds in the unit ``rounds``. Cancelling it stops the call
+///         before the next round. The GIL is released while it runs.
 ///
 /// Returns:
 ///     ``(centres, lambda, residual, census)``: ``centres`` (n_frames, 3)
@@ -144,11 +167,16 @@ fn census_dict<'py>(py: Python<'py>, c: &AveragingCensus) -> PyResult<Bound<'py,
 ///     ValueError: If an array's shape or length does not match ``edges``, an
 ///         edge names a frame outside ``n_frames`` or joins a frame to itself,
 ///         a direction is not unit, a direction weight is negative or not
-///         finite, ``n_frames`` or ``rounds`` is out of its range, or the
-///         weights, lengths and length weights are so large, so small or so
-///         far apart in size that the arithmetic overflows or underflows.
+///         finite, a stated length is negative or infinite, ``n_frames`` or
+///         ``rounds`` is out of its range, or the weights, lengths and length
+///         weights are so large, so small or so far apart in size that the
+///         arithmetic overflows or underflows.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran, which
+///     stops it before the next round.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edges, directions, weights, lengths=None, length_weights=None, *, n_frames, rounds=IRLS_ROUNDS))]
+#[pyo3(signature = (edges, directions, weights, lengths=None, length_weights=None, *, n_frames, rounds=IRLS_ROUNDS, progress=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn average_translations<'py>(
     py: Python<'py>,
@@ -159,6 +187,7 @@ pub fn average_translations<'py>(
     length_weights: Option<PyReadonlyArray1<'py, f64>>,
     n_frames: usize,
     rounds: usize,
+    progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let (ii, jj) = edge_indices(&edges, n_frames)?;
     let d = triples("directions", "(n_edge, 3)", &directions)?;
@@ -166,22 +195,22 @@ pub fn average_translations<'py>(
     let ell = lengths.as_ref().map(floats);
     let aa = length_weights.as_ref().map(floats);
 
-    let out = py
-        .detach(|| {
-            core_average(
-                TranslationGraph {
-                    edge_i: &ii,
-                    edge_j: &jj,
-                    directions: &d,
-                    weights: &w,
-                    lengths: ell.as_deref(),
-                    length_weights: aa.as_deref(),
-                    n_frames,
-                },
-                rounds,
-            )
-        })
-        .map_err(value_err)?;
+    let out = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_average(
+            TranslationGraph {
+                edge_i: &ii,
+                edge_j: &jj,
+                directions: &d,
+                weights: &w,
+                lengths: ell.as_deref(),
+                length_weights: aa.as_deref(),
+                n_frames,
+            },
+            rounds,
+            progress,
+        )
+    })?
+    .map_err(averaging_err)?;
 
     let flat: Vec<f64> = out.centres.iter().flatten().copied().collect();
     let centres = PyArray1::from_vec(py, flat)
@@ -215,28 +244,37 @@ pub fn average_translations<'py>(
 ///     weights: (n_edge,) float64 direction weights, each finite and not
 ///         negative.
 ///     n_frames: How many frames the edge indices address, at most 4096.
+///     progress: A ``sfmtool.progress.Progress`` that receives the
+///         decomposition as the phase ``decompose``. Cancelling it stops the
+///         call before the decomposition, and not once that has started. The
+///         GIL is released while it runs.
 ///
 /// Returns:
 ///     The census dict alone, with ``n_lengths`` zero and ``solved`` False
 ///     (no solve was posed).
 ///
 /// Raises:
-///     ValueError: As :func:`average_translations`.
+///     ValueError: As :func:`average_translations`, apart from the lengths and
+///         the rounds.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran.
+///     InterruptedError: when ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (edges, directions, weights, n_frames))]
+#[pyo3(signature = (edges, directions, weights, n_frames, *, progress=None))]
 pub fn direction_reading<'py>(
     py: Python<'py>,
     edges: PyReadonlyArray2<'py, i64>,
     directions: PyReadonlyArray2<'py, f64>,
     weights: PyReadonlyArray1<'py, f64>,
     n_frames: usize,
+    progress: Option<PyRef<'py, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let (ii, jj) = edge_indices(&edges, n_frames)?;
     let d = triples("directions", "(n_edge, 3)", &directions)?;
     let w = floats(&weights);
-    let read = py
-        .detach(|| {
-            core_direction_reading(TranslationGraph {
+    let read = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+        core_direction_reading(
+            TranslationGraph {
                 edge_i: &ii,
                 edge_j: &jj,
                 directions: &d,
@@ -244,9 +282,11 @@ pub fn direction_reading<'py>(
                 lengths: None,
                 length_weights: None,
                 n_frames,
-            })
-        })
-        .map_err(value_err)?;
+            },
+            progress,
+        )
+    })?
+    .map_err(averaging_err)?;
     Ok(census_dict(py, &read)?.into_any().unbind())
 }
 
@@ -306,8 +346,9 @@ fn row_indices(name: &str, values: &PyReadonlyArray1<'_, i64>, n: usize) -> PyRe
 ///
 /// Raises:
 ///     ValueError: If the arrays differ in length, an index is out of its
-///         range, a depth is not finite and positive, or ``n_edges`` is over
-///         its limit.
+///         range, a depth is not finite and positive, ``n_edges`` is over its
+///         limit, or the depths of an edge are so far in size from the others'
+///         that no float64 holds its length.
 #[pyfunction]
 #[pyo3(signature = (edge_of_row, frame_of_row, point_of_row, depth_of_row, n_edges, rounds=LENGTH_IRLS_ROUNDS, min_tied=MIN_TIED_ROWS))]
 #[allow(clippy::too_many_arguments)]
@@ -340,7 +381,7 @@ pub fn relative_lengths<'py>(
                 min_tied,
             )
         })
-        .map_err(value_err)?;
+        .map_err(averaging_err)?;
     Ok((
         PyArray1::from_vec(py, out.lengths),
         PyArray1::from_vec(py, out.scatter),
@@ -409,7 +450,7 @@ pub fn orientation_reading<'py>(
                 angular_bound,
             )
         })
-        .map_err(value_err)?;
+        .map_err(averaging_err)?;
     let dict = PyDict::new(py);
     dict.set_item("angw", out.angw)?;
     dict.set_item("obs_front", out.obs_front)?;

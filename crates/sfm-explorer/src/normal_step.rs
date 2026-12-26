@@ -14,13 +14,12 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{
-    registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, RefineAllNormalsOptions,
-};
+use sfmtool_ops::{registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, RefineAllNormals};
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::Params;
 
 use crate::background::Operation;
+use crate::state::edits::ConfiguredOp;
 
 #[cfg(test)]
 mod tests;
@@ -114,11 +113,11 @@ impl NormalStep {
         Ok(step)
     }
 
-    /// The params of Refine All Normals that run the step on every finite
+    /// Refine All Normals with this step, which runs it on every finite
     /// point, or why the step's own params are refused.
-    pub(crate) fn refine_all_options(&self) -> Result<RefineAllNormalsOptions, OpError> {
-        let choice = json!({ "normal": { "op": self.op, "params": self.params } });
-        Ok(RefineAllNormalsOptions::from_value(&choice)?)
+    pub(crate) fn refine_all(&self) -> Result<ConfiguredOp, OpError> {
+        let params = json!({ "normal": { "op": self.op, "params": self.params } });
+        ConfiguredOp::new(&RefineAllNormals, params)
     }
 
     /// Whether the step is Masked Plane Normal, which can start from the

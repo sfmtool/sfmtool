@@ -380,7 +380,7 @@ fn the_dialogs_name_their_fields() {
     state.open_goto_point();
     state.open_bundle_adjust(id);
     state.open_refine_all_normals(id);
-    state.open_expand_all_track_views(id);
+    state.open_op_settings(id, &sfmtool_ops::ExpandAllTrackViews);
     state.open_op_settings(id, &sfmtool_ops::PruneCoveredObservations);
     state.save_minimal_prompt.ask(
         id,
@@ -394,8 +394,7 @@ fn the_dialogs_name_their_fields() {
             .goto_point
             .show(ctx, &state.scene, state.selected_recon);
         let _ = state.bundle_adjust_prompt.show(ctx);
-        state.show_normal_settings(ctx);
-        state.show_expand_all_track_views(ctx);
+        state.show_normal_settings(ctx, &mut crate::viewer_3d::Viewer3D::new());
         state.show_op_settings(ctx, &mut crate::viewer_3d::Viewer3D::new());
         let _ = state.save_minimal_prompt.show(ctx);
     });
@@ -434,7 +433,7 @@ fn the_dialogs_name_their_fields() {
         "{listing:#}"
     );
     // The section of the geometry's settings, closed until it is opened.
-    let title = crate::expand_all_track_views_prompt::TITLE;
+    let title = "Expand All Track Views";
     assert!(
         entries(&listing)
             .into_iter()

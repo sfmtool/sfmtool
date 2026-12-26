@@ -163,6 +163,8 @@ fn the_build_reports_through_both_halves() {
         "write index",
         "count features",
         "cluster features",
+        "neighbour search",
+        "clustering",
         "read photographs",
         "refine patches",
         "write cluster patches",
@@ -174,21 +176,24 @@ fn the_build_reports_through_both_halves() {
     }
 }
 
-/// A cancel in the cluster half stops it, writes no cluster patches, and hands
-/// back the index the first half wrote, so the node opens the file now on
-/// disk.
+/// A cancel in the cluster half, as it starts to cluster the features or in
+/// the clustering after its search, stops it, writes no cluster patches, and
+/// hands back the index the first half wrote, so the node opens the file now
+/// on disk.
 #[test]
 fn a_cancel_in_the_cluster_half_keeps_the_index_it_wrote() {
+    for phase in ["cluster features", "clustering"] {
+        a_cancel_as_a_phase_opens_keeps_the_index(phase);
+    }
+}
+
+fn a_cancel_as_a_phase_opens_keeps_the_index(cancelled_in: &str) {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = unbuilt(dir.path());
     let job = state.build_index_files_job(id).expect("it can build");
     let flag = AtomicBool::new(false);
     let sink = |event: Event<'_>| {
-        if let Event::Enter {
-            phase: "cluster features",
-            ..
-        } = event
-        {
+        if matches!(event, Event::Enter { phase, .. } if phase == cancelled_in) {
             flag.store(true, Ordering::Relaxed);
         }
     };

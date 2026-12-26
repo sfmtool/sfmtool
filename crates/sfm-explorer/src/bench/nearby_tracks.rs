@@ -25,13 +25,14 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{
     self, find_nearby_tracks, read_sift_files, BenchItem, CreateTrackOptions, GuidedSource,
-    ImageDescriptors, KeypointRays, MatchesClusters, NearbyTrackOptions, NearbyTrackSources,
-    NearbyTracks, NearbyTracksError, SiftIndexSource,
+    ImageDescriptors, KeypointRays, NearbyTrackOptions, NearbyTrackSources, NearbyTracks,
+    NearbyTracksError, SiftIndexSource,
 };
 use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 
+use super::track_at_pixel::{read_cluster_patches, split_reads_and_step};
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
 use crate::document::{CreatedPoints, PointMap};
@@ -617,17 +618,6 @@ struct Plan {
     image_names: Vec<String>,
 }
 
-/// How the worker divides what the decode leaves of its bar between the reads
-/// of the `.sift` files and the find after them, as weights for
-/// [`Progress::split`].
-///
-/// The reads count their files to the end of the range they are handed, so
-/// without a share of their own they would leave a full bar before the find
-/// had begun. A run that reads none, because a file is missing, leaves the find
-/// the whole of it. The find is most of the run: on `dino_dog_toy`'s 85 images the
-/// reads took 15 ms of files the system had cached, and the find 0.7 to 1.3 s.
-const READ_AND_FIND: [f32; 2] = [1.0, 9.0];
-
 /// Every image's `.sift` keypoints and descriptors; `None` when a file does
 /// not read, and guided matching and the constellation source are then
 /// skipped.
@@ -660,33 +650,22 @@ fn run(
     progress: &Progress<'_>,
 ) -> Finished {
     let files = &plan.sift_files;
-    let (sift, p_find) = if !files.is_empty() && files.iter().all(|path| path.is_file()) {
-        let [p_read, p_find] = progress.split(READ_AND_FIND);
-        (read_sift(files, &p_read), p_find)
+    // Read only when every file is there: guided matching needs them all.
+    let reads_sift = !files.is_empty() && files.iter().all(|path| path.is_file());
+    let [p_sift, p_clusters, p_find] =
+        split_reads_and_step(progress, reads_sift, plan.cluster_patches.is_some());
+    let sift = if reads_sift {
+        read_sift(files, &p_sift)
     } else {
-        (None, *progress)
+        None
     };
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
-    let clusters: Option<MatchesClusters> = plan.cluster_patches.as_ref().and_then(|path| {
-        let _phase = progress.phase("read cluster patches");
-        let names: Vec<&str> = plan.image_names.iter().map(String::as_str).collect();
-        let read = sfmtool_matches_format::read_matches(path)
-            .map_err(|e| e.to_string())
-            .and_then(|data| MatchesClusters::new(&data, &names).map_err(|e| e.to_string()));
-        match read {
-            Ok(clusters) => Some(clusters),
-            Err(e) => {
-                sfmtool_core::progress_warn!(
-                    progress,
-                    "Cannot read the cluster patches {}: {e}",
-                    path.display()
-                );
-                None
-            }
-        }
-    });
+    let clusters = plan
+        .cluster_patches
+        .as_ref()
+        .and_then(|path| read_cluster_patches(path, &plan.image_names, &p_clusters));
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }

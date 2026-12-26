@@ -24,7 +24,9 @@ it -- the things being worked on but not yet written into the reconstruction
 ([bench.md](bench.md)); and the **display transform** the node was drawn under
 ([scene-graph.md](scene-graph.md) § "The transform"). A document edit produces
 the next version with the same bench and transform, a bench step with the same
-value and transform, and a **reframe** with the same value and bench. The commit
+value and transform, and a **reframe** with the same value and bench. A run of an
+op that found nothing to change makes a version with the same three halves, so that
+every run is taken back by one undo ([../ops.md](../ops.md) § "The surfaces"). The commit
 of a bench track states the value and the bench, and the bake of a transform
 states all three ([edits/bake-transform.md](edits/bake-transform.md)). One
 cursor therefore walks all three, and the person never has to know which of
@@ -63,6 +65,9 @@ pub struct Version {
     /// The version whose document half this one shares, which is itself for a
     /// version that changed it.
     pub document_serial: VersionSerial,
+    /// What the op run that made this version reported, or `None` for a version
+    /// no op run made.
+    pub op_run: Option<OpRun>,
     pub unshared_bytes: u64,
 }
 
@@ -85,6 +90,10 @@ impl History {
     /// A reframe: the transform stated, the value and the bench carried.
     pub fn push_transform(&mut self, transform: Se3Transform,
                           label: impl Into<String>) -> VersionSerial;
+    /// The version a finished op run made, with what it reported: the next value
+    /// and the map to it, or `None` for a run that left its input unchanged.
+    pub fn push_op_run(&mut self, next: Option<(EditedReconstruction, PointMap)>,
+                       run: OpRun, label: impl Into<String>) -> VersionSerial;
     /// As many of the three halves as the step changed: `None` carries the one
     /// at the cursor. A commit states two, a bake all three.
     pub fn push_pair(&mut self, value: Option<EditedReconstruction>,
@@ -458,7 +467,10 @@ A node holds at most `HISTORY_BUDGET_BYTES` -- 4 GiB -- of unshared bytes across
 the versions whose values it still has. Past that, the oldest values are
 released, oldest first, never the version at the cursor. A released version keeps
 its place, its label, its serial and its map; it is simply no longer a version
-the cursor can reach, and undo refuses at it rather than stepping onto it.
+the cursor can reach, and undo refuses at it rather than stepping onto it. A version
+that an op's run made also keeps the values of the whole run, and loses the ones
+with an entry per point, whose bytes count toward the budget
+([../ops.md](../ops.md) § "The surfaces").
 
 The unshared cost of a version is what it holds that its predecessor did not: the
 overlay alone when the two share a base, and otherwise the base's light columns

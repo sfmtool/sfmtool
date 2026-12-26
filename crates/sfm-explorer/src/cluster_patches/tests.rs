@@ -263,6 +263,7 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(dir: &Path) {
             distances_sq,
             width: 11,
         },
+        &Progress::none(),
     )
     .unwrap();
     let members = clusters.member_images.len();

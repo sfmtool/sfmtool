@@ -3,8 +3,12 @@
 
 //! Tests for translation averaging, relative lengths and the orientation bit.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
 use super::part::part_to_solve;
 use super::*;
+use crate::progress::Event;
 
 /// Eight frames in a general (non-colinear) constellation.
 const TRUE_CENTRES: [[f64; 3]; 8] = [
@@ -117,6 +121,7 @@ fn the_constellation_is_the_forms_own_null_space() {
             n_frames: TRUE_CENTRES.len(),
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     assert!(out.census.solved);
@@ -143,7 +148,7 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
         length_weights: None,
         n_frames: centres.len(),
     };
-    let bare = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let bare = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
     // Six frames on a line have five gaps, one of which the scale gauge fixes.
     assert_eq!(bare.census.n_free, centres.len() - 2);
     assert_eq!(bare.census.n_lengths, 0);
@@ -162,6 +167,7 @@ fn a_colinear_path_leaves_one_null_direction_per_free_spacing() {
             ..graph
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     assert!(with.census.solved);
@@ -189,8 +195,10 @@ fn the_directions_own_reading_is_what_the_capture_determines() {
     };
     // The reading ignores the lengths the graph carries, which is what makes
     // it a property of the capture rather than of a solve.
-    let alone = direction_reading(graph).unwrap();
-    let with = average_translations(graph, IRLS_ROUNDS).unwrap().census;
+    let alone = direction_reading(graph, &Progress::none()).unwrap();
+    let with = average_translations(graph, IRLS_ROUNDS, &Progress::none())
+        .unwrap()
+        .census;
     assert_eq!(alone.n_free, centres.len() - 2);
     assert_eq!(with.n_free, 0);
     assert!(alone.lam2_rel < with.lam2_rel);
@@ -224,6 +232,7 @@ fn a_frame_on_one_lengthless_edge_is_loose() {
             n_frames: centres.len(),
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     assert_eq!(out.census.loose_frames, [8]);
@@ -248,6 +257,7 @@ fn average(centres: &[[f64; 3]], pairs: &[(u32, u32)], tilt: f64) -> Translation
             n_frames: centres.len(),
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap()
 }
@@ -364,6 +374,7 @@ fn a_pair_of_frames_that_slides_as_one_is_loose() {
                 n_frames: 10,
             },
             IRLS_ROUNDS,
+            &Progress::none(),
         )
         .unwrap();
         assert!(out.census.solved);
@@ -400,13 +411,18 @@ fn a_graph_that_fixes_no_three_frames_solves_nothing() {
 /// Assert that a graph is not solved and that every frame is listed as loose,
 /// by the average and by the reading of the directions.
 fn assert_unsolved(graph: TranslationGraph<'_>) {
-    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let out = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
     assert!(!out.census.solved);
     assert!(out.centres.is_empty() && out.lambda.is_empty() && out.residual.is_empty());
     let all: Vec<u32> = (0..graph.n_frames as u32).collect();
     assert_eq!(out.census.loose_frames, all);
     assert_eq!(out.census.n_loose, graph.n_frames);
-    assert_eq!(direction_reading(graph).unwrap().loose_frames, all);
+    assert_eq!(
+        direction_reading(graph, &Progress::none())
+            .unwrap()
+            .loose_frames,
+        all
+    );
 }
 
 /// Round every direction to `f32`.
@@ -448,7 +464,7 @@ fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
     d[3..6].copy_from_slice(turned.as_slice());
     let mut single = d.clone();
     round_to_single(&mut single);
-    // The last weights are so small that the squares of the centres vanish.
+    // The last weights differ from the first only by a factor.
     let light = vec![1e-110; w.len()];
     for (d, w) in [(&d, &w), (&single, &w), (&d, &light)] {
         let graph = TranslationGraph {
@@ -461,7 +477,10 @@ fn frames_whose_directions_contradict_each_other_are_not_put_at_one_place() {
             n_frames: 6,
         };
         // It is the null vector that is refused, not a second freedom.
-        assert_eq!(direction_reading(graph).unwrap().n_null, 1);
+        assert_eq!(
+            direction_reading(graph, &Progress::none()).unwrap().n_null,
+            1
+        );
         assert_unsolved(graph);
     }
 }
@@ -524,7 +543,7 @@ fn an_edge_of_no_weight_to_speak_of_does_not_refuse_a_long_path() {
         length_weights: None,
         n_frames: 50,
     };
-    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let out = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
     assert!(out.census.solved && out.census.read_off_null);
     assert!(shape_error(&out.centres, &centres) < 1e-4);
 }
@@ -537,6 +556,7 @@ fn a_null_vector_with_an_edge_of_no_length_is_refused() {
         edges: vec![0, 1],
         ends: vec![(0, 1), (1, 2)],
         d: vec![Vector3::x(); 2],
+        unit: 1.0,
         w: vec![1.0; 2],
         a: vec![0.0; 2],
         lengths: vec![0.0; 2],
@@ -577,7 +597,10 @@ fn a_part_in_which_a_frame_slides_is_not_solved() {
         n_frames: 11,
     };
     assert_unsolved(graph);
-    assert_eq!(direction_reading(graph).unwrap().n_free, 3);
+    assert_eq!(
+        direction_reading(graph, &Progress::none()).unwrap().n_free,
+        3
+    );
 }
 
 #[test]
@@ -597,7 +620,10 @@ fn one_frame_that_slides_leaves_its_part_unsolved() {
         n_frames: 4,
     };
     assert_unsolved(graph);
-    assert_eq!(direction_reading(graph).unwrap().n_null, 2);
+    assert_eq!(
+        direction_reading(graph, &Progress::none()).unwrap().n_null,
+        2
+    );
 }
 
 #[test]
@@ -621,6 +647,7 @@ fn an_edge_with_a_length_and_no_direction_weight_connects_no_frame() {
                 n_frames,
             },
             IRLS_ROUNDS,
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -668,7 +695,9 @@ fn a_wrong_length_is_reweighted_out_of_the_solve() {
             n_frames: centres.len(),
         };
         // How far each frame is from its place, the path being one long.
-        let x = average_translations(graph, rounds).unwrap().centres;
+        let x = average_translations(graph, rounds, &Progress::none())
+            .unwrap()
+            .centres;
         let at = |k: usize| (x[k][0] - x[0][0]) / (x[5][0] - x[0][0]);
         (0..6).fold(0.0, |worst: f64, k| {
             worst.max((at(k) - k as f64 / 5.0).abs())
@@ -694,6 +723,7 @@ fn directions_from_single_precision_give_the_centres() {
             n_frames: 8,
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     assert!(out.census.solved);
@@ -742,6 +772,7 @@ fn the_lengths_of_a_loose_part_do_not_move_the_constellation() {
                 n_frames,
             },
             IRLS_ROUNDS,
+            &Progress::none(),
         )
         .unwrap()
     };
@@ -836,9 +867,11 @@ fn the_directions_own_reading_names_the_same_loose_frames() {
         length_weights: None,
         n_frames: 9,
     };
-    let alone = direction_reading(graph).unwrap();
+    let alone = direction_reading(graph, &Progress::none()).unwrap();
     assert_eq!(alone.loose_frames, [8]);
-    let solve = average_translations(graph, 1).unwrap().census;
+    let solve = average_translations(graph, 1, &Progress::none())
+        .unwrap()
+        .census;
     assert_eq!(
         alone,
         AveragingCensus {
@@ -874,6 +907,7 @@ fn a_contradicted_edge_is_reweighted_out_of_the_solve() {
             n_frames: TRUE_CENTRES.len(),
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     // The contradicted edge is the one the graph disagrees with most, and the
@@ -906,6 +940,7 @@ fn a_graph_stating_no_baseline_solves_nothing() {
             n_frames: 3,
         },
         IRLS_ROUNDS,
+        &Progress::none(),
     )
     .unwrap();
     assert!(!out.census.solved);
@@ -938,8 +973,8 @@ fn two_runs_of_the_averaging_are_bit_identical() {
         length_weights: None,
         n_frames: TRUE_CENTRES.len(),
     };
-    let a = average_translations(graph, IRLS_ROUNDS).unwrap();
-    let b = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let a = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
+    let b = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
     assert_eq!(a, b);
 }
 
@@ -1205,8 +1240,8 @@ const TWO_EDGES: TranslationGraph<'static> = TranslationGraph {
 
 #[test]
 fn a_graph_that_does_not_fit_together_is_refused() {
-    assert!(average_translations(TWO_EDGES, 1).is_ok());
-    assert!(direction_reading(TWO_EDGES).is_ok());
+    assert!(average_translations(TWO_EDGES, 1, &Progress::none()).is_ok());
+    assert!(direction_reading(TWO_EDGES, &Progress::none()).is_ok());
     let cases = [
         (
             TranslationGraph {
@@ -1283,6 +1318,7 @@ fn a_graph_that_does_not_fit_together_is_refused() {
                 edge_i: &[0, 0],
                 edge_j: &[1, 1],
                 weights: &[f64::MAX, f64::MAX],
+                lengths: None,
                 n_frames: 2,
                 ..TWO_EDGES
             },
@@ -1291,9 +1327,9 @@ fn a_graph_that_does_not_fit_together_is_refused() {
         ),
     ];
     for (graph, message) in cases {
-        let error = average_translations(graph, 1).unwrap_err();
+        let error = average_translations(graph, 1, &Progress::none()).unwrap_err();
         assert_eq!(error.to_string(), message);
-        let error = direction_reading(graph).unwrap_err();
+        let error = direction_reading(graph, &Progress::none()).unwrap_err();
         assert_eq!(error.to_string(), message);
     }
 }
@@ -1365,15 +1401,27 @@ fn lengths_that_do_not_fit_the_edges_are_refused_by_the_solve_alone() {
             "the lengths or length_weights are too small: the products that eliminate the \
              scale of the lengths underflow",
         ),
+        // The length weights over the largest weight underflow to zero, which
+        // is not the same as stating no length.
+        (
+            TranslationGraph {
+                weights: &[1e200, 1e200],
+                lengths: Some(&[1.0, 1.0]),
+                length_weights: Some(&[1e-130, 1e-130]),
+                ..TWO_EDGES
+            },
+            "the lengths or length_weights are too small: the products that eliminate the \
+             scale of the lengths underflow",
+        ),
     ];
     for (graph, message) in cases {
-        let error = average_translations(graph, 1).unwrap_err();
+        let error = average_translations(graph, 1, &Progress::none()).unwrap_err();
         assert_eq!(error.to_string(), message);
         // The direction reading ignores the lengths.
-        assert!(direction_reading(graph).is_ok());
+        assert!(direction_reading(graph, &Progress::none()).is_ok());
     }
     assert_eq!(
-        average_translations(TWO_EDGES, 0),
+        average_translations(TWO_EDGES, 0, &Progress::none()),
         Err(TranslationAveragingError::NoRounds)
     );
 }
@@ -1396,7 +1444,7 @@ fn a_graph_whose_decomposition_is_not_finite_is_refused() {
         n_frames: 5,
     };
     assert_eq!(
-        average_translations(graph, 3),
+        average_translations(graph, 3, &Progress::none()),
         Err(TranslationAveragingError::SolveNotFinite)
     );
 }
@@ -1416,63 +1464,179 @@ fn centres_that_are_not_finite_are_refused() {
         n_frames: 2,
     };
     assert!(
-        average_translations(graph(&[1e100, 1e100, 1.0]), 1)
+        average_translations(graph(&[1e100, 1e100, 1.0]), 1, &Progress::none())
             .unwrap()
             .census
             .solved
     );
     assert_eq!(
-        average_translations(graph(&[1e100, 1e100, 1e-56]), 1),
+        average_translations(graph(&[1e100, 1e100, 1e-56]), 1, &Progress::none()),
+        Err(TranslationAveragingError::SolveNotFinite)
+    );
+    // The square of what the light edge leaves in the gauge is zero, which does
+    // not make this a graph that states no baseline.
+    assert_eq!(
+        average_translations(graph(&[1e100, 1e100, 1e-70]), 1, &Progress::none()),
         Err(TranslationAveragingError::SolveNotFinite)
     );
 }
 
-#[test]
-fn a_gauge_that_overflows_is_refused_and_not_read_as_no_baseline() {
-    // The constellation is read off the null space, scaled like the weights,
-    // so its product with the gauge vector goes with their square.
-    let (ii, jj, d, _) = edges(&TRUE_CENTRES, &all_pairs(TRUE_CENTRES.len()));
-    let solve = |weight: f64| {
-        average_translations(
-            TranslationGraph {
-                edge_i: &ii,
-                edge_j: &jj,
-                directions: &d,
-                weights: &vec![weight; ii.len()],
-                lengths: None,
-                length_weights: None,
-                n_frames: TRUE_CENTRES.len(),
-            },
-            1,
-        )
-    };
-    assert!(solve(1e100).unwrap().census.solved);
-    assert!(solve(1e140).unwrap().census.solved);
-    assert_eq!(solve(1e160), Err(TranslationAveragingError::SolveNotFinite));
+/// Weights of `scale` on every edge of an exact graph, with a length on every
+/// edge or on none.
+fn at_weights_of(
+    scale: f64,
+    with_lengths: bool,
+) -> Result<TranslationAveraging, TranslationAveragingError> {
+    let pairs = all_pairs(TRUE_CENTRES.len());
+    let (ii, jj, d, _) = edges(&TRUE_CENTRES, &pairs);
+    let lengths = lengths_of(&TRUE_CENTRES, &pairs);
+    let weights = vec![scale; ii.len()];
+    average_translations(
+        TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: &d,
+            weights: &weights,
+            lengths: with_lengths.then_some(&lengths),
+            length_weights: with_lengths.then_some(&weights),
+            n_frames: TRUE_CENTRES.len(),
+        },
+        IRLS_ROUNDS,
+        &Progress::none(),
+    )
+}
 
-    // On this triangle every term of the product that overflows is positive,
-    // so it is infinite rather than NaN, and dividing by it would put every
-    // centre at zero.
-    let s = std::f64::consts::FRAC_1_SQRT_2;
-    let triangle = |weight: f64| {
-        average_translations(
-            TranslationGraph {
-                edge_i: &[0, 0, 1],
-                edge_j: &[1, 2, 2],
-                directions: &[1.0, 0.0, 0.0, s, s, 0.0, -s, s, 0.0],
-                weights: &[weight; 3],
-                lengths: None,
-                length_weights: None,
-                n_frames: 3,
-            },
-            1,
+#[test]
+fn only_the_ratios_of_the_weights_matter() {
+    for with_lengths in [false, true] {
+        let one = at_weights_of(1.0, with_lengths).unwrap();
+        // A power of two changes no bit but the eigenvalue's size.
+        for scale in [2f64.powi(-1000), 2f64.powi(1000)] {
+            let out = at_weights_of(scale, with_lengths).unwrap();
+            assert_eq!(out.census.lam_max, one.census.lam_max * scale);
+            assert_eq!(out.centres, one.centres);
+            assert_eq!(out.lambda, one.lambda);
+            assert_eq!(out.residual, one.residual);
+        }
+        // The first is below the smallest normal number.
+        for scale in [1e-320, 1e-165, 1e160, 1e300] {
+            let out = at_weights_of(scale, with_lengths).unwrap();
+            assert!(out.census.solved, "{scale}");
+            assert!(shape_error(&out.centres, &TRUE_CENTRES) < 1e-9, "{scale}");
+        }
+        // The eigenvalue is several times the weights, so no `f64` holds it.
+        assert_eq!(
+            at_weights_of(1e308, with_lengths),
+            Err(TranslationAveragingError::FormOverflow)
+        );
+    }
+}
+
+/// The weighted mean baseline is taken with the weights of the last round on
+/// both sides, which are those that the round before it leaves.
+#[test]
+fn the_weighted_mean_baseline_of_the_last_round_is_one() {
+    let out = average(&[[0.0; 3], [1.0, 2.0, 3.0]], &[(0, 1)], 0.0);
+    assert!((out.lambda[0] - 1.0).abs() < 1e-12);
+
+    let (ii, jj, mut d, w) = edges(&TRUE_CENTRES, &all_pairs(TRUE_CENTRES.len()));
+    tilt_directions(&mut d, 0.01);
+    let run = |rounds| {
+        let graph = TranslationGraph {
+            edge_i: &ii,
+            edge_j: &jj,
+            directions: &d,
+            weights: &w,
+            lengths: None,
+            length_weights: None,
+            n_frames: TRUE_CENTRES.len(),
+        };
+        average_translations(graph, rounds, &Progress::none()).unwrap()
+    };
+    let (before, last) = (run(IRLS_ROUNDS - 1), run(IRLS_ROUNDS));
+    let floor = median(&before.residual);
+    let weights = before.residual.iter().map(|r| 10.0 / (1.0 + r / floor));
+    let (mut sum, mut projected) = (0.0, 0.0);
+    for (w, lambda) in weights.zip(&last.lambda) {
+        sum += w;
+        projected += w * lambda;
+    }
+    assert!((projected / sum - 1.0).abs() < 1e-9, "{}", projected / sum);
+}
+
+#[test]
+fn a_stated_length_that_is_no_distance_is_refused() {
+    for (length, message) in [
+        (-0.5, "lengths[1] = -0.5 is negative or infinite"),
+        (f64::INFINITY, "lengths[1] = inf is negative or infinite"),
+    ] {
+        let lengths = [1.0, length];
+        let stated = TranslationGraph {
+            lengths: Some(&lengths),
+            ..TWO_EDGES
+        };
+        let error = average_translations(stated, 1, &Progress::none()).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        assert!(direction_reading(stated, &Progress::none()).is_ok());
+        // A length of no weight is not read.
+        let unread = TranslationGraph {
+            length_weights: Some(&[1.0, 0.0]),
+            ..stated
+        };
+        let census = average_translations(unread, 1, &Progress::none())
+            .unwrap()
+            .census;
+        assert_eq!(census.n_lengths, 1);
+    }
+}
+
+#[test]
+fn the_rounds_are_counted_and_a_cancel_stops_before_the_next() {
+    let (ii, jj, d, w) = edges(&TRUE_CENTRES, &all_pairs(TRUE_CENTRES.len()));
+    let graph = TranslationGraph {
+        edge_i: &ii,
+        edge_j: &jj,
+        directions: &d,
+        weights: &w,
+        lengths: None,
+        length_weights: None,
+        n_frames: TRUE_CENTRES.len(),
+    };
+    // Cancelled when `stop_at` rounds are counted.
+    let run = |stop_at: u64| {
+        let flag = AtomicBool::new(false);
+        let counts = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Count { done, total, unit } = event {
+                assert_eq!((total, unit), (Some(3), "rounds"));
+                counts.lock().unwrap().push(done);
+                flag.store(done == stop_at, Ordering::Relaxed);
+            }
+        };
+        let out = average_translations(graph, 3, &Progress::to(&sink).cancelled_by(&flag));
+        (
+            out.map(|out| out.census.solved),
+            counts.into_inner().unwrap(),
         )
     };
-    assert!(triangle(1.0).unwrap().census.solved);
+    assert_eq!(run(u64::MAX), (Ok(true), vec![0, 1, 2, 3]));
+    let cancelled = Err(TranslationAveragingError::Cancelled);
+    assert_eq!(run(0), (cancelled.clone(), vec![0]));
+    assert_eq!(run(2), (cancelled, vec![0, 1, 2]));
+
+    let flag = AtomicBool::new(true);
     assert_eq!(
-        triangle(1e160),
-        Err(TranslationAveragingError::SolveNotFinite)
+        direction_reading(graph, &Progress::none().cancelled_by(&flag)),
+        Err(TranslationAveragingError::Cancelled)
     );
+    let phases = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, .. } = event {
+            phases.lock().unwrap().push(phase.to_string());
+        }
+    };
+    direction_reading(graph, &Progress::to(&sink)).unwrap();
+    assert_eq!(phases.into_inner().unwrap(), ["decompose"]);
 }
 
 #[test]
@@ -1483,7 +1647,13 @@ fn zero_weights_and_lengths_are_not_out_of_range() {
         weights: &[1.0, 0.0],
         ..TWO_EDGES
     };
-    assert_eq!(average_translations(graph, 1).unwrap().census.n_lengths, 2);
+    assert_eq!(
+        average_translations(graph, 1, &Progress::none())
+            .unwrap()
+            .census
+            .n_lengths,
+        2
+    );
     // Lengths of zero leave nothing to eliminate, which is no underflow, and
     // NaN length weights state no length.
     for (lengths, length_weights, n_lengths) in [
@@ -1495,7 +1665,9 @@ fn zero_weights_and_lengths_are_not_out_of_range() {
             length_weights: Some(length_weights),
             ..TWO_EDGES
         };
-        let census = average_translations(graph, 1).unwrap().census;
+        let census = average_translations(graph, 1, &Progress::none())
+            .unwrap()
+            .census;
         assert_eq!(census.n_lengths, n_lengths);
     }
 }
@@ -1511,9 +1683,12 @@ fn a_graph_of_no_frames_states_nothing() {
         length_weights: None,
         n_frames: 0,
     };
-    let out = average_translations(graph, IRLS_ROUNDS).unwrap();
+    let out = average_translations(graph, IRLS_ROUNDS, &Progress::none()).unwrap();
     assert!(out.centres.is_empty());
-    for census in [out.census, direction_reading(graph).unwrap()] {
+    for census in [
+        out.census,
+        direction_reading(graph, &Progress::none()).unwrap(),
+    ] {
         assert!(!census.solved);
         assert_eq!((census.lam_max, census.n_null), (0.0, 0));
         assert!(census.lam1_rel.is_nan());
@@ -1587,6 +1762,26 @@ fn depth_rows_that_do_not_fit_together_are_refused() {
         let error = relative_lengths(rows, 1, MIN_TIED_ROWS).unwrap_err();
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn a_length_that_no_f64_holds_is_refused() {
+    // Each edge's depths are the ratio of the two apart, and each length is the
+    // square root of that from their median.
+    let lengths = |near: f64, far: f64| {
+        let rows = DepthRows {
+            depth_of_row: &[near, near, near, far, far, far],
+            ..TIED_ROWS
+        };
+        relative_lengths(rows, LENGTH_IRLS_ROUNDS, MIN_TIED_ROWS)
+    };
+    let out = lengths(1e-150, 1e150).unwrap().lengths;
+    assert!(out.iter().all(|l| l.is_finite() && *l > 0.0), "{out:?}");
+    assert_eq!(
+        lengths(1e-310, 1.7e308).unwrap_err().to_string(),
+        "the depths of edge 0 are too far in size from those of the other edges: its \
+         relative length is not a finite positive number"
+    );
 }
 
 #[test]

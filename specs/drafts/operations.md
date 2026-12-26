@@ -4,6 +4,8 @@
 [gui/edits/README.md](../gui/edits/README.md),
 [gui/mcp-server.md](../gui/mcp-server.md),
 [gui/background-tasks.md](../gui/background-tasks.md),
+[gui/document-model.md](../gui/document-model.md),
+[gui/edit-history.md](../gui/edit-history.md),
 [python-bindings.md](../python-bindings.md) and
 the `xform` step specs such as
 [cli/reconstruction/xform/refine-normals-command.md](../cli/reconstruction/xform/refine-normals-command.md).
@@ -22,11 +24,12 @@ observations in the images that see its patch, on four surfaces,
 `sfmtool.ops.run`, `sfm xform --expand-track-views`, the viewer's `Expand All
 Track Views...`, a background task behind a dialog that is the property sheet of
 the params, and the MCP tool `expand_all_track_views`, whose schema and parse
-are the params'; and Prune Covered Observations, on every surface through code
+are the params'; and Prune Covered Observations; the three that edit a
+reconstruction, Refine All Normals with them, on every surface through code
 that names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
-photographs the op declares, `sfm xform
---prune-covered-observations`, the viewer's `AppState::start_op` with its menu
-entry and settings dialog, and the MCP tool `prune_covered_observations`; and
+photographs the op declares, `sfm xform`'s `OpTransform`, the viewer's
+`AppState::start_op`, and MCP's one command for an op, with a tool that reads what
+a run reported of each point; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the resources a run
 reads, the point map and "unchanged" in the output, one cancelled error, and
@@ -36,9 +39,8 @@ and `fit_bench_track_normal`, `sfmtool.ops.run` and `sfm xform
 --refine-normals`; and the egui renderer of the property sheet, described in the
 standing spec [gui/property-sheet.md](../gui/property-sheet.md), in the dialog
 of the normal steps' settings that the viewer opens over a reconstruction, from
-Refine All Normals, and over one bench track, from Track View, in the
-settings dialog of the viewer's Expand All Track Views, and in the one settings
-dialog that any op `start_op` runs has. Nothing else in it
+Refine All Normals, and over one bench track, from Track View, and in the one
+settings dialog that any op `start_op` runs has. Nothing else in it
 is built. Decided by the
 maintainer: an
 **operation** (an *op*) is defined once, in Rust, and every surface (Rust
@@ -68,7 +70,12 @@ an op's id is its one name on every surface, so the old method names
 takes an op choice as a parameter, rather than one tool per member; and the
 command line can set every param of an op, in the text form
 [params.md](../params.md#the-text-form) describes, rather than leaving
-settings to a pipeline file. The maintainer decided one name too:
+settings to a pipeline file. The maintainer decided too that an op's outputs
+are ports as its inputs are, so that one run can return several objects of
+different types, such as a mesh and a reconstruction
+([What a run returns](#what-a-run-returns)), and that one run is one undo step
+([One run is one undo step](#one-run-is-one-undo-step)). The maintainer decided
+one name too:
 **field type** names what the schema says a param or value field holds,
 and the **field type system** is the set of field types and the rules that
 check a value against its field. Following from that name rather than
@@ -105,7 +112,9 @@ stated in the places below, as they stood before any surface was derived. The
 rows of the Python binding, the `sfm xform` step and flags, the MCP catalog
 and the MCP parse no longer restate the settings: they take them from the
 `track_normal` family's schema ([ops.md](../ops.md#the-surfaces)), and the
-viewer's enum is replaced by `NormalStep`, an op's id with its params. The rest
+viewer's enum is replaced by `NormalStep`, an op's id with its params. The
+viewer's edit, the MCP command with its dispatch, and their log arms are replaced
+by the run path of every op ([ops.md](../ops.md#the-surfaces)). The rest
 of each row still stands
 ([Evaluation of the first op family](#evaluation-of-the-first-op-family)).
 
@@ -117,7 +126,7 @@ of each row still stands
 | `sfm xform` flags | [`xform/_arg_parser.py`](../../src/sfmtool/xform/_arg_parser.py) | `--refine-normals method=NAME,colour_reading=on`, the keys `_REFINE_NORMALS_KEYS` lists, and their refusals |
 | `sfm xform` runner | [`xform/_apply.py`](../../src/sfmtool/xform/_apply.py) | `apply_transforms` reads the two attributes above: it checks `required_feature_source` against the current value before each step, and passes one shared photograph cache to every step with `reads_photographs` |
 | Viewer operation | [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) | `Operation::REFINE_ALL_NORMALS`: its name, cancellable, kind, queue and lock |
-| Viewer edit | [`state/edits/refine_all_normals.rs`](../../crates/sfm-explorer/src/state/edits/refine_all_normals.rs) | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
+| Viewer edit | `state/edits/refine_all_normals.rs`, since removed | a viewer enum `RefineAllNormalsStep` mapped onto core's, `refine_refusal`, `start_refine_all_normals`, `refine_all_normals_job` (decode the photographs, materialise the overlay, run, build the `PointMap` chain); the version label and the Action Log's sentence are the op's (`Op::text`) |
 | MCP catalog | [`mcp/tools/catalog/edit.rs`](../../crates/sfm-explorer/src/mcp/tools/catalog/edit.rs) | the `refine_all_normals` entry: a hand-written description and JSON schema with `reconstruction_label` and `method`, and its examples |
 | MCP parse | [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs) | `"refine_all_normals" => Command::RefineAllNormals { .. }` and `refine_all_normals_step`, which maps `method` onto the viewer enum |
 | MCP dispatch | [`mcp/mod.rs`](../../crates/sfm-explorer/src/mcp/mod.rs), [`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs) | the `Command::RefineAllNormals` variant, its dispatch arm, and `edit::refine_all_normals`, which resolves the label and answers with a version or a background handle |
@@ -398,8 +407,9 @@ derive over an op's `Inputs` and `Outputs` structs lists its ports. The op's
 typed wrapper downcasts the payloads, so a Rust caller passes and receives
 typed values and never sees `Any`.
 
-There is no triangle mesh type in the workspace today. `TriangleMesh` would
-be the first object type added through this design rather than before it.
+There is no triangle mesh type in the workspace today, and this draft builds
+none. `TriangleMesh` would be the first object type added through this design
+rather than before it.
 
 ### Port roles
 
@@ -408,24 +418,99 @@ returns its next version. An output port's **role** states what the output is,
 so that a surface knows what to do with it:
 
 - `Replaces(input)`: the output is the next version of the named input. The
-  viewer pushes it as a version of that node, with its index map.
+  viewer pushes it as a version of that node, with its index maps.
 - `New`: a new object. The viewer adds a scene node for it.
+
+In the viewer a track has no node of its own. It is an item on the bench of a
+reconstruction's node, and the bench is part of each version of that node
+([gui/document-model.md](../gui/document-model.md)). So a track that replaces
+its input is a version of that node with the track changed on its bench, and a
+`New` track is put on that bench.
 
 What a run found, as opposed to an object it made, is not a port: it is the
 op's values ([Values](#values)).
 
+### What a run returns
+
+An op's outputs are named ports, as its inputs are, and an op can declare any
+number of them, of different object types. One run could return a mesh and a
+reconstruction. An input that no output replaces is only read, and stands as it
+was after the run. At most one output replaces a given input, and an output has
+the name of an input only where it replaces that input. A registration test
+would check both.
+
+As built, an op's declaration already allows this: `Outputs::PORTS` is a list,
+and `DynRun::outputs` has one entry per port, in the ports' order. What a run
+can say on a port is narrower
+([`object.rs`](../../crates/sfmtool-ops/src/object.rs)). `OutputValue` has one
+variant per object type, each for an output that replaces an input:
+`Reconstruction(ReconstructionOutput)`, which is `Unchanged` or a `Next` with
+its `PointMap`, and `Track`, which is always a next track and has neither a map
+nor a way to say "unchanged". Nothing can state a `New` object, and every op so
+far has one output.
+
+In general, what a run did on an output port is one of these:
+
+- on a `Replaces` port, **unchanged**: the input stands as it was given;
+- on a `Replaces` port, a **next** object, with an index map for each of its
+  element types ([Index maps](#index-maps));
+- on a `New` port, a **new** object, or as many as the port's arity allows,
+  with no map, since it has no earlier version.
+
+Each port has its own answer, so one run can leave a reconstruction unchanged
+and make a mesh. The Rust shape would be generic over the object type:
+
+```rust
+pub trait Object: Any + Send + Sync {
+    const TYPE: ObjectType;
+    type Maps: Into<IndexMaps>; // one field per element type; () for none
+}
+
+/// What a run did on a `Replaces` port, in an op's typed `Outputs`.
+pub enum Replaced<T: Object> {
+    Unchanged,
+    Next { object: Arc<T>, maps: T::Maps },
+}
+
+/// The maps of a reconstruction, its `Object::Maps`.
+pub struct ReconstructionMaps { pub points: PointMap, /* images, cameras, … */ }
+
+/// What a run did on any output port, as `DynOp` returns it.
+pub enum OutputValue {
+    Unchanged,
+    Next { object: ObjectValue, maps: IndexMaps },
+    New(Vec<ObjectValue>), // as many as the port's arity allows
+}
+
+impl IndexMaps { pub fn get(&self, element: ElementType) -> Option<&IndexMap>; }
+```
+
+A typed `Outputs` struct has a `Replaced<T>` field for each `Replaces` port, and
+for each `New` port an `Arc<T>`, an `Option<Arc<T>>` or a `Vec<Arc<T>>` by its
+arity. `ReconstructionOutput` becomes `Replaced<EditedReconstruction>`.
+
+The generic form is proposed rather than an enum like `ReconstructionOutput`
+written for each object type, because the cases do not depend on the object
+type and only the maps do. An enum per type would repeat the cases, and could
+leave one out, as `Track` leaves out "unchanged" today. A surface that has to
+treat each object type apart still matches exhaustively, on the closed
+`ObjectType` of the `ObjectValue`. `Maps` is a struct per object type, so an op
+that leaves out the map of an element type does not compile. The names in the
+sketch are not decided.
+
 ### Params that name an element
 
 A param can name an element of an object on one of the op's input ports: an
-image, a camera or a point. Its field type is
-`ElementRef { port, element: Image | Camera | Point }`, and a set of them is
+image, a camera or a point of a reconstruction, or a face of a mesh. Its field
+type is `ElementRef { port, element }`, where `element` is an element type of
+the port's object type ([Index maps](#index-maps)), and a set of them is
 `ElementSet { port, element }`. The uses today are Move Camera's `image:
 usize` (`move_camera`), the `image: u32` of Create Track at Pixel and Find
 Nearby Tracks, and, in set form, `RefineNormalsOptions::point_indexes:
 Option<Vec<u32>>`.
 
-- **Across versions**: it follows the index maps from version to version as
-  the selection does
+- **Across versions**: it follows the index maps of its element type from
+  version to version, as the selection of a point does
   ([Every object type is an edited object](#every-object-type-is-an-edited-object)).
 - **Checked**: it is checked in range against the object actually on the
   port, as core checks it today (`MoveCameraError::ImageOutOfRange`, and
@@ -451,11 +536,104 @@ Each surface implements one trait whose methods match on `ObjectType`:
 | Hook | Viewer | MCP | Python | Pipeline runner |
 |------|--------|-----|--------|-----------------|
 | choose an input | a scene picker, defaulting to the selection | a label argument | the Python object passed | a file path, or an earlier step's output |
-| take an output | push a version, or add a node | reply with a handle and a summary | return the object | bind it to the next step, or write it |
+| take each output | push a version, or add a node | reply with a handle and a summary | return the object under its port's name | bind it to a later step, or write it |
 | describe | the tree row and its tooltip | a JSON summary | `__repr__` | a log line |
 
 These implementations live in crates that already depend on core (the viewer,
 the bindings, the runner), so every dependency still points downward.
+
+### Several outputs on each surface
+
+Each surface would take the outputs of a run port by port. Today the run paths
+that name no op take one reconstruction and give back one: `sfmtool.ops.run` and
+the viewer's `start_op` refuse an op for which `edits_one_reconstruction` is
+false, and such an op has no function in `sfmtool.ops`
+([`reconstruction.rs`](../../crates/sfmtool-ops/src/reconstruction.rs)).
+
+- **The viewer** would install all the outputs of a run on one frame, or none of
+  them where the run failed or was cancelled. Outputs that belong to one node,
+  such as a reconstruction and a track on its bench, are one version of it. A
+  `Replaces` output that is unchanged also makes a version, which shares the
+  document of the version before it, as an unchanged run does now
+  ([ops.md](../ops.md#the-surfaces)). The run has one Action Log row. A run that
+  would replace one object through two of its ports is refused before it starts.
+- **Python** would return the outputs by port name. Today `sfmtool.ops.run` and
+  each op function return an `OpRun`
+  ([`ops.rs`](../../crates/sfmtool-py/src/ops.rs)), whose `reconstruction`,
+  `changed` and `map` are those of the one output, beside `values`, `outcome`
+  and `label(name)`. The general form is `done.outputs["mesh"]`, an object that
+  has `object`, and for a `Replaces` port `changed` and `maps`, one map per
+  element type. `values`, `outcome` and `label` belong to the run and stay where
+  they are. Adding `outputs` breaks no script. Removing `reconstruction`,
+  `changed` and `map` from the `OpRun`, or keeping them for an op whose one
+  output is a reconstruction, is to be decided when the first op with other
+  outputs reaches Python, and so is how `run` takes inputs other than one
+  `reconstruction`.
+- **`sfm xform`** writes one file, the reconstruction at the end of the chain:
+  `OpTransform.apply` ([`xform/_op.py`](../../src/sfmtool/xform/_op.py)) returns
+  one reconstruction, which `apply_transforms` hands to the next step. Every
+  other output would need a destination given on the command line, a file to
+  write, as `report=PATH` of `--fill-surface-gaps` gives one for a report. An
+  output with no destination is refused before the run, by its port's name,
+  rather than dropped after it. How the destination is spelled is open
+  ([Open questions](#open-questions)).
+- **MCP** would list the outputs in the reply, one entry per port: the port's
+  name, the object type, a handle (the node's label and the version's serial),
+  whether it changed for a `Replaces` port, and a summary such as the counts of
+  its elements. Today the reply has the version, `changed`, the sentence and the
+  values ([gui/mcp-server.md](../gui/mcp-server.md)). `get_op_values`, which
+  takes `points`, would take the port and the element type as well.
+- **A pipeline** binds an input of a later step to an output by the step and the
+  port's name ([Binding an input to an output](#binding-an-input-to-an-output)).
+
+### One run is one undo step
+
+In the viewer a run is one step of the history whatever it returns: a run that
+pushes a version on one node and adds another node is taken back whole by one
+Undo, and put back whole by one Redo.
+
+The history cannot do this today. It is per node: each `SceneNode` holds a
+`History` with its own versions and cursor
+([`document.rs`](../../crates/sfm-explorer/src/document.rs)), `AppState::undo`
+moves the cursor of one node, and the Edit menu acts on the selected node
+([gui/edit-history.md](../gui/edit-history.md)). An edit of several nodes in one
+version is a non-goal of [gui/document-model.md](../gui/document-model.md).
+Adding a node (`AppState::append_node`) is recorded in no history, so Undo does
+not take back an Open, and closing a node drops its history with it. The rule
+holds today for a run whose outputs all belong to one node: Find Nearby Tracks
+puts tracks on the bench and commits points as one version
+(`History::push_pair`). Create Track at Pixel is the exception, with a version
+for the track and another for its commit ([Open questions](#open-questions)).
+Three ways to extend the rule to several nodes:
+
+- **(a) Per-node histories, with runs that span them.** Each version records the
+  run that made it, and a node that a run added records that run. Undo on any of
+  these nodes moves all of them, and takes the added nodes out of the scene with
+  their histories kept, so that Redo puts them back. It needs a rule for a node
+  of the run that has been edited since: Undo refuses and names the node, or
+  takes back only the version it was asked for.
+- **(b) One history for the scene.** One cursor walks the steps of every node,
+  adding and closing a node included. A run is then one step with no further
+  rule, but an Undo meant for one node would take back a later edit of another,
+  which is the reason [gui/edit-history.md](../gui/edit-history.md) gives for
+  keeping the history per node.
+- **(c) Per-node histories as they are.** Undo takes back the version on the
+  node it acts on, and an added node is closed by hand. This changes nothing and
+  does not meet the rule.
+
+The draft leans to (a), with the refusal, since it keeps the independence of the
+nodes and changes only what a run of several nodes does. It is not decided. Two
+questions come with (a) or (b). A run with `New` outputs alone, such as Open or
+the first of the [examples](#two-worked-examples), pushes no version on the
+nodes it read, so on which node its Undo is asked for, and its Redo once the
+added node is gone, has to be said. And where every node of the run has to be
+free for the Undo, a background task that holds one of them refuses it for all.
+
+The rule that every finished run pushes a version covers each input that an
+output replaces. For a node that a run adds, the first version of its history is
+the one the run made. The run's values, which a version holds today
+(`Version::op_run`), would be held once for the run, and each version the run
+made would lead to them.
 
 ## Values
 
@@ -534,8 +712,38 @@ is one entry per image, and `ReprojectionNoise::per_camera_sigma_px`
 one per camera. A value per point is built as `PerPoint<T>`
 ([params.md § A value per point](../params.md#a-value-per-point)), whose entries
 carry the index of their point, and `RefineNormalsReport::points` and
-`ExpandTrackViewsReport::points` are such values. One per image or per camera
-has no field type yet.
+`ExpandTrackViewsReport::points` are such values. One per image, per camera or
+per face has no field type yet.
+
+In general a value keyed to elements names two things in its schema: a **port**
+of the op and an **element type** of that port's object type ([Index
+maps](#index-maps)), such as the faces of the `mesh` port. The field type is
+`PerElement { port, element, item }`, and `PerPoint<T>` is the case whose
+element is a point of a reconstruction. `PerPoint` names no port today, since
+each op that reports one has one output, and its indexes name the points of the
+reconstruction the run returned ([ops.md](../ops.md#why-it-is-shaped-this-way)).
+A schema may go on leaving the port out where exactly one of the op's ports fits
+by the rule below, so the reports in core that hold a `PerPoint` need no port's
+name. Where several fit, the field names one, as `#[value(port = "mesh")]`. A
+registration test would check that the port exists and that its object type has
+the element type.
+
+The port says which version the indexes name:
+
+- a **`Replaces`** port: the object the run returned on it, which is the next
+  version, or the input as it was given where the output is unchanged. This is
+  the rule `PerPoint` follows today;
+- a **`New`** port: the new object as the run returned it, which is the first
+  version of its history;
+- an **input** port that no output replaces: the input as it was given. An op
+  with values only, such as Find Points, has no other port to name, and an op
+  that makes a mesh can report on the images it read.
+
+A value cannot name an input that an output replaces, since its indexes would
+name another version than those of the other values. What became of an element
+that the run removed is therefore in the map and in the counts, not in a value
+keyed to it ([Open questions](#open-questions)). As for `PerPoint`, each entry
+carries its element's index, and there is one entry for each live element.
 
 What each surface does with a keyed value:
 
@@ -563,7 +771,7 @@ Because the key is an object's index, the index maps of the edited-object
 pattern apply ([Every object type is an edited object](#every-object-type-is-an-edited-object)):
 a per-point value measured at one version can be followed to the current
 version through the `PointMap`s between them, as the selection is followed
-today.
+today, and a value keyed to another element type through the maps of that type.
 
 ### Values versus object state
 
@@ -982,20 +1190,136 @@ every object type follows the same pattern. To join it an object type provides:
 - an overlay type for edits not yet merged, which may be empty for an object
   type that is only ever replaced whole;
 - a materialisation that merges the overlay into a new base;
-- an index map between two versions, which the surfaces use to carry a
-  selection or a reference across an op.
+- an index map between two versions for each of its element types, which the
+  surfaces use to carry a selection or a reference across an op.
 
 The `Reconstruction` object type carries `EditedReconstruction`. When an op asks for
 the base value, the runner materialises once and hands the same base to every
-op that asks. Today each viewer job does that itself:
-`refine_all_normals_job` calls `edited.materialize()` and chains the row map
-in front of its own, as do the other bulk edits, and core's `refine_normals`
+op that asks. Today each op does that itself: Refine All Normals merges the
+pending edits and puts the row map in its output, as the viewer's other bulk edits
+do in their jobs, and core's `refine_normals`
 then wraps the value in a new `EditedReconstruction` of its own.
 
-Open: what an index map means for an object type other than a
-reconstruction. For a
-mesh it could map vertices and faces, or nothing; for an image set, image
-indexes; for a track, observation indexes.
+### Index maps
+
+An index map is per **element type**: the sort of element that an index of the
+object names. Each object type declares its element types, and a next version
+comes with one map for each:
+
+| Object type | Element types |
+|-------------|---------------|
+| reconstruction | points, images, cameras, and the rows of each stored measurement |
+| track | observations |
+| triangle mesh | vertices and faces |
+| image set | images |
+| an object type that is only ever replaced whole and has no index a surface holds | none |
+
+`element type` follows **object type** and **field type**
+([GLOSSARY.md](../GLOSSARY.md) § "Settings described by a schema"), where *kind*
+is the word not to use. `ElementType` would be an enum in `sfmtool-params`,
+since the field types `ElementRef` and `PerElement` name it.
+
+The rules are the same for every element type:
+
+- **A map answers two questions**, as `PointMap` does: where an index of the
+  input went (`forward`), and where an index of the output came from
+  (`inverse`). Either can be nowhere, for an element the run removed or made.
+- **A map is one-to-one on the elements that survive.** The viewer follows an
+  index back through an undo with `inverse`, and `History::follow` relies on it.
+- **Every map is stated.** An op that moved no index of an element type returns
+  the identity for it, and one that rebuilt the elements returns a map that
+  leads every index nowhere. A missing map would have to mean one or the other,
+  and a surface would guess.
+- **Unchanged is the identity** for every element type of the object.
+- **An object type with no element types** has an empty set of maps. Nothing can
+  be selected in it by index, and no value can be keyed to its elements.
+
+`PointMap`
+([`edited.rs`](../../crates/sfmtool-core/src/reconstruction/edited.rs)) holds
+nothing that is particular to points, only indexes, and would serve every
+element type under a more general name. For a reconstruction only the points
+have a map in an op's output today. Maps of its other elements exist beside the
+ops. `History` keeps a `MeasurementMap` beside each step's `PointMap`, for the
+edits that renumber measurement rows. Core's `sort_images_by_name` returns each
+image's new index
+([`sort_images.rs`](../../crates/sfmtool-core/src/reconstruction/sort_images.rs)),
+by which the viewer renumbers the images that the bench's observations name.
+`History` keeps no image map, and the viewer follows the selected image by its
+name ([gui/edit-history.md](../gui/edit-history.md)). The bench, a value per
+image and a param that names an image by index all need the image map of an op
+that removes or renumbers images.
+
+What is still open is listed under [Open questions](#open-questions): a map
+where several elements become one, and whether an observation of a
+reconstruction, which is a place in a point's track and has no index of its own,
+is an element type.
+
+### Two worked examples
+
+The two ops here are imagined. Neither exists, and they are used only to check
+the rules above.
+
+**Extract Mesh**, from a reconstruction to a triangle mesh.
+
+| Port | Role | Object type |
+|------|------|-------------|
+| `reconstruction` | input | reconstruction |
+| `mesh` | `New` | triangle mesh |
+
+Its values are the counts of vertices and faces, and `view_count`, one entry per
+face of the `mesh` port: how many images see the face.
+
+- No output replaces the reconstruction, so its node gets no version and is not
+  locked while the op runs. The viewer adds a node for the mesh, and the indexes
+  of `view_count` name the faces of that node's first version. There are no
+  maps.
+- An op that also moved each point onto the mesh it made would declare a second
+  output, `reconstruction`, which `Replaces` its input. The run then returns a
+  mesh and a reconstruction, the reconstruction with its maps, or unchanged
+  where no point moved, and one Undo takes back both.
+- `sfm xform` would refuse the op without a destination for `mesh`.
+
+It shows two things missing:
+
+- **A link from one object to another.** Which points a vertex was made from is
+  not an index map, since a map leads between versions of one object. It would
+  be a value per vertex of `mesh` that holds element references to points of
+  `reconstruction`. To follow such a reference later, the run has to record
+  which version of each input it read, and `ElementRef` has to be allowed as the
+  field type of a value.
+- **The display transform of a new node.** The mesh is in the reconstruction's
+  own frame. A new node starts at the identity transform (`History::new`), so
+  beside a reconstruction drawn under another transform the mesh would be out of
+  place. The viewer needs to know which input a new object shares its frame
+  with.
+
+**Decimate Mesh**, from a triangle mesh to one with fewer faces.
+
+| Port | Role | Object type |
+|------|------|-------------|
+| `mesh` (input) | input | triangle mesh |
+| `mesh` (output) | `Replaces("mesh")` | triangle mesh |
+
+Its params are a target count of faces and, as an `ElementSet` of faces of the
+input, the region to decimate. Its values are the counts, and `moved_by`, one
+entry per vertex of the output `mesh`: how far the vertex moved.
+
+- The run returns the next mesh with a vertex map and a face map. The viewer
+  puts each selected face through the face map: a face that was kept stays
+  selected at its new index, and one that was removed leaves the selection. An
+  Undo puts the selection back through `inverse`, and does not select the
+  removed faces again, as for a point today.
+- `moved_by` names the vertices of the mesh the run returned. It has no entry
+  for a removed vertex, which the vertex map leads nowhere.
+- A mesh that already has few enough faces is unchanged. In the viewer the run
+  still makes a version, which shares the mesh of the one before it.
+- Where the kept elements stay in their order, `RowMap::by_removal`, given the
+  removed indexes, already builds each map.
+
+It shows one thing missing: **an element made from several**. Collapsing an edge
+makes one vertex of two. Under the one-to-one rule the op says that one of the
+two survives, moved, and that the other is gone. A selection of the other is
+then lost, although the vertex that stands for it is known.
 
 ## Images as a port
 
@@ -1066,7 +1390,7 @@ pipeline runner go through `DynOp`; a typed Rust caller calls the `Op`
 directly.
 
 The facts replace two hand-written checks: Python's `required_feature_source`
-in `apply_transforms`, and the viewer's refusal gates such as `refine_refusal`
+in `apply_transforms`, and the viewer's refusal gates such as `refit_refusal`
 for the parts that are facts rather than state (a node being busy stays the
 viewer's). They also let a pipeline be checked before it runs: a step whose
 required fact no earlier step produces, and the input does not hold, is
@@ -1209,8 +1533,9 @@ that name is left.
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
-  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and values with no
-  object are `Query` or `Display`. Where this does not hold today:
+  `Edit`, a track, `Replaces` or `New`, is `Bench`, any other `New` is `File`,
+  and values with no object are `Query` or `Display`. A run with several outputs has the first of
+  these that applies, in that order. Where this does not hold today:
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that.
@@ -1226,8 +1551,9 @@ that name is left.
     neither pushes a version. Both are quiet, and a quiet task writes no row,
     so their kind is never read; the code says so for Track Table Columns,
     Track Table Reference Picks and Build Mipmaps.
-- **`locks`** follows from the roles by default: a `Replaces` output locks
-  that input's node, and a `New` output or values alone lock none. An op
+- **`locks`** follows from the roles by default: each `Replaces` output locks
+  its input's node, a `New` track locks the node whose bench it is put on, and
+  any other `New` output or values alone lock none. An op
   may declare it where that is wrong. Every constant that pushes a version
   of its node locks it today, and Open and Load Demo Data, which make a new
   node, lock none, so the default holds for all but Build SIFT Files and Build Index Files
@@ -1335,6 +1661,40 @@ of a run of versions as a pipeline, in the shape of a run's record
 operation each edit resolved to and its parameters; an op id and its params
 value are that record's natural form.
 
+### Binding an input to an output
+
+A step's input port can be bound to an output of an earlier step, by that step's
+`id` and the port's name, in `inputs` beside `params`:
+
+```json
+{
+  "steps": [
+    { "id": "extract", "op": "extract_mesh", "params": {}, "enabled": true },
+    { "op": "decimate_mesh",
+      "inputs": { "mesh": { "from": "extract.mesh" } },
+      "params": { "target_faces": 20000 },
+      "enabled": true }
+  ]
+}
+```
+
+The two ops are the imagined ones of [Two worked
+examples](#two-worked-examples). A name in `inputs` is an output port and a name
+in `params` is a value, so the two cannot be confused where a step has both of
+one name. A param never holds an object. The check before the run confirms that
+the port exists and that its object type is the input's. A `Replaces` output
+that is unchanged gives the later step the object the earlier one was given.
+
+An input that is not bound takes the newest version of the object the linear
+chain carries under that name: a step that wrote no reconstruction leaves the chain's
+reconstruction as it was for the next step. Any other object a step makes, a
+`New` output or a next version of one, has to be bound, or written to a
+destination. One that is neither is refused before the run, as on
+the command line ([Several outputs on each
+surface](#several-outputs-on-each-surface)). So the example needs a destination
+for the `mesh` of its second step. Where a pipeline states one is open
+([Open questions](#open-questions)).
+
 ### What a step records about its params
 
 Each step's resolved params record, for every key, its value and its source:
@@ -1388,10 +1748,13 @@ literal would be.
 ### The run's record as JSON
 
 A run's record and a pipeline have one shape. The record is the pipeline that
-ran, with each step's op id, its `id` where it has one, its `params` as the
-pipeline gave them (literals and bindings, with a key left out still left
-out) and `enabled`, and beside them, for each step that ran:
+ran, with each step's op id, its `id` where it has one, its `inputs` where it
+binds any, its `params` as the pipeline gave them (literals and bindings, with
+a key left out still left out) and `enabled`, and beside them, for each step
+that ran:
 
+- `outputs`: for each output port, whether it is unchanged, next or new, and the
+  file it was written to where it was;
 - `resolved_params`: each key's value in this run and its source
   ([What a step records about its params](#what-a-step-records-about-its-params));
 - `values`: the step's values as the dynamic value, with per-element values
@@ -1425,6 +1788,10 @@ does not change.
   ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
   That brings two workspace steps in, Build SIFT Files and Build Index
   Files, and the viewer's internal tasks as internal ops.
+- **With the first op that needs each**: outputs of other object types, element
+  types other than points, and an undo step that spans nodes. The general output
+  shape comes before them, with the background queue's refactor
+  ([Migration plan](#migration-plan)).
 - **Not ops**: the MCP tools that control the viewer itself (the camera, the
   selection, screenshots, the layout).
 - **Later**: the other workspace steps (`sfm match`, `sfm solve`, and the
@@ -1484,10 +1851,43 @@ does not change.
 - **The pipeline file.** Whether a saved pipeline is a file format under
   [formats/format-versions.md](../formats/format-versions.md), or plain JSON
   until its shape settles.
-- **Index maps** for object types other than a reconstruction.
-- **How far binding goes.** Whether a param bound to an earlier step's value
-  stays limited to settings and selections, as proposed for now, or any input,
-  an object port included, can be bound that way.
+- **How one Undo takes back a run of several nodes.** Per-node histories with
+  runs that span them, one history for the scene, or per-node histories as they
+  are ([One run is one undo step](#one-run-is-one-undo-step)). The draft leans
+  to the first. With it go what Undo does where a node of the run has been
+  edited since, where the Undo and Redo of a run that only added a node are
+  asked for, and whether Open can then be undone.
+- **Create Track at Pixel's two versions.** It puts the track on the bench as
+  one version and commits it as a second, so that one Undo takes back the point
+  and leaves the track on the bench ([gui/bench.md](../gui/bench.md) § "Create
+  Track Here"). As one op with two outputs it would make one version, as Find
+  Nearby Tracks does. Whether it does, or stays two runs, a build and a commit,
+  is the maintainer's call.
+- **Elements made from several.** Whether an index map stays one-to-one, so that
+  an op that merges two elements says which one survives, as proposed, or can
+  lead several indexes to one, which needs a rule for `inverse` ([Two worked
+  examples](#two-worked-examples)).
+- **Observations as elements.** Whether an observation of a reconstruction is an
+  element type, named by its point and its place in the track, or a value per
+  observation stays inside a value per point.
+- **Values about removed elements.** Whether a value may be keyed to an input
+  that an output replaces, for what a run found of the elements it removed.
+  Clear Inconsistent Colour's report has one entry per point of its input today
+  ([The colour steps' values](#the-colour-steps-values)), and under the rule for
+  `Replaces` ports the points it dropped would have none.
+- **Links between the objects of a run.** Whether a value may hold references to
+  elements of an input, with the version the run read, and how the viewer learns
+  which input a new object shares its frame with
+  ([Two worked examples](#two-worked-examples)).
+- **Destinations of outputs.** How `sfm xform` spells the file each
+  output beyond its reconstruction goes to, and whether a pipeline states it in
+  the step or is given it when it is run, as it is given its input. A run's
+  record can be run again only with the same destinations or new ones. Each object type written this way
+  also needs a file format, and none is chosen for a mesh.
+- **Python's result.** Whether `OpRun` keeps `reconstruction`, `changed` and
+  `map` beside `outputs`. Removing them breaks scripts, so it is decided with
+  the first op that has other outputs, not now ([Several outputs on each
+  surface](#several-outputs-on-each-surface)).
 - **Colouring the 3D view by a per-point value.** It would reverse the
   non-goal in [gui/point-cloud-rendering.md](../gui/point-cloud-rendering.md)
   § "Non-goals", which keeps the cloud's own colours and filters it through
@@ -1640,9 +2040,21 @@ gives the reasons:
   that says "unchanged" is the input itself. Built in step 5
   ([params.md](../params.md#a-value-per-point)).
 - **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
-  does, on every surface, where the run wrote no point, and no version is pushed.
+  does, on every surface, where the run wrote no point.
   A run that turned no normal but discarded a measured patch surface wrote those
   points, so it makes a next version ([ops.md](../ops.md#the-ops)).
+- **Whether a run that changes nothing makes a version in the viewer**, decided by
+  the maintainer: it does, for every op, so that applying an op and undoing it is
+  predictable. The version shares the reconstruction of the one before it and is
+  labelled with the run's sentence; a cancelled, failed or refused run makes none
+  ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
+  through `start_op`, push no version where they change nothing until step 7 makes
+  them ops.
+- **What MCP returns**: the sentence and the values that are not per point, with
+  the count of entries of each that is, by the field type `PerPoint`; and on request
+  the entries of the points a call names, for the run that made a version, by the
+  one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
+  step 5.
 - **How an op declares what its run reads**: by the type of the resources its
   run takes. Photographs and the SIFT index are the resources built, and
   Expand All Track Views reads both. A run at given settings can read less
@@ -1681,13 +2093,6 @@ gives the reasons:
   speaks for the whole package. So the choice is for the package: no
   stubs, stubs for all of the extension's modules with `py.typed`, or one for
   `ops` alone, which some editors read without the marker.
-- **What MCP returns**: the sentence and the values that are not per element, and
-  the others on request. The recommended answer. The values schema marks a value
-  per point by its field type, `PerPoint`. Part 3 of step 4 left it open: the
-  tool of an op returns the sentence and no values, as before. It is built with
-  the move of the two ops' MCP tools onto the shared path, the rest of step 5.
-  Until then the per-point statuses are the field `points` of the two ops'
-  values, which Python returns whole.
 
 ## Migration plan
 
@@ -1720,7 +2125,7 @@ One op at a time, each step leaving every surface working:
    `Values` derive on both reports and every type inside
    them, the op choice field type with its schema, JSON Schema and sheet
    edits, and `sfmtool-ops` with `ObjectType`, ports, `Op`, `DynOp`, the
-   registry, the `TrackNormal` family and its three ops, and Refine All
+   registry, the `TrackNormal` family and its two ops, and Refine All
    Normals as an op ([ops.md](../ops.md)), with the glossary rows **op**,
    **object type**, **values**, **op family** and **op choice**; and the MCP
    schema and parse, the Python binding and the `xform` step for these ops,
@@ -1751,11 +2156,10 @@ One op at a time, each step leaving every surface working:
    the viewer's `Expand All Track Views...` and the MCP tool
    `expand_all_track_views`
    ([gui/edits/expand-all-track-views.md](../gui/edits/expand-all-track-views.md)).
-   In the viewer it is an `Operation` constant with a `Job` that calls the
-   op, as the other background tasks are built today, and its version label
-   and Action Log sentence are the op's. Its
+   In the viewer it is an `Operation` constant that `start_op` runs, and its
+   version label and Action Log sentence are the op's. Its
    params hold one group of settings per source of views, each with its own
-   switch, and the one source built is the geometry.
+   switch: the geometry and the SIFT index.
 4. One run path that a surface calls, and Prune Covered Observations on every
    surface through it, in three parts: the crate, then Python and `sfm xform`,
    then the viewer and MCP. Part 1 is built: the `Op` trait has the seven things
@@ -1770,10 +2174,8 @@ One op at a time, each step leaving every surface working:
    holds, once, the gate, the map, the version, the cancel and the
    Action Log row (the fold of pending edits is the op's); MCP's one `Command`
    variant, `RunOp`, that every such op's tool parses to, with its schema and
-   parse from the registry; and one settings dialog for any op, beside the two
-   of the normal steps and of Expand All Track Views, whose ops step 5 moves.
-   `start_op` refuses an op that reads photographs, and has the place where
-   step 5 prepares them.
+   parse from the registry; and one settings dialog for any op, beside the one
+   of the normal steps.
    The step is done, since each of these holds:
    - `PruneCoveredOptions` is the only place that states the four settings and
      their defaults, and MCP takes `min_observations`;
@@ -1788,7 +2190,7 @@ One op at a time, each step leaving every surface working:
    - a test walks `registry::OPS` and finds each op on each surface, or a stated
      reason why it is not there;
    - a test runs the op through each surface and finds the same reconstruction, a
-     run that changes nothing pushing no version, and a cancelled one reported as
+     run that changes nothing leaving it as it was, and a cancelled one reported as
      cancelled;
    - what each surface returns, prints and refuses is as before, apart from what
      the [settled](#settled-choices) and [open choices](#open-choices) change,
@@ -1807,24 +2209,43 @@ One op at a time, each step leaving every surface working:
    help functions and sentences that Python and `sfm xform` had for the two are
    gone.
 
-   Part 2 is built in two changes. The first is built: the per-point statuses of
+   Part 2 is built. The per-point statuses of
    the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
-   on every surface, the viewer pushing no version. The second is left:
-   `start_op` prepares the photographs of an op that declares
-   them, decoding under the task's progress with the node's photograph cache; the
-   viewer's start function, job, gate and sentence of each of the two, their two
-   settings dialogs where the shared one can serve, and their `Command` variants
-   in MCP are removed; and what MCP returns of an op's values
-   ([open choices](#open-choices)) is built. Refine All Normals keeps its
-   submenu with an entry per member.
+   on every surface. `start_op` prepares the photographs of an op that declares
+   them, decoding under the task's progress with the node's photograph cache, and
+   gives an op that reads the SIFT index the one the node holds open, or why there
+   is none; the viewer's start function, job, gate and sentence of each of the two,
+   the settings dialog of Expand All Track Views, for which the shared one serves,
+   and their `Command` variants in MCP are gone; every run that finishes pushes a
+   version; and what MCP returns of an op's values
+   ([settled choices](#settled-choices)) is built. Refine All Normals keeps its
+   submenu with an entry per member, and the dialog of the normal steps. The two
+   MCP tools keep the descriptions written for them.
 
-   The step is done when no surface calls `refine_normals_by`
+   The step is done, since no surface calls `refine_normals_by`
    for a whole reconstruction, the counts of `RefineNormalsReport` are values,
    and the binding, start function, job and sentences written by hand for each
    of the two are gone.
 6. Move the viewer's background queues onto `DynOp`
    ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
-   This need not wait for every op: an adapter, a `DynOp` that wraps an
+
+   Its first part is the general output shape, `Replaced<T>` and the
+   `OutputValue` of [What a run returns](#what-a-run-returns), in place of
+   `ReconstructionOutput`. This is recommended here rather than with the first
+   op on another object type, because constants of this step already need it:
+   Open and Load Demo Data make `New` reconstructions, and Find Nearby Tracks
+   makes `New` tracks and replaces a reconstruction in one run. It is also
+   cheapest while few places read the output: outside `sfmtool-ops`, the
+   viewer's `start_op` and the Python binding. A reconstruction's maps hold the
+   points alone in this part. Python's `OpRun` does not change.
+
+   The rest comes with the first op that needs it: the image and camera maps
+   with the first op that renumbers images, `PerElement` with the first op that
+   has values per image or per camera, which Calibrate Colour Model has, and the
+   undo step that spans nodes with the first op that replaces an object of one
+   node and adds another node, which none of the constants does.
+
+   Moving the queues need not wait for every op: an adapter, a `DynOp` that wraps an
    existing `Operation` constant and its `Job`, lets the queues, the
    Background Tasks panel, the lock and the cancel test run on `DynOp` while
    the constants are converted one at a time, and the adapter and

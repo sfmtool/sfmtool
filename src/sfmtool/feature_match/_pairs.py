@@ -13,14 +13,23 @@ descriptors).
 """
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from ..progress import Progress
 
 #: SIFT descriptor width; the corpus handed to the expansion is (N, 128) uint8.
 _DESCRIPTOR_DIM = 128
 
 
-def pairs_from_matches(data: dict, sift_paths: list[Path] | None = None) -> dict:
+def pairs_from_matches(
+    data: dict,
+    sift_paths: list[Path] | None = None,
+    *,
+    progress: "Progress | None" = None,
+) -> dict:
     """Return the four pairwise match arrays for a ``read_matches`` dict.
 
     Args:
@@ -33,6 +42,9 @@ def pairs_from_matches(data: dict, sift_paths: list[Path] | None = None) -> dict
             distances are recomputed from the first ``feature_counts[i]``
             descriptors of each file (the cap used during matching, so member
             indices line up); when omitted, distances are NaN.
+        progress: Optional ``sfmtool.progress.Progress`` that receives the
+            count of ``clusters`` expanded, for a cluster-bearing file.
+            Cancelling it raises ``InterruptedError``.
 
     Returns:
         Dict with keys ``image_index_pairs`` (P, 2) uint32,
@@ -95,6 +107,7 @@ def pairs_from_matches(data: dict, sift_paths: list[Path] | None = None) -> dict
         data["member_features"],
         corpus,
         image_starts,
+        progress=progress,
     )
     if sift_paths is None:
         match_descriptor_distances = np.full(

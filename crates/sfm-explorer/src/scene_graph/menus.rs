@@ -61,7 +61,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_refit_entry(ui, node, out);
     show_refine_normals_entry(ui, node, out);
     show_fill_surface_gaps_entry(ui, node, out);
-    show_expand_track_views_entry(ui, node, out);
+    show_op_entry(ui, node, &sfmtool_ops::ExpandAllTrackViews, out);
     // Directly under the entries that re-read the points and that add to them,
     // since a reviewer uses it after them.
     show_op_entry(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
@@ -419,13 +419,14 @@ const REFINE_HOVER_TAIL: &str = "with every observation kept, and render each pa
 /// this one turns each patch and keeps its centre. A submenu of the two steps,
 /// named as the step is in Track View without its *Normal*. Below them
 /// `With Settings...` opens the dialog of the steps' settings. Greyed rather
-/// than hidden when it cannot run, on the gate the job and the wire ask
-/// (`state::edits::refine_refusal`), as a plain button as `Align to` is, since
+/// than hidden when it cannot run, on the refusal of the dialog, the job and
+/// the wire (`state::edits::op_refusal`), as a plain button as `Align to` is, since
 /// a greyed submenu would not show why.
 fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     use crate::normal_step::NormalStep;
     let id = node.id;
-    if let Some(refusal) = crate::state::edits::refine_refusal(node, out.edit_refusal(id)) {
+    let at_defaults = ConfiguredOp::at_defaults(&sfmtool_ops::RefineAllNormals);
+    if let Some(refusal) = op_refusal(node, out.edit_refusal(id), &at_defaults) {
         let entry = ui
             .add_enabled(false, egui::Button::new(REFINE_ALL_NORMALS))
             .on_disabled_hover_text(refusal);
@@ -460,7 +461,7 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         for (step, label, name, hover) in entries {
             let entry = ui.button(label).on_hover_text(hover);
             if out.hit(row_id(id, name), entry).clicked() {
-                out.response.refine_all_normals = Some((id, step));
+                out.response.run_op = step.refine_all().ok().map(|op| (id, op));
                 // Both levels, as `Align to`'s targets close them.
                 egui::Popup::close_all(ui.ctx());
             }
@@ -513,45 +514,6 @@ fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut T
         .clicked()
     {
         out.response.fill_surface_gaps = Some(node.id);
-        ui.close();
-    }
-}
-
-/// What the entry that expands the track views of every point of a node is
-/// called, in the menu and in the tests that aim at it. It opens a dialog,
-/// so it ends in three dots as `Bundle Adjust...` does.
-pub(crate) const EXPAND_ALL_TRACK_VIEWS: &str = "Expand All Track Views...";
-
-/// `Expand All Track Views...`: every point of the node given an observation
-/// in each image that sees its patch and that its track's thresholds take
-/// in, as Track View's *Geometry Search* and descriptor search do with every
-/// observation kept, and committed. The entry opens the dialog of the run's
-/// settings.
-///
-/// Directly under [`show_fill_surface_gaps_entry`], since it is a run over
-/// the bench's steps as that one is: that one adds points, this one adds
-/// observations to the points there are, and the entry under it retires
-/// observations. Greyed rather than hidden when it cannot run, on the gate
-/// the dialog, the job and the wire ask (`state::edits::expand_refusal`).
-fn show_expand_track_views_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let refusal = crate::state::edits::expand_refusal(node, out.edit_refusal(node.id));
-    let entry = ui
-        .add_enabled(refusal.is_none(), egui::Button::new(EXPAND_ALL_TRACK_VIEWS))
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Add to every point an observation in each image that sees its patch and that \
-             its track's thresholds take in, as Track View's Geometry Search and descriptor \
-             search do with every observation kept, as one version. Opens the run's settings \
-             first. Removes and moves no observation, and moves no point and no camera. Reads \
-             the photograph of every image, and asks the node's SIFT index where it has a \
-             current one. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes \
-             the added observations.",
-        );
-    if out
-        .hit(row_id(node.id, "expand_all_track_views"), entry)
-        .clicked()
-    {
-        out.response.expand_all_track_views = Some(node.id);
         ui.close();
     }
 }

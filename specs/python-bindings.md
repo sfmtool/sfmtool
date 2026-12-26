@@ -827,6 +827,8 @@ says, with or without a `Progress`:
   ([image-subset-consensus.md](core/geometry/image-subset-consensus.md#python-bindings)),
   `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps` and
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
+  `sfmtool.matching.background_floor_clusters` and `clusters_to_pair_matches`
+  ([track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
   ([cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md)) and
   `PatchCloud.select_views`, `localize_keypoints`, `refine_keypoints`,
@@ -879,6 +881,8 @@ says, with or without a `Progress`:
   `covisible_image_pairs`, `homography_rotation_edges`, `ray_rotation_edges`,
   `average_rotations` and `fit_rotation_only`
   ([rotation-only-start.md](core/geometry/rotation-only-start.md)),
+  `average_translations` and `direction_reading`
+  ([translation-averaging.md](core/geometry/translation-averaging.md)),
   `rotation_init`
   ([rotation-init.md](core/geometry/rotation-init.md)),
   `NamedImageLists.resolve`
@@ -991,7 +995,7 @@ Paths in the *Source* column are relative to
 | [geometry/image_subset_consensus.rs](../crates/sfmtool-py/src/geometry/image_subset_consensus.rs) | `bundle_adjust_image_subset_consensus`, with `progress` | [image-subset-consensus.md](core/geometry/image-subset-consensus.md) |
 | [geometry/pose_verification.rs](../crates/sfmtool-py/src/geometry/pose_verification.rs) | `verify_poses`, `repair_poses` | [pose-verification.md](core/geometry/pose-verification.md) |
 | [geometry/relative_pose.rs](../crates/sfmtool-py/src/geometry/relative_pose.rs) | `estimate_essential_rays`, `fit_ray_rotation` | [relative-pose.md](core/geometry/relative-pose.md) |
-| [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations`, `relative_lengths`, `direction_reading`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |
+| [geometry/translation_averaging.rs](../crates/sfmtool-py/src/geometry/translation_averaging.rs) | `average_translations` and `direction_reading` (each with `progress`), `relative_lengths`, `orientation_reading` and their solver constants | [translation-averaging.md](core/geometry/translation-averaging.md) |
 
 ### `fileio`
 
@@ -1093,7 +1097,7 @@ Paths in the *Source* column are relative to
 |--------|---------|------|
 | [matching/descriptor.rs](../crates/sfmtool-py/src/matching/descriptor.rs), [image.rs](../crates/sfmtool-py/src/matching/image.rs), [sweep.rs](../crates/sfmtool-py/src/matching/sweep.rs) | `descriptor_distance`, `find_best_descriptor_match`, `match_candidates_by_descriptor`, `match_image_pair`, `match_image_pairs_batch`, the `*_sweep*` and `polar_mutual_best_match*` functions | [descriptor-matching.md](core/features/descriptor-matching.md) |
 | [matching/sequential.rs](../crates/sfmtool-py/src/matching/sequential.rs) | `sequential_image_pairs`: the image pairs `sfm match --sequential` matches, over frames in sequence order | [match-command.md](cli/image-feature/match-command.md#sequential-matching) |
-| [matching/cluster.rs](../crates/sfmtool-py/src/matching/cluster.rs) | `background_floor_clusters`, whose `progress=None` receives the phases `forest build`, `neighbour search` and `clustering`, `background_floor_clusters_kdf`, `clusters_to_pair_matches`, `refine_cluster_patches`, whose `images` is a list of arrays or an `ImagePyramidSet`, and whose `progress=None`, a `sfmtool.progress.Progress`, receives the count of `clusters` refined (§ "Signal handlers during a run") | [track-cluster-matching.md](core/features/track-cluster-matching.md), [cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md) |
+| [matching/cluster.rs](../crates/sfmtool-py/src/matching/cluster.rs) | `background_floor_clusters`, whose `progress=None` receives the phases `forest build`, `neighbour search` and `clustering`, `background_floor_clusters_kdf`, `clusters_to_pair_matches`, whose `progress=None` receives the count of `clusters` expanded, `refine_cluster_patches`, whose `images` is a list of arrays or an `ImagePyramidSet`, and whose `progress=None`, a `sfmtool.progress.Progress`, receives the count of `clusters` refined (§ "Signal handlers during a run") | [track-cluster-matching.md](core/features/track-cluster-matching.md), [cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md) |
 | [matching/covisibility.rs](../crates/sfmtool-py/src/matching/covisibility.rs) | `ClusterCovisibility`, `SeedImageGroup`, `ClusterCovisibilitySeedImageGroups` | [cluster-covisibility.md](core/features/cluster-covisibility.md), [covisibility-selection.md](core/features/covisibility-selection.md) |
 
 ### `analysis`

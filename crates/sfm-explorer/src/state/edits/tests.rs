@@ -2469,8 +2469,9 @@ fn assert_converting_and_refining_give_the_xform_steps_values(dir: &std::path::P
     state.finish_background_tasks();
     let converted = Arc::clone(&state.scene[0].edited().base);
     assert_eq!(converted.point_set.observations.name(), "embedded_patches");
+    let refine = crate::normal_step::NormalStep::masked_plane().refine_all();
     state
-        .start_refine_all_normals(id, crate::normal_step::NormalStep::masked_plane())
+        .start_op(id, &refine.expect("the defaults are taken"))
         .expect("the converted node carries keypoints, frames and poses");
     state.finish_background_tasks();
     let entry = newest(&state);

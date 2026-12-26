@@ -25,7 +25,7 @@ use sfmtool_core::camera::{GetError, PhotographCache, PhotographReadError, Tiled
 use sfmtool_core::features::cluster_match::{
     background_floor_clusters_lazy, BackgroundFloorParams, Clusters, LazyClusterError,
 };
-use sfmtool_core::features::kdforest::{KdForestParams, KdfError, LazyKdForestU8};
+use sfmtool_core::features::kdforest::{KdForestParams, LazyKdForestU8};
 use sfmtool_core::patch::cluster_refine::{
     refine_cluster_patches_borrowed, warp_consistency_residuals, ClusterRefineParams,
     FeatureGeometry, MemberStatus,
@@ -713,7 +713,7 @@ fn cluster(
     };
     let clusters = background_floor_clusters_lazy(forest, image_starts, &params, &phase).map_err(
         |e| match e {
-            LazyClusterError::Kdf(KdfError::Cancelled(_)) => Stopped::Cancelled,
+            LazyClusterError::Cancelled => Stopped::Cancelled,
             e => Stopped::Failed(format!("Cannot cluster the features: {e}")),
         },
     )?;

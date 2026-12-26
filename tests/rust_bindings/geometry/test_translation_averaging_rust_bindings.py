@@ -12,6 +12,9 @@ cheirality settles the one bit the directions cannot, which of the two
 mirror-image constellations has the structure in front of the cameras.
 """
 
+import signal
+import threading
+
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -22,6 +25,7 @@ from sfmtool.geometry import (
     orientation_reading,
     relative_lengths,
 )
+from sfmtool.progress import Event, Progress
 
 TRUE_CENTRES = np.array(
     [
@@ -427,6 +431,67 @@ def test_magnitudes_the_solve_cannot_carry_are_refused():
     ]:
         with pytest.raises(ValueError, match=message):
             average_translations(*graph, lengths, length_weights, n_frames=8)
+
+
+def test_only_the_ratios_of_the_weights_matter():
+    pairs = _all_pairs(len(TRUE_CENTRES))
+    edges, d, w = _graph(TRUE_CENTRES, pairs, weight=1.0)
+    centres, *_, census = average_translations(edges, d, w, n_frames=8)
+    small, *_, small_census = average_translations(edges, d, w * 2.0**-600, n_frames=8)
+    npt.assert_array_equal(small, centres)
+    assert small_census["solved"]
+    assert small_census["lam_max"] == census["lam_max"] * 2.0**-600
+
+
+def test_a_stated_length_that_is_no_distance_is_refused():
+    pairs = _all_pairs(len(TRUE_CENTRES))
+    graph = _graph(TRUE_CENTRES, pairs)
+    ell = _lengths(TRUE_CENTRES, pairs)
+    ell[4] *= -1.0
+    with pytest.raises(ValueError, match=r"lengths\[4\] = -.* is negative or infinite"):
+        average_translations(*graph, ell, np.ones(len(ell)), n_frames=8)
+
+
+def test_the_averaging_reports_its_rounds_and_can_be_cancelled():
+    graph = _graph(TRUE_CENTRES, _all_pairs(len(TRUE_CENTRES)))
+    events = []
+    heard = Progress(events.append)
+    average_translations(*graph, n_frames=8, rounds=2, progress=heard)
+    counts = [(e.done, e.total, e.unit) for e in events if isinstance(e, Event.Count)]
+    assert counts == [(0, 2, "rounds"), (1, 2, "rounds"), (2, 2, "rounds")]
+    progress = Progress()
+    direction_reading(*graph, 8, progress=progress)
+    assert [p.name for p in progress.collected().phases()] == ["decompose"]
+
+    progress.cancel()
+    with pytest.raises(InterruptedError):
+        average_translations(*graph, n_frames=8, progress=progress)
+    with pytest.raises(InterruptedError):
+        direction_reading(*graph, 8, progress=progress)
+
+
+class _Interrupted(Exception):
+    """What the test's SIGINT handler raises in place of KeyboardInterrupt."""
+
+
+def test_a_signal_stops_the_averaging():
+    """A round of this graph takes a few milliseconds, so the rounds asked for
+    would take minutes, and the signal arrives in one of the first."""
+
+    def handler(signum, frame):
+        raise _Interrupted
+
+    centres = np.random.default_rng(0).normal(size=(40, 3))
+    graph = _graph(centres, _all_pairs(40))
+    previous = signal.signal(signal.SIGINT, handler)
+    timer = threading.Timer(0.1, signal.raise_signal, args=(signal.SIGINT,))
+    try:
+        timer.start()
+        with pytest.raises(_Interrupted):
+            average_translations(*graph, n_frames=40, rounds=100_000)
+    finally:
+        timer.join()
+        signal.signal(signal.SIGINT, previous)
 
 
 def test_a_nan_length_weight_states_no_length():
