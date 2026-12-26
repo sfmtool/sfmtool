@@ -667,7 +667,9 @@ block (`descriptor block 0`); opening the file reads no block, so it does not.
 A frame that decodes to more or fewer bytes than its entry's name or its block's
 row count gives is a `ShapeMismatch`, so it is a verdict too. A JSON entry's name
 gives no length, and one that decodes to more bytes than its limit is a
-`ResourceLimit` error, from the summary as from an open.
+`ResourceLimit` error, from the summary as from an open. A frame that is too
+long and needs a window over 128 MiB is an `Io` error instead, since the decoder
+that tells the two apart does not accept it.
 
 The block, chunk, node and vector accessors of `KdfFile` return `InvalidQuery`
 for a feature ID, a block, a tree chunk or a node the file does not have, and for

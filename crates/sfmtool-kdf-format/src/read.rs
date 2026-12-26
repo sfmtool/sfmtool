@@ -96,7 +96,9 @@ pub(crate) fn frame_decode_error(what: &str, e: std::io::Error) -> KdfError {
 /// The one-call decoder reports a buffer that is too small with the same kind
 /// of error as a damaged frame. A frame it refuses is therefore decoded once
 /// more as a stream, keeping nothing and stopping one byte past `limit`, to
-/// tell the two apart.
+/// tell the two apart. The stream decoder refuses a frame that needs a window
+/// over 128 MiB, so one of those that is too long keeps the one-call decoder's
+/// error.
 fn decode_at_most(what: &str, frame: &[u8], limit: usize) -> Result<Option<Vec<u8>>, KdfError> {
     match decode_frame(frame, limit) {
         Ok(raw) => Ok(Some(raw).filter(|raw| raw.len() <= limit)),
@@ -995,11 +997,12 @@ impl<S: KdfScalar> KdfFile<S> {
     /// With the open, this is the whole of the file's integrity check. Opening
     /// verifies the digests of the things it reads eagerly — the metadata, the
     /// image table and the corpus row map — and that the recorded section
-    /// digests fold to the recorded whole-file one, and nothing else; a tree chunk, a descriptor block, a geometry block or an
-    /// origin block decoded on demand is checked for shape and for the
-    /// constraints its content must satisfy, but its bytes are not hashed. The
-    /// cost of hashing them is proportional to the whole file, which is a price
-    /// a query cannot pay and a deliberate audit can.
+    /// digests fold to the recorded whole-file one, and nothing else; a tree
+    /// chunk, a descriptor block, a geometry block or an origin block decoded
+    /// on demand is checked for shape and for the constraints its content must
+    /// satisfy, but its bytes are not hashed. The cost of hashing them is
+    /// proportional to the whole file, which is a price a query cannot pay and
+    /// a deliberate audit can.
     ///
     /// Every block is read, so this is a full pass over the file. The corpus and
     /// geometry sections divide across the thread pool, because a block there is
@@ -1238,12 +1241,13 @@ impl<S: KdfScalar> KdfFile<S> {
 
     fn descriptor_block(&self, block: u32) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
         let q = self.metadata.descriptor_block_rows as usize;
-        let start = block as usize * q;
-        if start >= self.len() {
+        // Compared as a block number: `block * q` can wrap a 32-bit `usize`.
+        if block as usize >= self.len().div_ceil(q) {
             return Err(KdfError::InvalidQuery(
                 "descriptor block out of range".into(),
             ));
         }
+        let start = block as usize * q;
         let r = q.min(self.len() - start);
         let declared = r * self.dim() * std::mem::size_of::<S>();
         self.cache
@@ -1266,10 +1270,11 @@ impl<S: KdfScalar> KdfFile<S> {
         block: u32,
     ) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
         let q = self.metadata.descriptor_block_rows as usize;
-        let start = block as usize * q;
-        if start >= self.len() {
+        // Compared as a block number, as in `descriptor_block`.
+        if block as usize >= self.len().div_ceil(q) {
             return Err(KdfError::InvalidQuery("geometry block out of range".into()));
         }
+        let start = block as usize * q;
         let rows = q.min(self.len() - start);
         let declared = rows * std::mem::size_of::<FeatureGeometry>();
         self.cache
