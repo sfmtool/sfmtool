@@ -324,6 +324,36 @@ def test_solve_from_matches(exhaustive_matches: Path):
     assert output_path.exists()
 
 
+def test_solve_from_matches_with_range(exhaustive_matches: Path):
+    """`--range` on the .matches solve path restricts which images/pairs are
+    written to the COLMAP DB."""
+    output_path = exhaustive_matches.parent / "from_matches_range.sfmr"
+    # The 17 images are numbered 1..17; keep 5..12 (8 images).
+    result = CliRunner().invoke(
+        main,
+        [
+            "solve",
+            "-i",
+            "--range",
+            "5-12",
+            "--output",
+            str(output_path),
+            str(exhaustive_matches),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    # Summary line reflects the filtered counts, not the full .matches payload.
+    assert "filtered from 17" in result.output
+    # 8 images → C(8, 2) = 28 possible pairs (upper bound).
+    import re
+
+    m = re.search(r"Pairs: (\d+) \(filtered from (\d+)\)", result.output)
+    assert m is not None, result.output
+    kept_pairs, full_pairs = int(m.group(1)), int(m.group(2))
+    assert 0 < kept_pairs <= 28
+    assert kept_pairs < full_pairs
+
+
 def test_solve_from_derived_cluster_matches(
     cluster_matches_workspace: tuple[Path, Path],
 ):
@@ -448,36 +478,6 @@ def test_resolve_output_path_auto_per_recon(tmp_path: Path):
     )
     assert "KerryPark_4-101" in p1.name
     assert p1 != p0
-
-
-def test_solve_from_matches_with_range(exhaustive_matches: Path):
-    """`--range` on the .matches solve path restricts which images/pairs are
-    written to the COLMAP DB."""
-    output_path = exhaustive_matches.parent / "from_matches_range.sfmr"
-    # The 17 images are numbered 1..17; keep 5..12 (8 images).
-    result = CliRunner().invoke(
-        main,
-        [
-            "solve",
-            "-i",
-            "--range",
-            "5-12",
-            "--output",
-            str(output_path),
-            str(exhaustive_matches),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    # Summary line reflects the filtered counts, not the full .matches payload.
-    assert "filtered from 17" in result.output
-    # 8 images → C(8, 2) = 28 possible pairs (upper bound).
-    import re
-
-    m = re.search(r"Pairs: (\d+) \(filtered from (\d+)\)", result.output)
-    assert m is not None, result.output
-    kept_pairs, full_pairs = int(m.group(1)), int(m.group(2))
-    assert 0 < kept_pairs <= 28
-    assert kept_pairs < full_pairs
 
 
 class _FakeRecon:
