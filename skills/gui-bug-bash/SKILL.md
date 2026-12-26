@@ -100,8 +100,10 @@ On Linux the viewer needs a display and a Vulkan driver
   folder. `save_reconstruction` with no path writes over the file the node came
   from. Save-as relabels the node to the new file's stem (specified), so read
   `get_scene` after a save before naming the node again.
-- Index files (`build_index_files`) are written beside the copy, which is
-  where they belong.
+- `build_index_files` writes the cluster patches beside the copy and the SIFT
+  index in the workspace the copy shares with the original, in
+  `.sfm-sift-indexes/`. That is a cache directory, and an index there replaces
+  only one of the same images and features.
 - List every folder of copies at the top of the report. Do not delete them
   unasked: they are the evidence a reviewer reproduces from.
 

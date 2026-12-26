@@ -374,8 +374,10 @@ workspace again.
 *Close Index Files* lets go of the index and the cluster patches and leaves both
 files where they are. The node then has no index until a person opens or builds
 one: neither an edit of its images nor a build of `.sift` files opens it again. A
-run that would ask the index is told that the workspace has none
-([edits/expand-all-track-views.md](edits/expand-all-track-views.md)).
+run from the viewer that would ask the index is told `NotBuilt`, as where the
+workspace has none ([edits/expand-all-track-views.md](edits/expand-all-track-views.md)).
+Closing is a state of the node and not of the workspace: a run from Python or `sfm
+xform` over the same `.sfmr` looks in the workspace, finds the index and asks it.
 
 Neither building nor opening nor closing is a version. An index is a file in the
 workspace and a handle on it; the reconstruction and the bench are untouched,

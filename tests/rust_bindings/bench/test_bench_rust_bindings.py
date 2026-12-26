@@ -1506,8 +1506,8 @@ class TestTheDescriptorSearch:
     def test_the_rows_are_matched_to_the_images_by_name(
         self, edited, embedded, sift_index, long_track_point
     ):
-        """Naming a matched image and the searched one the other way round names
-        the other image in the report, and a name the index lacks finds none."""
+        """Naming two matched images the other way round swaps them in the report,
+        and an image whose name the index lacks is not found."""
         forest, keypoints = sift_index
         names = list(embedded.image_names)
         _, track = create_track(Bench(), edited, long_track_point)

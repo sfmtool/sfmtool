@@ -7180,15 +7180,14 @@ viewer only, to sfmtool with its default options, and pushes the switch as a
 version once every file is built; the reply is the version, as every edit's
 is, with `changed: true` only then.
 
-**The reply says which of three states each file is in**, because a file that
-is open is not necessarily this reconstruction's: the index is `current` when
-it is over exactly this node's images, in this node's order, from the `.sift`
-files on disk now, and the cluster patches are `current` when they are over
-this node's images in its order and were made from the index that is open and
-current; either is `stale` with a `stale_reason` naming the first discrepancy
-when it is not, and `none` when nothing is open. Only a `current` index answers
-a search ([sift-index.md](sift-index.md), [index-files.md](index-files.md)).
-The counts are `null` when nothing is open.
+**The reply says which state each file is in.** The index is `current` when one
+is open, since only an index of this node's images opens, and `none` otherwise; a
+search needs one open. The cluster patches are `current` when they are over this
+node's images in its order and were made from the index that is open, `stale` with
+a `stale_reason` naming the first discrepancy when they are not, because any
+cluster-patches file that opens is adopted, and `none` when none is open
+([sift-index.md](sift-index.md), [index-files.md](index-files.md)). The counts are
+`null` when nothing is open.
 
 **`search_bench_track_descriptors` is the third way an observation reaches a
 track**, beside the pixel and the point, and the only one that proposes several

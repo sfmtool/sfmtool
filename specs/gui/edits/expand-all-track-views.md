@@ -362,8 +362,8 @@ photographs and never written.
 ## Non-goals
 
 - **Building or opening an index for the run.** The run asks the index the
-  node holds, and says so where there is none or it is stale. *Build Index
-  Files* builds one ([../index-files.md](../index-files.md)).
+  node holds, and says so where there is none. *Build Index Files* builds one
+  ([../index-files.md](../index-files.md)).
 - **Fitting the added keypoints.** An added observation's keypoint is the
   projection of the patch centre or the pixel the index's match gives, and the
   point is not triangulated again. A

@@ -112,8 +112,8 @@ where the context has already supplied two.
 
 ## Files beside a reconstruction
 
-The files the viewer builds and opens beside a node's `.sfmr`, in
-`crates/sfm-explorer/`, the viewer specs and the wire.
+The files the viewer builds and opens for a node, in its workspace or beside its
+`.sfmr`, in `crates/sfm-explorer/`, the viewer specs and the wire.
 
 | Word | Means | Not | Why |
 |------|-------|-----|-----|
