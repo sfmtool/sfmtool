@@ -45,7 +45,8 @@ def merge_reconstructions(
     Returns:
         Merged SfmrReconstruction object
     """
-    feature_prefix_dir, camera_merge = _check_inputs(reconstructions, input_names)
+    labels = _input_labels(reconstructions, input_names)
+    feature_prefix_dir, camera_merge = _check_inputs(reconstructions, labels)
 
     click.echo(f"\nMerging {len(reconstructions)} reconstructions...")
     click.echo("=" * 70)
@@ -95,6 +96,7 @@ def merge_reconstructions(
     click.echo("\n[5/7] Merging 3D points and tracks...")
     step_start = time.perf_counter()
     from .._sfmtool.analysis import (
+        merge_measurements as _rust_merge_measurements,
         merge_points_and_tracks as _rust_merge_points_and_tracks,
     )
 
@@ -137,6 +139,7 @@ def merge_reconstructions(
     # [7/7] Create merged reconstruction
     click.echo("\n[7/7] Creating merged reconstruction...")
     step_start = time.perf_counter()
+    merged_measurements = _rust_merge_measurements(reconstructions, image_mapping)
     result = _create_merged_reconstruction(
         cameras=merged_cameras,
         per_image_adjustments=merged_flags,
@@ -144,6 +147,7 @@ def merge_reconstructions(
         images=merged_images,
         points=merged_points,
         tracks=merged_tracks,
+        measurements=merged_measurements["measurements"],
         source_reconstructions=reconstructions,
         camera_mapping=camera_mapping,
     )
@@ -156,6 +160,8 @@ def merge_reconstructions(
     # with it: say so, since that input's calibration is not in the output.
     if any(not recon.colour_model_is_identity for recon in reconstructions[1:]):
         click.echo(COLOUR_MODEL_NOTE)
+    _report_measurements(result, merged_measurements, reconstructions, labels)
+    _report_world_space_unit(reconstructions, labels)
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
     click.echo("\n" + "=" * 70)
@@ -164,15 +170,76 @@ def merge_reconstructions(
     return result
 
 
+def _report_measurements(result, merged_measurements, reconstructions, labels) -> None:
+    """Print how many distance measurements the merge holds and which rows of
+    the inputs it leaves out; nothing when no input has a measurement."""
+    total = result.distance_measurement_count
+    if total == 0:
+        return
+    from_first = reconstructions[0].distance_measurement_count
+    click.echo(
+        f"  Distance measurements: {total} ({from_first} from the first "
+        f"reconstruction, {total - from_first} from the others)"
+    )
+    repeated = merged_measurements["repeated"]
+    if repeated:
+        click.echo(f"    Left out {repeated} that an earlier reconstruction also holds")
+    conflicts = merged_measurements["conflicts"]
+    if conflicts:
+        click.echo(
+            f"    Left out {len(conflicts)} for which an earlier reconstruction "
+            "states another length between the same two pixels:"
+        )
+    for c in conflicts:
+        click.echo(
+            f'      "{c["label"]}" is {c["distance"]:.7g} {c["unit"]} in '
+            f"{labels[c['reconstruction_index']]}; kept "
+            f'"{c["kept_label"]}", {c["kept_distance"]:.7g} {c["kept_unit"]}, of '
+            f"{labels[c['kept_reconstruction_index']]}"
+        )
+
+
+def _report_world_space_unit(reconstructions, labels) -> None:
+    """Print a note when an input declares another world-space unit than the
+    first input, whose unit, or lack of one, the merge keeps."""
+    kept = reconstructions[0].world_space_unit
+    others = [
+        f"{label} declares {recon.world_space_unit}"
+        for label, recon in zip(labels[1:], reconstructions[1:])
+        if recon.world_space_unit not in (None, kept)
+    ]
+    if others:
+        click.echo(
+            f"  World-space unit: {kept or 'none'}, as in the first "
+            f"reconstruction, but {_join(others)}. The merge scales nothing, so "
+            "check that the reconstructions are aligned and which unit is right."
+        )
+
+
+def _input_labels(
+    reconstructions: list[SfmrReconstruction], input_names: list[str] | None
+) -> list[str]:
+    """How the messages name each input: its number, and its name when
+    ``input_names`` is given. Raises ``ValueError`` when ``input_names`` does
+    not name each input."""
+    if input_names is None:
+        return [f"input {i + 1}" for i in range(len(reconstructions))]
+    if len(input_names) != len(reconstructions):
+        raise ValueError(
+            f"Got {len(input_names)} input names for {len(reconstructions)} "
+            "reconstructions"
+        )
+    return [f"input {i + 1} ({name})" for i, name in enumerate(input_names)]
+
+
 def _check_inputs(
     reconstructions: list[SfmrReconstruction],
-    input_names: list[str] | None,
+    labels: list[str],
 ) -> tuple[str, tuple]:
     """Refuse inputs the merge cannot take, before any step runs.
 
-    Raises ``ValueError`` naming the inputs when there are fewer than two,
-    or when ``input_names`` does not name each of them; when an input is not
-    a ``sift_files`` reconstruction; when the inputs record different feature
+    Raises ``ValueError`` naming the inputs by ``labels`` when there are
+    fewer than two; when an input is not a ``sift_files`` reconstruction; when the inputs record different feature
     folders; when two cameras that took the same image vary different
     parameters per image or have different ``rolling_shutter_scanlines``
     settings; or when some inputs have rig frames and others do not, or an
@@ -183,15 +250,6 @@ def _check_inputs(
     """
     if len(reconstructions) < 2:
         raise ValueError("Need at least 2 reconstructions to merge")
-    if input_names is not None and len(input_names) != len(reconstructions):
-        raise ValueError(
-            f"Got {len(input_names)} input names for {len(reconstructions)} "
-            "reconstructions"
-        )
-    if input_names is None:
-        labels = [f"input {i + 1}" for i in range(len(reconstructions))]
-    else:
-        labels = [f"input {i + 1} ({name})" for i, name in enumerate(input_names)]
 
     # Observations are matched and combined by feature index, and the poses
     # are refined from the keypoints in the .sift files, so every input must
@@ -684,6 +742,7 @@ def _create_merged_reconstruction(
     images,
     points,
     tracks,
+    measurements,
     source_reconstructions,
     camera_mapping,
 ) -> SfmrReconstruction:
@@ -765,6 +824,7 @@ def _create_merged_reconstruction(
             tracks["point_indexes"], dtype=np.uint32
         ),
         observation_counts=observation_counts,
+        measurements=measurements,
         rig_frame_data=rig_frame_data,
     )
 

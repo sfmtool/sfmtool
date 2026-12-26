@@ -16,7 +16,7 @@ merged.
 The kernel lives in
 [point_correspondence.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence.rs),
 bound as `sfmtool.analysis.find_point_correspondences` and
-`merge_points_and_tracks`
+`merge_points_and_tracks`, and `merge_measurements` beside it
 ([analysis/core.rs](../../../crates/sfmtool-py/src/analysis/core.rs)). The Python
 side wraps it twice: [_point_correspondence.py](../../../src/sfmtool/_point_correspondence.py)
 for the pairwise finders, and
@@ -218,6 +218,43 @@ its pose refinement ([merge/pose_refinement.py](../../../src/sfmtool/merge/pose_
 leaves the observations of a point at infinity out of PnP, which takes
 Euclidean positions only.
 
+## Merging distance measurements (`merge_measurements`)
+
+`merge_measurements(reconstructions, image_mapping)`, in
+[point_correspondence/measurements.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/measurements.rs)
+and bound as `sfmtool.analysis.merge_measurements`, gives the
+[distance measurements](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
+of a merge: the first input's rows, then the rows each later input adds, with
+their image indexes mapped through the `image_mapping` that
+`merge_points_and_tracks` takes. It reads no point and no pose.
+
+A measurement is identified by the two pixels it joins, its `float32`
+coordinates compared exactly, and the order of the two does not matter. Exact
+equality is right because a measurement reaches a second file by being copied:
+two people who measure the same two corners pick different pixels, and both of
+their measurements are kept. A later input's row that joins the same pixels as
+a kept row is
+
+- a **repeat**, counted, when it states the same length or none. Lengths are
+  compared in metres to one part in a million, more than the rounding of a
+  `float32` in either unit and less than any tape resolves;
+- a **repeat that gives its length** and unit to the earlier row, when that
+  row states none;
+- a **conflict**, listed with the row kept, when it states another length.
+  The earlier input's row is kept, as the merge keeps the first input's pose
+  for an image.
+
+A row with an absent endpoint does not say which measurement it is, so it is
+a repeat only of a row equal to it in every column. Rows are compared between
+inputs, never within one, since an input may state two readings of one
+distance. A row on an image that `image_mapping` leaves out is dropped and
+counted, as an image subset drops it; `sfm merge` maps every image. An entry
+of `image_mapping` out of range is the `MergePointsAndTracksError` that
+`merge_points_and_tracks` gives for it.
+
+`merge/reconstructions.py` prints the counts and the conflicts
+([merge-command.md](../../cli/reconstruction/merge-command.md#distance-measurements)).
+
 ## Consumers
 
 | Consumer | Path |
@@ -235,6 +272,9 @@ nested-map construction, first-occurrence semantics, the rule for merging
 points at infinity (with a finite point, with each other, with cancelling
 directions, and inside a correspondence group), the choice of a merged point's
 normal and confidence, and the `embedded_patches` rejection.
+`point_correspondence/measurements/tests.rs` covers the merge of the distance
+measurements: the image mapping, repeats in either endpoint order and unit,
+conflicts, an absent length and an absent endpoint.
 `point_correspondence/by_coordinate/tests.rs` covers the keypoint-position
 matcher: the threshold, mutual nearest keypoints, vote counting, the
 one-to-one resolution and its tie orders, non-finite positions, and agreement

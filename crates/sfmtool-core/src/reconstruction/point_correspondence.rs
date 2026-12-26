@@ -7,7 +7,8 @@
 //! shared feature observations across images: by feature index with
 //! [`find_point_correspondences`], or by keypoint position with
 //! [`find_point_correspondences_by_coordinate`]. [`merge_points_and_tracks`]
-//! merges the corresponding points of several reconstructions into one. See
+//! merges the corresponding points of several reconstructions into one, and
+//! [`merge_measurements`] their distance measurements. See
 //! `specs/core/reconstruction/point-correspondence.md`.
 
 use std::collections::{HashMap, HashSet};
@@ -15,10 +16,12 @@ use std::collections::{HashMap, HashSet};
 use crate::SfmrReconstruction;
 
 mod by_coordinate;
+mod measurements;
 
 pub use by_coordinate::{
     find_point_correspondences_by_coordinate, CoordinateCorrespondenceOptions,
 };
+pub use measurements::{merge_measurements, MeasurementConflict, MergedMeasurements};
 
 /// Result of finding point correspondences between two reconstructions.
 #[derive(Debug)]
@@ -288,40 +291,9 @@ pub fn merge_points_and_tracks(
     correspondence_groups: &[Vec<(usize, u32)>],
     image_mapping: &[Vec<(usize, u32)>],
 ) -> Result<MergedPointsAndTracks, MergePointsAndTracksError> {
-    let num_reconstructions = reconstructions.len();
-    let reconstruction = |argument: &'static str, recon_idx: usize| {
-        reconstructions.get(recon_idx).copied().ok_or(
-            MergePointsAndTracksError::ReconstructionIndexOutOfRange {
-                argument,
-                recon_idx,
-                num_reconstructions,
-            },
-        )
-    };
-
-    // Per-reconstruction mapping from old image index to merged image index.
-    let mut reverse_image_mapping: Vec<HashMap<u32, u32>> =
-        vec![HashMap::new(); num_reconstructions];
-    for (merged_idx, occurrences) in image_mapping.iter().enumerate() {
-        for &(recon_idx, image_idx) in occurrences {
-            let num_images = reconstruction("image_mapping", recon_idx)?
-                .image_set
-                .images
-                .len();
-            if image_idx as usize >= num_images {
-                return Err(MergePointsAndTracksError::ImageIndexOutOfRange {
-                    recon_idx,
-                    image_idx,
-                    num_images,
-                });
-            }
-            reverse_image_mapping[recon_idx]
-                .entry(image_idx)
-                .or_insert(merged_idx as u32);
-        }
-    }
+    let reverse_image_mapping = merged_image_indexes(reconstructions, image_mapping)?;
     for &(recon_idx, point_id) in correspondence_groups.iter().flatten() {
-        let num_points = reconstruction("correspondence_groups", recon_idx)?
+        let num_points = reconstruction_at(reconstructions, "correspondence_groups", recon_idx)?
             .point_set
             .points
             .len();
@@ -554,7 +526,50 @@ pub fn merge_points_and_tracks(
     Ok(result)
 }
 
-/// Why [`merge_points_and_tracks`] refused its input.
+/// Reconstruction `recon_idx`, which an entry of `argument` names.
+fn reconstruction_at<'a>(
+    reconstructions: &[&'a SfmrReconstruction],
+    argument: &'static str,
+    recon_idx: usize,
+) -> Result<&'a SfmrReconstruction, MergePointsAndTracksError> {
+    reconstructions.get(recon_idx).copied().ok_or(
+        MergePointsAndTracksError::ReconstructionIndexOutOfRange {
+            argument,
+            recon_idx,
+            num_reconstructions: reconstructions.len(),
+        },
+    )
+}
+
+/// Per reconstruction, the merged image index of each of its images that
+/// `image_mapping` names: the first one the image is listed under.
+fn merged_image_indexes(
+    reconstructions: &[&SfmrReconstruction],
+    image_mapping: &[Vec<(usize, u32)>],
+) -> Result<Vec<HashMap<u32, u32>>, MergePointsAndTracksError> {
+    let mut merged: Vec<HashMap<u32, u32>> = vec![HashMap::new(); reconstructions.len()];
+    for (merged_idx, occurrences) in image_mapping.iter().enumerate() {
+        for &(recon_idx, image_idx) in occurrences {
+            let num_images = reconstruction_at(reconstructions, "image_mapping", recon_idx)?
+                .image_set
+                .images
+                .len();
+            if image_idx as usize >= num_images {
+                return Err(MergePointsAndTracksError::ImageIndexOutOfRange {
+                    recon_idx,
+                    image_idx,
+                    num_images,
+                });
+            }
+            merged[recon_idx]
+                .entry(image_idx)
+                .or_insert(merged_idx as u32);
+        }
+    }
+    Ok(merged)
+}
+
+/// Why [`merge_points_and_tracks`] or [`merge_measurements`] refused its input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MergePointsAndTracksError {
     /// An entry of `argument` (`"image_mapping"` or

@@ -251,6 +251,40 @@ pub fn find_point_correspondences_by_coordinate_py(
 
 // ── Point and track merging ─────────────────────────────────────────────
 
+/// Borrow each reconstruction of a list.
+fn borrow_reconstructions<'py>(
+    reconstructions: &Bound<'py, PyList>,
+) -> PyResult<Vec<PyRef<'py, PySfmrReconstruction>>> {
+    reconstructions
+        .iter()
+        .map(|item| {
+            item.extract::<PyRef<PySfmrReconstruction>>()
+                .map_err(PyErr::from)
+        })
+        .collect()
+}
+
+/// The image mapping of a merge, `dict[str, list[tuple[int, int]]]`, in the
+/// dict's order, which is the merged image order.
+fn image_mapping_from_py(image_mapping: &Bound<'_, PyDict>) -> PyResult<Vec<Vec<(usize, u32)>>> {
+    image_mapping
+        .values()
+        .iter()
+        .map(|occurrences| {
+            occurrences
+                .cast::<PyList>()?
+                .iter()
+                .map(|occ| {
+                    let tuple = occ.cast::<PyTuple>()?;
+                    let recon_idx: usize = tuple.get_item(0)?.extract()?;
+                    let old_img_idx: u32 = tuple.get_item(1)?.extract()?;
+                    Ok((recon_idx, old_img_idx))
+                })
+                .collect::<PyResult<Vec<_>>>()
+        })
+        .collect()
+}
+
 /// Merge 3D points and tracks from multiple aligned reconstructions.
 ///
 /// Args:
@@ -281,14 +315,7 @@ pub fn merge_points_and_tracks_py(
     correspondence_groups: &Bound<'_, PyList>,
     image_mapping: &Bound<'_, PyDict>,
 ) -> PyResult<Py<PyDict>> {
-    // Borrow all reconstructions.
-    let recon_refs: Vec<PyRef<PySfmrReconstruction>> = reconstructions
-        .iter()
-        .map(|item| {
-            item.extract::<PyRef<PySfmrReconstruction>>()
-                .map_err(PyErr::from)
-        })
-        .collect::<PyResult<Vec<_>>>()?;
+    let recon_refs = borrow_reconstructions(reconstructions)?;
     let inner_refs: Vec<&sfmtool_core::SfmrReconstruction> =
         recon_refs.iter().map(|r| r.inner()).collect();
 
@@ -309,24 +336,7 @@ pub fn merge_points_and_tracks_py(
         })
         .collect::<PyResult<Vec<_>>>()?;
 
-    // Parse the image mapping, in the dict's order, which is the merged image
-    // order: dict[str, list[tuple[int, int]]].
-    let mapping: Vec<Vec<(usize, u32)>> = image_mapping
-        .values()
-        .iter()
-        .map(|occurrences| {
-            occurrences
-                .cast::<PyList>()?
-                .iter()
-                .map(|occ| {
-                    let tuple = occ.cast::<PyTuple>()?;
-                    let recon_idx: usize = tuple.get_item(0)?.extract()?;
-                    let old_img_idx: u32 = tuple.get_item(1)?.extract()?;
-                    Ok((recon_idx, old_img_idx))
-                })
-                .collect::<PyResult<Vec<_>>>()
-        })
-        .collect::<PyResult<Vec<_>>>()?;
+    let mapping = image_mapping_from_py(image_mapping)?;
 
     // Call the Rust core function.
     let result = sfmtool_core::reconstruction::point_correspondence::merge_points_and_tracks(
@@ -386,6 +396,75 @@ pub fn merge_points_and_tracks_py(
     Ok(dict.unbind())
 }
 
+/// Merge the distance measurements of several reconstructions.
+///
+/// Each row's image indexes are mapped through ``image_mapping``. Two rows
+/// with both endpoints present are the same measurement when they join the
+/// same two pixels, in either order. A row of a later input is left out when
+/// an earlier input holds the same measurement with the same length, or when
+/// the row states no length; it gives its length and unit to an earlier row
+/// that states none; and it is left out as a conflict when an earlier input
+/// states another length. A row with an absent endpoint is left out only when
+/// an earlier input holds an equal one.
+///
+/// Args:
+///     reconstructions: List of SfmrReconstruction objects.
+///     image_mapping: Dict mapping image name -> list of (recon_idx, old_img_idx),
+///         in the merged image order.
+///
+/// Returns:
+///     Dict with keys: measurements, in the form ``clone_with_changes`` takes,
+///     or None when no input has one; repeated, the number of rows left out as
+///     already held; conflicts, one dict per row left out for stating another
+///     length, with reconstruction_index, label, distance and unit of the row
+///     and kept_reconstruction_index, kept_label, kept_distance and kept_unit of
+///     the one kept; and unmapped, the number of rows left out for an image
+///     that image_mapping does not name.
+///
+/// Raises:
+///     ValueError: image_mapping names a reconstruction or an image that does
+///         not exist.
+#[pyfunction]
+#[pyo3(name = "merge_measurements")]
+pub fn merge_measurements_py(
+    py: Python<'_>,
+    reconstructions: &Bound<'_, PyList>,
+    image_mapping: &Bound<'_, PyDict>,
+) -> PyResult<Py<PyDict>> {
+    let recon_refs = borrow_reconstructions(reconstructions)?;
+    let inner_refs: Vec<&sfmtool_core::SfmrReconstruction> =
+        recon_refs.iter().map(|r| r.inner()).collect();
+    let mapping = image_mapping_from_py(image_mapping)?;
+    let merged = sfmtool_core::reconstruction::point_correspondence::merge_measurements(
+        &inner_refs,
+        &mapping,
+    )
+    .map_err(value_err)?;
+
+    let conflicts = PyList::empty(py);
+    for c in &merged.conflicts {
+        let d = PyDict::new(py);
+        d.set_item("reconstruction_index", c.recon_idx)?;
+        d.set_item("label", &c.left_out.label)?;
+        d.set_item("distance", c.left_out.distance)?;
+        d.set_item("unit", c.left_out.unit.name())?;
+        d.set_item("kept_reconstruction_index", c.kept_recon_idx)?;
+        d.set_item("kept_label", &c.kept.label)?;
+        d.set_item("kept_distance", c.kept.distance)?;
+        d.set_item("kept_unit", c.kept.unit.name())?;
+        conflicts.append(d)?;
+    }
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "measurements",
+        crate::measurements::measurements_to_py(py, &merged.measurements)?,
+    )?;
+    dict.set_item("repeated", merged.repeated)?;
+    dict.set_item("conflicts", conflicts)?;
+    dict.set_item("unmapped", merged.unmapped)?;
+    Ok(dict.unbind())
+}
+
 // ── Registration ──────────────────────────────────────────────────────────
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -397,5 +476,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(merge_points_and_tracks_py, m)?)?;
+    m.add_function(wrap_pyfunction!(merge_measurements_py, m)?)?;
     Ok(())
 }

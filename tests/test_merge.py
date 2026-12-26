@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
+from sfmtool.fileio import LENGTH_UNIT_NAMES
 from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import RangeExpr
 from sfmtool.merge.reconstructions import merge_reconstructions
@@ -754,6 +755,108 @@ class TestMergePointsAtInfinity:
             assert np.allclose(
                 merged.positions[merged_id], original.positions[orig_id], atol=1e-6
             )
+
+
+# ---------------------------------------------------------------------------
+# Distance measurements and the world-space unit
+# ---------------------------------------------------------------------------
+
+
+def _halves(path):
+    """Images 1-10 and 6-17 of the reconstruction at ``path``: image ``i`` of
+    the second is image ``i + 5`` of the whole."""
+    recon = SfmrReconstruction.load(path)
+    return [
+        apply_transforms(recon, [IncludeRangeFilter(RangeExpr(images))])
+        for images in ("1-10", "6-17")
+    ]
+
+
+def _with_measurements(recon, rows, **changes):
+    """``recon`` holding ``rows``, each ``(image, image, length, unit code,
+    label)`` between pixel (10, 20) of the first image and (30, 40) of the
+    second."""
+    distance = {
+        "distances": np.array([r[2] for r in rows], dtype=np.float32),
+        "units": np.array([r[3] for r in rows], dtype=np.uint8),
+        "image_indexes": np.array([r[:2] for r in rows], dtype=np.uint32),
+        "endpoints_xy": np.array([[[10, 20], [30, 40]]] * len(rows), dtype=np.float32),
+        "labels": [r[4] for r in rows],
+    }
+    return recon.clone_with_changes(measurements={"distance": distance}, **changes)
+
+
+class TestMergeMeasurements:
+    def test_every_inputs_measurements_are_merged_and_the_rest_reported(
+        self, seoul_bull_workspace_once, tmp_path, capsys
+    ):
+        cm, metre = LENGTH_UNIT_NAMES.index("cm"), LENGTH_UNIT_NAMES.index("m")
+        a, b = _halves(seoul_bull_workspace_once)
+        a = _with_measurements(
+            a,
+            [(5, 6, 0.42, metre, "shelf"), (0, 7, 1.5, metre, "table")],
+            world_space_unit="m",
+        )
+        b = _with_measurements(
+            b,
+            [
+                (0, 1, 43.0, cm, "shelf again"),  # image 5 to image 6
+                (0, 1, 42.0, cm, "same shelf"),
+                (2, 11, 12.5, cm, "door"),  # image 7 to image 16
+            ],
+            world_space_unit="mm",
+        )
+
+        merged = merge_reconstructions([a, b], input_names=["a.sfmr", "b.sfmr"])
+        out = capsys.readouterr().out
+        merged.save(tmp_path / "merged.sfmr", operation="merge_test")
+        merged = SfmrReconstruction.load(tmp_path / "merged.sfmr")
+
+        distance = merged.measurements["distance"]
+        assert distance["labels"] == ["shelf", "table", "door"]
+        np.testing.assert_array_equal(
+            distance["distances"], np.float32([0.42, 1.5, 12.5])
+        )
+        assert distance["units"].tolist() == [metre, metre, cm]
+        whole = SfmrReconstruction.load(seoul_bull_workspace_once).image_names
+        names = merged.image_names
+        assert [[names[i] for i in row] for row in distance["image_indexes"]] == [
+            [whole[5], whole[6]],
+            [whole[0], whole[7]],
+            [whole[7], whole[16]],
+        ]
+        assert (
+            "  Distance measurements: 3 (2 from the first reconstruction, 1 from "
+            "the others)\n"
+            "    Left out 1 that an earlier reconstruction also holds\n"
+            "    Left out 1 for which an earlier reconstruction states another "
+            "length between the same two pixels:\n"
+            '      "shelf again" is 43 cm in input 2 (b.sfmr); kept "shelf", '
+            "0.42 m, of input 1 (a.sfmr)\n"
+        ) in out
+        assert merged.world_space_unit == "m"
+        assert (
+            "World-space unit: m, as in the first reconstruction, but input 2 "
+            "(b.sfmr) declares mm."
+        ) in out
+
+    def test_nothing_is_reported_when_nothing_is_there_to_merge(
+        self, seoul_bull_workspace_once, capsys
+    ):
+        """No input has a measurement, and the second declares no unit."""
+        a, b = _halves(seoul_bull_workspace_once)
+        merged = merge_reconstructions(
+            [
+                a.clone_with_changes(world_space_unit="m"),
+                b.clone_with_changes(world_space_unit=None),
+            ]
+        )
+        out = capsys.readouterr().out
+        assert merged.measurements is None
+        assert merged.world_space_unit == "m"
+        assert "Merge complete" in out
+        assert "measurement" not in out
+        assert "World-space unit" not in out
 
 
 # ---------------------------------------------------------------------------

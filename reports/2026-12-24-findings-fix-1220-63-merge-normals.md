@@ -41,3 +41,7 @@ made from, on the branch `fix-1220-63-merge-normals`, outside that change.
   note as the merge does for the colour model, and say which in the spec.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-26): **Done** — `merge_measurements` in the Rust core merges every input's
+> measurements, and the command prints what it leaves out, branch
+> `fix-1226-01-merge-measurements-keypoints`._

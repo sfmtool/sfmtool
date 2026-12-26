@@ -158,6 +158,59 @@ curve, the command prints, in its last step:
 It prints nothing about the colour model otherwise
 ([core/reconstruction/colour-model.md § The operations](../../core/reconstruction/colour-model.md#the-operations)).
 
+### Distance measurements
+
+The merged file holds the
+[distance measurements](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
+of every input
+([`merge_measurements`](../../core/reconstruction/point-correspondence.md#merging-distance-measurements-merge_measurements)):
+the first input's rows in order, then the rows each later input adds, their
+images those of the merged file. The merge keeps every image of every input,
+so no measurement loses its image. A row of a later input is compared with
+the rows kept from the earlier ones, where two rows are the same measurement
+when they join the same two pixels of the same images, in either order:
+
+- a measurement no earlier input holds is added;
+- one an earlier input holds with the same length, in whatever unit, is left
+  out, as is one that states no length; the earlier row keeps its label;
+- where the earlier row states no length and the later one does, the earlier
+  row takes the later one's length and unit;
+- where the two state different lengths, the earlier row is kept;
+- a row with an absent endpoint is left out only when an earlier input holds
+  an equal row.
+
+When the merged file has a measurement, the command prints, in its last step,
+how many it holds and what it left out, naming each measurement left out for
+stating another length:
+
+```
+  Distance measurements: 3 (2 from the first reconstruction, 1 from the others)
+    Left out 1 that an earlier reconstruction also holds
+    Left out 1 for which an earlier reconstruction states another length between the same two pixels:
+      "shelf" is 43 cm in input 2 (b.sfmr); kept "shelf", 0.42 m, of input 1 (a.sfmr)
+```
+
+A measurement's endpoint is a place on a patch, and the merged file has no
+patch frames, so a length is not compared with the reconstruction's scale
+until patches are made for the merged file.
+
+### World-space unit
+
+The inputs are aligned to one frame and the merge scales nothing, so the
+merged file declares the first input's `world_space_unit`, or none when the
+first input declares none. An input that declares no unit is taken to be in
+the first's, and nothing is printed for it. An input that declares another
+unit than the first is not refused, since the unit it declares may be from
+before it was aligned; the command prints, in its last step, a line naming
+each such input:
+
+```
+  World-space unit: m, as in the first reconstruction, but input 2 (b.sfmr) declares mm. The merge scales nothing, so check that the reconstructions are aligned and which unit is right.
+```
+
+A measurement's length is a physical one in the measurement's own unit, so it
+is copied as stated whatever units the inputs declare.
+
 ## Usage Examples
 
 ```bash
