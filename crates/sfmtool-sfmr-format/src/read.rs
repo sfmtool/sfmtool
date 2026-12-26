@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use ndarray::{Array1, Array2, Array3, Array4};
 
-use sfmtool_archive_io::{read_binary_array, read_json_entry, read_uint128_array};
+use sfmtool_archive_io::{
+    check_read_version, read_binary_array, read_json_entry, read_uint128_array,
+    unsupported_version_message, VersionRefusal,
+};
 
 use crate::entries::{self, ReadingColumn};
 use crate::float16::{scores_from_deficits, widen_float16};
@@ -41,20 +44,21 @@ fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, SfmrError
 /// release that reads it; and one of 0, which no writer has ever produced, or
 /// newer than [`SFMR_FORMAT_VERSION`], whose layout is unknown so reading it
 /// with current-version assumptions would misparse silently.
-pub(crate) fn check_version(version: u32, path: &Path) -> Result<(), SfmrError> {
-    if (1..SFMR_OLDEST_READ_VERSION).contains(&version) {
-        return Err(SfmrError::VersionNoLongerRead {
-            path: path.to_path_buf(),
-            version,
-        });
-    }
-    if !(SFMR_OLDEST_READ_VERSION..=SFMR_FORMAT_VERSION).contains(&version) {
-        return Err(SfmrError::InvalidFormat(format!(
-            "unsupported .sfmr format version {version} (this build reads versions \
-             {SFMR_OLDEST_READ_VERSION} to {SFMR_FORMAT_VERSION})"
-        )));
-    }
-    Ok(())
+fn check_version(version: u64, path: &Path) -> Result<(), SfmrError> {
+    check_read_version::<SFMR_OLDEST_READ_VERSION, SFMR_FORMAT_VERSION>(version).map_err(
+        |refusal| match refusal {
+            VersionRefusal::NoLongerRead { version } => SfmrError::VersionNoLongerRead {
+                path: path.to_path_buf(),
+                version,
+            },
+            VersionRefusal::Unsupported => SfmrError::InvalidFormat(unsupported_version_message(
+                ".sfmr",
+                version,
+                SFMR_OLDEST_READ_VERSION,
+                SFMR_FORMAT_VERSION,
+            )),
+        },
+    )
 }
 
 /// The keys a file's `metadata.json` holds that [`SfmrMetadata`] fills in
@@ -70,7 +74,7 @@ pub(crate) fn parse_metadata(
     path: &Path,
 ) -> Result<SfmrMetadata, SfmrError> {
     if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
-        check_version(u32::try_from(version).unwrap_or(u32::MAX), path)?;
+        check_version(version, path)?;
     }
     if let Some(key) = REQUIRED_DEFAULTED_KEYS
         .iter()

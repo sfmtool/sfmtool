@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use ndarray::{Array1, Array2, Array4, ArrayView2};
 use serde::{Deserialize, Serialize};
+use sfmtool_archive_io::version_no_longer_read_message;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -59,12 +60,14 @@ pub enum SfmrError {
     /// that reads it, [`SFMR_LAST_RELEASE_READING_OLDER_VERSIONS`], so the
     /// user can upgrade the workspace with that release.
     #[error(
-        "{} is a version {version} .sfmr file, and this sfmtool reads .sfmr files of \
-         version {SFMR_OLDEST_READ_VERSION} or later. sfmtool \
-         {SFMR_LAST_RELEASE_READING_OLDER_VERSIONS} is the last release that reads version \
-         {version}: install it, run `sfm ws upgrade` on the workspace, then use the file with \
-         this release.",
-        path.display()
+        "{}",
+        version_no_longer_read_message(
+            path,
+            ".sfmr",
+            *version,
+            SFMR_OLDEST_READ_VERSION,
+            SFMR_LAST_RELEASE_READING_OLDER_VERSIONS
+        )
     )]
     VersionNoLongerRead {
         /// The file.

@@ -625,7 +625,7 @@ fn metadata_version_scalar_and_declared_shape_are_checked() {
     let dir = tempfile::tempdir().unwrap();
     let good = write_tiny_u8(dir.path(), "good.kdf", 1);
 
-    for old_or_future in [1, 2, 5, 99] {
+    for old_or_future in [0, 1, 2, 5, u64::from(u32::MAX), 1 << 32] {
         let version = dir.path().join(format!("version-{old_or_future}.kdf"));
         mutate_rehashed(&good, &version, "metadata.json.zst", |raw| {
             let mut value: serde_json::Value = serde_json::from_slice(raw).unwrap();

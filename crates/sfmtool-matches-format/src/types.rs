@@ -10,6 +10,7 @@ use std::str::FromStr;
 
 use ndarray::{Array1, Array2, Array3};
 use serde::{Deserialize, Serialize};
+use sfmtool_archive_io::version_no_longer_read_message;
 use thiserror::Error;
 
 use crate::cells::MemberCellData;
@@ -44,12 +45,14 @@ pub enum MatchesError {
     /// release that reads it, [`MATCHES_LAST_RELEASE_READING_OLDER_VERSIONS`],
     /// so the user can upgrade the workspace with that release.
     #[error(
-        "{} is a version {version} .matches file, and this sfmtool reads .matches files of \
-         version {MATCHES_OLDEST_READ_VERSION} or later. sfmtool \
-         {MATCHES_LAST_RELEASE_READING_OLDER_VERSIONS} is the last release that reads version \
-         {version}: install it, run `sfm ws upgrade` on the workspace, then use the file with \
-         this release.",
-        path.display()
+        "{}",
+        version_no_longer_read_message(
+            path,
+            ".matches",
+            *version,
+            MATCHES_OLDEST_READ_VERSION,
+            MATCHES_LAST_RELEASE_READING_OLDER_VERSIONS
+        )
     )]
     VersionNoLongerRead {
         /// The file.

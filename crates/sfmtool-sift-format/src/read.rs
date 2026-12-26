@@ -9,7 +9,10 @@ use std::path::Path;
 use ndarray::{Array2, Array3};
 use zip::ZipArchive;
 
-use sfmtool_archive_io::{read_binary_array, read_json_entry};
+use sfmtool_archive_io::{
+    check_read_version, read_binary_array, read_json_entry, unsupported_version_message,
+    VersionRefusal,
+};
 use sfmtool_progress::Progress;
 
 use crate::types::*;
@@ -65,20 +68,21 @@ fn open_file(path: &Path) -> Result<std::fs::File, SiftError> {
 /// release that reads it; and one of 0, which no writer has ever produced, or
 /// newer than [`SIFT_FORMAT_VERSION`], whose layout is unknown so reading it
 /// with current-version assumptions would misparse silently.
-pub(crate) fn check_version(version: u32, path: &Path) -> Result<(), SiftError> {
-    if (1..SIFT_OLDEST_READ_VERSION).contains(&version) {
-        return Err(SiftError::VersionNoLongerRead {
-            path: path.to_path_buf(),
-            version,
-        });
-    }
-    if !(SIFT_OLDEST_READ_VERSION..=SIFT_FORMAT_VERSION).contains(&version) {
-        return Err(SiftError::InvalidFormat(format!(
-            "unsupported .sift format version {version} (this build reads versions \
-             {SIFT_OLDEST_READ_VERSION} to {SIFT_FORMAT_VERSION})"
-        )));
-    }
-    Ok(())
+fn check_version(version: u64, path: &Path) -> Result<(), SiftError> {
+    check_read_version::<SIFT_OLDEST_READ_VERSION, SIFT_FORMAT_VERSION>(version).map_err(
+        |refusal| match refusal {
+            VersionRefusal::NoLongerRead { version } => SiftError::VersionNoLongerRead {
+                path: path.to_path_buf(),
+                version,
+            },
+            VersionRefusal::Unsupported => SiftError::InvalidFormat(unsupported_version_message(
+                ".sift",
+                version,
+                SIFT_OLDEST_READ_VERSION,
+                SIFT_FORMAT_VERSION,
+            )),
+        },
+    )
 }
 
 /// Parse `metadata.json` from its JSON value, checking its version with
@@ -89,7 +93,7 @@ pub(crate) fn parse_metadata(
     path: &Path,
 ) -> Result<SiftMetadata, SiftError> {
     if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
-        check_version(u32::try_from(version).unwrap_or(u32::MAX), path)?;
+        check_version(version, path)?;
     }
     Ok(serde_json::from_value(value)?)
 }

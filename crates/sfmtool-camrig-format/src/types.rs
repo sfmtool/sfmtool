@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 use ndarray::Array2;
 use serde::{Deserialize, Serialize};
+use sfmtool_archive_io::{
+    check_read_version, unsupported_version_message, version_no_longer_read_message,
+};
 use thiserror::Error;
 
 use crate::pattern::{count_frame_fields, validate_pattern};
@@ -41,12 +44,14 @@ pub enum CamRigError {
     /// that reads it, [`CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS`], so the
     /// user can upgrade the workspace with that release.
     #[error(
-        "{} is a version {version} .camrig file, and this sfmtool reads .camrig files of \
-         version {CAMRIG_OLDEST_READ_VERSION} or later. sfmtool \
-         {CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS} is the last release that reads version \
-         {version}: install it, run `sfm ws upgrade` on the workspace, then use the file with \
-         this release.",
-        path.display()
+        "{}",
+        version_no_longer_read_message(
+            path,
+            ".camrig",
+            *version,
+            CAMRIG_OLDEST_READ_VERSION,
+            CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS
+        )
     )]
     VersionNoLongerRead {
         /// The file.
@@ -131,13 +136,19 @@ impl CamRigMetadata {
     /// [`CamRigData::validate`] applies it with the rules that need the
     /// tables.
     pub fn validate(&self) -> Result<(), CamRigError> {
-        if !(CAMRIG_OLDEST_READ_VERSION..=CAMRIG_FORMAT_VERSION).contains(&self.version) {
-            return Err(CamRigError::InvalidFormat(format!(
-                "unsupported .camrig format version {} (this build reads versions \
-                 {CAMRIG_OLDEST_READ_VERSION} to {CAMRIG_FORMAT_VERSION})",
-                self.version
-            )));
-        }
+        let version = u64::from(self.version);
+        // A value in memory has no file to name, so a version no longer read is
+        // refused with the message of an unsupported one.
+        check_read_version::<CAMRIG_OLDEST_READ_VERSION, CAMRIG_FORMAT_VERSION>(version).map_err(
+            |_| {
+                CamRigError::InvalidFormat(unsupported_version_message(
+                    ".camrig",
+                    version,
+                    CAMRIG_OLDEST_READ_VERSION,
+                    CAMRIG_FORMAT_VERSION,
+                ))
+            },
+        )?;
         if self.sensor_count == 0 {
             return Err(CamRigError::InvalidFormat(
                 "rig must have at least one sensor".into(),

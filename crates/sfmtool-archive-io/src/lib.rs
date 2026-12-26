@@ -17,7 +17,8 @@
 //! image names sorted by name is in, and, for the two formats that store
 //! cameras, the camera models and the rule their parameters obey
 //! ([`check_camera_parameters`]) and the models whose stored form changed
-//! ([`convert_former_camera`]).
+//! ([`convert_former_camera`]), and the comparison of a file's version with the
+//! versions a reader reads ([`check_read_version`]).
 //!
 //! See `specs/formats/archive-container.md` for the container contract and
 //! `specs/formats/archive-io-crate.md` for this crate's interface.
@@ -41,6 +42,7 @@ use zip::{ZipArchive, ZipWriter};
 mod camera_model;
 mod canonical_json;
 mod image_name;
+mod read_version;
 mod sensor_pose;
 mod stored_camera;
 mod workspace;
@@ -52,6 +54,9 @@ pub use canonical_json::canonical_json_bytes;
 pub use image_name::{
     compare_image_names, file_number_span, image_name_order, image_name_parts, validate_image_name,
     validate_image_names, validate_unique_image_names, ImageNameParts,
+};
+pub use read_version::{
+    check_read_version, unsupported_version_message, version_no_longer_read_message, VersionRefusal,
 };
 pub use sensor_pose::{validate_sensor_quaternions, validate_sensor_translations};
 pub use stored_camera::{convert_former_camera, validate_stored_cameras};
