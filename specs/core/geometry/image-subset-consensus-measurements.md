@@ -377,4 +377,5 @@ finds 204 of 207 badly placed images in the rotation frame and 264 of 278 in
 the centre frame, where it found 126 of 132 and 156 of 165: the badly placed
 images added, all but one at the sizes where one run does not work, are nearly
 all flagged. Of the images flagged, 695 where 645 were, about three in ten are
-badly placed. The bound of 30 of the runs' σ is unchanged.
+badly placed in the rotation frame and nearly four in ten in the centre frame.
+The bound of 30 of the runs' σ is unchanged.

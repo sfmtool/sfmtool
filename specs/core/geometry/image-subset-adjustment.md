@@ -294,9 +294,9 @@ Gaussian ([bundle-adjustment.md](bundle-adjustment.md)). Each residual is
 therefore divided by the median norm `m` expected of it at `σ = 1`:
 
 - with `d ≥ 2`, `m = 1.1774·√(d/2k)`, the residual read as isotropic. A
-  simulation of points seen from 3 cameras puts the median 4% to 5% under
-  that and of 4 cameras 2% under it, since the noise a position takes up is
-  greater across the baseline than along it;
+  simulation of points seen from 3 cameras puts the median 2% to 6% under
+  that and of 4 cameras 1% to 2% under it, by how the cameras are spread,
+  since the noise a position takes up is not the same in every direction;
 - with `d = 1`, a position seen twice, `m = 0.6745·√(1/2) = 0.477`. The two
   rays can fail to meet in one way only, so each residual lies along one line,
   and its size is that of a one-dimensional Gaussian, whose median is 0.6745
@@ -331,6 +331,15 @@ the rightly placed images in
 ([measurements](image-subset-adjustment-measurements.md#the-evidence-an-image-is-placed-from)).
 The report gives each image's `observations_of_finite_points` and
 `inliers_after`, which a caller can test.
+
+**At a small subset, fitting is weak evidence of a right pose.** The subset is
+loosely held there and its points are off by more than the noise, so σ′
+admits badly placed images with the rightly placed ones. Over the runs
+measured at 3 and 6 images and at 2 and 3 rig frames, 2,702 images are fitting
+at σ′ and 1,867 at σ, and 598 and 271 of them are badly placed, further than 40
+of the full adjustment's σ from where it puts them; at 10 and 16 images and 6
+and 10 frames, 17 of 4,122 and 15 of 4,040 are
+([measurements](image-subset-adjustment-measurements.md#the-placement-noise-level)).
 
 ## Determinism
 

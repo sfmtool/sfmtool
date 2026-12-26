@@ -799,7 +799,7 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   early-stage capture where a full adjustment did not. What tells a caller,
   before running it, that a solve is too early for it is not known.
 - **The σ the other images are refined at.** A subset's σ is smaller than the
-  capture's, by up to a factor of six at the smallest subsets, since its
+  capture's, by up to a factor of 22 at the smallest subsets, since its
   points are fitted to few observations each, and images judged at that σ are
   called stuck though their poses are near
   ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#one-run)).
