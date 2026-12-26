@@ -54,8 +54,8 @@ use super::search::{
 };
 use super::surface::{surface_subpixel, SurfaceTemplate, SurfaceView};
 use super::{
-    extract_core, member_self_similarity_radius, project, render_context, resolve_reference,
-    seed_frame, shifted_center, KeypointLocalizeParams, LocalizeError,
+    extract_core, member_self_similarity_radius, project, project_unclipped, render_context,
+    resolve_reference, seed_frame, shifted_center, KeypointLocalizeParams, LocalizeError,
 };
 use crate::camera::sampler::ViewRegions;
 use crate::camera::PhotographReadError;
@@ -250,7 +250,9 @@ impl ShownCore {
 /// One searched view: where its correlation peak put the keypoint.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewSearch {
-    /// The point's projection into the view, source px.
+    /// The point's projection into the view, source px. `NaN` where the
+    /// search had no place to start, or started at a seed and the point does
+    /// not project into the view's camera.
     pub projection: [f64; 2],
     /// The keypoint at the correlation peak (the integer peak plus the
     /// sub-pixel step of the 3×3 quadratic fit), source px. `None` when no shift of the window
@@ -720,7 +722,8 @@ impl TrackReferences {
     /// window is correlated with the template. It is run exhaustively because
     /// it is one view per point. No gate is applied; the caller reads
     /// [`ViewSearch::zncc_self_similarity_radius`], [`ViewSearch::at_edge`] and
-    /// the peak and decides. `Ok` with no keypoint when the point does not
+    /// the peak and decides. `Ok` with no keypoint when there is no place to
+    /// start: no `seed`, or one the slide refuses, and a point that does not
     /// project into the view's frame.
     ///
     /// With `ascend_on_edge`, a window whose highest peak sits on its edge is
@@ -766,13 +769,17 @@ impl TrackReferences {
             ascended: false,
             zncc_self_similarity_radius: f64::NAN,
         };
-        let Some(proj) = project(view, &patch.center, patch.w) else {
+        let (patch_frame, followed) = seed_frame(patch, view, seed);
+        // The search needs a start: the seed, or a projection in the frame.
+        let started_at_seed = seed.is_some() && followed;
+        if !started_at_seed && project(view, &patch.center, patch.w).is_none() {
             return Ok(out);
-        };
-        out.projection = [proj.0, proj.1];
+        }
+        if let Some((x, y)) = project_unclipped(view, &patch.center, patch.w) {
+            out.projection = [x, y];
+        }
         let r = self.resolution as usize;
         let margin = params.search.ceil().max(1.0) as i64;
-        let (patch_frame, _) = seed_frame(patch, view, seed);
         let tile = render_context(
             &patch_frame,
             view,
