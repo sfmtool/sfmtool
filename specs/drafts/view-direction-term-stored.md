@@ -427,8 +427,9 @@ its number.
    has the other captures).
 2. **Shrink toward zero or toward the capture's mean.** Settled by the
    maintainer (2026-12-23): toward zero, as proposed and as built.
-3. **The minimum view count.** Settled (2026-12-23): six, as proposed and as
-   built.
+3. **The minimum view count.** Settled by the maintainer (2026-12-25): four,
+   as built. It was six before. The figures of the reconstruction are read
+   from points of six views or more.
 4. **A fifth number,** the second-order coefficient about the normal, which
    helped on `seattle_backyard` only. Stored alone it cannot be turned with
    the frame: turned, it needs all five second-order coefficients. Settled

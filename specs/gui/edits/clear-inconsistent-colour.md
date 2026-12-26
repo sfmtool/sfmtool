@@ -160,7 +160,7 @@ entry** gives what `sfm xform --clear-inconsistent-colour`'s summary gives
 in its words, as one sentence, each clause after a semicolon and starting
 with a lower-case letter, each clause with nothing to count left out:
 
-- `bar 8.07, minimum region 15 texels, read from 5003 null views of 5006
+- `bar 8.01, minimum region 14 texels, read from 5006 null views of 5006
   near-identical pairs; noise floors fitted`. Where the reconstruction has
   fewer near-identical pairs than the step needs, the bars are read from every
   view, as on the demo scene, whose five cameras form no such pair: `read
@@ -169,15 +169,15 @@ with a lower-case letter, each clause with nothing to count left out:
   be read the bar is infinite and nothing was flagged: `no bar, since no null
   view could be read, so no texel was flagged`. Where the floors could not be
   fitted: `noise floors not fitted, too few compared texels`;
-- `view-direction term at 1185 points: coefficients spread by 0.40 stops,
+- `view-direction term at 1186 points: coefficients spread by 0.40 stops,
   common leftover 0.074 stops`, the points whose views were compared through
   a [view-direction term](../../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term),
   the spread of the coefficients between points and what the terms leave of
   the spread of a view's brightness. Where there is no such point, as where
   the colour model stores no term: `view-direction term at no point`;
-- `judged 23432 of 23432 views: 21866 clean, 1202 kept whole, 364
+- `judged 23432 of 23432 views: 21791 clean, 1277 kept whole, 364
   retired`, the views of the input's observations;
-- `flagged 1566 views: 551 brighter, 353 darker, 662 mostly chroma`, where
+- `flagged 1641 views: 566 brighter, 365 darker, 710 mostly chroma`, where
   any view is flagged;
 - `not judged: 341 views (too few calibrated views 300, no texel read 41)`,
   where any view is not judged, with each reason that has a count, in the
@@ -204,12 +204,12 @@ file:
 
 ```text
 Cleared inconsistent colour in dino: 364 of 23432 judged views retired; bar
-8.07, minimum region 15 texels, read from 5003 null views of 5006
-near-identical pairs; noise floors fitted; view-direction term at 1185
+8.01, minimum region 14 texels, read from 5006 null views of 5006
+near-identical pairs; noise floors fitted; view-direction term at 1186
 points: coefficients spread by 0.40 stops, common leftover 0.074 stops; judged
-23432 of 23432 views: 21866 clean, 1202 kept whole, 364 retired; flagged 1566
-views: 551 brighter, 353 darker, 662 mostly chroma; reference view flagged: 68
-points (replaced by a view with no flagged texel 68) (v1 → v2)
+23432 of 23432 views: 21791 clean, 1277 kept whole, 364 retired; flagged 1641
+views: 566 brighter, 365 darker, 710 mostly chroma; reference view flagged: 70
+points (replaced by a view with no flagged texel 70) (v1 → v2)
 ```
 
 A run that changes nothing writes the same sentence with *"nothing changed"*

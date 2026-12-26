@@ -2131,8 +2131,8 @@ photographs and the options, so two runs give the same bits.
 
 **Where no point has a term.** Where the first pair's figures give none (fewer
 than twenty points have the views they are read from, `τ²` comes out zero, or
-`η²` is not below `η₀²`), no fit holds a term and the calibration is, to the bit, the one that
-knows no direction. `view_direction_term` is then `None`, as it is where no
+`η²` is not below `η₀²`), no fit holds a term and the calibration is, to the
+bit, the one that knows no direction. `view_direction_term` is then `None`, as it is where no
 image is calibrated.
 
 **What the data do not determine.** Move one vector `a` from every point's
@@ -2209,10 +2209,14 @@ all of them, and those at points of four and of five views.
 
 | Ground truth | Points with a term | `η` | `τ` | Bar | Views flagged | At four views | At five |
 |---|---|---|---|---|---|---|---|
-| `seoul_bull_sculpture`, second | 73 → 177 of 253 | 0.042 → 0.042 | 0.192 → 0.190 | 61.79 → 62.14 | 44 → 43 | 11 → 10 | 9 → 9 |
-| `seattle_backyard` | 180 → 243 of 275 | 0.022 → 0.022 | 0.986 → 0.985 | 11.58 → 11.91 | 371 → 364 | 6 → 5 | 12 → 14 |
-| `kerry_park`, second | 237 → 316 of 376 | 0.099 → 0.099 | 0.250 → 0.243 | 111.36 → 111.19 | 113 → 112 | 4 → 4 | 5 → 5 |
-| `dino_dog_toy` | 1019 → 1185 of 1230 | 0.068 → 0.068 | 0.402 → 0.401 | 8.05 → 8.07 | 1545 → 1547 | 24 → 30 | 25 → 26 |
+| `seoul_bull_sculpture`, second | 73 → 177 of 253 | 0.041 → 0.041 | 0.189 → 0.189 | 61.79 → 62.21 | 47 → 46 | 11 → 10 | 10 → 10 |
+| `seattle_backyard` | 180 → 243 of 275 | 0.022 → 0.022 | 0.992 → 0.983 | 11.60 → 11.89 | 372 → 367 | 6 → 5 | 13 → 14 |
+| `kerry_park`, first | 233 → 310 of 380 | 0.094 → 0.094 | 0.264 → 0.253 | 102.58 → 103.18 | 95 → 94 | 3 → 3 | 5 → 4 |
+| `kerry_park`, second | 237 → 316 of 376 | 0.098 → 0.099 | 0.249 → 0.243 | 110.97 → 110.95 | 116 → 98 | 4 → 3 | 5 → 5 |
+| `dino_dog_toy` | 1020 → 1186 of 1231 | 0.069 → 0.068 | 0.403 → 0.402 | 7.98 → 8.01 | 1640 → 1641 | 21 → 26 | 30 → 27 |
+
+On `kerry_park`'s second ground truth the minimum region goes from 32 texels to
+38, and fewer of its views are flagged at almost the same bar.
 
 ### What is kept
 

@@ -144,10 +144,10 @@ impl TermFigures {
 
     /// The figures of the held-out gains `views`, or `None` where they give
     /// no term ([`DirectionTermModel::fit`]). They are read from the points
-    /// with a term that have [`MIN_FIGURE_VIEWS`] views or more. `before` is what the half fits
-    /// were fitted under, `None` for half fits without terms: the error of a
-    /// half fit's record is part of the gains read through it, and depends
-    /// on it.
+    /// with a term that have [`MIN_FIGURE_VIEWS`] views or more. `before` is
+    /// what the half fits were fitted under, `None` for half fits without
+    /// terms: the error of a half fit's record is part of the gains read
+    /// through it, and depends on it.
     pub(super) fn read(
         views: &HeldOutViews<'_>,
         before: Option<&Self>,

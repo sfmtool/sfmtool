@@ -289,7 +289,8 @@ def test_the_options_reach_the_step(calibrated, images, cleared):
     _, low = calibrated.clear_inconsistent_colour(images, texel_quantile=0.9)
     assert low["bar"] < report["bar"]
     # The report states the view-direction term only where it is on, as by
-    # default. The scene's five views of a point are too few for one.
+    # default. The scene has five views of a point, too few for the figures of
+    # the terms to be read from, so its calibration stores no term.
     _, off = calibrated.clear_inconsistent_colour(images, view_direction_term=False)
     assert off["view_direction_term"] is None
     assert set(report["view_direction_term"]) == {

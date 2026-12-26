@@ -555,7 +555,7 @@ floors, the bar and the minimum region are those of the whole reconstruction.
 
 A reconstruction that stores no term has no figures
 (`calibration.view_direction_term` is `null`): its calibration found too few
-points that could have one or no dependence on the direction, it is not
+points to read the figures from or no dependence on the direction, it is not
 calibrated, or edits have dropped the last term. The option then changes
 nothing. The step derives no figures of its own.
 
@@ -938,8 +938,8 @@ report and result are the same for every thread count.
   is wider where the views are few. It is wider for the view that differs
   too, which is flagged in 15% of the points of four views, 21% of those of
   five, 37% of those of six and 85% of those of ten. With two views 0.5
-  stops off, the other views are flagged more often with the option on than off where a point has six to nine views:
-  3.4% against 2.3% at six and 1.8% against 1.6% at nine; points of four and
+  stops off, the other views are flagged more often with the option on than
+  off where a point has six to nine views: 3.4% against 2.3% at six and 1.8% against 1.6% at nine; points of four and
   five views were not measured with two. The step solves each
   term once, with the other views it goes on to flag still among them;
   removing those views and running the step again on the result removes their

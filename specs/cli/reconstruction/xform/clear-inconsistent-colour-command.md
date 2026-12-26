@@ -179,7 +179,7 @@ near-identical pairs, too few to read them from; noise floors fitted`.
   between points and the common leftover their views were judged with, which
   is what the terms leave of the calibration's view spread, not of the
   held-out leftover it reports:
-  `View-direction term at 1185 points: coefficients spread by 0.40 stops,
+  `View-direction term at 1186 points: coefficients spread by 0.40 stops,
   common leftover 0.074 stops`. Where no view was compared through one, as
   in a reconstruction whose colour model stores no term, it reads
   `View-direction term at no point`.

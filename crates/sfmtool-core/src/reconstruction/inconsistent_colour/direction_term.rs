@@ -629,9 +629,9 @@ impl DirectionTermModel {
     /// gains' noise has the factor `noise_factor`. `None`, and no point has
     /// a term, where fewer than [`MIN_FIT_POINTS`] points have the
     /// [`MIN_FIGURE_VIEWS`] views, not all from one direction, that the
-    /// figures are read from, where the coefficients spread no more than the errors of their reading, or
-    /// where the term predicts a view left out no better than the level
-    /// alone does.
+    /// figures are read from, where the coefficients spread no more than the
+    /// errors of their reading, or where the term predicts a view left out no
+    /// better than the level alone does.
     ///
     /// Two variances are read, each at the other's last value. The
     /// **leftover** is the variance at which the squared error of each view
