@@ -126,6 +126,8 @@ def test_the_reports_totals_are_the_sums_of_its_statuses(expanded):
         "added_moved",
         "largest_move_px",
         "refused_at_edge",
+        "added_sift_index_moved",
+        "largest_sift_index_move_px",
         "sift_index_skipped",
         "skipped",
     }
@@ -478,7 +480,9 @@ def test_the_index_file_is_a_second_source_of_views(indexed):
     alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=current)
     assert 0 < alone.values["added"] == alone.values["added_by_sift_index"]
     assert values["added"] >= alone.values["added"]
-    assert alone.outcome.endswith("all from the SIFT index")
+    assert ", all from the SIFT index; descriptor search: " in alone.outcome
+    assert alone.values["added_sift_index_moved"] >= 1
+    assert 0.5 <= alone.values["largest_sift_index_move_px"] <= 12.0
 
 
 def test_a_run_without_a_current_index_asks_the_geometry_and_says_why(
