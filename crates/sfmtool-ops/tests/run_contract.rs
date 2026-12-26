@@ -727,7 +727,7 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
         report.largest_move_px,
         report.refused_at_edge,
     ) = (0, 0.0, 0);
-    report.sift_index_skipped = Some(SiftIndexAbsent::Stale);
+    report.sift_index_skipped = Some(SiftIndexAbsent::NoFeatures);
     let none = ExpandTrackViewsReport {
         searched: 6,
         sift_index_skipped: Some(SiftIndexAbsent::NotBuilt),

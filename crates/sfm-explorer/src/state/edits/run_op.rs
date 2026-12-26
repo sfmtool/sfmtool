@@ -97,7 +97,7 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
 /// refusals ([`DynOp::check`]) asked before the gesture. Whether each
 /// photograph can be read is not asked here, since it reads files and the menu
 /// asks this every frame it is open; the job refuses it on the worker. A node
-/// with no current SIFT index is no refusal either: the op is told, and decides
+/// with no SIFT index open is no refusal either: the op is told, and decides
 /// what a run without one does.
 ///
 /// The op checks once for a reconstruction and settings, and the node keeps

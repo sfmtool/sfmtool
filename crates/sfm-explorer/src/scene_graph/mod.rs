@@ -23,8 +23,8 @@
 //!   ▾   Measurements (2)       ← stored measurements, when there are any
 //!         Distance #0  12 cm  → 11.94 cm  −0.5%
 //!   ▾   Index Files  1 of 2 current
-//!         SIFT Index       1.2M descriptors   ← current / stale / none
-//!         Cluster Patches  none
+//!         SIFT Index       1.2M descriptors   ← current / none
+//!         Cluster Patches  none               ← current / stale / none
 //! ```
 //!
 //! Expansion state lives in [`egui::collapsing_header::CollapsingState`] under

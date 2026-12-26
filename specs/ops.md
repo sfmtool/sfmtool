@@ -533,7 +533,7 @@ with that source off reads no index, so a surface that goes by `run_reads`
 opens none for it. An index that is `SiftIndex::Absent` is not a refusal: the
 run asks the geometry alone where that is on, and asks no source and returns
 its input unchanged where it is not, and the values' `sift_index_skipped`
-gives the reason (`no_file` or `stale`). An index that is present and is not
+gives the reason (`not_built` or `no_features`). An index that is present and is not
 of the reconstruction's images fails the run
 (`ExpandTrackViewsError::SiftIndexImages`), which is the surface's mistake
 and not a refusal of the request.
@@ -757,7 +757,7 @@ taken. Every surface of the viewer goes through it:
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
   this path does not take, by its ports, then the op's own `check` on the value
   at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
-  itself ask it. That the node has no current SIFT index is not among the reasons,
+  itself ask it. That the node has no SIFT index open is not among the reasons,
   since the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
   cost a pass over the observations, so the node keeps the check's answers

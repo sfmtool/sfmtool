@@ -408,6 +408,32 @@ fn a_file_that_is_not_the_index_of_its_name_is_not_used() {
     assert!(found(&recon).is_ok());
 }
 
+/// A damaged index is the kind of error the reader gives for the damage, which
+/// decides the exception it is in Python, and names the file.
+#[test]
+fn an_error_of_an_index_file_keeps_its_kind_and_names_the_file() {
+    let path = Path::new("some.kdf");
+    let of = |error: KdfError| naming(path, error);
+    let shape = of(KdfError::ShapeMismatch("why".into()));
+    assert!(matches!(shape, KdfError::ShapeMismatch(_)), "{shape:?}");
+    let digest = of(KdfError::Integrity("why".into()));
+    assert!(matches!(digest, KdfError::Integrity(_)), "{digest:?}");
+    let limit = of(KdfError::ResourceLimit("why".into()));
+    assert!(matches!(limit, KdfError::ResourceLimit(_)), "{limit:?}");
+    let scalar = of(KdfError::ScalarType {
+        file: "why".into(),
+        requested: "u8",
+    });
+    assert!(matches!(scalar, KdfError::InvalidFormat(_)), "{scalar:?}");
+    for error in [shape, digest, limit, scalar] {
+        let text = error.to_string();
+        assert!(
+            text.contains("some.kdf: ") && text.contains("why"),
+            "{text}"
+        );
+    }
+}
+
 #[test]
 fn a_reconstruction_with_no_features_has_no_index_and_builds_none() {
     let dir = tempfile::tempdir().unwrap();
