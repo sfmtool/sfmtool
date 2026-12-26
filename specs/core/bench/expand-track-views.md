@@ -631,9 +631,13 @@ image is a disagreement and its observation is at the geometry's place and
 counted as the geometry's, and that at 30 px off the two agree and the
 image is still added; that with the fifth camera turned by 4 px and its
 keypoints planted 38 px from the place the geometry finds and 42 px from the
-projection, the two disagree; that on a panorama whose seam is between the two
-places, the projection 2 px inside the photograph's right edge and the
-index's pixel about 2.5 px inside its left, the two agree and the image is counted
+projection, the two disagree; that with that camera turned by 38 px and its
+keypoints planted 4 px past the patch, the warp's pixel is 42 px from the
+projection and the place the index's search finds is 38 px from it, and the two
+agree; that on a panorama whose seam is between the two
+places, the projection 2 px inside the photograph's right edge and the place the
+index's search finds, from a warp's pixel about 17.5 px inside its left, about
+13 px inside its left, the two agree and the image is counted
 as found by both; that with no index, for each reason, a run with
 both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
