@@ -3951,7 +3951,10 @@ holds:
 - on a copy of `seoul_bull_sculpture`: three images withheld from a joint
   calibration and added through the photograph cache, each within 0.05
   stops of its record from a joint calibration of all seventeen, which is
-  the test that fails without the point's own term.
+  the test that fails without the point's own term. The records of the other
+  fourteen are within 0.07 stops between the two joint calibrations: 0.038 at
+  most as the photographs are, and up to 0.062 with every byte of them moved
+  by one level at random.
 
 [colour_model/tests/response.rs](../../../crates/sfmtool-core/src/reconstruction/colour_model/tests/response.rs)
 holds the response, from the curve to the calibration that decides it:
@@ -4034,19 +4037,19 @@ holds the response, from the curve to the calibration that decides it:
   not calibrated, for a reason the test does not name, its covered level
   207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.008 of 0.089 in red, 0.078 in
-  green and 0.1175 in blue, and in stored levels within 0.15 of 3.15, 2.59
-  and 3.17. The leftovers depend on the decoder of the photographs and on the
+  the bit, with the leftover in stops within 0.008 of 0.089 in red and
+  0.1175 in blue and within 0.006 of 0.0785 in green, and in stored levels
+  within 0.15 of 3.15, 2.59 and 3.17. The leftovers depend on the decoder of the photographs and on the
   last bits of the arithmetic: the last steps of `λ` are close to the 2% that
-  ends them, so a small change decides how many are taken. Over 80
+  ends them, so a small change decides how many are taken. Over
   calibrations with a share of the photographs' bytes, from a thousandth to
   all, moved by one level at random (on Windows, 2026-12-25), they were
-  0.086 to 0.091, 0.076 to 0.080 and 0.114 to 0.121 stops and 3.10 to 3.21,
-  2.53 to 2.65 and 3.10 to 3.24 levels; each bound is over twice as wide as
-  the farthest of these is from its middle. A calibration that reads each
-  half through its own fit, or leaves the channel offsets out of the read, is
-  outside them. The reason is not pinned because on real photographs the
-  figures each condition compares can sit near their bars: 58 of these
+  0.086 to 0.092, 0.076 to 0.081 and 0.114 to 0.121 stops and 3.10 to 3.21,
+  2.53 to 2.65 and 3.10 to 3.24 levels; each bound is about twice as wide as
+  the farthest of these is from its middle, or more. A calibration that reads
+  each half through its own fit is outside green's, at 0.070 stops. The
+  reason is not pinned because on real photographs the
+  figures each condition compares can sit near their bars: 58 of 80 such
   calibrations gave `NotBetter`, by which the pooled leftover in stored levels
   is not lower with the response, and 22 `NotDetermined`, at a `z` of about
   0.2. Each reason is tested on its own below, with a wide margin.

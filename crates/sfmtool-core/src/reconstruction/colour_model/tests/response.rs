@@ -807,15 +807,15 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     // with the decoder and with the last bits of the arithmetic, which differ
     // between platforms: the shrinkage of the view-direction terms is settled
     // in steps that end at one of 2% or less, and near the end the steps are
-    // about 2%, so a small change decides how many are taken. Over 80
+    // about 2%, so a small change decides how many are taken. Over
     // calibrations with a share of the photographs' bytes, from a thousandth
-    // to all, moved by one level at random, the stops were 0.086 to 0.091,
-    // 0.076 to 0.080 and 0.114 to 0.121, and the levels 3.10 to 3.21, 2.53 to
+    // to all, moved by one level at random, the stops were 0.086 to 0.092,
+    // 0.076 to 0.081 and 0.114 to 0.121, and the levels 3.10 to 3.21, 2.53 to
     // 2.65 and 3.10 to 3.24. Each bound is about the middle of its range and
-    // over twice as wide as the farthest of them is from it.
+    // about twice as wide as the farthest of them is from it, or more.
     for (got, (want, within)) in (with.held_out_leftover_stops_rgb.iter()).zip([
         (0.089, 0.008),
-        (0.078, 0.008),
+        (0.0785, 0.006),
         (0.1175, 0.008),
     ]) {
         assert!(
