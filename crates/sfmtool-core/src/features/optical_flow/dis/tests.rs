@@ -1,70 +1,35 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use super::super::tests::{max_flow_error, pseudo_random_image, smooth_texture};
 use super::*;
 
 #[test]
-fn test_compute_gradients_constant() {
-    let img = GrayImage::new_constant(8, 8, 0.5).unwrap();
-    let (gx, gy) = compute_gradients(&img);
-    for &v in gx.data() {
-        assert!(v.abs() < 1e-6);
-    }
-    for &v in gy.data() {
-        assert!(v.abs() < 1e-6);
-    }
-}
-
-#[test]
-fn test_compute_gradients_horizontal_ramp() {
-    // Linear ramp in x: pixel values = col / (w-1)
-    let w = 8u32;
-    let h = 4u32;
-    let data: Vec<f32> = (0..h)
-        .flat_map(|_| (0..w).map(|c| c as f32 / (w - 1) as f32))
+fn compute_gradients_gives_the_slopes_of_a_plane() {
+    // Different slopes on the two axes. At the edges, where the missing
+    // neighbour repeats the edge pixel, the difference is half the slope.
+    let (w, h) = (8u32, 5u32);
+    let data = (0..w * h)
+        .map(|i| 0.1 * (i % w) as f32 + 0.04 * (i / w) as f32)
         .collect();
-    let img = GrayImage::new(w, h, data).unwrap();
-    let (gx, gy) = compute_gradients(&img);
-
-    // Interior pixels should have gx ≈ 1/(w-1) * 0.5 * 2 = 1/(w-1)
-    // which is the central difference of a linear ramp with step 1/(w-1)
-    let expected_gx = 1.0 / (w - 1) as f32;
+    let (gx, gy) = compute_gradients(&GrayImage::new(w, h, data).unwrap());
+    let slope = |at: u32, size: u32, inside: f32| {
+        if at == 0 || at == size - 1 {
+            0.5 * inside
+        } else {
+            inside
+        }
+    };
     for row in 0..h {
-        for col in 1..w - 1 {
-            let val = gx.get_pixel(col, row).unwrap();
+        for col in 0..w {
+            let got = (gx.pixel(col, row), gy.pixel(col, row));
+            let want = (slope(col, w, 0.1), slope(row, h, 0.04));
             assert!(
-                (val - expected_gx).abs() < 1e-5,
-                "gx at ({},{}) = {}, expected {}",
-                col,
-                row,
-                val,
-                expected_gx
+                (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6,
+                "({col}, {row}): {got:?}, expected {want:?}"
             );
         }
     }
-
-    // gy should be ~0 for horizontal ramp
-    for row in 1..h - 1 {
-        for col in 0..w {
-            let val = gy.get_pixel(col, row).unwrap();
-            assert!(val.abs() < 1e-5, "gy at ({},{}) = {}", col, row, val);
-        }
-    }
-}
-
-/// Generate a deterministic pseudo-random image for SIMD vs scalar testing.
-/// Uses a simple LCG to avoid pulling in a rand crate dependency.
-fn pseudo_random_image(width: u32, height: u32, seed: u32) -> GrayImage {
-    let mut state = seed;
-    let data: Vec<f32> = (0..(width as usize * height as usize))
-        .map(|_| {
-            // LCG: state = state * 1103515245 + 12345
-            state = state.wrapping_mul(1103515245).wrapping_add(12345);
-            // Map to [0, 1]
-            (state >> 16) as f32 / 65535.0
-        })
-        .collect();
-    GrayImage::new(width, height, data).unwrap()
 }
 
 /// Helper: call both scalar and SSE2 paths and assert they match.
@@ -272,27 +237,19 @@ fn test_simd_vs_scalar_ps8_negative_fractional_flow() {
 }
 
 #[test]
-fn test_zero_flow_for_identical_images() {
-    let img = GrayImage::checkerboard(32, 32);
-    let mut flow = FlowField::new(32, 32).unwrap();
+fn a_level_removes_a_wrong_flow_between_identical_images() {
+    let (w, h) = (48, 48);
+    let img = smooth_texture(w, h, 0.0);
+    let n = (w * h) as usize;
+    let mut flow = FlowField::from_split(w, h, vec![1.0; n], vec![-0.8; n]).unwrap();
     let params = DisFlowParams {
+        patch_stride: 2,
         variational_refinement: false,
         ..DisFlowParams::fast()
     };
     refine_flow_at_level(&img, &img, &mut flow, &params, 0, None, &Progress::none());
-
-    let mut max_flow = 0.0f32;
-    for row in 0..32 {
-        for col in 0..32 {
-            let (dx, dy) = flow.pixel(col, row);
-            max_flow = max_flow.max(dx.abs()).max(dy.abs());
-        }
-    }
-    assert!(
-        max_flow < 0.5,
-        "Identical images should give near-zero flow, got max {}",
-        max_flow
-    );
+    let error = max_flow_error(&flow, (0.0, 0.0), 0);
+    assert!(error < 0.15, "{error} px off");
 }
 
 /// A flow past `i32`'s range is off the target image, whose edge pixels the

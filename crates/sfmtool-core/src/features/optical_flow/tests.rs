@@ -73,27 +73,6 @@ fn test_gray_image_from_u8() {
 }
 
 #[test]
-fn test_identical_images_near_zero_flow() {
-    let img = GrayImage::checkerboard(64, 64);
-    let params = DisFlowParams::fast();
-    let flow = compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
-
-    // Flow should be near zero for identical images
-    let mut max_flow = 0.0f32;
-    for row in 0..flow.height() {
-        for col in 0..flow.width() {
-            let (dx, dy) = flow.pixel(col, row);
-            max_flow = max_flow.max(dx.abs()).max(dy.abs());
-        }
-    }
-    assert!(
-        max_flow < 1.0,
-        "Identical images should produce near-zero flow, got max {}",
-        max_flow
-    );
-}
-
-#[test]
 fn test_horizontal_shift() {
     let img_a = GrayImage::checkerboard(128, 128);
     let img_b = GrayImage::shifted(&img_a, 3.0, 0.0);
@@ -142,6 +121,33 @@ pub(super) fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
         }
     }
     img
+}
+
+/// A deterministic pseudo-random image, for comparing SIMD and scalar paths.
+/// Uses a simple LCG to avoid pulling in a rand crate dependency.
+pub(super) fn pseudo_random_image(width: u32, height: u32, seed: u32) -> GrayImage {
+    let mut state = seed;
+    let data: Vec<f32> = (0..(width as usize * height as usize))
+        .map(|_| {
+            // LCG: state = state * 1103515245 + 12345
+            state = state.wrapping_mul(1103515245).wrapping_add(12345);
+            // Map to [0, 1]
+            (state >> 16) as f32 / 65535.0
+        })
+        .collect();
+    GrayImage::new(width, height, data).unwrap()
+}
+
+/// The largest difference on either axis between `flow` and the flow `truth`
+/// everywhere, over the pixels at least `margin` from the image's edge.
+pub(super) fn max_flow_error(flow: &FlowField, truth: (f32, f32), margin: u32) -> f32 {
+    (margin..flow.height() - margin)
+        .flat_map(|row| (margin..flow.width() - margin).map(move |col| (col, row)))
+        .map(|(col, row)| {
+            let (dx, dy) = flow.pixel(col, row);
+            (dx - truth.0).abs().max((dy - truth.1).abs())
+        })
+        .fold(0.0, f32::max)
 }
 
 #[test]
@@ -468,109 +474,43 @@ fn test_downsample_upsample_roundtrip() {
 }
 
 #[test]
-fn test_compose_flow_with_zero() {
-    let mut flow_ab = FlowField::new(10, 10).unwrap();
-    for row in 0..10 {
-        for col in 0..10 {
-            flow_ab.set(col, row, 2.0, 3.0);
-        }
-    }
-    let flow_bc = FlowField::new(10, 10).unwrap(); // zero flow
-    let composed = compose_flow(&flow_ab, &flow_bc).unwrap();
-    // Composing with zero should give the original
-    let (dx, dy) = composed.pixel(5, 5);
-    assert!((dx - 2.0).abs() < 1e-5);
-    assert!((dy - 3.0).abs() < 1e-5);
-}
-
-#[test]
-fn test_compose_flow_additive() {
-    // Two constant flows should add
-    let mut flow_ab = FlowField::new(10, 10).unwrap();
+fn compose_flow_adds_the_second_flow_where_the_first_one_leads() {
+    // The second flow is linear in the position, so the value it adds says
+    // where it was sampled: at (3 + 1.5, 4 + 2) for the pixel (3, 4).
+    let n = 10 * 10;
+    let flow_ab = FlowField::from_split(10, 10, vec![1.5; n], vec![2.0; n]).unwrap();
     let mut flow_bc = FlowField::new(10, 10).unwrap();
     for row in 0..10 {
         for col in 0..10 {
-            flow_ab.set(col, row, 1.0, 0.0);
-            flow_bc.set(col, row, 0.0, 2.0);
+            flow_bc.set(col, row, 0.5 * col as f32, 0.25 * row as f32);
         }
     }
     let composed = compose_flow(&flow_ab, &flow_bc).unwrap();
-    let (dx, dy) = composed.pixel(5, 5);
-    assert!((dx - 1.0).abs() < 1e-5, "Expected dx ~1.0, got {}", dx);
-    assert!((dy - 2.0).abs() < 1e-5, "Expected dy ~2.0, got {}", dy);
+    let (dx, dy) = composed.pixel(3, 4);
+    assert!((dx - (1.5 + 0.5 * 4.5)).abs() < 1e-5, "dx {dx}");
+    assert!((dy - (2.0 + 0.25 * 6.0)).abs() < 1e-5, "dy {dy}");
 }
 
 #[test]
-fn test_compute_optical_flow_with_init_identical() {
-    // With identical images, init flow should be refined toward zero
-    let img = GrayImage::checkerboard(64, 64);
-    let params = DisFlowParams::fast();
-
-    let mut init = FlowField::new(64, 64).unwrap();
-    for row in 0..64 {
-        for col in 0..64 {
-            init.set(col, row, 1.0, 1.0);
-        }
-    }
-
-    let flow = compute_optical_flow_with_init(&img, &img, &params, &init, None, &Progress::none())
-        .unwrap();
-
-    // Should be near zero (solver corrects the bad init)
-    let mut max_flow = 0.0f32;
-    let margin = 10;
-    for row in margin..flow.height() - margin {
-        for col in margin..flow.width() - margin {
-            let (dx, dy) = flow.pixel(col, row);
-            max_flow = max_flow.max(dx.abs()).max(dy.abs());
-        }
-    }
-    assert!(
-        max_flow < 2.0,
-        "Expected near-zero flow for identical images with init, got max {}",
-        max_flow
-    );
-}
-
-#[test]
-fn test_compute_optical_flow_with_init_shift() {
-    let img_a = GrayImage::checkerboard(128, 128);
-    let img_b = GrayImage::shifted(&img_a, 3.0, 0.0);
+fn an_initial_flow_is_refined_to_the_true_one() {
+    // One initial flow, 1.5 px off the true one along x in each direction and
+    // 1 px off along y, so returning it as it is fails both cases.
+    let (w, h) = (64, 64);
+    let n = (w * h) as usize;
+    let init = FlowField::from_split(w, h, vec![1.5; n], vec![1.0; n]).unwrap();
+    let img_a = smooth_texture(w, h, 0.0);
     let params = DisFlowParams {
         finest_scale: Some(0),
-        coarsest_scale: Some(3),
-        variational_refinement: false,
-        ..DisFlowParams::default_quality()
+        ..DisFlowParams::fast()
     };
-
-    // Provide a good initial flow
-    let mut init = FlowField::new(128, 128).unwrap();
-    for row in 0..128 {
-        for col in 0..128 {
-            init.set(col, row, 3.0, 0.0);
-        }
+    for dx in [0.0, 3.0] {
+        let img_b = smooth_texture(w, h, dx);
+        let flow =
+            compute_optical_flow_with_init(&img_a, &img_b, &params, &init, None, &Progress::none())
+                .unwrap();
+        let error = max_flow_error(&flow, (dx, 0.0), 10);
+        assert!(error < 0.05, "shift {dx}: {error} px off");
     }
-
-    let flow =
-        compute_optical_flow_with_init(&img_a, &img_b, &params, &init, None, &Progress::none())
-            .unwrap();
-
-    // Check center region
-    let mut sum_dx = 0.0;
-    let mut count = 0;
-    let margin = 20;
-    for row in margin..flow.height() - margin {
-        for col in margin..flow.width() - margin {
-            sum_dx += flow.pixel(col, row).0;
-            count += 1;
-        }
-    }
-    let avg_dx = sum_dx / count as f32;
-    assert!(
-        (avg_dx - 3.0).abs() < 1.5,
-        "Expected avg dx ~3.0, got {}",
-        avg_dx
-    );
 }
 
 #[test]
