@@ -5856,8 +5856,7 @@ was stored, how many were turned to a plane found with low confidence, how many 
 turned by Grown Plane alone and how many were given a measured patch surface,
 the points whose normal the step kept with why (no view joined, a large turn on
 weak evidence or no plane found), the points left as they were with the reason
-for each, the points at infinity skipped, and the median turn.
- A run
+for each, the points at infinity skipped, and the median turn. A run
 that turns no normal away from the stored one and discards no measured patch
 surface pushes no version: the reply names the version the node stands at, with
 `changed: false` and the same sentence.
