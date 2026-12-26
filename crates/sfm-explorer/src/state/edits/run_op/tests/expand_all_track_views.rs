@@ -30,7 +30,7 @@ use sfmtool_params::serde_json::{json, Value};
 use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
 use crate::scene::{PointRef, ReconId, SceneNode};
-use crate::sift_index::tests::{searchable, write_sift};
+use crate::sift_index::tests::{hold_reversed_index, hold_rows_in_order, searchable, write_sift};
 use crate::state::AppState;
 
 /// How many points the fixture keeps.
@@ -320,6 +320,42 @@ fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
         Arc::ptr_eq(&base, &state.scene[0].edited().base),
         "a run that asked nothing made another reconstruction"
     );
+}
+
+/// A run reads the index's rows as the node's images of the same names. With
+/// the index the build writes, its report, with what it says of each point, is
+/// the one that taking each row for the image of its number gives; and so is
+/// the report over an index with its rows in another order. The fixture's
+/// evaluation takes in none of the candidates, so the reconstruction is not
+/// compared here: core's test of the run compares it
+/// (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`).
+#[test]
+fn a_run_reads_the_index_s_rows_by_image_name() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, id, _) = searchable(dir.path());
+    let index_alone = expand(json!({ "geometry": { "enabled": false } }));
+    let report = |state: &mut AppState| {
+        state
+            .start_op(id, &index_alone)
+            .expect("the fixture carries keypoints, frames and poses");
+        state.finish_background_tasks();
+        let version = state.scene[0].history.current_version();
+        let run = version.op_run.as_ref().expect("an op run made it");
+        let points = state.scene[0].recon().point_count() as u32;
+        let records: Vec<_> = (0..points)
+            .map(|p| run.records_of(p).expect("held"))
+            .collect();
+        let report = (run.summary().clone(), records);
+        state.undo(id).expect("the run is a version");
+        report
+    };
+    let by_name = report(&mut state);
+    assert!(by_name.0["candidates"].as_u64().expect("a count") > 0);
+
+    hold_rows_in_order(&mut state, id);
+    assert_eq!(report(&mut state), by_name);
+    hold_reversed_index(&mut state, id, dir.path());
+    assert_eq!(report(&mut state), by_name);
 }
 
 /// Only a run whose settings switch the SIFT index on reads anything of it.

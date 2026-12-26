@@ -5,7 +5,7 @@
 //! here, which have no port and report which resources their run was
 //! handed.
 
-use sfmtool_core::bench::SiftIndexSource;
+use sfmtool_core::bench::{SiftIndexRows, SiftIndexSource};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{
     ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions, KdfWriteOptions, LazyKdForestU8,
@@ -313,6 +313,7 @@ fn a_run_is_refused_only_for_a_resource_it_reads() {
 fn an_op_receives_the_sift_index_or_why_it_is_absent() {
     let dir = tempfile::TempDir::new().expect("a temporary directory");
     let forest = small_index(dir.path());
+    let rows = SiftIndexRows::in_order(&forest);
     let keypoints = vec![ImageKeypoints::default(); 2];
     let run = |sift_index| {
         let ctx = OpContext::new().with_sift_index(sift_index);
@@ -321,6 +322,7 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
 
     let present = run(SiftIndex::Present(SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     }));
     assert_eq!(present.sift_index, "present");

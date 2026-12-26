@@ -28,10 +28,12 @@
 use std::collections::BTreeSet;
 
 use crate::features::kdforest::{
-    constellation_from_keypoints, ConstellationParams, ImageKeypoints, KdfError, LazyKdForestU8,
+    constellation_from_keypoints, ConstellationParams, FeatureSources, ImageKeypoints, KdfError,
+    LazyKdForestU8,
 };
 use crate::progress::{Cancelled, Progress};
 
+use super::sift_index::SiftIndexRows;
 use super::steps::{add_observation, reference_shape, ObservationSeed};
 use super::track::{EditableTrack, Provenance};
 
@@ -294,11 +296,13 @@ pub(super) fn write_found(
 /// holds, and a script reads them from the `.sift` file with
 /// [`ImageKeypoints::read`]. Nothing here opens one.
 ///
-/// `forest`'s corpus **indexes this reconstruction's images, in the same
-/// order**: a match names a corpus image index and the observation it becomes
-/// names a node image index, and the search states them to be one number rather
-/// than carrying a name table it has no reconstruction to check against. A
-/// caller that opens an index checks that where it opens it.
+/// `rows` says **which row of `forest`'s image table is which of the
+/// reconstruction's images** ([`SiftIndexRows`]): a match names a row and the
+/// observation it becomes names an image. A match in a row that is no image of
+/// the reconstruction is left out, of the report too. A searched image that
+/// has no row has no keypoint the index knows, so its search is refused with
+/// [`SearchError::NoConstellation`]. Images that match with equally many
+/// inliers come in the order of their rows.
 ///
 /// The seed each candidate takes is the cluster stage's own
 /// (`specs/core/bench/editable-track.md` § "The cluster stage's units"): the
@@ -322,19 +326,21 @@ pub(super) fn write_found(
 /// # Example
 ///
 /// ```no_run
-/// # use sfmtool_core::bench::{search_descriptors, SearchOptions};
+/// # use sfmtool_core::bench::{search_descriptors, SearchOptions, SiftIndexRows};
 /// # use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 /// # use sfmtool_core::progress::Progress;
 /// # fn run(
 /// #     track: &sfmtool_core::bench::EditableTrack,
 /// #     keypoints: &ImageKeypoints,
 /// #     forest: &LazyKdForestU8,
+/// #     rows: &SiftIndexRows,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let (grown, report) = search_descriptors(
 ///     track,
 ///     0,
 ///     keypoints,
 ///     forest,
+///     rows,
 ///     &SearchOptions::default(),
 ///     &Progress::none(),
 /// )?;
@@ -348,6 +354,7 @@ pub fn search_descriptors(
     observation: usize,
     keypoints: &ImageKeypoints,
     forest: &LazyKdForestU8,
+    rows: &SiftIndexRows,
     options: &SearchOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, SearchReport), SearchError> {
@@ -374,13 +381,22 @@ pub fn search_descriptors(
     // each candidate image it fits and within 256 trials of a fit; and between
     // the candidates it found, each of which grows the track.
     progress.check_cancel()?;
+    let no_constellation = SearchError::NoConstellation {
+        radius_px: options.radius_px,
+        keypoint_count: keypoints.len(),
+    };
+    let Some(image_row) = rows.row(image) else {
+        // A forest with no image table is refused as such, whatever the image.
+        FeatureSources::resolve_origins(forest, &[])?;
+        return Err(no_constellation);
+    };
     let found = {
         let phase = progress.phase("query index");
         constellation_from_keypoints(
             forest,
             forest,
             keypoints,
-            image,
+            image_row,
             [center[0] as f32, center[1] as f32],
             options.radius_px,
             &params,
@@ -388,10 +404,7 @@ pub fn search_descriptors(
         )?
     };
     if found.feature_rows.is_empty() {
-        return Err(SearchError::NoConstellation {
-            radius_px: options.radius_px,
-            keypoint_count: keypoints.len(),
-        });
+        return Err(no_constellation);
     }
 
     // Every image the track already names, whatever the verdict: a search does
@@ -402,20 +415,23 @@ pub fn search_descriptors(
     let mut matches = Vec::with_capacity(found.matches.len());
     for candidate in &found.matches {
         progress.check_cancel()?;
+        let Some(candidate_image) = rows.image(candidate.image_index) else {
+            continue;
+        };
         let pixel = apply_affine(&candidate.affine, center);
-        let outcome = if candidate.image_index == image {
+        let outcome = if candidate_image == image {
             Found::OwnImage
-        } else if held.contains(&candidate.image_index) {
+        } else if held.contains(&candidate_image) {
             Found::AlreadyInTrack {
                 observation: next
                     .observations
                     .iter()
-                    .position(|o| o.image == candidate.image_index)
+                    .position(|o| o.image == candidate_image)
                     .expect("the image is held, so some observation names it"),
             }
         } else {
             let seed = ObservationSeed {
-                image: candidate.image_index,
+                image: candidate_image,
                 pixel,
                 shape: Some(apply_linear(&candidate.affine, shape)),
                 provenance: Provenance::Search {
@@ -437,7 +453,7 @@ pub fn search_descriptors(
             }
         };
         matches.push(SearchMatch {
-            image: candidate.image_index,
+            image: candidate_image,
             inliers: candidate.inliers,
             correspondences: candidate.correspondences,
             affine: candidate.affine,

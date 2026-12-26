@@ -44,6 +44,7 @@ use crate::reconstruction::edited::EditedReconstruction;
 
 use super::classify::ClassificationReason;
 use super::read_failure::ReadFailure;
+use super::sift_index::SiftIndexRows;
 use super::track::{EditableTrack, Thresholds};
 
 pub use neighbourhood::{
@@ -445,9 +446,11 @@ pub struct TrackAtPixelSources<'a> {
 /// queries them.
 #[derive(Clone, Copy)]
 pub struct SiftIndexSource<'a> {
-    /// The SIFT index, whose corpus indexes the reconstruction's images in the
-    /// reconstruction's order.
+    /// The SIFT index.
     pub forest: &'a LazyKdForestU8,
+    /// Which of its rows is which of the reconstruction's images, made from
+    /// `forest` and the reconstruction's image names.
+    pub rows: &'a SiftIndexRows,
     /// Every image's `.sift` keypoints, one entry per image of the
     /// reconstruction, in its order.
     pub keypoints: &'a [ImageKeypoints],
@@ -809,12 +812,7 @@ pub fn build_track_at_pixel(
     for (input, got) in [
         ("views", Some(views.len())),
         ("keypoints", sources.sift_index.map(|s| s.keypoints.len())),
-        (
-            "forest",
-            sources
-                .sift_index
-                .map(|s| s.forest.image_count().unwrap_or(0)),
-        ),
+        ("forest", sources.sift_index.map(|s| s.rows.image_count())),
         (
             "clusters",
             sources.clusters.map(MatchesClusters::image_count),
