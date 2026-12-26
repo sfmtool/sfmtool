@@ -201,11 +201,30 @@ order:
 A merged point with no such point, every one at infinity included, has a zero
 normal and a confidence of `0`.
 
+Each track row carries its pixel, `keypoints_xy`, and its
+[readings](../../formats/sfmr-file-format.md#observation-readings-optional),
+`observation_readings` (`None` when no input has any):
+
+- **The keypoint** is the one stored by the first input that holds the
+  observation. A stored keypoint may have been moved from the `.sift` file's
+  detection, and it is where that input says the observation is, so it is not
+  read from the `.sift` file again.
+- **The readings** come from the first input that has readings and holds the
+  observation at that same pixel, exactly. A reading describes a render at one
+  keypoint, so one taken at another input's keypoint is not used and the row
+  is not measured. Only inputs whose readings stand under the options of the
+  first input with readings count. The two scores are `NaN`, since they were
+  read against an input point's stored bitmap.
+
+Where one input observes a feature of an image in two points, which step 3
+merges, the first of its rows counts.
+
 Errors are a `MergePointsAndTracksError`, raised as `ValueError` by the
 binding. `ReconstructionIndexOutOfRange`, `ImageIndexOutOfRange` and
 `PointIndexOutOfRange` name an entry of `image_mapping` or
 `correspondence_groups` that refers to a reconstruction, image or point that
-does not exist. Because the merge keys observations on `(image, feature_index)`
+does not exist. `MissingKeypoints` names an input without inline keypoints.
+Because the merge keys observations on `(image, feature_index)`
 identity, `embedded_patches` inputs are **rejected** with `EmbeddedPatches` —
 they have no feature indexes, and substituting a placeholder would collapse
 distinct observations within an image. `sfm merge` refuses such an input
@@ -215,8 +234,8 @@ the binding's rejection guards other callers.
 
 `merge/reconstructions.py` stores the rows as homogeneous positions, and
 its pose refinement ([merge/pose_refinement.py](../../../src/sfmtool/merge/pose_refinement.py))
-leaves the observations of a point at infinity out of PnP, which takes
-Euclidean positions only.
+fits each image to the merged `keypoints_xy` and leaves the observations of a
+point at infinity out of PnP, which takes Euclidean positions only.
 
 ## Merging distance measurements (`merge_measurements`)
 
@@ -271,7 +290,8 @@ Sibling `tests.rs` under `reconstruction/point_correspondence/` covers the
 nested-map construction, first-occurrence semantics, the rule for merging
 points at infinity (with a finite point, with each other, with cancelling
 directions, and inside a correspondence group), the choice of a merged point's
-normal and confidence, and the `embedded_patches` rejection.
+normal and confidence, and of an observation's keypoint and readings, and the
+`embedded_patches` rejection.
 `point_correspondence/measurements/tests.rs` covers the merge of the distance
 measurements: the image mapping, repeats in either endpoint order and unit,
 conflicts, an absent length and an absent endpoint.

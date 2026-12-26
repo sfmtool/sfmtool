@@ -46,7 +46,7 @@ def merge_reconstructions(
         Merged SfmrReconstruction object
     """
     labels = _input_labels(reconstructions, input_names)
-    feature_prefix_dir, camera_merge = _check_inputs(reconstructions, labels)
+    camera_merge = _check_inputs(reconstructions, labels)
 
     click.echo(f"\nMerging {len(reconstructions)} reconstructions...")
     click.echo("=" * 70)
@@ -114,13 +114,12 @@ def merge_reconstructions(
         "image_indexes": merge_result["image_indexes"],
         "feature_indexes": merge_result["feature_indexes"],
         "point_indexes": merge_result["point_indexes"],
+        "keypoints_xy": merge_result["keypoints_xy"],
+        "observation_readings": merge_result["observation_readings"],
     }
     click.echo(f"  Merged 3D points: {len(merged_points['positions_xyzw'])}")
     click.echo(f"  Total observations: {len(merged_tracks['image_indexes'])}")
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
-
-    # Get workspace info from first reconstruction
-    workspace_dir = reconstructions[0].workspace_dir
 
     # [6/7] Refine camera poses
     click.echo("\n[6/7] Refining camera poses...")
@@ -131,8 +130,6 @@ def merge_reconstructions(
         merged_scanlines=merged_scanlines,
         merged_points=merged_points,
         merged_tracks=merged_tracks,
-        workspace_dir=workspace_dir,
-        feature_prefix_dir=feature_prefix_dir,
     )
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
@@ -235,26 +232,26 @@ def _input_labels(
 def _check_inputs(
     reconstructions: list[SfmrReconstruction],
     labels: list[str],
-) -> tuple[str, tuple]:
+) -> tuple:
     """Refuse inputs the merge cannot take, before any step runs.
 
     Raises ``ValueError`` naming the inputs by ``labels`` when there are
-    fewer than two; when an input is not a ``sift_files`` reconstruction; when the inputs record different feature
-    folders; when two cameras that took the same image vary different
-    parameters per image or have different ``rolling_shutter_scanlines``
-    settings; or when some inputs have rig frames and others do not, or an
-    input's rig frames do not fit the reference's rigs (``_check_rigs``).
+    fewer than two; when an input is not a ``sift_files`` reconstruction;
+    when the inputs record different feature folders; when an input carries no
+    keypoints; when two cameras that took the same image vary different parameters per
+    image or have different ``rolling_shutter_scanlines`` settings; or when
+    some inputs have rig frames and others do not, or an input's rig frames do
+    not fit the reference's rigs (``_check_rigs``).
     Raises ``Version1WorkspaceError`` when the first input's workspace is
-    version 1. Returns the feature folder the inputs record and the merged
-    cameras (``_merge_cameras``), which the rig check reads.
+    version 1. Returns the merged cameras (``_merge_cameras``), which the rig
+    check reads.
     """
     if len(reconstructions) < 2:
         raise ValueError("Need at least 2 reconstructions to merge")
 
-    # Observations are matched and combined by feature index, and the poses
-    # are refined from the keypoints in the .sift files, so every input must
-    # be a sift_files reconstruction. An embedded_patches one stores each
-    # observation's keypoint inline and has no feature indexes.
+    # Observations are matched and combined by feature index, so every input
+    # must be a sift_files reconstruction. An embedded_patches one has no
+    # feature indexes.
     embedded = [
         label
         for label, r in zip(labels, reconstructions)
@@ -271,10 +268,9 @@ def _check_inputs(
             f"{_capitalized(_join(embedded))} {kind}. An embedded_patches "
             "reconstruction stores each observation's keypoint in the file and "
             "has no feature indexes, and sfm merge matches and combines "
-            "observations by feature index and refines the poses from the "
-            ".sift files, so every input must be a sift_files reconstruction. "
-            "No command turns an embedded_patches reconstruction back into a "
-            "sift_files one: merge the sift_files reconstructions "
+            "observations by feature index, so every input must be a sift_files "
+            "reconstruction. No command turns an embedded_patches reconstruction "
+            "back into a sift_files one: merge the sift_files reconstructions "
             f"{'it was' if one else 'they were'} made from, if you have them, "
             "and convert the result with 'sfm xform --to-embedded-patches'."
         )
@@ -292,6 +288,20 @@ def _check_inputs(
             "The reconstructions were made from different feature folders "
             f"({listed}), so their feature indexes do not refer to the same "
             "features. Solve them from the same features to merge them."
+        )
+
+    # Each merged observation keeps an input's keypoint. A version 16 file may
+    # hold none, and the load found no .sift files to read them from.
+    without_keypoints = [
+        label for label, r in zip(labels, reconstructions) if r.keypoints_xy is None
+    ]
+    if without_keypoints:
+        raise ValueError(
+            f"{_capitalized(_join(without_keypoints))} "
+            f"{'carries' if len(without_keypoints) == 1 else 'carry'} no "
+            "keypoints, and the .sift files could not supply them. sfm merge "
+            "takes each observation's keypoint from the reconstruction that "
+            "holds it: restore the .sift files the reconstruction was made with."
         )
 
     # The merged reconstruction keeps the rig definitions of the first input
@@ -340,10 +350,11 @@ def _check_inputs(
     if with_rigs:
         _check_rigs(reconstructions, rig_frame_data, labels, camera_merge[3])
 
-    # The poses are refined from the .sift files in the first input's
-    # workspace, which must be version 2.
+    # Saving the merged reconstruction reads image readings no input supplies
+    # from the .sift files in the first input's workspace, which must be
+    # version 2.
     require_version_2_workspace(reconstructions[0].workspace_dir)
-    return feature_folders[0], camera_merge
+    return camera_merge
 
 
 def _check_rigs(reconstructions, rig_frame_data, labels, camera_mapping) -> None:
@@ -758,15 +769,10 @@ def _create_merged_reconstruction(
         images, source_reconstructions, camera_mapping
     )
 
-    extra = {}
-    readings = _merged_readings(source_reconstructions, images["names"], tracks)
-    if readings is not None:
-        extra["observation_readings"] = readings
-    if images["image_readings"] is not None:
-        extra.update(images["image_readings"])
-
     return first_recon.clone_with_changes(
-        **extra,
+        # Left out where the inputs do not supply every image's, so that the
+        # save gathers them.
+        **(images["image_readings"] or {}),
         cameras=cameras,
         camera_indexes=np.ascontiguousarray(images["camera_indexes"], dtype=np.uint32),
         image_names=images["names"],
@@ -824,95 +830,11 @@ def _create_merged_reconstruction(
             tracks["point_indexes"], dtype=np.uint32
         ),
         observation_counts=observation_counts,
+        keypoints_xy=tracks["keypoints_xy"],
+        observation_readings=tracks["observation_readings"],
         measurements=measurements,
         rig_frame_data=rig_frame_data,
     )
-
-
-def _merged_readings(source_reconstructions, image_names, tracks):
-    """The observation readings of the merged tracks, or ``None``.
-
-    An observation is its image and its feature, so each merged observation
-    takes the row of the source observation of the same image name and feature
-    index: a merge moves no keypoint and renders nothing, so the row is
-    carried as the record it is. An observation no source read, or one from a
-    source whose readings were taken under other options than the first
-    source's that has them, is not measured. The two scores are cleared to NaN
-    in every row: they were read against a source point's stored bitmap, and
-    the merged reconstruction stores no bitmap of the source points (the merge
-    renumbers the points and writes no patch frame). ``None`` when no source
-    carries readings.
-    """
-    # `observation_readings` builds its dict again on every read, so read it once.
-    carrying = []
-    for r in source_reconstructions:
-        readings = r.observation_readings
-        if readings is not None:
-            carrying.append((r, readings, r.track_feature_indexes))
-    if not carrying:
-        return None
-    first = carrying[0][1]
-    options = first["options"]
-    keys = [k for k in first if k != "options"]
-
-    # An observation is keyed by its image name's number in `name_ids` and
-    # its feature index.
-    name_ids = {}
-
-    def image_ids(names):
-        return np.array(
-            [name_ids.setdefault(Path(n).as_posix(), len(name_ids)) for n in names],
-            dtype=np.int64,
-        )
-
-    source_names = []
-    source_features = []
-    source_columns = {k: [] for k in keys}
-    for recon, readings, feature_indexes in carrying:
-        if readings["options"] != options:
-            continue
-        ids = image_ids(recon.image_names)
-        source_names.append(ids[np.asarray(recon.track_image_indexes, dtype=np.int64)])
-        source_features.append(np.asarray(feature_indexes, dtype=np.int64))
-        for k in keys:
-            source_columns[k].append(np.asarray(readings[k]))
-    merged_names = image_ids(image_names)[
-        np.asarray(tracks["image_indexes"], dtype=np.int64)
-    ]
-    merged_features = np.asarray(tracks["feature_indexes"], dtype=np.int64)
-    source_names = np.concatenate(source_names)
-    source_features = np.concatenate(source_features)
-    stride = 1 + max(
-        int(source_features.max(initial=0)), int(merged_features.max(initial=0))
-    )
-    # The first source observation of each key gives its row.
-    source_keys, first_row = np.unique(
-        source_names * stride + source_features, return_index=True
-    )
-    merged_keys = merged_names * stride + merged_features
-    at = np.minimum(
-        np.searchsorted(source_keys, merged_keys), max(len(source_keys) - 1, 0)
-    )
-    found = (
-        source_keys[at] == merged_keys
-        if len(source_keys)
-        else np.zeros(len(merged_keys), dtype=bool)
-    )
-    rows = first_row[at[found]]
-
-    m = len(merged_keys)
-    out = {
-        k: np.full((m,) + first[k].shape[1:], np.nan, dtype=first[k].dtype)
-        if first[k].dtype != np.uint8
-        else np.zeros((m,) + first[k].shape[1:], dtype=np.uint8)
-        for k in keys
-    }
-    for k in keys:
-        out[k][found] = np.concatenate(source_columns[k])[rows]
-    out["plain_bitmap_zncc"][:] = np.nan
-    out["blur_matched_bitmap_zncc"][:] = np.nan
-    out["options"] = options
-    return out
 
 
 def _merge_rig_frame_data(images, source_reconstructions, camera_mapping):

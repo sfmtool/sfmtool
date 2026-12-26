@@ -758,6 +758,78 @@ class TestMergePointsAtInfinity:
 
 
 # ---------------------------------------------------------------------------
+# Keypoints
+# ---------------------------------------------------------------------------
+
+
+def _keypoints(recon):
+    """The stored keypoint of each observation, by image name and feature."""
+    names = recon.image_names
+    return {
+        (names[i], int(f)): tuple(xy)
+        for i, f, xy in zip(
+            recon.track_image_indexes,
+            recon.track_feature_indexes,
+            np.asarray(recon.keypoints_xy).tolist(),
+        )
+    }
+
+
+class TestMergeKeypoints:
+    def test_each_observation_keeps_the_first_inputs_keypoint(
+        self, seoul_bull_sfmr_only, tmp_path
+    ):
+        """The workspace holds no .sift file, so the merge and its save can
+        take the keypoints only from the inputs. Some points are at infinity."""
+        _, a, b, infinite_ids = _subsets_with_points_at_infinity(
+            seoul_bull_sfmr_only, tmp_path
+        )
+        # Towards the middle of the image, so that none leaves the frame.
+        camera = b.cameras[0]
+        xy = np.array(b.keypoints_xy)
+        towards_middle = np.sign(np.float32([camera.width, camera.height]) / 2 - xy)
+        b = b.clone_with_changes(keypoints_xy=xy + np.float32(0.25) * towards_middle)
+
+        path = tmp_path / "merged.sfmr"
+        merge_reconstructions([a, b]).save(path, operation="merge_test")
+        merged = SfmrReconstruction.load(path)
+
+        assert merged.point_is_at_infinity.sum() == len(infinite_ids)
+        of_a, of_b = _keypoints(a), _keypoints(b)
+        only_b = of_b.keys() - of_a.keys()
+        both = of_b.keys() & of_a.keys()
+        assert only_b and both
+        assert all(of_a[k] != of_b[k] for k in both)
+        assert _keypoints(merged) == of_b | of_a
+
+    def test_the_poses_are_refined_to_the_stored_keypoints(self, seoul_bull_sfmr_only):
+        """Keypoints of one image moved together by 4 px are close to those of
+        a slightly turned camera, so a pose fitted to them reprojects its
+        points near them, and one fitted to the detections 4 px away."""
+        a, b = _halves(seoul_bull_sfmr_only)
+        xy = np.array(a.keypoints_xy)
+        moved = np.asarray(a.track_image_indexes) == 2
+        xy[moved, 0] += 4.0
+        a = a.clone_with_changes(keypoints_xy=xy)
+
+        merged = merge_reconstructions([a, b])
+
+        errors = np.asarray(merged.compute_observation_reprojection_errors(2))[:, 1]
+        assert len(errors) > 50
+        assert np.median(errors) < 1.0
+
+    def test_refuses_an_input_without_keypoints_before_any_step(
+        self, seoul_bull_sfmr_only, seoul_bull_v16_without_keypoints, capsys
+    ):
+        with_keypoints = SfmrReconstruction.load(seoul_bull_sfmr_only)
+        without = SfmrReconstruction.load(seoul_bull_v16_without_keypoints)
+        capsys.readouterr()
+        with pytest.raises(ValueError, match="Input 2 carries no keypoints"):
+            merge_reconstructions([with_keypoints, without])
+        assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------------
 # Distance measurements and the world-space unit
 # ---------------------------------------------------------------------------
 

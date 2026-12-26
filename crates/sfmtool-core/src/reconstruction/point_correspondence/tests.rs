@@ -399,6 +399,8 @@ fn test_merge_copies_the_normal_of_the_best_supported_point() {
         panic!("the demo is sift_files");
     };
     feature_indexes.remove(row);
+    let keypoints = a.point_set.keypoints_xy.as_mut().unwrap();
+    keypoints.remove_index(ndarray::Axis(0), row);
     a.rebuild_derived_fields();
 
     let expected = (Some([Y, Y, X, Y]), Some([255, 255, 255, 0]));
@@ -497,5 +499,149 @@ fn test_correspondence_column_lengths_are_errors() {
             source: 2,
             target: 1,
         })
+    );
+}
+
+fn feature_indexes_mut(recon: &mut SfmrReconstruction) -> &mut Vec<u32> {
+    match &mut recon.point_set.observations {
+        crate::reconstruction::ObservationSource::SiftFiles {
+            feature_indexes, ..
+        } => feature_indexes,
+        _ => panic!("the demo is a sift_files reconstruction"),
+    }
+}
+
+/// The merged track row of feature `feature` in image `image`.
+fn merged_row(merged: &MergedPointsAndTracks, image: u32, feature: u32) -> usize {
+    let is_it = |&j: &usize| {
+        merged.track_image_indexes[j] == image && merged.track_feature_indexes[j] == feature
+    };
+    let mut rows = (0..merged.track_image_indexes.len()).filter(is_it);
+    let row = rows
+        .next()
+        .expect("the observation is in the merged tracks");
+    assert_eq!(rows.next(), None, "an observation is one row");
+    row
+}
+
+/// Two demo copies whose first rows, both of feature 0 in image 0, differ:
+/// the first copy's is feature 99, and every keypoint of the second is moved
+/// by `shift`.
+fn copies_with_an_observation_only_the_second_holds(
+    shift: f32,
+) -> (
+    SfmrReconstruction,
+    SfmrReconstruction,
+    Vec<Vec<(usize, u32)>>,
+) {
+    let (mut a, mut b, mapping) = two_demo_copies();
+    let first = a.point_set.tracks[0].image_index;
+    assert_eq!((first, feature_indexes_mut(&mut a)[0]), (0, 0));
+    feature_indexes_mut(&mut a)[0] = 99;
+    *b.point_set.keypoints_xy.as_mut().unwrap() += shift;
+    (a, b, mapping)
+}
+
+#[test]
+fn test_merge_takes_the_first_inputs_keypoint() {
+    let (a, b, mapping) = copies_with_an_observation_only_the_second_holds(0.25);
+    let merged = merge_points_and_tracks(&[&a, &b], &[], &mapping).unwrap();
+    let stored = |recon: &SfmrReconstruction, row: usize| -> [f32; 2] {
+        let xy = recon.keypoints_xy().unwrap();
+        [xy[[row, 0]], xy[[row, 1]]]
+    };
+    let merged_xy = |image, feature| merged.track_keypoints_xy[merged_row(&merged, image, feature)];
+
+    let count = a.point_set.tracks.len();
+    assert_eq!(merged.track_keypoints_xy.len(), count + 1);
+    for (row, track) in a.point_set.tracks.iter().enumerate() {
+        let feature = a.feature_indexes().unwrap()[row];
+        assert_eq!(merged_xy(track.image_index, feature), stored(&a, row));
+    }
+    assert_eq!(merged_xy(0, 0), stored(&b, 0));
+    assert_ne!(stored(&a, 0), stored(&b, 0));
+    assert!(merged.track_observation_readings.is_none());
+}
+
+/// `recon` with readings under `options` whose first axis in row `j` is
+/// `tag + j`, and whose scores are read.
+fn with_readings(
+    mut recon: SfmrReconstruction,
+    tag: f32,
+    options: ObservationReadingOptions,
+) -> SfmrReconstruction {
+    let rows = (0..recon.point_set.tracks.len()).map(|j| ObservationReading {
+        ellipse_axes: [tag + j as f32, 1.0],
+        cos_view_angle: 0.75,
+        plain_bitmap_zncc: 0.9,
+        blur_matched_bitmap_zncc: 0.95,
+        ..ObservationReading::NOT_MEASURED
+    });
+    recon.point_set.observation_readings = Some(ObservationReadings {
+        rows: rows.collect(),
+        options,
+    });
+    recon
+}
+
+fn reading_options(resolution: usize) -> ObservationReadingOptions {
+    crate::reconstruction::observation_reading_options(
+        crate::camera::sampler::SamplerChoice::default(),
+        resolution,
+        crate::patch::normal_refine::PatchWindow::Uniform,
+    )
+}
+
+/// The first axis of the merged reading of an observation, `None` where it is
+/// not measured.
+fn merged_axis(merged: &MergedPointsAndTracks, image: u32, feature: u32) -> Option<f32> {
+    let readings = merged.track_observation_readings.as_ref().unwrap();
+    assert_eq!(readings.rows.len(), merged.track_image_indexes.len());
+    let row = readings.rows[merged_row(merged, image, feature)];
+    assert!(row.plain_bitmap_zncc.is_nan() && row.blur_matched_bitmap_zncc.is_nan());
+    row.is_measured().then_some(row.ellipse_axes[0])
+}
+
+#[test]
+fn test_merge_takes_the_first_reading_at_the_merged_keypoint() {
+    let options = reading_options(24);
+    let (a, b, mapping) = copies_with_an_observation_only_the_second_holds(0.0);
+    let (_, moved, _) = copies_with_an_observation_only_the_second_holds(0.25);
+    // Row 2 is feature 1 in image 1.
+    assert_eq!(a.point_set.tracks[2].image_index, 1);
+    assert_eq!(a.feature_indexes().unwrap()[2], 1);
+    let axes = |a: &SfmrReconstruction, b: &SfmrReconstruction| {
+        let merged = merge_points_and_tracks(&[a, b], &[], &mapping).unwrap();
+        [(0, 99), (0, 0), (1, 1)].map(|(image, feature)| merged_axis(&merged, image, feature))
+    };
+
+    let read = |recon: &SfmrReconstruction, tag| with_readings(recon.clone(), tag, options);
+    // Both read every observation they hold: the first input's row is taken.
+    assert_eq!(
+        axes(&read(&a, 100.0), &read(&b, 200.0)),
+        [Some(100.0), Some(200.0), Some(102.0)]
+    );
+    // Only the second was read, at the first's keypoints: its rows are taken.
+    assert_eq!(axes(&a, &read(&b, 200.0)), [None, Some(200.0), Some(202.0)]);
+    // At other keypoints, its row is taken only where the keypoint is its own.
+    assert_eq!(axes(&a, &read(&moved, 200.0)), [None, Some(200.0), None]);
+    // Readings under other options than the first input's are not mixed in.
+    let other = with_readings(b.clone(), 200.0, reading_options(12));
+    assert_eq!(
+        axes(&read(&a, 100.0), &other),
+        [Some(100.0), None, Some(102.0)]
+    );
+}
+
+#[test]
+fn test_merge_rejects_an_input_without_keypoints() {
+    let (a, mut b, mapping) = two_demo_copies();
+    b.point_set.keypoints_xy = None;
+    let Err(err) = merge_points_and_tracks(&[&a, &b], &[], &mapping) else {
+        panic!("merge must reject an input without keypoints");
+    };
+    assert_eq!(
+        err,
+        MergePointsAndTracksError::MissingKeypoints { recon_idx: 1 }
     );
 }

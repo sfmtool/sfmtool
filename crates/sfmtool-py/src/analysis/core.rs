@@ -305,6 +305,11 @@ fn image_mapping_from_py(image_mapping: &Bound<'_, PyDict>) -> PyResult<Vec<Vec<
 ///     Dict with keys: positions_xyzw (N, 4), with w = 1 for a finite point and
 ///     w = 0 for a point at infinity, whose x, y, z are a unit direction;
 ///     colors, errors, image_indexes, feature_indexes, point_indexes;
+///     keypoints_xy (M, 2) float32, each observation's pixel in the first
+///     input that holds it; observation_readings, in the form
+///     ``clone_with_changes`` takes, each row from the first input that has
+///     readings and holds the observation at that pixel, None when no input
+///     has readings;
 ///     normals_xyz (N, 3), None when no input has normals; normal_confidence
 ///     (N,), None when no input has confidences.
 #[pyfunction]
@@ -391,6 +396,19 @@ pub fn merge_points_and_tracks_py(
     dict.set_item(
         "point_indexes",
         numpy::PyArray1::from_vec(py, result.track_point_indexes),
+    )?;
+    let keypoints: ndarray::Array2<f32> = result.track_keypoints_xy.into();
+    dict.set_item(
+        "keypoints_xy",
+        numpy::PyArray2::from_owned_array(py, keypoints),
+    )?;
+    dict.set_item(
+        "observation_readings",
+        result
+            .track_observation_readings
+            .as_ref()
+            .map(|readings| crate::readings::readings_to_py(py, readings))
+            .transpose()?,
     )?;
 
     Ok(dict.unbind())

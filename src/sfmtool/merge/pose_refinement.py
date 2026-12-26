@@ -15,7 +15,6 @@ point has none.
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 
 import click
 import numpy as np
@@ -46,12 +45,9 @@ def _camera_dict_to_pycolmap(cam_dict):
 
 def _refine_single_camera_pose(
     img_idx,
-    img_name,
     cam_dict,
-    feature_indexes,
+    points2d,
     points3d,
-    workspace_dir,
-    feature_prefix_dir,
     original_quat,
     original_trans,
     max_num_trials=10000,
@@ -60,52 +56,28 @@ def _refine_single_camera_pose(
 
     Args:
         cam_dict: Serializable camera dict with model/width/height/parameters keys.
-        feature_indexes: The feature index of each of the image's observations.
+        points2d: The keypoint of each of the image's observations, ``(N, 2)``.
         points3d: The position of the point each observation sees, ``(N, 3)``.
 
     Returns:
-        Tuple of (img_idx, refined_quat, refined_trans, status, io_time,
+        Tuple of (img_idx, refined_quat, refined_trans, status,
                   compute_time, num_correspondences, num_inliers)
     """
     import pycolmap
 
-    from ..fileio import SiftFile
-
-    if len(feature_indexes) < 4:
-        return img_idx, original_quat, original_trans, "no_observations", 0.0, 0.0, 0, 0
+    num_correspondences = len(points2d)
+    if num_correspondences < 4:
+        return (
+            img_idx,
+            original_quat,
+            original_trans,
+            "no_observations",
+            0.0,
+            num_correspondences,
+            0,
+        )
 
     try:
-        io_start = time.perf_counter()
-        image_rel = Path(img_name)
-        sift_path = (
-            Path(workspace_dir)
-            / image_rel.parent
-            / feature_prefix_dir
-            / f"{image_rel.name}.sift"
-        )
-        sift_reader = SiftFile(sift_path)
-        positions_2d = sift_reader.read_positions()
-        sift_reader.close()
-        io_time = time.perf_counter() - io_start
-
-        in_file = feature_indexes < len(positions_2d)
-        points2d = positions_2d[feature_indexes[in_file]]
-        points3d = points3d[in_file]
-
-        num_correspondences = len(points2d)
-
-        if num_correspondences < 4:
-            return (
-                img_idx,
-                original_quat,
-                original_trans,
-                "no_observations",
-                io_time,
-                0.0,
-                num_correspondences,
-                0,
-            )
-
         camera = _camera_dict_to_pycolmap(cam_dict)
 
         compute_start = time.perf_counter()
@@ -149,7 +121,6 @@ def _refine_single_camera_pose(
                 wxyz_quat,
                 refined_trans,
                 "success",
-                io_time,
                 compute_time,
                 num_correspondences,
                 num_inliers,
@@ -160,14 +131,13 @@ def _refine_single_camera_pose(
                 original_quat,
                 original_trans,
                 "failed",
-                io_time,
                 compute_time,
                 num_correspondences,
                 0,
             )
 
     except Exception:
-        return img_idx, original_quat, original_trans, "failed", 0.0, 0.0, 0, 0
+        return img_idx, original_quat, original_trans, "failed", 0.0, 0, 0
 
 
 def refine_camera_poses(
@@ -176,8 +146,6 @@ def refine_camera_poses(
     merged_scanlines,
     merged_points,
     merged_tracks,
-    workspace_dir,
-    feature_prefix_dir,
     max_num_trials=5000,
 ):
     """Refine camera poses using merged 3D points and pycolmap's absolute pose estimation.
@@ -187,7 +155,9 @@ def refine_camera_poses(
     intrinsic adjustment (``merged_images["focal_adjustments"]``,
     ``["principal_point_adjustments_xy"]``, ``["radial_bspline_adjustments"]``
     and ``["rolling_shutter_rates_xyz"]``) applied, the rates read on the
-    camera's entry of ``merged_scanlines``. ``merged_points["positions_xyzw"]``
+    camera's entry of ``merged_scanlines``, and its observations at their
+    merged keypoints, ``merged_tracks["keypoints_xy"]``, the ones the merged
+    reconstruction stores. ``merged_points["positions_xyzw"]``
     holds the points as homogeneous rows; the observations of a point at
     infinity (``w = 0``) are left out of PnP, since it has no Euclidean
     position.
@@ -209,15 +179,15 @@ def refine_camera_poses(
     point_is_finite = positions_xyzw[:, 3] != 0.0
 
     # Each image's observations of the finite points, in track order: the
-    # feature indexes and the positions of the points they observe. Each task
-    # carries only its own image's points, not the whole point array.
+    # keypoints and the positions of the points they observe. Each task carries
+    # only its own image's points, not the whole point array.
     num_images = len(merged_images["names"])
     track_images = np.asarray(merged_tracks["image_indexes"])
-    track_features = np.asarray(merged_tracks["feature_indexes"])
+    track_keypoints = np.asarray(merged_tracks["keypoints_xy"])
     track_points = np.asarray(merged_tracks["point_indexes"])
     finite_observation = point_is_finite[track_points]
     track_images = track_images[finite_observation]
-    track_features = track_features[finite_observation]
+    track_keypoints = track_keypoints[finite_observation]
     track_points = track_points[finite_observation]
     by_image = np.argsort(track_images, kind="stable")
     image_starts = np.searchsorted(
@@ -226,18 +196,17 @@ def refine_camera_poses(
 
     def image_observations(img_idx):
         rows = by_image[image_starts[img_idx] : image_starts[img_idx + 1]]
-        return track_features[rows], point_positions[track_points[rows]]
+        return track_keypoints[rows], point_positions[track_points[rows]]
 
     refined_quaternions = [None] * num_images
     refined_translations = [None] * num_images
     refinement_stats = {"success": 0, "failed": 0, "no_observations": 0}
-    total_io_time = 0.0
     total_compute_time = 0.0
     total_correspondences = 0
     total_inliers = 0
 
     tasks = []
-    for img_idx, img_name in enumerate(merged_images["names"]):
+    for img_idx in range(num_images):
         cam_idx = merged_images["camera_indexes"][img_idx]
         adjustment = {
             "focal": float(focal_adjustments[img_idx]),
@@ -259,17 +228,14 @@ def refine_camera_poses(
                 )
                 .to_dict()
             )
-        feature_indexes, points3d = image_observations(img_idx)
+        points2d, points3d = image_observations(img_idx)
 
         tasks.append(
             (
                 img_idx,
-                img_name,
                 cam_dict,
-                feature_indexes,
+                points2d,
                 points3d,
-                workspace_dir,
-                feature_prefix_dir,
                 merged_images["quaternions_wxyz"][img_idx],
                 merged_images["translations"][img_idx],
                 max_num_trials,
@@ -290,7 +256,6 @@ def refine_camera_poses(
                 refined_quat,
                 refined_trans,
                 status,
-                io_time,
                 compute_time,
                 num_correspondences,
                 num_inliers,
@@ -299,7 +264,6 @@ def refine_camera_poses(
             refined_quaternions[img_idx] = refined_quat
             refined_translations[img_idx] = refined_trans
             refinement_stats[status] += 1
-            total_io_time += io_time
             total_compute_time += compute_time
             total_correspondences += num_correspondences
             total_inliers += num_inliers
@@ -330,9 +294,7 @@ def refine_camera_poses(
     click.echo(f"      Avg correspondences per image: {avg_correspondences:.1f}")
     click.echo(f"      Avg inliers per image: {avg_inliers:.1f}")
     click.echo(f"      Overall inlier ratio: {inlier_ratio:.1f}%")
-    click.echo("    Time breakdown:")
-    click.echo(f"      I/O (reading SIFT files): {total_io_time:.2f}s")
-    click.echo(f"      Compute (pose estimation): {total_compute_time:.2f}s")
+    click.echo(f"    Pose estimation time over all images: {total_compute_time:.2f}s")
 
     result = {
         "names": merged_images["names"],
