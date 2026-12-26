@@ -1060,14 +1060,14 @@ covered by the existing layout test that walks every tab.
 
 ## Open questions
 
-- ~~**Where a reconstruction's `.kdf` lives.**~~ Settled:
-  `<stem>-sift-index.kdf` beside the `.sfmr` it indexes, recorded in
+- ~~**Where a reconstruction's `.kdf` lives.**~~ Settled: in the workspace's
+  `.sfm-sift-indexes/`, named by a key of its images, recorded in
   [`../gui/sift-index.md`](../gui/sift-index.md) and
   [`../workspace/workspace.md`](../workspace/workspace.md) § "The SIFT Index".
 - **The cluster stage's images across nodes.** A observation names an image of one
-  node. A workspace with two nodes loaded over the same images could in
-  principle pull observations from either, and a SIFT index is per node. This
-  draft holds the bench to one node and leaves the cross-node case for when a
+  node. A workspace with two nodes loaded over the same images could in principle
+  pull observations from either, and each holds a SIFT index of its own images.
+  This draft holds the bench to one node and leaves the cross-node case for when a
   use turns up.
 - ~~**Which observation's descriptor to search from**~~ Settled: the search
   names its observation, and the gesture is a context menu on that row, so the

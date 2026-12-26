@@ -523,11 +523,13 @@ my_project/
 │   └── ...
 ├── matches/                             # Default matches output directory
 │   └── 20250115-00-sequential_1-50.matches
+├── .sfm-sift-indexes/                   # SIFT indexes (built on request)
+│   ├── CACHEDIR.TAG
+│   └── 5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf
 ├── tvg-matches/                         # Matches with two-view geometries
 │   └── 20250115-01-sequential_1-50-verified.matches
 └── sfmr/                               # Default reconstruction output directory
     ├── 20250115-00-frames_1-50.sfmr
-    ├── 20250115-00-frames_1-50-sift-index.kdf   # SIFT index (built on request)
     ├── 20250115-01-frames_1-100.sfmr
     └── 20250116-00-photos_1-88.sfmr
 ```
@@ -599,29 +601,29 @@ This convention means:
 A reconstruction's descriptors can be indexed into one
 [`.kdf` file](../formats/kdf-file-format.md), so that a patch of one photograph
 can be looked for in every other one
-([the constellation query](../core/features/kdf-constellation-query.md)). That
-index is the **`.sfmr` file's sibling** and takes its name from it: the index of
-`<dir>/<stem>.sfmr` is `<dir>/<stem>-sift-index.kdf`.
+([the constellation query](../core/features/kdf-constellation-query.md)). The
+workspace's indexes are in its directory **`.sfm-sift-indexes/`**, one file for each
+set of images and features that one was built of, named by a key of the
+reconstruction's `feature_prefix_dir`, the images' names, the content hashes of
+their `.sift` files and the `.kdf` format version:
 
 ```
-sfmr/20250115-00-frames_1-50.sfmr
-sfmr/20250115-00-frames_1-50-sift-index.kdf
+.sfm-sift-indexes/5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf
 ```
 
-Beside the reconstruction rather than beside the features because the corpus it
-holds is a statement about one reconstruction's images, in that
-reconstruction's order: a match it returns names an image by its row in the
-index and the observation that match becomes names an image by its row in the
-reconstruction, and an index whose rows are not the reconstruction's images in
-its order is stale. Under this convention two reconstructions saved in one
-directory have two indexes, and a reconstruction whose images span several
-image directories still has one index in one obvious place.
+[`../gui/sift-index.md § The key`](../gui/sift-index.md#the-key) states the key's
+exact contents. Every reconstruction with the same images and features uses the same
+file, whatever it is called and wherever in the workspace it is saved, and one whose
+images span several image directories still has one index.
 
-The file is optional and nothing creates it as part of `sfm ws init` or `sfm
-sift`. The SfM Explorer opens the one beside a loaded `.sfmr` when it is there,
-says on the node's Scene tree row whether it is still an index of that
-reconstruction, and offers to build one where a person finds they need it
-([`../gui/sift-index.md`](../gui/sift-index.md)).
+It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
+`sfm ws upgrade` does not enter it. The files are optional and nothing creates one
+as part of `sfm ws init` or `sfm sift`. The SfM Explorer opens the one of a loaded
+`.sfmr`'s images when it is there, says on the node's Scene tree row whether there
+is one, and offers to build one where a person finds they need it
+([`../gui/sift-index.md`](../gui/sift-index.md)). A run of an op from Python or
+`sfm xform` that reads the index looks for it in the same place
+([`../ops.md`](../ops.md#the-surfaces)).
 
 ## Workspace Discovery
 

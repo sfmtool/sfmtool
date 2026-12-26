@@ -216,7 +216,7 @@ fn show_add_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutp
 ///
 /// Directly under `Add Images...`, which appends the images it adds after the
 /// existing ones, and above `Build SIFT Files` and `Build Index Files`, whose
-/// index files list the images in the node's order, so that sorting before
+/// cluster patches list the images in the node's order, so that sorting before
 /// building them builds them once. Greyed rather than hidden when it cannot
 /// run, on the gate the wire and the edit ask too
 /// (`state::edits::sort_images_refusal`): a busy node and an open camera model
@@ -803,7 +803,7 @@ fn show_build_sift_files_entry(
 }
 
 /// `Build Index Files` / `Rebuild Index Files`: the node's SIFT index and
-/// its cluster patches, built beside its `.sfmr`.
+/// its cluster patches.
 ///
 /// On every menu that names the index files, under one function, so they
 /// cannot drift apart in what the entry is called or in when it is live.
@@ -821,9 +821,10 @@ fn show_build_index_files_entry(
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Index every .sift file of this reconstruction into a SIFT index, cluster its \
-             features and refine the clusters into patches, and write both files beside its \
-             .sfmr. What a bench search reads. A current SIFT index is kept when only the \
-             cluster patches are missing or out of date. Runs on a worker thread.",
+             features and refine the clusters into patches. The index is written in the \
+             workspace and the cluster patches beside its .sfmr. What a bench search reads. An \
+             open SIFT index is kept when only the cluster patches are missing or out of date. \
+             Runs on a worker thread.",
         );
     if out.hit(row_id(id, "build_index_files"), entry).clicked() {
         out.response.build_index_files = Some(id);
@@ -894,8 +895,8 @@ pub(super) fn sift_index_menu(
     out: &mut TreeOutput,
 ) {
     show_build_entries(ui, id, rows, out);
-    let hover = "Search a .kdf of your own choosing. One that is not over this reconstruction's \
-                 images opens all the same, and the row says why it will not do.";
+    let hover = "Search a .kdf of your own choosing. One that is not a SIFT index of this \
+                 reconstruction's images, as their .sift files are now, is refused.";
     if show_open_entry(ui, id, "open_sift_index", hover, out) {
         out.response.open_sift_index = Some(id);
     }

@@ -2278,11 +2278,10 @@ fn commit(
 ///         :meth:`SiftFile.read_positions_and_shapes` returns them. Nothing
 ///         here opens a `.sift` file.
 ///     affine_shapes: `(N, 2, 2)` float32 shapes for those same keypoints.
-///     forest: An open :class:`LazyKdForest` whose corpus indexes this
-///         reconstruction's images **in the same order**. The search is
-///         given no reconstruction, so it has no names to match the images
-///         by: the image a match names in the corpus is taken as the
-///         reconstruction's image of that index.
+///     forest: The SIFT index, an open :class:`LazyKdForest`. Its images are
+///         matched to the reconstruction's by name, and what it finds in one the
+///         reconstruction does not hold is left out.
+///     image_names: The names of the reconstruction's images, in its order.
 ///     radius_px: The constellation's radius around the observation, in that
 ///         image's pixels.
 ///     min_inliers: Fewest agreeing correspondences an image needs.
@@ -2326,7 +2325,7 @@ fn commit(
 ///     RuntimeError: a photograph could not be read.
 ///     InterruptedError: ``progress`` was cancelled.
 #[pyfunction]
-#[pyo3(signature = (track, observation, positions, affine_shapes, forest, *,
+#[pyo3(signature = (track, observation, positions, affine_shapes, forest, image_names, *,
                     radius_px = DEFAULT_RADIUS_PX, min_inliers = QUERY_DEFAULTS.min_inliers,
                     k = QUERY_DEFAULTS.k, max_leaf_checks = QUERY_DEFAULTS.max_leaf_checks,
                     threshold_px = QUERY_DEFAULTS.threshold_px,
@@ -2344,6 +2343,7 @@ fn search_descriptors(
     positions: PyReadonlyArray2<'_, f32>,
     affine_shapes: PyReadonlyArray3<'_, f32>,
     forest: &PyLazyKdForest,
+    image_names: Vec<String>,
     radius_px: f32,
     min_inliers: usize,
     k: usize,
@@ -2360,7 +2360,7 @@ fn search_descriptors(
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let keypoints = read_keypoints(&positions, &affine_shapes)?;
-    let rows = SiftIndexRows::in_order(forest.inner());
+    let rows = SiftIndexRows::new(forest.inner(), &image_names);
     let photographs = match (edited, images) {
         (None, None) => None,
         (Some(edited), Some(images)) => {

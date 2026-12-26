@@ -389,7 +389,6 @@ impl AppState {
 impl AppState {
     pub(crate) fn sift_index(&self, id: ReconId) -> Option<&SiftIndex>;
     pub(crate) fn sift_index_state(&self, id: ReconId) -> IndexFileState;
-    pub(crate) fn sift_index_path(&self, id: ReconId) -> Option<PathBuf>;
     /// Open the node's index files if they are there and nothing has looked
     /// yet, re-derive their states when a version has moved the image set,
     /// and remember the look either way.
@@ -1448,17 +1447,17 @@ the photograph is refused too, not clamped: the track is built at the pixel
 named or not at all.
 
 **It runs on a worker** as the background operation `Create track at pixel`,
-cancellable. What crosses to the worker is what a photometric step's worker
-gets (`ViewSources` for every image of the node, since the cascade may look in
-any of them, and a clone of the value at the cursor), plus what the members
-read beside the photographs: the SIFT index's forest handle and rows and every image's
-`.sift` path, read there into the keypoints the constellation member queries
-with, and the cluster-patches `.matches` path, read there into the clusters
-the clusters member searches. **An index file is handed over only when it is
-`current`** ([`index-files.md`](index-files.md)). One that is missing or stale
-is left out, and the member that reads it refuses and names what it lacked; the
-transfer and sweep members read neither and run as usual. The node's files are
-opened on sight and re-judged when the run starts
+cancellable. What crosses to the worker is what a photometric step's worker gets
+(`ViewSources` for every image of the node, since the cascade may look in any of
+them, and a clone of the value at the cursor), plus what the members read beside
+the photographs: the SIFT index's forest handle and rows and every image's `.sift`
+path, read there into the keypoints the constellation member queries with, and the
+cluster-patches `.matches` path, read there into the clusters the clusters member
+searches. **An index file is handed over only when it is `current`**
+([`index-files.md`](index-files.md)). One that is missing, and stale cluster
+patches, are left out, and the member that reads it refuses and names what it
+lacked; the transfer and sweep members read neither and run as usual. The node's
+files are opened on sight and re-judged when the run starts
 (`refresh_index_files`), so the states it reads are the node's as it stands.
 
 **The track arrives with its bitmap.** `build_track_at_pixel` renders the
@@ -2114,16 +2113,14 @@ through the counts for whichever row is new. So `undo`, `redo` and
 `jump_to_version` need no bench variant: the history they walk already holds the
 bench steps.
 
-**The three index-files tools push no version.** The index files sit beside
-the node's `.sfmr`, so `open_index_files`, `build_index_files` and
+**The three index-files tools push no version.** The index files are files and not
+part of the value, so `open_index_files`, `build_index_files` and
 `close_index_files` change neither the reconstruction nor the bench, and their
-reply is the `index_files` object -- per file its path, which of the three
-states it is in, its counts, and the sentence saying why it is stale -- rather
-than a version. `get_bench` reports the same object under `index_files`,
-carrying the node's own paths even when nothing is open, so an agent can see
-where a build would put them; those paths are spelled in one convention, the
-platform's own. A search against an index that is not `current` is refused
-with that index's own sentence ([`sift-index.md`](sift-index.md),
+reply is the `index_files` object -- per file its path, its state, its counts, and
+for the cluster patches the sentence saying why they are stale -- rather than a
+version. `get_bench` reports the same object under `index_files`; its paths are
+spelled in one convention, the platform's own. A search with no index open is
+refused with what makes one ([`sift-index.md`](sift-index.md),
 [`index-files.md`](index-files.md)). The search itself is an ordinary bench step
 and answers as one.
 

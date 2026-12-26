@@ -135,8 +135,8 @@ that belongs in the middle of its sequence is left after the last one;
 name order ([sort-images.md](sort-images.md)).
 
 The node's index files then describe another set of images, and the viewer
-already says so: the SIFT index is stale once the node's image count or names
-differ from its image table, and the cluster patches with it
+says so: once an added image has a `.sift` file, the workspace has no SIFT index of
+the node's images until one is built, and the cluster patches are stale
 ([../../core/reconstruction/add-images.md § What else goes
 stale](../../core/reconstruction/add-images.md#what-else-goes-stale)).
 

@@ -4917,10 +4917,10 @@ fn the_index_files_rows_count_what_current_files_hold() {
     }
 }
 
-/// An index made stale makes the cluster patches made from it stale too, and
-/// both rows say so.
+/// With features extracted again there is no index of them, and the cluster
+/// patches made from the one before are stale; each row says which.
 #[test]
-fn the_index_files_rows_say_stale_when_the_files_are() {
+fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
     // One image's features extracted again after the build.
@@ -4933,16 +4933,14 @@ fn the_index_files_rows_say_stale_when_the_files_are() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    let path = state.sift_index(id).expect("built").path.clone();
-    state.open_sift_index(id, path).expect("it opens");
+    state.open_index_files(id, None, None).expect("it opens");
 
     let (mut panel, ctx) = settled(&mut state);
     let texts = index_row_texts(&mut panel, &ctx, &mut state);
-    assert_eq!(
-        texts.iter().filter(|t| *t == "stale").count(),
-        2,
-        "the rows do not say the files are out of date: {texts:?}"
-    );
+    for state in ["0 of 2 current", "none", "stale"] {
+        let drawn = texts.iter().filter(|t| *t == state).count();
+        assert_eq!(drawn, 1, "{state:?} is not on one row: {texts:?}");
+    }
 }
 
 /// The SIFT Index row's menu carries the build, the open and the close, and
@@ -5122,16 +5120,16 @@ fn hovering_the_sift_index_row_names_the_file_and_counts_it() {
 fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
-    let path = state
-        .sift_index_path(id)
-        .expect("a saved node has an index path")
-        .display()
-        .to_string();
+    let directory = crate::sift_index::index_directory(&state.scene[0]);
+    assert!(directory.ends_with(".sfm-sift-indexes"), "{directory:?}");
     let (mut panel, ctx) = settled(&mut state);
 
     let on_the_name = on_the_index_label(&panel, id);
     let hovered = hover_texts_at(&mut panel, &ctx, &mut state, on_the_name);
-    let expected = format!("No SIFT index file is there.\nA build writes {path}");
+    let expected = format!(
+        "No SIFT index file is there.\nA build writes one in {}",
+        directory.display()
+    );
     assert!(
         hovered.contains(&expected),
         "{expected:?} was not the tooltip: {hovered:?}"
@@ -5154,7 +5152,7 @@ fn hovering_an_unsaved_node_s_sift_index_row_says_to_save_first() {
     assert!(
         hovered
             .iter()
-            .any(|t| t.starts_with("Save demo first: the index files are written beside")),
+            .any(|t| t.starts_with("Save demo first: the cluster patches are written beside")),
         "the hover did not say to save the node first: {hovered:?}"
     );
 }

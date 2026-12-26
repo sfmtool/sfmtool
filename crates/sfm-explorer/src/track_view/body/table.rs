@@ -1476,18 +1476,10 @@ impl TrackBody {
                         ui.close();
                     }
                     let text = state.index_files_build_label(id);
-                    // The staleness sentence where there is one, so the entry
-                    // says what is wrong as well as what to do about it.
-                    let hint = state
-                        .sift_index(id)
-                        .and_then(|index| index.stale_reason())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| {
-                            "No SIFT index is open. Build this reconstruction's index files, \
-                             its SIFT index and its cluster patches, beside its .sfmr. Runs on \
-                             a worker thread, and does not then run the search."
-                                .to_string()
-                        });
+                    let hint = "No SIFT index is open. Build this reconstruction's index files, \
+                                its SIFT index in the workspace and its cluster patches beside \
+                                its .sfmr. Runs on a worker thread, and does not then run the \
+                                search.";
                     let refusal = state
                         .busy_refusal(id)
                         .or_else(|| state.index_files_home_refusal(id))

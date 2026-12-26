@@ -439,6 +439,7 @@ def _constellation_at(ctx, image, at, pixel, opts):
             xy,
             affine,
             ctx.forest,
+            ctx.dataset.image_names,
             radius_px=radius,
             min_inliers=opts["constellation_min_inliers"],
         )

@@ -987,6 +987,19 @@ impl<S: KdfScalar> KdfFile<S> {
         self.image_table.as_ref()
     }
 
+    /// The workspace the corpus's `.sift` files are in, as the file records it
+    /// ([`read_kdf_workspace`] reads it without opening the rest); `None` for
+    /// a corpus with no source images.
+    pub fn workspace(&self) -> Option<&KdfWorkspaceMetadata> {
+        self.metadata.workspace.as_ref()
+    }
+
+    /// The format version the file was written in, which is
+    /// [`KDF_FORMAT_VERSION`] or an older version this build reads.
+    pub fn format_version(&self) -> u32 {
+        self.metadata.version
+    }
+
     pub(crate) fn metadata(&self) -> &Metadata {
         &self.metadata
     }

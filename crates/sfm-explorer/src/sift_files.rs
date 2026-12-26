@@ -19,7 +19,6 @@
 //! converts it.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use sfmtool_core::features::sift::{
     build_sift_files, BuildSiftFilesError, BuildSiftFilesOptions, SFMTOOL_FEATURE_TOOL,
@@ -260,15 +259,12 @@ impl AppState {
     /// What a node's caches say about its `.sift` files, asked again after a
     /// build wrote some, however it ended.
     ///
-    /// An open SIFT index is classified again, since whether it is current
+    /// The SIFT index is looked for again, since which one is the node's
     /// depends on the `.sift` files' content hashes, and that asks the cluster
     /// patches again too. The panels' caches are dropped by the frame, which
     /// reads the node off `Polled::installed`.
     pub(crate) fn sift_files_built(&mut self, id: ReconId) {
-        if let Some(index) = self.sift_index(id) {
-            let (path, forest) = (index.path.clone(), Arc::clone(&index.forest));
-            self.install_sift_index(id, path, forest);
-        }
+        self.sift_index_sources_built(id);
     }
 }
 

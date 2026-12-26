@@ -377,4 +377,4 @@ fn rewrite_kdf(path: &Path, progress: &Progress<'_>) -> Result<UpgradeOutcome, C
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

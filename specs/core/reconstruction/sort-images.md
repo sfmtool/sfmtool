@@ -128,11 +128,13 @@ longer the file's. The format does not change.
 
 ## What else goes stale
 
-The node's index files list its images in the order they had when they were
-built: a SIFT index's image table and a cluster-patches file's image names
-are compared with the node's image table row for row, so after a sort both
-read stale until they are built again, as after adding images
-([add-images.md § What else goes stale](add-images.md#what-else-goes-stale)).
+The cluster patches of the node list its images in the order they had when they
+were built, and are compared with the node's image table row for row, so after a
+sort they are stale until they are built again, as after adding images
+([add-images.md § What else goes stale](add-images.md#what-else-goes-stale)). The
+SIFT index does not: its key is of the images in any order, and its rows are
+matched to them by name ([../../gui/sift-index.md § Rows and
+images](../../gui/sift-index.md#rows-and-images)).
 
 ## Testing
 

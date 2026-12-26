@@ -14,6 +14,8 @@ Findings made while writing the draft
 - Risk: low: text only, though a test that compares the op's doc text would change with it.
 
 > _Status (2026-12-25): **Needs decision** — the maintainer has decided that the index becomes the workspace's ([`specs/drafts/workspace-cache.md`](../specs/drafts/workspace-cache.md) § "The SIFT index per workspace", PR #1893). Until that is built the sentences are still wrong about the code. The choice is whether to correct them now, or leave them until the index moves and check them then._
+>
+> _Status (2026-12-26): **Done** — the index is the workspace's: `find_sift_index` finds it in `.sfm-sift-indexes/` by a key of the reconstruction's images, and the sentences are right about the code, branch `workspace-cache-index-in-workspace`._
 
 **`index-files.md` leaves *Find Nearby Tracks* out of the steps that read the index files**
 - Location: `specs/gui/index-files.md` § "What reads them", "Three steps read the files".

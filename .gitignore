@@ -57,3 +57,7 @@ site/
 # Mipmaps a workspace's photograph reads write beside its images, such as
 # those of the checked-in datasets under test-data/
 .sfm-mipmaps/
+
+# SIFT indexes that SfM Explorer builds in a workspace, such as the checked-in
+# datasets under test-data/
+.sfm-sift-indexes/

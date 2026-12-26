@@ -13,15 +13,8 @@ from ._interface import Transform
 def apply_transforms(
     recon: SfmrReconstruction,
     transforms: list[Transform],
-    sift_index_file: str | Path | None = None,
 ) -> SfmrReconstruction:
     """Apply a sequence of transformations to a reconstruction.
-
-    ``sift_index_file`` is the path of the reconstruction's SIFT index file,
-    which the steps that read the index (those with ``reads_sift_index``) are
-    given. Each such step checks it against the reconstruction as the steps
-    before it left it, and runs without it where there is no file or it is
-    stale.
 
     The steps that read photographs (those with ``reads_photographs``) read
     them through one photograph cache, made for this run, so a photograph's
@@ -50,12 +43,7 @@ def apply_transforms(
                 cache = PhotographCache()
             workspace_dir = recon.workspace_dir
             photograph_paths.update(Path(workspace_dir) / n for n in recon.image_names)
-            given = {"cache": cache}
-            if getattr(transform, "reads_sift_index", False):
-                given["sift_index_file"] = sift_index_file
-            recon = transform.apply(recon, **given)
-        elif getattr(transform, "reads_sift_index", False):
-            recon = transform.apply(recon, sift_index_file=sift_index_file)
+            recon = transform.apply(recon, cache=cache)
         else:
             recon = transform.apply(recon)
 

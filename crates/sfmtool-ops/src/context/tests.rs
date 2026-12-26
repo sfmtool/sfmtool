@@ -44,8 +44,8 @@ impl Default for SourcesOptions {
 struct Handed {
     /// Whether it was handed photographs.
     photographs: bool,
-    /// `"none"` for no index resource, or `"present"`, `"no_file"` or
-    /// `"stale"` for the one it was handed.
+    /// `"none"` for no index resource, or `"present"`, `"not_built"` or
+    /// `"no_features"` for the one it was handed.
     sift_index: String,
     /// The descriptors of the index it was handed, zero without one.
     descriptors: usize,
@@ -60,8 +60,8 @@ impl Handed {
             Some(SiftIndex::Present(index)) => {
                 ("present", index.forest.len(), index.keypoints.len())
             }
-            Some(SiftIndex::Absent(SiftIndexAbsent::NoFile)) => ("no_file", 0, 0),
-            Some(SiftIndex::Absent(SiftIndexAbsent::Stale)) => ("stale", 0, 0),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)) => ("not_built", 0, 0),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NoFeatures)) => ("no_features", 0, 0),
         };
         Self {
             photographs: photographs.is_some(),
@@ -257,10 +257,10 @@ fn a_run_is_refused_only_for_a_resource_it_reads() {
         images: &[],
         pool: &pool,
     };
-    let no_file = SiftIndex::Absent(SiftIndexAbsent::NoFile);
+    let not_built = SiftIndex::Absent(SiftIndexAbsent::NotBuilt);
     let empty = OpContext::new();
     let with_photographs = OpContext::new().with_photographs(photographs);
-    let with_index = OpContext::new().with_sift_index(no_file);
+    let with_index = OpContext::new().with_sift_index(not_built);
     let run = |photographs, sift_index, ctx: &OpContext<'_>| {
         handed(&TwoSources, &params(photographs, sift_index), ctx)
     };
@@ -274,7 +274,7 @@ fn a_run_is_refused_only_for_a_resource_it_reads() {
         run(true, false, &with_photographs),
         Ok(only_photographs.clone())
     );
-    let only_index = Handed::of(None, Some(no_file));
+    let only_index = Handed::of(None, Some(not_built));
     assert_eq!(run(false, true, &with_index), Ok(only_index.clone()));
     // A resource switched on and absent is refused by name.
     let no_photographs = missing(Resource::Photographs);
@@ -292,13 +292,13 @@ fn a_run_is_refused_only_for_a_resource_it_reads() {
     // Each `with_` method keeps what the context held, in either order, and
     // a run is handed only what it reads of it.
     let both = [
-        with_photographs.with_sift_index(no_file),
+        with_photographs.with_sift_index(not_built),
         with_index.with_photographs(photographs),
     ];
     for ctx in &both {
         assert_eq!(
             run(true, true, ctx),
-            Ok(Handed::of(Some(photographs), Some(no_file)))
+            Ok(Handed::of(Some(photographs), Some(not_built)))
         );
         assert_eq!(run(true, false, ctx), Ok(only_photographs.clone()));
         assert_eq!(run(false, true, ctx), Ok(only_index.clone()));
@@ -328,18 +328,18 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
     assert_eq!(present.sift_index, "present");
     assert_eq!(present.descriptors, 3);
     assert_eq!(present.keypoint_images, 2);
-    let no_file = run(SiftIndex::Absent(SiftIndexAbsent::NoFile));
-    assert_eq!(no_file.sift_index, "no_file");
-    let stale = run(SiftIndex::Absent(SiftIndexAbsent::Stale));
-    assert_eq!(stale.sift_index, "stale");
+    let not_built = run(SiftIndex::Absent(SiftIndexAbsent::NotBuilt));
+    assert_eq!(not_built.sift_index, "not_built");
+    let no_features = run(SiftIndex::Absent(SiftIndexAbsent::NoFeatures));
+    assert_eq!(no_features.sift_index, "no_features");
 
     // The type that holds the index in every run declares it, and takes an
     // absent one too.
     assert_eq!(<SiftIndex<'_> as Resources<'_>>::READS, SIFT_INDEX);
-    let ctx = OpContext::new().with_sift_index(SiftIndex::Absent(SiftIndexAbsent::Stale));
+    let ctx = OpContext::new().with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFeatures));
     assert!(matches!(
         SiftIndex::from_context(&ctx),
-        Ok(SiftIndex::Absent(SiftIndexAbsent::Stale))
+        Ok(SiftIndex::Absent(SiftIndexAbsent::NoFeatures))
     ));
     assert_eq!(
         SiftIndex::from_context(&OpContext::new()).err(),

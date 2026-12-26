@@ -37,10 +37,10 @@ The draft would change these specs when built:
   requests for one photograph, for the index and for the cluster patches, and
   who holds a cache.
 - [gui/sift-index.md](../gui/sift-index.md),
-  [gui/index-files.md](../gui/index-files.md) and
-  [workspace.md § "The SIFT Index"](../workspace/workspace.md#the-sift-index):
-  where the index file is, how it is found, who builds it and who holds it open.
-  In the second, the same for the cluster-patches file.
+  [gui/index-files.md](../gui/index-files.md) and [workspace.md § "The SIFT
+  Index"](../workspace/workspace.md#the-sift-index): who builds the index and who
+  holds it open. In the second, also where the cluster-patches file is and how it
+  is found.
 - [gui/edits/resect-image.md](../gui/edits/resect-image.md): *Resect Image* would
   run on a worker and build the cluster-patches file where it is missing.
 - [gui/background-tasks.md](../gui/background-tasks.md): the phases that a run
@@ -52,7 +52,8 @@ The draft would change these specs when built:
   [gui/mcp-server.md](../gui/mcp-server.md): the bench steps that build, and the
   entries and tools that are removed.
 - [cli/workspace/ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md):
-  the command would leave the two cache directories alone.
+  the command would leave the cluster patches' directory alone, as it does the
+  index's.
 - A new spec under `specs/cli/workspace/` for the command that
   [removes old entries](#growth-and-cleanup), with its row in
   [cli/README.md](../cli/README.md).
@@ -154,30 +155,9 @@ pub enum WorkspaceCacheError {
 }
 ```
 
-The key an index is found by would be in core's `bench::sift_index`, in place of
-`sift_index_path` and `sift_index_staleness`
-([The key](#the-key)):
-
-```rust
-/// Names one SIFT index of a workspace, by the images it holds features of, the
-/// content of their `.sift` files and the `.kdf` format version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SiftIndexKey(u128);
-
-impl SiftIndexKey {
-    /// The key of the images of `recon` that have a `.sift` file, or `None`
-    /// when none has. Reads the metadata of each `.sift` file, and extracts
-    /// nothing.
-    pub fn of(
-        recon: &SfmrReconstruction,
-        progress: &Progress<'_>,
-    ) -> Result<Option<Self>, KdfError>;
-
-    /// Where the index with this key is:
-    /// `<workspace_dir>/.sfm-sift-indexes/<key>.kdf`.
-    pub fn index_path(&self, workspace_dir: &Path) -> PathBuf;
-}
-```
+The key an index is found by, `SiftIndexKey`, is in core's `bench::sift_index`,
+with `find_sift_index` and `build_sift_index`
+([gui/sift-index.md](../gui/sift-index.md#the-interface)).
 
 The key of a cluster-patches file would be beside the build, which would move from
 the viewer to core ([The key of the cluster patches](#the-key-of-the-cluster-patches)):
@@ -304,10 +284,8 @@ let grown = tracks
 - **An absent index is an answer and not an error**, as in
   [ops.md](../ops.md#why-it-is-shaped-this-way), because the op decides what
   to do without one.
-- **No index file is named.** Today's file is named after a `.sfmr` file, and a
-  reconstruction does not hold the path it was opened from, so a caller has to
-  name the file. An index found by [its key](#the-key) needs only what the
-  reconstruction holds and the `.sift` files on disk.
+- **No index file is named.** An index found by [its key](#the-key) needs only
+  what the reconstruction holds and the `.sift` files on disk.
 - **The region pool leaves the context.** Each surface makes one per run with
   `RegionPool::for_kernel_call` today, so the op would make it.
 
@@ -397,49 +375,39 @@ makes one.
 
 ### The SIFT index
 
-**Where the file is.** The index is a `.kdf` file beside one reconstruction,
-`<stem>-sift-index.kdf`, and not one file per workspace
+**Where the file is.** The index is a `.kdf` file of the workspace,
+`.sfm-sift-indexes/<key>.kdf`, named by the images it is of and the content of
+their `.sift` files
 ([gui/sift-index.md](../gui/sift-index.md#where-the-file-lives)). Core's
-[`sift_index.rs`](../../crates/sfmtool-core/src/bench/sift_index.rs) names it
-(`sift_index_path`), judges it (`sift_index_staleness`), matches its rows to the
-reconstruction's images by name (`SiftIndexRows`) and reads the keypoints
-(`read_sift_index_keypoints`). A reconstruction saved under another name does
-not find the index of the old one.
+[`sift_index.rs`](../../crates/sfmtool-core/src/bench/sift_index.rs) computes the
+key (`SiftIndexKey`), looks for the file and opens it (`find_sift_index`), builds
+it (`build_sift_index`), matches its rows to the reconstruction's images by name
+(`SiftIndexRows`) and reads the keypoints (`read_sift_index_keypoints`).
 
-**What it records.** The file has an image table: each image's name, which is
-its path relative to the workspace, the hash of its feature tool's settings, and
-the content hash of its `.sift` file, or zeros for an image without one. It also
-records the workspace's location and the feature settings and
-`feature_prefix_dir` that the reconstruction records
+**What it records.** The file has an image table: each image's name, which is its
+path relative to the workspace, the hash of its feature tool's settings, and the
+content hash of its `.sift` file. It also records the workspace's location and the
+feature settings and `feature_prefix_dir` that the reconstruction records
 ([kdf-file-format.md](../formats/kdf-file-format.md#sift-references-and-descriptor-origins)).
 It does not record the reconstruction.
 
-**What makes it stale.** `sift_index_staleness` answers with a sentence at the
-first of these: the table has another number of images than the reconstruction,
-an image is not in the same row, or a `.sift` file on disk is gone, is new,
-cannot be read or has another content hash. An index over more images than the
-reconstruction's is stale too. The viewer asks again when a version changes
-`image_fingerprint`, a digest of `feature_prefix_dir` and the image names in
-order, which reads no file.
+**When it is looked for.** Each look computes the key from the `.sift` files on disk.
+The viewer looks again when a version changes a digest of `feature_prefix_dir` and the
+image names, which reads no file.
 
-**Who builds it, and when.** Only the viewer's *Build Index Files* builds it,
-when a person or an MCP client asks, and the code is in the viewer
-(`build_index` in [`sift_index.rs`](../../crates/sfm-explorer/src/sift_index.rs)).
-It writes one row for each image of the reconstruction, in the
-reconstruction's order. No `sfm` command builds one. A Python script can write a
-`.kdf` at any path with `write_kdf`.
+**Who builds it, and when.** Only the viewer's *Build Index Files* builds it, when
+a person or an MCP client asks. No `sfm` command builds one, and no run of an op
+does. A Python script can write a `.kdf` at any path with `write_kdf`.
 
 **Who opens it.**
 
 - **The viewer** opens the file when it first draws the node, and holds a
-  `LazyKdForestU8` per node in `AppState::sift_indexes`, with its verdict. Two
-  nodes with one index file open it twice. *Open...* adopts a file from any
-  path. The keypoints are read again for each run.
-- **Python** opens the file its caller names, judges it and reads the keypoints
-  on every run
-  ([`ops/sift_index.rs`](../../crates/sfmtool-py/src/ops/sift_index.rs)).
-  `sfm xform` names the one beside its input, so a chain with two steps that
-  read the index does all of this twice.
+  `LazyKdForestU8` per node in `AppState::sift_indexes`. Two nodes with one index
+  file open it twice. *Open...* takes a file from any path whose own key is the
+  node's. The keypoints are read again for each run.
+- **Python** looks for the file, opens it and reads the keypoints on every run
+  ([`ops/sift_index.rs`](../../crates/sfmtool-py/src/ops/sift_index.rs)), so a
+  chain of `sfm xform` with two steps that read the index does all of this twice.
 
 An open forest already reads its tree and descriptor blocks on request, through a
 block cache of its own in the
@@ -471,8 +439,8 @@ file that `sfm match --cluster` wrote, while this build makes the clusters itsel
 from the index.
 
 **What makes it stale.** Its image table must be the node's, row for row, and the
-content hash of the index that it records must be that of the index open beside the
-node, which must itself be current
+content hash of the index that it records must be that of the index the node holds
+open
 ([gui/index-files.md](../gui/index-files.md#when-the-cluster-patches-are-stale)).
 With no index open it is stale. The settings and the photographs are not compared,
 so a file made with other settings by an earlier release reads as current. A file
@@ -507,8 +475,8 @@ what a run at given settings reads. These are all their uses outside
 | The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asks `run_reads`, lists the images on the GUI thread, and has the worker decode them and read the keypoints before the run | The job gets the cache. The op lists and loads on the worker |
 | Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads` and has three branches: nothing read, the index alone, and photographs | One branch, which passes the cache |
 | Python's [`op_info(...)["reads"]`](../../crates/sfmtool-py/src/ops.rs), from `reads` | Removed, or kept as text in the op's doc. See [below](#knowing-in-advance-what-an-op-reads) |
-| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) say whether `images`, `cache` and `sift_index_file` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op. `sift_index_file` is removed |
-| [`OpTransform`](../../src/sfmtool/xform/_op.py) takes `reads_photographs` and `reads_sift_index` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passes the cache and the index path to steps with them | Every op step gets the cache |
+| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) say whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op |
+| [`OpTransform`](../../src/sfmtool/xform/_op.py) takes `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passes the cache to steps with it | Every op step gets the cache |
 | Python tests that choose an op's arguments or expected reads by `op_info(...)["reads"]` | Pass the cache to every op |
 
 MCP has no use of its own, since its op tools go through the viewer's
@@ -570,25 +538,21 @@ longer goes without one because nobody built it. What a run does without an inde
 would stay as it is: Expand All Track Views puts the reason in its values and its
 outcome sentence, and asks its other source alone.
 
-The reasons change. `NoFile` and `Stale`, with the texts "there is no index file"
-and "the index file is stale" and Python's warning `The SIFT index is stale: …`,
-go. These would remain:
+The reasons are `SiftIndexAbsent`'s, which has the first two today:
 
 | Reason | When |
 |--------|------|
-| `NotBuilt` | the cache may not build, and there is no index with the key of these images |
-| `NoFeatures` | no image has a `.sift` file, and the run extracts none: the cache may not build, or the reconstruction records another feature tool than `sfmtool`, or version 1 settings |
-| `NotWritable` | the files cannot be written, as in a read-only workspace |
+| `NotBuilt`, "the workspace has no index of these images" | the cache may not build, and there is no index with the key of these images |
+| `NoFeatures`, "no image has a .sift file" | no image has a `.sift` file, and the run extracts none: the cache may not build, or the reconstruction records another feature tool than `sfmtool`, or version 1 settings |
+| `NotWritable` | the files cannot be written, as in a read-only workspace. It comes with the first run that builds |
 
-A `.sift` file extracted again is not a reason any more. The run finds or builds
-the index of the files as they are now.
+A `.sift` file extracted again is not a reason: the run finds or builds
+the index of the files as they are now. A `.sift` file that is there and cannot be
+read fails the run, since the key cannot be computed without it.
 
-A `.sift` file that is there and cannot be read makes an index stale today. It
-would fail the run, since the key cannot be computed without it. Reading the
-keypoints fails a run the same way today.
-
-In the viewer, a run today uses the verdict the node holds, which is not made
-again when a `.sift` file changes on disk. The cache would notice the change
+In the viewer, a run today uses the index the node holds, which is not looked for
+again when a `.sift` file changes on disk, and a node whose index a person closed
+answers `NotBuilt` though the workspace may have one. The cache would notice the change
 ([Identity and staleness](#identity-and-staleness)), so a run could build another
 index while the Scene tree row still names the old one. The row should then take
 its state from the cache when the run ends.
@@ -700,9 +664,9 @@ reconstruction's images holds the content hash of each `.sift` file on disk. A
 gives another key, so the old file is not found by it. The same holds for the
 cluster patches, whose key is made from the index's.
 
-**Keeping the key saves reads.** Computing it reads the metadata of every
-`.sift` file, as `sift_index_staleness` does. With the answer kept as the table
-says, a repeated question costs one stat per image.
+**Keeping the key saves reads.** Computing it reads the metadata of every `.sift`
+file. With the answer kept as the table says, a repeated question costs one stat
+per image.
 
 Length and modification time are the photograph cache's rule. They miss a file
 rewritten at the same length within the clock's resolution. The content hash
@@ -735,33 +699,19 @@ reconstruction, and an index is identified by the set of images it holds SIFT
 features for together with the workspace's SIFT properties. The maintainer gave
 an example of how: hash the two together, and use that as the index's key in a
 cache directory, "or something like that". The directory's name is
-[decided too](#where-it-lives). The rest of this section is a proposal after that
-example, except where it says otherwise.
+[decided too](#where-it-lives). The key, the directory, the rows and the look for a
+file are built after that example, and
+[gui/sift-index.md](../gui/sift-index.md) describes them. This section keeps why
+they are so, and proposes the [cleanup](#growth-and-cleanup) and what a run that
+builds does.
 
 ### The key
 
-The key would be the XXH3-128 of a compact JSON record of three things:
-
-- **The SIFT properties**, as the `feature_prefix_dir` that the reconstruction
-  records. That name already ends in a hash of the workspace's `feature_tool`,
-  `feature_type` and `feature_options`
-  ([workspace.md § "Feature Prefix Directory"](../workspace/workspace.md#feature-prefix-directory)),
-  so no second hash of the settings is needed.
-- **The images**, as the name and the `.sift` file's `content_xxh128` of each
-  image that has a `.sift` file, sorted by name.
-- **The `.kdf` format version** that the release writes
-  ([The format version in the keys](#the-format-version-in-the-keys)).
-
-```json
-{"feature_prefix_dir":"features/sift-sfmtool-<hash>",
- "images":[["frames/a.jpg","<content_xxh128>"],["frames/b.jpg","<content_xxh128>"]],
- "kdf_version":4}
-```
-
-The hash and the JSON are the project's own:
-[`sfmtool-archive-io`](../../crates/sfmtool-archive-io/src/lib.rs) hashes every
-section of the archive formats with XXH3-128, writes a digest as 32 hex digits
-(`format_hash`), and writes JSON for hashing (`canonical_json_bytes`).
+The key is the XXH3-128 of a compact JSON record of three things: the
+`feature_prefix_dir` that the reconstruction records, the name and the `.sift`
+file's `content_xxh128` of each image that has a `.sift` file, and the `.kdf`
+format version that the release writes. [gui/sift-index.md § "The
+key"](../gui/sift-index.md#the-key) gives the record.
 
 Why these parts:
 
@@ -780,18 +730,18 @@ Why these parts:
 - **Sorted**, so that the key is one of a set. Two reconstructions with the same
   images in another order get the same key.
 - **Only images that have a `.sift` file.** An image without one adds nothing to
-  the index. Where the cache builds, it extracts the missing files first, so this
-  leaves out only images whose features cannot be extracted here.
+  the index. Where the cache would build, it extracts the missing files first, so this
+  would leave out only images whose features cannot be extracted here.
 
 The key does not depend on where the workspace is, so a workspace can be moved
-with its indexes. It does not cover the forest's build settings. Today's test
-does not either, and the file records them in its `provenance`.
+with its indexes. It does not cover the forest's build settings, which the file
+records in its `provenance`.
 
 **What a file says of itself.** The same key can be computed from a `.kdf` alone,
 from its recorded `feature_prefix_dir`, image table and format version, leaving
-out rows with a zero hash. The cache would compute it when it opens a file and
-compare it with the file's name. On a difference it would take the file as
-missing, with a warning, and a build would replace it.
+out rows with a zero hash. `find_sift_index` computes it when it opens a file and
+compares it with the file's name. On a difference it takes the file as
+missing, with a warning, and a build replaces it.
 
 ### The format version in the keys
 
@@ -848,39 +798,24 @@ record later, beside the format version. Adding it changes every key once.
 - **A version changed in place is not noticed.** `format-versions.md` allows a
   version that no release wrote to change and keep its number. A developer then
   deletes the cache directories by hand.
-- **`sfm ws upgrade` should leave the two directories alone.** It walks the whole
-  workspace for `.kdf` and `.matches` files
-  ([`upgrade/plan.rs`](../../crates/sfmtool-core/src/workspace/upgrade/plan.rs)) and
-  rewrites each older one at its own path. An entry rewritten that way would keep
-  the name made from the old version, so no request would find it.
+- **`sfm ws upgrade` has to leave the two directories alone**, and it does leave
+  the index's. It walks the whole workspace for `.kdf` and `.matches` files
+  ([`upgrade/plan.rs`](../../crates/sfmtool-core/src/workspace/upgrade/plan.rs))
+  and rewrites each older one at its own path. An entry rewritten that way would
+  keep the name made from the old version, so no request would find it.
 
 ### Rows and images
 
-Today the rows of an index that is not stale are the reconstruction's images in
-order. An index that several reconstructions share cannot promise that. The
-builder would write the rows sorted by name, without the images that have no
-`.sift` file.
-
-Every reader already matches the rows to the reconstruction's images by name,
-through `SiftIndexRows`, which `SiftIndexSource` holds
-([gui/sift-index.md](../gui/sift-index.md#rows-and-images)): a hit in a row that
-is no image of the reconstruction is left out, and an image with no row is
-searched from as one with no features. The readers are:
-
-- `search_descriptors`, and through it the viewer's descriptor search, Create
-  Track Here, Find Nearby Tracks and `expand_track_views`. The last three refuse
-  rows matched to another number of images than they are given, or to none, and
-  not an index with another number of rows.
-- The viewer's cluster-patches build, which takes the index's features row by
-  row and names each cluster's members by the node's images.
-- The Python binding `sfmtool.bench.search_descriptors`, which is given a forest
-  and no reconstruction, so it has no names to match and takes each row for the
-  image of its number. With the builder above that would be wrong, so step 3 has
-  to give it the names or the reconstruction.
+The builder writes the rows sorted by name, without the images that have no
+`.sift` file, and every reader matches them to the reconstruction's images by name,
+through `SiftIndexRows`, as
+[gui/sift-index.md](../gui/sift-index.md#rows-and-images) describes. An index that
+several reconstructions share cannot promise their order.
 
 The search breaks ties between images by row, and seeds each image's fit with it.
 So a reconstruction whose images are not sorted by name can get slightly
-different matches than from today's index.
+different matches than from an index with its images in its own order, as
+releases 0.3 to 0.4.1 wrote it.
 
 A query also takes the nearest descriptors of the whole index, so in an index over
 more images than the reconstruction's, hits in the others take the places of hits
@@ -903,14 +838,15 @@ prefix `.sfm-`, then what is in the directory.
   directories has several, and one index can cover them all.
 - **As a cache directory.** The workspace has one already, `.sfm-mipmaps/`
   ([mipmaps.md § "The mipmap directory"](../core/camera/mipmaps.md#the-mipmap-directory)),
-  and the index's directory would follow its rules: it holds a `CACHEDIR.TAG`, it
+  and the index's directory follows its rules: it holds a `CACHEDIR.TAG`, it
   can be deleted at any time, and sfmtool writes no `.gitignore`, so a user who
   keeps a workspace in git adds the directory to their own. This repository's
-  `.gitignore` would list it, since the datasets under `test-data/` are
+  `.gitignore` lists it, since the datasets under `test-data/` are
   workspaces.
 
 A reconstruction that was never saved can have an index too, as long as it has a
-workspace. Today the viewer asks for a save first.
+workspace. *Build Index Files* asks for a save first, since it writes the cluster
+patches beside the `.sfmr`.
 
 ### Which reconstructions share one
 
@@ -925,15 +861,13 @@ SIFT index too: "yes".
 - **Fewer images need an index of their own.** A search returns the nearest
   descriptors of the whole index, so in an index over more images the descriptors
   of the others would take places that the reconstruction's own should have. This is
-  why such an index is stale today
-  ([gui/sift-index.md](../gui/sift-index.md#none-current-stale)). A search that
+  why an index over other images has another key
+  ([gui/sift-index.md](../gui/sift-index.md#the-key)). A search that
   filters by image, so that a larger index could serve a part of its images, was
   considered and not chosen.
 - **Each added or removed image needs another index**, if it has a `.sift` file.
-  Today such a change makes the index stale, and a person decides when to build
-  the next one. Here the next run that asks builds it, over all the images.
-  Undoing the change would find the old index again, which today a rebuild has
-  replaced.
+  Today a person decides when to build the next one. Here the next run that asks
+  builds it, over all the images. Undoing the change finds the old index again.
 
 Two costs follow from exact image sets, and have to be managed:
 
@@ -957,11 +891,11 @@ reconstruction a few at a time, so the first cost above matters most to it.
 
 ### Growth and cleanup
 
-Each new set of images, each new extraction and each new format version makes a new
-file at the next run that asks, and no run removes the old ones. Today a
-rebuild replaces the file of its reconstruction. With one index for each exact set
-of images, a person who adds images in ten steps and runs a step that asks after
-each leaves ten indexes, each holding every descriptor of its images, and as many
+Each new set of images, each new extraction and each new format version makes a
+new file at the next run that asks, as it does today at the next *Build Index
+Files*, and nothing removes the old ones. With one index for each exact set of
+images, a person who adds images in ten steps and runs a step that asks after each
+leaves ten indexes, each holding every descriptor of its images, and as many
 cluster-patches files if the step reads those.
 
 **Decided by the maintainer:** a workspace command removes old indexes and cluster
@@ -1033,23 +967,21 @@ The command's exact name and options are an [open question](#open-questions).
 
 ### Format and versions
 
-**The `.kdf` format does not change.** The file holds what it holds now, in
-another place and under another name. The format allows any order of the images.
-One recorded value has to be right for the new place: `relative_path`, from the
-file's directory to the workspace, which the build copies from the `.sfmr` today
-because the two are in one directory. It would be `..`.
+**The `.kdf` format did not change.** The file holds what it held beside the
+`.sfmr`, in another place and under another name. The format allows any order of
+the images. One recorded value differs with the place: `relative_path`, from the
+file's directory to the workspace, is `..`.
 
 **Existing files are ignored.** sfmtool 0.3, 0.4 and 0.4.1 write
-`<stem>-sift-index.kdf`. After the change nothing looks for it, and nothing moves
-or deletes it. [format-versions.md](../formats/format-versions.md) asks for no
-conversion, since the format's version stays: the file still reads, and what
-changes is where one is looked for. The next run that asks builds a new one, and
-the release notes would say so and that the old files can be deleted.
+`<stem>-sift-index.kdf`. Nothing looks for it, and nothing moves or deletes it.
+[format-versions.md](../formats/format-versions.md) asks for no conversion, since
+the format's version stays: the file still reads, and what changed is where one is
+looked for. The release notes say so and that the old files can be deleted.
 
-**`sfm ws upgrade` would skip the directory.** The key holds the format version, so
+**`sfm ws upgrade` skips the directory.** The key holds the format version, so
 an index upgraded in place could not be found by its name
-([The format version in the keys](#the-format-version-in-the-keys)). The next run
-that asks builds a new one, and [`sfm ws clean`](#growth-and-cleanup) removes the old.
+([The format version in the keys](#the-format-version-in-the-keys)). The next build
+makes a new one, and [`sfm ws clean`](#growth-and-cleanup) would remove the old.
 
 ### Another draft on the index
 
@@ -1554,7 +1486,7 @@ every step that reads the files can build them.
 | *Build Index Files*, or *Rebuild Index Files* | the same | `build_index_files` | `Operation::BUILD_INDEX_FILES` |
 
 Track View's row menu offers the two builds in place of *Find matches by SIFT
-query* where the index is not current. It would always offer the search. The
+query* where the node has no index open. It would always offer the search. The
 sentences that send a person to the entries, such as *Resect Image*'s refusal, go
 with them
 ([gui/index-files.md](../gui/index-files.md#naming-the-first-missing-step)).
@@ -1680,8 +1612,8 @@ learn of reconstructions.
 |---------|-------|----------|
 | Viewer | one `PhotographCache` for the application, and an open index per node | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
 | MCP | the viewer's | the viewer's |
-| `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own, and `sift_index_file=` | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
-| `sfm xform` | one `PhotographCache`, made for the first step that reads photographs, and the path of the index beside the input | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
+| `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own; each run looks for the index | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
+| `sfm xform` | one `PhotographCache`, made for the first step that reads photographs; each step looks for the index | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
 | A pipeline runner | not built | one `WorkspaceCache` for all steps, in the shared context that [Pipelines](operations.md#pipelines) describes |
 
 **One cache per workspace.** Decided by the maintainer. Not chosen: one cache
@@ -1690,27 +1622,26 @@ a path would allow and which would need no `OtherWorkspace`.
 [Which workspace a reconstruction belongs to](#which-workspace-a-reconstruction-belongs-to)
 says how the two are matched.
 
-**Viewer.** Two workspaces open at once must not each have a quarter of
-physical memory for photographs, which is why `new` takes the photograph cache
-as an `Arc`. Today each step makes a `WorkspaceCache` of its node's workspace
-over the application's photograph cache, which is the same as keeping one, since
-it holds nothing else. Once it holds an index, the application has to keep one
-per workspace. A node would keep the key of its images and the state that its row
+**Viewer.** Two workspaces open at once must not each have a quarter of physical
+memory for photographs, which is why `new` takes the photograph cache as an `Arc`.
+Today each step makes a `WorkspaceCache` of its node's workspace over the
+application's photograph cache, which is the same as keeping one, since it holds
+nothing else. Once it holds an index, the application has to keep one per
+workspace. A node would keep the key of its images and the state that its row
 shows, `none` or `current`, and `SiftIndex::forest` would move into the cache.
-*Open...* adopts a `.kdf` from any path today, and shows a stale one as stale. It
-could stay for a file whose [own key](#the-key) is the node's, and refuse any
-other. `none` then means that no run has needed an index yet. The *Cluster
-Patches* row would show `none` or `current` in the same way, from the
-[key](#the-key-of-the-cluster-patches) of the node's cluster patches.
-`AppState::sift_cache`, keyed by a node's image, could be a later kind of entry.
+*Open...* takes a `.kdf` from any path whose [own key](#the-key) is the node's,
+and refuses any other, which could stay. `none` then means that no run has needed
+an index yet. The *Cluster Patches* row would show `none` or `current` in the same
+way, from the [key](#the-key-of-the-cluster-patches) of the node's cluster
+patches. `AppState::sift_cache`, keyed by a node's image, could be a later kind of
+entry.
 
 **Python.** The class would be
 `WorkspaceCache(workspace_dir, photographs=None, build_missing=True)`.
 Bindings that are not ops, such as `embed_patches`, keep taking a
 `PhotographCache`. The op functions would take only the new class, since
 accepting both would be two interfaces for one thing. A script that passes
-`cache=PhotographCache()` to `sfmtool.ops` would have to change. So would one that
-passes `sift_index_file=` or calls `sift_index_path`, which both go. A run finds
+`cache=PhotographCache()` to `sfmtool.ops` would have to change. A run finds
 the index itself, and a caller who wants none switches that source off in the
 op's settings.
 
@@ -1746,15 +1677,8 @@ Each step is one PR and leaves every surface working.
    [workspace-cache.md](../core/workspace/workspace-cache.md) describes.
 2. **Rows by name.** This is built, as
    [gui/sift-index.md](../gui/sift-index.md#rows-and-images) describes.
-3. **The index moves to the workspace.** Add `SiftIndexKey`, and move the build to
-   core. In the same PR the viewer's *Build Index Files* writes the index at the
-   key's path and the viewer looks for it there, and so do the op runs of Python
-   and `sfm xform`, so that no surface looks where another does not write.
-   `sift_index_path`, `sift_index_staleness` and `sift_index_file=` go, `NotBuilt`
-   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, the
-   Python `search_descriptors` is given what it needs to match rows by name, and
-   the specs, the glossary and this repository's `.gitignore` change with it. This
-   step and step 2 do not need step 1.
+3. **The index moves to the workspace.** This is built, as
+   [gui/sift-index.md](../gui/sift-index.md) describes.
 4. **The index in the cache, built on demand.** Add `sift_index` with the open
    file, the kept key and the keypoints, and with `build_missing`. An op run that
    reads the index gets it from the cache, in the viewer and in Python, where the
@@ -1788,7 +1712,7 @@ Each step is one PR and leaves every surface working.
    writes the file through the cache, and *Resect Image*, *Create Track Here* and
    *Find Nearby Tracks* look for it at the key's path, so that none of them looks
    where the build does not write. A missing file is still answered as today: the
-   first refuses, and the others leave out the source. The rest of the staleness test
+   first refuses, and the others leave out the source. The staleness test
    goes, `sfm ws upgrade` skips `.sfm-cluster-patches/`, and `.gitignore` lists it.
    This needs step 4.
 9. ***Resect Image* on a worker**, as an op that takes the cluster patches from the
@@ -1825,16 +1749,15 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 
 ## Testing
 
+What tests cover of the key, the directory and the look for a file is in
+[gui/sift-index.md](../gui/sift-index.md#testing). The later steps add:
+
 - An index is opened once for two runs, and again after it is rebuilt.
-- Two reconstructions with the same images in another order have one key and
-  share one open index, and a hit names the right image in each.
-- Removing an image that has a `.sift` file, extracting a `.sift` file again with
-  another result, another `feature_prefix_dir` and another `.kdf` format version each
-  change the key. Moving the workspace, and adding an image without a `.sift` file, do
-  not.
+- Two reconstructions with the same images in another order share one open index,
+  and a hit names the right image in each.
 - An index of the older `.kdf` version that the reader still reads, under the name its
   own version gives, is not used, and a request builds a new one beside it. `sfm ws
-  upgrade` leaves both cache directories as they are.
+  upgrade` leaves the cluster patches' directory as it is.
 - A kept key changes when a `.sift` file does.
 - An index over more images than the reconstruction's is not used, and neither is a
   cluster-patches file over more images.
@@ -1849,12 +1772,7 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 - A request for a reconstruction that records `colmap` and has no `.sift` files
   answers `NoFeatures` and does not change the record.
 - Opening a reconstruction in the viewer writes no `.sift` file and no index.
-- The key computed from a built file is the one in its name, and a file under
-  another key's name is not used.
-- An index built in the workspace finds the workspace by its recorded
-  `relative_path`.
-- A `<stem>-sift-index.kdf` beside the `.sfmr` is neither read nor changed, and
-  neither is a `<stem>-cluster-patches.matches`.
+- A `<stem>-cluster-patches.matches` beside the `.sfmr` is neither read nor changed.
 - The key of the cluster patches changes with the index's key, with each setting of
   the build, with the workspace's `mipmap_options` and with the `.matches` format
   version. It does not change when a pose
@@ -1949,8 +1867,11 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
   proposal is `sfm ws clean [PATH] [--dry-run]`, which deletes the indexes and cluster
   patches that no `.sfmr` file of the workspace uses and the orphan mip level files
   ([Growth and cleanup](#growth-and-cleanup)).
-- **Do *Open...* and *Close Index Files* stay**, and does *Open...* take only a
-  file whose key is the node's?
+- **Do *Open...* and *Close Index Files* stay?** On the *SIFT Index* row *Open...*
+  takes only a file whose key is the node's, and *Close Index Files* keeps the node
+  without an index until a person opens or builds one
+  ([gui/sift-index.md](../gui/sift-index.md#opening-and-closing-by-hand)). A run
+  that finds its index in the cache would ignore both, unless the cache is told.
 - **Is *Resect Image* an op or a background task of its own?** The proposal is an op.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
   by `sfm cluster-patches` with other settings

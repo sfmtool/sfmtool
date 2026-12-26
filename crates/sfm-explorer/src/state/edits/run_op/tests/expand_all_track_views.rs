@@ -30,7 +30,7 @@ use sfmtool_params::serde_json::{json, Value};
 use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
 use crate::scene::{PointRef, ReconId, SceneNode};
-use crate::sift_index::tests::{hold_reversed_index, hold_rows_in_order, searchable, write_sift};
+use crate::sift_index::tests::{hold_reversed_index, searchable, write_sift};
 use crate::state::AppState;
 
 /// How many points the fixture keeps.
@@ -170,11 +170,11 @@ fn an_expansion_pushes_one_version_and_a_run_that_adds_nothing_one_of_the_same_v
         "{}",
         entry.text
     );
-    // The node holds no SIFT index, so the run was given that reason and
-    // asked the geometry alone.
+    // The node has no `.sift` file, so the run was given that reason and asked
+    // the geometry alone.
     assert!(
         entry.text.contains(
-            ", all from the geometry; the SIFT index was not asked: there is no index file"
+            ", all from the geometry; the SIFT index was not asked: no image has a .sift file"
         ),
         "{}",
         entry.text
@@ -255,16 +255,16 @@ fn the_setting_reaches_the_run() {
     assert!(strict < loose, "{strict} at a bar of 1, {loose} at 0");
 }
 
-/// A node with a current SIFT index gives the run that index. The fixture is
+/// A node with a SIFT index gives the run that index. The fixture is
 /// the SIFT index's own: a node in a temporary directory with a `.sift` file
 /// per image, one patch planted in three of them, and built, open index
 /// files. With the index the one source switched on, the run has candidates,
 /// which it can have only from the node's forest and the `.sift` keypoints
-/// the worker reads. Once a `.sift` file is extracted again the index the
-/// node holds is stale: the run is given that reason, asks no source and
+/// the worker reads. Once a `.sift` file is extracted again there is no index
+/// of the node's images: the run is given that reason, asks no source and
 /// changes nothing.
 #[test]
-fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
+fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut state, id, _) = searchable(dir.path());
     let index_alone = expand(json!({ "geometry": { "enabled": false } }));
@@ -285,9 +285,7 @@ fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
         entry.text
     );
 
-    // Image 2's features extracted again, and the index file opened again,
-    // as the node holds it after a check.
-    let path = state.sift_index(id).expect("built above").path.clone();
+    // Image 2's features extracted again, and the index looked for again.
     {
         let recon = state.node(id).expect("loaded").recon();
         write_sift(
@@ -297,20 +295,20 @@ fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
         );
     }
-    state.open_sift_index(id, path).expect("it opens");
-    assert!(state.sift_index(id).expect("open").stale_reason().is_some());
+    state.look_for_sift_index(id);
+    assert!(state.sift_index(id).is_none());
     let before = versions(&state);
     let base = Arc::clone(&state.scene[0].edited().base);
     state
         .start_op(id, &index_alone)
-        .expect("a stale index is not a refusal");
+        .expect("no index is not a refusal");
     state.finish_background_tasks();
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
     assert!(
         entry.text.contains(
             "(0 candidates); no source was asked: the geometry is switched off, and the SIFT \
-             index was not asked: the index file is stale"
+             index was not asked: the workspace has no index of these images"
         ),
         "{}",
         entry.text
@@ -322,10 +320,10 @@ fn the_node_s_sift_index_reaches_the_run_and_a_stale_one_is_reported() {
     );
 }
 
-/// A run reads the index's rows as the node's images of the same names. With
-/// the index the build writes, its report, with what it says of each point, is
-/// the one that taking each row for the image of its number gives; and so is
-/// the report over an index with its rows in another order. The fixture's
+/// A run reads the index's rows as the node's images of the same names. The
+/// index the build writes has the fixture's images in their order, and the
+/// report over it, with what it says of each point, is also the report over an
+/// index with its rows in another order. The fixture's
 /// evaluation takes in none of the candidates, so the reconstruction is not
 /// compared here: core's test of the run compares it
 /// (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`).
@@ -352,15 +350,16 @@ fn a_run_reads_the_index_s_rows_by_image_name() {
     let by_name = report(&mut state);
     assert!(by_name.0["candidates"].as_u64().expect("a count") > 0);
 
-    hold_rows_in_order(&mut state, id);
-    assert_eq!(report(&mut state), by_name);
+    let row_of_0 = |state: &AppState| state.sift_index(id).expect("open").rows.row(0);
+    assert_eq!(row_of_0(&state), Some(0));
     hold_reversed_index(&mut state, id, dir.path());
+    assert_ne!(row_of_0(&state), Some(0));
     assert_eq!(report(&mut state), by_name);
 }
 
 /// Only a run whose settings switch the SIFT index on reads anything of it.
 /// With a `.sift` file that cannot be read, under an index the node still
-/// holds as current, such a run fails and names the file, and a run with the
+/// holds, such a run fails and names the file, and a run with the
 /// source switched off finishes on the geometry. A cancel that arrives as the
 /// photographs' decode ends is answered before any keypoints are read.
 #[test]
@@ -373,8 +372,7 @@ fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
     let (state, id, _) = searchable(dir.path());
     let broken = state.scene[0].recon().sift_path_for_image(2);
     std::fs::write(&broken, b"not a .sift file").expect("written");
-    let index = state.sift_index(id).expect("built above");
-    assert_eq!(index.stale_reason(), None);
+    assert!(state.sift_index(id).is_some());
     let job = |params: Value| {
         let (_, job) = state
             .op_job(id, &expand(params))

@@ -710,7 +710,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           finds the patch near the pixel the warp gives, or at that pixel \
                           where it finds nothing; \
                           a camera image both propose has a candidate at each place. On a node \
-                          with no SIFT index or a stale one the index is not asked, the \
+                          with no SIFT index open the index is not asked, the \
                           geometry alone is, and the report says why; no index is built or \
                           opened here (build_index_files and open_index_files do that). The \
                           evaluation adds the candidates that clear the default thresholds of a \
@@ -1026,9 +1026,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           images in the same version, each in its place. The reply's \
                           images_moved counts the images that took a new index. Refused for a \
                           rig reconstruction and for one whose images are in that order \
-                          already. The node's SIFT index and cluster patches list the images in \
-                          the old order, so they read stale until built again. Undo puts the \
-                          old order back.",
+                          already. The node keeps its SIFT index. Its cluster patches list the \
+                          images in the old order, so they read stale until built again. Undo \
+                          puts the old order back.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),

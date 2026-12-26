@@ -1,40 +1,42 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The index files of a reconstruction: the two files beside its `.sfmr` that
-//! a bench search reads, and the one background operation that builds both.
+//! The index files of a reconstruction: the two files that a bench search
+//! reads, and the one background operation that builds both.
 //!
-//! See `specs/gui/index-files.md`. The two are the node's SIFT index,
-//! `<stem>-sift-index.kdf` ([`crate::sift_index`]), and its cluster-patches
-//! file, `<stem>-cluster-patches.matches` ([`crate::cluster_patches`]). The
-//! second is made from the first, so they are built by one operation, *Build
-//! Index Files*, and each keeps its own none / current / stale state beside
-//! the node. This module holds what belongs to the pair: the state word both
+//! See `specs/gui/index-files.md`. The two are the SIFT index its workspace has
+//! of its images, in `.sfm-sift-indexes/` ([`crate::sift_index`]), and its
+//! cluster-patches file, `<stem>-cluster-patches.matches` beside its `.sfmr`
+//! ([`crate::cluster_patches`]). The second is made from the first, so they are
+//! built by one operation, *Build Index Files*, and each has its own state
+//! beside the node. This module holds what belongs to the pair: the state word both
 //! use, the refusals of the build, the build's plan and job, and the look that
 //! opens both on sight.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use sfmtool_core::bench::{build_sift_index, BuildSiftIndexError, BuiltSiftIndex, SiftIndexKey};
 use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_core::patch::cluster_refine::MAX_PATCH_ELONGATION;
 use sfmtool_core::progress::Progress;
+use sfmtool_core::SfmrReconstruction;
 
 use crate::background::{Finished, IndexFilesEnd, Job, Operation};
 use crate::cluster_patches::{self, ClusterPlan};
 use crate::scene::{ReconId, SceneNode};
-use crate::sift_index::{self, BuildPlan};
+use crate::sift_index::normalized;
 use crate::state::AppState;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// Which of the three states one of a node's index files is in.
+/// Which state one of a node's index files is in.
 ///
-/// `none` is a node with no file at that path and none opened by hand;
-/// `current` is a file that answers for the node as it stands; anything else
-/// is `stale`. What "answers for the node" means is each file's own
-/// ([`crate::sift_index`], [`crate::cluster_patches`]).
+/// `none` is a node with no file open; `current` is a file that answers for the
+/// node as it stands; a cluster-patches file that does not is `stale`
+/// ([`crate::cluster_patches`]). A SIFT index is `none` or `current`
+/// ([`crate::sift_index`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IndexFileState {
     None,
@@ -60,11 +62,12 @@ pub(crate) enum Stopped {
     Failed(String),
 }
 
-/// What a node with no path on disk is told when it is asked for its search
-/// files.
+/// What a node with no path on disk is told when it is asked for its index
+/// files. The cluster patches are what needs the `.sfmr` file; the SIFT index
+/// goes in the workspace.
 pub(crate) fn unsaved_refusal(node: &SceneNode) -> String {
     format!(
-        "Save {} first: the index files are written beside the .sfmr file.",
+        "Save {} first: the cluster patches are written beside the .sfmr file.",
         node.label
     )
 }
@@ -108,8 +111,8 @@ impl AppState {
         })
     }
 
-    /// Why there is nowhere to put `id`'s index files, or `None` when there
-    /// is.
+    /// Why there is nowhere to put what a build of `id`'s index files writes,
+    /// or `None` when there is.
     pub(crate) fn index_files_home_refusal(&self, id: ReconId) -> Option<String> {
         let node = self.node(id)?;
         node.path.is_none().then(|| unsaved_refusal(node))
@@ -166,14 +169,20 @@ impl AppState {
     }
 
     /// The directory the SIFT Index row's *Open...* dialog for `id` opens in:
-    /// that of the `.kdf` open beside the node, else that of the node's own
-    /// file, where a build writes the index.
+    /// that of the `.kdf` the node holds open, else the workspace's index
+    /// directory where there is one, else that of the node's own file.
     ///
     /// `None`, leaving the platform's dialog where it last was, for a node
-    /// with neither, which only a test makes.
+    /// with none of these, which only a test makes.
     pub(crate) fn sift_index_dialog_directory(&self, id: ReconId) -> Option<PathBuf> {
-        let open = self.sift_index(id).map(|index| index.path.as_path());
-        self.index_file_dialog_directory(id, open)
+        if let Some(index) = self.sift_index(id) {
+            return self.index_file_dialog_directory(id, Some(&index.path));
+        }
+        let indexes = crate::sift_index::index_directory(self.node(id)?);
+        match indexes.is_dir() {
+            true => std::path::absolute(indexes).ok(),
+            false => self.index_file_dialog_directory(id, None),
+        }
     }
 
     /// The directory the Cluster Patches row's *Open...* dialog for `id` opens
@@ -199,16 +208,17 @@ impl AppState {
         beside.or_else(|| self.node(id).and_then(SceneNode::file_directory))
     }
 
-    /// Build `id`'s index files on a worker thread: its SIFT index, then its
-    /// cluster-patches file from that index, each written at the node's own
-    /// path beside the `.sfmr` and opened.
+    /// Build `id`'s index files on a worker thread: the SIFT index of its
+    /// images, written in its workspace at the path its key names, then its
+    /// cluster-patches file from that index, written beside the `.sfmr`; and
+    /// open both.
     ///
-    /// **A current index is kept when only the cluster patches are not
-    /// current.** When the index open beside the node is current, is at the
-    /// node's own index path, and the cluster-patches file is not current, the
-    /// build skips the index and makes the cluster patches from the index that
-    /// is open. Every other build writes both, so a node whose two files are
-    /// current rebuilds both.
+    /// **An open index is kept when only the cluster patches are not current.**
+    /// When the node holds the workspace's index of its images and the
+    /// cluster-patches file is not current, the build skips the index and makes
+    /// the cluster patches from the one that is open. Every other build writes
+    /// both, so a node whose two files are current rebuilds both, each in the
+    /// place it was.
     pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<Option<u64>, String> {
         let outcome = self.build_index_files_job(id).and_then(|job| {
             self.start_background_task(Operation::BUILD_INDEX_FILES, id, job)
@@ -233,15 +243,18 @@ impl AppState {
         let node = self
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        let own = sift_index::index_path(node);
-        let keep = self.sift_index_state(id) == IndexFileState::Current
-            && self.cluster_patches_state(id) != IndexFileState::Current;
+        let recon = &node.history.current().base;
+        let keep = self.cluster_patches_state(id) != IndexFileState::Current;
         let index = match self.sift_index(id) {
-            Some(open) if keep && Some(&open.path) == own.as_ref() => IndexSource::Keep {
-                path: open.path.clone(),
-                forest: Arc::clone(&open.forest),
-            },
-            _ => IndexSource::Build(Box::new(BuildPlan::of(node)?)),
+            Some(open)
+                if keep && open.path == normalized(&open.key.index_path(&recon.workspace_dir)) =>
+            {
+                IndexSource::Keep {
+                    path: open.path.clone(),
+                    forest: Arc::clone(&open.forest),
+                }
+            }
+            _ => IndexSource::Build(Arc::clone(recon)),
         };
         let plan = IndexFilesPlan {
             label: node.label.clone(),
@@ -251,33 +264,35 @@ impl AppState {
         Ok(Box::new(move |progress| build(plan, progress)))
     }
 
-    /// Install what a index-files build produced: the index it wrote, if it
+    /// Install what an index-files build produced: the index it wrote, if it
     /// wrote one, and the cluster-patches file, if it wrote that.
     ///
-    /// Each is classified by the same function an opened file goes through,
-    /// rather than taken as current because the build just made it.
+    /// Each is judged by the rule an opened file is, rather than taken as the
+    /// node's because the build just made it.
     pub(crate) fn install_index_files(
         &mut self,
         id: ReconId,
-        index: Option<(PathBuf, Arc<LazyKdForestU8>)>,
+        index: Option<WrittenIndex>,
         cluster_patches: Option<PathBuf>,
     ) {
-        if let Some((path, forest)) = index {
-            self.install_sift_index(id, path, forest);
+        if let Some(index) = index {
+            self.install_sift_index(id, &index.path, index.key, index.forest);
         }
         if let Some(path) = cluster_patches {
             self.install_cluster_patches(id, path);
         }
     }
 
-    /// Open `id`'s index files: the named files, or the node's own where a
-    /// path is not named.
+    /// Open `id`'s index files: the named files, or, where a path is not named,
+    /// the workspace's SIFT index of the node's images and the cluster patches
+    /// beside its `.sfmr`.
     ///
-    /// A named file has to open, and the step is refused naming it when it
-    /// does not. A file that is not named is opened when it is at the node's
-    /// own path, and reads `none` when it is not there. Opening again is how a
-    /// person asks about files that changed on disk under a running viewer,
-    /// since the viewer does not watch them. Refused when neither file opened.
+    /// A named file has to open, and a named index has to be one of the node's
+    /// images, and the step is refused naming it when it does not. A file that
+    /// is not named is opened when it is there, and reads `none` when it is
+    /// not. Opening again is how a person asks about files that changed on disk
+    /// under a running viewer, since the viewer does not watch them. Refused
+    /// when neither file is there.
     pub(crate) fn open_index_files(
         &mut self,
         id: ReconId,
@@ -288,31 +303,20 @@ impl AppState {
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
         let label = node.label.clone();
-        let named_index = sift_index.is_some();
         let named_patches = cluster_patches.is_some();
-        let index = sift_index.or_else(|| sift_index::index_path(node).filter(|p| p.is_file()));
         let patches = cluster_patches
             .or_else(|| cluster_patches::cluster_patches_path(node).filter(|p| p.is_file()));
-        if index.is_none() && patches.is_none() {
-            return Err(match self.index_files_home_refusal(id) {
-                Some(why) => why,
-                None => format!("No index file of {label} is there to open."),
-            });
-        }
         // The index first: the cluster patches are judged against it.
-        match index {
-            Some(path) => {
-                if let Err(why) = self.open_sift_index(id, path) {
-                    if named_index {
-                        return Err(why);
-                    }
-                    self.sift_indexes.insert(id, None);
-                    self.action_log.fail(crate::action_log::Kind::Bench, why);
-                }
+        if let Some(path) = sift_index {
+            self.open_sift_index(id, path)?;
+        } else if let Some(looked) = self.looked_for_sift_index(id) {
+            if matches!(looked.index, Ok(None)) && patches.is_none() {
+                return Err(match self.index_files_home_refusal(id) {
+                    Some(why) => why,
+                    None => format!("No index file of {label} is there to open."),
+                });
             }
-            None => {
-                self.sift_indexes.insert(id, None);
-            }
+            self.hold_looked(id, looked);
         }
         match patches {
             Some(path) => {
@@ -334,8 +338,9 @@ impl AppState {
     /// Let go of both of `id`'s index files, leaving the files where they
     /// are.
     ///
-    /// Remembered as misses, so the next frame that draws the rows does not
-    /// open them again. Refused when neither is open.
+    /// Remembered, so the next frame that draws the rows does not open them
+    /// again; they are opened again by a build or by opening. Refused when
+    /// neither is open.
     pub(crate) fn close_index_files(&mut self, id: ReconId) -> Result<(), String> {
         let node = self
             .node(id)
@@ -353,7 +358,7 @@ impl AppState {
         if paths.is_empty() {
             return Err(format!("No index file is open beside {label}."));
         }
-        self.sift_indexes.insert(id, None);
+        self.close_sift_index(id);
         self.cluster_patches.insert(id, None);
         self.action_log.record(
             crate::action_log::Kind::Bench,
@@ -369,11 +374,18 @@ impl AppState {
     }
 }
 
+/// A SIFT index a build wrote, open, as the frame installs it.
+pub(crate) struct WrittenIndex {
+    pub(crate) path: PathBuf,
+    pub(crate) key: SiftIndexKey,
+    pub(crate) forest: Arc<LazyKdForestU8>,
+}
+
 /// Where the index the cluster patches are made from comes from.
 enum IndexSource {
-    /// Built by this job, and then opened.
-    Build(Box<BuildPlan>),
-    /// The current index already open beside the node.
+    /// Built by this job, of this value's images, and then opened.
+    Build(Arc<SfmrReconstruction>),
+    /// The index the node already holds open.
     Keep {
         path: PathBuf,
         forest: Arc<LazyKdForestU8>,
@@ -399,33 +411,38 @@ fn build(plan: IndexFilesPlan, progress: &Progress<'_>) -> Finished {
         index,
         cluster,
     } = plan;
-    let (built, index_path, forest, cluster_share) = match index {
+    let (written, index_path, forest, cluster_share) = match index {
         IndexSource::Keep { path, forest } => (None, path, forest, *progress),
-        IndexSource::Build(index_plan) => {
+        IndexSource::Build(recon) => {
             let [index_share, cluster_share] = progress.split([INDEX_SHARE, CLUSTER_SHARE]);
-            let built = match sift_index::build_index(*index_plan, &index_share) {
+            let built = match build_sift_index(&recon, &index_share) {
                 Ok(built) => built,
-                Err(Stopped::Cancelled) => return Finished::Cancelled,
-                Err(Stopped::Failed(why)) => return Finished::Failed(why),
+                Err(BuildSiftIndexError::Cancelled) => return Finished::Cancelled,
+                Err(why) => return Finished::Failed(why.to_string()),
             };
-            let text = format!(
-                "the SIFT index {} with {} descriptors of {} images",
-                built.path.display(),
-                built.descriptors,
-                built.images
-            );
-            let forest = Arc::new(built.forest);
-            (
-                Some((built.path.clone(), Arc::clone(&forest), text)),
-                built.path,
+            let BuiltSiftIndex {
+                path,
+                key,
                 forest,
-                cluster_share,
-            )
+                descriptors,
+                images,
+            } = built;
+            let path = normalized(&path);
+            let text = format!(
+                "the SIFT index {} with {descriptors} descriptors of {images} images",
+                path.display()
+            );
+            let forest = Arc::new(forest);
+            let index = WrittenIndex {
+                path: path.clone(),
+                key,
+                forest: Arc::clone(&forest),
+            };
+            (Some((index, text)), path, forest, cluster_share)
         }
     };
     let made = cluster_patches::build(cluster, &forest, &index_path, &cluster_share);
-    let index_text = built.as_ref().map(|(_, _, text)| text.clone());
-    let index = built.map(|(path, forest, _)| (path, forest));
+    let (index, index_text) = written.unzip();
     match made {
         Ok(summary) => {
             let patches = format!(
@@ -444,7 +461,7 @@ fn build(plan: IndexFilesPlan, progress: &Progress<'_>) -> Finished {
                 }
                 None => format!(
                     "Built the index files of {label}: {patches}, from the SIFT index {} \
-                     that was already current",
+                     that was already there",
                     index_path.display()
                 ),
             };

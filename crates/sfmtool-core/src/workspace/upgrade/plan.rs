@@ -7,11 +7,13 @@
 //! Nothing here writes. A dry run is these two phases and the report they
 //! give; a run goes on from the [`Plan`] to the rewrite in the parent module.
 
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use rayon::prelude::*;
 
 use super::{UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError, WORKSPACE_FILE_NAME};
+use crate::bench::SIFT_INDEX_DIR_NAME;
 use crate::progress::Progress;
 use crate::workspace::WORKSPACE_VERSION;
 
@@ -141,7 +143,9 @@ struct Walk {
 /// Walk the tree at `root` for the files the upgrade reads, nested
 /// workspaces included, which it lists. It does not enter a symbolic link or
 /// junction to a directory, whose target may be outside the tree, or lead
-/// back into it; it lists each.
+/// back into it; it lists each. It does not enter a directory of SIFT indexes
+/// either: an index's name holds the format version it was written in, so one
+/// rewritten under its name would not be found.
 fn walk(root: &Path, progress: &Progress<'_>) -> Result<Walk, UpgradeWorkspaceError> {
     let mut found = Walk::default();
     let mut stack = vec![root.to_path_buf()];
@@ -168,6 +172,9 @@ fn walk(root: &Path, progress: &Progress<'_>) -> Result<Walk, UpgradeWorkspaceEr
                 continue;
             }
             if file_type.is_dir() {
+                if path.file_name() == Some(OsStr::new(SIFT_INDEX_DIR_NAME)) {
+                    continue;
+                }
                 if path.join(WORKSPACE_FILE_NAME).is_file() {
                     found.nested_workspaces.push(path.clone());
                 }

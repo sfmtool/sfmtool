@@ -1,27 +1,29 @@
 # Index Files
 
-A reconstruction's **index files** are the two files beside its `.sfmr` that a
-bench search reads: its **SIFT index**, `<stem>-sift-index.kdf`, which holds
-every SIFT descriptor of the capture arranged for nearest-neighbour queries, and
-its **cluster patches**, `<stem>-cluster-patches.matches`, which holds those
-descriptors clustered into candidate tracks and each cluster refined into a
-patch. The second is made from the first, so the viewer builds both with one
-operation, *Build Index Files*, keeps each one's none / current / stale state
-beside the node, and shows both in one group of the Scene tree. The index has
-a spec of its own, [sift-index.md](sift-index.md); this one covers the pair,
-the operation that builds them, and the cluster-patches file.
+A reconstruction's **index files** are the two files that a bench search reads:
+its **SIFT index**, a `.kdf` in its workspace that holds every SIFT descriptor of
+its images arranged for nearest-neighbour queries, and its **cluster patches**,
+`<stem>-cluster-patches.matches` beside its `.sfmr`, which holds those descriptors
+clustered into candidate tracks and each cluster refined into a patch. The second
+is made from the first, so the viewer builds both with one operation, *Build Index
+Files*, keeps each one's state per node, and shows both in one group of the Scene
+tree. The index has a spec of its own, [sift-index.md](sift-index.md); this one
+covers the pair, the operation that builds them, and the cluster-patches file.
 
 ## Where the files live
 
-The index files of `<dir>/<stem>.sfmr` are `<dir>/<stem>-sift-index.kdf` and
-`<dir>/<stem>-cluster-patches.matches`: siblings of the reconstruction file,
-named after its stem, so two reconstructions saved in one directory have two
-pairs. Both paths are spelled in the platform's own separator, whether the files were
-built or opened by a path spelled another way, for the reason
-the index's is ([sift-index.md](sift-index.md) § "Building one"). A node with no
-path on disk has nowhere to put them, and every entry that would build them is
-greyed with *"Save ‹label› first: the index files are written beside the .sfmr
-file."*
+The SIFT index is `<workspace>/.sfm-sift-indexes/<key>.kdf`, named by the images
+it is of and the content of their `.sift` files, so reconstructions of one
+workspace with the same images share it
+([sift-index.md](sift-index.md#where-the-file-lives)). The cluster patches of
+`<dir>/<stem>.sfmr` are `<dir>/<stem>-cluster-patches.matches`: a sibling of the
+reconstruction file, named after its stem, so two reconstructions saved in one
+directory have a file each. Both paths are spelled in the platform's own
+separator, whether the files were built or opened by a path spelled another way,
+for the reason the index's is ([sift-index.md](sift-index.md) § "Building one"). A
+node with no path on disk has nowhere to put its cluster patches, and every entry
+that would build the pair is greyed with *"Save ‹label› first: the cluster patches
+are written beside the .sfmr file."*
 
 The cluster-patches file is a `.matches` file with a clusters section and a
 cluster-patches section
@@ -36,12 +38,12 @@ match its images to a reconstruction's by name
 ## What reads them
 
 Three steps read the files, and each reads a file **only while it is
-`current`**; a file in either other state is treated as absent.
+`current`**; one that is `none` or `stale` is treated as absent.
 
-- **The descriptor search** (`search_bench_track_descriptors`, Track View's
-  row menu) queries the SIFT index, and is refused naming the index's own state
-  when it is not current ([sift-index.md](sift-index.md)); with no index open,
-  the refusal ends on what makes one (§ "Naming the first missing step").
+- **The descriptor search** (`search_bench_track_descriptors`, Track View's row
+  menu) queries the SIFT index ([sift-index.md](sift-index.md)). With no index
+  open it is refused, and the refusal ends on what makes one (§ "Naming the first
+  missing step").
 - **Create Track Here** (Image Detail's menu entry and its Control+Shift click,
   and `create_track_at_pixel` on the wire) reads both: the cluster patches for
   the track-at-pixel cascade's clusters member, and the SIFT index, with every
@@ -66,17 +68,16 @@ Three steps read the files, and each reads a file **only while it is
 
 ## none, current, stale
 
-Each file is in one of three states, with the words the index uses:
+The words for a file's state are the same for both:
 
 | State | Meaning |
 |-------|---------|
-| `none` | No file at the node's path for it, and none opened by hand. |
+| `none` | No file is open: none is where it is looked for and none was opened by hand, or it was closed. |
 | `current` | The file answers for this node as it stands. |
-| `stale` | Anything else, with a sentence naming the first discrepancy. |
+| `stale` | Anything else, with a sentence naming the first discrepancy. Only the cluster patches can be. |
 
-What makes the index current is [sift-index.md](sift-index.md) § "none,
-current, stale": its image table is the node's, row for row, and every image's
-`.sift` content hash is the one on disk now.
+A SIFT index is found by a key of the node's images and their `.sift` files, so one
+that is there is current ([sift-index.md](sift-index.md) § "none and current").
 
 ### When the cluster patches are stale
 
@@ -87,26 +88,27 @@ first that does not:
    clusters and no refinement holds clusters that were never refined.
 2. Its image table has as many rows as the node has images.
 3. Row `i` of its image table names the node's image `i`. A cluster member
-   names its image by row, so the rows have to be the node's, in its order, as
-   the index's do.
+   names its image by row, so the rows have to be the node's, in its order.
 4. It records the content hash of the index it was made from, under
    `matching_options.index_content_xxh128`.
-5. An index is open beside the node.
+5. The node has an index open.
 6. That index's content hash is the one the file records.
-7. That index is current.
 
-The last four are the rule that ties the pair together: **a cluster-patches
+The last three are the rule that ties the pair together: **a cluster-patches
 file is only as current as the index it was made from.** The file records which
 index that was by the `.kdf`'s whole-content hash
 (`KdfFile::content_xxh128`), which covers every section of the index, so a
 recorded hash equal to the open index's means the clusters were made from the
-descriptors that index holds. Whether those descriptors are still the ones in
-the `.sift` files is the index's own third test, which the cluster patches
-inherit through test 7 rather than read the `.sift` files a second time. So
-features extracted again make both files stale; a second index opened in place
-of the first makes the cluster patches stale and leaves the index current; and
-an index that is closed or missing leaves nothing to say what the clusters were
-made from.
+descriptors that index holds. That those are the ones in the `.sift` files is what
+the index's key says, so the `.sift` files are not read a second time for it. So
+features extracted again make the cluster patches stale, for want of an index
+until one is built and for being made from another after; and an index that is
+closed or missing leaves nothing to say what the clusters were made from.
+
+Each index has a content hash of its own, which also covers the workspace's
+location and the build's settings. A file made from an index that sfmtool 0.3 to
+0.4.1 wrote beside the `.sfmr` reads stale beside the workspace's index of the same
+images, and a build replaces it.
 
 A cluster-patches file written by the command-line steps records the index's
 file name under `index` and no content hash, so it reads stale by test 4 when
@@ -114,21 +116,20 @@ opened here; a build replaces it with one that records both.
 
 ### When the question is asked
 
-The cluster patches' state is derived when the file is opened or built, and
-again when either of two things has moved since: the node's image set (a
-version that adds, removes, renames or reorders an image, or that moves the
-workspace definition's `feature_prefix_dir`), or the index open
-beside the node (a different path, a different content hash, or a change
-between current and stale). The index's open, build, close and re-derivation
-each ask the cluster patches again. The facts the verdict needs, the file's
-image names and the hash it records, are read when the file opens, so asking
-again reads no file. It is never asked per frame, and a file changed on disk
-under a running viewer is found by opening it again or rebuilding.
+The cluster patches' state is derived when the file is opened or built, and again
+when either of two things has moved since: the node's image set (a version that
+adds, removes, renames or reorders an image, or that moves the workspace
+definition's `feature_prefix_dir`), or the index the node holds open (a different
+path or a different content hash). The index's open, build and close, and each
+look for it, ask the cluster patches again. The facts the verdict needs, the
+file's image names and the hash it records, are read when the file opens, so
+asking again reads no file. It is never asked per frame, and a file changed on
+disk under a running viewer is found by opening it again or rebuilding.
 
 ## Opening on sight
 
 `AppState::refresh_index_files` looks for the index and then the cluster
-patches at the node's own paths, when the Scene tree draws, when Track View
+patches, each where a build writes it, when the Scene tree draws, when Track View
 draws, and when the first item goes onto the node's bench. The index opens
 without decoding a tree or a descriptor block; the cluster patches are read for
 their metadata and image names only, two JSON entries of the archive
@@ -144,25 +145,24 @@ said about it.
 ## Building them
 
 *Build Index Files* is one background task, `Build index files`
-([background-tasks.md](background-tasks.md)), that writes the index and then
-the cluster patches from it, each at the node's own path, replacing what is
-there, and opens both. It is live on a node that has been saved, whose images
-have at least one `.sift` file, and that nothing is running on
-(`AppState::build_index_files_refusal`). A node whose images have no `.sift`
-file gets them from *Build SIFT Files*, the entry above it (§ "Building the
-.sift files"), and the refusal for want of them ends naming that entry, or why
-it cannot build them (§ "Naming the first missing step").
+([background-tasks.md](background-tasks.md)), that writes the index and then the
+cluster patches from it, the first in the workspace at the path its key names and
+the second beside the `.sfmr`, replacing what is there, and opens both. It is live
+on a node that has been saved, whose images have at least one `.sift` file, and
+that nothing is running on (`AppState::build_index_files_refusal`). A node whose
+images have no `.sift` file gets them from *Build SIFT Files*, the entry above it
+(§ "Building the .sift files"), and the refusal for want of them ends naming that
+entry, or why it cannot build them (§ "Naming the first missing step").
 
-**A current index is kept when the cluster patches are the file that is
-missing or out of date.** When the index open beside the node is at the node's
-own index path and current, and the cluster patches are not current, the build
-skips the index and makes the cluster patches from the index that is open, and
-its Action Log row says the index was already current. Every other build
-writes both, so a node whose two files are current rebuilds both, and a node
-whose index is stale gets cluster patches made from the index the same build
-has just written. The entry reads *Build Index Files* when the node has
-neither file open and *Rebuild Index Files* when it has either
-(`AppState::index_files_build_label`).
+**An open index is kept when the cluster patches are the file that is missing or
+out of date.** When the node holds the workspace's index of its images open, and
+the cluster patches are not current, the build skips the index and makes the
+cluster patches from the index that is open, and its Action Log row says the index
+was already there. Every other build writes both, so a node whose two files are
+current rebuilds both, each in its place, and a node with no index open gets
+cluster patches made from the index the same build has just written. The entry
+reads *Build Index Files* when the node has neither file open and *Rebuild Index
+Files* when it has either (`AppState::index_files_build_label`).
 
 ### The phases
 
@@ -283,9 +283,9 @@ observations are `.sift` feature indexes: those indexes name features of the
 files the node was made from, and a new folder would not hold them, so the
 sentence suggests converting the node to embedded patches.
 
-**What it refreshes.** However the build ends, an open SIFT index of the node
-is classified again, since whether it is current depends on the `.sift`
-files' content hashes, and that asks the cluster patches again too. The node
+**What it refreshes.** However the build ends, the node's SIFT index is looked for
+again, since its key holds the `.sift` files' content hashes, and that asks the
+cluster patches again too. An index that was closed stays closed. The node
 is also reported to the frame in `Polled::installed`, as a node with a new
 version is, so Track View drops its cached answer to whether there are
 `.sift` files to index and Image Detail drops its feature overlay. Its Action
@@ -307,7 +307,7 @@ Here*'s refusal when every member refuses, and the descriptor search with no
 index open all end on it:
 
 - On a node with no path on disk, the *save first* sentence, *"Save ‹label›
-  first: the index files are written beside the .sfmr file."*
+  first: the cluster patches are written beside the .sfmr file."*
 - On a node none of whose images has a `.sift` file, *"No .sift file of
   ‹label› could be found to index: Build SIFT Files and then Build Index Files
   (the Index Files row in the Scene tree) make it."*, each entry under its
@@ -343,24 +343,25 @@ files under it ([scene-graph.md](scene-graph.md) § "Tree rows"):
       Cluster Patches  5,117 clusters
 ```
 
-The group row counts how many of the two are current, in the warning colour
-when either is stale and dimmed when neither is there. Each child reads its
-size when current, `stale` in the warning colour, `none` dimmed, and
+The group row counts how many of the two are current, in the warning colour when
+the cluster patches are stale and dimmed when neither is there. Each child reads
+its size when current, `stale` in the warning colour, `none` dimmed, and
 `building...` while the build runs; its hover carries its file, its counts, and
 the sentence naming the first discrepancy, or where a build would write it. The
-group row's menu carries *Build Index Files* and *Close Index Files*; each
-child's carries those two with an *Open...* for its own kind of file between
-them, a `.kdf` for the index and a `.matches` for the cluster patches. Each
-*Open...* is the platform's native open dialog, filtered to its kind of file and
-opening in the directory of the file of that kind open beside the node, else in
-that of the node's `.sfmr`, where a build writes both
-(`AppState::sift_index_dialog_directory`,
-`AppState::cluster_patches_dialog_directory`). A dismissed dialog opens
-nothing and logs nothing. Every
-one of these menus, and the reconstruction row's, carries *Build SIFT Files*
-directly above *Build Index Files* (§ "Building the .sift files"). A file
-opened by hand is adopted whatever its state, and its row says why a stale one
-will not do.
+group row's menu carries *Build Index Files* and *Close Index Files*; each child's
+carries those two with an *Open...* for its own kind of file between them, a
+`.kdf` for the index and a `.matches` for the cluster patches. Each *Open...* is
+the platform's native open dialog, filtered to its kind of file and opening in the
+directory of the file of that kind that is open. With none open, the index's opens
+in the workspace's `.sfm-sift-indexes` where there is one, and otherwise both in
+the directory of the node's `.sfmr` (`AppState::sift_index_dialog_directory`,
+`AppState::cluster_patches_dialog_directory`). A dismissed dialog opens nothing
+and logs nothing. Every one of these menus, and the reconstruction row's, carries
+*Build SIFT Files* directly above *Build Index Files* (§ "Building the .sift
+files"). A cluster-patches file opened by hand is adopted whatever its state, and
+its row says why a stale one will not do. A `.kdf` that is not an index of the
+node's images is refused ([sift-index.md](sift-index.md) § "Opening and closing by
+hand").
 
 ## The interface
 
@@ -371,7 +372,8 @@ index in [sift_index.rs](../../crates/sfm-explorer/src/sift_index.rs), each file
 held per node on `AppState`.
 
 ```rust
-/// The state word both files use, on the rows and on the wire.
+/// The state word both files use, on the rows and on the wire. An index is
+/// never `Stale`.
 pub(crate) enum IndexFileState { None, Current, Stale }
 
 pub(crate) const BUILD_INDEX_FILES: &str = "Build Index Files";
@@ -381,7 +383,7 @@ pub(crate) const REBUILD_INDEX_FILES: &str = "Rebuild Index Files";
 pub(crate) fn cluster_patches_path(node: &SceneNode) -> Option<PathBuf>;
 
 impl AppState {
-    /// The look and the re-derivation for both files, in that order.
+    /// The look for both files, the index first.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
     /// The sentence a refusal that wants the index files ends on: the first
@@ -391,13 +393,13 @@ impl AppState {
     pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
     /// The build's work, owning what it reads, for the starter and the tests.
     pub(crate) fn build_index_files_job(&self, id: ReconId) -> Result<Job, String>;
-    /// Opens the named files, or the node's own where none is named.
+    /// Opens the named files, or those a build writes where none is named.
     pub(crate) fn open_index_files(&mut self, id: ReconId, sift_index: Option<PathBuf>,
                                     cluster_patches: Option<PathBuf>) -> Result<(), String>;
     pub(crate) fn close_index_files(&mut self, id: ReconId) -> Result<(), String>;
-    /// Where each row's *Open...* dialog opens: beside the file of its kind
-    /// open beside the node, else beside the `.sfmr`; `None` for a node with
-    /// neither.
+    /// Where each row's *Open...* dialog opens: beside the open file of its
+    /// kind, else, for the index, in the workspace's index directory, else
+    /// beside the `.sfmr`; `None` for a node with none of these.
     pub(crate) fn sift_index_dialog_directory(&self, id: ReconId) -> Option<PathBuf>;
     pub(crate) fn cluster_patches_dialog_directory(&self, id: ReconId) -> Option<PathBuf>;
 
@@ -444,10 +446,10 @@ impl AppState {
 ```
 
 `open_index_files` requires a named file to open and refuses the step when it
-does not; a file that is not named is opened when it is at the node's own path
-and reads `none` otherwise, and the step is refused when neither file opened.
+does not; a file that is not named is looked for where a build writes it and
+reads `none` when it is not there, and the step is refused when neither file is.
 Opening again is how a person asks about files changed on disk. Closing lets go
-of both and remembers the misses, so the next frame does not open them again.
+of both and remembers it, so the next frame does not open them again.
 None of the three, and not the build, is a version.
 
 ## The wire
@@ -470,8 +472,9 @@ entry per file:
 ```json
 {
   "sift_index": {
-    "state": "current", "path": "/runs/demo-sift-index.kdf",
-    "descriptors": 37167, "images": 17, "stale_reason": null
+    "state": "current",
+    "path": "/runs/.sfm-sift-indexes/5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf",
+    "descriptors": 37167, "images": 17
   },
   "cluster_patches": {
     "state": "current", "path": "/runs/demo-cluster-patches.matches",
@@ -480,75 +483,75 @@ entry per file:
 }
 ```
 
-`path` is the file that is open, or the node's own path for it when none is;
-the counts are `null` when nothing is open.
+`path` is the file that is open. With none open it is `null` for the index, whose
+name depends on what the `.sift` files hold when a build reads them, and the path a
+build would write for the cluster patches. The counts are `null` when nothing is
+open.
 
 ## Testing
 
 [cluster_patches/tests.rs](../../crates/sfm-explorer/src/cluster_patches/tests.rs)
 and [index_files/tests.rs](../../crates/sfm-explorer/src/index_files/tests.rs),
 headless over the index's workspace fixture, which writes a `.sift` file and a
-photograph per image. Covered: the cluster-patches path being the `.sfmr`'s
-stem beside it in one convention, and absent on an unsaved node; a build
-writing a file with both sections, the node's images in its order and the
-index's content hash, that reads current; **the file equalling, array for array
-and bit for bit, the two command-line steps re-derived independently from the
-same index and photographs** -- the self-join and clustering as the binding ran
-them, the detections read from the `.sift` files, the photographs read through
-a cache of their own as `sfm cluster-patches` reads them, the refinement in one
-call with the options it passes -- with photographs whose patches pin a
-position, so members are measured, both in core and out of core (the
-demo's 1920 x 1080 photographs in no workspace and in one, the two reading
-the same stored levels); an index with its rows in another order giving the same
-clusters, and one that lacks an image's features refused; each staleness cause with its
-own sentence -- a stale index, another index open, no index open, a version
-that removes an image, a file over other images, a clusters file with no
-patches section; the look at an absent file being silent and remembered, and a
-later session opening both files on sight with rows of the viewer's own. The
-build: its label reading *Build* then *Rebuild*; one build making both files
-current; a current index kept, byte for byte, while the missing cluster patches
-are made; a stale index rebuilding both; fractions in both halves under all
-eight phases, ending at the end; a cancel in the cluster half handing back the
-index it wrote and writing no cluster patches; a missing photograph failing the
-cluster half naming the file; files opened by a path spelled another way kept
-spelled as the build spells them; the open and the close refusing when there is
-nothing to do; and each *Open...* dialog's directory: beside the `.sfmr` with
-nothing open, beside a file of its kind opened from another directory while the
-other row's stays beside the `.sfmr`, and none for a node from no file. The
-remedy: on a node with no `.sift` file, Resect Image's
-refusal, the search's and Create Track Here's note naming the `.sift` build
-before the index build, and the index build's own refusal ending on the `.sift`
-build; on version 1 `sfmtool` settings, naming neither build; and with a
-`.sift` file, the build alone, as *Rebuild* once a stale cluster-patches file
-is open. The rows are tested in
+photograph per image. Covered: the cluster-patches path being the `.sfmr`'s stem
+beside it in one convention, and absent on an unsaved node; a build writing a file
+with both sections, the node's images in its order and the index's content hash,
+that reads current; **the file equalling, array for array and bit for bit, the two
+command-line steps re-derived independently from the same index and photographs**
+-- the self-join and clustering as the binding ran them, the detections read from
+the `.sift` files, the photographs read through a cache of their own as `sfm
+cluster-patches` reads them, the refinement in one call with the options it passes
+-- with photographs whose patches pin a position, so members are measured, both in
+core and out of core (the demo's 1920 x 1080 photographs in no workspace and in
+one, the two reading the same stored levels); an index with its rows in another
+order giving the same clusters, and one that lacks an image's features refused;
+each staleness cause with its own sentence -- features extracted again, another
+index open, no index open, a version that removes an image, a file over other
+images, a clusters file with no patches section; the look at an absent file being
+silent and remembered, and a later session opening both files on sight with rows
+of the viewer's own. The build: its label reading *Build* then *Rebuild*; one
+build making both files current; an open index kept, byte for byte, while the
+missing cluster patches are made; both made after the features changed, the index
+beside the first one; fractions in both halves under all eight phases, ending at
+the end; a cancel in the cluster half handing back the index it wrote and writing
+no cluster patches; a missing photograph failing the cluster half naming the file;
+files opened by a path spelled another way kept spelled as the build spells them;
+the open and the close refusing when there is nothing to do; and each *Open...*
+dialog's directory: beside the `.sfmr` with nothing there, in the workspace's
+index directory once a build made it, beside a file of its kind opened from
+another directory while the other row's stays, and none for a node from no file.
+The remedy: on a node with no `.sift` file, Resect Image's refusal, the search's
+and Create Track Here's note naming the `.sift` build before the index build, and
+the index build's own refusal ending on the `.sift` build; on version 1 `sfmtool`
+settings, naming neither build; and with a `.sift` file, the build alone, as
+*Rebuild* once a stale cluster-patches file is open. The rows are tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs), the
 wire in [mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs)
-(the `index_files` object on `get_bench` and `get_scene`, the three tools, and
-a build over a node whose cluster patches are missing keeping its index).
+(the `index_files` object on `get_bench` and `get_scene`, the three tools, and a
+build over a node whose cluster patches are missing keeping its index).
 
 The `.sift` build is tested in
-[sift_files/tests.rs](../../crates/sfm-explorer/src/sift_files/tests.rs), over
-a node whose workspace holds a seoul_bull photograph per image: the label
-reading the switch on a `colmap` node and the build on an `sfmtool` one; the
-refusals without a workspace and for a switch over feature indexes; a build
-on an `sfmtool` node writing every file at the node's own prefix, pushing no
-version, reporting the node in `Polled::installed` and making *Build Index
-Files* live, and a second build skipping every file; a switch pushing one
-version with the default options and prefix, leaving `.sfm-workspace.json`
-as it was, and undone by Undo; a cancelled switch pushing nothing; an
-open index going stale, without being opened again, when a build rewrites a
-`.sift` file under it; and an open index judged again when the switch is
-undone, stale over the old prefix and current again after the redo; and the
-refusal of a version 1 `sfmtool` definition, on embedded patches and on
-feature indexes, naming sfmtool 0.4.1 and writing nothing. The
-entry's place above *Build Index Files* is tested in
+[sift_files/tests.rs](../../crates/sfm-explorer/src/sift_files/tests.rs), over a
+node whose workspace holds a seoul_bull photograph per image: the label reading
+the switch on a `colmap` node and the build on an `sfmtool` one; the refusals
+without a workspace and for a switch over feature indexes; a build on an `sfmtool`
+node writing every file at the node's own prefix, pushing no version, reporting
+the node in `Polled::installed` and making *Build Index Files* live, and a second
+build skipping every file; a switch pushing one version with the default options
+and prefix, leaving `.sfm-workspace.json` as it was, and undone by Undo; a
+cancelled switch pushing nothing; an index looked for again, and not there, when a
+build rewrites a `.sift` file; the same when the switch is undone, and the index
+found again after the redo; and the refusal of a version 1 `sfmtool` definition,
+on embedded patches and on feature indexes, naming sfmtool 0.4.1 and writing
+nothing. The entry's place above *Build Index Files* is tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs) and
 [track_view/body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs),
-and the tool in [mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs).
+and the tool in
+[mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs).
 
 ## Non-goals
 
 The viewer does not watch the filesystem, and does not verify a file's contents
-beyond what its state needs. A build writes the files at the node's
-own paths only; a pair under other names is made outside the viewer and opened
+beyond what its state needs. A build writes the files at the paths of § "Where the
+files live" only; a pair under other names is made outside the viewer and opened
 with *Open...* or `open_index_files`.

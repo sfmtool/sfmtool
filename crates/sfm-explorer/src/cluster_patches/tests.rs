@@ -231,14 +231,15 @@ fn the_build_reads_the_index_s_rows_by_image_name() {
     assert!(!want.0.is_empty(), "the planted patch clusters");
 
     let build = |row_images: &[u32], name: &str| {
-        let index = index_with_rows(&state, id, dir.path().join(name), row_images);
+        let path = dir.path().join(name);
+        let index = index_with_rows(&state, id, &path, row_images);
         let node = state.node(id).expect("loaded");
         let cache = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
         let plan = super::ClusterPlan {
             path: dir.path().join(format!("{name}.matches")),
             ..super::ClusterPlan::of(node, &cache).expect("a saved node")
         };
-        super::build(plan, &index.forest, &index.path, &Progress::none())
+        super::build(plan, &index, &path, &Progress::none())
     };
     let mut rows = reversed_rows(&state, id);
     let built = build(&rows, "reversed.kdf").ok().expect("it builds");
@@ -510,10 +511,11 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(dir: &Path) {
 
 // ── Current or stale ────────────────────────────────────────────────────
 
-/// Features extracted again make the index stale, and a cluster-patches file
-/// made from a stale index is stale too, naming the index.
+/// Features extracted again have an index of their own, and a cluster-patches
+/// file made from the index of the ones before is stale: with none built, for
+/// want of an index, and once one is, for being made from another.
 #[test]
-fn cluster_patches_from_a_stale_index_are_stale() {
+fn cluster_patches_of_features_extracted_again_are_stale() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
     {
@@ -525,12 +527,18 @@ fn cluster_patches_from_a_stale_index_are_stale() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
         );
     }
-    let path = state.sift_index(id).expect("built").path.clone();
-    state.open_sift_index(id, path).expect("it opens");
-    assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+    state.open_index_files(id, None, None).expect("it opens");
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
     let why = stale_reason(&state, id);
-    assert!(why.contains("which is out of date"), "{why}");
+    assert!(why.contains("No SIFT index is open"), "{why}");
+
+    let recon = state.node(id).expect("loaded").recon();
+    sfmtool_core::bench::build_sift_index(recon, &Progress::none()).expect("it builds");
+    state.open_index_files(id, None, None).expect("both open");
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    let why = stale_reason(&state, id);
+    assert!(why.contains("other than"), "{why}");
 }
 
 /// A file made from an index other than the one open beside the node is stale,
@@ -554,9 +562,9 @@ fn cluster_patches_from_another_index_are_stale() {
             &[[1.0, 2.0], [3.0, 4.0]],
         );
     }
-    let plan = crate::sift_index::BuildPlan::of(state.node(id).expect("loaded")).unwrap();
-    let built = crate::sift_index::build_index(plan, &sfmtool_core::progress::Progress::none());
-    let index = built.ok().expect("the index is built again").path;
+    let recon = state.node(id).expect("loaded").recon();
+    let built = sfmtool_core::bench::build_sift_index(recon, &Progress::none());
+    let index = built.expect("the index is built again").path;
     state
         .open_index_files(id, Some(index.clone()), None)
         .expect("the new index opens");

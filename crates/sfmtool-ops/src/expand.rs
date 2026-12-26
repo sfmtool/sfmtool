@@ -87,7 +87,7 @@ impl Op for ExpandAllTrackViews {
             Some(SiftIndex::Present(index)) => Ok(index),
             Some(SiftIndex::Absent(why)) => Err(why),
             // The source is switched off, so the run does not read this.
-            None => Err(SiftIndexAbsent::NoFile),
+            None => Err(SiftIndexAbsent::NotBuilt),
         };
         let (next, mut report) =
             expand_track_views(&recon, images, pool, sift_index, params, progress)?;
@@ -136,8 +136,8 @@ fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) ->
             None => text.push_str(", all from the SIFT index"),
             Some(why) => {
                 let why = match why {
-                    SiftIndexAbsent::NoFile => "there is no index file",
-                    SiftIndexAbsent::Stale => "the index file is stale",
+                    SiftIndexAbsent::NotBuilt => "the workspace has no index of these images",
+                    SiftIndexAbsent::NoFeatures => "no image has a .sift file",
                 };
                 text.push_str(if geometry {
                     ", all from the geometry; the SIFT index was not asked: "

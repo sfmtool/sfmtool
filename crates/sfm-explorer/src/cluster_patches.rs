@@ -13,7 +13,7 @@
 //! clustering, run over the index, and `sfm cluster-patches`' refinement. Like
 //! the index it is a node's, opened on sight when it is there and judged
 //! against the node as it stands, and its judgement also depends on the index:
-//! a cluster-patches file is only as current as the index it was built from.
+//! a cluster-patches file is current only beside the index it was built from.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,7 +49,7 @@ use crate::state::AppState;
 pub(crate) mod tests;
 
 /// What a reconstruction's cluster-patches file is called, after the `.sfmr`'s
-/// own stem, beside its `-sift-index.kdf`.
+/// own stem.
 pub(crate) const CLUSTER_PATCHES_FILE_SUFFIX: &str = "-cluster-patches.matches";
 
 /// The key under `matching_options` that records the content hash of the
@@ -119,17 +119,17 @@ struct Judged {
     serial: u64,
     /// The node's image set, as [`image_fingerprint`] digests it.
     node_images: u64,
-    /// The index open beside the node: its path, its content hash and whether
-    /// it was current. `None` when none was open.
-    index: Option<(PathBuf, String, bool)>,
+    /// The index the node held open: its path and its content hash. `None` when
+    /// it held none.
+    index: Option<(PathBuf, String)>,
 }
 
 /// Where `node`'s cluster-patches file goes: the `.sfmr`'s sibling, named
-/// after its stem, beside its SIFT index. `None` for a node with no path on
+/// after its stem. `None` for a node with no path on
 /// disk.
 ///
 /// Spelled with this platform's separators throughout, for the reason
-/// [`crate::sift_index::index_path`] is.
+/// [`crate::sift_index::index_directory`] is.
 pub(crate) fn cluster_patches_path(node: &SceneNode) -> Option<PathBuf> {
     let path = node.path.as_ref()?;
     let stem = path.file_stem()?;
@@ -139,12 +139,11 @@ pub(crate) fn cluster_patches_path(node: &SceneNode) -> Option<PathBuf> {
 }
 
 /// The index facts a verdict is judged against, read off what is open.
-fn index_key(index: Option<&SiftIndex>) -> Option<(PathBuf, String, bool)> {
+fn index_key(index: Option<&SiftIndex>) -> Option<(PathBuf, String)> {
     index.map(|index| {
         (
             index.path.clone(),
             index.forest.content_xxh128().to_string(),
-            index.stale_reason().is_none(),
         )
     })
 }
@@ -154,9 +153,8 @@ fn index_key(index: Option<&SiftIndex>) -> Option<(PathBuf, String, bool)> {
 ///
 /// The tests are in the order the sentence is chosen by: what the file is,
 /// then whether its images are the node's, then whether it was made from the
-/// index that is open and that index is current. The file's images are
-/// compared the way an index's are, row for row in the node's order, because a
-/// cluster member names an image by its row.
+/// index that is open. The file's images are compared row for row in the
+/// node's order, because a cluster member names an image by its row.
 fn staleness(
     path: &Path,
     file: &FileFacts,
@@ -205,12 +203,7 @@ fn staleness(
             index.path.display()
         ));
     }
-    index.stale_reason().map(|_| {
-        format!(
-            "{shown} was made from the SIFT index {}, which is out of date.",
-            index.path.display()
-        )
-    })
+    None
 }
 
 /// What opening a cluster-patches file reads out of it.
@@ -288,7 +281,7 @@ impl AppState {
     /// Open `path` as `id`'s cluster-patches file, and say so in the Action
     /// Log.
     ///
-    /// **A file that opens is adopted**, current or stale, as an index is: the
+    /// **A file that opens is adopted**, current or stale: the
     /// row says which, and why a stale one will not do. The path is kept
     /// spelled with this platform's separator, as an index's is.
     pub(crate) fn open_cluster_patches(

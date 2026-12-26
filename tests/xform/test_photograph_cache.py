@@ -87,14 +87,13 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
 
     run = _op.run
 
-    def run_on_arrays(op_id, edited, params, *, cache, sift_index_file, progress):
+    def run_on_arrays(op_id, edited, params, *, cache, progress):
         images = _Arrays.read(edited.materialize()[0])
         return run(
             op_id,
             edited,
             params,
             images=images,
-            sift_index_file=sift_index_file,
             progress=progress,
         )
 

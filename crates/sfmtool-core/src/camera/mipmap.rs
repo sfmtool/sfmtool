@@ -44,6 +44,7 @@ pub(crate) mod test_support;
 mod tests;
 mod tile;
 
+pub(crate) use build::write_cachedir_tag;
 pub use build::{build_mipmaps, check_mipmap, photograph_layout, BuiltMipmap};
 pub use check::{check_mipmaps, MipmapCheckReport};
 pub use file::{ExpectedMipLevel, MipLevelFile};

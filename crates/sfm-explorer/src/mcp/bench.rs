@@ -114,8 +114,10 @@ pub(super) fn get_bench(state: &AppState, label: &str) -> JsonReply {
 /// them: one object per file.
 ///
 /// `state` is the fact a caller acts on -- `current` is the one a search runs
-/// against -- and `path` is the file, which is the node's own path for it even
-/// when nothing is open, so an agent can see where a build would put one.
+/// against -- and `path` is the file. For the cluster patches it is the node's
+/// own path when nothing is open, so an agent can see where a build would put
+/// one. The SIFT index's name depends on what the `.sift` files hold when a
+/// build reads them, so its path is null until one is open.
 pub(super) fn index_files(state: &AppState, id: ReconId) -> Value {
     let index = state.sift_index(id);
     let patches = state.cluster_patches(id);
@@ -123,10 +125,9 @@ pub(super) fn index_files(state: &AppState, id: ReconId) -> Value {
     json!({
         "sift_index": {
             "state": state.sift_index_state(id).name(),
-            "path": shown(index.map(|index| index.path.clone()).or_else(|| state.sift_index_path(id))),
+            "path": shown(index.map(|index| index.path.clone())),
             "descriptors": index.map(|index| index.feature_count()),
             "images": index.map(|index| index.images),
-            "stale_reason": index.and_then(|index| index.stale_reason()),
         },
         "cluster_patches": {
             "state": state.cluster_patches_state(id).name(),
@@ -1490,11 +1491,11 @@ pub(super) fn search_bench_track_geometry(
 /// `open_index_files`: the node's index files, or files of the caller's
 /// naming, adopted for one node.
 ///
-/// Not an edit and not a version: the files sit beside the node's `.sfmr`,
-/// and nothing about the reconstruction or the bench moves. So the reply is
-/// the files rather than a version, and there is nothing for `undo` to take
-/// back. A file that is not this node's opens all the same and reports
-/// `state: "stale"` with the sentence saying why.
+/// Not an edit and not a version: nothing about the reconstruction or the
+/// bench moves. So the reply is the files rather than a version, and there is
+/// nothing for `undo` to take back. A SIFT index that is not of this node's
+/// images is refused. A cluster-patches file that is not this node's opens all
+/// the same and reports `state: "stale"` with the sentence saying why.
 pub(super) fn open_index_files(
     state: &mut AppState,
     label: &str,
@@ -1541,8 +1542,8 @@ pub(super) fn build_sift_files(state: &mut AppState, label: &str) -> Outcome {
     }
 }
 
-/// `build_index_files`: the node's SIFT index and its cluster patches,
-/// written beside its `.sfmr` and opened, on a worker thread.
+/// `build_index_files`: the node's SIFT index, written in its workspace, and
+/// its cluster patches, written beside its `.sfmr`, on a worker thread.
 pub(super) fn build_index_files(state: &mut AppState, label: &str) -> Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,

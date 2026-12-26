@@ -4153,10 +4153,11 @@ surface holds no bits for), coded as a `.sfmr` file's patch surface is, or
 
 `search_descriptors` takes the searched image's keypoints as the two arrays a
 `.sift` read gives -- an `(N, 2)` float32 of positions and an `(N, 2, 2)` of
-affine shapes, in that file's own row order -- and an open
-`sfmtool.spatial.LazyKdForest`, whose images are the reconstruction's in its
-order: the binding is given no reconstruction, so it takes each row of the index
-for the image of its number. `radius_px` and `min_inliers` are
+affine shapes, in that file's own row order --, an open
+`sfmtool.spatial.LazyKdForest`, and `image_names`, the names of the
+reconstruction's images in its order, by which the rows of the index are matched
+to them ([sift-index.md § Rows and images](../../gui/sift-index.md#rows-and-images)):
+the binding is given no reconstruction. `radius_px` and `min_inliers` are
 keywords beside the constellation query's own; its report is a dict carrying
 `observation`, `observation_count`, `image`, `center`, `constellation`, `added`,
 `already_in_track`, `sentence` and `matches`, one dict per found image with its

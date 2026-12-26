@@ -1,19 +1,18 @@
 # Expand All Track Views
 
-An action on a reconstruction's row in the Scene Graph of SfM Explorer,
-sfmtool's desktop viewer, that makes the tracks of the reconstruction longer.
-Each point of a reconstruction that stores patches has a track, the list of
-images that observe the point, and a solve often leaves out images that see
-the same piece of surface. The action adds to every point an observation in
-each image that sees the point's patch and that the track's thresholds take
-in, as Track View's *Geometry Search* and descriptor search followed by
-*Commit* do for one track with every observation kept. The images come from
-two sources, each with a switch: the reconstruction's geometry, and its SIFT
-index ([../sift-index.md](../sift-index.md)) where the node has a current
-one. No observation a point has is removed or moved,
-and no point, patch or camera moves. It opens a dialog of the run's settings,
-runs on a worker thread, can be cancelled, and installs the answer as the
-node's next **version**, which an undo steps back out of.
+An action on a reconstruction's row in the Scene Graph of SfM Explorer, sfmtool's
+desktop viewer, that makes the tracks of the reconstruction longer. Each point of
+a reconstruction that stores patches has a track, the list of images that observe
+the point, and a solve often leaves out images that see the same piece of surface.
+The action adds to every point an observation in each image that sees the point's
+patch and that the track's thresholds take in, as Track View's *Geometry Search*
+and descriptor search followed by *Commit* do for one track with every observation
+kept. The images come from two sources, each with a switch: the reconstruction's
+geometry, and its SIFT index ([../sift-index.md](../sift-index.md)) where the node
+has one open. No observation a point has is removed or moved, and no point, patch
+or camera moves. It opens a dialog of the run's settings, runs on a worker thread,
+can be cancelled, and installs the answer as the node's next **version**, which an
+undo steps back out of.
 
 Related specs:
 [../../core/bench/expand-track-views.md](../../core/bench/expand-track-views.md)
@@ -176,16 +175,17 @@ on the worker it
    that read photographs").
 
 **The SIFT index is the one the node holds open**
-([../sift-index.md](../sift-index.md)), as it stands when the job is made.
-A node with a current index gives the run its forest, and the worker reads
-every image's `.sift` keypoints for it (`read_sift_index_keypoints`), where
-a file that cannot be read fails the run. A node with no index, or with a
-stale one, gives the run the reason (`SiftIndex::Absent`, `NoFile` or
-`Stale`): this is not a refusal, the run asks the geometry alone, and the
-sentence says the index was not asked and why. With the geometry switched
-off as well, such a run asks no source and changes nothing. The job builds
-no index and opens no index file; with the index's source switched off it does
-not look at the node's index and reads no keypoints.
+([../sift-index.md](../sift-index.md)), as it stands when the job is made. A node
+with an index open gives the run its forest, and the worker reads every image's
+`.sift` keypoints for it (`read_sift_index_keypoints`), where a file that cannot
+be read fails the run. A node with none gives the run the reason
+(`SiftIndex::Absent`): `NoFeatures` where no image has a `.sift` file, else
+`NotBuilt`, which is also what a node whose index was closed gives. This is not a
+refusal, the run asks the geometry alone, and the sentence says the index was not
+asked and why. With the geometry switched off as well, such a run asks no source
+and changes nothing. The job builds no index and opens no index file; with the
+index's source switched off it does not look at the node's index and reads no
+keypoints.
 
 The bar splits 1 : 9 between the decode and the rest. The job answers with
 `Finished::RanOp`, which holds the op's output (`ReconstructionOutput`): `Next`,
@@ -244,8 +244,8 @@ observations added in images only the geometry proposed or the two placed
 apart, in images only the index proposed and in images the two agreed on,
 and the images the two placed apart, with one is
 `, all from the geometry` or `, all from the SIFT index`, and for an index
-that is switched on and absent ends `; the SIFT index was not asked: there
-is no index file` or `the index file is stale`; what the geometry search's
+that is switched on and absent ends `; the SIFT index was not asked: the
+workspace has no index of these images` or `no image has a .sift file`; what the geometry search's
 placement of the candidates did (`added_moved`, `largest_move_px` and
 `refused_at_edge`), in the words of *Geometry Search*'s own sentence, left out
 where nothing moved and nothing was refused; how many of the index's added
@@ -310,15 +310,15 @@ photographs and never written.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **A node with no SIFT index** runs on the geometry, and its entry says the
-  index was not asked because there is no index file.
-- **A node with a current SIFT index**, the SIFT index's own fixture in a
-  temporary directory, gives the run its index: with the index the one
-  source on, the run has candidates. After a `.sift` file is extracted again
-  the node's index is stale, and the run says so, asks no source and makes a
+  index was not asked because no image has a `.sift` file.
+- **A node with a SIFT index**, the SIFT index's own fixture in a temporary
+  directory, gives the run its index: with the index the one source on, the run
+  has candidates. After a `.sift` file is extracted again the workspace has no
+  index of the node's images, and the run says so, asks no source and makes a
   version that holds the same reconstruction. With a `.sift` file that cannot be
-  read, a run that asks the index fails and names the file, a run with that
-  source switched off reads no keypoints and finishes, and a cancel at the end of
-  the photographs' decode ends the run before a keypoint is read. What the op does
+  read, a run that asks the index fails and names the file, a run with that source
+  switched off reads no keypoints and finishes, and a cancel at the end of the
+  photographs' decode ends the run before a keypoint is read. What the op does
   with each is tested with the op ([../../ops.md](../../ops.md) § "Testing").
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)

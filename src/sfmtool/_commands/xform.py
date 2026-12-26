@@ -6,7 +6,7 @@
 import click
 
 from .._cli_utils import timed_command
-from .._sfmtool.ops import op_help, sift_index_path
+from .._sfmtool.ops import op_help
 from ._sfmr_path import check_sfmr_path
 from ..xform import apply_transforms
 from ..xform._arg_parser import (
@@ -142,15 +142,16 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
         "Add to each point's track an observation in every image that sees "
         "the point's patch and that the track's thresholds take in: the "
         "reconstruction's geometry says which images see the patch from its "
-        "front and show what the track's own views show, the SIFT index "
-        "file beside the input, <stem>-sift-index.kdf, where there is a "
-        "current one, says in which images the keypoints around the "
+        "front and show what the track's own views show, the workspace's "
+        "SIFT index of the reconstruction's images, where SfM Explorer's "
+        "Build Index Files has built one in .sfm-sift-indexes, says in "
+        "which images the keypoints around the "
         "track's reference observation are found again, and each image is "
         "scored against the point's stored bitmap. KEY=VALUE sets a setting "
         "of the op expand_all_track_views, as in "
         "'geometry.min_relative_zncc=0.5', the fraction of a track's own "
         "self-agreement an image has to reach to be a candidate, 0.7 by "
-        "default, or 'sift_index.enabled=off', which leaves the index file "
+        "default, or 'sift_index.enabled=off', which leaves the index "
         "unread; --op-help expand_all_track_views lists them. An added "
         "observation's keypoint is where the geometry finds the patch in the "
         "photograph, within 6 patch texels of its projection, or the "
@@ -803,9 +804,6 @@ def xform(ctx, input_path, output_path, **kwargs):
         recon = apply_transforms(
             recon=recon,
             transforms=transforms,
-            # Beside the input, where SfM Explorer's Build Index Files
-            # writes it; a step that reads the index is given the path.
-            sift_index_file=sift_index_path(input_path),
         )
 
         transform_descriptions = [t.description() for t in transforms]

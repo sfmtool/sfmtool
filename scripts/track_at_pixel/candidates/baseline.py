@@ -199,6 +199,7 @@ def build_track(
         xy,
         affine,
         ctx.forest,
+        ctx.dataset.image_names,
         radius_px=search_radius,
         min_inliers=opts["min_inliers"],
     )
@@ -222,6 +223,7 @@ def build_track(
                 oxy,
                 oaffine,
                 ctx.forest,
+                ctx.dataset.image_names,
                 radius_px=float(
                     radius_for_feature_count(
                         ow, oh, len(oxy), opts["constellation_target"]

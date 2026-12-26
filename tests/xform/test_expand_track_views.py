@@ -28,7 +28,11 @@ from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.xform import OpTransform
 from sfmtool.xform._arg_parser import parse_transform_args
 
-from ..conftest import SEOUL_BULL_GROUND_TRUTH, with_shortened_tracks
+from ..conftest import (
+    SEOUL_BULL_GROUND_TRUTH,
+    sift_index_path,
+    with_shortened_tracks,
+)
 
 
 def _expand(value=""):
@@ -46,7 +50,6 @@ def test_parse_without_keys_is_the_defaults(param):
     transform = _expand(param)
     assert transform.params == {}
     assert transform.reads_photographs
-    assert transform.reads_sift_index
     assert op_info(transform.op_id)["defaults"] == {
         "geometry": {
             "enabled": True,
@@ -157,7 +160,7 @@ def test_the_transform_adds_observations_and_prints_the_ops_outcome():
     text = printed.getvalue()
     found = re.search(
         r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\), all from "
-        r"the geometry; the SIFT index was not asked: there is no index file; geometry "
+        r"the geometry; the SIFT index was not asked: no image has a \.sift file; geometry "
         r"search: (\d+) moved up to (\d\.\d) texels, \d+ refused at the edge of the "
         r"search\n",
         text,
@@ -216,8 +219,8 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     assert found, result.output
     added = int(found.group(1))
     assert added >= 1
-    # No index file is beside the input, and the line says so.
-    assert "the SIFT index was not asked: there is no index file" in result.output
+    # The input's images have no .sift file, and the line says so.
+    assert "the SIFT index was not asked: no image has a .sift file" in result.output
 
     before = SfmrReconstruction.load(input_sfmr)
     after = SfmrReconstruction.load(output_sfmr)
@@ -234,14 +237,17 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     ]
 
 
-def test_cli_reads_the_index_file_beside_the_input(seoul_bull_ground_truth_sfmr):
-    """The step is given `<stem>-sift-index.kdf` beside the input: a file there
-    that is no index fails the step, and is not opened with the index's source
-    switched off."""
-    recon, _ = with_shortened_tracks(
-        SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+def test_cli_looks_for_the_index_in_the_workspace(seoul_bull_workspace):
+    """The step looks for the index of the input's images in the workspace, and
+    says there is none; the file a release before wrote beside the input, here
+    one that is no index, is not opened. A file at the index's own path that is
+    no index fails the step, and is not opened with the index's source switched
+    off."""
+    embedded = SfmrReconstruction.load(seoul_bull_workspace).to_embedded_patches(
+        normal="mean_viewing", extent_value=5.0
     )
-    input_sfmr = seoul_bull_ground_truth_sfmr.with_name("shortened.sfmr")
+    recon, _ = with_shortened_tracks(embedded, min_observations=4)
+    input_sfmr = seoul_bull_workspace.with_name("shortened.sfmr")
     recon.save(str(input_sfmr), operation="test subset")
     input_sfmr.with_name("shortened-sift-index.kdf").write_bytes(b"not an index")
     output_sfmr = input_sfmr.with_name("expanded.sfmr")
@@ -250,6 +256,15 @@ def test_cli_reads_the_index_file_beside_the_input(seoul_bull_ground_truth_sfmr)
         args = ["xform", str(input_sfmr), str(output_sfmr), "--expand-track-views"]
         return CliRunner().invoke(main, [*args, *value])
 
+    result = run()
+    assert result.exit_code == 0, result.output
+    says = "the SIFT index was not asked: the workspace has no index of these images"
+    assert says in result.output
+
+    output_sfmr.unlink()
+    index = sift_index_path(recon)
+    index.parent.mkdir()
+    index.write_bytes(b"not an index")
     failed = run()
     assert failed.exit_code == 1, failed.output
     assert not output_sfmr.exists()
@@ -291,7 +306,7 @@ def test_cli_bare_before_another_option_reaches_the_transform(
     output_sfmr = seoul_bull_ground_truth_sfmr.with_name("bare.sfmr")
     captured: list[OpTransform] = []
 
-    def _stub_apply(self, recon, cache=None, sift_index_file=None):
+    def _stub_apply(self, recon, cache=None):
         captured.append(self)
         return recon
 

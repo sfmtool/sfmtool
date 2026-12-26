@@ -184,31 +184,27 @@ placed are in one file and one history.
 
 ### The workspace's index files
 
-Today a reconstruction's SIFT index lives at `<stem>-sift-index.kdf` beside
-the `.sfmr`, and is current only when its image table is the node's, row for
-row ([../gui/sift-index.md](../gui/sift-index.md)). A reconstruction saved
-under a new name leaves its index behind, so every new version of a `.sfmr`
-needs its index adopted by hand or built again. The index describes the
-workspace's `.sift` files, not one reconstruction, so it moves to the
-workspace, and the clusters file built from it moves with it.
+A SIFT index is in its workspace, in `.sfm-sift-indexes/`, named by a key of its
+images ([../gui/sift-index.md](../gui/sift-index.md)). The clusters file built from
+it is still beside the `.sfmr`. When this was written the index was there too, as
+`<stem>-sift-index.kdf`, and a reconstruction saved under a new name left it
+behind, so this draft proposed to move both to the workspace.
 
-The maintainer has since decided that an index is identified by its set of
-images, so for the SIFT index the key and place in
-[workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
-stand in place of the ones below. The index is in `<workspace>/.sfm-sift-indexes/`,
-and it serves only a reconstruction with exactly its images, so the
+The maintainer has since decided that an index is identified by its set of images,
+so for the SIFT index that key and place ([workspace-cache.md § "The SIFT index
+per workspace"](workspace-cache.md#the-sift-index-per-workspace)) stand in place
+of the ones below. It serves only a reconstruction with exactly its images, so the
 index over the whole workspace and the filtered search below are not chosen. The
-cluster-patches file that *Resect Image* reads is decided too: it is derived as the
-index is, into `<workspace>/.sfm-cluster-patches/`, for exactly the images it was
-made over
-([workspace-cache.md § "The cluster patches per workspace"](workspace-cache.md#the-cluster-patches-per-workspace)),
-in place of the chosen file of § 2. Adding images a few at a time then builds both
-files again at each run that asks, a cost that
-[workspace-cache.md § "Which reconstructions share one"](workspace-cache.md#which-reconstructions-share-one)
-gives. Whether a person can also give a node a file
-of their own is open there. The maintainer has also decided that a run builds a missing
-index itself, and that *Build Index Files* is removed once every step that reads the
-files can build them.
+cluster-patches file that *Resect Image* reads is decided too: it is derived as
+the index is, into `<workspace>/.sfm-cluster-patches/`, for exactly the images it
+was made over ([workspace-cache.md § "The cluster patches per
+workspace"](workspace-cache.md#the-cluster-patches-per-workspace)), in place of
+the chosen file of § 2. Adding images a few at a time then builds both files again
+at each run that asks, a cost that [workspace-cache.md § "Which reconstructions
+share one"](workspace-cache.md#which-reconstructions-share-one) gives. Whether a
+person can also give a node a file of their own is open there. The maintainer has
+also decided that a run builds a missing index itself, and that *Build Index
+Files* is removed once every step that reads the files can build them.
 
 - **Where they live.** A workspace's index files are under
   `<workspace>/indexes/`, named after the last component of the feature folder
@@ -226,16 +222,15 @@ files can build them.
   changed. Images the reconstruction does not have are not a discrepancy, and
   neither is a change to their `.sift` files.
 - **Searches see only the reconstruction's images.** Today an index over more
-  images than the node's is stale, because the descriptors of the other images
-  would take places among the nearest neighbours that the node's own images
-  should have had ([../gui/sift-index.md](../gui/sift-index.md) § "none,
-  current, stale"). A search of the workspace's index passes the
-  reconstruction's images as a filter, so a descriptor of any other image is
-  skipped during the search and takes no place in the answer. This needs a
-  filtered search in core's k-d forest
+  images than the node's is not the node's, because the descriptors of the other
+  images would take places among the nearest neighbours that the node's own images
+  should have had ([../gui/sift-index.md](../gui/sift-index.md) § "The key"). A
+  search of the workspace's index passes the reconstruction's images as a filter,
+  so a descriptor of any other image is skipped during the search and takes no
+  place in the answer. This needs a filtered search in core's k-d forest
   ([../core/features/lazy-kdforest-query.md](../core/features/lazy-kdforest-query.md)),
-  which it does not have today. Matches are mapped from the index's image
-  table to the reconstruction's by name.
+  which it does not have today. Matches are mapped from the index's image table to
+  the reconstruction's by name.
 - **Nothing lives beside the `.sfmr` by default any more.** An index at the
   old `<stem>-sift-index.kdf` path is not looked for. *Open...* on the index
   row still adopts a file from any path, for the session.

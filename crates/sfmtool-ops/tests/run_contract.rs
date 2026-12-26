@@ -69,7 +69,7 @@ fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
 }
 
 /// Calls `f` with a placeholder view per image, of these channel counts, and
-/// no SIFT index file.
+/// no SIFT index.
 fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     let sources = channels.map(|n| {
         let pixel = ImageU8::new(1, 1, n, vec![0; n as usize]).expect("one pixel");
@@ -89,7 +89,7 @@ fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> 
             images: &views,
             pool: &pool,
         })
-        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFile)))
+        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)))
 }
 
 /// The ops whose one input is a reconstruction.
@@ -683,17 +683,17 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
     );
     // The index switched on and not there, for each reason, with the geometry
     // and without it.
-    report.sift_index_skipped = Some(SiftIndexAbsent::NoFile);
+    report.sift_index_skipped = Some(SiftIndexAbsent::NotBuilt);
     assert_eq!(
         ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
         "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; the \
-         SIFT index was not asked: there is no index file"
+         SIFT index was not asked: the workspace has no index of these images"
     );
-    report.sift_index_skipped = Some(SiftIndexAbsent::Stale);
+    report.sift_index_skipped = Some(SiftIndexAbsent::NoFeatures);
     assert_eq!(
         ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
         "added 3 observations to 2 of 6 points (5 candidates), all from the geometry; the \
-         SIFT index was not asked: the index file is stale"
+         SIFT index was not asked: no image has a .sift file"
     );
     // What the geometry moved, and the images it refused at its edge.
     report.sift_index_skipped = None;
@@ -730,13 +730,14 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
     report.sift_index_skipped = Some(SiftIndexAbsent::Stale);
     let none = ExpandTrackViewsReport {
         searched: 6,
-        sift_index_skipped: Some(SiftIndexAbsent::NoFile),
+        sift_index_skipped: Some(SiftIndexAbsent::NotBuilt),
         ..Default::default()
     };
     assert_eq!(
         ExpandAllTrackViews::text(&sources(false, true), &none).outcome,
         "added 0 observations to 0 of 6 points (0 candidates); no source was asked: the \
-         geometry is switched off, and the SIFT index was not asked: there is no index file"
+         geometry is switched off, and the SIFT index was not asked: the \
+         workspace has no index of these images"
     );
 
     (report.expanded, report.candidates, report.added) = (1, 1, 1);
@@ -754,7 +755,7 @@ fn an_expansion_s_text_names_the_skipped_points_by_reason() {
     assert_eq!(
         ExpandAllTrackViews::text(&sources(true, true), &report).outcome,
         "added 1 observation to 1 of 6 points (1 candidate), all from the geometry; the SIFT \
-         index was not asked: the index file is stale; skipped: 4 no patch frame, 1 \
+         index was not asked: no image has a .sift file; skipped: 4 no patch frame, 1 \
          observation turned out"
     );
 }

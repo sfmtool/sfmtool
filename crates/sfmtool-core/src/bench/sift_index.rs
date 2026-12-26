@@ -1,129 +1,122 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The SIFT index file of a reconstruction: where it is, and what says it is
-//! still an index of the reconstruction as it stands; and [`SiftIndexRows`],
-//! which of the index's rows is which of the reconstruction's images.
+//! The SIFT indexes of a workspace: how one is named ([`SiftIndexKey`]), found
+//! ([`find_sift_index`]) and built ([`build_sift_index`]); and
+//! [`SiftIndexRows`], which of an index's rows is which of a reconstruction's
+//! images.
 //!
 //! `specs/gui/sift-index.md` is the design. The viewer and the paths that run
-//! an op from Python and `sfm xform` both go by the two rules here, so an
-//! index is stale for one exactly where it is for the other.
+//! an op from Python and `sfm xform` all go by the rules here, so an index
+//! that one of them builds is found by the others.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use sfmtool_archive_io::parse_hash_bytes;
-
-use crate::features::kdforest::{ImageKeypoints, KdfError, LazyKdForestU8};
+use super::expand_track_views::SiftIndexAbsent;
+use crate::features::kdforest::{ImageKeypoints, KdfError, KdfOpenOptions, LazyKdForestU8};
+use crate::progress::Progress;
 use crate::reconstruction::data::SfmrReconstruction;
 
-/// What a reconstruction's index file is called, after the `.sfmr`'s own stem.
-pub const SIFT_INDEX_FILE_SUFFIX: &str = "-sift-index.kdf";
+mod build;
+mod key;
 
-/// Where the SIFT index of the reconstruction file `sfmr` is: the `.sfmr`'s
-/// sibling, named after its stem, `<dir>/<stem>-sift-index.kdf`. `None` for a
-/// path with no file name.
-///
-/// Beside the reconstruction rather than beside the features, because the
-/// forest is a fact about a reconstruction: two reconstructions saved in one
-/// directory have two indexes, and a reconstruction whose images span several
-/// image directories has one index in one place.
-pub fn sift_index_path(sfmr: &Path) -> Option<PathBuf> {
-    let stem = sfmr.file_stem()?;
-    let mut name = stem.to_os_string();
-    name.push(SIFT_INDEX_FILE_SUFFIX);
-    Some(sfmr.with_file_name(name))
+pub use build::{build_sift_index, BuildSiftIndexError, BuiltSiftIndex};
+pub use key::SiftIndexKey;
+
+/// The directory at a workspace's root that holds its SIFT indexes, each named
+/// by its [`SiftIndexKey`]. It is a cache directory: deleting it, or any file
+/// in it, costs a build.
+pub const SIFT_INDEX_DIR_NAME: &str = ".sfm-sift-indexes";
+
+/// A SIFT index [`find_sift_index`] opened.
+pub struct FoundSiftIndex {
+    /// The file.
+    pub path: PathBuf,
+    /// The key it was found by.
+    pub key: SiftIndexKey,
+    /// The file, open.
+    pub forest: LazyKdForestU8,
 }
 
-/// Why `forest` is not an index of `recon` as it stands, or `None` when it is.
+/// The SIFT index of the images of `recon` that have a `.sift` file, or why
+/// its workspace has none.
 ///
-/// **Every discrepancy is stale, an index over a superset of the node's images
-/// included.** A forest query returns its nearest descriptors across the whole
-/// corpus: hits from images the node no longer has would be dropped after the
-/// fact, and they would already have taken the places of hits from images it
-/// does have, so the answer differs from the one an index over the node's own
-/// images gives.
+/// The file is the one [`SiftIndexKey::index_path`] names. It is opened
+/// without decoding a tree or a descriptor block. A file whose own contents
+/// give another key than its name ([`SiftIndexKey::of_index`]), such as a
+/// renamed one, is taken as missing, with a warning through `progress`.
 ///
-/// The three tests are in cost order, and the sentence names the first that
-/// fails. The third reads the content hash out of each `.sift` file's metadata
-/// and decodes no feature; it compares against the file **on disk** rather than
-/// against hashes held in the reconstruction, because an `embedded_patches`
-/// reconstruction carries image hashes and no `.sift` hashes, and because the
-/// search reads its query keypoints from the `.sift` on disk, so the file on
-/// disk is the thing the index has to agree with.
-pub fn sift_index_staleness(
-    forest: &LazyKdForestU8,
+/// The key is computed only where the workspace has the directory, so in a
+/// workspace without one this costs a stat per image at most. The key reads the
+/// metadata of each `.sift` file, which `progress` counts.
+///
+/// ```no_run
+/// use sfmtool_core::bench::{find_sift_index, SiftIndexAbsent};
+/// use sfmtool_core::progress::Progress;
+/// use sfmtool_core::SfmrReconstruction;
+///
+/// # fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
+/// match find_sift_index(&recon, &Progress::none())? {
+///     Ok(index) => println!("{} descriptors", index.forest.len()),
+///     Err(SiftIndexAbsent::NotBuilt) => println!("not built yet"),
+///     Err(SiftIndexAbsent::NoFeatures) => println!("nothing to build it from"),
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// A `.sift` file that cannot be read, since the key is not known without it;
+/// an index file with this key's name that is damaged; and a cancelled
+/// `progress`. Each names the file.
+pub fn find_sift_index(
     recon: &SfmrReconstruction,
-    path: &Path,
-) -> Option<String> {
-    let Some(table) = forest.image_table() else {
-        return Some(format!(
-            "{} carries no image table, so nothing says which photograph a hit came from.",
-            path.display()
-        ));
+    progress: &Progress<'_>,
+) -> Result<Result<FoundSiftIndex, SiftIndexAbsent>, KdfError> {
+    let images = recon.image_set.images.len();
+    if !(0..images).any(|image| recon.sift_path_for_image(image).is_file()) {
+        return Ok(Err(SiftIndexAbsent::NoFeatures));
+    }
+    if !recon.workspace_dir.join(SIFT_INDEX_DIR_NAME).is_dir() {
+        return Ok(Err(SiftIndexAbsent::NotBuilt));
+    }
+    let Some(key) = SiftIndexKey::of(recon, progress)? else {
+        return Ok(Err(SiftIndexAbsent::NoFeatures));
     };
-    let images = &recon.image_set.images;
-    if table.names.len() != images.len() {
-        return Some(format!(
-            "{} indexes {} images and this reconstruction has {}.",
-            path.display(),
-            table.names.len(),
-            images.len()
-        ));
+    let path = key.index_path(&recon.workspace_dir);
+    if !path.is_file() {
+        return Ok(Err(SiftIndexAbsent::NotBuilt));
     }
-    for (index, (indexed, image)) in table.names.iter().zip(images.iter()).enumerate() {
-        if indexed != &image.name {
-            return Some(format!(
-                "{} has {indexed:?} as image {index} and this reconstruction has {:?}; an \
-                 index has to be over this reconstruction's own images, in its own order.",
-                path.display(),
-                image.name
-            ));
-        }
+    let forest =
+        LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| naming(&path, e))?;
+    if SiftIndexKey::of_index(&forest) != Some(key) {
+        crate::progress_warn!(
+            progress,
+            "{} is not the SIFT index its name says, so it is not used. A build replaces it.",
+            path.display()
+        );
+        return Ok(Err(SiftIndexAbsent::NotBuilt));
     }
-    for (index, image) in images.iter().enumerate() {
-        let recorded = table
-            .sift_content_hashes
-            .get(index)
-            .copied()
-            .unwrap_or([0u8; 16]);
-        let sift = recon.sift_path_for_image(index);
-        if !sift.is_file() {
-            if recorded != [0u8; 16] {
-                return Some(format!(
-                    "{} has no .sift file now, and this index was built from one.",
-                    image.name
-                ));
-            }
-            continue;
-        }
-        let hash = match sfmtool_sift_format::read_sift_metadata(&sift) {
-            Ok((_, _, hashes)) => parse_hash_bytes(&hashes.content_xxh128).ok(),
-            Err(e) => {
-                return Some(format!("Cannot read {}: {e}", sift.display()));
-            }
-        };
-        let Some(hash) = hash else {
-            return Some(format!(
-                "{} records no readable content hash, so nothing says whether this index is \
-                 over the features it holds now.",
-                sift.display()
-            ));
-        };
-        if recorded == [0u8; 16] {
-            return Some(format!(
-                "{} has a .sift file now, and this index was built without one.",
-                image.name
-            ));
-        }
-        if hash != recorded {
-            return Some(format!(
-                "The features of {} were extracted again after this index was built.",
-                image.name
-            ));
-        }
+    Ok(Ok(FoundSiftIndex { path, key, forest }))
+}
+
+/// `error`, met reading the file at `path`, with the path in its message.
+fn naming(path: &Path, error: KdfError) -> KdfError {
+    match error {
+        KdfError::Io(e) => KdfError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{}: {e}", path.display()),
+        )),
+        KdfError::Zip(_)
+        | KdfError::Json(_)
+        | KdfError::InvalidFormat(_)
+        | KdfError::ShapeMismatch(_)
+        | KdfError::Integrity(_) => KdfError::InvalidFormat(format!("{}: {error}", path.display())),
+        other => other,
     }
-    None
 }
 
 /// Which row of a SIFT index's image table is which image of a reconstruction,
@@ -231,8 +224,7 @@ impl SiftIndexRows {
 /// The `.sift` keypoints of every image of `recon`, in its order, as a
 /// search of its SIFT index queries them
 /// ([`SiftIndexSource::keypoints`](super::SiftIndexSource)). An image with no
-/// `.sift` file has none, which is what an index that is not stale recorded
-/// of it.
+/// `.sift` file has none, and no row in the index.
 ///
 /// It reads no descriptor. On the 85 images of `dino_dog_toy` the reads take
 /// about 20 ms of files the system has cached.

@@ -1055,7 +1055,7 @@ are good references, not exact truth: a built track can beat the GT ZNCC.
 
 | Need | Call |
 |---|---|
-| Constellation search from a pixel | `bench.search_descriptors(track, obs, xy, affine, forest, radius_px=, min_inliers=)` (radius from `spatial.radius_for_feature_count`) |
+| Constellation search from a pixel | `bench.search_descriptors(track, obs, xy, affine, forest, image_names, radius_px=, min_inliers=)` (radius from `spatial.radius_for_feature_count`) |
 | Geometry search | `bench.search_geometry(track, obs, edited, pyramids)` |
 | Nearby observations in an image, and their depth, normal and size | `ctx.observations_near` |
 | Clusters with a member near a pixel, with every member's image, refined position, shape, status and ZNCC | `ctx.clusters_near` (the raw arrays are on `ctx.dataset`: `cluster_starts`, `member_*`, `reference_members`, `cluster_radius`) |

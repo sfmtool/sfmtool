@@ -758,18 +758,15 @@ pub(crate) struct AppState {
     /// Cleared when the scene changes.
     pub(crate) sift_cache: HashMap<ImageRef, CachedSiftFeatures>,
 
-    /// The SIFT index open beside each node, which a bench search queries
-    /// ([`crate::sift_index`]).
+    /// The SIFT index each node holds open, which a bench search queries, or
+    /// that looking for one found none ([`crate::sift_index`]). The second is
+    /// memoized the way a failed decode is in [`Self::photographs`]: a
+    /// reconstruction whose index has never been built is the ordinary case,
+    /// and the tree would otherwise look on disk every frame.
     ///
-    /// One per node rather than one per panel: the index names that node's
-    /// images, and the panels only show which file is open and whether it is
-    /// still good.
-    ///
-    /// `None` is "looked beside the .sfmr and there was none", memoized the way
-    /// a failed decode is in [`Self::photographs`]: a reconstruction whose
-    /// index has never been built is the ordinary case, and the tree would
-    /// otherwise stat the same absent file every frame.
-    pub(crate) sift_indexes: HashMap<ReconId, Option<crate::sift_index::SiftIndex>>,
+    /// One per node rather than one per panel: the index is of that node's
+    /// images, and the panels only show which file is open.
+    pub(crate) sift_indexes: HashMap<ReconId, crate::sift_index::SiftIndexSlot>,
 
     /// The cluster-patches file open beside each node
     /// ([`crate::cluster_patches`]), kept per node for the reasons

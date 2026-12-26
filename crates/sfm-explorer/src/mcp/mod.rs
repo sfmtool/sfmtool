@@ -892,8 +892,8 @@ pub(crate) enum Command {
     /// Open the node's index files, or files of the caller's naming.
     OpenIndexFiles {
         reconstruction_label: String,
-        /// The `.kdf`, or `None` for the node's own index path beside its
-        /// `.sfmr`.
+        /// The `.kdf`, or `None` for the index the node's workspace has of its
+        /// images.
         sift_index_path: Option<String>,
         /// The `.matches`, or `None` for the node's own cluster-patches path.
         cluster_patches_path: Option<String>,
