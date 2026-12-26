@@ -144,8 +144,10 @@ A cache serves one workspace and refuses a reconstruction of another with
 cache's and the reconstruction's `workspace_dir`.
 
 One workspace can be spelled in several ways: a reconstruction read from a file
-holds its canonical directory or the path the file recorded, and one made in
-Python holds the path it was given. So the two match when they are equal as
+holds its canonical directory, the path the file recorded, or an ancestor of the
+file's path as the caller spelled it
+([`resolve_workspace_dir`](../../../crates/sfmtool-archive-io/src/workspace.rs)),
+and one made in Python holds the path it was given. So the two match when they are equal as
 written, which needs no look at the disk, or when both exist and are canonically
 the same directory. A reconstruction made in memory has an empty
 `workspace_dir`, which matches only a cache made with an empty one.

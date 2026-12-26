@@ -647,9 +647,10 @@ impl ViewSources {
     ///
     /// A photograph that cannot be read, or is not the size its camera says,
     /// refuses the step in a sentence naming the image, arriving from the
-    /// worker rather than from the gesture: the step cannot know before it starts which photographs are readable, and a
-    /// step that answered that question first would be the wait this type
-    /// exists to remove.
+    /// worker rather than from the gesture: the step cannot know before it
+    /// starts which photographs are readable, and a step that answered that
+    /// question first would be the wait this type exists to remove. The phase
+    /// then has no note.
     ///
     /// A cancelled `progress` also ends in an `Err`, so a caller checks
     /// [`is_cancelled`](sfmtool_core::progress::Progress::is_cancelled) before

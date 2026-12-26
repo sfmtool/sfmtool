@@ -1318,7 +1318,8 @@ the heights of a measured track's surface); the rest are placeholders the
 selection never samples. A photograph that cannot be read, or is not the size its
 camera says, fails in this phase every step that cannot do without it
 ([../core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)).
-A missing file fails it before any photograph is decoded.
+A missing file fails it before any photograph is decoded. A phase that fails
+has no note.
 
 **The decode has a share of the bar, not all of it.** It counts its images to
 the end of the range it is handed, and the collector never lets the fraction go

@@ -159,8 +159,9 @@ impl ReferencePicks {
 ///
 /// The photographs of the point's track are read through `photographs`, by one
 /// request of the workspace cache for them all, in the first share of
-/// `progress`'s range ([`DECODE_AND_STEP`]); a photograph that cannot be read, or is not the size its camera says, is left out of the
-/// views, as the open's display render leaves it out. The rule runs in the
+/// `progress`'s range ([`DECODE_AND_STEP`]); a photograph that cannot be
+/// read, or is not the size its camera says, is left out of the views, as the
+/// open's display render leaves it out. The rule runs in the
 /// second share, over the views left, through
 /// `stored_bitmap::render_reference` at the reconstruction's patch resolution
 /// ([`crate::bench::patch_resolution`]): the pick an evaluation would make

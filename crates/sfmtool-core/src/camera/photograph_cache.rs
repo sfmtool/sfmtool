@@ -1350,9 +1350,9 @@ impl PhotographCache {
     /// failure the cache remembers for the file as it is now, and otherwise
     /// `Ok`, which is no promise, since a file that does not decode is found
     /// only by a read. A path whose pixels were given to [`Self::insert`]
-    /// needs no file while a tile of them is kept. Costs one stat of the file, and
-    /// one of its workspace file where a failure is remembered; waits on no
-    /// decode.
+    /// needs no file while a tile of them is kept. Costs one stat of a file
+    /// that is there, and one of its workspace file where a failure is
+    /// remembered; waits on no decode.
     pub fn check_file(&self, path: &Path) -> Result<(), GetError> {
         let stamp = file_stamp(path);
         if let Some(slot) = self.mapped(path).filter(|slot| slot.stamp == stamp) {
