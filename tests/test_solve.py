@@ -1,6 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,124 @@ from types import SimpleNamespace
 from click.testing import CliRunner
 
 from sfmtool.cli import main
+
+from .conftest import SEOUL_BULL_DIR
+
+
+def _extracted_workspace(workspace_dir: Path, *init_options: str) -> Path:
+    """The 17 seoul_bull images and their `camera_config.json` in
+    `workspace_dir`, after `sfm ws init` with `init_options` and `sfm sift
+    --extract`."""
+    images = sorted(SEOUL_BULL_DIR.glob("seoul_bull_sculpture_*.jpg"))
+    assert len(images) == 17
+    for path in [*images, SEOUL_BULL_DIR / "camera_config.json"]:
+        shutil.copy(path, workspace_dir / path.name)
+
+    # Initialize workspace
+    result = CliRunner().invoke(main, ["ws", "init", *init_options, str(workspace_dir)])
+    assert result.exit_code == 0, result.output
+
+    # Extract SIFT features
+    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
+    assert result.exit_code == 0, result.output
+    return workspace_dir
+
+
+@pytest.fixture(scope="module")
+def sift_workspace_once(tmp_path_factory) -> Path:
+    """A workspace of the 17 images with their SIFT extracted. Read it; do not
+    modify it.
+
+    The images have 1954 to 2349 features each at the default cap of 8192. A cap
+    of 1500 makes the solves from exhaustive matches faster and no less stable:
+    in repeated runs the incremental mapper always registered 7 of the 17
+    images (8 at the default cap), the global one all 17, and `--range 5-12`
+    gave a model of 3 images, as at the default cap. A cap of 500 is too low:
+    `--range 5-12` gives no model.
+    """
+    return _extracted_workspace(
+        tmp_path_factory.mktemp("sift_workspace"), "--max-features", "1500"
+    )
+
+
+@pytest.fixture
+def sift_workspace(sift_workspace_once: Path, tmp_path: Path) -> Path:
+    """Per-test copy of `sift_workspace_once`."""
+    return Path(shutil.copytree(sift_workspace_once, tmp_path / "workspace"))
+
+
+@pytest.fixture(scope="module")
+def exhaustive_matches_once(sift_workspace_once: Path, tmp_path_factory) -> Path:
+    """The `match --exhaustive` file of the 17 images, at the root of a copy of
+    `sift_workspace_once`. Read it; do not modify it."""
+    workspace_dir = tmp_path_factory.mktemp("exhaustive_matches")
+    shutil.copytree(sift_workspace_once, workspace_dir, dirs_exist_ok=True)
+    matches_path = workspace_dir / "test.matches"
+    result = CliRunner().invoke(
+        main,
+        [
+            "match",
+            "--exhaustive",
+            "--output",
+            str(matches_path),
+            str(workspace_dir),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert matches_path.exists()
+    return matches_path
+
+
+@pytest.fixture
+def exhaustive_matches(exhaustive_matches_once: Path, tmp_path: Path) -> Path:
+    """Per-test copy of `exhaustive_matches_once` with its whole workspace. A
+    `.matches` file finds its workspace first by the relative path it records,
+    so the copy reads the copied workspace."""
+    shutil.copytree(exhaustive_matches_once.parent, tmp_path / "workspace")
+    return tmp_path / "workspace" / exhaustive_matches_once.name
+
+
+@pytest.fixture(scope="module")
+def cluster_matches_once(tmp_path_factory) -> Path:
+    """The dataset-script front half: workspace, SIFT, cluster match. The
+    clusters file is in its workspace's `matches/`. Read it; do not modify it.
+
+    The features keep the default cap: at 1500 the mapper splits the scene into
+    two models on some runs, and at the default it did not on any.
+    """
+    # The committed camera_config.json stays in place; the cluster recipe
+    # passes no --camera-model.
+    workspace_dir = _extracted_workspace(
+        tmp_path_factory.mktemp("cluster_matches"), "--feature-tool", "sfmtool"
+    )
+
+    clusters_path = workspace_dir / "matches" / "seoul_bull-clusters.matches"
+    result = CliRunner().invoke(
+        main,
+        [
+            "match",
+            "--cluster",
+            "--cluster-d",
+            "28",
+            "--output",
+            str(clusters_path),
+            str(workspace_dir),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert clusters_path.exists()
+    return clusters_path
+
+
+@pytest.fixture
+def cluster_matches_workspace(
+    cluster_matches_once: Path, tmp_path: Path
+) -> tuple[Path, Path]:
+    """Per-test copy of `cluster_matches_once`'s workspace, and the clusters
+    file in it."""
+    source_dir = cluster_matches_once.parent.parent
+    workspace_dir = Path(shutil.copytree(source_dir, tmp_path / "workspace"))
+    return workspace_dir, workspace_dir / cluster_matches_once.relative_to(source_dir)
 
 
 def test_solve_no_mode(isolated_seoul_bull_image: Path):
@@ -104,20 +223,10 @@ def test_solve_hands_over_an_image_the_paths_name_twice_once(
     assert sorted(paths) == images
 
 
-def test_solve_incremental(isolated_seoul_bull_17_images: list[Path]):
+def test_solve_incremental(sift_workspace: Path):
     """Test incremental SfM on a small set of images."""
-    workspace_dir = isolated_seoul_bull_17_images[0].parent
-
-    # Initialize workspace
-    result = CliRunner().invoke(main, ["ws", "init", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    # Extract SIFT features
-    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
     # Run incremental SfM
-    output_path = workspace_dir / "test_solve.sfmr"
+    output_path = sift_workspace / "test_solve.sfmr"
     result = CliRunner().invoke(
         main,
         [
@@ -125,7 +234,7 @@ def test_solve_incremental(isolated_seoul_bull_17_images: list[Path]):
             "-i",
             "--output",
             str(output_path),
-            str(workspace_dir),
+            str(sift_workspace),
         ],
     )
     assert result.exit_code == 0, result.output
@@ -137,7 +246,7 @@ def test_solve_incremental(isolated_seoul_bull_17_images: list[Path]):
     from sfmtool.reconstruction import SfmrReconstruction
 
     recon = SfmrReconstruction.load(output_path)
-    assert recon.image_count > 0
+    assert recon.image_count >= 3
     assert recon.point_count > 0
     assert recon.camera_count > 0
 
@@ -165,24 +274,14 @@ def test_solve_incremental(isolated_seoul_bull_17_images: list[Path]):
             )
 
 
-def test_solve_global(isolated_seoul_bull_17_images: list[Path]):
+def test_solve_global(sift_workspace: Path):
     """Test global SfM on a small set of images.
 
     The global mapper is COLMAP's, run through pycolmap, so the file records
     COLMAP at pycolmap's version, and `algorithm: global` in its tool options.
     """
-    workspace_dir = isolated_seoul_bull_17_images[0].parent
-
-    # Initialize workspace
-    result = CliRunner().invoke(main, ["ws", "init", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    # Extract SIFT features
-    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
     # Run global SfM
-    output_path = workspace_dir / "test_global.sfmr"
+    output_path = sift_workspace / "test_global.sfmr"
     result = CliRunner().invoke(
         main,
         [
@@ -190,7 +289,7 @@ def test_solve_global(isolated_seoul_bull_17_images: list[Path]):
             "-g",
             "--output",
             str(output_path),
-            str(workspace_dir),
+            str(sift_workspace),
         ],
     )
     assert result.exit_code == 0, result.output
@@ -208,34 +307,9 @@ def test_solve_global(isolated_seoul_bull_17_images: list[Path]):
     assert meta["tool_options"]["algorithm"] == "global"
 
 
-def test_solve_from_matches(isolated_seoul_bull_17_images: list[Path]):
+def test_solve_from_matches(exhaustive_matches: Path):
     """Test solving from a pre-computed .matches file."""
-    workspace_dir = isolated_seoul_bull_17_images[0].parent
-
-    # Initialize workspace and extract SIFT
-    result = CliRunner().invoke(main, ["ws", "init", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    # Run exhaustive matching first
-    matches_path = workspace_dir / "test.matches"
-    result = CliRunner().invoke(
-        main,
-        [
-            "match",
-            "--exhaustive",
-            "--output",
-            str(matches_path),
-            str(workspace_dir),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert matches_path.exists()
-
-    # Solve from the .matches file
-    output_path = workspace_dir / "from_matches.sfmr"
+    output_path = exhaustive_matches.parent / "from_matches.sfmr"
     result = CliRunner().invoke(
         main,
         [
@@ -243,53 +317,49 @@ def test_solve_from_matches(isolated_seoul_bull_17_images: list[Path]):
             "-i",
             "--output",
             str(output_path),
-            str(matches_path),
+            str(exhaustive_matches),
         ],
     )
     assert result.exit_code == 0, result.output
     assert output_path.exists()
 
 
-def _cluster_matches_workspace(images: list[Path]) -> tuple[Path, Path]:
-    """Set up the dataset-script front half: workspace, SIFT, cluster match."""
-    workspace_dir = images[0].parent
-
-    # The committed camera_config.json stays in place; the cluster recipe
-    # passes no --camera-model.
-    result = CliRunner().invoke(
-        main, ["ws", "init", "--feature-tool", "sfmtool", str(workspace_dir)]
-    )
-    assert result.exit_code == 0, result.output
-
-    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    clusters_path = workspace_dir / "matches" / "seoul_bull-clusters.matches"
+def test_solve_from_matches_with_range(exhaustive_matches: Path):
+    """`--range` on the .matches solve path restricts which images/pairs are
+    written to the COLMAP DB."""
+    output_path = exhaustive_matches.parent / "from_matches_range.sfmr"
+    # The 17 images are numbered 1..17; keep 5..12 (8 images).
     result = CliRunner().invoke(
         main,
         [
-            "match",
-            "--cluster",
-            "--cluster-d",
-            "28",
+            "solve",
+            "-i",
+            "--range",
+            "5-12",
             "--output",
-            str(clusters_path),
-            str(workspace_dir),
+            str(output_path),
+            str(exhaustive_matches),
         ],
     )
     assert result.exit_code == 0, result.output
-    assert clusters_path.exists()
-    return workspace_dir, clusters_path
+    # Summary line reflects the filtered counts, not the full .matches payload.
+    assert "filtered from 17" in result.output
+    # 8 images → C(8, 2) = 28 possible pairs (upper bound).
+    import re
+
+    m = re.search(r"Pairs: (\d+) \(filtered from (\d+)\)", result.output)
+    assert m is not None, result.output
+    kept_pairs, full_pairs = int(m.group(1)), int(m.group(2))
+    assert 0 < kept_pairs <= 28
+    assert kept_pairs < full_pairs
 
 
 def test_solve_from_derived_cluster_matches(
-    isolated_seoul_bull_17_images: list[Path],
+    cluster_matches_workspace: tuple[Path, Path],
 ):
     """The dataset-script recipe: sfmtool SIFT, track-cluster matching, derive
     the verified pairwise+TVG file, then solve from that."""
-    workspace_dir, clusters_path = _cluster_matches_workspace(
-        isolated_seoul_bull_17_images
-    )
+    workspace_dir, clusters_path = cluster_matches_workspace
 
     matches_path = workspace_dir / "tvg-matches" / "seoul_bull.matches"
     result = CliRunner().invoke(
@@ -329,11 +399,11 @@ def test_solve_from_derived_cluster_matches(
 
 
 def test_solve_from_bare_cluster_matches_rejected(
-    isolated_seoul_bull_17_images: list[Path],
+    cluster_matches_workspace: tuple[Path, Path],
 ):
     """A clusters file carries no two-view geometries, which the mapper reads
     its correspondence graph from; solve says so and names the fix."""
-    _, clusters_path = _cluster_matches_workspace(isolated_seoul_bull_17_images)
+    _, clusters_path = cluster_matches_workspace
 
     result = CliRunner().invoke(main, ["solve", "-i", str(clusters_path)])
     assert result.exit_code != 0
@@ -408,57 +478,6 @@ def test_resolve_output_path_auto_per_recon(tmp_path: Path):
     )
     assert "KerryPark_4-101" in p1.name
     assert p1 != p0
-
-
-def test_solve_from_matches_with_range(isolated_seoul_bull_17_images: list[Path]):
-    """`--range` on the .matches solve path restricts which images/pairs are
-    written to the COLMAP DB."""
-    workspace_dir = isolated_seoul_bull_17_images[0].parent
-
-    result = CliRunner().invoke(main, ["ws", "init", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    result = CliRunner().invoke(main, ["sift", "--extract", str(workspace_dir)])
-    assert result.exit_code == 0, result.output
-
-    matches_path = workspace_dir / "test.matches"
-    result = CliRunner().invoke(
-        main,
-        [
-            "match",
-            "--exhaustive",
-            "--output",
-            str(matches_path),
-            str(workspace_dir),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-
-    output_path = workspace_dir / "from_matches_range.sfmr"
-    # The 17-image fixture is numbered 1..17; keep 5..12 (8 images).
-    result = CliRunner().invoke(
-        main,
-        [
-            "solve",
-            "-i",
-            "--range",
-            "5-12",
-            "--output",
-            str(output_path),
-            str(matches_path),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    # Summary line reflects the filtered counts, not the full .matches payload.
-    assert "filtered from 17" in result.output
-    # 8 images → C(8, 2) = 28 possible pairs (upper bound).
-    import re
-
-    m = re.search(r"Pairs: (\d+) \(filtered from (\d+)\)", result.output)
-    assert m is not None, result.output
-    kept_pairs, full_pairs = int(m.group(1)), int(m.group(2))
-    assert 0 < kept_pairs <= 28
-    assert kept_pairs < full_pairs
 
 
 class _FakeRecon:
