@@ -1444,7 +1444,7 @@ named or not at all.
 cancellable. What crosses to the worker is what a photometric step's worker
 gets (`ViewSources` for every image of the node, since the cascade may look in
 any of them, and a clone of the value at the cursor), plus what the members
-read beside the photographs: the SIFT index's forest handle and every image's
+read beside the photographs: the SIFT index's forest handle and rows and every image's
 `.sift` path, read there into the keypoints the constellation member queries
 with, and the cluster-patches `.matches` path, read there into the clusters
 the clusters member searches. **An index file is handed over only when it is

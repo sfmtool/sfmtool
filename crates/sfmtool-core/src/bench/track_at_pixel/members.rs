@@ -881,6 +881,7 @@ pub(super) fn constellation(
         0,
         &index.keypoints[image as usize],
         index.forest,
+        index.rows,
         &search_options(search_radius),
         &progress.silenced(),
     ) {
@@ -911,6 +912,7 @@ pub(super) fn constellation(
             observation,
             &index.keypoints[other as usize],
             index.forest,
+            index.rows,
             &search_options(radius_in(other)),
             &progress.silenced(),
         );

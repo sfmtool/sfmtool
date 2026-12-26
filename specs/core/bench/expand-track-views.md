@@ -236,9 +236,9 @@ pub fn expand_track_views_preconditions(
   reason in both cases. A run with the index source off does not read the
   argument, so a caller that knows the switch is off passes any reason
   without looking for a file. An index that is present and is not of the
-  value's images (another count of keypoint sets, or a forest over another
-  count of images) is the caller's mistake and is refused
-  (`SiftIndexImages`); the function cannot tell a stale index of the right
+  value's images (another count of keypoint sets, rows matched to another
+  count of images, or a row for none of them) is the caller's mistake and is
+  refused (`SiftIndexImages`); the function cannot tell a stale index of the right
   size from a current one, which is the caller's check.
 - **The index's two settings are the descriptor search's.**
   `constellation_target` sets the search radius: `radius_for_feature_count`
@@ -325,9 +325,12 @@ println!(
    one affine warp. An image the track does not name, neither among the
    point's observations nor among the geometry's candidates, becomes a
    candidate observation, `out` and not pinned, at the pixel the warp carries
-   the reference observation to. An observation with no indexed keypoint
-   within the radius, as in an image with no `.sift` file, or with no
-   keypoint of its own, gives no candidate and is not a skip. An index that
+   the reference observation to. The index's rows are matched to the value's
+   images by name ([gui/sift-index.md](../../gui/sift-index.md) § "Rows and
+   images"), and a hit in a row that is no image of the value is left out. An
+   observation with no indexed keypoint within the radius, as in an image with
+   no `.sift` file or no row in the index, or with no keypoint of its own,
+   gives no candidate and is not a skip. An index that
    cannot be read skips the point (`SearchRefused`).
 
    **An image both sources propose** gets a second candidate observation,
@@ -564,6 +567,9 @@ thirty in every image with one descriptor each, placed at their projections.
 It checks that with the index alone the point gains the images in front that
 it does not observe, each counted as the index's, at the pixel the warp gives,
 and that the image the evaluation leaves out is a candidate and is not added;
+that taking each row for the image of its number gives the same report and
+reconstruction, and an index with its rows in another order, one of them of no
+image of the value, adds the same images at the same places;
 that with both sources the same images are added once, counted as found by
 both, with no disagreement, and written as a run of the geometry alone
 writes them; that an image the geometry admits at a projection the
@@ -580,7 +586,7 @@ both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
 reason; that the counts by source of the points sum to the report's; that
 the index finds the fourth view of a bearing; and that an index of another
-count of images is refused and a run with an index stops when cancelled.
+count of images, or with a row for none of them, is refused and a run with an index stops when cancelled.
 
 The op's tests are in
 [`sfmtool-ops/tests/expand_ops.rs`](../../../crates/sfmtool-ops/tests/expand_ops.rs)

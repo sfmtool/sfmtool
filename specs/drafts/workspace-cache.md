@@ -401,7 +401,8 @@ makes one.
 `<stem>-sift-index.kdf`, and not one file per workspace
 ([gui/sift-index.md](../gui/sift-index.md#where-the-file-lives)). Core's
 [`sift_index.rs`](../../crates/sfmtool-core/src/bench/sift_index.rs) names it
-(`sift_index_path`), judges it (`sift_index_staleness`) and reads the keypoints
+(`sift_index_path`), judges it (`sift_index_staleness`), matches its rows to the
+reconstruction's images by name (`SiftIndexRows`) and reads the keypoints
 (`read_sift_index_keypoints`). A reconstruction saved under another name does
 not find the index of the old one.
 
@@ -855,22 +856,36 @@ record later, beside the format version. Adding it changes every key once.
 
 ### Rows and images
 
-Today the image index of a hit is the reconstruction's own, because the rows are
-the reconstruction's images in order. An index that several reconstructions share
-cannot promise that. The builder would write the rows sorted by name, without the
-images that have no `.sift` file, and `SiftIndexSource` would gain the map
-between the index's rows and the reconstruction's images, made by name. These
-read the row as the image today and would use the map:
+Today the rows of an index that is not stale are the reconstruction's images in
+order. An index that several reconstructions share cannot promise that. The
+builder would write the rows sorted by name, without the images that have no
+`.sift` file.
 
-- `search_descriptors`, and the searches of Create Track at Pixel and Find
-  Nearby Tracks.
-- `expand_track_views`, which refuses an index with another number of images.
-- The viewer's cluster-patches build, which takes the index's features image by
-  image in the reconstruction's order.
+Every reader already matches the rows to the reconstruction's images by name,
+through `SiftIndexRows`, which `SiftIndexSource` holds
+([gui/sift-index.md](../gui/sift-index.md#rows-and-images)): a hit in a row that
+is no image of the reconstruction is left out, and an image with no row is
+searched from as one with no features. The readers are:
+
+- `search_descriptors`, and through it the viewer's descriptor search, Create
+  Track Here, Find Nearby Tracks and `expand_track_views`. The last three refuse
+  rows matched to another number of images than they are given, or to none, and
+  not an index with another number of rows.
+- The viewer's cluster-patches build, which takes the index's features row by
+  row and names each cluster's members by the node's images.
+- The Python binding `sfmtool.bench.search_descriptors`, which is given a forest
+  and no reconstruction, so it has no names to match and takes each row for the
+  image of its number. With the builder above that would be wrong, so step 3 has
+  to give it the names or the reconstruction.
 
 The search breaks ties between images by row, and seeds each image's fit with it.
 So a reconstruction whose images are not sorted by name can get slightly
 different matches than from today's index.
+
+A query also takes the nearest descriptors of the whole index, so in an index over
+more images than the reconstruction's, hits in the others take the places of hits
+in its own. The [key](#the-key) names exactly the images of the reconstruction
+that have a `.sift` file, so an index found by it has no such rows.
 
 ### Where it lives
 
@@ -1729,10 +1744,8 @@ Each step is one PR and leaves every surface working.
 
 1. **The cache with photographs.** This is built, as
    [workspace-cache.md](../core/workspace/workspace-cache.md) describes.
-2. **Rows by name.** `SiftIndexSource` gains the map between the index's rows and
-   the reconstruction's images, and the readers in
-   [Rows and images](#rows-and-images) use it. The file stays where it is and is
-   judged as today, so every result stays the same.
+2. **Rows by name.** This is built, as
+   [gui/sift-index.md](../gui/sift-index.md#rows-and-images) describes.
 3. **The index moves to the workspace.** Add `SiftIndexKey`, and move the build to
    core. In the same PR the viewer's *Build Index Files* writes the index at the
    key's path and the viewer looks for it there, and so do the op runs of Python

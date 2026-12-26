@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::bench::{
     expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    GeometryViewSourceOptions, SiftIndexSource, SiftIndexViewSourceOptions,
+    GeometryViewSourceOptions, SiftIndexRows, SiftIndexSource, SiftIndexViewSourceOptions,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
@@ -638,6 +638,7 @@ fn the_sift_index_of_the_context_reaches_the_run() {
     // index skipped.
     let dir = tempfile::tempdir().expect("a temporary directory");
     let forest = sparse_index(dir.path(), views.len());
+    let rows = SiftIndexRows::in_order(&forest);
     let keypoints = vec![
         ImageKeypoints {
             positions: vec![[1.0, 1.0]],
@@ -647,6 +648,7 @@ fn the_sift_index_of_the_context_reaches_the_run() {
     ];
     let present = SiftIndex::Present(SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints,
     });
     let asked = run(&with_photographs.with_sift_index(present), &json!({}))
@@ -663,6 +665,7 @@ fn the_sift_index_of_the_context_reaches_the_run() {
     // run fails, and that is not a refusal of the request.
     let short = SiftIndex::Present(SiftIndexSource {
         forest: &forest,
+        rows: &rows,
         keypoints: &keypoints[1..],
     });
     let failed = run(&with_photographs.with_sift_index(short), &json!({})).unwrap_err();

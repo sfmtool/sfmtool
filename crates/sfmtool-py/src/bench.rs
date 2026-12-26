@@ -38,7 +38,7 @@ use sfmtool_core::bench::{
     unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, ClusterSeed, CreateTrackOptions, Edge,
     EditableTrack, EvaluateOptions, EvaluateReport, FitOptions, FitReport, Found,
     GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed, Provenance,
-    ResizeReport, SearchError, SearchOptions, SearchReport, StageKind, TiltReport,
+    ResizeReport, SearchError, SearchOptions, SearchReport, SiftIndexRows, StageKind, TiltReport,
     TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -2269,9 +2269,10 @@ fn commit(
 ///         here opens a `.sift` file.
 ///     affine_shapes: `(N, 2, 2)` float32 shapes for those same keypoints.
 ///     forest: An open :class:`LazyKdForest` whose corpus indexes this
-///         reconstruction's images **in the same order**: a match names a
-///         corpus image index and the observation it becomes names a
-///         reconstruction image index.
+///         reconstruction's images **in the same order**. The search is
+///         given no reconstruction, so it has no names to match the images
+///         by: the image a match names in the corpus is taken as the
+///         reconstruction's image of that index.
 ///     radius_px: The constellation's radius around the observation, in that
 ///         image's pixels.
 ///     min_inliers: Fewest agreeing correspondences an image needs.
@@ -2328,6 +2329,7 @@ fn search_descriptors(
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let keypoints = read_keypoints(&positions, &affine_shapes)?;
+    let rows = SiftIndexRows::in_order(forest.inner());
     let options = SearchOptions {
         constellation: ConstellationParams {
             k,
@@ -2356,6 +2358,7 @@ fn search_descriptors(
             observation,
             &keypoints,
             forest.inner(),
+            &rows,
             &options,
             progress,
         )

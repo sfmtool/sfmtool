@@ -545,6 +545,7 @@ pub fn search_descriptors(
     observation: usize,
     keypoints: &ImageKeypoints,
     forest: &LazyKdForestU8,
+    rows: &SiftIndexRows,                    // which row of the index is which image
     options: &SearchOptions,
     progress: &Progress<'_>,
 ) -> Result<(EditableTrack, SearchReport), SearchError>;
@@ -2604,12 +2605,14 @@ unpinned `out` is already on the table. Those images are reported rather than
 dropped, and the count of them is in the report's sentence, so "the search found
 nothing new" and "the search found nothing" read differently.
 
-**The corpus indexes the reconstruction's images, in its order.** A match names
-a corpus image index and the observation it becomes names a node image index,
-and this step takes no reconstruction to compare a name table against, so the
-two are stated to be one number. The caller that adopts a forest is where that
-is checked -- in the viewer, at the moment a `.kdf` is opened
-([`../../gui/track-view.md`](../../gui/track-view.md)).
+**The index's rows are matched to the reconstruction's images by name.** A match
+names an image by its row in the index and the observation it becomes names it by
+its index in the reconstruction. This step takes no reconstruction, so the caller
+that opens a forest matches the two and passes the `SiftIndexRows`
+([`../../gui/sift-index.md`](../../gui/sift-index.md) § "Rows and images"). A match
+in a row that is no image of the reconstruction is left out of the track and of
+the report. A searched image with no row has no keypoint the index knows, and the
+search is refused as it is where the radius holds none (`NoConstellation`).
 
 The keypoints are the caller's: nothing here opens a `.sift` file, because a
 window already holds every image's keypoints to draw them over the photograph
@@ -4008,7 +4011,9 @@ surface holds no bits for), coded as a `.sfmr` file's patch surface is, or
 `search_descriptors` takes the searched image's keypoints as the two arrays a
 `.sift` read gives -- an `(N, 2)` float32 of positions and an `(N, 2, 2)` of
 affine shapes, in that file's own row order -- and an open
-`sfmtool.spatial.LazyKdForest`. `radius_px` and `min_inliers` are
+`sfmtool.spatial.LazyKdForest`, whose images are the reconstruction's in its
+order: the binding is given no reconstruction, so it takes each row of the index
+for the image of its number. `radius_px` and `min_inliers` are
 keywords beside the constellation query's own; its report is a dict carrying
 `observation`, `observation_count`, `image`, `center`, `constellation`, `added`,
 `already_in_track`, `sentence` and `matches`, one dict per found image with its

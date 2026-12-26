@@ -603,14 +603,14 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
 /// How many keypoints [`planted_index`] plants in each image.
 const PLANTED: usize = 30;
 
-/// A SIFT index over `images` images and each image's keypoints: thirty
-/// points with a descriptor each, the same thirty in every image, each put
-/// where `place` says the image sees it. Written to a `.kdf` with one corpus
-/// image per image, the keypoints row for row with the corpus features. The
-/// directory is kept alive with the forest.
+/// A SIFT index and each image's keypoints: thirty points with a descriptor
+/// each, the same thirty in every image, each put where `place` says the image
+/// sees it. Written to a `.kdf`, each image's keypoints row for row with its
+/// features in the index. The directory is kept alive with the forest.
 struct PlantedIndex {
     _dir: tempfile::TempDir,
     forest: LazyKdForestU8,
+    rows: SiftIndexRows,
     keypoints: Vec<ImageKeypoints>,
 }
 
@@ -618,6 +618,7 @@ impl PlantedIndex {
     fn source(&self) -> SiftIndexSource<'_> {
         SiftIndexSource {
             forest: &self.forest,
+            rows: &self.rows,
             keypoints: &self.keypoints,
         }
     }
@@ -637,7 +638,21 @@ fn surface_points(around: Point3<f64>, spread: f64) -> Vec<Point3<f64>> {
         .collect()
 }
 
+/// The index of `images` images, with a row for each in their order.
 fn planted_index(
+    images: usize,
+    points: &[Point3<f64>],
+    place: impl Fn(usize, Point3<f64>) -> [f64; 2],
+) -> PlantedIndex {
+    let row_images: Vec<usize> = (0..images).collect();
+    planted_index_of(&row_images, images, points, place)
+}
+
+/// The index whose rows are the images `row_images`, for a value of `images`
+/// images: an image past those is not one of the value's, and one of the
+/// value's that is not there has no row and no keypoint.
+fn planted_index_of(
+    row_images: &[usize],
     images: usize,
     points: &[Point3<f64>],
     place: impl Fn(usize, Point3<f64>) -> [f64; 2],
@@ -651,23 +666,27 @@ fn planted_index(
     let mut descriptors = Vec::new();
     let mut origins = Vec::new();
     let mut geometry: Vec<FeatureGeometry> = Vec::new();
-    let mut keypoints = Vec::new();
-    for image in 0..images {
+    let mut keypoints = vec![ImageKeypoints::default(); images];
+    for (table_row, &image) in row_images.iter().enumerate() {
         let mut kp = ImageKeypoints::default();
         for (row, (&p, vector)) in points.iter().zip(&vectors).enumerate() {
             let px = place(image, p);
             let at = [px[0] as f32, px[1] as f32];
             descriptors.extend_from_slice(vector);
             origins.push(FeatureOrigin {
-                image_index: image as u32,
+                image_index: table_row as u32,
                 image_feature_index: row as u32,
             });
             geometry.push([at, shape[0], shape[1]]);
             kp.positions.push(at);
             kp.affine_shapes.push(shape);
         }
-        keypoints.push(kp);
+        if let Some(of_image) = keypoints.get_mut(image) {
+            *of_image = kp;
+        }
     }
+    let name = |image: usize| format!("image_{image}.jpg");
+    let table = row_images.len();
     let sources = KdfSiftSources {
         workspace: KdfWorkspaceMetadata {
             absolute_path: "/ws".into(),
@@ -679,9 +698,9 @@ fn planted_index(
                 feature_prefix_dir: "features/sift".into(),
             },
         },
-        image_names: (0..images).map(|i| format!("image_{i}.jpg")).collect(),
-        feature_tool_hashes: (0..images).map(|i| [i as u8; 16]).collect(),
-        sift_content_hashes: (0..images).map(|i| [100 + i as u8; 16]).collect(),
+        image_names: row_images.iter().map(|&image| name(image)).collect(),
+        feature_tool_hashes: (0..table).map(|i| [i as u8; 16]).collect(),
+        sift_content_hashes: (0..table).map(|i| [100 + i as u8; 16]).collect(),
         origins,
         geometry,
     };
@@ -710,8 +729,10 @@ fn planted_index(
         )
         .expect("the index is written");
     let forest = LazyKdForestU8::open(&path, KdfOpenOptions::default()).expect("it opens");
+    let names: Vec<String> = (0..images).map(name).collect();
     PlantedIndex {
         _dir: dir,
+        rows: SiftIndexRows::new(&forest, &names),
         forest,
         keypoints,
     }
@@ -845,6 +866,42 @@ fn the_index_alone_adds_the_views_the_evaluation_takes_in() {
     let (out, report) = expand_with(scene, &recon, Ok(&index), &strict);
     assert_eq!(searched(&report, 0), (0, 0, vec![]));
     assert!(record_of(&out, 0).agrees_with(&record_of(&recon, 0)));
+}
+
+/// The index's rows are matched to the value's images by name. Rows in the
+/// value's order give the run that taking a row for its image gives; rows in
+/// another order, with one of no image of the value and without one for the
+/// image behind, add the same images at the same places.
+#[test]
+fn the_index_s_rows_are_read_as_the_images_of_the_same_names() {
+    let scene = scene();
+    let recon = point_value(scene);
+    let options = sources(false, true);
+    let content = |out: &SfmrReconstruction| out.content_xxh128().expect("hashes").content_xxh128;
+    let mut index = five_view_index(None);
+    let (by_name, report) = expand_with(scene, &recon, Ok(&index), &options);
+    index.rows = SiftIndexRows::in_order(&index.forest);
+    let (in_order, in_order_report) = expand_with(scene, &recon, Ok(&index), &options);
+    assert_eq!(report, in_order_report);
+    assert_eq!(content(&by_name), content(&in_order));
+
+    // Row 1 is of an image 9 that sees what image 2 sees.
+    let images = scene.len();
+    let row_images = [FIFTH as usize, 9, 2, 0, 1];
+    let moved = planted_index_of(
+        &row_images,
+        images,
+        &surface_points(WORLD, 0.4),
+        |image, p| scene.project(if image == 9 { 2 } else { image }, p),
+    );
+    let (out, moved_report) = expand_with(scene, &recon, Ok(&moved), &options);
+    assert_eq!(searched(&moved_report, 0), (2, 2, vec![2, FIFTH]));
+    assert_eq!(images_of(&out, 0), [0, 1, 2, FIFTH]);
+    for image in [2, FIFTH] {
+        let (got, want) = (keypoint_in(&out, 0, image), keypoint_in(&by_name, 0, image));
+        let apart = (got[0] - want[0]).hypot(got[1] - want[1]);
+        assert!(apart < 0.01, "image {image} is {apart} px apart");
+    }
 }
 
 #[test]
@@ -1122,6 +1179,17 @@ fn an_index_of_other_images_is_refused_and_a_run_with_one_stops_when_cancelled()
         Some(ExpandTrackViewsError::SiftIndexImages {
             keypoints: 4,
             forest: 4,
+            expected: 5
+        })
+    );
+    // One with a row for none of the value's images.
+    let mut foreign = five_view_index(None);
+    foreign.rows = SiftIndexRows::new(&foreign.forest, &["a.jpg", "b.jpg", "c.jpg", "d", "e"]);
+    assert_eq!(
+        run(&foreign, &Progress::none()).err(),
+        Some(ExpandTrackViewsError::SiftIndexImages {
+            keypoints: 5,
+            forest: 0,
             expected: 5
         })
     );

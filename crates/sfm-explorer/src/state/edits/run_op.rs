@@ -11,9 +11,8 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{read_sift_index_keypoints, SiftIndexAbsent, SiftIndexSource};
+use sfmtool_core::bench::{read_sift_index_keypoints, SiftIndexAbsent};
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_ops::{
     edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
     Photographs, ReconstructionOutput, SiftIndex,
@@ -24,6 +23,7 @@ use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
 use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
+use crate::sift_index::SiftIndexHandle;
 use crate::state::{AppState, NOT_LOADED};
 
 mod refusals;
@@ -246,7 +246,7 @@ impl AppState {
             if let Some(sift_index) = &sift_index {
                 let keypoints = &keypoints;
                 context = context.with_sift_index(match sift_index {
-                    Ok(forest) => SiftIndex::Present(SiftIndexSource { forest, keypoints }),
+                    Ok(index) => SiftIndex::Present(index.source(keypoints)),
                     Err(why) => SiftIndex::Absent(*why),
                 });
             }
@@ -263,13 +263,13 @@ impl AppState {
         Ok((operation, job))
     }
 
-    /// The SIFT index `id` holds open, for a run that reads it, or why it has
-    /// none to ask: no index, or a stale one. It opens no file.
-    fn current_sift_index(&self, id: ReconId) -> Result<Arc<LazyKdForestU8>, SiftIndexAbsent> {
+    /// The SIFT index `id` holds open, with its rows, for a run that reads it,
+    /// or why it has none to ask: no index, or a stale one. It opens no file.
+    fn current_sift_index(&self, id: ReconId) -> Result<SiftIndexHandle, SiftIndexAbsent> {
         let index = self.sift_index(id).ok_or(SiftIndexAbsent::NoFile)?;
         match index.stale_reason() {
             Some(_) => Err(SiftIndexAbsent::Stale),
-            None => Ok(Arc::clone(&index.forest)),
+            None => Ok(index.handle()),
         }
     }
 }

@@ -87,8 +87,8 @@ pub struct Photographs<'a> {
     pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
     pub pool: &'a RegionPool,
 }
-// sfmtool_core::bench::SiftIndexSource: the open index, whose images are the
-// reconstruction's in its order, and the keypoints of each of them.
+// sfmtool_core::bench::SiftIndexSource: the open index, which of its rows is
+// which of the reconstruction's images, and the keypoints of each of them.
 pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
 pub enum SiftIndexAbsent { NoFile, Stale } // core's, re-exported
 pub struct OpContext<'a> { /* one optional field per resource */ }
@@ -354,8 +354,8 @@ pub struct SiftIndexViewSourceOptions {
   only where that source is switched on; every other op's run reads what its
   type declares.
 - **The SIFT index is a resource whose absence the op judges.** A
-  workspace's SIFT index is `SiftIndex`: the open index with the keypoints of
-  each image, from which `search_descriptors` takes the index and the
+  workspace's SIFT index is `SiftIndex`: the open index with its rows and the keypoints of
+  each image, from which `search_descriptors` takes the index, the rows and the
   keypoints of the image it searches from
   ([core/bench/editable-track.md](core/bench/editable-track.md)), or why
   there is none, `NoFile` for no index file beside the reconstruction and
@@ -654,7 +654,8 @@ if done.changed:
   [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)):
   an index that is not over the reconstruction's images, in its order, from
   the `.sift` files on disk now is `Absent(Stale)`, and the progress receives
-  a warning with the rule's sentence. A current index is `Present`, with
+  a warning with the rule's sentence. A current index is `Present`, with its
+  rows matched to the reconstruction's images by name (`SiftIndexRows`) and
   every image's `.sift` keypoints read by `read_sift_index_keypoints`. A file
   that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `decode images`, with its count of `images`,

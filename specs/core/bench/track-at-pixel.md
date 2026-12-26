@@ -76,10 +76,12 @@ pub struct TrackAtPixelSources<'a> {
 }
 
 pub struct SiftIndexSource<'a> {
-    pub forest: &'a LazyKdForestU8,        // its corpus over the same images, as `image_count` says
+    pub forest: &'a LazyKdForestU8,
+    pub rows: &'a SiftIndexRows,           // which of its rows is which image, by name
     pub keypoints: &'a [ImageKeypoints],   // one per image, in the reconstruction's order
 }
-// A forest or keypoints over another count of images is `InputMismatch`.
+// Rows matched to another count of images, or to none, or keypoints of another
+// count, are `InputMismatch`.
 
 impl MatchesClusters {
     pub fn new(matches: &MatchesData, image_names: &[&str])
@@ -153,7 +155,9 @@ shared by every query and every version. Either may be `None`; the member that
 reads it then refuses naming what is missing, and the others run. The clusters
 are a prepared value, `MatchesClusters`, rather than the raw file, because
 matching the file's images to the reconstruction's by name and building a 2D
-index over each image's members is work a caller does once.
+index over each image's members is work a caller does once. The index's images
+are matched by name once too, as `SiftIndexRows`
+([gui/sift-index.md](../../gui/sift-index.md) § "Rows and images").
 
 **Why the report is a list of stage records.** The four members run different
 steps, so the report is the sequence of what the returning member did, each
@@ -201,14 +205,15 @@ is likewise the median of `blur_matched_zncc_middle` over the same rows.
 
 ```rust
 use sfmtool_core::bench::{
-    build_track_at_pixel, MatchesClusters, SiftIndexSource, TrackAtPixelOptions,
-    TrackAtPixelSources,
+    build_track_at_pixel, MatchesClusters, SiftIndexRows, SiftIndexSource,
+    TrackAtPixelOptions, TrackAtPixelSources,
 };
 
 let names: Vec<&str> = edited.base.image_set.images.iter().map(|i| i.name.as_str()).collect();
 let clusters = MatchesClusters::new(&matches, &names)?;
+let rows = SiftIndexRows::new(&forest, &names);
 let sources = TrackAtPixelSources {
-    sift_index: Some(SiftIndexSource { forest: &forest, keypoints: &keypoints }),
+    sift_index: Some(SiftIndexSource { forest: &forest, rows: &rows, keypoints: &keypoints }),
     clusters: Some(&clusters),
 };
 match build_track_at_pixel(&edited, &views, &sources, 3, [412.5, 280.0],
@@ -485,8 +490,8 @@ decides which side; the harness found one such query in 1277.
 - `TrackAtPixelSources(edited, forest, keypoints, matches)` builds the sources
   once: `forest` a `LazyKdForest`, `keypoints` one `(positions, affine_shapes)`
   pair of `(N, 2)` and `(N, 2, 2)` float32 arrays per image, `matches` a
-  cluster-patches `MatchesFile`. `edited` supplies the image names the file's
-  images are matched to.
+  cluster-patches `MatchesFile`. `edited` supplies the image names the images
+  of the forest and of the file are matched to.
 - `build_track_at_pixel(edited, images, sources, image, pixel, *, members=None, options=None, progress=None)`
   takes `images` as `evaluate` does (a list of arrays or an `ImagePyramidSet`)
   and returns `(EditableTrack, report)`. The report dict carries `member`,

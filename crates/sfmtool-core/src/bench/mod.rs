@@ -167,7 +167,8 @@ pub use search::{
     DEFAULT_RADIUS_PX,
 };
 pub use sift_index::{
-    read_sift_index_keypoints, sift_index_path, sift_index_staleness, SIFT_INDEX_FILE_SUFFIX,
+    read_sift_index_keypoints, sift_index_path, sift_index_staleness, SiftIndexRows,
+    SIFT_INDEX_FILE_SUFFIX,
 };
 pub use stage::{set_stage, set_stage_preconditions, StageError, StageReport};
 pub use steps::{

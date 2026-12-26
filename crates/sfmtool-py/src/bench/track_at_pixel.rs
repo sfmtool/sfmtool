@@ -18,8 +18,8 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 
 use sfmtool_core::bench::{
     build_track_at_pixel as core_build_track_at_pixel, CandidateKind, CandidateRecord,
-    CascadeMember, MatchesClusters, MemberRefusal, SiftIndexSource, StageRecord, TiltRecord,
-    TrackAtPixelError as CoreError, TrackAtPixelOptions, TrackAtPixelSources,
+    CascadeMember, MatchesClusters, MemberRefusal, SiftIndexRows, SiftIndexSource, StageRecord,
+    TiltRecord, TrackAtPixelError as CoreError, TrackAtPixelOptions, TrackAtPixelSources,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
@@ -45,10 +45,10 @@ create_exception!(
 /// photographs, built once per capture and shared by every query.
 ///
 /// Args:
-///     edited: The reconstruction the clusters are indexed onto; only its
+///     edited: The reconstruction the inputs are indexed onto; only its
 ///         image names are read, so any version of one base will do.
-///     forest: The SIFT index, whose corpus indexes the reconstruction's
-///         images in the reconstruction's order.
+///     forest: The SIFT index. Its images are matched to the
+///         reconstruction's by name.
 ///     keypoints: One ``(positions, affine_shapes)`` pair per image of the
 ///         reconstruction, in its order: ``(N, 2)`` and ``(N, 2, 2)`` float32
 ///         arrays, as :meth:`SiftFile.read_positions_and_shapes` returns them.
@@ -57,6 +57,7 @@ create_exception!(
 #[pyclass(name = "TrackAtPixelSources", module = "sfmtool.bench", frozen)]
 pub struct PyTrackAtPixelSources {
     forest: Py<PyLazyKdForest>,
+    rows: SiftIndexRows,
     keypoints: Vec<ImageKeypoints>,
     clusters: MatchesClusters,
 }
@@ -65,6 +66,7 @@ pub struct PyTrackAtPixelSources {
 impl PyTrackAtPixelSources {
     #[new]
     fn new(
+        py: Python<'_>,
         edited: &PyEditedReconstruction,
         forest: Py<PyLazyKdForest>,
         keypoints: &Bound<'_, PyList>,
@@ -95,8 +97,10 @@ impl PyTrackAtPixelSources {
             .map(|im| im.name.as_str())
             .collect();
         let clusters = MatchesClusters::new(matches.data(), &names).map_err(value_err)?;
+        let rows = SiftIndexRows::new(forest.borrow(py).inner(), &names);
         Ok(Self {
             forest,
+            rows,
             keypoints,
             clusters,
         })
@@ -279,6 +283,7 @@ pub(super) fn build_track_at_pixel(
     let core_sources = TrackAtPixelSources {
         sift_index: Some(SiftIndexSource {
             forest: forest.inner(),
+            rows: &sources.rows,
             keypoints: &sources.keypoints,
         }),
         clusters: Some(&sources.clusters),

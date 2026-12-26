@@ -178,10 +178,13 @@ the two find the same images for a pixel.
 **Why every input is counted.** Each source checks that each
 per-image input it takes has one entry per image of the
 reconstruction, and refuses one that does not with `InputMismatch` naming it.
-For the constellation that includes the forest's corpus: the images a query
-matches are numbered by the corpus's image table, so a `.kdf` over more images
-than `views` would name images with no camera. A forest that records no source
-images counts as covering none.
+For the constellation that includes the forest's rows, which are matched to the
+reconstruction's images by name
+([gui/sift-index.md](../../gui/sift-index.md) § "Rows and images"): rows matched
+to more images than `views` would name images with no camera. A forest with a
+row for none of the images, as one that records no source images, counts as
+covering none. What a query finds in a row that is no image of the
+reconstruction is left out.
 
 **Why each source takes a progress.** Guided matching loops over every other
 image, building each one's keypoint rays the first time it is read, and the
@@ -456,8 +459,8 @@ anchors += bench.constellation_seeds(edited, images, sources, image, (x, y),
 
 `NearbyTrackSources` holds the inputs the sources read beside the
 reconstruction, each optional and built once per capture: `forest`, the SIFT
-index as a `LazyKdForest` over the reconstruction's images in its order; `matches`, a
-cluster-patches `MatchesFile`, indexed onto the reconstruction's images by name;
+index as a `LazyKdForest`, its images matched to the reconstruction's by name;
+`matches`, a cluster-patches `MatchesFile`, indexed onto the reconstruction's images by name;
 `keypoints`, one `(positions, affine_shapes)` pair of float32 arrays per image
 as `TrackAtPixelSources` takes them; and `sift`, one `.sift` path per image,
 read with `read_sift_files`, whose descriptors are kept, and whose keypoints

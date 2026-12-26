@@ -612,10 +612,10 @@ Beside the reconstruction rather than beside the features because the corpus it
 holds is a statement about one reconstruction's images, in that
 reconstruction's order: a match it returns names an image by its row in the
 index and the observation that match becomes names an image by its row in the
-reconstruction, and the two have to be the same number. Under this convention
-two reconstructions saved in one directory have two indexes, and a
-reconstruction whose images span several image directories still has one index
-in one obvious place.
+reconstruction, and an index whose rows are not the reconstruction's images in
+its order is stale. Under this convention two reconstructions saved in one
+directory have two indexes, and a reconstruction whose images span several
+image directories still has one index in one obvious place.
 
 The file is optional and nothing creates it as part of `sfm ws init` or `sfm
 sift`. The SfM Explorer opens the one beside a loaded `.sfmr` when it is there,
