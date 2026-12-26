@@ -530,39 +530,64 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
     assert_eq!(refusals.len(), 4, "{refusals:?}");
 }
 
-// ── The reads of the keypoints ─────────────────────────────────────────
+// ── The reads of the index files ───────────────────────────────────────
 
 /// With a SIFT index the worker counts the `.sift` files it reads the
-/// keypoints from, over a tenth of what the decode leaves of the bar. The file
-/// the fixture leaves out is warned of, counted, and does not end the run; and
-/// a cancel after the first file stops the reads there.
+/// keypoints from, over a tenth of what the decode leaves of the bar, and then
+/// reads the cluster patches, whose end moves the bar over four tenths more
+/// and leaves the cascade the rest. The `.sift` file the fixture leaves out is
+/// warned of, counted, and does not end the run; a cluster-patches file that
+/// does not read is warned of and takes its share too; and a cancel after the
+/// first `.sift` file stops the reads there.
 #[test]
-fn the_keypoint_reads_are_counted_and_stop_between_files() {
+fn the_index_file_reads_move_the_bar_and_stop_between_files() {
     let dir = tempfile::tempdir().expect("a directory");
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     let images = state.node(id).expect("loaded").recon().image_count() as u64;
-    let mut job = || {
+    let job = |state: &mut AppState| {
         state
             .create_track_at_pixel_job(ImageRef::new(id, 0), [960.0, 540.0], None)
             .expect("a posed image of an embedded_patches node")
     };
 
-    let (finished, reported) = run_reported(job(), |_, _| false);
+    let (finished, reported) = run_reported(job(&mut state), |_, _| false);
     assert!(matches!(finished, Finished::TrackAtPixel(_)));
     let every: Vec<_> = (0..=images).map(|done| (done, Some(images))).collect();
     assert_eq!(reported.counts_in("read keypoints"), every);
     assert!((reported.last_in("decode images") - 0.5).abs() < 1e-6);
     assert!((reported.last_in("read keypoints") - 0.55).abs() < 1e-6);
+    assert_bar_leaves_the_cascade_its_share(&reported);
     let unread = reported
         .messages
         .iter()
         .filter(|m| m.ends_with("that image has no keypoints to query with"));
     assert_eq!(unread.count(), 1, "{:?}", reported.messages);
 
-    let (finished, reported) =
-        run_reported(job(), |phase, done| phase == "read keypoints" && done == 1);
+    let path = state.cluster_patches(id).expect("open").path.clone();
+    std::fs::write(&path, b"no archive").unwrap();
+    let (finished, reported) = run_reported(job(&mut state), |_, _| false);
+    assert!(matches!(finished, Finished::TrackAtPixel(_)));
+    assert_bar_leaves_the_cascade_its_share(&reported);
+    let unread = reported
+        .messages
+        .iter()
+        .filter(|m| m.starts_with("Cannot read the cluster patches "));
+    assert_eq!(unread.count(), 1, "{:?}", reported.messages);
+
+    let (finished, reported) = run_reported(job(&mut state), |phase, done| {
+        phase == "read keypoints" && done == 1
+    });
     assert!(matches!(finished, Finished::Cancelled));
     assert_eq!(reported.counts_in("read keypoints"), every[..2]);
+}
+
+/// The bar of a run that read the cluster patches: it never runs backwards, it
+/// stands at three quarters when that read ends, and it is not full.
+fn assert_bar_leaves_the_cascade_its_share(reported: &Reported) {
+    let bar: Vec<f32> = reported.fractions.iter().map(|&(_, f)| f).collect();
+    assert!(bar.is_sorted(), "the bar runs backwards: {bar:?}");
+    assert!((reported.last_in("read cluster patches") - 0.75).abs() < 1e-6);
+    assert!(bar.last().is_some_and(|&f| f < 1.0), "{bar:?}");
 }
 
 // ── When the gesture is greyed ─────────────────────────────────────────

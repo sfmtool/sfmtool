@@ -20,7 +20,7 @@
 //!   member's stage and reason, with every member's refusal among the row's
 //!   detail lines and the index files named when they were missing or stale.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
@@ -501,15 +501,68 @@ struct Plan {
     image_names: Vec<String>,
 }
 
-/// How the worker divides what the decode leaves of its bar between the reads
-/// of the `.sift` files and the cascade after them, as weights for
-/// [`Progress::split`], when there is an index to read the keypoints for.
+/// How the worker of this step and of *Find Nearby Tracks* divides what the
+/// decode leaves of its bar, as weights for [`Progress::split`]: the reads of
+/// the `.sift` files, the read of the cluster patches, and the cascade or the
+/// find after them.
 ///
-/// The reads count their files to the end of the range they are handed, so
-/// they take a share of their own. The cascade is most of the run: on
-/// `dino_dog_toy`'s 85 images the reads took 18 to 25 ms of files the system
-/// had cached, and the read of the cluster patches and the cascade 0.2 to 0.8 s.
-const READ_AND_BUILD: [f32; 2] = [1.0, 9.0];
+/// Which of the last two is the longer depends on the capture. On
+/// `dino_dog_toy`'s 85 images with up to 2,500 features each, the dataset's
+/// own setting, the read of the cluster patches took on average 12 percent of
+/// the three stages' time in this step and 20 percent in *Find Nearby Tracks*
+/// (a 4.5 MB file in 0.06 to 0.11 s), and with up to 30,000 features each 62
+/// and 75 percent (36 MB in 1.0 to 1.4 s). Single runs vary widely around
+/// these. The weights lie between the two inputs.
+const READS_AND_STEP: [f32; 3] = [1.0, 4.0, 5.0];
+
+/// The shares of `progress` for the reads of the `.sift` files, the read of
+/// the cluster patches and the step after them ([`READS_AND_STEP`]). A read
+/// that the run does not make gets no share, so the bar has no gap for it.
+pub(super) fn split_reads_and_step<'a>(
+    progress: &Progress<'a>,
+    reads_sift: bool,
+    reads_cluster_patches: bool,
+) -> [Progress<'a>; 3] {
+    let [sift, cluster_patches, step] = READS_AND_STEP;
+    progress.split([
+        if reads_sift { sift } else { 0.0 },
+        if reads_cluster_patches {
+            cluster_patches
+        } else {
+            0.0
+        },
+        step,
+    ])
+}
+
+/// The clusters of the cluster-patches file at `path`, indexed onto the images
+/// named `image_names`, or `None`, with a warning, when it does not read.
+///
+/// The reader reports nothing of its own, so the end of `progress`'s range is
+/// reported here once the read is over.
+pub(super) fn read_cluster_patches(
+    path: &Path,
+    image_names: &[String],
+    progress: &Progress<'_>,
+) -> Option<MatchesClusters> {
+    let phase = progress.phase("read cluster patches");
+    let names: Vec<&str> = image_names.iter().map(String::as_str).collect();
+    let read = sfmtool_matches_format::read_matches(path)
+        .map_err(|e| e.to_string())
+        .and_then(|data| MatchesClusters::new(&data, &names).map_err(|e| e.to_string()));
+    phase.set_fraction(1.0);
+    match read {
+        Ok(clusters) => Some(clusters),
+        Err(e) => {
+            sfmtool_core::progress_warn!(
+                progress,
+                "Cannot read the cluster patches {}: {e}",
+                path.display()
+            );
+            None
+        }
+    }
+}
 
 /// Every image's `.sift` keypoints, in the order of `files`, or `None` when
 /// `progress` was cancelled. A file that does not read is warned of and leaves
@@ -548,34 +601,24 @@ fn run(
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
 ) -> Finished {
-    let (keypoints, p_build) = if plan.forest.is_some() {
-        let [p_read, p_build] = progress.split(READ_AND_BUILD);
-        let phase = p_read.phase("read keypoints");
-        (read_keypoints(&plan.sift_files, &phase), p_build)
+    let [p_sift, p_clusters, p_build] = split_reads_and_step(
+        progress,
+        plan.forest.is_some(),
+        plan.cluster_patches.is_some(),
+    );
+    let keypoints = if plan.forest.is_some() {
+        let phase = p_sift.phase("read keypoints");
+        read_keypoints(&plan.sift_files, &phase)
     } else {
-        (None, *progress)
+        None
     };
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
-    let clusters: Option<MatchesClusters> = plan.cluster_patches.as_ref().and_then(|path| {
-        let _phase = progress.phase("read cluster patches");
-        let names: Vec<&str> = plan.image_names.iter().map(String::as_str).collect();
-        let read = sfmtool_matches_format::read_matches(path)
-            .map_err(|e| e.to_string())
-            .and_then(|data| MatchesClusters::new(&data, &names).map_err(|e| e.to_string()));
-        match read {
-            Ok(clusters) => Some(clusters),
-            Err(e) => {
-                sfmtool_core::progress_warn!(
-                    progress,
-                    "Cannot read the cluster patches {}: {e}",
-                    path.display()
-                );
-                None
-            }
-        }
-    });
+    let clusters = plan
+        .cluster_patches
+        .as_ref()
+        .and_then(|path| read_cluster_patches(path, &plan.image_names, &p_clusters));
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
