@@ -337,9 +337,11 @@ pub fn version_no_longer_read_message(path: &Path, format: &str, version: u32, o
 ```
 
 The two bounds are const parameters because each is a constant of a format
-crate: one whose constants break `1 <= OLDEST <= CURRENT` does not compile. The
-version is a `u64`, as a JSON number is read, so a version too large for the
-`u32` a format holds is refused as unsupported, by its own number.
+crate: one whose constants break `1 <= OLDEST <= CURRENT` does not compile
+(`cargo build` and `cargo test` report it; `cargo check` does not). The version
+is a `u64`, as a JSON number is read, so a version from 2^32 to 2^64 - 1, too
+large for the `u32` a format holds, is refused as unsupported, by its own
+number.
 
 The function returns a reason and not an error, because the formats differ in
 what they do with it. `.sfmr`, `.matches`, `.sift` and `.camrig` return
