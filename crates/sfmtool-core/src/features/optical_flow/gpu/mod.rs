@@ -113,6 +113,35 @@ impl GpuFlowContext {
         image_fits_limits(w, h, &self.ctx.device.limits())
     }
 
+    /// The coarsest pyramid level of the batch that
+    /// [`Self::run_gpu_levels_prebuilt`] runs, or `None` when no level runs in
+    /// a batch: with refinement off, with an image or a finest level that does
+    /// not fit the device, or with no level of `gpu_min_pixels` pixels.
+    /// `level_dims` holds every level's size, from the image's to the coarsest
+    /// level's.
+    ///
+    /// A level this device cannot run, such as one smaller than a patch, is a
+    /// coarse one that the CPU runs before the batch.
+    pub(super) fn batch_start(
+        &self,
+        level_dims: &[(u32, u32)],
+        finest: u32,
+        params: &super::DisFlowParams,
+    ) -> Option<u32> {
+        let (w, h) = level_dims[0];
+        let (finest_w, finest_h) = level_dims[finest as usize];
+        if !(params.variational_refinement
+            && self.level_fits(finest_w, finest_h, params)
+            && self.image_fits(w, h))
+        {
+            return None;
+        }
+        let start = level_dims[finest as usize..]
+            .iter()
+            .rposition(|&(w, h)| w * h >= params.gpu_min_pixels && self.level_fits(w, h, params))?;
+        Some(finest + start as u32)
+    }
+
     /// Run DIS and variational refinement for one pyramid level as a single GPU
     /// submission, updating `flow` in place.
     ///
@@ -679,15 +708,7 @@ impl GpuFlowContext {
             let n = (w as usize) * (h as usize);
             let lvl = &level_bgs[i];
 
-            let var_params = VariationalParams {
-                delta: params.variational_delta,
-                gamma: params.variational_gamma,
-                alpha: params.variational_alpha,
-                jacobi_iterations: params.variational_jacobi_iterations,
-                outer_iterations: params
-                    .variational_outer_iterations_base
-                    .saturating_mul(scale + 1),
-            };
+            let var_params = VariationalParams::for_level(params, scale);
 
             if i == 0 {
                 // First GPU level: upload flow from CPU, copy images from pyramid.

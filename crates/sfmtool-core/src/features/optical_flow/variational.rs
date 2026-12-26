@@ -9,7 +9,7 @@
 //! Reference: Kroeger et al. Section 2.3, Brox et al. ECCV 2004.
 
 use super::interp::sample_bilinear;
-use super::{FlowField, GrayImage};
+use super::{DisFlowParams, FlowField, GrayImage};
 use crate::progress::Progress;
 use rayon::prelude::*;
 
@@ -48,6 +48,22 @@ pub(crate) struct VariationalParams {
     pub jacobi_iterations: u32,
     /// Outer fixed-point iterations for this scale.
     pub outer_iterations: u32,
+}
+
+impl VariationalParams {
+    /// The refinement's parameters at pyramid level `scale`, whose number of
+    /// outer iterations is the base times `scale + 1`.
+    pub fn for_level(params: &DisFlowParams, scale: u32) -> Self {
+        Self {
+            delta: params.variational_delta,
+            gamma: params.variational_gamma,
+            alpha: params.variational_alpha,
+            jacobi_iterations: params.variational_jacobi_iterations,
+            outer_iterations: params
+                .variational_outer_iterations_base
+                .saturating_mul(scale + 1),
+        }
+    }
 }
 
 /// Robust penalizer derivative: Psi'(s^2) = 1 / (2 * sqrt(s^2 + eps^2)).

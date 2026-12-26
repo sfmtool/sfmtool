@@ -141,7 +141,8 @@ illumination changes.
 ### Algorithm Steps
 
 1. Build Gaussian image pyramids for both images (scale factor 2)
-2. At the coarsest level, initialize flow to zero
+2. At the coarsest level, initialize flow to zero, or to the initial flow
+   downsampled by 2 per level
 3. At each pyramid level (coarsest to finest):
    a. Upsample flow from coarser level (x2 spatially, x2 magnitude). A level
       an odd number of pixels wide or high is one pixel wider or higher than
@@ -311,6 +312,12 @@ each level (sigma = 1.0, separable, even tap count for between-pixel centering).
 
 ### Internal Modules
 
+**`mod.rs`** runs the steps above in one driver, `solve_flow`, which the three flow
+functions call with or without an initial flow. Its `run_levels` holds the loop over
+pyramid levels, coarsest to finest, that every level goes through except those in a
+[GPU batch](gpu-optical-flow.md#hybrid-cpugpu-routing), and records each level's timing
+and looks for a cancel after it.
+
 **`dis.rs`** runs DIS at a single pyramid level: grid creation, patch inverse search
 (parallelized via rayon), outlier rejection, densification, and optionally variational
 refinement. Densification uses photometric-error-weighted averaging where each patch's
@@ -445,6 +452,7 @@ datasets (dino_dog_toy 2040x1536, seattle_backyard 360x640):
 
 The [CPU tests](../../../crates/sfmtool-core/src/features/optical_flow/tests.rs) cover
 identity and translated synthetic images, composition, initial-flow refinement, the
+order of the pyramid levels, the scaling of an initial flow between levels, the
 size, length and parameter checks, points and initial flows far outside the image,
 odd image sizes and full-resolution dense patches;
 the [GPU tests](../../../crates/sfmtool-core/src/features/optical_flow/gpu/tests.rs)

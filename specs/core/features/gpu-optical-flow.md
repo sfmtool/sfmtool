@@ -20,7 +20,9 @@ size and every finer level run on the GPU. With variational refinement on, the G
 builds the whole pyramid and runs the GPU levels in one submission through inverse
 search, densification, variational refinement and upsampling. With it off (the
 `fast` preset), only DIS inverse search and densification run on the GPU, one level
-at a time. This spec covers the GPU-specific architecture.
+at a time. A run from an initial flow also takes its GPU levels one at a time, each
+through inverse search, densification and refinement. This spec covers the
+GPU-specific architecture.
 
 ## Performance
 
@@ -55,7 +57,7 @@ pyramid levels:
 4. **Variational Refinement** — Jacobi iterations on intensity + gradient + smoothness energy
 5. **Flow Upsampling** — bilinear 2x upsample between pyramid levels
 
-The full GPU pipeline:
+The full GPU pipeline, for a run with refinement and no initial flow:
 
 ```
 [CPU → GPU] Upload two full-resolution images (once)
@@ -77,21 +79,39 @@ The `gpu_min_pixels` field on `DisFlowParams` (default: 50,000, roughly 224×224
 controls per-level routing. Below the threshold, DIS and variational run on CPU;
 above it, they run on GPU. The threshold is checked in two places:
 
-- `compute_optical_flow_timed` in
-  [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs)
-  picks a `gpu_start_scale`: the coarsest pyramid level that has at least
-  `gpu_min_pixels` pixels and fits the device's limits (below). It does this
-  only when a GPU context is given and `variational_refinement` is on. Levels
-  coarser than `gpu_start_scale` run on CPU; that level and every finer one run
-  as one batch on the GPU through the pipeline above, with flow kept on the GPU
-  between levels.
+- `GpuFlowContext::batch_start` picks the coarsest pyramid level that has at
+  least `gpu_min_pixels` pixels and fits the device's limits (below). The driver
+  every flow function runs, `solve_flow` in
+  [`optical_flow/mod.rs`](../../../crates/sfmtool-core/src/features/optical_flow/mod.rs),
+  asks for it when a GPU context but no initial flow is given, and it answers
+  `None` when `variational_refinement` is off. Levels coarser than the batch's
+  start run on CPU; that level and every finer one run as one batch on the GPU
+  through the pipeline above, with flow kept on the GPU between levels.
 - `refine_flow_at_level` in
   [`optical_flow/dis.rs`](../../../crates/sfmtool-core/src/features/optical_flow/dis.rs)
-  checks the threshold for each level it is given. With variational refinement
-  off (the `fast` preset), `gpu_start_scale` is `None` and the all-CPU loop calls
-  `refine_flow_at_level` with the GPU context, so each level at or above the
-  threshold runs DIS on the GPU and copies its flow back to the CPU. The same
-  per-level check applies in `compute_optical_flow_with_init`.
+  checks the threshold for each level it is given. `run_levels` in `mod.rs`, the
+  one loop over levels outside the batch, calls it with the GPU context for each
+  level. Without a batch, which is so with variational refinement off (the
+  `fast` preset) and with an initial flow (`compute_optical_flow_with_init`), a
+  level at or above the threshold runs on the GPU by itself and copies its flow
+  back to the CPU.
+
+A run from an initial flow takes no batch because the batch moves its result
+further from the CPU's. The CPU pyramid and upsampling give each GPU level the same
+input as on the CPU; the batch's own differ by rounding, enough to send some
+patches of the inverse search to another minimum. With the `high_quality` preset and
+twice the flow to the next frame as the initial flow, the root mean square
+difference from the CPU over the flow's components is:
+
+| Pair | Level by level | In a batch |
+|------|----------------|------------|
+| Seattle Backyard 10 to 12 | 0.0001 px | 0.011 px |
+| Seattle Backyard 20 to 22 | 0.16 px | 0.33 px |
+| Dino Dog Toy 42 to 44 | 0.23 px | 1.02 px |
+
+The parity tests in `gpu/tests.rs` accept 0.01 px on consecutive frames and 0.5 px on
+Seattle Backyard 20 to 22. The batch would be faster: 83 ms instead of 126 ms on the
+Dino Dog Toy pair and 13 ms instead of 15 ms on Seattle Backyard 10 to 12.
 
 A level that would exceed the device's limits runs on the CPU whatever its size:
 the inverse search's one-dimensional dispatch, one thread per patch in workgroups

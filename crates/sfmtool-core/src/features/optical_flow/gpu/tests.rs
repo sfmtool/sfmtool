@@ -848,6 +848,77 @@ fn test_gpu_levels_smaller_than_a_patch_match_cpu() {
 }
 
 #[test]
+fn test_gpu_batch_upsamples_to_full_resolution_as_the_cpu_does() {
+    // The levels of a 131 x 99 image are 131 x 99, 65 x 49, 32 x 24 and
+    // 16 x 12 pixels. With a threshold of 3000 pixels the CPU runs levels 3
+    // and 2 and the GPU level 1; with 0 the GPU runs them all.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = super::super::tests::smooth_texture(131, 99, 0.0);
+    let img_b = super::super::tests::smooth_texture(131, 99, 3.0);
+    for (gpu_min_pixels, finest, on_cpu) in [(3000, 1, vec![3, 2]), (0, 1, vec![]), (0, 2, vec![])]
+    {
+        let params = super::super::DisFlowParams {
+            finest_scale: Some(finest),
+            coarsest_scale: Some(3),
+            gpu_min_pixels,
+            ..super::super::DisFlowParams::default_quality()
+        };
+        let none = Progress::none();
+        let cpu = super::super::compute_optical_flow(&img_a, &img_b, &params, None, &none).unwrap();
+        let (on_gpu, timing) =
+            super::super::compute_optical_flow_timed(&img_a, &img_b, &params, Some(&gpu), &none)
+                .unwrap();
+        let levels: Vec<u32> = timing.per_level.iter().map(|l| l.0).collect();
+        assert_eq!(levels, (finest..=3).rev().collect::<Vec<_>>());
+        // The batch records no time for a level of its own.
+        let timed = timing.per_level.iter().filter(|l| l.3 > 0.0);
+        assert_eq!(timed.map(|l| l.0).collect::<Vec<_>>(), on_cpu);
+        let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
+        assert!(
+            rmse < 0.01,
+            "threshold {gpu_min_pixels}, finest {finest}: rmse {rmse:.4} (max_diff={max_diff:.4})"
+        );
+    }
+}
+
+#[test]
+fn test_gpu_vs_cpu_from_an_initial_flow() {
+    // Level 1 of the 360 x 640 image is above the GPU threshold and runs by
+    // itself. In a batch, whose pyramid and upsampling are the GPU's, it
+    // would be 0.03 px from the CPU's here, past the bound.
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = load_test_image("seattle_backyard_10.jpg");
+    let img_b = load_test_image("seattle_backyard_12.jpg");
+    let (w, h) = (img_a.width(), img_a.height());
+    let ramp = |start: f32, period: u32, step: f32| -> Vec<f32> {
+        (0..w * h)
+            .map(|i| start + (i % period) as f32 * step)
+            .collect()
+    };
+    let init = FlowField::from_split(w, h, ramp(2.0, 97, 0.01), ramp(-1.0, 53, 0.02)).unwrap();
+    let params = super::super::DisFlowParams::high_quality();
+    let run = |gpu| {
+        super::super::compute_optical_flow_with_init(
+            &img_a,
+            &img_b,
+            &params,
+            &init,
+            gpu,
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let (cpu, on_gpu) = (run(None), run(Some(&gpu)));
+    assert_ne!(cpu.u_slice(), on_gpu.u_slice(), "no level ran on the GPU");
+    let (rmse, max_diff) = flow_rmse(&cpu, &on_gpu);
+    assert!(rmse < 0.01, "rmse {rmse:.4} (max_diff={max_diff:.4})");
+}
+
+#[test]
 fn test_gpu_patch_stride_caps_at_the_longer_side() {
     let params = |patch_stride| super::super::DisFlowParams {
         patch_stride,
