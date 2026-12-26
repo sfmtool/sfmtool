@@ -49,7 +49,10 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `masked_plane_normal`, `sfmtool.matching.background_floor_clusters` and
 `clusters_to_pair_matches`
 ([core/features/track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
-`sfmtool.matching.refine_cluster_patches`,
+`sfmtool.matching.refine_cluster_patches`, `sfmtool.flow`'s
+`compute_optical_flow`, `compute_optical_flow_with_init` and
+`compute_optical_flow_timed`
+([core/features/optical-flow.md](core/features/optical-flow.md#python-bindings)),
 `PatchCloud`'s `from_reconstruction`, `from_tracks`, `select_views`,
 `localize_keypoints`, `refine_keypoints`, `validate_member_coherence`,
 `render_bitmaps` and `read_observations`,
@@ -515,7 +518,13 @@ nothing while it waits, so it passes `Watch::Polled`, and a Ctrl+C during the
 wait is answered within about 50 ms. The answer is the slot's state when
 asked: when another thread starts a build of the same photograph just after,
 the read waits for it on the calling thread and answers Ctrl+C once that
-build ends, which is the worst case. Every other binding passes
+build ends, which is the worst case. `sfmtool.flow`'s `compute_optical_flow`,
+`compute_optical_flow_with_init` and `compute_optical_flow_timed` choose by the
+image's size: `Watch::AtEvents` up to 512 × 512 pixels, where the flow usually
+takes less than one 50 ms wait and a thread would add up to a few times its own
+time, and `Watch::Polled` above
+([core/features/optical-flow.md](core/features/optical-flow.md#python-bindings)).
+Every other binding passes
 `Watch::AtEvents`.
 
 The sink never calls Python, and takes the GIL only for that signal check: it

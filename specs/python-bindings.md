@@ -829,6 +829,10 @@ says, with or without a `Progress`:
   `ImagePyramidSet.read` ([photographs.rs](../crates/sfmtool-py/src/photographs.rs)),
   `sfmtool.matching.background_floor_clusters` and `clusters_to_pair_matches`
   ([track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
+  `sfmtool.flow.compute_optical_flow`, `compute_optical_flow_with_init` and
+  `compute_optical_flow_timed` on an image of more than 512 × 512 pixels, which
+  can go hundreds of milliseconds between two reports
+  ([optical-flow.md](core/features/optical-flow.md#python-bindings)),
   the patch kernels `sfmtool.matching.refine_cluster_patches`
   ([cluster-patch-refinement.md](core/patch/cluster-patch-refinement.md)) and
   `PatchCloud.select_views`, `localize_keypoints`, `refine_keypoints`,
@@ -892,6 +896,7 @@ says, with or without a `Progress`:
   `sfmtool.fileio.read_sift`, `read_sift_partial`, `write_sift` and
   `verify_sift` ([sift-file-format.md](formats/sift-file-format.md#implementations)),
   which count the archive's `entry`s,
+  the three flow functions above on an image of at most 512 × 512 pixels,
   and a read of the photograph cache that it answers from the tiles or mipmap
   files it holds
   ([python-progress.md § "How a binding takes it"](python-progress.md#how-a-binding-takes-it)).
@@ -1128,7 +1133,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [flow/optical.rs](../crates/sfmtool-py/src/flow/optical.rs) | `compute_optical_flow`, `compute_optical_flow_with_init`, `compute_optical_flow_timed`, `compose_flow`, `advect_points`, `gpu_available`, `matcher_image_to_gray` | [optical-flow.md](core/features/optical-flow.md), [gpu-optical-flow.md](core/features/gpu-optical-flow.md) |
+| [flow/optical.rs](../crates/sfmtool-py/src/flow/optical.rs) | `compute_optical_flow`, `compute_optical_flow_with_init` and `compute_optical_flow_timed`, whose `progress=None`, a `sfmtool.progress.Progress`, receives the count of `pixels` solved and stops them when cancelled (§ "Signal handlers during a run"), `compose_flow`, `advect_points`, `gpu_available`, `matcher_image_to_gray` | [optical-flow.md](core/features/optical-flow.md), [gpu-optical-flow.md](core/features/gpu-optical-flow.md) |
 | [flow/warp.rs](../crates/sfmtool-py/src/flow/warp.rs) | `WarpMap`, whose `remap_bilinear(image, *, image_index=None)` samples an array or one photograph of an `ImagePyramidSet` at full resolution (`render_source_tile` with the bilinear sampler) and whose `from_patch(patch, camera, cam_from_world, resolution, *, surface=None)` maps the patch's grid flat or through a `BitmapSurface` (`WarpMap::from_patch_surface`), and `ImagePyramid` | [image-warping.md](core/camera/image-warping.md); `from_patch` in [patch-cloud.md](core/patch/patch-cloud.md#through-a-patch-surface) |
 
 ### `spatial`
