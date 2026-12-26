@@ -574,6 +574,12 @@ and polishes the result with the passes of
 is near the minimum, not on it; a caller that needs the minimum runs a full
 adjustment from it, which then has little left to do.
 
+The pipeline is an early-stage step for captures of hundreds to tens of
+thousands of images, where one dense adjustment of the whole capture costs too
+much. It is not a substitute for a full bundle adjustment: a reconstruction
+that is already near its optimum it keeps about as it is rather than improving
+it, and it has not been shown to remove large-scale drift.
+
 ### The pipeline
 
 1. **Choose subsets.** For each of several seeds (three in the measurements),
@@ -613,7 +619,7 @@ steps, and the parallel pose-only refinement of step 7 below.
 | Step | What exists | What it lacks for the pipeline |
 |------|-------------|--------------------------------|
 | 1 | A random choice needs nothing. `ClusterCovisibility::thin_to` ([cluster-covisibility.md](../core/features/cluster-covisibility.md), [covisibility-selection.md](../core/features/covisibility-selection.md)) thins to about a target count by covisibility; `select_point_subset_of_tracks` ([point-subset.md](../core/reconstruction/point-subset.md)) chooses points, not images. | The dense cluster covisibility is built only up to 4096 images. |
-| 1 to 3 | `bundle_adjust_image_subset` ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)), built in step 8, runs steps 1 to 3 once: a random subset of images or rig frames from a seed, or a given one, adjusted alone by `bundle_adjust_in_passes`, every other image refined by `refine_image_poses` at the subset's σ against the points it placed, and every other point triangulated by the re-triangulation the reconstruction-level adjustment places set-aside points with, through each image's own intrinsics, with a report of how each image and point ended. | Nothing. |
+| 1 to 3 | `bundle_adjust_image_subset` ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)), built in step 8, runs steps 1 to 3 once: a random subset of images or rig frames from a seed, or a given one, adjusted alone by `bundle_adjust_in_passes`, every other image refined by `refine_image_poses` at the subset's σ against the points it placed and judged fitting or stuck at σ corrected for the subset's short tracks, and every other point triangulated by the re-triangulation the reconstruction-level adjustment places set-aside points with, through each image's own intrinsics, with a report of how each image and point ended. | Nothing. |
 | 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations; `bundle_adjust_in_passes`, which `bundle_adjust_image_subset` runs. | Nothing. |
 | 3, resection | `refine_image_poses` ([image-pose-refinement.md](../core/geometry/image-pose-refinement.md)) refines many images' poses in parallel from their start poses against fixed points, each through its own intrinsics with its rolling shutter, under the bundle adjuster's loss at scales in units of σ, and reports the images it could not place. `resect_pose` resects one image from no pose by RANSAC, and `resect_stuck_images` ([bundle-adjustment.md](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)) many, each through its own intrinsics. | Nothing. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)), through one camera; `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)), on a reconstruction; and the re-triangulation the passes and the reconstruction-level adjustment place set-aside points with, on the adjuster's arrays through each image's own intrinsics, which `bundle_adjust_image_subset` runs. | Nothing. |
@@ -794,11 +800,15 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   before running it, that a solve is too early for it is not known.
 - **The σ the other images are refined at.** A subset's σ is smaller than the
   capture's, by up to a factor of six at the smallest subsets, since its
-  points are fitted to few observations each, and at that σ the refinement
-  calls stuck some images whose poses are near
+  points are fitted to few observations each, and images judged at that σ are
+  called stuck though their poses are near
   ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#one-run)).
-  Answered in step 8: the consensus reads a stuck image as not placed by that
-  run, and the run keeps the subset's σ; refining the stuck images again at
+  Answered: the run refines at the subset's σ and judges fitting or stuck at
+  σ corrected for the degrees of freedom the subset's points take up
+  ([image-subset-adjustment.md § The placement noise
+  level](../core/geometry/image-subset-adjustment.md#the-placement-noise-level)),
+  and the consensus reads an image still stuck as not placed by that run;
+  refining the stuck images again at
   the other images' σ, which is not a noise level where the runs are loose,
   agreed on 5% more of the images and gave 1.8 times as many a badly placed
   consensus pose

@@ -18,6 +18,11 @@ was written by a development build whose colour model the reader does not
 accept, so it was read from a copy without that section, which neither the
 runs nor the adjuster read.
 
+The tables below, but for those of [The runs' placement noise
+level](#the-runs-placement-noise-level), were taken with each run's refined
+images judged fitting or stuck at the subset's σ rather than at its [placement
+noise level](image-subset-adjustment.md#the-placement-noise-level).
+
 ## The setup
 
 The reference, the starts and the full adjustment are those of
@@ -336,3 +341,40 @@ and 90 on the walking video at 6, and 20, 20 and 22 on Kerry Park at 3 frames.
 Adding seeds until the flagged set stops changing would not stop where it
 matters, so the count is fixed at three by default; the seeds are a list, so a
 caller can pass more.
+
+## The runs' placement noise level
+
+The consensus of seeds 0, 1 and 2 on the four test-data captures, from the
+starts of [image-subset-adjustment-measurements.md § The placement noise
+level](image-subset-adjustment-measurements.md#the-placement-noise-level),
+four per row. In each pair the first figure is with the runs' refined images
+judged at the subset's σ and the second at the placement noise level, as the
+code judges them. The columns are those of [The consensus](#the-consensus),
+summed over the starts.
+
+| Capture | Subset | Placed | Agreed | Flagged | Badly placed found, by the rotations | By the centres |
+|---|---|---|---|---|---|---|
+| seoul bull `_v02` | 3 | 31, 37 of 68 | 0, 0 | 31, 37 | 0 of 0, 9 of 9 | 0 of 0, 12 of 12 |
+| seoul bull `_v02` | 6 | 63, 68 of 68 | 9, 21 | 54, 47 | 20 of 20, 17 of 17 | 34 of 37, 30 of 35 |
+| seoul bull `_v02` | 10 | 68, 68 of 68 | 62, 65 | 6, 3 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+| seoul bull `_v02` | 16 | 68, 68 of 68 | 68, 68 | 0, 0 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+| dino | 3 | 257, 291 of 340 | 68, 96 | 189, 195 | 51 of 53, 71 of 71 | 52 of 54, 71 of 71 |
+| dino | 6 | 285, 318 of 340 | 211, 252 | 74, 66 | 12 of 12, 11 of 11 | 13 of 13, 12 of 12 |
+| dino | 10 | 339, 340 of 340 | 309, 328 | 30, 12 | 0 of 0, 0 of 0 | 0 of 0, 1 of 1 |
+| dino | 16 | 340, 340 of 340 | 336, 338 | 4, 2 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+| seattle | 3 | 35, 82 of 104 | 0, 18 | 35, 64 | 0 of 0, 17 of 19 | 1 of 1, 43 of 50 |
+| seattle | 6 | 101, 102 of 104 | 78, 81 | 23, 21 | 12 of 12, 13 of 13 | 13 of 13, 13 of 14 |
+| seattle | 10 | 104, 104 of 104 | 94, 94 | 10, 10 | 1 of 1, 1 of 1 | 2 of 2, 2 of 2 |
+| seattle | 16 | 104, 104 of 104 | 104, 104 | 0, 0 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+| Kerry Park `_v02` | 2 frames | 76, 149 of 192 | 8, 10 | 68, 139 | 23 of 25, 62 of 63 | 33 of 35, 77 of 78 |
+| Kerry Park `_v02` | 3 frames | 153, 186 of 192 | 36, 91 | 117, 95 | 7 of 9, 3 of 3 | 8 of 10, 3 of 3 |
+| Kerry Park `_v02` | 6 frames | 192, 192 of 192 | 192, 192 | 0, 0 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+| Kerry Park `_v02` | 10 frames | 192, 192 of 192 | 188, 188 | 4, 4 | 0 of 0, 0 of 0 | 0 of 0, 0 of 0 |
+
+In all, the consensus gives a pose to 2,641 of the 2,816 images where it gave
+one to 2,408, and the runs agree on 1,946 where they agreed on 1,763. The flag
+finds 204 of 207 badly placed images in the rotation frame and 264 of 278 in
+the centre frame, where it found 126 of 132 and 156 of 165: the badly placed
+images added, all but one at the sizes where one run does not work, are nearly
+all flagged. Of the images flagged, 695 where 645 were, about three in ten are
+badly placed. The bound of 30 of the runs' σ is unchanged.

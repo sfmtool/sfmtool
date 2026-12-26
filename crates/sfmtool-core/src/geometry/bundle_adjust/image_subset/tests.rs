@@ -353,6 +353,159 @@ fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
     }
 }
 
+/// Of each image outside the subset, the share of its observations of adjusted
+/// points whose residual is within `inlier_sigmas · sigma_px` at the end.
+fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f64> {
+    let bound = ImagePoseRefinementOptions::default().inlier_sigmas * sigma_px;
+    let mut read = vec![0usize; s.n_img()];
+    let mut within = vec![0usize; s.n_img()];
+    for o in 0..s.uv.len() {
+        if out.points[s.obs_pt[o] as usize] == ImageSubsetPoint::Adjusted {
+            read[s.obs_img[o] as usize] += 1;
+            within[s.obs_img[o] as usize] += usize::from(out.residual_norms[o] <= bound);
+        }
+    }
+    out.refined
+        .iter()
+        .map(|r| within[r.image] as f64 / read[r.image].max(1) as f64)
+        .collect()
+}
+
+#[test]
+fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
+    // The dino from its own poses, a random subset of 10. A fifth of the
+    // subset's observations are of points two of its images see, so its σ,
+    // 0.050 px, is about half the capture's 0.091 px, and at that σ under half
+    // of the observations of 24 of the other 75 images are within the inlier
+    // bound though the refinement leaves them near their places. Measured: 69
+    // of the 75 fitting, 18 of them by the placement noise level, 0.071 px,
+    // the worst of the 18 0.06° off.
+    let s = scene(DINO);
+    let mut state = s.perturbed(0, 0.0, 0.0);
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Random { size: 10, seed: 1 },
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+    let (sigma, placement) = (out.sigma_px.unwrap(), out.placement_sigma_px.unwrap());
+    // Raised toward the capture's, and not past it.
+    assert!(
+        placement > 1.3 * sigma && placement < 0.091,
+        "{sigma} px, for placement {placement} px"
+    );
+    let errors = s.errors(&state, &fitting(&out));
+    let at_sigma = shares_within(s, &out, sigma);
+    let at_placement = shares_within(s, &out, placement);
+    let (mut admitted, mut worst) = (0, 0.0f64);
+    for ((r, &narrow), &wide) in out.refined.iter().zip(&at_sigma).zip(&at_placement) {
+        if !r.converged() {
+            continue;
+        }
+        // The placement test reads the placement noise level.
+        assert_eq!(r.fits(), wide >= 0.5, "image {}: {wide}", r.image);
+        if r.fits() && narrow < 0.5 {
+            admitted += 1;
+            worst = worst.max(errors[r.image].0);
+        }
+    }
+    let fits = out.refined_ending(ImagePoseRefinementEnd::Fitting);
+    assert!(
+        admitted >= 12 && fits >= 63,
+        "{admitted} of {fits} fitting images are stuck at the subset's σ"
+    );
+    assert!(worst < 0.1, "an admitted image is {worst}° off");
+}
+
+#[test]
+fn the_placement_noise_level_recovers_the_noise_short_tracks_absorb() {
+    // Seattle with directions added, its pixels replaced by its own
+    // projections with noise of a known size, from its true state. Measured: 270
+    // positions and 257 directions adjusted, σ 0.255 px and the placement
+    // noise level 0.448 px, under 0.5 px by what the images' poses take up.
+    let noise = 0.5;
+    let (mut s, first_dir) = with_directions(scene(SEATTLE));
+    let gaussian = |i: usize| {
+        let unit = |salt| (jitter(i, salt) + 1.0) / 2.0;
+        let r = (-2.0 * (1.0 - 0.9999 * unit(900)).ln()).sqrt();
+        let (sin, cos) = (std::f64::consts::TAU * unit(901)).sin_cos();
+        [noise * r * cos, noise * r * sin]
+    };
+    for o in 0..s.uv.len() {
+        let (i, p) = (s.obs_img[o] as usize, s.obs_pt[o] as usize);
+        let rotated = s.quats[i] * Vector3::from(s.points[p]);
+        let c = if s.at_infinity[p] {
+            rotated
+        } else {
+            rotated + s.trans[i]
+        };
+        let camera = s.cameras().image_intrinsics(i).into_owned();
+        let (u, v) = camera.ray_to_pixel([c.x, c.y, c.z]).expect("projects");
+        let [du, dv] = gaussian(o);
+        s.uv[o] = [u + du, v + dv];
+    }
+    // Each point keeps two observations in the subset's images, so that every
+    // point the adjustment reads has the shortest track.
+    let subset: Vec<u32> = (0..26).step_by(2).chain((1..26).step_by(4)).collect();
+    let mut views = vec![0usize; s.points.len()];
+    let keep: Vec<bool> = (0..s.uv.len())
+        .map(|o| {
+            let p = s.obs_pt[o] as usize;
+            if !subset.contains(&s.obs_img[o]) {
+                return true;
+            }
+            views[p] += 1;
+            views[p] <= 2
+        })
+        .collect();
+    retain_by(&mut s.obs_img, &keep);
+    retain_by(&mut s.obs_pt, &keep);
+    retain_by(&mut s.uv, &keep);
+    let mut state = s.perturbed(0, 0.0, 0.0);
+    let mut options = ImageSubsetAdjustmentOptions::default();
+    options.free_points.cross = false;
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(subset),
+            &options,
+            &Progress::none(),
+        )
+        .unwrap();
+    let directions = (first_dir..s.points.len())
+        .filter(|&p| out.points[p] == ImageSubsetPoint::Adjusted)
+        .count();
+    let positions = out.adjusted() - directions;
+    let (sigma, placement) = (out.sigma_px.unwrap(), out.placement_sigma_px.unwrap());
+    assert!(positions > 100 && directions > 50);
+    assert!(sigma < 0.7 * noise, "{sigma} px");
+    assert!((placement / noise - 1.0).abs() < 0.15, "{placement} px");
+}
+
+#[test]
+fn a_track_that_fits_its_point_exactly_says_nothing_of_the_noise() {
+    // A position seen once and a direction seen once leave no freedom.
+    for k in 0..2 {
+        assert_eq!(median_norm_per_sigma(k, false), None, "position seen {k}");
+        assert_eq!(median_norm_per_sigma(k, true), None, "direction seen {k}");
+    }
+    // A position two images see: 0.6745/√2, against 1.1774 for a residual
+    // whose point took up none of the noise, which a long track's nears.
+    let two = median_norm_per_sigma(2, false).unwrap();
+    assert!((two - 0.476_936).abs() < 1e-6, "{two}");
+    let mut last = two;
+    for k in 3..200 {
+        let next = median_norm_per_sigma(k, false).unwrap();
+        let direction = median_norm_per_sigma(k, true).unwrap();
+        assert!(last < next && next < direction && direction < MEDIAN_NORM_PER_SIGMA);
+        last = next;
+    }
+    assert!((last / MEDIAN_NORM_PER_SIGMA - 1.0).abs() < 0.004, "{last}");
+}
+
 #[test]
 fn a_rigs_frames_are_chosen_together_and_its_images_come_back() {
     // Kerry park's 24 frames of two fisheyes, perturbed as above; a random
@@ -604,6 +757,7 @@ fn a_run_is_the_same_on_any_thread_count_and_another_seed_is_another_run() {
     assert_eq!(a.points, b.points);
     assert_eq!(a.residual_norms, b.residual_norms);
     assert_eq!(a.sigma_px, b.sigma_px);
+    assert_eq!(a.placement_sigma_px, b.placement_sigma_px);
     let ends = |o: &ImageSubsetAdjustment| o.refined.iter().map(|r| r.end).collect::<Vec<_>>();
     assert_eq!(ends(&a), ends(&b));
     let (other, c) = on(4, 2);
@@ -701,7 +855,8 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
         )
         .unwrap();
     assert_eq!(out.end, ImageSubsetAdjustmentEnd::Degenerate);
-    assert!(out.subset_observations.is_empty() && out.sigma_px.is_none());
+    assert!(out.subset_observations.is_empty());
+    assert!(out.sigma_px.is_none() && out.placement_sigma_px.is_none());
     assert!(out.refined.is_empty());
     assert_eq!(out.kept(), s.points.len());
     assert_eq!(state, start);

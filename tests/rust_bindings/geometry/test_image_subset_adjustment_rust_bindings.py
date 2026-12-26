@@ -64,7 +64,7 @@ def test_a_run_places_the_images_and_reports_each_step(seoul_bull):
     assert [r["image"] for r in refined] == [i for i in range(n_img) if i not in subset]
     assert all(r["end"] == "fitting" for r in refined)
     assert out["passes"]["end"] == "settled"
-    assert out["sigma_px"] > 0
+    assert 0 < out["sigma_px"] < out["placement_sigma_px"]
     counts = [len(out[k]) for k in ("adjusted", "triangulated", "kept")]
     assert sum(counts) == n_pt and counts[0] > 0 and counts[1] > 0
     assert len(out["residual_norms"]) == n_obs

@@ -9,21 +9,23 @@
 //!
 //! Nothing here is a second implementation of a step: the adjustment is
 //! [`bundle_adjust_in_passes`], the placement of the images
-//! [`refine_image_poses`], the placement of the points
+//! [`refine_image_poses`](super::refine_image_poses), the placement of the points
 //! [`retriangulate_points_at`] and the final residuals [`residual_norms_at`].
 //! What this module adds is the choice of the subset, the arrays each step is
-//! given and the report that says how each ended.
+//! given, the noise level the other images are judged at and the report that
+//! says how each ended.
 
 use nalgebra::{UnitQuaternion, Vector3};
 
 use super::{
-    bundle_adjust_in_passes, check_inputs, refine_image_poses, residual_norms_at,
-    retriangulate_points_at, AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions,
-    BaCameras, BaInputError, FreePointPolicy, ImageClass, ImagePoseRefinement,
-    ImagePoseRefinementEnd, ImagePoseRefinementError, ImagePoseRefinementOptions, Inclusion,
-    PointInclusion, DEFAULT_PROTECTED_LOSS_SCALE,
+    bundle_adjust_in_passes, check_inputs, inclusion::MEDIAN_NORM_PER_SIGMA,
+    pose_refinement::refine_image_poses_judged_at, residual_norms_at, retriangulate_points_at,
+    AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError,
+    FreePointPolicy, ImageClass, ImagePoseRefinement, ImagePoseRefinementEnd,
+    ImagePoseRefinementError, ImagePoseRefinementOptions, Inclusion, PointInclusion,
+    DEFAULT_PROTECTED_LOSS_SCALE,
 };
-use crate::numeric::splitmix64;
+use crate::numeric::{median_in_place, splitmix64};
 use crate::progress::Progress;
 
 /// Which images [`bundle_adjust_image_subset`] adjusts together.
@@ -53,9 +55,12 @@ pub struct ImageSubsetAdjustmentOptions {
     /// to change a point's representation, as the passes' own
     /// re-triangulation reads it.
     pub passes: AdjustmentPassesOptions,
-    /// The placement of every other image, [`refine_image_poses`] against the
-    /// points the subset's adjustment placed, at the noise level it measured.
-    /// Its `inlier_sigmas` is also the bound of the report's
+    /// The placement of every other image,
+    /// [`refine_image_poses`](super::refine_image_poses) against the points
+    /// the subset's adjustment placed, at the noise level it measured, σ, but
+    /// for the inlier counts and the placement test, whose `inlier_sigmas`
+    /// is in units of [`ImageSubsetAdjustment::placement_sigma_px`].
+    /// `inlier_sigmas` is also the bound, in σ, of the report's
     /// [`ImageSubsetAdjustment::inliers`].
     pub refinement: ImagePoseRefinementOptions,
     /// Whether a free point may cross between a position and a direction: in
@@ -122,9 +127,17 @@ pub struct ImageSubsetAdjustment {
     /// The per-axis noise level σ the subset's adjustment ended at, which the
     /// refinement of the other images read; `None` where there was none.
     pub sigma_px: Option<f64>,
+    /// The per-axis noise level the other images' inlier counts and placement
+    /// test, fitting or stuck, read: that of the observations as the subset's
+    /// residuals give it once each is corrected for the share of the noise
+    /// its point took up, which leaves the residuals of a point few images
+    /// see smaller than the noise. Never under `sigma_px`, and `None` exactly
+    /// where it is.
+    pub placement_sigma_px: Option<f64>,
     /// One entry per image outside the subset, ascending by image, as
-    /// [`refine_image_poses`] reported it; empty where the refinement did not
-    /// run.
+    /// [`refine_image_poses`](super::refine_image_poses) reports it, its
+    /// inlier counts and its end read at `placement_sigma_px`; empty where
+    /// the refinement did not run.
     pub refined: Vec<ImagePoseRefinement>,
     /// One entry per point: how it came out.
     pub points: Vec<ImageSubsetPoint>,
@@ -269,13 +282,16 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    points two or more of them observe, every intrinsic held. Images and
 ///    points those observations do not reach are not moved by it.
 /// 3. **The rest.** Every image outside the subset is refined by
-///    [`refine_image_poses`], with `options.refinement`, against the points
-///    the adjustment placed ([`ImageSubsetPoint::Adjusted`]), which do not
-///    move, at the noise level σ the adjustment's last pass measured. Then
-///    every other point is triangulated from its observations in the posed
-///    images, the subset's images the adjustment classed fitting and the
-///    other images whose refinement ended fitting, by the re-triangulation
-///    the reconstruction-level adjustment places its set-aside points with.
+///    [`refine_image_poses`](super::refine_image_poses), with
+///    `options.refinement`, against the points the adjustment placed
+///    ([`ImageSubsetPoint::Adjusted`]), which do not move, at the noise level
+///    σ the adjustment's last pass measured, and judged fitting or stuck at
+///    σ corrected for the subset's short tracks
+///    ([`ImageSubsetAdjustment::placement_sigma_px`]). Then every other
+///    point is triangulated from its observations in the posed images, the
+///    subset's images the adjustment classed fitting and the other images
+///    whose refinement ended fitting, by the re-triangulation the
+///    reconstruction-level adjustment places its set-aside points with.
 ///    A point with fewer than two usable observations there keeps its row.
 ///
 /// The poses, the rows of `points` and the representations are written at
@@ -434,6 +450,10 @@ pub fn bundle_adjust_image_subset(
         .as_ref()
         .and_then(|p| p.passes.last())
         .and_then(|pass| pass.sigma_px);
+    let placement_sigma_px = match (&passes, sigma_px) {
+        (Some(p), Some(sigma)) => Some(placement_noise(sigma, p, &sub_img, &sub_pt)),
+        _ => None,
+    };
     // A point is placed by the adjustment only where a solve ended with a
     // noise level: after the degenerate exit, or with no solve, it placed none.
     if let (Some(p), Some(_)) = (&passes, sigma_px) {
@@ -458,7 +478,9 @@ pub fn bundle_adjust_image_subset(
 
     // 3a. Every other image, refined against the adjusted points, held.
     let mut refined = Vec::new();
-    if let (ImageSubsetAdjustmentEnd::Placed, Some(sigma)) = (end, sigma_px) {
+    if let (ImageSubsetAdjustmentEnd::Placed, Some(sigma), Some(placement_sigma)) =
+        (end, sigma_px, placement_sigma_px)
+    {
         let others: Vec<u32> = (0..n_img)
             .filter(|&i| !in_subset[i])
             .map(|i| i as u32)
@@ -475,7 +497,7 @@ pub fn bundle_adjust_image_subset(
             })
             .collect();
         let phase = p_place.phase("place the other images");
-        refined = refine_image_poses(
+        refined = refine_image_poses_judged_at(
             cameras,
             &mut q,
             &mut t,
@@ -486,6 +508,7 @@ pub fn bundle_adjust_image_subset(
             obs_pt,
             &others,
             sigma,
+            placement_sigma,
             &options.refinement,
             &phase,
         )
@@ -580,6 +603,7 @@ pub fn bundle_adjust_image_subset(
         subset_observations: sub_obs,
         passes,
         sigma_px,
+        placement_sigma_px,
         refined,
         points: points_out,
         point_at_infinity: is_dir,
@@ -587,6 +611,74 @@ pub fn bundle_adjust_image_subset(
         inliers,
         end,
     })
+}
+
+/// The noise level the images outside the subset are judged at
+/// ([`ImageSubsetAdjustment::placement_sigma_px`]): the median, over the
+/// observations the subset's last solve ran over in images left fitting, of
+/// each residual norm over the median norm expected of it per unit σ
+/// ([`median_norm_per_sigma`]), never under `sigma_px`. `sub_img` and `sub_pt`
+/// are the arrays the passes were given.
+fn placement_noise(
+    sigma_px: f64,
+    passes: &AdjustmentPasses,
+    sub_img: &[u32],
+    sub_pt: &[u32],
+) -> f64 {
+    let Some((solve, round)) = passes
+        .solve
+        .as_ref()
+        .and_then(|s| Some((s, s.final_round.as_ref()?)))
+    else {
+        return sigma_px;
+    };
+    // Each point's observations in that solve, the ones it was fitted to.
+    let mut seen = vec![0usize; solve.point_at_infinity.len()];
+    for &o in &round.kept {
+        seen[sub_pt[o] as usize] += 1;
+    }
+    let mut levels: Vec<f64> = round
+        .kept
+        .iter()
+        .filter(|&&o| {
+            solve.residual_norms[o].is_finite()
+                && passes.inclusion.images[sub_img[o] as usize] == ImageClass::Fitting
+        })
+        .filter_map(|&o| {
+            let p = sub_pt[o] as usize;
+            let per_sigma = median_norm_per_sigma(seen[p], solve.point_at_infinity[p])?;
+            Some(solve.residual_norms[o] / per_sigma)
+        })
+        .collect();
+    if levels.is_empty() {
+        sigma_px
+    } else {
+        median_in_place(&mut levels).max(sigma_px)
+    }
+}
+
+/// The median residual norm, per unit per-axis noise, of an observation of a
+/// point fitted to `observations` of them: `None` where the point fits its
+/// observations exactly, so that they say nothing of the noise.
+///
+/// The `2k` residual components of a point seen `k` times keep `d = 2k − 3`
+/// degrees of freedom, `2k − 2` for a direction, so an observation's squared
+/// norm is `d/k` on average, in place of 2. With `d ≥ 2` the residual is read
+/// as an isotropic one of that size. With `d = 1`, a position seen twice, each
+/// residual lies along one line, across the epipolar line, and its norm is the
+/// size of a one-dimensional Gaussian.
+fn median_norm_per_sigma(observations: usize, at_infinity: bool) -> Option<f64> {
+    /// The upper quartile of the standard normal distribution: the median size
+    /// of a one-dimensional Gaussian of unit spread.
+    const NORMAL_UPPER_QUARTILE: f64 = 0.674_489_750_196_081_7;
+    let parameters = if at_infinity { 2 } else { 3 };
+    let freedom = (2 * observations).checked_sub(parameters)?;
+    let mean_square = freedom as f64 / observations as f64;
+    match freedom {
+        0 => None,
+        1 => Some(NORMAL_UPPER_QUARTILE * mean_square.sqrt()),
+        _ => Some(MEDIAN_NORM_PER_SIGMA * (mean_square / 2.0).sqrt()),
+    }
 }
 
 /// The images of the subset, ascending, or the refusal of an explicit one.

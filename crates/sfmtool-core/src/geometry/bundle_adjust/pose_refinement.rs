@@ -411,6 +411,48 @@ pub fn refine_image_poses(
     options: &ImagePoseRefinementOptions,
     progress: &Progress<'_>,
 ) -> Result<Vec<ImagePoseRefinement>, ImagePoseRefinementError> {
+    refine_image_poses_judged_at(
+        cameras,
+        quats,
+        trans,
+        points,
+        point_at_infinity,
+        uv,
+        obs_img,
+        obs_pt,
+        images,
+        sigma_px,
+        sigma_px,
+        options,
+        progress,
+    )
+}
+
+/// [`refine_image_poses`] with the noise level the refined poses are judged at
+/// given apart from the one they are refined at: `sigma_px` sets the loss
+/// scales and the set-aside bounds, and `placement_sigma_px` the bound
+/// `options.inlier_sigmas · placement_sigma_px` of the report's inlier counts
+/// and of the placement test, fitting or stuck. The poses do not depend on
+/// `placement_sigma_px`. A caller whose σ understates the noise, as an image
+/// subset's does, states the noise it expects here. An error as
+/// [`refine_image_poses`] returns it; a `placement_sigma_px` that is not
+/// positive and finite is [`ImagePoseRefinementError::Sigma`] too.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn refine_image_poses_judged_at(
+    cameras: &BaCameras<'_>,
+    quats: &mut [UnitQuaternion<f64>],
+    trans: &mut [Vector3<f64>],
+    points: &[[f64; 3]],
+    point_at_infinity: Option<&[bool]>,
+    uv: &[[f64; 2]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    images: &[u32],
+    sigma_px: f64,
+    placement_sigma_px: f64,
+    options: &ImagePoseRefinementOptions,
+    progress: &Progress<'_>,
+) -> Result<Vec<ImagePoseRefinement>, ImagePoseRefinementError> {
     let n_img = quats.len();
     let (_, is_dir) = check_inputs(
         cameras,
@@ -426,8 +468,10 @@ pub fn refine_image_poses(
         false,
     )?;
     options.check()?;
-    if !(sigma_px.is_finite() && sigma_px > 0.0) {
-        return Err(ImagePoseRefinementError::Sigma { value: sigma_px });
+    for value in [sigma_px, placement_sigma_px] {
+        if !(value.is_finite() && value > 0.0) {
+            return Err(ImagePoseRefinementError::Sigma { value });
+        }
     }
     if let Some(s) = options
         .loss_scale_sigmas
@@ -501,7 +545,7 @@ pub fn refine_image_poses(
                 i,
                 rows,
                 (quats_in[i], trans_in[i]),
-                sigma_px,
+                (sigma_px, placement_sigma_px),
                 options,
                 &|| phase.is_cancelled(),
             );
@@ -720,14 +764,15 @@ fn solve(
 }
 
 /// The refinement of one image from its start pose: the schedule, then the
-/// set-aside rounds. Returns the report and the pose to write, `None` where
-/// the image keeps its start.
+/// set-aside rounds, at the first of the two noise levels, and the inlier
+/// counts and the placement test at the second. Returns the report and the
+/// pose to write, `None` where the image keeps its start.
 fn refine_one(
     camera: &CameraIntrinsics,
     image: usize,
     rows: &[Row],
     start: Pose,
-    sigma_px: f64,
+    (sigma_px, placement_sigma_px): (f64, f64),
     options: &ImagePoseRefinementOptions,
     cancelled: &dyn Fn() -> bool,
 ) -> (ImagePoseRefinement, Option<Pose>) {
@@ -741,7 +786,7 @@ fn refine_one(
     let finite = |ks: &[usize]| ks.iter().filter(|&&k| !rows[k].dir).count();
     let last_scale = options.loss_scale_sigmas[options.loss_scale_sigmas.len() - 1] * sigma_px;
     let s2_last = last_scale * last_scale;
-    let inlier_bound = options.inlier_sigmas * sigma_px;
+    let inlier_bound = options.inlier_sigmas * placement_sigma_px;
     // A row with no residual (a norm of `+∞`) is never within, even at an
     // unbounded `inlier_sigmas`.
     let within = |r: f64| r.is_finite() && r <= inlier_bound;

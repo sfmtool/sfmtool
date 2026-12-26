@@ -325,6 +325,7 @@ fn whole_run(
             subset_observations: Vec::new(),
             passes: None,
             sigma_px: Some(1.0),
+            placement_sigma_px: Some(1.0),
             refined: Vec::new(),
             points: vec![ImageSubsetPoint::Adjusted; points.len()],
             point_at_infinity: s.at_infinity.clone(),
@@ -411,11 +412,11 @@ fn a_run_in_a_frame_seven_times_the_size_is_aligned_by_its_orientations() {
 
 #[test]
 fn points_are_triangulated_only_from_images_a_majority_placed() {
-    // The seoul bull at 6 images, where one run alone places some images.
+    // The seoul bull at 4 images, where one run alone places some images.
     let s = scene(SEOUL_BULL);
     let start = s.perturbed(10, 0.2, 0.005);
     let mut state = start.clone();
-    let out = run(s, &mut state, 6, &Default::default(), &Progress::none()).unwrap();
+    let out = run(s, &mut state, 4, &Default::default(), &Progress::none()).unwrap();
     let mut by_majority = vec![0; s.points.len()];
     let mut by_any = vec![0; s.points.len()];
     for (&i, &p) in s.obs_img.iter().zip(&s.obs_pt) {
@@ -431,7 +432,7 @@ fn points_are_triangulated_only_from_images_a_majority_placed() {
             only_with_too_few += usize::from(by_any[p] >= 2);
         }
     }
-    // Measured: 162 of the 275 points, which the images one run placed would
+    // Measured: 125 of the 275 points, which the images one run placed would
     // give two observations.
     assert!(only_with_too_few > 80, "{only_with_too_few} points");
 }
