@@ -157,8 +157,11 @@ def test_compare_strips_say_when_they_decode_photographs_again(
     config = json.loads(marker.read_text())
     del config["mipmap_options"]
     marker.write_text(json.dumps(config))
-    # 4 MB holds about half of the tiles of the 17 270 x 480 photographs.
-    monkeypatch.setenv("SFM_EXPLORER_PHOTOGRAPH_CACHE_MB", "4")
+    # The one row's two strips, rendered last and in turn, read the
+    # full-resolution tile (393,312 bytes) of at least 3 photographs in each
+    # workspace. 1 MB holds two such tiles, so at least 4 of those 6 reads
+    # decode a photograph again, whatever the refinement left in the cache.
+    monkeypatch.setenv("SFM_EXPLORER_PHOTOGRAPH_CACHE_MB", "1")
 
     output = _invoke(
         [
@@ -169,11 +172,17 @@ def test_compare_strips_say_when_they_decode_photographs_again(
             str(tmp_path / "strips.png"),
             "--strips-num",
             "1",
+            # One row, where the default "overview" ranking scores every
+            # candidate's strips to choose its rows.
+            "--strips-rank",
+            "distance",
         ]
     )
 
     assert "--strips: The cache decoded 34 photographs whole" in output
-    assert "a tile at a time" not in output
+    # A photograph read a tile at a time has its mipmap made first, when it
+    # has none, as here.
+    assert " whole decodes, 0 mipmaps made" in output
 
 
 def test_inspect_strips_read_out_of_core_photographs_from_their_mipmaps(

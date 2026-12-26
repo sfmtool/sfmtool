@@ -333,6 +333,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low.
 
+> _Status (2026-12-26): **Done** — both tests assert ` whole decodes, 0 mipmaps made` in the line the command prints. A photograph read a tile at a time has its mipmap made first, since neither test's workspace holds one, and each assertion fails when the test is given photographs over the 1536 px threshold, branch `fix-1220-38-strips-cache-test`._
+
 **Return `None` for a tree index past the forest in `KdfFile::chunk_count` and `tree_node_count`**
 - Location (found in a test-coverage gap read; check 12): `crates/sfmtool-kdf-format/src/read.rs:645` (`chunk_count`), `:781` (`tree_node_count`).
 - Problem: both index `metadata.trees[tree]` directly, so a public call with an out-of-range tree panics; `root()` beside them returns `Option`. Today's callers in `sfmtool-core` (`persistent.rs`) pass an index in range. [Caller input never panics](../specs/STANDARDS.md#caller-input-never-panics).
@@ -361,6 +363,8 @@ Three Python tests were dived; their figures are in "Slow tests examined". The r
 - Proposed fix: the smallest input that exercises the behaviour: pass `--strips-rank distance`, which with `--strips-num 1` renders one row and scores no pool (the pool stays covered by `test_compare_strips_read_through_one_cache_as_the_arrays_render`, and this test asserts nothing about overview rows); and raise `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` to the largest whole number of MB still below the 34 photographs' tile bytes, so fewer reads evict, updating the comment at line 160. Keep the refinement on and both 17-image workspaces, which make `in_core == 34`, and every assertion, its literal 34 included; the re-decode line itself proves the eviction still happens. Time both changes alone before committing; if `--strips-rank distance` is judged to narrow the test, the budget change alone still applies. The dead assertion beside them is the separate finding "Replace the two `"a tile at a time"` assertions that cannot fail".
 - Effort: low.
 - Risk: low — a budget set too high evicts nothing and fails the first assertion rather than passing.
+
+> _Status (2026-12-26): **Done** — the test passes `--strips-rank distance`, which renders one row and scores no pool, and lowers the budget to 1 MB rather than raising it. With one row, the proposed 17 MB evicts tiles that nothing reads again: the run decodes 34 photographs once each and does not print that it decoded any again. At 1 MB the cache holds two full-resolution tiles of 393,312 bytes, and the row's two strips read at least six, one for each of at least three photographs in each workspace, so at least four decodes are repeated in whatever order the photographs were read before; the run decodes 102 times with 1, 3, 4 and 32 threads. The test's call took 1.35 s rather than 6.3 s alone. The pool's reads through the cache stay covered by `test_compare_strips_read_through_one_cache_as_the_arrays_render`, which fails when they bypass it, branch `fix-1220-38-strips-cache-test`._
 
 ## Findings from the test-coverage gaps
 
