@@ -134,6 +134,8 @@ All 13 files (3,973 lines) of `crates/sfmtool-core/src/features/optical_flow/` o
 - Effort: medium.
 - Risk: medium — the GPU branch's seed-level pyramid and final-upsample flag must keep their behaviour; the `gpu/tests.rs` CPU/GPU parity tests cover it.
 
+> _Status (2026-12-25): **Done** — the three flow functions run one driver, `solve_flow`, whose `run_levels` is the only loop over levels outside the GPU batch, and `VariationalParams::for_level` builds the per-level parameters (`refine_flow_at_level_inner` was already gone). A refined GPU run from an initial flow now takes the batch too: 83 ms instead of 126 ms with `high_quality` on Dino Dog Toy 42 to 44. Its flow is further from the CPU's than before but fits the images as well, and the parity test of such a run accepts 0.1 px. Every other result is byte-identical to before. Branch `fix-1220-31-flow-level-driver`._
+
 **Keep one central-difference gradient and one flow warp**
 - Location: `crates/sfmtool-core/src/features/optical_flow/dis.rs:198-234` (`compute_gradients`, scalar) beside `variational.rs:618-704` (`compute_image_gradients`, SSE2 with scalar borders); `interp.rs:44-64` (`#[cfg(test)] warp_image`) beside `variational.rs:747-763` (`warp_by_flow`).
 - Problem: the two gradient functions compute the same clamped central differences, and DIS uses the slower scalar copy at every level. `warp_image` has the same 13-line body as `warp_by_flow` and exists for one test (`interp/tests.rs:96-110`), which so checks a copy rather than the warp the solver uses.

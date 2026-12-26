@@ -65,6 +65,8 @@ pub use params::{DisFlowParams, FlowTiming, OpticalFlowError, MAX_SIDE};
 pub(crate) use params::check_data_length;
 
 use crate::progress::Progress;
+use std::ops::RangeInclusive;
+use std::time::Instant;
 
 use pyramid::ImagePyramid;
 
@@ -110,18 +112,11 @@ pub mod bench {
         flow: &mut FlowField,
         params: &DisFlowParams,
     ) {
-        let var_params = super::variational::VariationalParams {
-            delta: params.variational_delta,
-            gamma: params.variational_gamma,
-            alpha: params.variational_alpha,
-            jacobi_iterations: params.variational_jacobi_iterations,
-            outer_iterations: params.variational_outer_iterations_base,
-        };
         super::variational::variational_refine(
             ref_image,
             tgt_image,
             flow,
-            &var_params,
+            &super::variational::VariationalParams::for_level(params, 0),
             &super::Progress::none(),
         );
     }
@@ -165,221 +160,175 @@ pub fn compute_optical_flow_timed(
     gpu: Option<&gpu::GpuFlowContext>,
     progress: &Progress<'_>,
 ) -> Result<(FlowField, FlowTiming), OpticalFlowError> {
-    use std::time::Instant;
+    solve_flow(img_a, img_b, params, None, gpu, progress)
+}
 
-    check_same_size(img_a, img_b)?;
-    let (finest, coarsest) = params.resolve_scales(img_a.width(), img_a.height())?;
-
-    let t_total_start = Instant::now();
-    let mut timing = FlowTiming::default();
-
-    // Build pyramids (need coarsest + 1 levels, indexed 0..=coarsest)
-    let num_levels = coarsest + 1;
-
-    // Compute pyramid level dimensions (w/2, h/2 at each level).
-    let level_dims: Vec<(u32, u32)> = {
-        let mut dims = Vec::with_capacity(num_levels as usize);
-        let mut w = img_a.width();
-        let mut h = img_a.height();
-        for _ in 0..num_levels {
-            dims.push((w, h));
-            w /= 2;
-            h /= 2;
-        }
-        dims
-    };
-
-    timing.levels_processed = coarsest - finest + 1;
-
-    // Determine whether to use the multi-level GPU path (keeps flow on GPU between
-    // levels, eliminating per-level CPU↔GPU flow transfers and CPU upsample cost).
-    #[cfg(feature = "gpu")]
-    let gpu_start_scale: Option<u32> = if params.variational_refinement
-        && gpu.is_some_and(|g| {
-            let (w, h) = level_dims[finest as usize];
-            g.level_fits(w, h, params) && g.image_fits(img_a.width(), img_a.height())
-        }) {
-        // Find the first GPU-eligible scale in coarse-to-fine processing order.
-        (finest..=coarsest).rev().find(|&s| {
-            let (w, h) = level_dims[s as usize];
-            // A level the GPU cannot run, such as one smaller than a patch,
-            // is a coarse one that the CPU runs before the GPU takes over.
-            (w * h) >= params.gpu_min_pixels && gpu.is_some_and(|g| g.level_fits(w, h, params))
-        })
-    } else {
-        None
-    };
-    #[cfg(not(feature = "gpu"))]
-    let gpu_start_scale: Option<u32> = None;
-
-    // The GPU path does the final upsample to full resolution itself.
-    let gpu_did_final_upsample = gpu_start_scale.is_some() && finest > 0;
-
-    let mut flow = if let Some(gpu_start) = gpu_start_scale {
-        #[cfg(feature = "gpu")]
-        {
-            let gpu_ctx = gpu.unwrap();
-            let has_cpu_levels = gpu_start < coarsest;
-
-            // Phase 0: Build GPU pyramid and optionally read back a seed level
-            // for the CPU pyramid. This avoids building the expensive fine levels
-            // on CPU when the GPU already builds them.
-            let seed_level = if has_cpu_levels {
-                let (w, h) = level_dims[gpu_start as usize + 1];
-                Some((gpu_start as usize + 1, w, h))
-            } else {
-                None
-            };
-
-            let t_pyr = Instant::now();
-            let (gpu_pyr_pool, seed_images) =
-                gpu_ctx.build_gpu_pyramid(img_a, img_b, num_levels as usize, seed_level);
-
-            // Build CPU pyramid from seed (only coarse levels beyond the seed).
-            let (pyr_a, pyr_b) = if let Some((ref_seed, tgt_seed)) = seed_images {
-                let seed_idx = gpu_start + 1;
-                let additional = coarsest - seed_idx;
-                let pyr_a = ImagePyramid::build_from_level(&ref_seed, seed_idx, additional);
-                let pyr_b = ImagePyramid::build_from_level(&tgt_seed, seed_idx, additional);
-                (pyr_a, pyr_b)
-            } else {
-                // All levels are GPU — build minimal CPU pyramids (unused).
-                (ImagePyramid::build(img_a, 1), ImagePyramid::build(img_b, 1))
-            };
-            timing.pyramid_build = t_pyr.elapsed().as_secs_f64();
-
-            // Initialize flow at the coarsest level.
-            let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
-            let mut flow = FlowField::zeros(coarsest_w, coarsest_h);
-
-            // Phase 1: CPU levels (coarsest down to gpu_start + 1).
-            for scale in ((gpu_start + 1)..=coarsest).rev() {
-                let ref_img = pyr_a.level(scale as usize);
-                let tgt_img = pyr_b.level(scale as usize);
-
-                if scale < coarsest {
-                    let t_up = Instant::now();
-                    flow = flow.upsample_2x();
-                    flow = resize_flow_to(flow, ref_img.width(), ref_img.height());
-                    timing.upsample_total += t_up.elapsed().as_secs_f64();
-                }
-
-                let level_timing = dis::refine_flow_at_level(
-                    ref_img, tgt_img, &mut flow, params, scale, None, progress,
-                );
-                progress.check_cancel()?;
-                timing.dis_total += level_timing.dis_secs;
-                timing.variational_total += level_timing.var_secs;
-                timing.per_level.push((
-                    scale,
-                    ref_img.width(),
-                    ref_img.height(),
-                    level_timing.dis_secs,
-                    level_timing.var_secs,
-                ));
-            }
-
-            // Phase 2: Transition upsample from last CPU level to first GPU level.
-            if has_cpu_levels {
-                let (gpu_start_w, gpu_start_h) = level_dims[gpu_start as usize];
-                let t_up = Instant::now();
-                flow = flow.upsample_2x();
-                flow = resize_flow_to(flow, gpu_start_w, gpu_start_h);
-                timing.upsample_total += t_up.elapsed().as_secs_f64();
-            }
-
-            // Phase 3: GPU levels using pre-built GPU pyramid.
-            let gpu_scales: Vec<(u32, u32, u32)> = (finest..=gpu_start)
-                .rev()
-                .map(|s| {
-                    let (w, h) = level_dims[s as usize];
-                    (s, w, h)
-                })
-                .collect();
-
-            let t_gpu = Instant::now();
-            flow =
-                gpu_ctx.run_gpu_levels_prebuilt(&gpu_pyr_pool, &gpu_scales, flow, params, finest);
-            let gpu_elapsed = t_gpu.elapsed().as_secs_f64();
-
-            // Attribute total GPU time to dis_total (can't separate DIS/variational/upsample).
-            timing.dis_total += gpu_elapsed;
-            for &(s, w, h) in &gpu_scales {
-                timing.per_level.push((s, w, h, 0.0, 0.0));
-            }
-
-            flow
-        }
-        #[cfg(not(feature = "gpu"))]
-        {
-            unreachable!("a GPU start level of {gpu_start} without the gpu feature");
-        }
-    } else {
-        // All-CPU path (original loop, also used when GPU is unavailable).
-        let t_pyr = Instant::now();
-        let pyr_a = ImagePyramid::build(img_a, num_levels);
-        let pyr_b = ImagePyramid::build(img_b, num_levels);
-        timing.pyramid_build = t_pyr.elapsed().as_secs_f64();
-
-        let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
-        let mut flow = FlowField::zeros(coarsest_w, coarsest_h);
-
-        for scale in (finest..=coarsest).rev() {
-            let ref_img = pyr_a.level(scale as usize);
-            let tgt_img = pyr_b.level(scale as usize);
-
-            if scale < coarsest {
-                let t_up = Instant::now();
-                flow = flow.upsample_2x();
-                flow = resize_flow_to(flow, ref_img.width(), ref_img.height());
-                timing.upsample_total += t_up.elapsed().as_secs_f64();
-            }
-
-            let level_timing = dis::refine_flow_at_level(
-                ref_img, tgt_img, &mut flow, params, scale, gpu, progress,
-            );
-            progress.check_cancel()?;
-            timing.dis_total += level_timing.dis_secs;
-            timing.variational_total += level_timing.var_secs;
-            timing.per_level.push((
-                scale,
-                ref_img.width(),
-                ref_img.height(),
-                level_timing.dis_secs,
-                level_timing.var_secs,
-            ));
-        }
-
-        flow
-    };
-
-    // Upsample to full resolution if finest_scale > 0
-    // (skip if GPU already did the final upsample)
-    let t_final_up = Instant::now();
-    if !gpu_did_final_upsample {
-        for _ in 0..finest {
-            flow = flow.upsample_2x();
+/// Solve the flow from `img_a` to `img_b` from the coarsest pyramid level to
+/// the finest, starting from `initial_flow`, or from zero without one, and
+/// upsample it to full resolution. The flow functions all run this.
+fn solve_flow(
+    img_a: &GrayImage,
+    img_b: &GrayImage,
+    params: &DisFlowParams,
+    initial_flow: Option<&FlowField>,
+    gpu: Option<&gpu::GpuFlowContext>,
+    progress: &Progress<'_>,
+) -> Result<(FlowField, FlowTiming), OpticalFlowError> {
+    let image = (img_a.width(), img_a.height());
+    let size_b = (img_b.width(), img_b.height());
+    if size_b != image {
+        return Err(OpticalFlowError::ImageSizeMismatch {
+            a: image,
+            b: size_b,
+        });
+    }
+    if let Some(flow) = initial_flow.map(|flow| (flow.width(), flow.height())) {
+        if flow != image {
+            return Err(OpticalFlowError::InitialFlowSizeMismatch { image, flow });
         }
     }
+    let (finest, coarsest) = params.resolve_scales(image.0, image.1)?;
 
-    // Final resize to match input dimensions
-    let flow = resize_flow_to(flow, img_a.width(), img_a.height());
-    timing.upsample_total += t_final_up.elapsed().as_secs_f64();
+    let t_total = Instant::now();
+    let mut timing = FlowTiming {
+        levels_processed: coarsest - finest + 1,
+        ..FlowTiming::default()
+    };
+    let level_dims: Vec<(u32, u32)> = (0..=coarsest)
+        .map(|scale| (image.0 >> scale, image.1 >> scale))
+        .collect();
 
-    timing.total = t_total_start.elapsed().as_secs_f64();
+    let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
+    let mut flow = match initial_flow {
+        Some(initial_flow) => {
+            let mut flow = initial_flow.clone();
+            for _ in 0..coarsest {
+                flow = flow.downsample_2x();
+            }
+            resize_flow_to(flow, coarsest_w, coarsest_h)
+        }
+        None => FlowField::zeros(coarsest_w, coarsest_h),
+    };
+
+    // The coarsest level of the GPU batch, which runs that level and every
+    // finer one with the flow kept on the GPU between them.
+    #[cfg(feature = "gpu")]
+    let batch = gpu.and_then(|gpu| Some((gpu, gpu.batch_start(&level_dims, finest, params)?)));
+    #[cfg(not(feature = "gpu"))]
+    let batch: Option<(&gpu::GpuFlowContext, u32)> = None;
+
+    let t_pyramid = Instant::now();
+    let upsamples_left = match batch {
+        #[cfg(feature = "gpu")]
+        Some((gpu, start)) => {
+            // The GPU builds the whole pyramid. Where levels coarser than the
+            // batch run first, the finest of them is read back and the CPU
+            // builds the rest from it.
+            let seed_level = (start < coarsest).then(|| {
+                let (w, h) = level_dims[start as usize + 1];
+                (start as usize + 1, w, h)
+            });
+            let (gpu_pyramid, seed) =
+                gpu.build_gpu_pyramid(img_a, img_b, level_dims.len(), seed_level);
+            let pyramids = seed.map(|(seed_a, seed_b)| {
+                [seed_a, seed_b].map(|seed| {
+                    ImagePyramid::build_from_level(&seed, start + 1, coarsest - start - 1)
+                })
+            });
+            timing.pyramid_build = t_pyramid.elapsed().as_secs_f64();
+
+            if let Some(pyramids) = &pyramids {
+                let scales = start + 1..=coarsest;
+                flow = run_levels(
+                    pyramids,
+                    flow,
+                    scales,
+                    params,
+                    Some(gpu),
+                    &mut timing,
+                    progress,
+                )?;
+                flow = upsample_to(flow, level_dims[start as usize], &mut timing);
+            }
+
+            let gpu_scales: Vec<(u32, u32, u32)> = (finest..=start)
+                .rev()
+                .map(|scale| {
+                    let (w, h) = level_dims[scale as usize];
+                    (scale, w, h)
+                })
+                .collect();
+            let t_gpu = Instant::now();
+            // The batch ends with the final upsamples.
+            flow = gpu.run_gpu_levels_prebuilt(&gpu_pyramid, &gpu_scales, flow, params, finest);
+            // One submission, so its time is not divided by stage or level.
+            timing.dis_total += t_gpu.elapsed().as_secs_f64();
+            timing
+                .per_level
+                .extend(gpu_scales.iter().map(|&(s, w, h)| (s, w, h, 0.0, 0.0)));
+            0
+        }
+        _ => {
+            let pyramids = [img_a, img_b].map(|img| ImagePyramid::build(img, coarsest + 1));
+            timing.pyramid_build = t_pyramid.elapsed().as_secs_f64();
+            let scales = finest..=coarsest;
+            flow = run_levels(&pyramids, flow, scales, params, gpu, &mut timing, progress)?;
+            finest
+        }
+    };
+
+    let t_upsample = Instant::now();
+    for _ in 0..upsamples_left {
+        flow = flow.upsample_2x();
+    }
+    let flow = resize_flow_to(flow, image.0, image.1);
+    timing.upsample_total += t_upsample.elapsed().as_secs_f64();
+    timing.total = t_total.elapsed().as_secs_f64();
 
     Ok((flow, timing))
 }
 
-/// Check that the two images are the same size.
-fn check_same_size(img_a: &GrayImage, img_b: &GrayImage) -> Result<(), OpticalFlowError> {
-    let a = (img_a.width(), img_a.height());
-    let b = (img_b.width(), img_b.height());
-    if a == b {
-        Ok(())
-    } else {
-        Err(OpticalFlowError::ImageSizeMismatch { a, b })
+/// Refine `flow`, at the size of the coarsest level of `scales`, at each level
+/// of `scales` from coarsest to finest, one level at a time, and return it at
+/// the size of the finest. `pyramids` are those of image A and image B.
+///
+/// Each level runs on `gpu` or on the CPU, as
+/// [`dis::refine_flow_at_level`] chooses, and a cancel through `progress` is
+/// looked for after each.
+fn run_levels(
+    pyramids: &[ImagePyramid; 2],
+    mut flow: FlowField,
+    scales: RangeInclusive<u32>,
+    params: &DisFlowParams,
+    gpu: Option<&gpu::GpuFlowContext>,
+    timing: &mut FlowTiming,
+    progress: &Progress<'_>,
+) -> Result<FlowField, OpticalFlowError> {
+    let coarsest = *scales.end();
+    for scale in scales.rev() {
+        let [ref_img, tgt_img] = pyramids.each_ref().map(|p| p.level(scale as usize));
+        let (w, h) = (ref_img.width(), ref_img.height());
+        if scale < coarsest {
+            flow = upsample_to(flow, (w, h), timing);
+        }
+        let level =
+            dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, gpu, progress);
+        progress.check_cancel()?;
+        timing.dis_total += level.dis_secs;
+        timing.variational_total += level.var_secs;
+        timing
+            .per_level
+            .push((scale, w, h, level.dis_secs, level.var_secs));
     }
+    Ok(flow)
+}
+
+/// Upsample `flow` by 2 to the next finer level, `size` pixels.
+fn upsample_to(flow: FlowField, size: (u32, u32), timing: &mut FlowTiming) -> FlowField {
+    let t_upsample = Instant::now();
+    let flow = resize_flow_to(flow.upsample_2x(), size.0, size.1);
+    timing.upsample_total += t_upsample.elapsed().as_secs_f64();
+    flow
 }
 
 /// Compose two flow fields: result(x) = flow_ab(x) + flow_bc(x + flow_ab(x)).
@@ -445,6 +394,8 @@ pub fn compose_flow_ref(
 /// refines from there. This is useful when a chained or approximate flow is available
 /// as a starting point — the solver only needs to compute the residual correction.
 ///
+/// A [`gpu::GpuFlowContext`] is used as [`compute_optical_flow`] uses it.
+///
 /// Input images are single-channel grayscale f32 normalized to [0, 1].
 /// The initial flow must have the same dimensions as the input images; the
 /// errors are those of [`compute_optical_flow`], and
@@ -458,51 +409,7 @@ pub fn compute_optical_flow_with_init(
     gpu: Option<&gpu::GpuFlowContext>,
     progress: &Progress<'_>,
 ) -> Result<FlowField, OpticalFlowError> {
-    check_same_size(img_a, img_b)?;
-    let image = (img_a.width(), img_a.height());
-    let flow_size = (initial_flow.width(), initial_flow.height());
-    if flow_size != image {
-        return Err(OpticalFlowError::InitialFlowSizeMismatch {
-            image,
-            flow: flow_size,
-        });
-    }
-    let (finest, coarsest) = params.resolve_scales(img_a.width(), img_a.height())?;
-
-    // Build pyramids
-    let num_levels = coarsest + 1;
-    let pyr_a = ImagePyramid::build(img_a, num_levels);
-    let pyr_b = ImagePyramid::build(img_b, num_levels);
-
-    // Downsample initial flow to the coarsest level
-    let mut flow = initial_flow.clone();
-    for _ in 0..coarsest {
-        flow = flow.downsample_2x();
-    }
-    // Resize to match the coarsest pyramid level exactly
-    let coarsest_img = pyr_a.level(coarsest as usize);
-    flow = resize_flow_to(flow, coarsest_img.width(), coarsest_img.height());
-
-    // Process from coarsest to finest (same as compute_optical_flow)
-    for scale in (finest..=coarsest).rev() {
-        let ref_img = pyr_a.level(scale as usize);
-        let tgt_img = pyr_b.level(scale as usize);
-
-        if scale < coarsest {
-            flow = flow.upsample_2x();
-            flow = resize_flow_to(flow, ref_img.width(), ref_img.height());
-        }
-
-        dis::refine_flow_at_level(ref_img, tgt_img, &mut flow, params, scale, gpu, progress);
-        progress.check_cancel()?;
-    }
-
-    // Upsample to full resolution if finest_scale > 0
-    for _ in 0..finest {
-        flow = flow.upsample_2x();
-    }
-
-    Ok(resize_flow_to(flow, img_a.width(), img_a.height()))
+    solve_flow(img_a, img_b, params, Some(initial_flow), gpu, progress).map(|(flow, _)| flow)
 }
 
 /// Resize a flow field to target dimensions, cropping, or padding by repeating

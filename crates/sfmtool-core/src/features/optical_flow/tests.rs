@@ -131,7 +131,7 @@ fn test_horizontal_shift() {
 
 /// A smooth texture with structure on both axes, sampled at `(x - dx, y)`, so
 /// the flow from the `dx = 0` image to this one is `(dx, 0)` everywhere.
-fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
+pub(super) fn smooth_texture(width: u32, height: u32, dx: f32) -> GrayImage {
     let mut img = GrayImage::new_constant(width, height, 0.0).unwrap();
     for row in 0..height {
         for col in 0..width {
@@ -571,6 +571,67 @@ fn test_compute_optical_flow_with_init_shift() {
         "Expected avg dx ~3.0, got {}",
         avg_dx
     );
+}
+
+#[test]
+fn a_flat_image_keeps_a_constant_initial_flow() {
+    // A flat image moves no patch, and stride 1 covers every pixel, so the
+    // initial flow comes back at its own magnitude only if it was halved once
+    // per level down to the coarsest and doubled once per level back up to
+    // full resolution.
+    let (w, h) = (65, 49);
+    let img = GrayImage::new_constant(w, h, 0.5).unwrap();
+    let n = (w * h) as usize;
+    let init = FlowField::from_split(w, h, vec![3.0; n], vec![-1.5; n]).unwrap();
+    for (finest, coarsest) in [(0, 0), (2, 2), (0, 3), (1, 3)] {
+        let params = DisFlowParams {
+            patch_size: 4,
+            patch_stride: 1,
+            finest_scale: Some(finest),
+            coarsest_scale: Some(coarsest),
+            variational_refinement: false,
+            ..DisFlowParams::default_quality()
+        };
+        let flow =
+            compute_optical_flow_with_init(&img, &img, &params, &init, None, &Progress::none())
+                .unwrap();
+        for (u, v) in flow.u_slice().iter().zip(flow.v_slice()) {
+            assert!(
+                (u - 3.0).abs() < 1e-4 && (v + 1.5).abs() < 1e-4,
+                "levels {coarsest} to {finest}: ({u}, {v})"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_flow_function_solves_the_same_levels_coarse_to_fine() {
+    let (w, h) = (131, 99);
+    let img_a = smooth_texture(w, h, 0.0);
+    let img_b = smooth_texture(w, h, 3.0);
+    let params = DisFlowParams {
+        finest_scale: Some(1),
+        coarsest_scale: Some(3),
+        ..DisFlowParams::default_quality()
+    };
+    let none = Progress::none();
+    let (timed, timing) = compute_optical_flow_timed(&img_a, &img_b, &params, None, &none).unwrap();
+    assert_eq!(timing.levels_processed, 3);
+    let levels: Vec<_> = timing.per_level.iter().map(|l| (l.0, l.1, l.2)).collect();
+    assert_eq!(levels, [(3, 16, 12), (2, 32, 24), (1, 65, 49)]);
+    // Solved at half resolution, so a missing final upsample gives half this.
+    let du: Vec<f64> = timed.u_slice().iter().map(|&u| f64::from(u)).collect();
+    let median = crate::numeric::median(&du);
+    assert!((median - 3.0).abs() < 0.2, "median dx {median}");
+
+    let plain = compute_optical_flow(&img_a, &img_b, &params, None, &none).unwrap();
+    let zero = FlowField::new(w, h).unwrap();
+    let from_zero =
+        compute_optical_flow_with_init(&img_a, &img_b, &params, &zero, None, &none).unwrap();
+    for flow in [plain, from_zero] {
+        assert_eq!(flow.u_slice(), timed.u_slice());
+        assert_eq!(flow.v_slice(), timed.v_slice());
+    }
 }
 
 #[test]
