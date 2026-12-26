@@ -2945,8 +2945,8 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     // withheld from it: by up to 0.038 stops for the fourteen, once the two
     // are in one frame. How far depends on the photographs' decoder: with up
     // to every byte of the photographs moved by one level at random it is up
-    // to 0.062, so the bound is above that. It is there for a calibration
-    // whose records depend much more on which images it is given; the
+    // to 0.062, so the bound is above that. This assertion fails only where
+    // the records depend about twice as much on which images are given; the
     // narrower bound above is the one that tests how an image is added.
     for image in (0..17).filter(|image| !withheld.contains(image)) {
         let expected = truth_in_frame(&all.model, &joint.model, |_| true, image);

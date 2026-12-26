@@ -4039,20 +4039,20 @@ holds the response, from the curve to the calibration that decides it:
   stops and the rounds those of the calibration that fits no response, to
   the bit, with the leftover in stops within 0.008 of 0.089 in red and
   0.1175 in blue and within 0.006 of 0.0785 in green, and in stored levels
-  within 0.15 of 3.15, 2.59 and 3.17. The leftovers depend on the decoder of the photographs and on the
-  last bits of the arithmetic: the last steps of `λ` are close to the 2% that
-  ends them, so a small change decides how many are taken. Over
-  calibrations with a share of the photographs' bytes, from a thousandth to
-  all, moved by one level at random (on Windows, 2026-12-25), they were
-  0.086 to 0.092, 0.076 to 0.081 and 0.114 to 0.121 stops and 3.10 to 3.21,
-  2.53 to 2.65 and 3.10 to 3.24 levels; each bound is about twice as wide as
-  the farthest of these is from its middle, or more. A calibration that reads
-  each half through its own fit is outside green's, at 0.070 stops. The
-  reason is not pinned because on real photographs the
-  figures each condition compares can sit near their bars: 58 of 80 such
-  calibrations gave `NotBetter`, by which the pooled leftover in stored levels
-  is not lower with the response, and 22 `NotDetermined`, at a `z` of about
-  0.2. Each reason is tested on its own below, with a wide margin.
+  within 0.15 of 3.15, 2.59 and 3.17. The leftovers depend on the decoder of
+  the photographs and on the last bits of the arithmetic: the last steps of
+  `λ` are close to the 2% that ends them, so a small change decides how many
+  are taken. Over calibrations with a share of the photographs' bytes, from a
+  thousandth to all, moved by one level at random (on Windows, 2026-12-25),
+  they were 0.086 to 0.092, 0.076 to 0.081 and 0.114 to 0.121 stops and 3.10
+  to 3.21, 2.53 to 2.65 and 3.10 to 3.24 levels; each bound is about twice as
+  wide as the farthest of these is from its middle, or more. A calibration
+  that reads each half through its own fit is outside green's, at 0.070 stops.
+  The reason is not pinned because on real photographs the figures each
+  condition compares can sit near their bars: 58 of 80 such calibrations gave
+  `NotBetter`, by which the pooled leftover in stored levels is not lower with
+  the response, and 22 `NotDetermined`, at a `z` of about 0.2. Each reason is
+  tested on its own below, with a wide margin.
 - **The keep rule** in its two parts. On the half fits
   (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%
   lower with the response passing; 30% higher not better, with the two
