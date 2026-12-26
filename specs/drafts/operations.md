@@ -602,7 +602,9 @@ Adding a node (`AppState::append_node`) is recorded in no history, so Undo does
 not take back an Open, and closing a node drops its history with it. The rule
 holds today for a run whose outputs all belong to one node: Find Nearby Tracks
 puts tracks on the bench and commits points as one version
-(`History::push_pair`). Three ways to extend it:
+(`History::push_pair`). Create Track at Pixel is the exception, with a version
+for the track and another for its commit ([Open questions](#open-questions)).
+Three ways to extend the rule to several nodes:
 
 - **(a) Per-node histories, with runs that span them.** Each version records the
   run that made it, and a node that a run added records that run. Undo on any of
@@ -1531,8 +1533,8 @@ that name is left.
 - **`kind`**, the Action Log `Kind` the task's row carries (`Edit`, `Bench`,
   `File`, `Display` or `Query(..)` among the constants), follows from the
   output port roles of what the run produced: `Replaces` a reconstruction is
-  `Edit`, `Replaces` a track is `Bench`, `New` is `File`, and values with no
-  object are `Query` or `Display`. A run with several outputs has the first of
+  `Edit`, a track, `Replaces` or `New`, is `Bench`, any other `New` is `File`,
+  and values with no object are `Query` or `Display`. A run with several outputs has the first of
   these that applies, in that order. Where this does not hold today:
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
@@ -1550,7 +1552,8 @@ that name is left.
     so their kind is never read; the code says so for Track Table Columns,
     Track Table Reference Picks and Build Mipmaps.
 - **`locks`** follows from the roles by default: each `Replaces` output locks
-  its input's node, and a `New` output or values alone lock none. An op
+  its input's node, a `New` track locks the node whose bench it is put on, and
+  any other `New` output or values alone lock none. An op
   may declare it where that is wrong. Every constant that pushes a version
   of its node locks it today, and Open and Load Demo Data, which make a new
   node, lock none, so the default holds for all but Build SIFT Files and Build Index Files
@@ -1684,10 +1687,13 @@ that is unchanged gives the later step the object the earlier one was given.
 
 An input that is not bound takes the newest version of the object the linear
 chain carries under that name: a step that wrote no reconstruction leaves the chain's
-reconstruction as it was for the next step. A `New` output has to be bound, or
-written to a destination. One that is neither is refused before the run, as on
+reconstruction as it was for the next step. Any other object a step makes, a
+`New` output or a next version of one, has to be bound, or written to a
+destination. One that is neither is refused before the run, as on
 the command line ([Several outputs on each
-surface](#several-outputs-on-each-surface)).
+surface](#several-outputs-on-each-surface)). So the example needs a destination
+for the `mesh` of its second step. Where a pipeline states one is open
+([Open questions](#open-questions)).
 
 ### What a step records about its params
 
@@ -1873,8 +1879,10 @@ does not change.
   elements of an input, with the version the run read, and how the viewer learns
   which input a new object shares its frame with
   ([Two worked examples](#two-worked-examples)).
-- **Destinations on the command line.** How `sfm xform` spells the file each
-  output beyond its reconstruction goes to. Each object type written this way
+- **Destinations of outputs.** How `sfm xform` spells the file each
+  output beyond its reconstruction goes to, and whether a pipeline states it in
+  the step or is given it when it is run, as it is given its input. A run's
+  record can be run again only with the same destinations or new ones. Each object type written this way
   also needs a file format, and none is chosen for a mesh.
 - **Python's result.** Whether `OpRun` keeps `reconstruction`, `changed` and
   `map` beside `outputs`. Removing them breaks scripts, so it is decided with
