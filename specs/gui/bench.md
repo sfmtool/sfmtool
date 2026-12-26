@@ -2358,9 +2358,9 @@ detail lines carry each member's refusal. Over a node with both index files, the
 reads of the keypoints count every `.sift` file and take their share of the bar,
 the read of the cluster patches takes its share when it ends, whether or not the
 file reads, the image with no `.sift` file is warned of and does not end the
-run, and a cancel after the first file reads no other. The greyed states are the unposed
-image, the `sift_files` node and the busy node, and a pixel off the photograph
-is refused with no task. The panel's side is in
+run, and a cancel after the first file reads no other. The greyed states are the
+unposed image, the `sift_files` node and the busy node, and a pixel off the
+photograph is refused with no task.The panel's side is in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs):
 the entry is drawn first, directly above *Edit on Bench*, with its shortcut
 beside it and in the same place when greyed; a Control+Shift click on a feature

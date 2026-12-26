@@ -508,10 +508,11 @@ struct Plan {
 ///
 /// Which of the last two is the longer depends on the capture. On
 /// `dino_dog_toy`'s 85 images with up to 2,500 features each, the dataset's
-/// own setting, the read of the cluster patches took 12 to 20 percent of the
-/// three stages' time (a 4.5 MB file in 0.06 to 0.11 s), and with up to 30,000
-/// features each it took 62 to 75 percent (36 MB in 1.0 to 1.4 s). The weights
-/// lie between the two.
+/// own setting, the read of the cluster patches took on average 12 percent of
+/// the three stages' time in this step and 20 percent in *Find Nearby Tracks*
+/// (a 4.5 MB file in 0.06 to 0.11 s), and with up to 30,000 features each 62
+/// and 75 percent (36 MB in 1.0 to 1.4 s). Single runs vary widely around
+/// these. The weights lie between the two inputs.
 const READS_AND_STEP: [f32; 3] = [1.0, 4.0, 5.0];
 
 /// The shares of `progress` for the reads of the `.sift` files, the read of
