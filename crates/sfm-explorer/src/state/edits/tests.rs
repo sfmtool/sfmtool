@@ -2938,6 +2938,15 @@ fn a_reconstruction_with_no_pixels_is_refused_in_the_menu_s_own_words() {
 
 // ── Where a step's photographs come from ────────────────────────────────
 
+/// The demo value with a camera of `w x h`, so a test's photographs can be
+/// small and still be their camera's size.
+fn demo_with_camera_size(w: u32, h: u32) -> SfmrReconstruction {
+    let mut recon = SfmrReconstruction::demo(64);
+    let camera = &mut recon.image_set.cameras[0];
+    (camera.width, camera.height) = (w, h);
+    recon
+}
+
 /// A cached photograph is already cut into tiles, so a step over nothing but
 /// cached photographs reads no file and decodes nothing: what reaches the
 /// kernels is made of the tiles the cache keeps.
@@ -2946,7 +2955,8 @@ fn a_reconstruction_with_no_pixels_is_refused_in_the_menu_s_own_words() {
 /// the same pixels and cost the seconds this cache exists to remove.
 #[test]
 fn a_step_over_cached_photographs_takes_their_tiles_as_they_are() {
-    let state = state();
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(demo_with_camera_size(8, 8)));
     let id = node(&state);
     let images = state.scene[0].image_count();
     assert!(images > 1, "the demo node has images to read");
@@ -2967,7 +2977,7 @@ fn a_step_over_cached_photographs_takes_their_tiles_as_they_are() {
 
     for index in 0..images {
         assert_eq!(
-            crate::test_support::level_0_pixels(&decoded.sources[index]),
+            crate::test_support::level_0_pixels(decoded.photographs()[index].as_ref().unwrap()),
             vec![index as u8; 8 * 8 * 3],
             "image {index} is not the photograph the cache holds",
         );
@@ -2988,7 +2998,8 @@ fn a_step_over_cached_photographs_takes_their_tiles_as_they_are() {
 /// hundred images costs a step over two of them two pyramids and not a hundred.
 #[test]
 fn the_images_a_step_does_not_read_share_one_placeholder() {
-    let state = state();
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(demo_with_camera_size(8, 8)));
     let id = node(&state);
     let images = state.scene[0].image_count();
     assert!(images > 2, "the demo node has images to leave unused");
@@ -3000,9 +3011,10 @@ fn the_images_a_step_does_not_read_share_one_placeholder() {
         .decode(&collector.progress())
         .expect("the one image the step reads was cached");
 
+    let views = decoded.views();
     for index in 2..images {
         assert!(
-            Arc::ptr_eq(&decoded.sources[1], &decoded.sources[index]),
+            std::ptr::eq(views[1].source, views[index].source),
             "unused image {index} carries a placeholder of its own",
         );
     }
@@ -3018,7 +3030,7 @@ fn the_images_a_step_does_not_read_share_one_placeholder() {
 /// image, in a temporary workspace the node reads them from.
 fn state_with_photographs_on_disk() -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let mut recon = SfmrReconstruction::demo(64);
+    let mut recon = demo_with_camera_size(16, 12);
     recon.workspace_dir = dir.path().to_path_buf();
     for (i, image) in recon.image_set.images.iter().enumerate() {
         let path = dir.path().join(&image.name);
@@ -3071,8 +3083,8 @@ fn a_second_step_over_the_same_images_reads_nothing_from_disk() {
     );
     for index in needed {
         assert_eq!(
-            crate::test_support::level_0_pixels(&first.sources[index]),
-            crate::test_support::level_0_pixels(&second.sources[index]),
+            crate::test_support::level_0_pixels(first.photographs()[index].as_ref().unwrap()),
+            crate::test_support::level_0_pixels(second.photographs()[index].as_ref().unwrap()),
         );
     }
 }
@@ -3101,18 +3113,53 @@ fn a_step_refuses_on_an_unreadable_photograph() {
         .expect("a loaded node")
         .decode_available(&collector.progress())
         .expect("not cancelled");
-    assert_eq!(
-        available
-            .source_slots()
-            .iter()
-            .filter(|s| s.is_some())
-            .count(),
-        1
-    );
+    assert_eq!(available.photographs().iter().flatten().count(), 1);
     let note = crate::test_support::phase_note(&collector.take(), "decode images")
         .expect("a decode images note");
     assert!(
-        note.starts_with("0 read from disk, 1 reused from the cache, 1 unreadable, cache "),
+        note.starts_with("1 read from disk, 0 reused from the cache, 1 unreadable, cache "),
+        "the refused step looked for the files first and decoded nothing: {note}"
+    );
+}
+
+/// A photograph that is not the size its camera says would be sampled at the
+/// wrong pixels, so it refuses a step that needs every photograph, and a step
+/// that can do without some leaves it out and says so.
+#[test]
+fn a_step_refuses_or_leaves_out_a_photograph_of_another_size_than_its_camera() {
+    let (state, dir) = state_with_photographs_on_disk();
+    let id = node(&state);
+    let name = state.scene[0].recon().image_set.images[1].name.clone();
+    image::RgbImage::new(12, 16)
+        .save(dir.path().join(&name))
+        .expect("a written photograph");
+
+    let collector = crate::progress::Collector::new(false);
+    let sources = || state.view_sources_for(id, &[0, 1]).expect("a loaded node");
+    let refusal = sources()
+        .decode(&collector.progress())
+        .err()
+        .expect("image 1 is turned");
+    assert_eq!(
+        refusal,
+        format!("{name} is 12 x 16 px, but its camera is 16 x 12 px.")
+    );
+    collector.take();
+
+    let available = sources()
+        .decode_available(&collector.progress())
+        .expect("not cancelled");
+    let present: Vec<bool> = (available.photographs().iter().take(3))
+        .map(|photograph| photograph.is_some())
+        .collect();
+    assert_eq!(present, [true, false, false]);
+    let note = crate::test_support::phase_note(&collector.take(), "decode images")
+        .expect("a decode images note");
+    assert!(
+        note.starts_with(
+            "0 read from disk, 2 reused from the cache, 0 unreadable, \
+             1 not their camera's size, cache "
+        ),
         "{note}"
     );
 }

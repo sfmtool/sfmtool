@@ -8,7 +8,7 @@
 mod left_out;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use sfmtool_sfmr_format::{
     ViewDirectionStatus, ViewDirectionTermColumns, ViewDirectionTermFigures,
@@ -27,6 +27,8 @@ use super::tile_gain::{read_gains, GainReading, TileGains};
 use super::*;
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::sampler::test_pool;
+use crate::camera::TiledPhotograph;
+use crate::geometry::RigidTransform;
 use crate::numeric::splitmix64;
 use crate::patch::stored_bitmap::render_patch_bitmap;
 use crate::progress::Event;
@@ -1729,7 +1731,12 @@ impl Photographs {
             cameras: (recon.image_set.all_image_intrinsics().into_iter())
                 .map(std::borrow::Cow::into_owned)
                 .collect(),
-            poses: image_poses(recon),
+            poses: (recon.image_set.images.iter())
+                .map(|image| {
+                    let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
+                    RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
+                })
+                .collect(),
             sources: pixels
                 .iter()
                 .map(|(w, h, data)| {

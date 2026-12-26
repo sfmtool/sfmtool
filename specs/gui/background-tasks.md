@@ -1309,12 +1309,16 @@ Every `decode images` phase reads through the viewer's photograph cache
 ([../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)),
 counts `images`, and notes `{k} read from disk, {r} reused from the cache`, then
 `, {f} read from mip level files` and `, {m} mipmaps made` when either is not 0,
-then `, {u} unreadable` for a step that can do without some photographs, then
-the cache's occupancy afterwards as `cache {x} of {y} GiB`. The geometry search
+then `, {u} unreadable` for a step that can do without some photographs, and
+`, {w} not their camera's size` when it left out any for that, then the cache's
+occupancy afterwards as `cache {x} of {y} GiB`. The geometry search
 reads only the photographs of the track's own images and of the images that
 could see the track's patch by geometry alone (`view_could_see_patch`, through
 the heights of a measured track's surface); the rest are placeholders the
-selection never samples.
+selection never samples. A photograph that cannot be read, or is not the size its
+camera says, fails in this phase every step that cannot do without it
+([../core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)).
+A missing file fails it before any photograph is decoded.
 
 **The decode has a share of the bar, not all of it.** It counts its images to
 the end of the range it is handed, and the collector never lets the fraction go

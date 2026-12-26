@@ -65,6 +65,7 @@ mod stored;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::reconstruction) use calibrate::read_photographs;
 pub use calibrate::{
     calibrate_colour_model, calibrate_colour_model_at_views, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState,

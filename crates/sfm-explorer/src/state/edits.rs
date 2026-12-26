@@ -24,25 +24,19 @@
 //!   the next version's base with an empty overlay, under the row map
 //!   `RowMap::by_scan` reads off that call's input and output.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use sfmtool_core::bench::ImageDeletion;
-use sfmtool_core::camera::image::{Gamma, ImageU8};
-use sfmtool_core::camera::{
-    CameraIntrinsics, PhotographCache, PhotographReadError, TiledPhotograph,
-};
-use sfmtool_core::geometry::RigidTransform;
+use sfmtool_core::camera::PhotographReadError;
 use sfmtool_core::patch::cloud::{PatchExtent, PatchNormal, ViewReduce};
-use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::progress::Cancelled;
 use sfmtool_core::progress_note;
 use sfmtool_core::readable::Readable;
 use sfmtool_core::reconstruction::triangulation::{
     retriangulate_points, PointVerdict, RetriangulateOptions, RetriangulateReport,
     RetriangulateWhich,
 };
+use sfmtool_core::workspace::cache::{ReadViews, WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::{EditedReconstruction, RowMap, SfmrReconstruction};
 
 use crate::action_log::{version_step_text, Kind};
@@ -577,49 +571,23 @@ fn retriangulate_summary(report: &RetriangulateReport) -> String {
     text
 }
 
-/// Decoded images for one edit, owning what a [`ProjectedImage`] borrows: each
-/// photograph the cache handed back, as it handed it back.
-///
-/// One entry per image of the node, because the patch kernels index their view
-/// slice by image index; the entries the call does not read are one-pixel
-/// placeholders.
-pub(crate) struct DecodedViews {
-    cameras: Vec<CameraIntrinsics>,
-    poses: Vec<RigidTransform>,
-    /// The photographs, which the tests compare with the cache's own to show
-    /// a photograph was taken from it rather than read again.
-    sources: Vec<Arc<TiledPhotograph>>,
-    /// Per image, whether its source is its photograph rather than the
-    /// placeholder an unused or unreadable image gets.
-    present: Vec<bool>,
-}
-
 /// Where one photometric step's photographs are to come from, before any of
 /// them has been decoded.
 ///
-/// What crosses to a **worker**: the poses and each image's intrinsics (its
-/// camera with its intrinsic adjustment applied), which are cheap,
-/// per image the path its photograph is read from (or nothing, for an image
-/// the step does not read), and the viewer's photograph cache
-/// ([`AppState::photographs`]). Building one reads nothing, so it costs the GUI
-/// thread a path join per image; the worker asks the cache for every path at
-/// once, which hands back what it holds and decodes the rest in parallel, and
-/// what the worker decodes stays in the cache for the next step and the
-/// panels.
+/// What crosses to a **worker**: the reconstruction whose images they are,
+/// which is the `Arc` the node goes on drawing, the images the step reads, and
+/// the workspace cache of the reconstruction's workspace, over the viewer's
+/// photograph cache ([`AppState::photographs`]). Building one reads nothing;
+/// the worker asks the cache for every image at once, which hands back what it
+/// holds and decodes the rest in parallel, and what the worker decodes stays
+/// in the photograph cache for the next step and the panels.
 pub(crate) struct ViewSources {
-    cameras: Vec<CameraIntrinsics>,
-    poses: Vec<RigidTransform>,
-    /// Per image, the path to read and the image's name for the refusal, or
-    /// `None` for an image the step does not read: a one-pixel placeholder,
-    /// which no kernel samples.
-    paths: Vec<Option<(PathBuf, String)>>,
-    photographs: Arc<PhotographCache>,
+    recon: Arc<SfmrReconstruction>,
+    /// The images whose photographs the step reads, ascending. Every other
+    /// image gets a one-pixel placeholder, which no kernel samples.
+    images: Vec<usize>,
+    cache: WorkspaceCache,
 }
-
-/// What [`ViewSources::fetch`] found: per image, `None` for an image the step
-/// does not read, else what the cache answered for it (`None` inside for a
-/// file that cannot be read).
-type Fetched = Vec<Option<Option<Arc<TiledPhotograph>>>>;
 
 /// How a step that reads photographs divides its bar between the decode
 /// ([`ViewSources::decode`] or [`ViewSources::decode_available`]) and the work
@@ -668,68 +636,18 @@ impl ViewSources {
     /// but the placeholders.
     #[cfg(test)]
     pub(crate) fn read_images(&self) -> Vec<usize> {
-        self.paths
-            .iter()
-            .enumerate()
-            .filter(|(_, path)| path.is_some())
-            .map(|(i, _)| i)
-            .collect()
-    }
-
-    /// Ask the cache for every photograph the step reads, inside the
-    /// `decode images` phase, and write the phase note: how many were read
-    /// from disk, how many the cache already had, how many could not be read
-    /// when `with_unreadable`, and how full the cache is afterwards.
-    fn fetch(
-        &self,
-        progress: &sfmtool_core::progress::Progress<'_>,
-        with_unreadable: bool,
-    ) -> Result<Fetched, Cancelled> {
-        let mut phase = progress.phase("decode images");
-        let wanted: Vec<&Path> = self
-            .paths
-            .iter()
-            .flatten()
-            .map(|(path, _)| path.as_path())
-            .collect();
-        let (found, tally) = self.photographs.get_many(&wanted, &phase)?;
-        let stats = self.photographs.stats();
-        let occupancy = format!(
-            "cache {:.1} of {:.1} GiB",
-            stats.bytes as f64 / GIB,
-            stats.budget_bytes as f64 / GIB
-        );
-        let (read, reused, missing) = (tally.read, tally.reused, tally.unreadable);
-        let mipmaps = mipmap_counts(&tally);
-        if with_unreadable {
-            progress_note!(
-                phase,
-                "{read} read from disk, {reused} reused from the cache{mipmaps}, {missing} unreadable, {occupancy}"
-            );
-        } else {
-            progress_note!(
-                phase,
-                "{read} read from disk, {reused} reused from the cache{mipmaps}, {occupancy}"
-            );
-        }
-        let mut found = found.into_iter();
-        Ok(self
-            .paths
-            .iter()
-            .map(|path| {
-                path.as_ref()
-                    .map(|_| found.next().expect("one answer per path"))
-            })
-            .collect())
+        self.images.clone()
     }
 
     /// Every photograph the step reads, from the cache or decoded into it, and
     /// the one-pixel placeholder for every image it does not read, reporting
-    /// through `progress`.
+    /// through `progress`: the phase `decode images`, whose note says how many
+    /// were read from disk, how many the cache already had, and how full the
+    /// cache is afterwards.
     ///
-    /// The refusal a file that cannot be read produces is the caller's own
-    /// sentence, arriving from the worker rather than from the gesture: the
-    /// step cannot know before it starts which photographs are readable, and a
+    /// A photograph that cannot be read, or is not the size its camera says,
+    /// refuses the step in a sentence naming the image, arriving from the
+    /// worker rather than from the gesture: the step cannot know before it starts which photographs are readable, and a
     /// step that answered that question first would be the wait this type
     /// exists to remove.
     ///
@@ -739,92 +657,73 @@ impl ViewSources {
     pub(crate) fn decode(
         self,
         progress: &sfmtool_core::progress::Progress<'_>,
-    ) -> Result<DecodedViews, String> {
-        let fetched = self
-            .fetch(progress, false)
-            .map_err(|_| "Cancelled.".to_string())?;
-        let unreadable = self
-            .paths
-            .iter()
-            .zip(&fetched)
-            .find(|(_, found)| matches!(found, Some(None)));
-        if let Some((Some((_, name)), _)) = unreadable {
-            return Err(format!("Cannot read {name}."));
-        }
-        Ok(self.into_views(fetched))
+    ) -> Result<ReadViews, String> {
+        let mut phase = progress.phase("decode images");
+        let read = (self.cache)
+            .read_views(&self.recon, &self.images, &phase)
+            .map_err(refusal_sentence)?;
+        progress_note!(phase, "{}, {}", found_counts(&read), self.occupancy());
+        Ok(read)
     }
 
     /// [`Self::decode`] for a step that can do without some of its
-    /// photographs: one that cannot be read is left out, as an image the step
-    /// does not use is, rather than refusing the step. Polls `progress` between
-    /// photographs, and hands back [`Cancelled`] when asked to stop.
+    /// photographs: one that cannot be read, or is not the size its camera
+    /// says, is left out, as an image the step does not use is, rather than
+    /// refusing the step. The note counts those too.
     pub(crate) fn decode_available(
         self,
         progress: &sfmtool_core::progress::Progress<'_>,
-    ) -> Result<DecodedViews, Cancelled> {
-        let fetched = self.fetch(progress, true)?;
-        Ok(self.into_views(fetched))
+    ) -> Result<ReadViews, String> {
+        let mut phase = progress.phase("decode images");
+        let read = (self.cache)
+            .read_available_views(&self.recon, &self.images, &phase)
+            .map_err(refusal_sentence)?;
+        let mut left_out = format!("{} unreadable", read.tally().unreadable);
+        if read.wrong_size_count() > 0 {
+            left_out += &format!(", {} not their camera's size", read.wrong_size_count());
+        }
+        progress_note!(
+            phase,
+            "{}, {left_out}, {}",
+            found_counts(&read),
+            self.occupancy()
+        );
+        Ok(read)
     }
 
-    /// The views over what [`Self::fetch`] found, with the placeholder in every
-    /// slot that has no photograph.
-    fn into_views(self, fetched: Fetched) -> DecodedViews {
-        let placeholder = Arc::new(TiledPhotograph::from_image(
-            ImageU8::new(1, 1, 3, vec![0u8; 3])
-                .expect("the data holds one byte per channel of every pixel"),
-            Gamma::SRGB,
-        ));
-        let (sources, present): (Vec<_>, Vec<_>) = fetched
-            .into_iter()
-            .map(|found| match found.flatten() {
-                Some(source) => (source, true),
-                None => (Arc::clone(&placeholder), false),
-            })
-            .unzip();
-        DecodedViews {
-            cameras: self.cameras,
-            poses: self.poses,
-            sources,
-            present,
-        }
+    fn occupancy(&self) -> String {
+        let stats = self.cache.stats().photographs;
+        format!(
+            "cache {:.1} of {:.1} GiB",
+            stats.bytes as f64 / GIB,
+            stats.budget_bytes as f64 / GIB
+        )
     }
 }
 
-impl DecodedViews {
-    /// Per image, its photograph, or `None` for an image the step
-    /// does not use or could not read: the form a step that tolerates missing
-    /// photographs takes.
-    pub(crate) fn source_slots(&self) -> Vec<Option<&TiledPhotograph>> {
-        self.sources
-            .iter()
-            .zip(&self.present)
-            .map(|(source, &present)| present.then_some(&**source))
-            .collect()
-    }
+fn found_counts(read: &ReadViews) -> String {
+    let tally = read.tally();
+    format!(
+        "{} read from disk, {} reused from the cache{}",
+        tally.read,
+        tally.reused,
+        mipmap_counts(tally)
+    )
+}
 
-    /// Per image, its view, or `None` for an image the step does not read:
-    /// the form an operation takes that leaves out an image with no
-    /// photograph to hand rather than reading a placeholder.
-    pub(crate) fn view_slots(&self) -> Vec<Option<ProjectedImage<'_>>> {
-        self.views()
-            .into_iter()
-            .zip(&self.present)
-            .map(|(view, &present)| present.then_some(view))
-            .collect()
-    }
-
-    /// The borrowed form a patch kernel takes.
-    pub(crate) fn views(&self) -> Vec<ProjectedImage<'_>> {
-        self.cameras
-            .iter()
-            .zip(&self.poses)
-            .zip(&self.sources)
-            .map(|((camera, cam_from_world), source)| ProjectedImage {
-                camera,
-                cam_from_world,
-                source,
-            })
-            .collect()
+/// Why a step's photographs could not be read, as the sentence its refusal
+/// ends in.
+fn refusal_sentence(error: WorkspaceCacheError) -> String {
+    match error {
+        WorkspaceCacheError::Photograph { image, .. } => format!("Cannot read {image}."),
+        WorkspaceCacheError::PhotographSize {
+            image,
+            photograph: (w, h),
+            camera: (cw, ch),
+            ..
+        } => format!("{image} is {w} x {h} px, but its camera is {cw} x {ch} px."),
+        WorkspaceCacheError::Cancelled => "Cancelled.".to_string(),
+        error => format!("Cannot read the photographs: {error}."),
     }
 }
 
@@ -2318,8 +2217,8 @@ impl AppState {
         self.selected_point = moved.map(|index| PointRef::new(id, index as usize));
     }
 
-    /// Where a **background** step's photographs are to come from: the path
-    /// of each image `needed` names, and the photograph cache to ask for them.
+    /// Where a **background** step's photographs are to come from: the images
+    /// `needed` names, and the workspace cache to ask for them.
     ///
     /// Nothing is decoded and nothing is read here, which is the point: this
     /// runs on the GUI thread and [`ViewSources::decode`] runs on the worker.
@@ -2329,32 +2228,15 @@ impl AppState {
         needed: &[usize],
     ) -> Result<ViewSources, String> {
         let node = self.node(id).ok_or_else(|| NOT_LOADED.to_string())?;
-        let recon = node.recon();
-        let mut cameras = Vec::with_capacity(recon.image_count());
-        let mut poses = Vec::with_capacity(recon.image_count());
-        let mut paths = Vec::with_capacity(recon.image_count());
-        for (i, im) in recon.image_set.images.iter().enumerate() {
-            cameras.push(recon.image_set.image_intrinsics(i).into_owned());
-            let q = im.quaternion_wxyz;
-            poses.push(RigidTransform::from_wxyz_translation(
-                [q.w, q.i, q.j, q.k],
-                [
-                    im.translation_xyz.x,
-                    im.translation_xyz.y,
-                    im.translation_xyz.z,
-                ],
-            ));
-            paths.push(
-                needed
-                    .contains(&i)
-                    .then(|| (recon.workspace_dir.join(&im.name), im.name.clone())),
-            );
-        }
+        let recon = Arc::clone(&node.history.current().base);
+        let mut images = needed.to_vec();
+        images.retain(|&image| image < recon.image_count());
+        images.sort_unstable();
+        images.dedup();
         Ok(ViewSources {
-            cameras,
-            poses,
-            paths,
-            photographs: Arc::clone(&self.photographs),
+            cache: WorkspaceCache::new(&recon.workspace_dir, Arc::clone(&self.photographs)),
+            recon,
+            images,
         })
     }
 

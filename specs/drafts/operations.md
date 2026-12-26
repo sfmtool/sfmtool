@@ -1328,7 +1328,7 @@ an image's camera, pose and `TiledPhotograph`. An `Arc<dyn Any>` payload cannot
 hold a borrow, so a set of images cannot be passed as `ProjectedImage`s. The
 approach to try is an `ImageSet` port whose object owns its decoded
 photographs behind an `Arc`, from which an op borrows `ProjectedImage`s inside
-`run`. The viewer's `DecodedViews::views` and Python's `ImagePyramidSet` are
+`run`. The viewer's `ReadViews::views` and Python's `ImagePyramidSet` are
 the two places that already build such a set today.
 
 This also makes it visible in a pipeline which steps read photographs, which

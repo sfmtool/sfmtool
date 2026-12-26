@@ -627,8 +627,9 @@ picks* (`Operation::TRACK_TABLE_REFERENCE_PICKS`;
   are held, and pruning only when one has moved), and queues, updates or stops
   the task.
 - **One task, one pick at a time.** The task takes the next point from a list
-  it shares with the GUI thread, decodes the photographs of the point's track
-  through the photograph cache, runs the rule, sends the pick back with a wake
+  it shares with the GUI thread, reads the photographs of the point's track in
+  one request through the photograph cache, runs the rule, sends the pick back
+  with a wake
   of the window, and takes the next. Each frame the driver replaces the list
   with the points named that have no pick, leaving out the one in hand, so a
   row that leaves the view is taken off it, and the task ends once the list is

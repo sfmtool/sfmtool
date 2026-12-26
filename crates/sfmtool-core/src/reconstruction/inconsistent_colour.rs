@@ -22,16 +22,12 @@
 //! See `specs/core/reconstruction/clear-inconsistent-colour.md` for the
 //! design.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use rayon::prelude::*;
 
 use sfmtool_sfmr_format::{StoredColourTest, StoredColourTestOptions};
 
 use crate::camera::sampler::{RegionPool, SamplerChoice, ViewRegions};
-use crate::camera::{PhotographCache, PhotographReadError, TiledPhotograph};
-use crate::geometry::RigidTransform;
+use crate::camera::{PhotographCache, PhotographReadError};
 use crate::patch::cloud::OrientedPatch;
 use crate::patch::keypoint_subpixel::KeypointSubpixelParams;
 use crate::patch::normal_refine::ProjectedImage;
@@ -43,7 +39,8 @@ use crate::patch::stored_bitmap::{render_observation_tile, render_reference, Bit
 use crate::patch::{PatchCloud, PatchCounter};
 use crate::progress::{Cancelled, Progress};
 use crate::reconstruction::colour_model::{
-    reading_sampler, srgb_encode, tile_in_common_colour, ColourModelError, PhotographColourRecord,
+    read_photographs, reading_sampler, srgb_encode, tile_in_common_colour, ColourModelError,
+    PhotographColourRecord,
 };
 use crate::reconstruction::data::stored_surface_seen_texels;
 use crate::reconstruction::{ObservationReading, SfmrReconstruction};
@@ -716,41 +713,8 @@ pub fn clear_inconsistent_colour(
     options.validate()?;
     check_left_out_views(recon, left_out_views)?;
     let [decode, rest] = progress.split([1.0, 9.0]);
-    let images = &recon.image_set.images;
-    let intrinsics = recon.image_set.all_image_intrinsics();
-    let sources: Vec<Option<Arc<TiledPhotograph>>> = {
-        let mut phase = decode.phase("decode photographs");
-        let paths: Vec<PathBuf> = images
-            .iter()
-            .map(|image| recon.workspace_dir.join(&image.name))
-            .collect();
-        let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let (found, _) = photographs.get_many(&refs, &phase)?;
-        let sources: Vec<Option<Arc<TiledPhotograph>>> = (found.into_iter().zip(&intrinsics))
-            .map(|(source, camera)| {
-                // A photograph that is not the size its camera says would be
-                // sampled at the wrong pixels.
-                source.filter(|s| s.layout().level_size(0) == (camera.width, camera.height))
-            })
-            .collect();
-        progress_note!(
-            phase,
-            "{} of {} read",
-            sources.iter().filter(|s| s.is_some()).count(),
-            images.len()
-        );
-        sources
-    };
-    let poses = image_poses(recon);
-    let views: Vec<Option<ProjectedImage<'_>>> = (0..images.len())
-        .map(|i| {
-            sources[i].as_ref().map(|source| ProjectedImage {
-                camera: &intrinsics[i],
-                cam_from_world: &poses[i],
-                source,
-            })
-        })
-        .collect();
+    let read = read_photographs(recon, photographs, None, &decode)?;
+    let views = read.available_views();
     clear_inconsistent_colour_at_views(recon, &views, left_out_views, pool, options, &rest)
 }
 
@@ -830,15 +794,6 @@ pub(crate) fn read_colour_test_to_store(
     let test =
         ColourTest::of_reconstruction(recon, views, left_out_views, pool, &options, progress)?;
     Ok(Some(test.to_stored(&options)))
-}
-
-fn image_poses(recon: &SfmrReconstruction) -> Vec<RigidTransform> {
-    (recon.image_set.images.iter())
-        .map(|image| {
-            let (q, t) = (image.quaternion_wxyz, image.translation_xyz);
-            RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
-        })
-        .collect()
 }
 
 /// Clear the inconsistent colour of `recon`, given each image's view: its

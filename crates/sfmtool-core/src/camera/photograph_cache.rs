@@ -1345,6 +1345,40 @@ impl PhotographCache {
         matches!(&data.made, Some(Ok(layout)) if data.tiles.len() == tile_count(layout))
     }
 
+    /// Whether a read of `path` can be expected to succeed, without decoding
+    /// anything: [`GetError::NotFound`] when there is no such file, the
+    /// failure the cache remembers for the file as it is now, and otherwise
+    /// `Ok`, which is no promise, since a file that does not decode is found
+    /// only by a read. A path whose pixels were given to [`Self::insert`]
+    /// needs no file while a tile of them is kept. Costs one stat of the file, and
+    /// one of its workspace file where a failure is remembered; waits on no
+    /// decode.
+    pub fn check_file(&self, path: &Path) -> Result<(), GetError> {
+        let stamp = file_stamp(path);
+        if let Some(slot) = self.mapped(path).filter(|slot| slot.stamp == stamp) {
+            let (failure, keeps_a_tile) = {
+                let data = slot.lock();
+                let failure = data.made.as_ref().and_then(|made| made.as_ref().err());
+                (failure.cloned(), !data.tiles.is_empty())
+            };
+            match failure {
+                Some(e) if self.setting_is_current(&slot.setting) => return Err(e),
+                None if keeps_a_tile => return Ok(()),
+                _ => {}
+            }
+        }
+        if stamp.is_none() {
+            // Any other failure of the stat is left to the read, which says
+            // what the system answered.
+            if let Err(e) = std::fs::metadata(path) {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    return Err(GetError::NotFound(path.to_path_buf()));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Whether a read of `path` would be answered from what the cache holds
     /// without making a mipmap, decoding the photograph whole or waiting on
     /// another caller doing either: its slot is in the map and not being

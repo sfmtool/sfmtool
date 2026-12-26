@@ -40,6 +40,7 @@ function returns and how.
 | [reconstruction/](reconstruction/) | `reconstruction/` | Operations on reconstruction data itself: triangulation, point correspondence. |
 | [spatial/](spatial/) | `spatial/` | The shared KD-tree index behind every proximity query: nearest, k-nearest and radius, in scene units. |
 | [spherical/](spherical/) | `spherical/` | Spherical tiling and panorama compositing. |
+| [workspace/](workspace/) | `workspace/` | The workspace cache, which answers a reconstruction's images as views with their photographs read. The files in a workspace that the module's other readers read are specified in [../workspace/](../workspace/README.md). |
 
 ## Phase timing with `SFMTOOL_PROFILE`
 
