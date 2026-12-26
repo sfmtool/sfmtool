@@ -421,13 +421,14 @@ cell of it
 and a candidate one patch width away is inside that square. `translate_patch`
 given those positions
 ([core/bench/editable-track.md](../core/bench/editable-track.md#placing-sizing-and-turning-by-hand))
-carries the keypoint of the fit's reference by the displacement, which
-names a place in that photograph, and puts each other view of the fit where
-its own photograph shows that place. Those keypoints are measured on the
+carries the keypoint of the observation in the fit's reference's image by
+the displacement, which names a place in that photograph, and puts each
+other observation in an image of the fit where its own photograph shows
+that place. Those keypoints are measured on the
 surface as it is, so they hold where the surface has left the parent's
 plane within one step and where the poses are wrong, which is where a
-keypoint carried by the displacement is off. An observation that is not a
-view of the fit, and a view with too few matched cells about the place, is
+keypoint carried by the displacement is off. An observation in no image
+of the fit, and one with too few matched cells about the place, is
 carried by the displacement, as every observation is where the parent has no
 usable fit. Either way a keypoint that leaves its photograph is turned
 `out`. The move's report counts the keypoints placed from the fit, and the
@@ -440,16 +441,24 @@ This asks two things of the run:
   fit's positions with the accepted patch until every cell beside it has
   been tried. The start patch has no such fit when the run begins, so the
   run makes one of it first.
-- **The positions name the parent's observations by index, and must still
-  name them in the copy.** The step that follows the parent's last
-  masked-plane normal is a fit, which moves no keypoint, so the positions
-  are of the accepted parent. Dropping the copy's `out` observations
-  renumbers the ones kept, so the run states the positions for the copy
-  with each view's new index and leaves out the rows of dropped views
-  (`MaskedPlaneCellPositions` is stated field by field). The move checks
-  that the keypoints are where the fit read them and ignores positions that
-  fail, with the reason in its report, so a mistake here costs the placed
-  keypoints and does not place wrong ones.
+- **The positions are read by image, so the copy needs no restating of
+  them.** Each row of the positions records its image, and the move gives
+  a row to the copy's observation in that image. Dropping the copy's `out`
+  observations renumbers the ones kept, and a dropped view's row is then of
+  no observation; neither changes which photograph a row is read for. The
+  step that follows the parent's last masked-plane normal is a fit, which
+  localizes every `in` keypoint but the track's reference's again, by
+  thousandths to hundredths of a pixel on a settled track and by more on
+  one that is not. That does not make the positions stale either: a
+  position is a place in a photograph, and the move reads no keypoint of
+  the fit's but the one that names the place, taken as the copy has it.
+- **The observation in the image of the masked-plane fit's reference must
+  be kept.** That reference is the view nearest the mean viewing direction,
+  which need not be the track's reference, and its photograph names the
+  place. Where the copy dropped it as `out`, the move ignores the positions,
+  says so in its report, and carries every keypoint. The run counts those
+  candidates; whether it should then name the place through another view
+  of the fit is open.
 
 The centre is moved by the displacement on the parent's plane, and the
 sequence's first fit triangulates it from the keypoints. Whether the centre

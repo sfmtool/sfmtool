@@ -1210,9 +1210,7 @@ fn view_at(i: f64, j: f64) -> [f64; 2] {
 
 fn positions_of(rows: &[Vec<[f32; 2]>]) -> MaskedPlaneCellPositions<'_> {
     MaskedPlaneCellPositions {
-        reference: 0,
-        views: &[1],
-        side: 48,
+        images: &[7, 3],
         cell_side: 8,
         cells_per_side: 11,
         rows,
@@ -1319,7 +1317,12 @@ fn cell_positions_of_no_grid_have_no_answer() {
         ..cells
     });
     none(MaskedPlaneCellPositions {
-        views: &[],
+        images: &[7],
+        ..cells
+    });
+    none(MaskedPlaneCellPositions {
+        images: &[],
+        rows: &[],
         ..cells
     });
     for cells_per_side in [0, 1, 10, 12, u32::MAX] {
@@ -1342,8 +1345,76 @@ fn cell_positions_of_no_grid_have_no_answer() {
     // for an answer.
     let zero = MaskedPlaneCellPositions {
         cell_side: 0,
-        side: 0,
         ..cells
     };
     assert!(zero.at_pixel(0, at).is_some());
+}
+
+/// Leaving cells out takes the three passes it is given. Three cells of the
+/// block are matched 300 px, 10 px and half a pixel from their places. The
+/// first fit is pulled by the 300 px cell so far that the other two lie
+/// within its bar; with that cell out, the 10 px cell hides the half pixel
+/// one in the same way; the third pass leaves that one out, and the answer
+/// is the answer without the three, within 10⁻⁶ px. Two passes leave it
+/// 0.03 px off and one 0.9 px.
+#[test]
+fn wrongly_matched_cells_of_three_sizes_are_left_out_one_pass_each() {
+    let mut rows = straight_rows();
+    rows[1][5 * 11 + 5][0] += 300.0;
+    rows[1][6 * 11 + 4][0] += 10.0;
+    rows[1][4 * 11 + 6][0] += 0.5;
+    let read = positions_of(&rows)
+        .at_pixel(0, reference_at(5.2, 5.4))
+        .expect("a place");
+    let off = apart(read[1].expect("an answer"), view_at(5.2, 5.4));
+    assert!(off < 1e-6, "{off} px");
+}
+
+/// A place is found to a thousandth of a cell step where the naming row is
+/// not a straight-line map. The reference's row here bends, 0.3 px times
+/// the square of the column, so one step from the nearest cell does not
+/// land on the pixel. The pixel that row shows at a grid place is read by
+/// naming the place through the other row, which is straight; named back
+/// through the bent row at that pixel, the other row's answer is where its
+/// map puts the place, within 10⁻⁶ px. Stopped at the first step shorter
+/// than a cell, it is 0.06 to 0.09 px off.
+#[test]
+fn a_place_is_found_on_a_row_that_bends() {
+    let mut rows = straight_rows();
+    for (k, cell) in rows[0].iter_mut().enumerate() {
+        let i = (k % 11) as f32;
+        cell[0] += 0.3 * i * i;
+    }
+    let cells = positions_of(&rows);
+    for (i, j) in [(4.4, 6.7), (5.5, 5.5), (6.45, 3.3)] {
+        let shown = cells.at_pixel(1, view_at(i, j)).expect("a place")[0].expect("an answer");
+        let back = cells.at_pixel(0, shown).expect("a place");
+        let off = apart(back[1].expect("an answer"), view_at(i, j));
+        assert!(off < 1e-6, "{off} px at {i}, {j}");
+    }
+}
+
+/// A row whose cells about a place lie on one point of its photograph, or
+/// on one line of it, has no answer there, and cannot name a place: such
+/// positions say nothing of where the place is.
+#[test]
+fn cell_positions_that_span_no_area_have_no_answer() {
+    let at = reference_at(5.2, 4.9);
+    let on_a_point = |_: usize| [0.0f32, 0.0];
+    let on_a_line = |k: usize| [300.0 + 3.0 * (k % 11) as f32, 50.0 + 1.5 * (k % 11) as f32];
+    for (case, flat) in [on_a_point as fn(usize) -> [f32; 2], on_a_line]
+        .into_iter()
+        .enumerate()
+    {
+        let mut rows = straight_rows();
+        rows[1] = (0..121).map(flat).collect();
+        let cells = positions_of(&rows);
+        let read = cells.at_pixel(0, at).expect("a place");
+        assert_eq!(read, vec![Some(at), None], "case {case}");
+        assert_eq!(
+            cells.at_pixel(1, flat(60).map(f64::from)),
+            None,
+            "case {case}"
+        );
+    }
 }

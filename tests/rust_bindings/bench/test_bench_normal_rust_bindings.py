@@ -634,9 +634,14 @@ class TestMaskedPlaneNormal:
     ):
         plain_track, plain = masked
         assert plain["estimate"]["cell_positions"] is None
+        assert plain["estimate"]["cell_position_images"] is None
         turned, report = masked_with_positions
         e = report["estimate"]
         positions = e["cell_positions"]
+        # Each row's image is that of its observation.
+        assert e["cell_position_images"] == [
+            v02_track.observations[o]["image"] for o in [e["reference"], *e["views"]]
+        ]
         cells = e["cells_per_side"] ** 2
         assert positions.dtype == np.float32
         assert positions.shape == (1 + len(e["views"]), cells, 2)
@@ -702,26 +707,36 @@ class TestMaskedPlaneNormal:
         assert drag["cell_positions"] == "used" and drag["from_cells"] > 0
         np.testing.assert_allclose(_keypoints(dragged)[view], pixel, atol=1e-3)
 
-        # Positions that are not of the track place nothing, and say why.
-        named_twice = dict(e, reference=e["views"][0])
-        same, ignored = translate_patch(
-            turned, edited, by, masked_plane_fit=named_twice
-        )
+        # Positions that cannot be read for the track place nothing, and
+        # say why.
+        images = e["cell_position_images"]
+        one_twice = dict(e, cell_position_images=[images[0], images[0], *images[2:]])
+        same, ignored = translate_patch(turned, edited, by, masked_plane_fit=one_twice)
         assert ignored["cell_positions"] == "ignored"
-        assert (
-            ignored["cell_positions_reason"]
-            == "its views are not observations of this track, each named once"
-        )
+        assert ignored["cell_positions_reason"] == "two of its rows are of one image"
         assert ignored["from_cells"] == 0
         assert _keypoints(same) == before
 
         # A dict that holds no cell positions, or is not an estimate, is
-        # refused.
+        # refused with one exception, whatever is wrong with an entry.
         with pytest.raises(ValueError, match="holds no cell positions"):
             translate_patch(turned, edited, by, masked_plane_fit=masked[1]["estimate"])
-        no_views = {k: v for k, v in e.items() if k != "views"}
-        with pytest.raises(ValueError, match='has no "views"'):
-            translate_patch(turned, edited, by, masked_plane_fit=no_views)
+        no_images = {k: v for k, v in e.items() if k != "cell_position_images"}
+        with pytest.raises(ValueError, match='has no "cell_position_images"'):
+            translate_patch(turned, edited, by, masked_plane_fit=no_images)
+        for key, wrong in [
+            ("cells_per_side", "x"),
+            ("cells_per_side", -1),
+            ("cells_per_side", 2**40),
+            ("cell_position_images", "abc"),
+            ("cell_position_images", [-1, *images[1:]]),
+            ("cell_positions", [[1.0, 2.0]]),
+            ("state", 3),
+        ]:
+            with pytest.raises(ValueError, match=key):
+                translate_patch(
+                    turned, edited, by, masked_plane_fit=dict(e, **{key: wrong})
+                )
 
     def test_a_state_returned_is_taken_back(self, ground_truth, masked):
         edited, images = ground_truth

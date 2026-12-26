@@ -88,12 +88,6 @@ pub(super) struct CellGrid {
     pub(super) px_per_sample: f64,
 }
 
-/// The reach of the search for a view's own offset on a read square of
-/// `side` samples, samples.
-pub(super) fn offset_reach(side: usize) -> usize {
-    (side / 12).max(3)
-}
-
 impl CellGrid {
     /// The layout for a read square of `side` samples (even, at least one
     /// cell) of `spacing` scene units each.
@@ -108,7 +102,7 @@ impl CellGrid {
         let stride = (cell / 2).max(1);
         let per_side = (side - cell) / stride + 1;
         let reach = CELL_REACH as usize;
-        let offset_reach = offset_reach(side);
+        let offset_reach = (side / 12).max(3);
         CellGrid {
             side,
             cell,

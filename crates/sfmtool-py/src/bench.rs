@@ -1289,7 +1289,7 @@ fn set_reference(
 /// comes back as it was.
 ///
 /// ``masked_plane_fit`` is :func:`translate_patch`'s. Where ``observation``
-/// is a view of that fit, the place the cell positions are read at is
+/// is in an image of that fit, the place the cell positions are read at is
 /// ``pixel`` in its photograph: that sighting still lands under ``pixel``,
 /// and the fit's other views, its reference among them, are placed from it.
 ///
@@ -1350,23 +1350,28 @@ fn translate_patch_to_pixel(
 /// untouched and nothing is pinned.
 ///
 /// ``masked_plane_fit`` is the ``estimate`` dict of a
-/// :func:`masked_plane_normal` call on this track that was given
-/// ``report_cell_positions=True``, or ``None``. With it, each view of that fit
-/// is placed where its photograph shows the place the patch moved to, read
-/// from the fit's cell positions, in place of its carried keypoint: the place
-/// is the pixel the fit's ``reference`` observation's keypoint is carried to,
-/// and every other view of the fit with an answer there takes it. The
-/// reference, an observation that is not a view of the fit and a view with
-/// no answer (the place is outside the fit's read square, or too few of the
-/// view's cells about it are matched) are carried. Carrying is right where
-/// the surface is the patch's plane and the poses are right; the positions
-/// were measured in the photographs, so they hold where the surface leaves
-/// the plane and where a pose is wrong. Nothing else the step does changes.
-/// Pass the fit of the track as that call returned it: positions that are
-/// not of the track as it stands (other observations, or a keypoint moved
-/// since, as every keypoint is by a move of the patch) place nothing, and
-/// the report says why. A dict that is not such an estimate, or one with no
-/// ``cell_positions``, raises ``ValueError``.
+/// :func:`masked_plane_normal` call on this track, or on one beside it, that
+/// was given ``report_cell_positions=True``, or ``None``. With it, each
+/// observation in an image of that fit is placed where its photograph shows
+/// the place the patch moved to, read from the fit's cell positions, in
+/// place of its carried keypoint: the place is the pixel that the keypoint
+/// of the observation in the fit's reference's image is carried to, and
+/// every other observation in an image of the fit with an answer there
+/// takes it. That naming observation, an observation in no image of the fit
+/// and one with no answer (the place is outside the fit's read square, or
+/// too few of the view's cells about it are matched) are carried. Carrying
+/// is right where the surface is the patch's plane and the poses are right;
+/// the positions were measured in the photographs, so they hold where the
+/// surface leaves the plane and where a pose is wrong. Nothing else the step
+/// does changes. A row of the positions is matched to an observation by its
+/// image (``cell_position_images``), so the track's observations may have
+/// been reordered, removed, added, moved or fitted since. Positions that
+/// cannot be read for the track (its ``cell_position_images`` name one
+/// image twice, the track has two observations in one of them, or none in
+/// the reference's) place nothing, and the report says why. A dict with no
+/// ``cell_positions``, or one whose ``cell_positions``,
+/// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
+/// not what an estimate holds, raises ``ValueError``.
 ///
 /// Returns ``(EditableTrack, report)`` carrying ``by``, ``center``, ``moved``,
 /// ``placed``, ``changed``, ``from_cells`` (how many keypoints were placed

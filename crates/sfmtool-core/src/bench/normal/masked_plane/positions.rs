@@ -21,9 +21,8 @@
 
 use nalgebra::{Matrix3, Vector3};
 
-use super::super::super::track::EditableTrack;
-use super::cells::offset_reach;
-use super::{MaskedPlaneFit, CELL_REACH};
+use super::super::super::track::{EditableTrack, Verdict};
+use super::MaskedPlaneFit;
 
 /// How far from a place a cell is read for it, in cell steps along each of
 /// the grid's axes: the cells of the five by five block about the place.
@@ -50,16 +49,15 @@ const MAX_MEAN_STEPS: f64 = 1.0;
 const LOCATE_ITERATIONS: usize = 8;
 /// A place is found once a step moves it by less than this, in cell steps.
 const LOCATED_STEPS: f64 = 1e-3;
-/// How far the reference's keypoint may be from where the reference's row
-/// puts the grid's centre, in samples, for the positions to be of a track.
-const SAME_KEYPOINT_SAMPLES: f64 = 0.1;
-/// What is allowed beyond the two searches' reaches between another view's
-/// keypoint and where its row puts the grid's centre, in samples: the
-/// sub-sample part of each search and the estimate's own error.
-const REACH_SLACK_SAMPLES: f64 = 2.0;
+/// The least a row's positions may spread per cell step at a place, px (the
+/// square root of the area one step along each axis spans), for the row to
+/// have an estimate there. Under it the cells about the place lie on one
+/// point or one line of the photograph, to within what a shift is measured
+/// to, and the row says nothing of where the place is.
+const MIN_STEP_PX: f64 = 0.01;
 
-/// The cell positions of one masked-plane fit, with what says which track
-/// and which grid they are of: what a translation of the patch places the
+/// The cell positions of one masked-plane fit, with what says which
+/// photographs and which grid they are of: what a translation of the patch places the
 /// moved patch's keypoints from
 /// ([`translate_patch`](crate::bench::translate_patch)).
 /// [`MaskedPlaneFit::cell_positions_view`] borrows it from a fit that
@@ -70,14 +68,11 @@ const REACH_SLACK_SAMPLES: f64 = 2.0;
 /// holds the report's dict, can state these without stating the rest.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaskedPlaneCellPositions<'a> {
-    /// The observation [`Self::rows`]' first row is of
-    /// ([`MaskedPlaneFit::reference`]).
-    pub reference: usize,
-    /// The observations the rows after it are of, in their order
-    /// ([`MaskedPlaneFit::views`]).
-    pub views: &'a [usize],
-    /// Samples along one side of the read square ([`MaskedPlaneFit::side`]).
-    pub side: u32,
+    /// The image each of [`Self::rows`] is of, the reference's first
+    /// ([`MaskedPlaneFit::cell_position_images`]). A row is a row of its
+    /// photograph, not of an observation's index: a track's observation is
+    /// matched to a row by its image.
+    pub images: &'a [u32],
     /// Samples along one side of a cell (`MaskedPlaneReading::cell_side` of
     /// the fit's state); the cells are half of it apart.
     pub cell_side: u32,
@@ -97,9 +92,7 @@ impl MaskedPlaneFit {
     pub fn cell_positions_view(&self) -> Option<MaskedPlaneCellPositions<'_>> {
         let state = self.state.as_ref()?;
         Some(MaskedPlaneCellPositions {
-            reference: self.reference?,
-            views: &self.views,
-            side: self.side,
+            images: self.cell_position_images.as_deref()?,
             cell_side: state.reading.cell_side,
             cells_per_side: self.cells_per_side,
             rows: self.cell_positions.as_deref()?,
@@ -138,23 +131,6 @@ impl Local {
 }
 
 impl MaskedPlaneCellPositions<'_> {
-    /// The row of `observation`: `0` for the reference, `1 + i` for
-    /// `views[i]`; `None` for an observation that is not a view of the fit.
-    pub fn row_of(&self, observation: usize) -> Option<usize> {
-        if observation == self.reference {
-            return Some(0);
-        }
-        Some(1 + self.views.iter().position(|&view| view == observation)?)
-    }
-
-    /// The observation row `row` is of; `None` past the last view.
-    pub fn observation_of(&self, row: usize) -> Option<usize> {
-        match row.checked_sub(1) {
-            None => Some(self.reference),
-            Some(view) => self.views.get(view).copied(),
-        }
-    }
-
     /// Where each view's photograph shows the place of the surface that
     /// row `row`'s photograph shows at `pixel`: one entry per row, in
     /// photograph pixels as a keypoint is.
@@ -171,11 +147,12 @@ impl MaskedPlaneCellPositions<'_> {
     ///
     /// An entry is `None` where its row has no estimate at the place: fewer
     /// than eight of those cells are matched and kept, or their mean place
-    /// is over one cell step from the place. The whole answer is `None`
+    /// is over one cell step from the place, or their positions spread over
+    /// no area of the photograph. The whole answer is `None`
     /// where row `row` has none at the place it names, which is so for a
     /// pixel outside the read square as that photograph shows it, and for a
     /// `row` past the last, a `pixel` that is not finite, and rows that are
-    /// not one per view of `cells_per_side` squared cells.
+    /// not one per image of `cells_per_side` squared cells.
     pub fn at_pixel(&self, row: usize, pixel: [f64; 2]) -> Option<Vec<Option<[f64; 2]>>> {
         let grid = self.grid()?;
         let per_side = grid.per_side;
@@ -220,68 +197,71 @@ impl MaskedPlaneCellPositions<'_> {
         Some(self.rows.iter().enumerate().map(read).collect())
     }
 
-    /// Why these positions are not of `track` as it stands, or `Ok` where
-    /// nothing checked says so.
+    /// The observation of `track` each row is of, `None` for a row whose
+    /// image the track does not observe; or why the positions cannot be
+    /// read for `track`.
     ///
-    /// Checked: that there is one row of every cell per view; that the
-    /// reference and the views are observations of the track, each named
-    /// once; that the reference observation's keypoint is where the
-    /// reference's row puts the grid's centre, to a tenth of a sample; and
-    /// that each other view's keypoint is within the fit's two searches'
-    /// reaches of where its row puts the centre. The patch's frame is not
-    /// checked: a position is a place in a photograph, which a turn or a
-    /// resize of the patch about its centre does not move. The positions
-    /// record no image, so a track whose observations name other images at
-    /// the same keypoints is not told apart; a caller that keeps a fit
-    /// keeps that rule.
-    pub(in crate::bench) fn of_track(&self, track: &EditableTrack) -> Result<(), &'static str> {
-        let Some(grid) = self.grid() else {
-            return Err("its cell positions are not one row of every cell for each view");
-        };
-        let named = || std::iter::once(self.reference).chain(self.views.iter().copied());
-        let count = track.observations.len();
-        let once = |o: usize| named().filter(|&other| other == o).count() == 1;
-        if !named().all(|o| o < count && once(o)) {
-            return Err("its views are not observations of this track, each named once");
+    /// A row is matched to an observation by its image, so observations
+    /// that were reordered, removed or added since the fit are still given
+    /// their own rows. A track can hold several observations in one image,
+    /// at most one of them `in`: the row is of the `in` one, as the fit
+    /// read only `in` observations, or of the only one where none is `in`,
+    /// and of none where several are there and none is `in`. The positions
+    /// cannot be read where the rows are not one of every cell per image,
+    /// where two rows name one image, where two `in` observations of the
+    /// track are in one image a row names, since nothing says which of them
+    /// the row is of, and where no observation is found for the
+    /// reference's image, whose photograph names the place. Neither the
+    /// track's keypoints nor its patch frame are compared: a row holds
+    /// places in its photograph, which stay where that photograph shows
+    /// them however the track is moved, turned or fitted after the fit. The images are indexes into the reconstruction
+    /// the fit read; a caller that keeps positions across a change of that
+    /// reconstruction's images keeps that rule.
+    pub(in crate::bench) fn of_track(
+        &self,
+        track: &EditableTrack,
+    ) -> Result<Vec<Option<usize>>, &'static str> {
+        if self.grid().is_none() {
+            return Err("its cell positions are not one row of every cell for each image");
         }
-        // The grid's centre, in cell steps from the first cell: a cell's
-        // centre is half a cell into it, and the read square's is half its
-        // side in.
-        let step = grid.step_samples;
-        let centre = (f64::from(self.side) - f64::from(self.cell_side)) / (2.0 * step);
-        let reach = (offset_reach(self.side as usize) + CELL_REACH as usize) as f64;
-        // How far `observation`'s keypoint is from where `row` puts the
-        // grid's centre, in samples; `None` where either is missing.
-        let off_samples = |row: usize, observation: usize| {
-            let keypoint = track.observations[observation].track.as_ref()?.keypoint?;
-            let keypoint = keypoint.map(f64::from);
-            let local = estimate(self.rows.get(row)?, grid, [centre, centre])?;
-            let miss = [keypoint[0] - local.at[0], keypoint[1] - local.at[1]];
-            let steps = local.steps_for(miss)?;
-            Some(steps[0].hypot(steps[1]) * step)
-        };
-        match off_samples(0, self.reference) {
-            Some(off) if off <= SAME_KEYPOINT_SAMPLES => {}
-            Some(_) => return Err("its reference was read at another keypoint"),
-            None => return Err("its reference has no keypoint or no cells at the centre"),
-        }
-        for (i, &view) in self.views.iter().enumerate() {
-            // A view with no keypoint, or with no cells matched at the
-            // centre, has nothing to be checked by.
-            if off_samples(1 + i, view).is_some_and(|off| off > reach + REACH_SLACK_SAMPLES) {
-                return Err("a view's keypoint is not where the fit read that view");
+        let mut observations = Vec::with_capacity(self.images.len());
+        for (row, &image) in self.images.iter().enumerate() {
+            if self.images[..row].contains(&image) {
+                return Err("two of its rows are of one image");
             }
+            let of_image = || {
+                (track.observations.iter().enumerate())
+                    .filter(move |(_, observation)| observation.image == image)
+            };
+            let mut held = of_image()
+                .filter(|(_, observation)| observation.verdict == Verdict::In)
+                .map(|(index, _)| index);
+            let observation = match (held.next(), held.next()) {
+                (Some(_), Some(_)) => {
+                    return Err("two `in` observations of this track are in one image of the fit")
+                }
+                (Some(only), None) => Some(only),
+                // None is `in`: the only observation there, if it is one.
+                _ if of_image().count() == 1 => of_image().next().map(|(index, _)| index),
+                _ => None,
+            };
+            observations.push(observation);
         }
-        Ok(())
+        if observations.first().copied().flatten().is_none() {
+            return Err("no observation of this track is in the image of the fit's reference");
+        }
+        Ok(observations)
     }
 
-    /// The cells' grid, where the rows are one per view of `cells_per_side`
-    /// squared cells each and there are at least two cells a side.
+    /// The cells' grid, where the rows are one per image, at least one, of
+    /// `cells_per_side` squared cells each and there are at least two cells
+    /// a side.
     fn grid(&self) -> Option<Grid> {
         let per_side = self.cells_per_side as usize;
         let cells = per_side.checked_mul(per_side)?;
         let whole = per_side >= 2
-            && self.rows.len() == 1 + self.views.len()
+            && !self.rows.is_empty()
+            && self.rows.len() == self.images.len()
             && self.rows.iter().all(|row| row.len() == cells);
         whole.then_some(Grid {
             per_side,
@@ -345,7 +325,9 @@ fn estimate(row: &[[f32; 2]], grid: Grid, place: [f64; 2]) -> Option<Local> {
         kept = next;
         local = fit(&cells, &kept)?;
     }
-    Some(local)
+    // Cells that lie on one point or one line of the photograph place
+    // nothing.
+    (local.px_per_step() >= MIN_STEP_PX).then_some(local)
 }
 
 /// The straight-line fit of position against place to the cells `kept`

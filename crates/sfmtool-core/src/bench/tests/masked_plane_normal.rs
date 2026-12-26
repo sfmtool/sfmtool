@@ -764,10 +764,17 @@ fn a_planes_cells_are_reported_where_each_photograph_shows_them() {
 
         let (plain_turned, plain) = run(&scene, &edited, &track, &given());
         assert!(fit_of(&plain).cell_positions.is_none());
+        assert!(fit_of(&plain).cell_position_images.is_none());
+        let images = fit.cell_position_images.as_ref().expect("the rows' images");
+        let observations =
+            std::iter::once(fit.reference.expect("a reference")).chain(fit.views.iter().copied());
+        let of_rows: Vec<u32> = observations.map(|o| track.observations[o].image).collect();
+        assert_eq!(*images, of_rows);
         assert_eq!(format!("{turned:?}"), format!("{plain_turned:?}"));
         let mut without = report.clone();
         if let NormalEstimate::MaskedPlane(fit) = &mut without.estimate {
             fit.cell_positions = None;
+            fit.cell_position_images = None;
         }
         assert_eq!(format!("{without:?}"), format!("{plain:?}"));
     }

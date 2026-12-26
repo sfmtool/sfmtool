@@ -376,6 +376,17 @@ pub struct MaskedPlaneFit {
     /// Not a value: a per-cell array, as [`Self::state`] is.
     #[value(skip)]
     pub cell_positions: Option<Vec<Vec<[f32; 2]>>>,
+    /// The image each row of [`Self::cell_positions`] is of: the image of
+    /// [`Self::reference`] and then those of [`Self::views`], as the track
+    /// held them when the step read it. `None` where the positions are.
+    ///
+    /// A reader of the positions matches a row to an observation by this
+    /// and not by the observation's index, which stops naming the same
+    /// photograph once the track's observations are removed or reordered.
+    ///
+    /// Not a value: it belongs to the positions.
+    #[value(skip)]
+    pub cell_position_images: Option<Vec<u32>>,
     /// What the step measured of the patch surface, in a value that holds
     /// patch surfaces; `None` in one that holds none, where it measures no
     /// surface.
