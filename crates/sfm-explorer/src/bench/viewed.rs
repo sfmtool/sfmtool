@@ -282,8 +282,8 @@ impl AppState {
 /// The bars in `bars` that differ from the defaults, for the label of a put
 /// that carried them: `min ZNCC 80%`, `max shift 4.0 px`. Each is named in
 /// words rather than by its box's short label (`% whole`, `% mid`), which
-/// reads only beside its column. The five ZNCC bars (the track stage's two,
-/// the cluster stage's two and the geometry search's relative bar) read in
+/// reads only beside its column. The six ZNCC bars (the track stage's two,
+/// the cluster stage's two and the geometry search's two relative bars) read in
 /// percent, the projection error bar in source-image px and the other two in
 /// patch-grid px, as the boxes show them.
 pub(super) fn bars_phrase(bars: &Thresholds) -> String {
@@ -322,6 +322,14 @@ pub(super) fn bars_phrase(bars: &Thresholds) -> String {
         named.push(percent(
             "geometry search min relative ZNCC",
             bars.geometry_search_min_relative_zncc,
+        ));
+    }
+    if bars.geometry_search_min_relative_zncc_long_move
+        != defaults.geometry_search_min_relative_zncc_long_move
+    {
+        named.push(percent(
+            "geometry search min relative ZNCC for a long move",
+            bars.geometry_search_min_relative_zncc_long_move,
         ));
     }
     named.join(", ")

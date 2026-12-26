@@ -789,6 +789,10 @@ impl PyEditableTrack {
             "geometry_search_min_relative_zncc",
             t.geometry_search_min_relative_zncc,
         )?;
+        d.set_item(
+            "geometry_search_min_relative_zncc_long_move",
+            t.geometry_search_min_relative_zncc_long_move,
+        )?;
         Ok(d)
     }
 
@@ -1657,7 +1661,8 @@ fn resize_report_dict(py: Python<'_>, report: &ResizeReport) -> PyResult<Py<PyDi
 #[pyo3(signature = (
     track, *, min_zncc = None, max_shift_px = None, max_zncc_self_similarity_radius = None,
     geometry_search_min_relative_zncc = None, min_zncc_middle = None,
-    max_projection_error_px = None, cluster_min_zncc = None, cluster_min_zncc_middle = None
+    max_projection_error_px = None, cluster_min_zncc = None, cluster_min_zncc_middle = None,
+    geometry_search_min_relative_zncc_long_move = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn apply_thresholds(
@@ -1671,6 +1676,7 @@ fn apply_thresholds(
     max_projection_error_px: Option<f64>,
     cluster_min_zncc: Option<f64>,
     cluster_min_zncc_middle: Option<f64>,
+    geometry_search_min_relative_zncc_long_move: Option<f64>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let mut seeded = (*track.inner).clone();
     let t = &mut seeded.thresholds;
@@ -1684,6 +1690,10 @@ fn apply_thresholds(
         (
             &mut t.geometry_search_min_relative_zncc,
             geometry_search_min_relative_zncc,
+        ),
+        (
+            &mut t.geometry_search_min_relative_zncc_long_move,
+            geometry_search_min_relative_zncc_long_move,
         ),
         (&mut t.min_zncc_middle, min_zncc_middle),
         (&mut t.max_projection_error_px, max_projection_error_px),
@@ -2451,21 +2461,30 @@ fn search_report_dict<'py>(py: Python<'py>, report: &SearchReport) -> PyResult<B
 /// runs. A track that carries a measured patch surface, where ``edited`` holds
 /// patch surfaces at ``resolution``, is searched through its surface: each
 /// image with the visibility bits the track holds for it, and an image the
-/// track does not name with every included texel seen. An admitted image arrives
-/// at the patch centre's projection, seeded
-/// with the projected patch as its shape, and ``out`` and unpinned: the next
-/// :func:`evaluate` or :func:`fit` judges it. The admission bar is the track's
-/// own ``geometry_search_min_relative_zncc`` threshold, as it is in the viewer.
-/// The keywords are
+/// track does not name with every included texel seen.
+///
+/// Each image is searched for the patch from the projection of its centre, as
+/// far as the track's ``max_shift_px`` threshold, and scored where it was
+/// found. An image whose best match is on the edge of the search is refused.
+/// An admitted image arrives at the place found, seeded with the projected
+/// patch as its shape, and ``out`` and unpinned: the next :func:`evaluate` or
+/// :func:`fit` judges it. The admission bar is the track's own
+/// ``geometry_search_min_relative_zncc`` threshold, as it is in the viewer,
+/// and an image in which the patch was found further than half of
+/// ``max_shift_px`` from its projection has to clear
+/// ``geometry_search_min_relative_zncc_long_move`` as well. The keywords are
 /// the view selector's rendering and trust tunables, each defaulting to the
 /// selector's own.
 ///
 /// Returns ``(EditableTrack, report)``. The report carries ``observation``,
 /// ``observation_count``, ``image``, ``reference_views``, ``self_agreement``
 /// (``NaN`` when no reference could be built), ``added``,
-/// ``already_in_track``, ``sentence`` and ``matches``: one dict per admitted
-/// image with its ``image``, ``zncc``, ``pixel`` and ``found`` -- ``"added"``
-/// or ``"already_in_track"`` with the observation that goes with it. Raises
+/// ``already_in_track``, ``moved`` (how many of the added were found half a
+/// texel or more from the projection), ``largest_move_px``,
+/// ``refused_at_edge``, ``sentence`` and ``matches``: one dict per admitted
+/// image with its ``image``, ``zncc``, ``pixel``, ``projection``, ``moved_px``
+/// and ``found`` -- ``"added"`` or ``"already_in_track"`` with the observation
+/// that goes with it. Raises
 /// ``ValueError`` with the reason when the search is refused.
 #[pyfunction]
 #[pyo3(signature = (
@@ -2537,6 +2556,8 @@ fn geometry_report_dict<'py>(
         entry.set_item("image", found.image)?;
         entry.set_item("zncc", found.zncc)?;
         entry.set_item("pixel", found.pixel)?;
+        entry.set_item("projection", found.projection)?;
+        entry.set_item("moved_px", found.moved_px)?;
         match found.found {
             Found::Added { observation } => {
                 entry.set_item("found", "added")?;
@@ -2558,6 +2579,9 @@ fn geometry_report_dict<'py>(
     d.set_item("self_agreement", report.self_agreement)?;
     d.set_item("added", report.added())?;
     d.set_item("already_in_track", report.already_in_track())?;
+    d.set_item("moved", report.moved())?;
+    d.set_item("largest_move_px", report.largest_move_px())?;
+    d.set_item("refused_at_edge", report.refused_at_edge)?;
     d.set_item("sentence", report.to_string())?;
     d.set_item("matches", matches)?;
     Ok(d)

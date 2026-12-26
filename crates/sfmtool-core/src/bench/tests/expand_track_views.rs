@@ -178,15 +178,15 @@ fn a_point_gains_the_views_that_see_its_patch_and_keeps_its_own() {
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert!(!images_of(&out, 0).contains(&BEHIND));
 
-    // Its own observations sit where they sat, and the added ones at the
-    // patch centre's projection.
+    // Its own observations sit where they sat, and the added ones where the
+    // photograph shows the patch, which with the poses right is the patch
+    // centre's projection.
     for image in [0, 1] {
         assert_eq!(keypoint_in(&out, 0, image), keypoint_in(&recon, 0, image));
     }
     for image in [2, FIFTH] {
-        let expected = scene.project(image as usize, WORLD);
-        let [x, y] = keypoint_in(&out, 0, image);
-        assert_eq!([x, y], [expected[0] as f32, expected[1] as f32]);
+        let off = off_projection(scene, &out, 0, image);
+        assert!(off < 0.3, "image {image} is {off} px off");
     }
     // The point itself, its patch frame and its bitmap are the ones it had.
     let (before, after) = (record_of(&recon, 0), record_of(&out, 0));
@@ -198,8 +198,9 @@ fn a_point_gains_the_views_that_see_its_patch_and_keeps_its_own() {
     assert_eq!(out.point_count(), 1);
     assert_eq!(out.point_set.tracks.len(), 4);
 
-    // With the fifth camera's pose wrong, its photograph does not agree
-    // with the patch where the pose projects it, and it is not added.
+    // With the fifth camera's pose wrong by more than the search looks, its
+    // photograph does not agree with the patch anywhere near where the pose
+    // projects it, and it is not added.
     let scene = misplaced_scene();
     let recon = point_value(scene);
     let (out, report) = expand_over(scene, &recon, &ExpandTrackViewsOptions::default());
@@ -214,14 +215,15 @@ fn a_point_gains_the_views_that_see_its_patch_and_keeps_its_own() {
 
 #[test]
 fn a_candidate_the_geometry_admits_is_added_only_where_the_evaluation_takes_it_in() {
-    // At a bar of zero the geometry admits the fifth image although its
-    // photograph does not agree; the evaluation scores it under the track's
+    // At bars of zero the geometry admits the fifth image although its
+    // photograph does not agree anywhere it looks; the evaluation scores it under the track's
     // thresholds and leaves it out.
     let scene = misplaced_scene();
     let recon = point_value(scene);
     let options = ExpandTrackViewsOptions {
         geometry: GeometryViewSourceOptions {
             min_relative_zncc: 0.0,
+            min_relative_zncc_long_move: 0.0,
             ..Default::default()
         },
         ..Default::default()
@@ -399,6 +401,53 @@ fn the_per_point_statuses_add_up_to_the_totals() {
     assert_eq!(values["skipped"]["no_patch_frame"], 1);
 }
 
+#[test]
+fn a_view_whose_pose_is_a_few_texels_wrong_is_added_where_it_shows_the_patch() {
+    // The fifth camera is turned by 4 px after its photograph was taken.
+    let mut scene = five_views();
+    let shown_at = scene.project(FIFTH as usize, WORLD);
+    scene.misplace_camera(FIFTH as usize, 0.02, 0.0);
+    let recon = point_value(&scene);
+    let (out, report) = expand_over(&scene, &recon, &ExpandTrackViewsOptions::default());
+    assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
+    let [x, y] = keypoint_in(&out, 0, FIFTH);
+    let off = (f64::from(x) - shown_at[0]).hypot(f64::from(y) - shown_at[1]);
+    assert!(off < 0.5, "added {off} px from where the image shows it");
+    for image in [0, 1] {
+        assert_eq!(keypoint_in(&out, 0, image), keypoint_in(&recon, 0, image));
+    }
+    // The move is the fifth image's, and image 2 did not move.
+    assert_eq!((report.added_moved, report.refused_at_edge), (1, 0));
+    assert!((3.0..5.0).contains(&report.largest_move_px));
+    assert_eq!(
+        report.placement_text(),
+        Some(format!("1 moved {:.1} texels", report.largest_move_px))
+    );
+
+    // Its bar for a long move is the option's.
+    let mut strict = ExpandTrackViewsOptions::default();
+    strict.geometry.min_relative_zncc_long_move = 1.0;
+    let (_, report) = expand_over(&scene, &recon, &strict);
+    assert_eq!(searched(&report, 0), (1, 1, vec![2]));
+    assert_eq!(report.placement_text(), None);
+
+    // With the reach of the search short of the patch, the image is refused
+    // at its edge, and the totals count it.
+    let mut scene = five_views();
+    scene.misplace_camera(FIFTH as usize, 6.8 / 200.0, 0.0);
+    let (out, report) = expand_over(
+        &scene,
+        &point_value(&scene),
+        &ExpandTrackViewsOptions::default(),
+    );
+    assert_eq!(images_of(&out, 0), [0, 1, 2]);
+    assert_eq!((report.candidates, report.refused_at_edge), (1, 1));
+    assert_eq!(
+        report.placement_text().as_deref(),
+        Some("1 refused at the edge of the search")
+    );
+}
+
 /// How far the far plane of [`a_point_at_infinity_is_searched_as_a_bearing`]
 /// stands from its cameras.
 const FAR: f64 = 400.0;
@@ -461,6 +510,7 @@ fn the_run_refuses_what_it_cannot_run() {
         geometry: GeometryViewSourceOptions {
             enabled: geometry,
             min_relative_zncc,
+            ..Default::default()
         },
         sift_index: SiftIndexViewSourceOptions {
             enabled: sift_index,
@@ -501,6 +551,12 @@ fn the_run_refuses_what_it_cannot_run() {
         refusal(&recon, &views, &geometry(true, f64::NAN)),
         ExpandTrackViewsError::BadMinRelativeZncc(bar) if bar.is_nan()
     ));
+    let mut long_move = geometry(true, 0.7);
+    long_move.geometry.min_relative_zncc_long_move = -0.1;
+    assert_eq!(
+        refusal(&recon, &views, &long_move),
+        ExpandTrackViewsError::BadMinRelativeZnccLongMove(-0.1)
+    );
     assert_eq!(
         refusal(&recon, &views[..2], &ExpandTrackViewsOptions::default()),
         ExpandTrackViewsError::ViewsMissing {
@@ -849,15 +905,16 @@ fn the_index_alone_adds_the_views_the_evaluation_takes_in() {
 
 #[test]
 fn an_image_both_sources_propose_is_added_at_the_index_s_place_where_only_that_place_holds() {
-    // The fifth camera's pose is wrong by 16 px. At a bar of zero the
-    // geometry admits the fifth image at the patch centre's projection,
-    // where the photograph does not show the patch, and a run of the
-    // geometry alone leaves it out.
+    // The fifth camera's pose is wrong by 16 px. At bars of zero the
+    // geometry admits the fifth image at the best match within 6 texels of
+    // the patch centre's projection, where the photograph does not show the
+    // patch, and a run of the geometry alone leaves it out.
     let scene = misplaced_scene();
     let recon = point_value(scene);
     let index = five_view_index(None);
     let mut options = sources(true, false);
     options.geometry.min_relative_zncc = 0.0;
+    options.geometry.min_relative_zncc_long_move = 0.0;
     let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &options);
     assert_eq!(searched(&alone_report, 0), (2, 1, vec![2]));
     assert_eq!(images_of(&alone, 0), [0, 1, 2]);
@@ -874,7 +931,7 @@ fn an_image_both_sources_propose_is_added_at_the_index_s_place_where_only_that_p
     assert_eq!(images_of(&out, 0), [0, 1, 2, FIFTH]);
     let off = off_projection(scene, &out, 0, FIFTH);
     assert!((15.0..17.0).contains(&off), "the fifth is {off} px off");
-    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+    assert!(off_projection(scene, &out, 0, 2) < 0.1);
 }
 
 #[test]
@@ -888,14 +945,14 @@ fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
     // An image both propose has a candidate at each source's place. Here
-    // the two places are the same pixel to rounding and score alike, and the
+    // the two places are within a tenth of a pixel and score alike, and the
     // one taken in is the geometry's, the earlier row: the record is the one
     // a run of the geometry alone writes.
     let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &sources(true, false));
     assert_eq!(searched(&alone_report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&alone_report, 0), (2, 0, 0, 0));
     assert!(record_of(&out, 0).agrees_with(&record_of(&alone, 0)));
-    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+    assert!(off_projection(scene, &out, 0, 2) < 0.1);
 
     // With the fifth camera's pose wrong, the geometry does not admit the
     // fifth image and the index finds it, where the photograph shows the
@@ -936,7 +993,7 @@ fn an_image_the_sources_place_apart_is_a_disagreement_added_where_the_evaluation
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&report, 0), (1, 0, 1, 1));
     assert_eq!(report.source_disagreements, 1);
-    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+    assert!(off_projection(scene, &out, 0, 2) < 0.1);
 
     // 30 px apart is inside the bar: the two agree, and the image is added
     // at the geometry's place, the one of the two the evaluation takes in.
@@ -944,9 +1001,26 @@ fn an_image_the_sources_place_apart_is_a_disagreement_added_where_the_evaluation
     let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
     assert_eq!(report.source_disagreements, 0);
-    assert_eq!(off_projection(scene, &out, 0, 2), 0.0);
+    assert!(off_projection(scene, &out, 0, 2) < 0.1);
     // Image 2 is one candidate image, with a candidate at each place.
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
+}
+
+#[test]
+fn the_sources_are_apart_by_the_projection_and_not_by_the_place_the_geometry_found() {
+    // The fifth camera is turned by 4 px, and the index's keypoints there are
+    // planted 38 px past the patch, away from its projection: 38 px from the
+    // place the geometry finds, and 42 px from the projection. The evaluation
+    // judges a reprojection error from the projection, against 40 px, so the
+    // two disagree.
+    let mut turned = five_views();
+    turned.misplace_camera(FIFTH as usize, 0.02, 0.0);
+    let past = scene().project(FIFTH as usize, WORLD)[0] - turned.project(FIFTH as usize, WORLD)[0];
+    assert!((3.0..5.0).contains(&past.abs()), "{past}");
+    let recon = point_value(&turned);
+    let index = five_view_index(Some((FIFTH as usize, 38.0 * past.signum())));
+    let (_, report) = expand_with(&turned, &recon, Ok(&index), &sources(true, true));
+    assert_eq!(by_source(&report, 0), (1, 0, 1, 1));
 }
 
 #[test]
@@ -1206,7 +1280,7 @@ fn seam_index(scene: &Scene, at: Point3<f64>) -> PlantedIndex {
 #[test]
 fn places_a_few_pixels_apart_across_a_panorama_s_seam_agree() {
     // The point is observed by the second and third panoramas. The geometry
-    // proposes the first at the point's projection, 2 px inside the
+    // finds the first at the point's projection, 2 px inside the
     // photograph's right edge. The index's keypoints are planted 5 px on,
     // and the warp fitted to them carries the observation to about 2.5 px
     // inside the left edge. The two places are about 4.5 px apart the
@@ -1238,5 +1312,5 @@ fn places_a_few_pixels_apart_across_a_panorama_s_seam_agree() {
     assert_eq!(images_of(&out, 0), [0, 1, 2]);
     let [x, y] = keypoint_in(&out, 0, 0).map(f64::from);
     let off = (x - projection[0]).hypot(y - projection[1]);
-    assert!(off < 1e-3, "the observation is {off} px off the projection");
+    assert!(off < 0.2, "the observation is {off} px off the projection");
 }

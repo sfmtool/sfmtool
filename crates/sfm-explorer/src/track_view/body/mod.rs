@@ -209,7 +209,7 @@ pub(crate) struct TrackBodyResponse {
     /// The *Stage* toggle, carrying the stage it asks for.
     pub(crate) set_stage: Option<StageKind>,
     /// A threshold box was released, or a value typed into one was
-    /// committed: the bars the six boxes stand at, for the focused item.
+    /// committed: the bars the seven boxes stand at, for the focused item.
     /// Set only when they differ from the track's own.
     pub(crate) apply_thresholds: Option<Thresholds>,
     /// A kept-at-seed row's *Accept walk*, carrying the observation: put its
@@ -845,7 +845,7 @@ impl TrackBody {
             ui.vertical(|ui| {
                 show_headline(ui, track);
                 self.show_toolbar(ui, state, node, label, track, response);
-                moved = geometry_search_box(ui, &mut self.thresholds, hover);
+                moved = geometry_search_boxes(ui, &mut self.thresholds, hover);
             });
         });
         ui.separator();
@@ -929,7 +929,7 @@ impl TrackBody {
                         response.load_patch = Some(id);
                     }
                 });
-                geometry_search_box(ui, &mut self.thresholds, BoxHover::Tip(VIEWED_BARS_TIP));
+                geometry_search_boxes(ui, &mut self.thresholds, BoxHover::Tip(VIEWED_BARS_TIP));
             });
         });
         ui.separator();
@@ -2670,7 +2670,7 @@ const MIN_ZNCC_MIDDLE_TIP: &str = "The lowest middle ZNCC a sighting may have, r
 /// The name of the field *Rename* opens.
 const RENAME_NAME: &str = "item name";
 
-/// The geometry search box's label, above the table: its bar judges no
+/// The first geometry search box's label, above the table: its bar judges no
 /// column, so it does not sit in the threshold row.
 const GEOMETRY_SEARCH_LABEL: &str = "geometry search min relative ZNCC (%)";
 
@@ -2678,6 +2678,15 @@ const GEOMETRY_SEARCH_LABEL: &str = "geometry search min relative ZNCC (%)";
 const GEOMETRY_SEARCH_TIP: &str = "The bar Find matches by geometry admits a photograph by: its \
     ZNCC to the track's reference appearance, as a percent of the track's own agreement with \
     that reference. It judges no row, so moving it changes no verdict.";
+
+/// The second geometry search box's label, under the first.
+const GEOMETRY_SEARCH_LONG_MOVE_LABEL: &str = "geometry search min relative ZNCC, long move (%)";
+
+/// The second geometry search box's hover text.
+const GEOMETRY_SEARCH_LONG_MOVE_TIP: &str = "The bar Find matches by geometry asks as well of a \
+    photograph in which it found the patch further from its projection than half the maximum \
+    Shift, which is how far it looks. A match that far off is more likely another piece of \
+    surface that looks alike. It judges no row.";
 
 /// A box over a `0 ..= 1` bar that shows and takes the value in percent, in
 /// whole steps: `70` for a stored `0.7`, half a percent per point dragged. A
@@ -2775,28 +2784,41 @@ pub(super) fn bar_box(
     }
 }
 
-/// The geometry search's bar, above the table, after its label. It judges
-/// no column, so it has no place in the threshold row under the headings;
-/// it is still one of the track's bars, and applies with them.
-fn geometry_search_box(
+/// The geometry search's two bars, above the table, each on a line of its own
+/// after its label. They judge no column, so they have no place in the
+/// threshold row under the headings; they are still the track's bars, and
+/// apply with them.
+fn geometry_search_boxes(
     ui: &mut egui::Ui,
     bars: &mut Thresholds,
     hover: BoxHover<'_>,
 ) -> BoxesMoved {
-    ui.horizontal(|ui| {
-        let label = ui
-            .add_enabled(hover.enabled(), egui::Label::new(GEOMETRY_SEARCH_LABEL))
-            .on_hover_text(GEOMETRY_SEARCH_TIP);
-        bar_box(
-            ui,
-            percent(egui::DragValue::new(
-                &mut bars.geometry_search_min_relative_zncc,
-            )),
-            BoxName::LabelledBy(label.id),
-            hover,
-        )
-    })
-    .inner
+    let mut moved = BoxesMoved::default();
+    for (label, tip, bar) in [
+        (
+            GEOMETRY_SEARCH_LABEL,
+            GEOMETRY_SEARCH_TIP,
+            &mut bars.geometry_search_min_relative_zncc,
+        ),
+        (
+            GEOMETRY_SEARCH_LONG_MOVE_LABEL,
+            GEOMETRY_SEARCH_LONG_MOVE_TIP,
+            &mut bars.geometry_search_min_relative_zncc_long_move,
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            let label = ui
+                .add_enabled(hover.enabled(), egui::Label::new(label))
+                .on_hover_text(tip);
+            moved.merge(bar_box(
+                ui,
+                percent(egui::DragValue::new(bar)),
+                BoxName::LabelledBy(label.id),
+                hover,
+            ));
+        });
+    }
+    moved
 }
 
 /// The hover text of a box in Edited mode.

@@ -233,8 +233,8 @@ fn anchor(
 /// A round's fit is taken whatever the reading says when the track has an `in`
 /// view with no keypoint, because the fit gives it one, and in the first round
 /// when `unfitted` says the track holds `in` views no fit has localized yet: a
-/// geometry search's candidates, whose keypoints are the patch centre's
-/// projection rather than anything a correlation found. Otherwise a round's fit
+/// geometry search's candidates, whose keypoints that search found one view at
+/// a time against the track as it stood before them. Otherwise a round's fit
 /// is taken only when the median ZNCC does not fall. The first anchor's refusal
 /// is the call's; a later round's refusal ends the rounds.
 pub(super) fn anchored_fit(

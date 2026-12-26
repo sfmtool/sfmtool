@@ -123,6 +123,9 @@ def test_the_reports_totals_are_the_sums_of_its_statuses(expanded):
         "added_by_sift_index",
         "added_by_both",
         "source_disagreements",
+        "added_moved",
+        "largest_move_px",
+        "refused_at_edge",
         "sift_index_skipped",
         "skipped",
     }
@@ -132,6 +135,10 @@ def test_the_reports_totals_are_the_sums_of_its_statuses(expanded):
     assert report["expanded"] == sum(o["added"] > 0 for o in searched)
     assert report["candidates"] == sum(o["candidates"] for o in searched)
     assert report["added"] == sum(o["added"] for o in searched)
+    assert report["added_moved"] == sum(o["added_moved"] for o in searched)
+    assert report["largest_move_px"] == max(o["largest_move_px"] for o in searched)
+    assert 0 < report["largest_move_px"] <= 6.0
+    assert report["refused_at_edge"] == sum(o["refused_at_edge"] for o in searched)
     assert list(report["skipped"]) == SKIP_REASONS
     assert report["searched"] + sum(report["skipped"].values()) == POINTS
 
@@ -230,7 +237,7 @@ def test_settings_left_out_are_the_defaults(shortened, images, expanded, params)
             {"geometry": {"radius": 2}},
             ValueError,
             "`params.geometry.radius`: unknown key; the keys here are "
-            "`enabled`, `min_relative_zncc`",
+            "`enabled`, `min_relative_zncc`, `min_relative_zncc_long_move`",
         ),
         (
             {"sift": {"enabled": True}},
@@ -291,14 +298,19 @@ def test_the_text_form_reads_the_settings_it_is_given():
         "geometry": {"min_relative_zncc": 0.5}
     }
     defaults = {
-        "geometry": {"enabled": True, "min_relative_zncc": 0.7},
+        "geometry": {
+            "enabled": True,
+            "min_relative_zncc": 0.7,
+            "min_relative_zncc_long_move": 0.85,
+        },
         "sift_index": {"enabled": True, "constellation_target": 50, "min_inliers": 8},
     }
     assert op_info(OP)["defaults"] == defaults
     assert (
         parse_op_text(
             OP,
-            "geometry.enabled=on, geometry.min_relative_zncc=0.7, sift_index.enabled=on, "
+            "geometry.enabled=on, geometry.min_relative_zncc=0.7, "
+            "geometry.min_relative_zncc_long_move=0.85, sift_index.enabled=on, "
             "sift_index.constellation_target=50, sift_index.min_inliers=8",
         )
         == defaults
@@ -341,6 +353,7 @@ def test_the_help_lists_every_setting_as_the_text_form_reads_it():
     assert keys == [
         "geometry.enabled=on",
         "geometry.min_relative_zncc=0.7",
+        "geometry.min_relative_zncc_long_move=0.85",
         "sift_index.enabled=on",
         "sift_index.constellation_target=50",
         "sift_index.min_inliers=8",
@@ -432,7 +445,8 @@ def test_the_index_file_is_a_second_source_of_views(indexed):
     edited = EditedReconstruction(recon)
     geometry = run(OP, edited, {"sift_index": {"enabled": False}})
     assert geometry.values["sift_index_skipped"] is None
-    assert geometry.outcome.endswith("all from the geometry")
+    assert ", all from the geometry" in geometry.outcome
+    assert "SIFT index" not in geometry.outcome
 
     both = run(OP, edited, sift_index_file=current)
     values = both.values
@@ -483,7 +497,9 @@ def test_a_run_without_a_current_index_asks_the_geometry_and_says_why(
         done = run(OP, edited, sift_index_file=given)
         assert done.values["sift_index_skipped"] == why
         assert done.values["points"] == geometry.values["points"]
-        assert done.outcome.endswith(f"the SIFT index was not asked: {says}")
+        assert (
+            f"; the SIFT index was not asked: {says}; geometry search: " in done.outcome
+        )
         alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=given)
         assert not alone.changed
         assert alone.values["candidates"] == 0

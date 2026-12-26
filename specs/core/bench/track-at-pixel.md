@@ -306,8 +306,9 @@ sighting by the same in-plane displacement, and reads the track there
 (`evaluate_rendering_bitmap`). An **anchored fit** is an anchor followed by `anchor_refits` rounds
 of fit-then-anchor. A round is kept when the median ZNCC against the bitmap does not fall, and
 always when an `in` sighting has no keypoint, since the fit gives it one. The
-first round is also kept always after growth, whose new sightings sit at the
-patch centre's projection until a fit localizes them.
+first round is also kept always after growth, whose new sightings the geometry
+search placed one at a time against the track without them, until a fit
+localizes them with the rest.
 
 ### Steps
 
@@ -323,7 +324,9 @@ patch centre's projection until a fit localizes them.
    than `normal_prior_tolerance`. The step is skipped for a bearing, and where
    no neighbour qualifies or their normals cancel.
 3. **Growth.** With two or more `in` views, the geometry search from the queried
-   sighting adds the photographs the patch projects into and reads well in. When
+   sighting adds the photographs the patch projects into and reads well in, each
+   at the place within `max_shift_px` of its projection where the search found
+   the patch. When
    it adds any, the track is read (with a bitmap rendered where the patch
    stands, whose scores the bars judge), thresholded and given an anchored fit
    whose first round is always kept.

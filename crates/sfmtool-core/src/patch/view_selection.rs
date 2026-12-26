@@ -62,7 +62,11 @@ use crate::progress::Progress;
 use crate::reconstruction::PatchSurfaceHeights;
 use rayon::prelude::*;
 
+mod placement;
 pub mod prof;
+
+pub use placement::{CandidatePlace, CandidatePlacement, MAX_PLACEMENT_REACH_PX};
+use placement::{Placed, Placer};
 
 /// Tunables for [`select_patch_views`].
 ///
@@ -84,8 +88,9 @@ pub struct ViewSelectParams {
     /// ([`SamplerChoice::per_view`]). Under the rule each view's sampler is
     /// chosen once, from the patch re-anchored on the view's keypoint at the
     /// patch resolution ([`SamplerChoice::for_observation`]): a track view's
-    /// stored keypoint where one is given, and the projection for a
-    /// candidate, which has none.
+    /// stored keypoint where one is given, the place found for a candidate
+    /// that was placed ([`CandidatePlacement`]), and the projection for one
+    /// that was not.
     pub sampler: SamplerChoice,
     /// Per-view floor on the window-weighted valid-pixel fraction; a candidate
     /// (or track view) below it does not cover enough of the patch to be scored.
@@ -145,6 +150,16 @@ pub struct ViewSelection {
     /// the photometrically-vetted expansion candidates. Lets a consumer split
     /// the patch's views by provenance without re-deriving the track.
     pub track_view_count: usize,
+    /// Where each admitted candidate was found, parallel to the entries of
+    /// [`admitted`](Self::admitted) past the track views: its projection,
+    /// moved by `0`, where the track views gave the search nothing to align
+    /// to. Empty for a selection given no [`CandidatePlacement`].
+    pub places: Vec<CandidatePlace>,
+    /// The candidate images whose best match was on the edge of the search
+    /// or past its reach, ascending: the true place may be outside the search,
+    /// so none is scored or admitted. Empty for a selection that places no
+    /// candidate.
+    pub refused_at_edge: Vec<u32>,
 }
 
 /// The robust reference appearance built from a point's track views: the
@@ -932,14 +947,32 @@ fn score_raw_against_reference(
 /// track view's reprojection residual neither smears the reference nor deflates
 /// the score a caller might evict it on.
 ///
-/// **Candidates are always scored at their projections**, because a candidate is
-/// by definition a view with no observation and therefore no keypoint. The
-/// candidate score is then "candidate at its projection, against a reference
-/// fused at keypoints" — the same asymmetry the localizer's seed carries, and the
-/// only reading available. Passing `None` (for the slice, or for one entry inside
-/// it) restores projection anchoring, which is what every caller with no
-/// keypoints gets; the admission rule, the gates and the returned fields are
-/// otherwise unchanged.
+/// Passing `None` (for the slice, or for one entry inside it) restores
+/// projection anchoring, which is what every caller with no keypoints gets; the
+/// admission rule, the gates and the returned fields are otherwise unchanged.
+///
+/// # Placing a candidate
+///
+/// A candidate is by definition a view with no observation and therefore no
+/// keypoint. With `placement` at `None` it is scored at the patch's projection.
+/// With a [`CandidatePlacement`], each candidate is first placed by the keypoint
+/// search a new view is placed by
+/// ([`TrackReferences`](crate::patch::keypoint_localize::TrackReferences)):
+/// the track views are rendered once more as that search's references, and the
+/// view is searched from the patch's projection as far as
+/// [`CandidatePlacement::reach`]. It is then scored at the place found, by the
+/// same score against the same reference, and [`ViewSelection::places`] gives
+/// the place of each view admitted. A candidate whose best match is on the edge
+/// of the search is not admitted ([`ViewSelection::refused_at_edge`]), one found
+/// further than half the reach from its projection has the stricter bar of
+/// [`CandidatePlacement::min_relative_zncc_long_move`] to clear as well, and one
+/// no shift of which can be scored, or whose projection is off its photograph,
+/// is not admitted.
+///
+/// Where the track views give the search nothing to align to, as where fewer
+/// than two of them hold the whole patch in frame, no candidate is searched.
+/// Each is scored at its projection against the one bar, exactly as with
+/// `placement` at `None`, and an admitted one's place is its projection.
 ///
 /// # Through a patch surface
 ///
@@ -974,8 +1007,9 @@ fn score_raw_against_reference(
 /// [`PatchKernelError::Photograph`] with [`PhotographReadError::Cancelled`]
 /// when `progress` was cancelled, and otherwise with the error of the first
 /// read of a photograph that failed. Before reading anything,
-/// [`PatchKernelError::Input`] when an image of `track_views` is past `views`
-/// or `track_keypoints` is given and is not parallel to `track_views`.
+/// [`PatchKernelError::Input`] when an image of `track_views` is past `views`,
+/// `track_keypoints` is given and is not parallel to `track_views`, or
+/// [`CandidatePlacement::reference`] is past `track_views`.
 #[allow(clippy::too_many_arguments)]
 pub fn select_patch_views(
     patch: &OrientedPatch,
@@ -984,6 +1018,7 @@ pub fn select_patch_views(
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
     view_surface: impl Fn(u32) -> Option<BitmapSurface>,
+    placement: Option<&CandidatePlacement>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
 ) -> Result<ViewSelection, PatchKernelError> {
@@ -995,6 +1030,17 @@ pub fn select_patch_views(
         "track_keypoints",
         None,
     )?;
+    if let Some(position) = placement.and_then(|p| p.reference) {
+        if position >= track_views.len() {
+            return Err(PatchInputError::PositionOutOfRange {
+                argument: "placement.reference".into(),
+                position,
+                of: "track_views".into(),
+                len: track_views.len(),
+            }
+            .into());
+        }
+    }
     Ok(prof::TOTAL.time(|| {
         select_patch_views_impl(
             patch,
@@ -1003,6 +1049,7 @@ pub fn select_patch_views(
             track_views,
             track_keypoints,
             &view_surface,
+            placement,
             params,
             progress,
             progress,
@@ -1062,6 +1109,7 @@ fn select_patch_views_impl(
     track_views: &[u32],
     track_keypoints: Option<&[Option<[f64; 2]>]>,
     view_surface: &dyn Fn(u32) -> Option<BitmapSurface>,
+    placement: Option<&CandidatePlacement>,
     params: &ViewSelectParams,
     progress: &Progress<'_>,
     renders: &Progress<'_>,
@@ -1081,6 +1129,12 @@ fn select_patch_views_impl(
     let keep: Vec<usize> = (0..track_views.len())
         .filter(|&i| seen.insert(track_views[i]))
         .collect();
+    // The reference keeps its place among the survivors; one dropped for an
+    // earlier observation of its image leaves the choice to the rule.
+    let placement = placement.map(|p| CandidatePlacement {
+        reference: p.reference.and_then(|r| keep.iter().position(|&i| i == r)),
+        ..p.clone()
+    });
     let track_views: Vec<u32> = keep.iter().map(|&i| track_views[i]).collect();
     let track_kps: Option<Vec<Option<[f64; 2]>>> =
         track_keypoints.map(|kps| keep.iter().map(|&i| kps[i]).collect());
@@ -1141,6 +1195,7 @@ fn select_patch_views_impl(
         scores: vec![f64::NAN; track_views.len()],
         self_agreement: f64::NAN,
         track_view_count: track_views.len(),
+        ..Default::default()
     };
 
     let Some((reference, self_agreement)) = reference else {
@@ -1231,17 +1286,38 @@ fn select_patch_views_impl(
             scores,
             self_agreement,
             track_view_count: track_views.len(),
+            ..Default::default()
         });
     }
 
-    let bar = params.min_relative_zncc * self_agreement;
+    // The references every candidate is placed against, rendered once. `None`
+    // with a placement asked for is a track that gives nothing to align to:
+    // the consensus reference above needs only part of the patch in frame,
+    // and the search's references the whole of it.
+    let placer = match &placement {
+        None => None,
+        Some(p) => prof::PLACE_REFERENCE.time(|| {
+            Placer::build(
+                p,
+                patch,
+                views,
+                &track_views,
+                &mut track_regions,
+                track_kps.as_deref(),
+                &track_surface_refs,
+                &params,
+                renders,
+            )
+        })?,
+    };
 
     // Candidates: every non-track view that geometrically sees the surfel
     // (front-facing, in front of the camera, projects in-frame with enough
     // coverage), admitted when its ZNCC clears the bar. The candidate loop is
     // sequential (plain iterator): the batch entry already parallelizes over
     // patches, so a nested rayon here would oversubscribe.
-    let mut extra: Vec<(u32, f64)> = Vec::new();
+    let mut extra: Vec<(u32, f64, Option<CandidatePlace>)> = Vec::new();
+    let mut refused_at_edge: Vec<u32> = Vec::new();
     for i in 0..views.len() as u32 {
         if is_track.contains(&i) {
             continue;
@@ -1264,20 +1340,40 @@ fn select_patch_views_impl(
         // Photometric vetting (also enforces in-frame coverage: a candidate
         // whose render misses the reference support is unscoreable -> rejected).
         prof::count(&prof::N_CANDIDATES, 1);
-        // A candidate has no keypoint: it is rendered, and its sampler read, at
-        // the patch's projection.
+        let mut regions = ViewRegions::new(view.source, pool);
+        // Where the view is scored: the keypoint the search finds, or, with
+        // no search, the patch's projection (`None`).
+        let found = match &placer {
+            None => None,
+            Some(placer) => {
+                let placed = prof::PLACE
+                    .time(|| placer.place(patch, view, &mut regions, surface.as_ref(), renders))?;
+                match placed {
+                    Placed::At(place) => Some(place),
+                    refused @ (Placed::AtEdge | Placed::Nowhere) => {
+                        if matches!(refused, Placed::AtEdge) {
+                            refused_at_edge.push(i);
+                        }
+                        scored_views += 1;
+                        score_progress.count(scored_views, Some(total_views), "view");
+                        continue;
+                    }
+                }
+            }
+        };
+        let keypoint = found.map(|p| p.keypoint);
+        let rpatch = view_render_patch(patch, view, keypoint);
         let sampler = params.sampler.for_observation_on_surface(
             patch,
             heights,
             view.camera,
             view.cam_from_world,
-            None,
+            keypoint,
             params.resolution,
         );
-        let mut regions = ViewRegions::new(view.source, pool);
         let zncc = prof::CAND_SCORE.time(|| {
             candidate_zncc(
-                patch,
+                &rpatch,
                 view,
                 &mut regions,
                 &reference,
@@ -1293,16 +1389,31 @@ fn select_patch_views_impl(
         scored_views += 1;
         score_progress.count(scored_views, Some(total_views), "view");
         let Some(zncc) = zncc else { continue };
-        if zncc >= bar {
+        let relative_bar = match (&placement, found) {
+            (Some(p), Some(place)) => p.relative_bar(place.moved_px, params.min_relative_zncc),
+            _ => params.min_relative_zncc,
+        };
+        if zncc >= relative_bar * self_agreement {
+            let place = match (&placement, found) {
+                (Some(_), None) => {
+                    let Some(place) = CandidatePlace::at_projection(patch, view) else {
+                        continue;
+                    };
+                    Some(place)
+                }
+                _ => found,
+            };
             prof::count(&prof::N_ADMITTED, 1);
-            extra.push((i, zncc));
+            extra.push((i, zncc, place));
         }
     }
-    extra.sort_by_key(|&(i, _)| i);
+    extra.sort_by_key(|&(i, _, _)| i);
 
-    for (i, zncc) in extra {
+    let mut places = Vec::new();
+    for (i, zncc, place) in extra {
         admitted.push(i);
         scores.push(zncc);
+        places.extend(place);
     }
 
     Ok(ViewSelection {
@@ -1310,6 +1421,8 @@ fn select_patch_views_impl(
         scores,
         self_agreement,
         track_view_count: track_views.len(),
+        places,
+        refused_at_edge,
     })
 }
 
@@ -1401,6 +1514,8 @@ pub fn select_patch_cloud_views(
                     tv,
                     kps,
                     &|_| None,
+                    // A batch scores each candidate at its projection.
+                    None,
                     params,
                     &Progress::none(),
                     progress,

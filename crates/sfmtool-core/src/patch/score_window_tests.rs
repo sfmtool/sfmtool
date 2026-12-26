@@ -282,6 +282,7 @@ fn view_selection_reads_a_measured_point_s_corners() {
             &[0, 1, 2, 3],
             Some(&seeds),
             |_| surface.cloned(),
+            None,
             &params,
             &Progress::none(),
         )
@@ -699,6 +700,7 @@ fn view_selection_reads_a_mixed_set_with_the_round_window() {
             &[0, 1, 2, 3],
             Some(&seeds),
             |i| surface(i as usize).cloned(),
+            None,
             &params,
             &Progress::none(),
         )
