@@ -790,3 +790,87 @@ fn a_one_pixel_image_has_a_flow() {
     let flow = compute_optical_flow(&img, &img, &params, None, &Progress::none()).unwrap();
     assert_eq!(flow.u_slice(), &[0.0]);
 }
+
+/// The three levels of a 131 x 99 image that [`progress_params`] solves,
+/// coarsest first, in pixels: 16 x 12, 32 x 24 and 65 x 49.
+pub(super) const LEVEL_PIXELS: [u64; 3] = [192, 768, 3185];
+
+/// Solves levels 3 to 1, so the final upsample follows the last level.
+pub(super) fn progress_params() -> DisFlowParams {
+    DisFlowParams {
+        finest_scale: Some(1),
+        coarsest_scale: Some(3),
+        ..DisFlowParams::default_quality()
+    }
+}
+
+/// Run `solve` under a `Progress` that is cancelled from the sink at count
+/// number `cancel_at` (from 1; 0 cancels before the solve starts), and return
+/// whether it gave a flow, its error, and every event it reported.
+pub(super) fn solve_cancelled_at<T>(
+    cancel_at: Option<usize>,
+    solve: impl FnOnce(&Progress<'_>) -> Result<T, OpticalFlowError>,
+) -> (Option<OpticalFlowError>, Vec<String>) {
+    use crate::progress::Event;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    let cancel = AtomicBool::new(cancel_at == Some(0));
+    let events = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        let mut events = events.lock().unwrap();
+        // The fraction a count sets follows it and says nothing more.
+        if matches!(event, Event::Fraction { .. }) {
+            return;
+        }
+        events.push(match event {
+            Event::Count { done, total, unit } => format!("{done}/{total:?} {unit}"),
+            other => format!("{other:?}"),
+        });
+        if Some(events.len()) == cancel_at {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    let error = solve(&Progress::to(&sink).cancelled_by(&cancel)).err();
+    (error, events.into_inner().unwrap())
+}
+
+/// The counts reported when the first `n` levels end one at a time.
+pub(super) fn level_counts(n: usize) -> Vec<String> {
+    let total: u64 = LEVEL_PIXELS.iter().sum();
+    (1..=n)
+        .map(|n| {
+            let done: u64 = LEVEL_PIXELS[..n].iter().sum();
+            format!("{done}/{:?} pixels", Some(total))
+        })
+        .collect()
+}
+
+#[test]
+fn every_flow_function_counts_its_levels_and_answers_a_cancel() {
+    let img_a = smooth_texture(131, 99, 0.0);
+    let img_b = smooth_texture(131, 99, 3.0);
+    let zero = FlowField::new(131, 99).unwrap();
+    let params = progress_params();
+    type Solve<'a> = &'a dyn Fn(&Progress<'_>) -> Result<(), OpticalFlowError>;
+    let plain: Solve = &|p| compute_optical_flow(&img_a, &img_b, &params, None, p).map(drop);
+    let timed: Solve = &|p| compute_optical_flow_timed(&img_a, &img_b, &params, None, p).map(drop);
+    let with_init: Solve =
+        &|p| compute_optical_flow_with_init(&img_a, &img_b, &params, &zero, None, p).map(drop);
+    for (name, solve) in [("plain", plain), ("timed", timed), ("with_init", with_init)] {
+        assert_eq!(
+            solve_cancelled_at(None, solve),
+            (None, level_counts(3)),
+            "{name}"
+        );
+        // A cancel stops the levels after it, and one asked for as the last
+        // level is counted, before the final upsample, is not lost.
+        for level in 0..=3 {
+            assert_eq!(
+                solve_cancelled_at(Some(level), solve),
+                (Some(OpticalFlowError::Cancelled), level_counts(level)),
+                "{name}, cancelled at count {level}"
+            );
+        }
+    }
+}

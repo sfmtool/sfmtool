@@ -29,6 +29,7 @@ _ERROR_TYPES = {
     "RefitPointsError",
     "TrackAtPixelError",
     "LocalizeError",
+    "OpticalFlowError",
     "PatchKernelError",
     "RansacPhotometricError",
     "ConsensusAtlasBatchError",

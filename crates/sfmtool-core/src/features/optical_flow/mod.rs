@@ -129,11 +129,16 @@ pub mod bench {
 /// [`OpticalFlowError`] when the images differ in size or a field of
 /// `params` is out of its range for them.
 ///
+/// `progress` receives a count of the `pixels` solved after each pyramid
+/// level, of the sum of the pixels of every level that is solved. The levels
+/// of a GPU batch are one submission and are counted together when it ends.
+///
 /// A cancel through `progress` is looked for at each iteration of a patch's
 /// search, at each patch the dense field is made from and at each iteration of
-/// the variational refinement on the CPU, and between
-/// pyramid levels, and gives [`OpticalFlowError::Cancelled`]; the levels that
-/// run on the GPU are one submission and finish first.
+/// the variational refinement on the CPU, before and after each pyramid level,
+/// before a GPU batch and before the flow is returned, and gives
+/// [`OpticalFlowError::Cancelled`]. Work already submitted to the GPU finishes
+/// first.
 ///
 /// Pass a [`gpu::GpuFlowContext`] to run the pyramid levels with at least
 /// `gpu_min_pixels` pixels on the GPU, or `None` for the CPU path. Those levels
@@ -198,6 +203,12 @@ fn solve_flow(
         .map(|scale| (image.0 >> scale, image.1 >> scale))
         .collect();
 
+    let mut solved = SolvedPixels {
+        progress,
+        done: 0,
+        total: pixel_count(&level_dims[finest as usize..]),
+    };
+
     let (coarsest_w, coarsest_h) = level_dims[coarsest as usize];
     let mut flow = match initial_flow {
         Some(initial_flow) => {
@@ -246,7 +257,7 @@ fn solve_flow(
                     params,
                     Some(gpu),
                     &mut timing,
-                    progress,
+                    &mut solved,
                 )?;
                 flow = upsample_to(flow, level_dims[start as usize], &mut timing);
             }
@@ -258,6 +269,7 @@ fn solve_flow(
                     (scale, w, h)
                 })
                 .collect();
+            progress.check_cancel()?;
             let t_gpu = Instant::now();
             // The batch ends with the final upsamples.
             flow = gpu.run_gpu_levels_prebuilt(&gpu_pyramid, &gpu_scales, flow, params, finest);
@@ -266,13 +278,22 @@ fn solve_flow(
             timing
                 .per_level
                 .extend(gpu_scales.iter().map(|&(s, w, h)| (s, w, h, 0.0, 0.0)));
+            solved.add(&level_dims[finest as usize..=start as usize]);
             0
         }
         _ => {
             let pyramids = [img_a, img_b].map(|img| ImagePyramid::build(img, coarsest + 1));
             timing.pyramid_build = t_pyramid.elapsed().as_secs_f64();
             let scales = finest..=coarsest;
-            flow = run_levels(&pyramids, flow, scales, params, gpu, &mut timing, progress)?;
+            flow = run_levels(
+                &pyramids,
+                flow,
+                scales,
+                params,
+                gpu,
+                &mut timing,
+                &mut solved,
+            )?;
             finest
         }
     };
@@ -285,7 +306,38 @@ fn solve_flow(
     timing.upsample_total += t_upsample.elapsed().as_secs_f64();
     timing.total = t_total.elapsed().as_secs_f64();
 
+    // A cancel since the last level's check, such as one the last count's
+    // receiver asked for or one made while the GPU batch ran.
+    progress.check_cancel()?;
     Ok((flow, timing))
+}
+
+/// The number of pixels in levels of these sizes.
+fn pixel_count(level_dims: &[(u32, u32)]) -> u64 {
+    level_dims
+        .iter()
+        .map(|&(w, h)| u64::from(w) * u64::from(h))
+        .sum()
+}
+
+/// How far a solve has got, in pixels rather than levels: a level has about
+/// four times the pixels of the next coarser one, and the finest takes most of
+/// the time, so a count of levels would read as nearly done with most of the
+/// work left.
+struct SolvedPixels<'p, 'a> {
+    progress: &'p Progress<'a>,
+    /// The pixels of the levels solved so far.
+    done: u64,
+    /// The pixels of every level the solve runs.
+    total: u64,
+}
+
+impl SolvedPixels<'_, '_> {
+    /// Count the levels of these sizes as solved, and report the count.
+    fn add(&mut self, level_dims: &[(u32, u32)]) {
+        self.done += pixel_count(level_dims);
+        self.progress.count(self.done, Some(self.total), "pixels");
+    }
 }
 
 /// Refine `flow`, at the size of the coarsest level of `scales`, at each level
@@ -293,8 +345,9 @@ fn solve_flow(
 /// the size of the finest. `pyramids` are those of image A and image B.
 ///
 /// Each level runs on `gpu` or on the CPU, as
-/// [`dis::refine_flow_at_level`] chooses, and a cancel through `progress` is
-/// looked for after each.
+/// [`dis::refine_flow_at_level`] chooses, and is counted in `solved`. A cancel
+/// through its `progress` is looked for before each level, and after each
+/// before it is counted, since a cancelled level is left unfinished.
 fn run_levels(
     pyramids: &[ImagePyramid; 2],
     mut flow: FlowField,
@@ -302,10 +355,12 @@ fn run_levels(
     params: &DisFlowParams,
     gpu: Option<&gpu::GpuFlowContext>,
     timing: &mut FlowTiming,
-    progress: &Progress<'_>,
+    solved: &mut SolvedPixels<'_, '_>,
 ) -> Result<FlowField, OpticalFlowError> {
+    let progress = solved.progress;
     let coarsest = *scales.end();
     for scale in scales.rev() {
+        progress.check_cancel()?;
         let [ref_img, tgt_img] = pyramids.each_ref().map(|p| p.level(scale as usize));
         let (w, h) = (ref_img.width(), ref_img.height());
         if scale < coarsest {
@@ -319,6 +374,7 @@ fn run_levels(
         timing
             .per_level
             .push((scale, w, h, level.dis_secs, level.var_secs));
+        solved.add(&[(w, h)]);
     }
     Ok(flow)
 }

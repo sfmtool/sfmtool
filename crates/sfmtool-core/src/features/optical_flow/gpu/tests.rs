@@ -1025,3 +1025,44 @@ fn test_gpu_dis_stride_beyond_the_image_matches_cpu() {
     let (rmse, max_diff) = flow_rmse(&cpu, &gpu);
     assert!(rmse < 0.01, "rmse {rmse:.4} (max_diff={max_diff:.4})");
 }
+
+#[test]
+fn test_gpu_batch_counts_its_levels_together_and_answers_a_cancel() {
+    use super::super::tests::{
+        level_counts, progress_params, smooth_texture, solve_cancelled_at, LEVEL_PIXELS,
+    };
+    let Some(gpu) = gpu_or_skip() else {
+        return;
+    };
+    let img_a = smooth_texture(131, 99, 0.0);
+    let img_b = smooth_texture(131, 99, 3.0);
+    let cancelled = Some(super::super::OpticalFlowError::Cancelled);
+    let all = level_counts(LEVEL_PIXELS.len());
+    let last = &all[2..];
+    // The number of levels the CPU runs before the batch, by the threshold.
+    for (gpu_min_pixels, on_cpu) in [(0, 0), (3000, 2)] {
+        let params = super::super::DisFlowParams {
+            gpu_min_pixels,
+            ..progress_params()
+        };
+        let run = |cancel_at| {
+            solve_cancelled_at(cancel_at, |progress| {
+                super::super::compute_optical_flow(&img_a, &img_b, &params, Some(&gpu), progress)
+            })
+        };
+        let counts = [&all[..on_cpu], last].concat();
+        assert_eq!(run(None), (None, counts.clone()), "{gpu_min_pixels}");
+        // Before the batch: it is not run, so it is not counted.
+        assert_eq!(
+            run(Some(on_cpu)),
+            (cancelled.clone(), all[..on_cpu].to_vec()),
+            "{gpu_min_pixels}"
+        );
+        // Once the batch has ended.
+        assert_eq!(
+            run(Some(on_cpu + 1)),
+            (cancelled.clone(), counts),
+            "{gpu_min_pixels}"
+        );
+    }
+}
