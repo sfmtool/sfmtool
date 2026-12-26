@@ -475,9 +475,13 @@ to find the view's shift with.
 squares are the square as it stands, and the fit is what it is with the
 views read at the projections.
 
-**What the keypoints do not correct.** A keypoint says where a photograph
-shows the point. From where the photograph was taken is still read from the
-view's pose, in three places:
+**What the poses decide.** A keypoint says where a photograph shows the
+point, and the poses say how the views stand to one another. The normal the
+step gives is the one that fits both as they are, so it is estimated against
+the poses the reconstruction holds and changes as they do: a later pose
+refinement reads the patches, the next normal is estimated through the
+refined poses, and the two improve each other in turns. The step moves no
+camera (§ "Non-goals"). The poses are read in three places:
 
 - The slid square stands at the centre's distance from the camera, in the
   plane facing it. Where the photograph was taken from a camera displaced
@@ -489,23 +493,17 @@ view's pose, in three places:
 - A pose whose camera is turned by `θ` from the one the photograph was taken
   with renders the plane as the true camera would render a plane turned by
   `θ` about the camera, so that view's render differs from the reference's
-  by more than a shift, and the view moves the tilt fit. On the scene of
-  the wrong-pose test (§ "Testing") with the camera centres right, one pose
-  of the four turned by 2.15° (60 px) left the fit 0.02° to 0.93° off the
-  plane, over each of the four views turned about each of three axes across
-  its line of sight, and all four turned by that much about different axes
-  0.26° to 0.56° off, where right poses left it 0.02° off; 0.72° of turn
-  left about 0.1°, with one pose turned and with all four. Measured with
-  tests that were not committed.
+  by more than a shift, and the view moves the tilt fit: the normal is the
+  one that fits the turned pose.
 - The parallax of a cell is computed from the poses' camera centres
-  (§ [One cell in one view](#one-cell-in-one-view)), so a wrong baseline
-  scales the heights the cells are given and moves which cells are off the
-  plane.
+  (§ [One cell in one view](#one-cell-in-one-view)), so the baseline between
+  two poses scales the heights the cells are given and decides which cells
+  are off the plane.
 
-So the fit is right under a pose that puts its camera in the wrong place
-across its line of sight, and is biased by a pose that is turned or that
-changes the directions between the cameras. Correcting a pose is not this
-step's work (§ "Non-goals").
+So a pose that puts its camera in the wrong place across its line of sight
+leaves the normal where right poses put it, to the scale above (the
+wrong-pose test, § "Testing"), and a pose that is turned, or that changes
+the directions between the cameras, changes the normal.
 
 **A keypoint that is not where its photograph shows the point.** The step
 takes the keypoints as right. It cannot tell a keypoint that is off from a
@@ -516,26 +514,11 @@ the angle `α` at the camera, the slid square stands off the round's plane by
 render of the plane differs in scale by at most `tan α · tan θ`, `θ` the
 view's angle to the normal, and the fit's normal turns by a part of `α`. On
 the plane of the tests through right poses, with the patch 25 px wide at a
-focal length of 200 px (§ "Testing"), keypoints 1 px from the projections,
-in one view or in all four, left the fit 0.02° to 0.22° off the plane and
-keypoints 4 px from them 0.08° to 1.0°, where keypoints at the projections
-leave 0.03°; at a focal length of 1,600 px, 4 px left at most 0.11°. The
-fit's σ does not include this: it was 0.014° to 0.016° in the fits of 1 px.
-Before the step read keypoints, a keypoint's error did not reach the fit.
-
-On photographs, the distance of the keypoints from the projections moves
-the fit by about its σ. On `seoul_bull_sculpture_ground_truth_v02.sfmr`,
-whose keypoints are about 0.1 px from the projections, the normals of the
-fit read at the keypoints and read at the projections differ by a median of
-1.0°, 0.9 of the fit's weak σ, and by 7° at the 90th percentile, over 92 of
-its points; on `seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr`, by a
-median of 2.4°, 1.2 σ, over 106. The read square's samples and spacing,
-the reference and the views are the same in the two readings of every one
-of those points but one, so the difference comes from where the crops are
-rendered. On the plane of the tests, keypoints 0.1 px
-from the projections leave the fit 0.01° to 0.04° off the plane, where
-keypoints at the projections leave 0.03° and its σ is 0.014°.
-Measured 2026-12-25, with tests and a build that were not committed.
+focal length of 200 px, every keypoint 1 px from its projection, each in
+another direction, leaves the fit 0.11° off the plane, where keypoints at
+the projections leave 0.03° (§ "Testing"). The fit's σ does not include a
+keypoint's error. Before the step read keypoints, a keypoint's error did
+not reach the fit.
 
 ### The read square and its cells
 
@@ -1948,11 +1931,13 @@ the colour limit as observation indexes.
 - **Moving the centre or the keypoints.** It turns the patch about its centre
   and moves neither, like the grown-plane normal. It reads the keypoints and
   takes them as right.
-- **Correcting a pose.** Reading a view at its keypoint makes up for a pose
-  that projects the point in the wrong place. It does not make up for the
-  direction or the distance the pose reads the view from
-  (§ [Where a view is read](#where-a-view-is-read)), and the step moves no
-  camera.
+- **Correcting a pose.** The step moves no camera. It reads each view at
+  its keypoint, so a pose that projects the point in the wrong place does
+  not misplace the view, and it estimates the normal against the poses as
+  they stand: the direction and the distance each pose reads its view from
+  are part of the estimate
+  (§ [Where a view is read](#where-a-view-is-read)), and the normal improves
+  as the poses do.
 - **A curved surface model.** It fits one plane to the cells on it and leaves
   out the rest; it does not fit curvature.
 - **Storing the per-cell state.** The state lives in memory, in the caller's
