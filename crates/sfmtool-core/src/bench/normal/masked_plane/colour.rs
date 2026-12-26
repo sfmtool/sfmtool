@@ -627,6 +627,7 @@ pub(super) fn read_view_at(
     }
     let cells = grid.cells();
     let mut view = ViewCells {
+        offset,
         ok: vec![false; cells],
         shift: vec![[0.0; 2]; cells],
         match_at_plane: vec![f64::NAN; cells],

@@ -192,7 +192,9 @@ normal_op!(
 normal_op!(
     /// The bench's Masked Plane Normal, [`masked_plane_normal`]. Its
     /// `warm_start` is no param: through [`DynOp`] it is always `None`, and a
-    /// typed caller that sets it gives the step its state.
+    /// typed caller that sets it gives the step its state. Its
+    /// `report_cell_positions` is no param either, and through [`DynOp`]
+    /// always `false`.
     MaskedPlaneNormal,
     "masked_plane_normal",
     "Masked Plane Normal",

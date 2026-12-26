@@ -139,6 +139,41 @@ impl CropGrid {
             [half, half],
         )
     }
+
+    /// Where `view`'s photograph holds what its crop holds at each of the
+    /// grid coordinates `at`, as [`render_crops`] reads it: the point of the
+    /// grid slid onto `keypoint` ([`OrientedPatch::seen_at_keypoint`]) at
+    /// those coordinates, projected through the view's camera model, `[x, y]`
+    /// in photograph pixels as a keypoint is, with no test against the
+    /// photograph's bounds. `[NaN, NaN]` for an entry of `at` that is `None`,
+    /// and where the point does not project into the camera's model.
+    ///
+    /// The crop's sample `(col, row)` is at the grid coordinates
+    /// `[col + 0.5 − half_width, row + 0.5 − half_width]`, where this gives
+    /// the pixel the crop's render reads, to within the 0.02 px by which
+    /// `WarpMap::from_patch` interpolates a fisheye's or a panorama's grid.
+    /// The answer is `f32`: a photograph coordinate of up to 16,384 px is
+    /// kept to 0.001 px, against a cell's shift that is measured to some
+    /// hundredths of a sample.
+    pub(super) fn photograph_positions(
+        &self,
+        view: &ProjectedImage<'_>,
+        keypoint: Option<[f64; 2]>,
+        at: impl Iterator<Item = Option<[f64; 2]>>,
+    ) -> Vec<[f32; 2]> {
+        let slid = self
+            .crop_patch()
+            .seen_at_keypoint(view.camera, view.cam_from_world, keypoint);
+        let slide = slid.center.coords - self.plane.point;
+        let place = |q: Option<[f64; 2]>| {
+            let world = self.plane.world(q?) + slide;
+            let [x, y] = view
+                .camera
+                .project_homogeneous(view.cam_from_world, world, 1.0)?;
+            Some([x as f32, y as f32])
+        };
+        at.map(|q| place(q).unwrap_or([f32::NAN; 2])).collect()
+    }
 }
 
 /// The unit normal, the crops' axes `(u, v)` and each view's angle to the

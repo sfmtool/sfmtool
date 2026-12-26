@@ -342,6 +342,40 @@ pub struct MaskedPlaneFit {
     /// next call of the step reads back, as its warm start.
     #[value(skip)]
     pub state: Option<MaskedPlaneState>,
+    /// Where each view of the fit shows each cell of the read square in its
+    /// photograph, under
+    /// [`MaskedPlaneNormalOptions::report_cell_positions`](super::MaskedPlaneNormalOptions::report_cell_positions);
+    /// `None` without that setting, and where [`Self::state`] is `None`.
+    ///
+    /// One row per view, [`Self::reference`]'s first and then
+    /// [`Self::views`]' in their order, each holding one `[x, y]` per cell,
+    /// row-major as [`MaskedPlaneState::classes`] is, in photograph pixels
+    /// as the track's keypoints are. They are read in the round the state's
+    /// classes and heights are read in, the last that fitted a tilt, on that
+    /// round's plane.
+    ///
+    /// The reference's position of a cell is where the cell's centre on the
+    /// read square, slid onto the reference's keypoint, projects through the
+    /// reference's camera; it is given whether or not that is on the
+    /// photograph. Another view's position of a cell is where its
+    /// photograph holds what the reference's holds there: the cell's centre
+    /// moved by the view's offset and the cell's shift in that view, on the
+    /// read square slid onto the view's keypoint (the square as it stands
+    /// for a view with no keypoint), projected through the view's camera,
+    /// which is the pixel the view's render read there. So a cell's
+    /// positions in the views that matched it are one place of the surface
+    /// as each photograph shows it, whatever height the cell has and
+    /// wherever the poses project that place.
+    ///
+    /// `[NaN, NaN]` marks a cell with no match in a view: its shift was not
+    /// measured there in that round, or the view was not rendered in it, or
+    /// the place does not project into the camera's model. `f32`, which
+    /// keeps a coordinate of a photograph up to 16,384 px wide to 0.001 px,
+    /// where a shift is measured to some hundredths of a sample.
+    ///
+    /// Not a value: a per-cell array, as [`Self::state`] is.
+    #[value(skip)]
+    pub cell_positions: Option<Vec<Vec<[f32; 2]>>>,
     /// What the step measured of the patch surface, in a value that holds
     /// patch surfaces; `None` in one that holds none, where it measures no
     /// surface.

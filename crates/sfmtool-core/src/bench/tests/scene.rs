@@ -361,6 +361,20 @@ impl Scene {
             .collect()
     }
 
+    /// The ray image `i` reads at `pixel`, in source-image px: its camera's
+    /// centre and the ray's unit direction, in world space, as the surface
+    /// of [`Scene::looking_at`] is given them.
+    pub(in crate::bench) fn ray(&self, i: usize, pixel: [f64; 2]) -> (Vector3<f64>, Vector3<f64>) {
+        let ray = self.cameras[i]
+            .pixel_to_ray(pixel[0], pixel[1])
+            .expect("the pixel is one the camera's model reads");
+        let world_from_cam = self.poses[i].rotation.to_rotation_matrix().transpose();
+        (
+            Vector3::from(self.centers[i]),
+            (world_from_cam * Vector3::from(ray)).normalize(),
+        )
+    }
+
     /// Where `world` lands in image `i`, in source-image px.
     pub(in crate::bench) fn project(&self, i: usize, world: Point3<f64>) -> [f64; 2] {
         self.project_homogeneous(i, world, 1.0)

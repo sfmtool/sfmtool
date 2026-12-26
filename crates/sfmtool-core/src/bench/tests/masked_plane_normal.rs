@@ -6,8 +6,9 @@
 //! the masked fit's reach and from one far outside it (where Grown Plane
 //! brings it in), a plane with a step to another surface beside the patch,
 //! two views, the per-cell state a second call starts from, views whose
-//! poses are wrong read at their keypoints, and the refusals and
-//! cancellation.
+//! poses are wrong read at their keypoints, the refusals and cancellation,
+//! and the cells' positions in the photographs against where the
+//! photographs show the surface.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -643,4 +644,286 @@ fn keypoints_a_pixel_off_their_projections_turn_the_fit_little() {
     assert_eq!(fit.fit_views, 3, "{fit}");
     let after = degrees(patch_frame_of(&turned).normal(), truth());
     assert!(after < 0.3, "{after}° off\n{fit}");
+}
+
+/// [`given`] with the cells' positions reported.
+fn given_with_positions() -> MaskedPlaneNormalOptions {
+    MaskedPlaneNormalOptions {
+        report_cell_positions: true,
+        ..given()
+    }
+}
+
+/// One cell's reported position in one view other than the reference,
+/// against the photographs.
+struct Sighting {
+    /// How far the reported position is from where the view's photograph
+    /// shows the place of the surface that the reference's photograph shows
+    /// at the cell's reported position there, px.
+    error_px: f64,
+    /// How far that place's position in the view is from that of the place
+    /// of the plane of [`truth`] on the same ray of the reference, px: what
+    /// the surface's height above that plane moves the cell by in the view.
+    off_plane_px: f64,
+}
+
+/// Every matched cell's [`Sighting`] in every view of `fit` but the
+/// reference, read against `taken`, the scene as its photographs were taken,
+/// whose surface a ray from `centre` along `direction` meets at
+/// `surface(centre, direction)`. The reference's row gives every cell.
+fn sightings(
+    fit: &MaskedPlaneFit,
+    track: &EditableTrack,
+    taken: &Scene,
+    surface: impl Fn(Vector3<f64>, Vector3<f64>) -> Vector3<f64>,
+) -> Vec<Sighting> {
+    let rows = fit.cell_positions.as_ref().expect("the positions");
+    let state = fit.state.as_ref().expect("a round was fitted");
+    let cells = (state.cells_per_side * state.cells_per_side) as usize;
+    assert_eq!(rows.len(), 1 + fit.views.len());
+    assert!(rows.iter().all(|row| row.len() == cells));
+    let image = |observation: usize| track.observations[observation].image as usize;
+    let reference = image(fit.reference.expect("a reference"));
+    let px = |p: [f32; 2]| [f64::from(p[0]), f64::from(p[1])];
+    let mut out = Vec::new();
+    for (row, &observation) in rows[1..].iter().zip(&fit.views) {
+        let view = image(observation);
+        for (cell, &at) in row.iter().enumerate() {
+            let shown = rows[0][cell];
+            assert!(
+                shown[0].is_finite() && shown[1].is_finite(),
+                "the reference gives every cell"
+            );
+            if at[0].is_nan() {
+                assert!(at[1].is_nan(), "no match is marked in both coordinates");
+                continue;
+            }
+            let (centre, direction) = taken.ray(reference, px(shown));
+            let place = surface(centre, direction);
+            let on_plane = centre + direction * meet(centre, direction, truth()).expect("ahead");
+            let expected = taken.project(view, Point3::from(place));
+            out.push(Sighting {
+                error_px: distance_px(px(at), expected),
+                off_plane_px: distance_px(expected, taken.project(view, Point3::from(on_plane))),
+            });
+        }
+    }
+    out
+}
+
+/// Where a ray meets the plane of [`truth`].
+fn on_the_plane(centre: Vector3<f64>, direction: Vector3<f64>) -> Vector3<f64> {
+    centre + direction * meet(centre, direction, truth()).expect("the plane is ahead")
+}
+
+/// The largest and the median error of `sightings`, px.
+fn errors_px(sightings: &[Sighting]) -> (f64, f64) {
+    let mut errors: Vec<f64> = sightings.iter().map(|s| s.error_px).collect();
+    let worst = errors.iter().copied().fold(0.0, f64::max);
+    (worst, crate::numeric::median_in_place(&mut errors))
+}
+
+/// With the positions asked for, the report gives one row per view of the
+/// fit and one position per cell, and each cell a view matched is where that
+/// view's photograph shows the place the reference's shows at its own
+/// position of the cell. On the textured plane through right poses with
+/// every keypoint where its photograph shows the point, every matched cell
+/// is within half a pixel of that place, half of them within 0.15 px, and
+/// more than three quarters of the cells are matched (the worst is 0.26 px
+/// and the median 0.06 where this was written, with every cell matched). The same
+/// holds with every keypoint 1.5 px from there, each in another direction,
+/// where each view's offset against the reference is over a pixel: a
+/// position that left the offset out would be that far off. Asking for the
+/// positions changes nothing else: the track and the rest of the report are
+/// those of the step without them, which reports none.
+#[test]
+fn a_planes_cells_are_reported_where_each_photograph_shows_them() {
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), plane(truth(), 30.0, 2.0));
+    let edited = edited_of(&scene, truth());
+    let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
+    let off: Vec<[f64; 2]> = (0..scene.len())
+        .map(|i| {
+            let [x, y] = scene.project(i, WORLD);
+            let turn = (40.0 + 90.0 * i as f64).to_radians();
+            [x + 1.5 * turn.cos(), y + 1.5 * turn.sin()]
+        })
+        .collect();
+    for track in [track.clone(), with_keypoints(&track, Some(&off))] {
+        let (turned, report) = run(&scene, &edited, &track, &given_with_positions());
+        let fit = fit_of(&report);
+        assert!(fit.outcome.converged(), "{fit}");
+        let seen = sightings(fit, &track, &scene, on_the_plane);
+        let cells = (fit.cells_per_side * fit.cells_per_side) as usize;
+        let (worst, median) = errors_px(&seen);
+        assert!(seen.len() > 3 * cells * 3 / 4, "{} matched", seen.len());
+        assert!(worst < 0.5, "{worst} px");
+        assert!(median < 0.15, "{median} px");
+
+        let (plain_turned, plain) = run(&scene, &edited, &track, &given());
+        assert!(fit_of(&plain).cell_positions.is_none());
+        assert_eq!(format!("{turned:?}"), format!("{plain_turned:?}"));
+        let mut without = report.clone();
+        if let NormalEstimate::MaskedPlane(fit) = &mut without.estimate {
+            fit.cell_positions = None;
+        }
+        assert_eq!(format!("{without:?}"), format!("{plain:?}"));
+    }
+}
+
+/// Through the poses of [`views_whose_poses_are_wrong_are_read_at_their_keypoints`],
+/// which project the point 55 to 70 px from where each photograph shows it,
+/// with every keypoint where its photograph shows the point, each matched
+/// cell's position is where the photograph shows the cell, within half a
+/// pixel and half of them within 0.15 px (0.30 and 0.09 where this was
+/// written, with every cell matched): the photographs are those of the
+/// cameras before they were moved, and the positions are read against those
+/// cameras. Through the moved poses the same places project 55 px or more
+/// away.
+#[test]
+fn cells_are_reported_where_the_photographs_show_them_through_wrong_poses() {
+    let (taken, seen) = long_lens_scene();
+    let (mut scene, _) = long_lens_scene();
+    for (i, centre) in four_views().iter().enumerate() {
+        let sight = (WORLD.coords - Vector3::from(*centre)).normalize();
+        let (a, b) = basis(sight);
+        let turn = (40.0 + 90.0 * i as f64).to_radians();
+        let px = 55.0 + 5.0 * i as f64;
+        let by = (a * turn.cos() + b * turn.sin()) * (px * DISTANCE / LONG_FOCAL);
+        scene.displace_camera(i, by);
+    }
+    let (edited, track) = long_lens_track(&scene, &seen);
+    let (_, report) = run(&scene, &edited, &track, &given_with_positions());
+    let fit = fit_of(&report);
+    assert!(fit.outcome.converged(), "{fit}");
+    let seen = sightings(fit, &track, &taken, on_the_plane);
+    let cells = (fit.cells_per_side * fit.cells_per_side) as usize;
+    let (worst, median) = errors_px(&seen);
+    assert!(seen.len() > 3 * cells * 3 / 4, "{} matched", seen.len());
+    assert!(worst < 0.5, "{worst} px");
+    assert!(median < 0.15, "{median} px");
+}
+
+/// Past 1.1 half-extents along a direction 30 degrees from the first axis of
+/// `basis`, which is along neither axis of the read square, the plane folds
+/// 8 degrees away from the cameras about the line there, and a view shows
+/// the read square's cells past the fold up to 3.9 px from where it would
+/// show the plane on the reference's ray. The positions of the cells a view
+/// matched there follow the surface: every matched cell is within 0.6 px of
+/// where the photograph shows the folded surface (0.38 where this was
+/// written, the median 0.06), and more than a hundred of them (119) are
+/// cells that place is more than 1.2 px, twice that, from where the view
+/// would show the plane, so each of those is nearer the surface than the
+/// plane.
+///
+/// Two more assertions are about which cell each position belongs to. The
+/// height the state gives each cell is within 0.1 half-extents of the
+/// surface's height where the reference's photograph shows it at that
+/// cell's position (0.05 where this was written), over every cell with a
+/// height, more than thirty of them (45) over 0.12 half-extents behind the
+/// plane. And each position in the reference's row is within half a pixel
+/// (0.06 where this was written) of where the reference's camera shows the
+/// centre of the cell of that index, laid out from the state's `side`,
+/// `spacing`, `cells_per_side` and `reading.cell_side` on the answer's
+/// plane. Where this was
+/// written, positions with the cells transposed, with the rows or the
+/// columns reversed, or moved along the row-major order by one cell or by
+/// one grid row with wrapping, failed both (heights 0.35 to 0.41 off,
+/// places 61 to 91 px), and positions one cell along the rows or the
+/// columns from their own, in either direction, failed the second by 4.2
+/// to 4.3 px and passed the first (heights under 0.1 off).
+#[test]
+fn cells_off_the_plane_are_reported_on_the_surface() {
+    let n = truth();
+    // The direction in the plane that the fold lies across, 30 degrees from
+    // the first axis of `basis`, and the direction along the fold's line.
+    let (a, b) = basis(n);
+    let turn = 30f64.to_radians();
+    let (a, b) = (
+        a * turn.cos() + b * turn.sin(),
+        b * turn.cos() - a * turn.sin(),
+    );
+    let edge = 1.1 * 0.25;
+    let fold = 8f64.to_radians();
+    // The folded part's normal, and its in-plane direction across the fold.
+    let folded = n * fold.cos() + a * fold.sin();
+    let across = a * fold.cos() - n * fold.sin();
+    let hinge = WORLD.coords + a * edge;
+    // Where a ray meets the surface, and the texture's coordinates there.
+    let meets = move |c: Vector3<f64>, d: Vector3<f64>| {
+        let flat = c + d * meet(c, d, n).expect("the plane is ahead");
+        let p = flat - WORLD.coords;
+        if p.dot(&a) < edge {
+            return (flat, [p.dot(&a), p.dot(&b)]);
+        }
+        let place = c + d * (folded.dot(&(hinge - c)) / folded.dot(&d));
+        let q = place - hinge;
+        (place, [edge + q.dot(&across), q.dot(&b)])
+    };
+    let surface = move |c: [f64; 3], d: [f64; 3]| {
+        let (_, [s, t]) = meets(Vector3::from(c), Vector3::from(d));
+        128.0 + texture(s, t, 30.0, 1.0) + grain(c, d, 2.0)
+    };
+    let scene = Scene::looking_at(&four_views(), WORLD, camera(), surface);
+    let edited = edited_of(&scene, n);
+    let track = track_facing(&edited, tilted(n, 4.0, 0.0));
+    let (_, report) = run(&scene, &edited, &track, &given_with_positions());
+    let fit = fit_of(&report);
+    assert!(fit.outcome.converged(), "{fit}");
+    let seen = sightings(fit, &track, &scene, |c, d| meets(c, d).0);
+    let (worst, median) = errors_px(&seen);
+    let off: Vec<&Sighting> = seen.iter().filter(|s| s.off_plane_px > 1.2).collect();
+    let far = off.iter().map(|s| s.off_plane_px).fold(0.0, f64::max);
+    assert!(off.len() > 100, "{} cells off the plane", off.len());
+    assert!(far > 2.0, "{far} px");
+    assert!(worst < 0.6, "{worst} px");
+    assert!(median < 0.15, "{median} px");
+
+    // A row's cells are the state's: each cell's measured height is that of
+    // the surface where the reference's photograph shows it at the cell's
+    // reported position.
+    let state = fit.state.as_ref().expect("a round was fitted");
+    let rows = fit.cell_positions.as_ref().expect("the positions");
+    let reference = track.observations[fit.reference.expect("a reference")].image as usize;
+    let (mut past_the_fold, mut worst_height) = (0, 0f64);
+    for (&at, &height) in rows[0].iter().zip(&state.heights) {
+        let (c, d) = scene.ray(reference, at.map(f64::from));
+        let facing = if n.dot(&d) < 0.0 { n } else { -n };
+        let surface = (meets(c, d).0 - WORLD.coords).dot(&facing) / 0.25;
+        if height.is_finite() {
+            past_the_fold += usize::from(surface < -0.12);
+            worst_height = worst_height.max((height - surface).abs());
+        }
+    }
+    assert!(past_the_fold > 30, "{past_the_fold} cells past the fold");
+    assert!(worst_height < 0.1, "{worst_height} half-extents");
+
+    // The reference's row is the cells' centres on the read square, in the
+    // state's order: cell `k` is in column `k % cells_per_side` of row
+    // `k / cells_per_side`, the columns along the square's first axis and
+    // the rows down the reference camera's up direction on the plane. Every
+    // keypoint here is at its projection, so the square is centred on the
+    // point, and it is laid on the answer's plane, which the last fitted
+    // round's is within a step of.
+    let view = &scene.views()[reference];
+    let up = view.cam_from_world.to_rotation_matrix().transpose() * -Vector3::y();
+    let to_camera = view.cam_from_world.inverse_translation_origin() - WORLD;
+    let normal = Vector3::from(fit.normal);
+    let normal = if normal.dot(&to_camera) < 0.0 {
+        -normal
+    } else {
+        normal
+    };
+    let down = -(up - normal * normal.dot(&up)).normalize();
+    let along = normal.cross(&down);
+    let (side, cell) = (f64::from(state.side), f64::from(state.reading.cell_side));
+    let per_side = state.cells_per_side as usize;
+    let centre = |i: usize| (i as f64 + 1.0) * cell / 2.0 - side / 2.0;
+    let mut worst_place = 0f64;
+    for (k, &at) in rows[0].iter().enumerate() {
+        let on_square = along * centre(k % per_side) + down * centre(k / per_side);
+        let place = Point3::from(WORLD.coords + on_square * state.spacing);
+        let expected = scene.project(reference, place);
+        worst_place = worst_place.max(distance_px(at.map(f64::from), expected));
+    }
+    assert!(worst_place < 0.5, "{worst_place} px");
 }

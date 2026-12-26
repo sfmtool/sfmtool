@@ -620,6 +620,42 @@ class TestMaskedPlaneNormal:
         assert e["start"] == "given" and e["grown_plane"] is None
         np.testing.assert_allclose(e["start_normal"], _normal(v02_track), atol=1e-9)
 
+    def test_the_cells_positions_are_returned_when_asked_for(
+        self, v02_track, ground_truth, masked
+    ):
+        edited, images = ground_truth
+        plain_track, plain = masked
+        assert plain["estimate"]["cell_positions"] is None
+        turned, report = masked_plane_normal(
+            v02_track, edited, images, report_cell_positions=True
+        )
+        e = report["estimate"]
+        positions = e["cell_positions"]
+        cells = e["cells_per_side"] ** 2
+        assert positions.dtype == np.float32
+        assert positions.shape == (1 + len(e["views"]), cells, 2)
+        # The reference gives every cell, about its own keypoint: the cells'
+        # centres are spread evenly about the read square's centre, within a
+        # sample, and a sample is at most a photograph pixel.
+        assert np.isfinite(positions[0]).all()
+        keypoint = _keypoints(v02_track)[e["reference"]]
+        assert np.abs(positions[0].mean(axis=0) - keypoint).max() < 2.0
+        # Another view gives a cell's two coordinates or neither, and the
+        # cells it matched lie about its keypoint, within the read square's
+        # width in the reference.
+        width = np.ptp(positions[0], axis=0).max()
+        matched = np.isfinite(positions[1:])
+        assert (matched[..., 0] == matched[..., 1]).all()
+        assert matched.any()
+        for row, observation in zip(positions[1:], e["views"]):
+            seen = row[np.isfinite(row[:, 0])]
+            if len(seen):
+                keypoint = _keypoints(v02_track)[observation]
+                assert np.abs(seen - keypoint).max() < 2.0 * width
+        # Asking for the positions changes nothing else.
+        np.testing.assert_array_equal(_normal(turned), _normal(plain_track))
+        assert e["state"]["classes"] == plain["estimate"]["state"]["classes"]
+
     def test_a_state_returned_is_taken_back(self, ground_truth, masked):
         edited, images = ground_truth
         turned, report = masked
