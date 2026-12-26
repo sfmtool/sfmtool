@@ -918,8 +918,9 @@ so it stays the cell furthest from that fit.
   the estimate would be the fit carried beyond its cells.
 
 So a place outside the read square has no estimate in any row: past the
-outer cells' centres by more than half a cell step, and by more than 0.37
-where the place lies midway between cells along the edge, the cells within
+outer cells' centres by more than half a cell step where the place lies
+midway between two cells along the edge, and by more than 0.37 of a step
+where it lies just beside a cell's centre along the edge, the cells within
 two steps of it lie to one side. A place in a part of the square where a
 view matched too few cells has none in that view's row, and a view that was
 not rendered in the round, whose row is all `[NaN, NaN]`, has none anywhere.
