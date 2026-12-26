@@ -1124,8 +1124,10 @@ fn real_task(operation: Operation) -> RealTask {
         // Every finite point's normal refined, over the same fixture.
         "Refine all normals" => {
             let (state, id) = crate::bench::tests::state();
-            let job = state
-                .refine_all_normals_job(id, crate::normal_step::NormalStep::grown_plane())
+            let step = crate::normal_step::NormalStep::grown_plane();
+            let op = step.refine_all().expect("the defaults are taken");
+            let (_, job) = state
+                .op_job(id, &op)
                 .expect("the fixture carries keypoints, frames and poses");
             RealTask {
                 state,
@@ -1154,8 +1156,10 @@ fn real_task(operation: Operation) -> RealTask {
         // and its photographs read in place.
         "Expand all track views" => {
             let (state, id, _) = crate::state::edits::expand_state();
-            let job = state
-                .expand_all_track_views_job(id, &Default::default())
+            let op =
+                crate::state::edits::ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
+            let (_, job) = state
+                .op_job(id, &op)
                 .expect("the fixture carries keypoints, frames and poses");
             RealTask {
                 state,

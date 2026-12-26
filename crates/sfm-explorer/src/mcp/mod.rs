@@ -59,6 +59,7 @@ mod input;
 mod layout;
 mod logged;
 mod measurements;
+mod op_values;
 mod panel_rect;
 mod read;
 pub(crate) mod server;
@@ -465,13 +466,6 @@ pub(crate) enum Command {
     RefitAllPoints {
         reconstruction_label: String,
     },
-    /// Turn the patch of every finite point of one node to the normal `step`
-    /// finds, as Track View's button for the step and Commit do for one
-    /// track.
-    RefineAllNormals {
-        reconstruction_label: String,
-        step: crate::normal_step::NormalStep,
-    },
     /// Add a measured patch between each pair of one node's neighbouring
     /// patch surfaces that look like one surface and overlap little.
     FillSurfaceGaps {
@@ -483,18 +477,19 @@ pub(crate) enum Command {
         reconstruction_label: String,
         page: fill_surface_gaps::ReportPage,
     },
-    /// Add to every point of one node an observation in each image that sees
-    /// its patch and that its track's thresholds take in, at the op's
-    /// `params`, as Track View's Geometry Search and Commit do for one track.
-    ExpandAllTrackViews {
-        reconstruction_label: String,
-        params: sfmtool_core::bench::ExpandTrackViewsOptions,
-    },
     /// Run an op of `sfmtool-ops` on one node, at the settings the call gives:
     /// what the tool of every op `AppState::start_op` takes parses to.
     RunOp {
         reconstruction_label: String,
         op: crate::state::edits::ConfiguredOp,
+    },
+    /// What the op run that made one version of a node reported, with the
+    /// records of `points` in its values per point.
+    GetOpValues {
+        reconstruction_label: String,
+        /// The version, as `"v12"`; the newest an op run made where `None`.
+        serial: Option<String>,
+        points: Vec<crate::goto_point::PointQuery>,
     },
     DeleteCameraImage {
         reconstruction_label: String,
@@ -1971,10 +1966,6 @@ pub(crate) fn apply_with_window(
         Command::RefitAllPoints {
             reconstruction_label,
         } => edit::refit_all_points(state, &reconstruction_label),
-        Command::RefineAllNormals {
-            reconstruction_label,
-            step,
-        } => edit::refine_all_normals(state, &reconstruction_label, step),
         Command::FillSurfaceGaps { request } => {
             fill_surface_gaps::fill_surface_gaps(state, &request)
         }
@@ -1986,14 +1977,20 @@ pub(crate) fn apply_with_window(
             &reconstruction_label,
             page,
         )),
-        Command::ExpandAllTrackViews {
-            reconstruction_label,
-            params,
-        } => edit::expand_all_track_views(state, &reconstruction_label, &params),
         Command::RunOp {
             reconstruction_label,
             op,
         } => edit::run_op(state, &reconstruction_label, &op),
+        Command::GetOpValues {
+            reconstruction_label,
+            serial,
+            points,
+        } => done(op_values::get_op_values(
+            state,
+            &reconstruction_label,
+            serial.as_deref(),
+            &points,
+        )),
         // Camera view follows its photograph to the index the deletion gives
         // it, or ends where the photograph deleted was the one looked through.
         Command::DeleteCameraImage {

@@ -11,19 +11,42 @@
 
 use std::sync::Arc;
 
+use sfmtool_core::bench::{read_sift_index_keypoints, SiftIndexAbsent, SiftIndexSource};
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_ops::{
-    edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OpReads, OutputValue,
-    ReconstructionOutput,
+    edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
+    Photographs, ReconstructionOutput, SiftIndex,
 };
 use sfmtool_params::serde_json::{json, Value};
 
 use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
+use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::{AppState, NOT_LOADED};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+mod values;
+
+pub(crate) use values::OpRun;
+
+/// What a finished run gives the frame that installs it as a version.
+pub(crate) struct RanOp {
+    /// The next value, which becomes the version's base, and the map from the
+    /// input's points to its own; `None` for a run that left its input
+    /// unchanged.
+    pub(crate) next: Option<(sfmtool_core::SfmrReconstruction, PointMap)>,
+    /// The version's label, as the Edit History panel lists it: the op's for a
+    /// run that has a next value, and the whole sentence for one that has none,
+    /// so that the row says the run changed nothing.
+    pub(crate) version_label: String,
+    /// The Action Log sentence, up to the serials.
+    pub(crate) text: String,
+    /// What the run reported, which is kept with the version.
+    pub(crate) run: OpRun,
+}
 
 /// An op with settings it takes, whatever it runs on.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,9 +85,6 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
     if !edits_one_reconstruction(op) {
         return Err("The operation does not run on one reconstruction.");
     }
-    if op.reads() != OpReads::NONE {
-        return Err("The operation reads photographs, which the viewer does not give it yet.");
-    }
     Operation::of_op(op.id()).ok_or("The viewer has no queue for the operation.")
 }
 
@@ -72,7 +92,11 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
 ///
 /// `busy` comes first, since an operation already running on the node is the
 /// reason that is still true a moment later. The rest are the op's own
-/// refusals ([`DynOp::check`]) asked before the gesture.
+/// refusals ([`DynOp::check`]) asked before the gesture. Whether each
+/// photograph can be read is not asked here, since it reads files and the menu
+/// asks this every frame it is open; the job refuses it on the worker. A node
+/// with no current SIFT index is no refusal either: the op is told, and decides
+/// what a run without one does.
 pub(crate) fn op_refusal(
     node: &SceneNode,
     busy: Option<&str>,
@@ -101,27 +125,29 @@ fn sentence(error: &OpError) -> String {
     format!("{}{}.", first.unwrap_or_default(), rest.as_str())
 }
 
-/// What a finished `run` on the node called `label` gives the frame that
-/// installs it.
-fn landed(run: DynRun, label: &str) -> Finished {
+/// What a finished `run` of `op` on the node called `label` gives the frame
+/// that installs it.
+fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Finished {
     let version_label = run.text.label.with_name(label);
     let text = format!("{version_label}: {}", run.text.outcome);
-    match run.outputs.into_iter().next() {
+    let (next, version_label) = match run.outputs.into_iter().next() {
         // The output holds no pending edit, and nothing else holds it, so its
         // base comes out without a copy.
         Some(OutputValue::Reconstruction(ReconstructionOutput::Next {
             reconstruction,
             map,
-        })) => Finished::Produced {
-            value: Arc::unwrap_or_clone(Arc::unwrap_or_clone(reconstruction).base),
-            map,
-            version_label,
-            text,
-        },
-        // A version for a run that changed nothing would be a row in the
-        // history nobody can tell from one that changed the value.
-        _ => Finished::NoChange(text),
-    }
+        })) => {
+            let base = Arc::unwrap_or_clone(reconstruction).base;
+            (Some((Arc::unwrap_or_clone(base), map)), version_label)
+        }
+        _ => (None, text.clone()),
+    };
+    Finished::RanOp(Box::new(RanOp {
+        next,
+        version_label,
+        text,
+        run: OpRun::new(op, run.values),
+    }))
 }
 
 impl AppState {
@@ -130,7 +156,9 @@ impl AppState {
     /// **Nothing is logged here** but a refusal to begin: the entry is the
     /// outcome's, written by [`AppState::poll_background_tasks`] on the frame
     /// the answer lands, which also moves the selection, the bench's origins
-    /// and the point ids through the op's map.
+    /// and the point ids through the op's map. Every run that finishes makes a
+    /// version, also one that changed nothing, whose version shares the
+    /// reconstruction of the one before it.
     ///
     /// # Errors
     ///
@@ -148,7 +176,12 @@ impl AppState {
     /// The run of `op` on `id`, and the operation it runs as.
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
-    /// `base` is the `Arc` the node goes on drawing, and the settings.
+    /// `base` is the `Arc` the node goes on drawing, the settings, where the
+    /// photographs the run reads are to come from
+    /// ([`ViewSources`](super::ViewSources)), and the SIFT index the node holds
+    /// open or why it has none to ask. It prepares on the worker what the op
+    /// says a run at these settings reads ([`DynOp::run_reads`]): the decoded
+    /// photographs, and every image's `.sift` keypoints for a current index.
     pub(crate) fn op_job(
         &self,
         id: ReconId,
@@ -162,19 +195,76 @@ impl AppState {
         if let Some(why) = op_refusal(node, self.busy_refusal(id).as_deref(), op) {
             return Err(refused(&label, why));
         }
+        let reads = op.op.run_reads(&op.params);
+        let reads = reads.map_err(|error| refused(&label, sentence(&error)))?;
+        let photographs = reads.photographs.map(|scope| {
+            let images = scope.images(node.history.current());
+            self.view_sources_for(id, &images)
+        });
+        let photographs = photographs
+            .transpose()
+            .map_err(|why| refused(&label, why))?;
+        let sift_index = reads.sift_index.then(|| self.current_sift_index(id));
+        let base = Arc::clone(&node.history.current().base);
         let input = input_of(node);
         let op = op.clone();
         let job: Job = Box::new(move |progress| {
-            // What the op declares in `DynOp::reads` is prepared here, on the
-            // worker, and put in the context. `operation_of` refuses an op
-            // that reads more than its ports, so there is nothing to prepare.
-            let context = OpContext::new();
-            match op.op.run(&[input], &op.params, &context, progress) {
-                Ok(run) => landed(run, &label),
+            // The decode counts its images to the end of the range it is
+            // handed, so it gets a share of the bar and the run the rest,
+            // which is where the time of a run over every point goes.
+            let share = if photographs.is_some() { 1.0 } else { 0.0 };
+            let [p_decode, p_run] = progress.split([share, 9.0]);
+            let decoded = match photographs.map(|sources| sources.decode(&p_decode)) {
+                Some(Err(_)) if progress.is_cancelled() => return Finished::Cancelled,
+                Some(Err(why)) => return Finished::Failed(refused(&label, why)),
+                Some(Ok(decoded)) => Some(decoded),
+                None => None,
+            };
+            if progress.is_cancelled() {
+                return Finished::Cancelled;
+            }
+            let keypoints = match &sift_index {
+                Some(Ok(_)) => match read_sift_index_keypoints(&base) {
+                    Ok(keypoints) => keypoints,
+                    Err(error) => return Finished::Failed(refused(&label, error.to_string())),
+                },
+                _ => Vec::new(),
+            };
+            let images = decoded.as_ref().map(|decoded| decoded.views());
+            let pool = RegionPool::for_kernel_call();
+            // Each resource the job prepares goes into the context here.
+            let mut context = OpContext::new();
+            if let Some(images) = &images {
+                let pool = &pool;
+                context = context.with_photographs(Photographs { images, pool });
+            }
+            if let Some(sift_index) = &sift_index {
+                let keypoints = &keypoints;
+                context = context.with_sift_index(match sift_index {
+                    Ok(forest) => SiftIndex::Present(SiftIndexSource { forest, keypoints }),
+                    Err(why) => SiftIndex::Absent(*why),
+                });
+            }
+            let ran = op.op.run(&[input], &op.params, &context, &p_run);
+            if images.is_some() {
+                super::note_region_reads(&p_run, &pool);
+            }
+            match ran {
+                Ok(run) => landed(op.op, run, &label),
                 Err(OpError::Cancelled) => Finished::Cancelled,
                 Err(error) => Finished::Failed(refused(&label, sentence(&error))),
             }
         });
         Ok((operation, job))
+    }
+
+    /// The SIFT index `id` holds open, for a run that reads it, or why it has
+    /// none to ask: no index, or a stale one. It opens no file.
+    fn current_sift_index(&self, id: ReconId) -> Result<Arc<LazyKdForestU8>, SiftIndexAbsent> {
+        let index = self.sift_index(id).ok_or(SiftIndexAbsent::NoFile)?;
+        match index.stale_reason() {
+            Some(_) => Err(SiftIndexAbsent::Stale),
+            None => Ok(Arc::clone(&index.forest)),
+        }
     }
 }

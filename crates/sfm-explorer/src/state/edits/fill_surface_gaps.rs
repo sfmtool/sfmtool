@@ -12,7 +12,7 @@
 //! ([`fill_surface_gaps_refusal`]), the photographs read through the
 //! photograph cache on the worker, the fold of the overlay in front of the
 //! run, the Action Log's sentence, and the report kept with the version the
-//! run made ([`FillSurfaceGapsRun`]). It is built the way Refine All Normals
+//! run made ([`FillSurfaceGapsRun`]). It is built the way Refit All Points
 //! is, and shares that entry's gate and its choice of photographs
 //! ([`super::refit_all_points`]).
 
@@ -275,7 +275,7 @@ impl AppState {
     ///
     /// What crosses to the worker is a clone of the value at the cursor, the
     /// options and the [`ViewSources`](super::ViewSources) of every image
-    /// some point observes, as for Refine All Normals. The worker reads the
+    /// some point observes, as for Refit All Points. The worker reads the
     /// photographs (`decode images`; one that cannot be read fails the run),
     /// folds the overlay in where it is not empty (`materialise`), and runs
     /// the core function, whose stages nest under the operation's.
@@ -314,7 +314,7 @@ impl AppState {
             }
             // The decode counts its images to the end of the range it is
             // handed, so it gets a share of the bar and the run the rest, as
-            // for Refine All Normals.
+            // for Refit All Points.
             let [p_decode, p_fill] = progress.split([1.0, 9.0]);
             let decoded = match sources.decode(&p_decode) {
                 Ok(decoded) => decoded,

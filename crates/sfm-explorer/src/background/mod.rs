@@ -617,6 +617,8 @@ impl Operation {
     /// op's id, or `None` for an op with none.
     pub(crate) fn of_op(op_id: &str) -> Option<Operation> {
         match op_id {
+            "refine_all_normals" => Some(Self::REFINE_ALL_NORMALS),
+            "expand_all_track_views" => Some(Self::EXPAND_ALL_TRACK_VIEWS),
             "prune_covered_observations" => Some(Self::PRUNE_COVERED_OBSERVATIONS),
             _ => None,
         }
@@ -1185,6 +1187,11 @@ pub(crate) enum Finished {
     /// the version for the review of what was added and which the wire's
     /// reply carries.
     FilledSurfaceGaps(Box<FilledSurfaceGaps>),
+    /// A run of an op started by `AppState::start_op`: the next value, or that
+    /// the run left its input unchanged, and what it reported. It makes a
+    /// version either way, one that changed nothing sharing the reconstruction
+    /// of the version before it.
+    RanOp(Box<crate::state::edits::RanOp>),
     /// One bench item's next value, and everything the GUI thread needs to
     /// install it.
     ///
@@ -1271,7 +1278,8 @@ pub(crate) enum Finished {
     /// changes nothing would put a row in the history a reader cannot tell from
     /// one that did something. So the sentence is recorded and the document is
     /// left alone. A `.sift` build that switched nothing ends here too: the
-    /// files it wrote are the workspace's, not the document's.
+    /// files it wrote are the workspace's, not the document's. An op's run
+    /// that changes nothing ends in [`Finished::RanOp`] and makes a version.
     NoChange(String),
     /// The operation was asked to stop, and did.
     Cancelled,
@@ -1427,11 +1435,19 @@ pub(crate) struct FinishedTask {
     /// or cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) filled_surface_gaps: Option<FilledGaps>,
-    /// Whether it pushed a version of the node it ran on.
+    /// What a run of an op reported, with the count of entries in the place of
+    /// each value per point, which the tool that ran it answers with once it
+    /// lands. The records per point are with the version the run made. `None`
+    /// for every other operation, and for a run that was refused or cancelled.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) op_values: Option<sfmtool_params::serde_json::Value>,
+    /// Whether it pushed a version of the node it ran on, for an op's run
+    /// whether that version has another reconstruction than the one before it.
     ///
-    /// False for a run that ended in [`Finished::NoChange`] as well as for one
-    /// that was refused or cancelled, so a reply can say `changed: false` for a
-    /// run that succeeded without changing anything.
+    /// False for a run that ended in [`Finished::NoChange`], or an op's that
+    /// left its input unchanged, as well as for one that was refused or
+    /// cancelled, so a reply can say `changed: false` for a run that succeeded
+    /// without changing anything.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) changed: bool,
     /// What the whole operation cost, measured from the instant it started,
@@ -2147,6 +2163,7 @@ impl AppState {
             adjusted_passes: None,
             consensus_found: None,
             filled_surface_gaps: None,
+            op_values: None,
             changed: false,
             took: Duration::ZERO,
             detail: Vec::new(),
@@ -2324,6 +2341,8 @@ impl AppState {
         // A Fill Surface Gaps run's report and the bar its agreement count is
         // stated at, kept with the version it makes and for the reply.
         let mut filled_report = None;
+        // What an op's run reported, for the reply.
+        let mut op_values = None;
         // Whether the kernel met the cancel flag and stopped, which the record
         // keeps beside the sentence so the panel can say so.
         let mut cancelled = false;
@@ -2432,6 +2451,35 @@ impl AppState {
                     self.follow_selection_forward(node);
                     installed = Some(node);
                     Ok(version_step_text(&text, parent, serial))
+                }
+            },
+            // Every finished run of an op is a version. One that changed
+            // nothing has the reconstruction of the version before it, so the
+            // selection and what the panels cached describe it as they stand.
+            Finished::RanOp(ran) => match self.scene.iter().position(|n| Some(n.id) == locked) {
+                None => Err(format!(
+                    "{} of {label} finished, but it is no longer loaded.",
+                    operation.name
+                )),
+                Some(index) => {
+                    let ran = *ran;
+                    op_values = Some(ran.run.summary().clone());
+                    let next = ran
+                        .next
+                        .map(|(value, map)| (EditedReconstruction::new(Arc::new(value)), map));
+                    let changed = next.is_some();
+                    let serial = {
+                        let _phase = collector.phase("push version");
+                        let history = &mut self.scene[index].history;
+                        history.push_op_run(next, ran.run, ran.version_label)
+                    };
+                    let parent = crate::state::edits::version_before(&self.scene[index], serial);
+                    if changed {
+                        let node = self.scene[index].id;
+                        self.follow_selection_forward(node);
+                        installed = Some(node);
+                    }
+                    Ok(version_step_text(&ran.text, parent, serial))
                 }
             },
             // A report lands on the item it measured, wherever the cursor has
@@ -2714,6 +2762,7 @@ impl AppState {
             adjusted_passes: adjusted_passes.filter(|_| outcome.is_ok()),
             consensus_found: consensus_found.filter(|_| outcome.is_ok()).map(Box::new),
             filled_surface_gaps,
+            op_values,
             changed: installed.is_some(),
             took,
             detail: kept,

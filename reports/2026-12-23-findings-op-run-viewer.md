@@ -12,6 +12,8 @@ on the viewer's one run path, outside that change.
 - Effort: small.
 - Risk: low.
 
+> _Status (2026-12-25): **Partially done** — `Run` of the Expand All Track Views dialog and of the normal steps' dialog on a reconstruction ends the held camera first, branch `op-run-viewer-photographs-b`. The entries of the `Refine All Normals` submenu that run a step at its defaults, and the other entries named here, still do not._
+
 **The refusal of a point id names the version that dropped the point as the one that last held it**
 - Location: `resolve` in `crates/sfm-explorer/src/point_ids.rs`, with the error of `walk` in `crates/sfm-explorer/src/document.rs`.
 - Problem: when an edit has dropped the point an id names, `resolve` answers "the point pt3d_... names is not in <version>; it was last there at vN". Going forward, `walk` gives as its error the version whose step dropped the point, so vN is the first version without it. Seen in a running viewer: with v7 an edit that kept the point and v8 a prune that dropped it, `get_point` on its id said "it was last there at v8". On the way back from an undone version, the version `walk` gives does hold the point, so there the sentence is right. This holds for every edit that drops a point, not only the prune.

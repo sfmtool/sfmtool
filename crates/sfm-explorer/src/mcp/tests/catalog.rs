@@ -93,6 +93,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
+            "get_op_values",
+            json!({ "reconstruction_label": "alpha", "serial": "v1", "points": [3] }),
+        ),
+        (
             "get_fill_surface_gaps_report",
             json!({ "reconstruction_label": "alpha", "limit": 10 }),
         ),
@@ -1252,7 +1256,8 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
 
 /// Every registered op has a tool, or is the choice of one: the tool of an op
 /// `AppState::start_op` takes is named by its id and gives the op's doc and its
-/// settings, and an op with a path of its own is listed here with its tool
+/// settings. Two tools have a description written for them, and
+/// `refine_all_normals` takes a normal step in place of its op's settings
 /// (`specs/ops.md` § "The surfaces").
 #[test]
 fn every_op_has_a_tool() {
@@ -1261,7 +1266,7 @@ fn every_op_has_a_tool() {
         let spec = tools::catalog().iter().find(|spec| spec.name == name);
         spec.unwrap_or_else(|| panic!("there is no tool {name}"))
     };
-    let own_path = ["refine_all_normals", "expand_all_track_views"];
+    let own_description = ["refine_all_normals", "expand_all_track_views"];
     for op in registry::OPS {
         let id = op.id();
         if registry::track_normal_member(id).is_some() {
@@ -1273,12 +1278,13 @@ fn every_op_has_a_tool() {
         let spec = tool(id);
         assert_eq!(spec.kind, ToolKind::Write, "{id}");
         assert_eq!(spec.schema["required"], json!(["reconstruction_label"]));
-        let taken = crate::state::edits::operation_of(*op).is_ok();
-        assert_ne!(taken, own_path.contains(&id), "{id} is to be on one path");
-        if !taken {
+        crate::state::edits::operation_of(*op).unwrap_or_else(|why| panic!("{id}: {why}"));
+        if !own_description.contains(&id) {
+            assert!(spec.description.starts_with(op.meta().doc), "{id}");
+        }
+        if id == "refine_all_normals" {
             continue;
         }
-        assert!(spec.description.starts_with(op.meta().doc), "{id}");
         let settings = op.params_schema().to_json_schema("");
         let mut expected = settings["properties"].clone();
         let label = &spec.schema["properties"]["reconstruction_label"];
@@ -1629,6 +1635,7 @@ fn only_the_reads_are_annotated_read_only() {
             "get_measurement",
             "get_measurement_endpoint_views",
             "get_measurement_auto_commit",
+            "get_op_values",
             "get_fill_surface_gaps_report",
             "get_choice_settings",
             "get_bench",
@@ -1645,10 +1652,10 @@ fn only_the_reads_are_annotated_read_only() {
             "get_widgets",
         ]
     );
-    // Twenty-eight JSON reads, the one read that hands back a picture,
+    // Twenty-nine JSON reads, the one read that hands back a picture,
     // ninety-six writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 135, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 136, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()

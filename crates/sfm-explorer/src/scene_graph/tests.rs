@@ -28,6 +28,7 @@ use crate::align::{AlignOptions, AlignSource};
 use crate::click::Click;
 use crate::image_menu::ImageMenuAction;
 use crate::scene::{CameraRef, ImageRef, NodeTint, PointRef, PointStyle, SceneNode, TINT_PALETTE};
+use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::{AppState, CachedSiftFeatures};
 use crate::viewer_3d::Viewer3D;
 
@@ -4376,7 +4377,7 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
         &mut state,
         row_id(id, "refine_all_normals"),
     );
-    assert_eq!(response.refine_all_normals, None, "the submenu ran a step");
+    assert_eq!(response.run_op, None, "the submenu ran a step");
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
     let grown = panel
         .hit_rect(row_id(id, "refine_all_normals_grown_plane"))
@@ -4417,8 +4418,8 @@ fn the_refine_submenu_is_live_on_an_embedded_patches_node() {
         run_frame(&mut panel, &ctx, &mut state, Vec::new());
         let response = click(&mut panel, &ctx, &mut state, row_id(id, name));
         assert_eq!(
-            response.refine_all_normals,
-            Some((id, step)),
+            response.run_op,
+            Some((id, step.refine_all().expect("the defaults are taken"))),
             "{name} reported the selection or another step"
         );
     }
@@ -4450,7 +4451,7 @@ fn the_refine_submenus_settings_entry_asks_for_the_dialog() {
     assert!(entry.top() >= above.bottom() - 1.0);
     let response = click(&mut panel, &ctx, &mut state, settings);
     assert_eq!(response.refine_all_normals_with_settings, Some(id));
-    assert_eq!(response.refine_all_normals, None);
+    assert_eq!(response.run_op, None);
 
     state.open_refine_all_normals(id);
     assert_eq!(
@@ -4463,8 +4464,9 @@ fn the_refine_submenus_settings_entry_asks_for_the_dialog() {
 /// run on, and that clicking it reports nothing.
 fn assert_refine_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
     let node = state.node(id).expect("loaded");
-    let refusal = crate::state::edits::refine_refusal(node, state.busy_refusal(id).as_deref())
-        .expect("the entry is refused");
+    let op = ConfiguredOp::at_defaults(&sfmtool_ops::RefineAllNormals);
+    let refusal =
+        op_refusal(node, state.busy_refusal(id).as_deref(), &op).expect("the entry is refused");
     assert!(refusal.contains(why), "{refusal}");
     let (mut panel, ctx) = settled(state);
     open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
@@ -4473,7 +4475,7 @@ fn assert_refine_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why
         "the entry was hidden rather than greyed"
     );
     let response = click(&mut panel, &ctx, state, row_id(id, "refine_all_normals"));
-    assert_eq!(response.refine_all_normals, None, "the entry was live");
+    assert_eq!(response.run_op, None, "the entry was live");
 }
 
 /// It is greyed by the refit's reasons in the refit's order: on a node whose
@@ -4484,7 +4486,7 @@ fn assert_refine_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why
 fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
     let mut state = keypointless_shoot();
     let id = state.scene[0].id;
-    assert_refine_entry_dead(&mut state, id, "Convert to Embedded Patches");
+    assert_refine_entry_dead(&mut state, id, "convert it to embedded patches");
 
     let mut state = resectable_scene();
     let id = state.scene[0].id;
@@ -4656,7 +4658,7 @@ fn the_expand_entry_is_live_on_a_node_with_patch_frames_and_opens_its_dialog() {
         .unwrap_or_else(|| {
             panic!(
                 "the reconstruction row's menu offered no {}",
-                super::menus::EXPAND_ALL_TRACK_VIEWS
+                "Expand All Track Views..."
             )
         });
     let below = panel
@@ -4676,15 +4678,15 @@ fn the_expand_entry_is_live_on_a_node_with_patch_frames_and_opens_its_dialog() {
         &mut state,
         row_id(id, "expand_all_track_views"),
     );
+    let (chosen, op) = response.open_op_settings.expect("the entry was dead");
     assert_eq!(
-        response.expand_all_track_views,
-        Some(id),
+        chosen, id,
         "the entry reported the selection rather than the row it was opened on"
     );
 
-    assert_eq!(state.expand_all_track_views_prompt.target(), None);
-    state.open_expand_all_track_views(id);
-    assert_eq!(state.expand_all_track_views_prompt.target(), Some(id));
+    state.open_op_settings(chosen, op);
+    let prompt = &state.op_settings_prompts["expand_all_track_views"];
+    assert_eq!(prompt.target(), Some(id));
     assert!(state.running_tasks().next().is_none(), "the entry ran");
 }
 
@@ -4692,8 +4694,9 @@ fn the_expand_entry_is_live_on_a_node_with_patch_frames_and_opens_its_dialog() {
 /// run on, and that clicking it reports nothing.
 fn assert_expand_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: &str) {
     let node = state.node(id).expect("loaded");
-    let refusal = crate::state::edits::expand_refusal(node, state.busy_refusal(id).as_deref())
-        .expect("the entry is refused");
+    let op = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
+    let refusal =
+        op_refusal(node, state.busy_refusal(id).as_deref(), &op).expect("the entry is refused");
     assert!(refusal.contains(why), "{refusal}");
     let (mut panel, ctx) = settled(state);
     open_context_menu(&mut panel, &ctx, state, row_id(id, "node_label"));
@@ -4709,7 +4712,7 @@ fn assert_expand_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why
         state,
         row_id(id, "expand_all_track_views"),
     );
-    assert_eq!(response.expand_all_track_views, None, "the entry was live");
+    assert!(response.open_op_settings.is_none(), "the entry was live");
 }
 
 /// It is greyed, with the gate's sentence, for the refit's reasons: a node
@@ -4720,7 +4723,7 @@ fn assert_expand_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why
 fn the_expand_entry_is_greyed_without_keypoints_or_patch_frames_and_while_busy() {
     let mut state = keypointless_shoot();
     let id = state.scene[0].id;
-    assert_expand_entry_dead(&mut state, id, "Convert to Embedded Patches");
+    assert_expand_entry_dead(&mut state, id, "convert it to embedded patches");
 
     let mut state = resectable_scene();
     let id = state.scene[0].id;
@@ -4815,15 +4818,13 @@ fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
 /// Every registered op has an entry on the reconstruction row's menu, or this
 /// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
 /// has a row keyed by its id; an op with a path of its own is listed here
-/// with the row it has.
+/// with why it has none.
 #[test]
 fn every_op_is_on_the_menu_or_says_why_not() {
     const ONE_TRACK: &str = "it turns one track on the bench, from Track View's toolbar";
     let own_path = [
-        ("grown_plane_normal", Err(ONE_TRACK)),
-        ("masked_plane_normal", Err(ONE_TRACK)),
-        ("refine_all_normals", Ok("refine_all_normals")),
-        ("expand_all_track_views", Ok("expand_all_track_views")),
+        ("grown_plane_normal", ONE_TRACK),
+        ("masked_plane_normal", ONE_TRACK),
     ];
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
@@ -4838,10 +4839,9 @@ fn every_op_is_on_the_menu_or_says_why_not() {
         listed += usize::from(own.is_some());
         let taken = crate::state::edits::operation_of(*op).is_ok();
         assert_ne!(taken, own.is_some(), "{op_id} is to be on one path");
-        match own.map(|(_, row)| *row) {
+        match own.map(|(_, why)| *why) {
             None => assert!(drawn(op_id), "{op_id} has no entry"),
-            Some(Ok(row)) => assert!(drawn(row), "{op_id} has no entry {row}"),
-            Some(Err(why)) => {
+            Some(why) => {
                 assert!(!drawn(op_id), "{op_id} has an entry, though {why}");
                 assert_eq!(op.inputs()[0].object_type.name(), "track", "{op_id}: {why}");
             }

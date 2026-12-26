@@ -198,8 +198,8 @@ pub(crate) struct Operation {
 | Build mipmaps | fast | no; it pushes no version (it writes mip level files and fills the photograph cache), and it runs on a locked node (§ "Quiet tasks") | yes |
 
 An op that `AppState::start_op` runs ([../ops.md](../ops.md) § "The surfaces")
-finds its operation by the op's id, through `Operation::of_op`. Prune covered
-observations is the one such operation.
+finds its operation by the op's id, through `Operation::of_op`. These are Refine
+all normals, Expand all track views and Prune covered observations.
 
 The **slow queue** holds the operations whose cost grows with the whole
 reconstruction and that use every core, Build SIFT files and Build index files
@@ -1246,7 +1246,8 @@ polls the flag in the same places, the core polling inside
 point and inside the point's steps, and turns the op's
 `OpError::Cancelled` into `Finished::Cancelled`. A photograph
 that cannot be read fails it in its `decode images` phase. A run that adds
-no observation lands as `Finished::NoChange`.
+no observation lands as `Finished::RanOp`, as one that adds some does, and makes a
+version that shares the reconstruction of the one before it.
 
 `Fill surface gaps` reports the same `decode images` and `materialise`, then
 the core run's `find sites` (which counts the candidate pairs),
@@ -1510,6 +1511,9 @@ pub(crate) enum Finished {
     /// The files an open read, each with what it filled in for display or
     /// the sentence saying why it could not be read. Appended in order.
     Opened(Vec<OpenedFile>),
+    /// A run of an op ([../ops.md](../ops.md) § "The surfaces"): the next value
+    /// or that the input is unchanged, and the values. A version either way.
+    RanOp(Box<RanOp>),
     /// The kernel ran to its end and found nothing to change.
     NoChange(String),
     Cancelled,
@@ -1623,10 +1627,13 @@ answers with the id itself.
 `AppState::finished_tasks`, oldest first, and so are the tasks cancelled before
 they started, with no cost and no transcript. Each is a `FinishedTask` holding its
 id, operation, label, cost, transcript and outcome, and `changed`, whether it
-pushed a version of its node: false for a run that ended in `NoChange` as well
+pushed a version of its node, and for a run of an op whether that version has
+another reconstruction than the one before it: false for a run that ended in
+`NoChange` and for an op's that left its input unchanged, as well
 as for one that was refused or cancelled, which is how an edit's reply answers
-`changed: false` for a run that succeeded without changing anything. It also
-holds `cancelled`, whether it ended because it was cancelled, while it ran or
+`changed: false` for a run that succeeded without changing anything. For a run of
+an op it holds `op_values`, the values of the whole run, which the reply gives. It
+also holds `cancelled`, whether it ended because it was cancelled, while it ran or
 while it waited, since the outcome is an `Err` for a cancellation and a refusal
 alike; `FinishedTask::ended` reads the two as one `Ended` (`Done`, `Cancelled`
 or `Failed`), which is what the panel marks a finished task with. For an open

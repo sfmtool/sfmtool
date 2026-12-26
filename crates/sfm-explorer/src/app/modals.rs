@@ -76,10 +76,15 @@ pub(super) fn show(root_ui: &mut egui::Ui, parts: &mut UiParts<'_>, requests: &m
 
     // The dialog of a normal step's settings, over every point of a
     // reconstruction or over one bench track, and the step it starts.
-    app_state.show_normal_settings(root_ui.ctx());
-
-    // The Expand All Track Views dialog, and the edit it starts.
-    app_state.show_expand_all_track_views(root_ui.ctx());
+    // A camera held in hand on the reconstruction is ended by `Run` first.
+    let moved = app_state.show_normal_settings(root_ui.ctx(), viewer_3d);
+    forget_selected(
+        moved,
+        image_browser,
+        image_detail,
+        track_view,
+        intrinsics_detail,
+    );
 
     // The settings dialogs of the ops, and the edits they start.
     // A camera held in hand on the node is ended by `Run` first.

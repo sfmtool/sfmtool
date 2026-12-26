@@ -499,12 +499,13 @@ fixed-height for virtualization.
   deletes no point and creates none, and reads every photograph the points
   observe. It sits directly under `Refit All Points`, which moves each point
   and keeps the way it faces where this turns each patch and keeps its centre.
-  It is greyed for the refit's reasons in the refit's order, in sentences that
-  name its own work, as a plain entry rather than a submenu, as `Align to` is;
-  the gate is `state::edits::refine_refusal`, which the wire's
-  `refine_all_normals` and the operation itself also ask. Whether every
+  It is greyed for the refit's reasons in the refit's order, in the op's
+  sentences, as a plain entry rather than a submenu, as `Align to` is;
+  the gate is `state::edits::op_refusal`, which the dialog, the wire's
+  `refine_all_normals` and the start of the run also ask. Whether every
   photograph can be read is not asked by the gate; the operation refuses it on
-  the worker.
+  the worker. A run that writes no point makes a version that holds the same
+  reconstruction, labelled with what the run found.
 - **`Fill Surface Gaps`** adds a measured patch, a fill-in, between each pair
   of the node's neighbouring patch surfaces that look like one surface and
   overlap little, as new points after the node's own, as the node's next
@@ -535,11 +536,12 @@ fixed-height for virtualization.
   settings, the property sheet of the params of the op Expand All Track Views
   ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly
   under `Fill Surface Gaps`, which adds points where this adds observations.
-  It is greyed for the refit's reasons in the refit's order, in sentences
-  that name its own work; the gate is `state::edits::expand_refusal`, which
-  the dialog, the wire's `expand_all_track_views` and the operation itself
-  also ask. A run that adds no observation pushes no version and says so in
-  the Action Log.
+  It is the entry `show_op_entry` draws for an op, as the next one is, so its
+  name and hover text are the op's. It is greyed for the refit's reasons in the
+  refit's order, in the op's sentences; the gate is `state::edits::op_refusal`,
+  which the dialog, the wire's `expand_all_track_views` and the start of the run
+  also ask. A run that adds no observation makes a version that holds the same
+  reconstruction, labelled with what the run found.
 - **`Prune Covered Observations...`** retires every observation of the node a
   finer tracked one covers in the same photograph, and drops the points left
   with too few, as the node's next version and on a worker thread
@@ -559,7 +561,8 @@ fixed-height for virtualization.
   `state::edits::op_refusal`, which the dialog, the wire's
   `prune_covered_observations` and the start of the run also ask, so the greyed
   entry and a call that asks anyway give one answer. A prune that finds nothing
-  covered pushes no version and says so in the Action Log.
+  covered makes a version that holds the same reconstruction, labelled with what
+  the run found.
 - **`Add Images...`** adds photographs of the node's workspace to it as images
   without poses, as the node's next version and on a worker thread
   ([edits/add-images.md](edits/add-images.md)). It acts on the node the menu

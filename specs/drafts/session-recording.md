@@ -206,7 +206,9 @@ An edit that runs on a background worker pushes its version when the task
 lands. Its record is written then, as its Action Log entry is. A cancelled
 task, a refused edit and an edit that found nothing to do push no version, so
 they are not edits of the recording. They can be kept as context
-([Context records](#proposal-context-records)).
+([Context records](#proposal-context-records)). A run of an op that found nothing
+to do is an edit: it pushes a version, which holds the reconstruction of the one
+before it ([ops.md](../ops.md#the-surfaces)).
 
 Some steps happen without being asked for. An MCP edit on a node where a person
 holds a camera commits that camera first, and an edit on a node with a camera

@@ -91,7 +91,8 @@ pressing `Z` with another image selected, selecting anything in another node
 however the selection is made (a Scene tree row, a frustum or a dot in the 3D
 view, an MCP selection tool, opening a file, which selects its node), closing
 the node, `Sort Images by Name` or the image menu's `Delete Image` on it, the
-`Run` of the settings dialog of an op (`Prune Covered Observations...`) on it, an
+`Run` of the settings dialog of an op (`Prune Covered Observations...`) or of the
+normal steps (`Refine All Normals ▸ With Settings...`) on it, an
 MCP tool that edits it and an MCP `set_view` that leaves camera
 view (a fit, a look-through, a placement or an explicit exit; a field-of-view
 change keeps camera view and so keeps the lock, as the zoom controls do),

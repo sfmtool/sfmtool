@@ -24,9 +24,8 @@ and accepted, its agreement with its neighbours, the report and the
 settings),
 [../../cli/reconstruction/xform/fill-surface-gaps-command.md](../../cli/reconstruction/xform/fill-surface-gaps-command.md)
 (the same operation as an `sfm xform` step),
-[refine-all-normals.md](refine-all-normals.md) (the entry above it, which this
-one is built as, and whose *Masked Plane* measures the patch surfaces this one
-reads), [../scene-graph.md](../scene-graph.md) (the reconstruction row's
+[refine-all-normals.md](refine-all-normals.md) (the entry above it, whose
+*Masked Plane* measures the patch surfaces this one reads), [../scene-graph.md](../scene-graph.md) (the reconstruction row's
 menu), [../background-tasks.md](../background-tasks.md) (the worker),
 [../mcp-server.md](../mcp-server.md) § "`fill_surface_gaps`" and
 § "`get_fill_surface_gaps_report`" (the wire), [README.md](README.md) (the
@@ -123,8 +122,8 @@ cancellable, `Kind::Edit`, on the slow queue, locking the node), started by
 `AppState::start_fill_surface_gaps` with the job
 `AppState::fill_surface_gaps_job`, both in
 [`fill_surface_gaps.rs`](../../../crates/sfm-explorer/src/state/edits/fill_surface_gaps.rs).
-The job is Refine All Normals' with the core call swapped
-([refine-all-normals.md](refine-all-normals.md) § "Mechanism"). On the GUI
+The job is Refit All Points' with the core call swapped
+([refit-all-points.md](refit-all-points.md) § "Mechanism"). On the GUI
 thread it asks the gate, has the options checked by
 `FillSurfaceGapsOptions::check`, so a setting the run does not take is refused
 before a photograph is read, clones the value at the cursor and builds a

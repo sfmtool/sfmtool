@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! An op run through [`AppState::start_op`]: the reconstruction core gives as
-//! one version, none for a run that changes nothing or is cancelled, pending
-//! edits merged with the selection following the op's map, and the refusals.
-//! Prune Covered Observations is the op, as the one this path takes so far.
+//! one version, one that shares the reconstruction for a run that changes
+//! nothing, none for a cancelled run, pending edits merged with the selection
+//! following the op's map, and the refusals. Prune Covered Observations is the
+//! op here; the ops that read photographs have a module each.
 
 use std::sync::Arc;
 
@@ -15,6 +16,13 @@ use sfmtool_core::reconstruction::prune_covered::{
 use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{registry, PruneCoveredObservations};
+
+mod expand_all_track_views;
+mod refine_all_normals;
+
+pub(crate) use expand_all_track_views::expand_state;
+#[cfg(feature = "mcp")]
+pub(crate) use refine_all_normals::unturnable_state;
 
 use super::*;
 use crate::action_log::Entry;
@@ -84,23 +92,40 @@ fn a_run_pushes_the_reconstruction_core_gives_as_one_version() {
     assert!(outcome.contains("observations retired"), "{outcome}");
 }
 
+/// Its version is labelled with the sentence and has the reconstruction of the
+/// one before it, so a clean node stays clean and the selection is where it
+/// was; one Undo takes back the run and no more.
 #[test]
-fn a_run_that_changes_nothing_pushes_no_version() {
+fn a_run_that_changes_nothing_pushes_a_version_of_the_same_reconstruction() {
     let (mut state, id) = prunable_state();
+    let before = Arc::clone(&state.scene[0].edited().base);
+    let selected = Some(PointRef::new(id, 2));
+    state.selected_point = selected;
     // A footprint of a fiftieth of the projected radius reaches nothing.
     state
         .start_op(id, &prune(json!({ "footprint_fraction": 0.02 })))
         .expect("the fixture carries frames, pixels and poses");
     state.finish_background_tasks();
 
-    assert_eq!(versions(&state), 1);
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
-    assert_eq!(
-        entry.text,
-        "Pruned covered observations in run_a: no effect, no observation is covered by a finer \
-         one"
-    );
+    let said = "Pruned covered observations in run_a: no effect, no observation is covered by a \
+                finer one";
+    let history = &state.scene[0].history;
+    let [from, to] = [0, 1].map(|at| history.versions()[at].serial);
+    assert_eq!(entry.text, format!("{said} ({from} \u{2192} {to})"));
+    let labels: Vec<_> = history.versions().iter().map(|v| v.label.clone()).collect();
+    assert_eq!(labels.len(), 2);
+    assert_eq!(labels[1], said);
+    let version = history.current_version();
+    assert_eq!(version.document_serial, history.versions()[0].serial);
+    assert!(Arc::ptr_eq(&before, &state.scene[0].edited().base));
+    assert!(!history.is_dirty());
+    assert_eq!(state.selected_point, selected);
+
+    state.undo(id).expect("the run to take back");
+    let undone = state.undo(id);
+    assert!(undone.is_err(), "one run made two versions");
 }
 
 #[test]
@@ -176,23 +201,17 @@ fn a_refused_run_says_why_in_the_op_s_words() {
     assert_eq!(busy.as_deref(), Some("run_a is busy"));
 }
 
-/// An op this path does not take is refused by what it declares, before its
-/// own check: one that takes a track, and one that reads photographs, on a
-/// node where the op's own check passes.
+/// An op this path does not take is refused by the ports it declares, before
+/// its own check: one that takes a track.
 #[test]
 fn an_op_is_refused_by_what_it_declares() {
     let (mut state, id) = prunable_state();
-    for (op_id, why) in [
-        ("grown_plane_normal", "one reconstruction"),
-        ("expand_all_track_views", "reads photographs"),
-    ] {
-        let op = registry::op(op_id).expect("registered");
-        let refused = operation_of(op).expect_err("not taken");
-        assert!(refused.contains(why), "{op_id}: {refused}");
-        let op = ConfiguredOp::at_defaults(op);
-        let refusal = op_refusal(&state.scene[0], None, &op);
-        assert_eq!(refusal.as_deref(), Some(refused), "{op_id}");
-        assert!(state.start_op(id, &op).is_err(), "{op_id}");
-    }
+    let op = registry::op("grown_plane_normal").expect("registered");
+    let refused = operation_of(op).expect_err("not taken");
+    assert!(refused.contains("one reconstruction"), "{refused}");
+    let op = ConfiguredOp::at_defaults(op);
+    let refusal = op_refusal(&state.scene[0], None, &op);
+    assert_eq!(refusal.as_deref(), Some(refused));
+    assert!(state.start_op(id, &op).is_err());
     assert!(state.running_tasks().next().is_none());
 }

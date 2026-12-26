@@ -55,7 +55,7 @@ pub(crate) fn refit_refusal(node: &crate::scene::SceneNode, busy: Option<&str>) 
 }
 
 /// The gate a whole-value run of a bench step over every point shares, Refit
-/// All Points' and Refine All Normals' alike: the busy sentence, then
+/// All Points' and Fill Surface Gaps' alike: the busy sentence, then
 /// `no_keypoints` where the observations carry no inline keypoint, then
 /// `no_frames` where the points carry no patch frame, then no posed image.
 /// Each run's own function supplies the two sentences that name what it

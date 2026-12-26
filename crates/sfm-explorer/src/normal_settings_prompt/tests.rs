@@ -73,7 +73,11 @@ impl Open {
         } = self;
         let now = TargetNow {
             label: node.label.clone(),
-            refusal: crate::state::edits::refine_refusal(node, busy.as_deref()),
+            refusal: op_refusal(
+                node,
+                busy.as_deref(),
+                &ConfiguredOp::at_defaults(&RefineAllNormals),
+            ),
         };
         act(driver, &mut |ui| {
             if let Some(got) = prompt.show(ui.ctx(), Some(&now)) {
@@ -682,6 +686,8 @@ fn the_dialog_keeps_its_height_during_a_press() {
 struct OnTrack {
     driver: FormDriver,
     state: AppState,
+    viewer: Viewer3D,
+    moved: Option<ReconId>,
     id: ReconId,
     label: String,
 }
@@ -692,6 +698,8 @@ impl OnTrack {
         let mut on = Self {
             driver: FormDriver::new(LARGE),
             state,
+            viewer: Viewer3D::new(),
+            moved: None,
             id,
             label,
         };
@@ -712,8 +720,16 @@ impl OnTrack {
     }
 
     fn with(&mut self, act: impl FnOnce(&mut FormDriver, &mut dyn FnMut(&mut egui::Ui))) {
-        let Self { driver, state, .. } = self;
-        act(driver, &mut |ui| state.show_normal_settings(ui.ctx()));
+        let Self {
+            driver,
+            state,
+            viewer,
+            moved,
+            ..
+        } = self;
+        act(driver, &mut |ui| {
+            *moved = state.show_normal_settings(ui.ctx(), viewer).or(*moved);
+        });
     }
 
     fn settle(&mut self) {
@@ -902,4 +918,45 @@ fn the_two_targets_share_the_settings_and_the_dialog() {
     let form = on.state.normal_settings_prompt.form.as_ref().unwrap();
     let set = step("masked_plane_normal", json!({ "resolution": 32 }));
     assert_eq!(form.made, Ok(set));
+}
+
+/// On a reconstruction `Run` ends a camera held in hand on it first, as `Run`
+/// of every op's dialog does, and starts Refine All Normals on the version with
+/// the pose the hand left.
+#[test]
+fn run_on_a_reconstruction_commits_a_camera_held_in_hand_first() {
+    let mut state = AppState::new();
+    state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
+    let id = state.scene[0].id;
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    let image = crate::scene::ImageRef::new(id, 1);
+    state.select_image(Some(image));
+    viewer
+        .jump_to_camera_view(image, &state.scene[0])
+        .expect("a posed image is looked through");
+    crate::camera_lock::enter(&mut viewer, &mut state).expect("camera view of a posed image");
+    viewer.camera.nodal_pan(50.0, 0.0);
+
+    state.open_refine_all_normals(id);
+    let mut driver = FormDriver::new(LARGE);
+    let mut moved = None;
+    let mut draw = |ui: &mut egui::Ui| {
+        moved = state.show_normal_settings(ui.ctx(), &mut viewer).or(moved);
+    };
+    for _ in 0..3 {
+        driver.frame(Vec::new(), &mut draw);
+    }
+    driver.click(Role::Button, "Run", &mut draw);
+
+    assert_eq!(moved, Some(id));
+    assert!(viewer.camera_lock.is_none(), "the lock survived");
+    assert_eq!(state.scene[0].history.versions().len(), 2);
+    let running = state.running_tasks().next();
+    assert_eq!(
+        running.map(|task| task.operation.name),
+        Some("Refine all normals")
+    );
+    state.cancel_background_tasks();
+    state.finish_background_tasks();
 }

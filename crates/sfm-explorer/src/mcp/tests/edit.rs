@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::state::edits::ConfiguredOp;
 
 // ── The editing surface ─────────────────────────────────────────────────
 //
@@ -45,6 +46,12 @@ pub(super) fn editable() -> (AppState, Viewer3D) {
 /// How many versions `run_a` holds.
 pub(super) fn version_count(state: &AppState) -> usize {
     state.scene[0].history.versions().len()
+}
+
+/// The serial of the first node's newest version, as the wire spells it.
+fn newest_serial(state: &AppState) -> String {
+    let newest = state.scene[0].history.versions().last();
+    newest.expect("a version").serial.to_string()
 }
 
 /// The Action Log's rows, oldest first, as `(actor, failed, text)`.
@@ -558,17 +565,20 @@ fn refine_all_normals_defers_and_comes_back_with_a_version() {
     assert!(report.contains("finite points turned"), "{report}");
 }
 
-/// A refinement that turns no normal answers `changed: false` at the version
-/// the node still stands at, a version of pending point deletions.
+/// A refinement that turns no normal answers `changed: false` at the version it
+/// made, which holds the reconstruction of the one before it, a version of
+/// pending point deletions.
 #[test]
 fn refine_all_normals_that_turns_nothing_answers_changed_false() {
     let (mut state, _, _) = crate::state::edits::unturnable_state();
-    let standing = state.scene[0].history.current_version().label.clone();
     let reply = refined(&mut state, Some(json!({ "op": "grown_plane_normal" })));
-    assert_eq!(version_count(&state), 2);
+    assert_eq!(version_count(&state), 3);
     assert_eq!(reply["changed"], json!(false), "{reply}");
-    assert_eq!(reply["label"], json!(standing), "{reply}");
+    assert_eq!(reply["serial"], json!(newest_serial(&state)), "{reply}");
+    assert_eq!(reply["values"]["turned"], json!(0), "{reply}");
     let report = reply["report"].as_str().expect("a report");
+    let label = reply["label"].as_str().expect("a label");
+    assert!(report.starts_with(label), "{label} in {report}");
     assert!(
         report.starts_with("Refined the normals of demo with the grown-plane normal: 0 of "),
         "{report}"
@@ -578,39 +588,42 @@ fn refine_all_normals_that_turns_nothing_answers_changed_false() {
 /// `normal` chooses the step, as for `fit_bench_track_normal`; with none it
 /// is the masked-plane normal at its defaults. Every normal op is taken, and
 /// an old method name is refused with the ops there are. What each step's run
-/// writes is the edit's tests' (`state/edits/refine_all_normals/tests.rs`).
+/// writes is the edit's tests' (`state/edits/run_op/tests/refine_all_normals.rs`).
 #[test]
 fn refine_all_normals_parses_the_step_normal_names() {
     use crate::normal_step::NormalStep;
     let parse = |args: serde_json::Value| {
         tools::parse("refine_all_normals", args.as_object()).map(|command| match command {
-            Command::RefineAllNormals { step, .. } => step,
+            Command::RunOp { op, .. } => {
+                assert_eq!(op.id(), "refine_all_normals");
+                op
+            }
             other => panic!("not a refinement: {other:?}"),
         })
     };
     let step = |args| parse(args).unwrap_or_else(|e| panic!("{e}"));
+    let refine = |normal: Value| {
+        let op = &sfmtool_ops::RefineAllNormals;
+        ConfiguredOp::new(op, json!({ "normal": normal })).expect("taken")
+    };
     assert_eq!(
         step(json!({ "reconstruction_label": "demo" })),
-        NormalStep::masked_plane()
+        NormalStep::masked_plane().refine_all().expect("taken")
     );
     for member in sfmtool_ops::registry::TRACK_NORMAL {
         let id = member.op.id();
         let named = step(json!({ "reconstruction_label": "demo", "normal": { "op": id } }));
-        assert_eq!(
-            named.noun().replace(['-', ' '], "_"),
-            id,
-            "{id} parsed as another step"
-        );
+        assert_eq!(named, refine(json!({ "op": id, "params": {} })));
     }
     let coloured = step(json!({
         "reconstruction_label": "demo",
         "normal": { "op": "masked_plane_normal", "params": { "colour_reading": true } },
     }));
-    assert!(coloured.configured().expect("taken").colour_reading());
-    assert!(!NormalStep::masked_plane()
-        .configured()
-        .expect("taken")
-        .colour_reading());
+    assert_eq!(
+        coloured,
+        refine(json!({ "op": "masked_plane_normal", "params": { "colour_reading": true } }))
+    );
+    assert_ne!(coloured, refine(json!({ "op": "masked_plane_normal" })));
 
     let refused = parse(json!({
         "reconstruction_label": "demo",
@@ -659,7 +672,7 @@ fn refine_all_normals_is_refused_without_patch_frames() {
 /// version it comes back with is the node's next one, its report the Action
 /// Log's sentence with the run's counts, and the value holds the observations
 /// the report says were added. A second call, which finds nothing to add,
-/// answers with the version the node stands at and `changed: false`.
+/// answers with a version of the same reconstruction and `changed: false`.
 #[test]
 fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
     let (mut state, _, _) = crate::state::edits::expand_state();
@@ -708,13 +721,19 @@ fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
     for said in [" of 6 points (", " candidate"] {
         assert!(report.contains(said), "{report}");
     }
-    let version = reply["serial"].clone();
-    assert!(version.is_string(), "{reply}");
+    // The values are the report's, with only the count of the statuses.
+    assert_eq!(reply["serial"], json!(newest_serial(&state)), "{reply}");
+    assert_eq!(reply["values"]["added"], json!(added), "{reply}");
+    assert_eq!(reply["values"]["points"], json!({ "count": 6 }), "{reply}");
+    // The node holds no SIFT index, and the run says so.
+    let skipped = &reply["values"]["sift_index_skipped"];
+    assert_eq!(*skipped, json!("no_file"), "{reply}");
 
     let again = call(&mut state);
-    assert_eq!(version_count(&state), 2, "{again}");
+    assert_eq!(version_count(&state), 3, "{again}");
     assert_eq!(again["changed"], json!(false), "{again}");
-    assert_eq!(again["serial"], version, "{again}");
+    assert_eq!(again["serial"], json!(newest_serial(&state)), "{again}");
+    assert_eq!(again["values"]["added"], json!(0), "{again}");
     let report = again["report"].as_str().expect("a report");
     assert!(
         report.starts_with("Expanded the track views of demo: added 0 observations to 0 of 6 "),
@@ -727,14 +746,16 @@ fn expand_all_track_views_adds_observations_and_comes_back_with_a_version() {
 /// path under the arguments, as is every source of views switched off.
 #[test]
 fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
-    use sfmtool_core::bench::ExpandTrackViewsOptions;
     let parse = |args: serde_json::Value| {
         tools::parse("expand_all_track_views", args.as_object()).map(|command| match command {
-            Command::ExpandAllTrackViews { params, .. } => params,
+            Command::RunOp { op, .. } => {
+                assert_eq!(op.id(), "expand_all_track_views");
+                op
+            }
             other => panic!("not an expansion: {other:?}"),
         })
     };
-    let defaults = ExpandTrackViewsOptions::default();
+    let defaults = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
     assert_eq!(
         parse(json!({ "reconstruction_label": "demo" })).expect("taken"),
         defaults
@@ -744,8 +765,10 @@ fn expand_all_track_views_parses_its_op_s_params_and_refuses_by_path() {
         "geometry": { "min_relative_zncc": 0.5 },
     }))
     .expect("taken");
-    assert_eq!(set.geometry.min_relative_zncc, 0.5);
-    assert!(set.geometry.enabled);
+    let params = json!({ "geometry": { "min_relative_zncc": 0.5 } });
+    let expected = ConfiguredOp::new(&sfmtool_ops::ExpandAllTrackViews, params);
+    assert_eq!(set, expected.expect("taken"));
+    assert_ne!(set, defaults);
 
     let off = parse(json!({
         "reconstruction_label": "demo",
@@ -876,12 +899,13 @@ fn an_op_s_tool_defers_and_comes_back_with_the_version_core_gives() {
 }
 
 /// A run of an op that changes nothing answers `changed: false` at the version
-/// the node still stands at.
+/// it made, which holds the reconstruction of the one before it.
 #[test]
 fn an_op_s_tool_that_changes_nothing_answers_changed_false() {
     let (state, reply) = pruned(json!({ "footprint_fraction": 0.02 }));
-    assert_eq!(version_count(&state), 1);
+    assert_eq!(version_count(&state), 2);
     assert_eq!(reply["changed"], json!(false), "{reply}");
+    assert_eq!(reply["serial"], json!(newest_serial(&state)), "{reply}");
     let report = reply["report"].as_str().expect("a report");
     assert!(report.contains("no effect"), "{report}");
 }
