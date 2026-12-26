@@ -505,7 +505,7 @@ go. These would remain:
 | Reason | When |
 |--------|------|
 | `NotBuilt` | the cache may not build, and there is no index with the key of these images |
-| `NoFeatures` | no image has a `.sift` file and none can be extracted here: the reconstruction records another feature tool than `sfmtool`, or version 1 settings |
+| `NoFeatures` | no image has a `.sift` file, and the run extracts none: the cache may not build, or the reconstruction records another feature tool than `sfmtool`, or version 1 settings |
 | `NotWritable` | the files cannot be written, as in a read-only workspace |
 
 A `.sift` file extracted again is not a reason any more. The run finds or builds
@@ -704,7 +704,9 @@ section of the archive formats with XXH3-128, writes a digest as 32 hex digits
 
 Why these parts:
 
-- **The reconstruction's settings, not the workspace file's.** A `.sfmr` holds a
+- **The reconstruction's settings, not the workspace file's.** The maintainer's
+  words are "the workspace sift properties", and taking the reconstruction's copy
+  of them is this draft's choice, since the two can differ. A `.sfmr` holds a
   copy of the settings it was made with, and its `.sift` files are found by that
   copy. After `sfm ws init --force` with other settings the workspace file names
   another folder, while the reconstruction still reads the old one.
@@ -927,10 +929,13 @@ and [mipmaps.md § "How a mipmap is made"](../core/camera/mipmaps.md#how-a-mipma
   request would change what the reconstruction says. `sfm sift --extract` remains
   the way to do that.
 - **Another feature tool cannot be built for.** Where the reconstruction records
-  `colmap` or `opencv`, or version 1 settings, the images without a `.sift` file
-  are left out, and with no `.sift` file at all the answer is `NoFeatures`. The run
-  should then name `sfm sift --extract`. The cache does not switch the record, as
-  the viewer's entry does today, because that changes the reconstruction.
+  `colmap`, `opencv` or `sfmtool-undistort`, or version 1 settings, the images
+  without a `.sift` file are left out, and with no `.sift` file at all the answer is
+  `NoFeatures`. For `colmap` and `opencv` the run should then name
+  `sfm sift --extract`, which extracts with the workspace file's settings and so
+  helps only where those are still the reconstruction's. The cache does not switch
+  the record, as the viewer's entry does today, because that changes the
+  reconstruction.
 - **A photograph that cannot be read fails the run**, naming it, as the read of
   the photographs does.
 - **It is asked for between parallel passes**, never by the workers of one, since
@@ -1013,7 +1018,7 @@ sentences that send a person to the entries, such as *Resect Image*'s refusal, g
 with them
 ([gui/index-files.md](../gui/index-files.md#naming-the-first-missing-step)).
 
-Removing these is doubtful, and the first three are
+Four points bear on the list, and the first three are
 [open questions](#open-questions):
 
 - **The switch to `sfmtool`** changes the reconstruction's record, as a version

@@ -196,8 +196,8 @@ The maintainer has since decided that an index is identified by its set of
 images, so for the SIFT index the key and place in
 [workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
 stand in place of the ones below; the filtered search and the clusters file's
-place are open there. The maintainer has also decided that a step builds a
-missing index itself, which removes *Build Index Files*.
+place are open there. The maintainer has also decided that a run builds a missing
+index itself, and that draft proposes to remove *Build Index Files* for that reason.
 
 - **Where they live.** A workspace's index files are under
   `<workspace>/indexes/`, named after the last component of the feature folder
