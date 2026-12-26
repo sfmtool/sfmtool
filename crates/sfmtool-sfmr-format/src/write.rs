@@ -14,6 +14,7 @@ use sfmtool_archive_io::{
     format_hash, json_entry_bytes, row_major_bytes, row_major_elements, write_binary_entry,
     write_json_entry,
 };
+use sfmtool_progress::Progress;
 
 use crate::depth_stats::{compute_depth_statistics, DepthStatsResult};
 use crate::entries::{self, ReadingColumn};
@@ -419,6 +420,8 @@ fn write_sfmr_into<S: EntrySink>(
                 &data.positions_xyzw,
                 &data.image_indexes,
                 &data.point_indexes,
+                // A write takes no `Progress` to pass on.
+                &Progress::none(),
             )?)
         };
     let (depth_statistics, normals_xyz, observed_depth_histogram_counts) = match &recomputed {

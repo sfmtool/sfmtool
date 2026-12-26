@@ -251,31 +251,60 @@ impl PySfmrReconstruction {
     /// Args:
     ///     workspace_dir: Resolved workspace directory path.
     ///     data: Dict with the same keys as `write_sfmr` expects.
+    ///     progress: A :class:`sfmtool.progress.Progress` that receives the
+    ///         phase ``keypoints``, with a count of ``image``, each
+    ///         ``.sift`` file read, when the inline keypoints are read from
+    ///         them, and the phase ``Compute depth statistics``, with a count
+    ///         of the ``images`` whose statistics are done. Cancelling it stops
+    ///         the call in either phase and before the reprojection errors,
+    ///         which are not counted or stopped once they have begun. The GIL
+    ///         is released once the dict has been read.
     ///
     /// Raises:
     ///     ValueError: a column does not have the length its ``metadata`` count
     ///         gives, or names a camera, image or point that is not there, or
     ///         ``observation_counts`` is not each point's number of track rows.
     ///         The message names the column and the row.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
     #[staticmethod]
+    #[pyo3(signature = (workspace_dir, data, *, progress = None))]
     fn from_data(
         py: Python<'_>,
         workspace_dir: PathBuf,
         data: &Bound<'_, PyDict>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
     ) -> PyResult<Self> {
+        use crate::progress::{cancelled_err, run, Watch};
+        use sfmtool_core::reconstruction::SiftKeypointFill;
+
         let mut sfmr_data = parse_sfmr_data_from_dict(py, data, false)?;
         sfmr_data.workspace_dir = Some(workspace_dir.clone());
-        let mut inner = SfmrReconstruction::from_sfmr_data(sfmr_data)
-            .map_err(crate::format_errors::write_err)?;
-        inner.workspace_dir = workspace_dir;
-        // Every `sift_files` value carries its observations' pixels inline, as
-        // one read from a file does (`SfmrReconstruction::load`), when the
-        // `.sift` files can supply them.
-        inner.fill_keypoints_from_sift(&Progress::none());
-        inner
-            .recompute_depth_statistics()
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-        inner.recompute_point_errors().map_err(os_err)?;
+        let inner = run(py, progress.as_deref(), Watch::AtEvents, |progress| {
+            let mut inner = SfmrReconstruction::from_sfmr_data(sfmr_data)
+                .map_err(crate::format_errors::write_err)?;
+            inner.workspace_dir = workspace_dir;
+            let [p_keypoints, p_depths, _] = progress.split([0.7, 0.15, 0.15]);
+            // Every `sift_files` value carries its observations' pixels inline,
+            // as one read from a file does (`SfmrReconstruction::load`), when
+            // the `.sift` files can supply them.
+            let phase = p_keypoints.phase("keypoints");
+            match inner.fill_keypoints_from_sift(&phase) {
+                SiftKeypointFill::Filled | SiftKeypointFill::Unavailable { .. } => drop(phase),
+                SiftKeypointFill::AlreadyPresent
+                | SiftKeypointFill::NotSiftFiles
+                | SiftKeypointFill::Cancelled => phase.cancel(),
+            }
+            inner
+                .recompute_depth_statistics(&p_depths.phase("Compute depth statistics"))
+                .map_err(reconstruction_err)?;
+            progress.check_cancel().map_err(cancelled_err)?;
+            inner.recompute_point_errors().map_err(os_err)?;
+            progress.set_fraction(1.0);
+            Ok::<_, PyErr>(inner)
+        })??;
         Ok(Self::new(inner))
     }
 
@@ -2450,18 +2479,36 @@ impl PySfmrReconstruction {
     /// it keeps, and the per-image depth statistics are derived again; normals
     /// are kept. The COLMAP import runs this on every reconstruction it reads.
     ///
+    /// ``progress``, a :class:`sfmtool.progress.Progress`, receives a count of
+    /// the ``images`` whose ``.sift`` file is read, where there are no inline
+    /// keypoints, and then the phase ``Compute depth statistics``, with a count
+    /// of the ``images`` whose statistics are done. Cancelling it stops the
+    /// call. The GIL is released while it runs.
+    ///
     /// Returns:
     ///     ``(reconstruction, summary)``. ``summary`` is a dict of the counts
     ///     ``observations_dropped`` and ``points_changed``. A reconstruction
     ///     with no repeat observation is returned unchanged.
     ///
     /// Raises:
-    ///     IOError: A ``.sift`` file could not be read.
-    fn drop_repeat_observations(&self, py: Python<'_>) -> PyResult<(Self, Py<PyAny>)> {
+    ///     OSError: A ``.sift`` file could not be read.
+    ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+    ///     or ``progress``'s ``on_event`` raised while the call ran, which
+    ///     stops it.
+    ///     InterruptedError: when ``progress`` was cancelled.
+    #[pyo3(signature = (*, progress = None))]
+    fn drop_repeat_observations(
+        &self,
+        py: Python<'_>,
+        progress: Option<PyRef<'_, crate::progress::PyProgress>>,
+    ) -> PyResult<(Self, Py<PyAny>)> {
+        use crate::progress::{run, Watch};
+
         let recon = &self.inner;
-        let (inner, report) = py
-            .detach(|| recon.drop_repeat_observations(&Progress::none()))
-            .map_err(os_err)?;
+        let (inner, report) = run(py, progress.as_deref(), Watch::AtEvents, |p| {
+            recon.drop_repeat_observations(p)
+        })?
+        .map_err(reconstruction_err)?;
         let dict = PyDict::new(py);
         dict.set_item("observations_dropped", report.observations_dropped)?;
         dict.set_item("points_changed", report.points_changed)?;

@@ -172,10 +172,11 @@ The selection reports three phases, `Find eligible points`, `Order points`
 and `Select points`, with a count of the points walked in the third; the
 filter reports three, `Take out rows`, `Score points again`, with a count of
 the `images` whose `.sift` file is read, where there are no inline keypoints,
-and then of the `points` scored, and `Compute depth statistics`. Both are
+and then of the `points` scored, and `Compute depth statistics`, with a count
+of the `images` whose statistics are done. Both are
 cancelled through `progress`: the filter reads the flag before each phase,
-before each `.sift` read and between blocks of 65,536 observations of the
-points it scores. The bindings take a `sfmtool.progress.Progress`
+before each `.sift` read and between blocks of 65,536 observations, both of the
+points it scores and of the depth statistics. The bindings take a `sfmtool.progress.Progress`
 and run on the calling thread unless it has a handler
 ([python-progress.md § "How a binding takes it"](../../python-progress.md#how-a-binding-takes-it)).
 

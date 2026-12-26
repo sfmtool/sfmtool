@@ -495,7 +495,11 @@ def _drop_repeat_observations(recon):
     others are dropped, so every point is seen at most once per image. See
     ``specs/core/reconstruction/drop-repeat-observations.md``.
     """
-    cleaned, summary = recon.drop_repeat_observations()
+    from .._progress import _poll_counts
+
+    # Every few seconds, the images read or whose statistics are done so far.
+    with _poll_counts(print) as progress:
+        cleaned, summary = recon.drop_repeat_observations(progress=progress)
     if summary["observations_dropped"]:
         print(
             f"  Dropped {summary['observations_dropped']} repeat observation(s) "
@@ -510,9 +514,14 @@ def _finish_import(workspace_dir, sfmr_dict: dict, classify_infinity: bool):
     Repeat observations are dropped before points at infinity are classified,
     so the noise the classification measures is not raised by them.
     """
+    from .._progress import _poll_counts
     from .._sfmtool.reconstruction import SfmrReconstruction
 
-    recon = SfmrReconstruction.from_data(workspace_dir, sfmr_dict)
+    # Every few seconds, the images read or whose statistics are done so far.
+    with _poll_counts(print) as progress:
+        recon = SfmrReconstruction.from_data(
+            workspace_dir, sfmr_dict, progress=progress
+        )
     recon = _drop_repeat_observations(recon)
     if classify_infinity:
         recon = _detect_infinity_points(recon)

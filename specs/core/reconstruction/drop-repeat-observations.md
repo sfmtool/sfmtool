@@ -57,6 +57,14 @@ It fails only when a `.sift` file the pixels have to come from cannot be read
 (`ReconstructionError::SiftRead`), or when `progress` asks it to stop
 (`ReconstructionError::Cancelled`).
 
+`progress` receives a count of the `images` whose `.sift` file is read, where
+there are no inline keypoints, and then the phase `Compute depth statistics`,
+with a count of the `images` whose statistics are done. The cancel flag is read
+between stages, before each `.sift` read and between blocks of 65,536
+observations of the depth statistics. A value with no repeat reports no count
+and no phase. The binding takes a `sfmtool.progress.Progress`
+([python-progress.md](../../python-progress.md)).
+
 ## Which observation is kept
 
 For each point and each image in which its track holds more than one
@@ -110,7 +118,8 @@ reconstruction becomes an `SfmrReconstruction`, and both run this on the value
 `from_data` builds, before points at infinity are classified, so the noise that
 classification measures from the stored errors is not raised by the dropped
 observations. They print `Dropped N repeat observation(s) from M point(s)` when
-anything was dropped. Every `sfm solve` (incremental, global and rig), `sfm
+anything was dropped. While `from_data` or this runs, they print the newest count
+of images every 5 s. Every `sfm solve` (incremental, global and rig), `sfm
 from-colmap-bin` and `sfm densify` reaches it through them.
 
 The file's metadata does not record the count. Its `tool_options` holds the

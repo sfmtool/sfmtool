@@ -265,8 +265,9 @@ def undistort_reconstruction_images(
             ``<w>x<h> -> <w>x<h> (<kept>/<total> features)`` once its image
             and ``.sift`` file are written, and after it a count of the
             ``images`` undistorted. The output ``.sfmr`` is saved under it.
-            Cancelling it stops the run before the next image, or in the save,
-            with ``InterruptedError``; the files already written are left.
+            Cancelling it stops the run before the next image, or while the
+            output reconstruction is built or saved, with
+            ``InterruptedError``; the files already written are left.
 
     Returns:
         Tuple of (number_of_images_processed, output_directory_path, sfmr_path_or_None)
@@ -701,7 +702,13 @@ def undistort_reconstruction_images(
     sfmr_out_dir.mkdir(parents=True, exist_ok=True)
     sfmr_path = sfmr_out_dir / "undistorted.sfmr"
 
-    new_recon = SfmrReconstruction.from_data(output_dir.resolve(), sfmr_dict)
+    # Silenced, so that it can be cancelled here but the only `images` count it
+    # receives is that of the images undistorted.
+    new_recon = SfmrReconstruction.from_data(
+        output_dir.resolve(),
+        sfmr_dict,
+        progress=None if progress is None else progress.silenced(),
+    )
     new_recon.save(sfmr_path, operation="undistort", progress=progress)
 
     # === Write workspace config ===

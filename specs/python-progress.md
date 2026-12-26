@@ -27,7 +27,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
-`save`, `find_image_file_hashes`, `reprojection_noise_px`,
+`drop_repeat_observations`, `from_data`, `save`, `find_image_file_hashes`,
+`reprojection_noise_px`,
 `reprojection_noise`, `point_or_bearing_scores`, `inspect_point`,
 `classify_points_at_infinity` and `find_points_at_infinity`,
 `sfmtool.reconstruction.select_point_subset_of_tracks`,
@@ -371,7 +372,8 @@ reports nothing.
   a phase per image, named by the image and noting
   `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once its files are written,
   a count of the `images` undistorted, and the save of the output `.sfmr`
-  under the same `Progress`.
+  under the same `Progress`. The output reconstruction is built under a
+  silenced child, so that no other `images` count reaches the caller.
 - `export_to_nerfstudio` in
   [`_to_nerfstudio.py`](../src/sfmtool/_to_nerfstudio.py)
   ([cli/colmap-interop/to-nerfstudio-command.md § 5](cli/colmap-interop/to-nerfstudio-command.md#5-image-placement-and-filenames)):
@@ -402,7 +404,9 @@ module), which starts no thread for a binding that runs on the calling thread.
 call that ends sooner prints nothing. `sfm xform
 --classify-points-at-infinity` and `--select-points`, `sfm match`'s
 `--cluster`, `--derive-pairs` and `--merge`, `sfm to-colmap-db`, `sfm solve`
-from a `.matches` file and the COLMAP import's reclassification print those lines to stdout, and `sfm analyze
+from a `.matches` file and the COLMAP import's building of the reconstruction,
+its dropping of repeat observations and its reclassification print those lines
+to stdout, and `sfm analyze
 --depth-reliability` and `sfm inspect` print them to stderr, so that their
 reports on stdout hold no count line.
 

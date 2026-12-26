@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::progress::Progress;
 use approx::assert_relative_eq;
 use std::f64::consts::PI;
 
@@ -436,7 +437,7 @@ fn reconstruction_frustum_intersection_pairs_needs_depth_statistics() {
     assert_eq!(err, ImagePairGraphError::NoDepthStatistics);
     assert!(err.to_string().contains("depth statistics"));
 
-    recon.recompute_depth_statistics().unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
     let pairs = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap();
     assert!(!pairs.is_empty());
     assert!(pairs.iter().all(|&(i, j, v)| i < j && v > 0.0));
@@ -457,7 +458,7 @@ fn reconstruction_frustum_intersection_pairs_needs_depth_statistics() {
 #[test]
 fn reconstruction_frustum_intersection_pairs_reads_the_intrinsics_and_histograms() {
     let mut recon = SfmrReconstruction::demo(200);
-    recon.recompute_depth_statistics().unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
     // Leave image 0 without a histogram range: it is left out of every pair.
     recon.image_set.depth_statistics.images[0].histogram_min_z = None;
     let n = recon.image_count();
@@ -530,7 +531,7 @@ fn reconstruction_frustum_intersection_pairs_reads_the_intrinsics_and_histograms
 #[test]
 fn frustum_pairs_of_a_panorama_are_refused() {
     let mut recon = SfmrReconstruction::demo(50);
-    recon.recompute_depth_statistics().unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
     recon.image_set.cameras[0].model = crate::camera::CameraModel::Equirectangular;
     let options = FrustumIntersectionOptions::default();
     let err = reconstruction_frustum_intersection_pairs(&recon, &options).unwrap_err();

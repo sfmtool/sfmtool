@@ -2133,7 +2133,9 @@ fn recompute_depth_statistics_fills_only_missing_normals() {
     for point in mean_viewing.point_set.points.iter_mut() {
         point.normal = Vector3::zeros();
     }
-    mean_viewing.recompute_depth_statistics().unwrap();
+    mean_viewing
+        .recompute_depth_statistics(&Progress::none())
+        .unwrap();
     let odd = Vector3::new(0.48f32, -0.6, 0.64);
     assert!(mean_viewing
         .point_set
@@ -2148,7 +2150,7 @@ fn recompute_depth_statistics_fills_only_missing_normals() {
     recon.point_set.points[1].normal = Vector3::zeros();
     recon.point_set.points[2].normal = Vector3::zeros();
     recon.point_set.points[2].w = 0.0;
-    recon.recompute_depth_statistics().unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
     for (i, point) in recon.point_set.points.iter().enumerate() {
         match i {
             1 => assert_eq!(point.normal, mean_viewing.point_set.points[1].normal),
@@ -2162,12 +2164,55 @@ fn recompute_depth_statistics_fills_only_missing_normals() {
     for point in without.point_set.points.iter_mut() {
         point.normal = Vector3::zeros();
     }
-    without.recompute_depth_statistics().unwrap();
+    without
+        .recompute_depth_statistics(&Progress::none())
+        .unwrap();
     assert!(without
         .point_set
         .points
         .iter()
         .all(|p| p.normal == Vector3::zeros()));
+}
+
+/// The derivation counts the images, and a cancel at any report before the last
+/// is returned as the cancellation, with the statistics, the histograms and the
+/// normals as they were.
+#[test]
+fn a_cancelled_depth_statistics_pass_changes_nothing() {
+    use crate::analysis::reprojection_noise::tests::{cancel_at_each_entry, reported};
+    let mut recon = SfmrReconstruction::demo(16);
+    for point in recon.point_set.points.iter_mut() {
+        point.normal = Vector3::zeros();
+    }
+    let state = |r: &SfmrReconstruction| {
+        let normals: Vec<_> = r.point_set.points.iter().map(|p| p.normal).collect();
+        let images = &r.image_set;
+        format!(
+            "{:?} {:?} {normals:?}",
+            images.depth_statistics, images.depth_histogram_counts
+        )
+    };
+    let before = state(&recon);
+    let pass = |p: &Progress<'_>| {
+        let mut recon = recon.clone();
+        (recon.recompute_depth_statistics(p), state(&recon))
+    };
+
+    let n = recon.image_count();
+    let ((result, after), seen) = reported(None, pass);
+    result.unwrap();
+    assert_ne!(after, before);
+    let last = format!("{n}/{n} images");
+    assert_eq!(seen.entries, [format!("0/{n} images"), last.clone()]);
+    seen.check_fraction();
+
+    cancel_at_each_entry(&last, pass, |(result, after), at| {
+        assert!(
+            matches!(result, Err(ReconstructionError::Cancelled)),
+            "cancelled at {at}"
+        );
+        assert_eq!(after, before, "cancelled at {at}");
+    });
 }
 
 #[test]
@@ -2190,8 +2235,10 @@ fn a_missing_normal_of_a_finite_patched_point_is_filled_from_its_frame() {
     let mut without_frames = recon.clone();
     without_frames.point_set.patch_u_halfvec_xyz = None;
     without_frames.point_set.patch_v_halfvec_xyz = None;
-    without_frames.recompute_depth_statistics().unwrap();
-    recon.recompute_depth_statistics().unwrap();
+    without_frames
+        .recompute_depth_statistics(&Progress::none())
+        .unwrap();
+    recon.recompute_depth_statistics(&Progress::none()).unwrap();
 
     let row = |a: &ndarray::Array2<f32>, i: usize| [a[[i, 0]], a[[i, 1]], a[[i, 2]]];
     let u = recon.point_set.patch_u_halfvec_xyz.clone().unwrap();
