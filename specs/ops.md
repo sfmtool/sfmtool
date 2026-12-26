@@ -277,8 +277,9 @@ pub struct SiftIndexViewSourceOptions {
   each valid and together ask for nothing are refused with the path of the
   param to change: `OpError::NoViewSource` names the switch of a source of
   views, `geometry.enabled`, when every source is off.
-- **Ports are declared statically.** `Ports::PORTS` is a constant slice, so a
-  surface lists an op's ports without running it, and `PortRole` says what an
+- **Ports are declared statically.** `Inputs::PORTS` and `Outputs::PORTS` are
+  constant slices, so a surface lists an op's ports without running it, and
+  `PortRole` says what an
   output is: `Replaces(input)` for the next version of that input, which the
   viewer pushes as a version of the input's node, and `New` for a new
   object. A report is not a port; it is the op's values.
