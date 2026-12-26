@@ -153,8 +153,10 @@ The readers are `search_descriptors`, and through it the searches of Create
 Track Here, Find Nearby Tracks and Expand All Track Views, and the build of the
 cluster patches ([index-files.md](index-files.md) § "The phases"). The viewer
 holds the rows beside the forest and makes them again when it judges the index
-again. The Python binding `sfmtool.bench.search_descriptors` is given a forest
-and no reconstruction, so it has no names and uses `in_order`.
+again; the build of the cluster patches makes its own, from the image names it was
+started with, because it may run over an index the viewer does not hold yet. The
+Python binding `sfmtool.bench.search_descriptors` is given a forest and no
+reconstruction, so it has no names and uses `in_order`.
 
 ## The Scene tree row
 
@@ -460,9 +462,9 @@ reading as current over both an `embedded_patches` and a `sift_files` node; each
 staleness cause producing its own sentence -- a row count, a name out of place,
 a re-extracted `.sift`, one that appeared, one that vanished -- with a superset
 index stale; a version that moves the image set re-deriving the state and the
-rows and one that does not leaving the state alone; the look at an absent file being silent and
-remembered; and closing letting go of the forest, leaving the file and refusing
-the search. Two more drive the build directly, over a `Progress` that records
+rows and one that does not leaving the state alone; the look at an absent file
+being silent and remembered; and closing letting go of the forest, leaving the file and
+refusing the search. Two more drive the build directly, over a `Progress` that records
 what it reports: the index half's fractions climbing past the read's share and
 past the write's, so a bar that only moved through the read would fail; and a
 cancelled rebuild leaving the index that is there byte for byte as it was, with
@@ -472,10 +474,10 @@ The rows are tested in core
 ([bench/sift_index/tests.rs](../../crates/sfmtool-core/src/bench/sift_index/tests.rs)):
 an index matched to the same images in its order, in another order, and to
 images one of which it lacks while it holds one they lack. The staleness test
-refuses every such index but the first, so the viewer's tests put an index with
-its rows reversed in the place of the one a node holds: the descriptor search,
-an Expand All Track Views run and the cluster-patches build each read it as the
-node's images of the same names.
+refuses every such index but the first, so the viewer's tests hand over an index
+with its rows reversed without that test: in the place of the one a node holds for
+the descriptor search and an Expand All Track Views run, and directly to the
+cluster-patches build. Each reads it as the node's images of the same names.
 
 The Scene tree row's three texts and its menu are in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs),

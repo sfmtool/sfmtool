@@ -354,9 +354,9 @@ pub struct SiftIndexViewSourceOptions {
   only where that source is switched on; every other op's run reads what its
   type declares.
 - **The SIFT index is a resource whose absence the op judges.** A
-  workspace's SIFT index is `SiftIndex`: the open index with its rows and the keypoints of
-  each image, from which `search_descriptors` takes the index, the rows and the
-  keypoints of the image it searches from
+  workspace's SIFT index is `SiftIndex`: the open index with its rows and the
+  keypoints of each image, from which `search_descriptors` takes the index, the
+  rows and the keypoints of the image it searches from
   ([core/bench/editable-track.md](core/bench/editable-track.md)), or why
   there is none, `NoFile` for no index file beside the reconstruction and
   `Stale` for a file that is not an index of the reconstruction's images as

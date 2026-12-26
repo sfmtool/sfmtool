@@ -586,7 +586,8 @@ both sources on gives the geometry's answer and the reason, and a run with
 the index alone adds nothing, returns the input's content and gives the
 reason; that the counts by source of the points sum to the report's; that
 the index finds the fourth view of a bearing; and that an index of another
-count of images, or with a row for none of them, is refused and a run with an index stops when cancelled.
+count of images, or with a row for none of them, is refused and a run with an
+index stops when cancelled.
 
 The op's tests are in
 [`sfmtool-ops/tests/expand_ops.rs`](../../../crates/sfmtool-ops/tests/expand_ops.rs)

@@ -1751,7 +1751,8 @@ Each step is one PR and leaves every surface working.
    key's path and the viewer looks for it there, and so do the op runs of Python
    and `sfm xform`, so that no surface looks where another does not write.
    `sift_index_path`, `sift_index_staleness` and `sift_index_file=` go, `NotBuilt`
-   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, and
+   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, the
+   Python `search_descriptors` is given what it needs to match rows by name, and
    the specs, the glossary and this repository's `.gitignore` change with it. This
    step and step 2 do not need step 1.
 4. **The index in the cache, built on demand.** Add `sift_index` with the open
