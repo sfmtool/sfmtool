@@ -8,9 +8,9 @@ use pyo3::prelude::*;
 use std::sync::OnceLock;
 
 use sfmtool_core::features::optical_flow;
-use sfmtool_core::progress::Progress;
 
-use crate::helpers::{u32_size, value_err};
+use crate::helpers::{kernel_err, u32_size, value_err};
+use crate::progress::{run, PyProgress, Watch};
 use crate::sift::image_readings::PyImageToGray;
 
 /// The grey the optical flow and the patch matchers read: BT.601 luma
@@ -104,6 +104,14 @@ pub fn gpu_available() -> bool {
 ///         overrides of the preset's DIS parameters; None keeps the preset's
 ///         value. "Python Bindings" in specs/core/features/optical-flow.md
 ///         gives each one's meaning and range.
+///     progress: A ``sfmtool.progress.Progress`` that receives, after each
+///         pyramid level, the count of ``pixels`` solved over all the levels.
+///         Cancelling it stops the call with ``InterruptedError``. The call
+///         runs with the GIL released, and Ctrl+C stops it, raising the
+///         signal handler's exception (``KeyboardInterrupt``), with or
+///         without a ``progress``: within about 0.1 s, or a little longer
+///         while the pyramids of a large image are built. Levels already
+///         submitted to the GPU finish first.
 ///
 /// Returns:
 ///     Tuple of two (H, W) numpy arrays of float32: (flow_u, flow_v)
@@ -116,8 +124,9 @@ pub fn gpu_available() -> bool {
 ///         is unknown, or a parameter is out of its range for the images.
 ///     OverflowError: If an integer parameter is negative.
 ///     RuntimeError: If use_gpu is True and no GPU is available.
+///     InterruptedError: If progress is cancelled.
 #[pyfunction]
-#[pyo3(signature = (img_a, img_b, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None))]
+#[pyo3(signature = (img_a, img_b, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None, progress=None))]
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn compute_optical_flow(
     py: Python<'_>,
@@ -138,6 +147,7 @@ pub fn compute_optical_flow(
     variational_delta: Option<f32>,
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(Py<numpy::PyArray2<f32>>, Py<numpy::PyArray2<f32>>)> {
     let params = flow_params(
         preset,
@@ -162,11 +172,10 @@ pub fn compute_optical_flow(
     let gray_a = gray_image("img_a", &img_a)?;
     let gray_b = gray_image("img_b", &img_b)?;
 
-    let flow = py
-        .detach(|| {
-            optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu, &Progress::none())
-        })
-        .map_err(value_err)?;
+    let flow = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        optical_flow::compute_optical_flow(&gray_a, &gray_b, &params, gpu, progress)
+    })?
+    .map_err(kernel_err)?;
 
     let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
@@ -196,6 +205,14 @@ pub fn compute_optical_flow(
 ///         overrides of the preset's DIS parameters; None keeps the preset's
 ///         value. "Python Bindings" in specs/core/features/optical-flow.md
 ///         gives each one's meaning and range.
+///     progress: A ``sfmtool.progress.Progress`` that receives, after each
+///         pyramid level, the count of ``pixels`` solved over all the levels.
+///         Cancelling it stops the call with ``InterruptedError``. The call
+///         runs with the GIL released, and Ctrl+C stops it, raising the
+///         signal handler's exception (``KeyboardInterrupt``), with or
+///         without a ``progress``: within about 0.1 s, or a little longer
+///         while the pyramids of a large image are built. Levels already
+///         submitted to the GPU finish first.
 ///
 /// Returns:
 ///     Tuple of two (H, W) numpy arrays of float32: (flow_u, flow_v)
@@ -209,8 +226,9 @@ pub fn compute_optical_flow(
 ///         range for the images.
 ///     OverflowError: If an integer parameter is negative.
 ///     RuntimeError: If use_gpu is True and no GPU is available.
+///     InterruptedError: If progress is cancelled.
 #[pyfunction]
-#[pyo3(signature = (img_a, img_b, initial_flow_u, initial_flow_v, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None))]
+#[pyo3(signature = (img_a, img_b, initial_flow_u, initial_flow_v, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None, progress=None))]
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn compute_optical_flow_with_init(
     py: Python<'_>,
@@ -233,6 +251,7 @@ pub fn compute_optical_flow_with_init(
     variational_delta: Option<f32>,
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(Py<numpy::PyArray2<f32>>, Py<numpy::PyArray2<f32>>)> {
     let params = flow_params(
         preset,
@@ -266,18 +285,12 @@ pub fn compute_optical_flow_with_init(
     let init_flow =
         optical_flow::FlowField::from_split(init_w, init_h, init_u, init_v).map_err(value_err)?;
 
-    let flow = py
-        .detach(|| {
-            optical_flow::compute_optical_flow_with_init(
-                &gray_a,
-                &gray_b,
-                &params,
-                &init_flow,
-                gpu,
-                &Progress::none(),
-            )
-        })
-        .map_err(value_err)?;
+    let flow = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        optical_flow::compute_optical_flow_with_init(
+            &gray_a, &gray_b, &params, &init_flow, gpu, progress,
+        )
+    })?
+    .map_err(kernel_err)?;
 
     let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())
@@ -413,7 +426,7 @@ pub fn advect_points(
 ///   - per_level: list of (scale, width, height, dis_time, var_time) tuples
 ///   - flow_u, flow_v: the computed flow arrays
 #[pyfunction]
-#[pyo3(signature = (img_a, img_b, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None))]
+#[pyo3(signature = (img_a, img_b, preset=None, use_gpu=None, *, patch_size=None, patch_stride=None, grad_descent_iterations=None, finest_scale=None, coarsest_scale=None, variational_refinement=None, variational_jacobi_iterations=None, variational_outer_iterations_base=None, variational_alpha=None, variational_gamma=None, variational_delta=None, normalize_patches=None, gpu_min_pixels=None, progress=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_optical_flow_timed(
     py: Python<'_>,
@@ -434,6 +447,7 @@ pub fn compute_optical_flow_timed(
     variational_delta: Option<f32>,
     normalize_patches: Option<bool>,
     gpu_min_pixels: Option<u32>,
+    progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<Py<PyAny>> {
     let params = flow_params(
         preset,
@@ -458,17 +472,10 @@ pub fn compute_optical_flow_timed(
     let gray_a = gray_image("img_a", &img_a)?;
     let gray_b = gray_image("img_b", &img_b)?;
 
-    let (flow, timing) = py
-        .detach(|| {
-            optical_flow::compute_optical_flow_timed(
-                &gray_a,
-                &gray_b,
-                &params,
-                gpu,
-                &Progress::none(),
-            )
-        })
-        .map_err(value_err)?;
+    let (flow, timing) = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        optical_flow::compute_optical_flow_timed(&gray_a, &gray_b, &params, gpu, progress)
+    })?
+    .map_err(kernel_err)?;
 
     let shape = (flow.height() as usize, flow.width() as usize);
     let arr_u = ndarray::Array2::from_shape_vec(shape, flow.u_slice().to_vec())

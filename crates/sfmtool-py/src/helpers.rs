@@ -252,6 +252,9 @@ photograph_failure! {
     sfmtool_core::bench::normal::NormalError {
         cancelled: [Cancelled], photograph: [Photograph], wraps: [Evaluate],
     },
+    sfmtool_core::features::optical_flow::OpticalFlowError {
+        cancelled: [Cancelled], photograph: [], wraps: [],
+    },
     sfmtool_core::patch::PatchKernelError {
         cancelled: [], photograph: [Photograph], wraps: [],
     },

@@ -49,7 +49,10 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 `masked_plane_normal`, `sfmtool.matching.background_floor_clusters` and
 `clusters_to_pair_matches`
 ([core/features/track-cluster-matching.md](core/features/track-cluster-matching.md#python)),
-`sfmtool.matching.refine_cluster_patches`,
+`sfmtool.matching.refine_cluster_patches`, `sfmtool.flow`'s
+`compute_optical_flow`, `compute_optical_flow_with_init` and
+`compute_optical_flow_timed`
+([core/features/optical-flow.md](core/features/optical-flow.md#python-bindings)),
 `PatchCloud`'s `from_reconstruction`, `from_tracks`, `select_views`,
 `localize_keypoints`, `refine_keypoints`, `validate_member_coherence`,
 `render_bitmaps` and `read_observations`,
