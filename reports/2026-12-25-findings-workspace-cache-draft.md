@@ -21,3 +21,10 @@ Findings made while writing the draft
 - Proposed fix: add *Find Nearby Tracks* to the list, and say "Four steps".
 - Effort: small.
 - Risk: low: text only.
+
+**Two specs disagree on how long *Resect Image* takes**
+- Location: `specs/gui/edits/resect-image.md` § "Performance" ("runs synchronously in tens of milliseconds on the reconstructions the viewer targets"), and `specs/gui/background-tasks.md` § "Why the work moves off the frame" ("a resection is 838 ms") and § "Which operations go to the background" ("The resection, at 838 ms, is the other bulk edit over the threshold that matters").
+- Problem: the two figures differ by more than a factor of ten for the same step, and each spec draws a conclusion from its own: the first that the step can run on the GUI thread, the second that it is slow enough for a worker. Neither names the build, and the second only implies the reconstruction, `dino_dog_toy-embedded`, by the sentence before it. Both sentences are older than the step's read of the whole cluster-patches file on every run (#596), so neither figure is known to include it.
+- Proposed fix: measure the step again on a named reconstruction in a release build, from its Action Log row, which gives `read cluster patches` and `resect` a row each, and give that figure in both specs, with the conclusion that follows from it.
+- Effort: small.
+- Risk: low: text only.

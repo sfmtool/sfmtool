@@ -36,6 +36,10 @@ The draft would change these specs when built:
   In the second, the same for the cluster-patches file.
 - [gui/edits/resect-image.md](../gui/edits/resect-image.md): *Resect Image* would
   run on a worker and build the cluster-patches file where it is missing.
+- [gui/background-tasks.md](../gui/background-tasks.md): the phases that a run
+  reports for what it builds, and the queue such a run uses.
+- [cli/workspace/ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md):
+  the command would leave the two cache directories alone.
 
 The maintainer's direction is a cache at the level of the workspace, of which
 the photograph cache and possibly the SIFT index are parts, and which loads on
@@ -178,8 +182,8 @@ The key an index is found by would be in core's `bench::sift_index`, in place of
 ([The key](#the-key)):
 
 ```rust
-/// Names one SIFT index of a workspace, by the images it holds features of and
-/// the content of their `.sift` files.
+/// Names one SIFT index of a workspace, by the images it holds features of, the
+/// content of their `.sift` files and the `.kdf` format version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SiftIndexKey(u128);
 
@@ -192,7 +196,8 @@ impl SiftIndexKey {
         progress: &Progress<'_>,
     ) -> Result<Option<Self>, KdfError>;
 
-    /// Where the index with this key is: `<workspace_dir>/.kdf-cache/<key>.kdf`.
+    /// Where the index with this key is:
+    /// `<workspace_dir>/.sfm-sift-indexes/<key>.kdf`.
     pub fn index_path(&self, workspace_dir: &Path) -> PathBuf;
 }
 ```
@@ -202,7 +207,7 @@ the viewer to core ([The key of the cluster patches](#the-key-of-the-cluster-pat
 
 ```rust
 /// Names one cluster-patches file of a workspace, by the SIFT index it is made
-/// from and the settings it is made with.
+/// from, the settings it is made with and the `.matches` format version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClusterPatchesKey(u128);
 
@@ -212,7 +217,7 @@ impl ClusterPatchesKey {
     pub fn of(index: SiftIndexKey, mipmap_options: &MipmapOptions) -> Self;
 
     /// Where the file with this key is:
-    /// `<workspace_dir>/.cluster-patches-cache/<key>.matches`.
+    /// `<workspace_dir>/.sfm-cluster-patches/<key>.matches`.
     pub fn file_path(&self, workspace_dir: &Path) -> PathBuf;
 }
 ```
@@ -636,9 +641,8 @@ A share fixed in advance is worst where the index is built, since that can take
 minutes and usually takes no time. Whether `.sift` files are missing costs one
 stat per image, so an op could ask that first and give the request most of the
 bar when they are. The draft proposes to do this with the first op that builds.
-The request would report the phases the two builds have today, `build_sift_files`
-with its count of images, then `read descriptors`, `build forest` and
-`write index`.
+[A build in the progress bars](#a-build-in-the-progress-bars) says which phases a
+build reports.
 
 An op that loads while it works reports the loads inside its own progress. A
 `read_views` between two passes gets a share of the bar like any other step.
@@ -773,12 +777,13 @@ never wrong.
 reconstruction, and an index is identified by the set of images it holds SIFT
 features for together with the workspace's SIFT properties. The maintainer gave
 an example of how: hash the two together, and use that as the index's key in a
-`.kdf-cache/` directory, "or something like that". The rest of this section is a
-proposal after that example.
+cache directory, "or something like that". The directory's name is
+[decided too](#where-it-lives). The rest of this section is a proposal after that
+example, except where it says otherwise.
 
 ### The key
 
-The key would be the XXH3-128 of a compact JSON record of two things:
+The key would be the XXH3-128 of a compact JSON record of three things:
 
 - **The SIFT properties**, as the `feature_prefix_dir` that the reconstruction
   records. That name already ends in a hash of the workspace's `feature_tool`,
@@ -787,10 +792,13 @@ The key would be the XXH3-128 of a compact JSON record of two things:
   so no second hash of the settings is needed.
 - **The images**, as the name and the `.sift` file's `content_xxh128` of each
   image that has a `.sift` file, sorted by name.
+- **The `.kdf` format version** that the release writes
+  ([The format version in the keys](#the-format-version-in-the-keys)).
 
 ```json
 {"feature_prefix_dir":"features/sift-sfmtool-<hash>",
- "images":[["frames/a.jpg","<content_xxh128>"],["frames/b.jpg","<content_xxh128>"]]}
+ "images":[["frames/a.jpg","<content_xxh128>"],["frames/b.jpg","<content_xxh128>"]],
+ "kdf_version":4}
 ```
 
 The hash and the JSON are the project's own:
@@ -823,10 +831,68 @@ with its indexes. It does not cover the forest's build settings. Today's test
 does not either, and the file records them in its `provenance`.
 
 **What a file says of itself.** The same key can be computed from a `.kdf` alone,
-from its recorded `feature_prefix_dir` and image table, leaving out rows with a
-zero hash. The cache would compute it when it opens a file and compare it with
-the file's name. On a difference it would take the file as missing, with a
-warning, and a build would replace it.
+from its recorded `feature_prefix_dir`, image table and format version, leaving
+out rows with a zero hash. The cache would compute it when it opens a file and
+compare it with the file's name. On a difference it would take the file as
+missing, with a warning, and a build would replace it.
+
+### The format version in the keys
+
+The draft asked whether the key of the cluster patches should hold a revision
+number for the code that makes them, so that a change to that code makes a new
+entry. The maintainer answered: "maybe use the format version for that?" That is a
+suggestion and not a ruling. After it, the draft proposes that the key of each
+cached file holds the format version of that file:
+
+| File | Key field | Constant | Today |
+|------|-----------|----------|-------|
+| SIFT index | `kdf_version` | [`KDF_FORMAT_VERSION`](../../crates/sfmtool-kdf-format/src/types.rs) | 4 |
+| Cluster patches | `matches_version` | [`MATCHES_FORMAT_VERSION`](../../crates/sfmtool-matches-format/src/types.rs) | 10 |
+
+**What it covers.** A format version changes when the file format changes. After
+such a change a request computes another key, does not find the entry that the
+older format was written in, and builds a new one. That holds also where the reader
+could still read the old entry and convert it.
+
+**What it does not cover.** A change to the code that builds an entry, with the
+same file format, leaves the key as it is. Entries made by the old code stay in
+use, and only the images that have no entry yet get the new result. A better
+clustering or refinement of the cluster patches is such a change, and so is a
+better forest in the index. A changed default of a setting is covered for the
+cluster patches, whose key holds the settings, and not for the index, whose key
+does not hold the settings of its forest.
+
+**What the project's rules say of such a change.**
+[format-versions.md § "When a format's version changes"](../formats/format-versions.md#when-a-formats-version-changes)
+does not change the version "for a change no reader of the previous version can
+observe: a writer that computes a value a better way under the same definition". So
+under those rules a better clustering or refinement does not change the version by
+itself, and changing it only to renew the cache would go against them. A change to
+the building code does change the version where the file shows it, as a value with
+another meaning or a new name in a legend. `.matches` version 10 is an example: it
+came with two new gates of the refinement, because a rejected member can have a
+status that version 9 did not name.
+
+Whether that is enough is an [open question](#open-questions). The alternative is a
+revision number in the record beside the format version, raised with each change to
+the building code that should renew the entries.
+
+**What follows from holding the version:**
+
+- **A release that changes a format version makes every workspace build again.**
+  Without the version in the key, a reader that still reads the older version would
+  go on using the entry. The releases that write `.kdf` files, 0.3 to 0.4.1, all
+  write version 3, so this has not been frequent.
+- **A new `.kdf` version also renews the cluster patches**, because their key holds
+  the index's key.
+- **A version changed in place is not noticed.** `format-versions.md` allows a
+  version that no release wrote to change and keep its number. A developer then
+  deletes the cache directories by hand.
+- **`sfm ws upgrade` should leave the two directories alone.** It walks the whole
+  workspace for `.kdf` and `.matches` files
+  ([`upgrade/plan.rs`](../../crates/sfmtool-core/src/workspace/upgrade/plan.rs)) and
+  rewrites each older one at its own path. An entry rewritten that way would keep
+  the name made from the old version, so no request would find it.
 
 ### Rows and images
 
@@ -849,7 +915,14 @@ different matches than from today's index.
 
 ### Where it lives
 
-`<workspace>/.kdf-cache/<key>.kdf`, with the key as 32 hex digits.
+`<workspace>/.sfm-sift-indexes/<key>.kdf`, with the key as 32 hex digits.
+
+**The name is decided by the maintainer**, together with that of the
+[cluster patches' directory](#where-the-cluster-patches-live). Two pairs of names
+were offered, the first with the ending `-cache` and the second `.sfm-sift-indexes/`
+with `.sfm-cluster-patches/`. The answer: "For the directory names, let's do the
+latter naming scheme of what you showed." The names follow `.sfm-mipmaps/`: the
+prefix `.sfm-`, then what is in the directory.
 
 - **At the workspace's root, not under the feature folder.** `feature_prefix_dir`
   is a folder beside each image directory, so a workspace with images in several
@@ -861,53 +934,70 @@ different matches than from today's index.
   keeps a workspace in git adds the directory to their own. This repository's
   `.gitignore` would list it, since the datasets under `test-data/` are
   workspaces.
-- **The name is open.** `.kdf-cache/` is the maintainer's example. The other
-  names sfmtool gives to files at the root begin with `.sfm-`. The name should be
-  chosen together with that of the
-  [cluster patches' directory](#where-the-cluster-patches-live).
 
 A reconstruction that was never saved can have an index too, as long as it has a
 workspace. Today the viewer asks for a save first.
 
 ### Which reconstructions share one
 
+An index serves the reconstructions that have exactly the images in its key. The
+maintainer decided this for the [cluster patches](#which-images-an-entry-serves), in
+words that are general: "Agree, let's use precise caches". That it holds for the
+index too is the draft's reading.
+
 - **The same images with the same features share a file**, whatever the order of
   the images, the poses or the points. A reconstruction saved under a new name
   keeps its index.
-- **Fewer images need an index of their own.** The code cannot serve a
-  reconstruction from an index over more images. A search returns the nearest
-  descriptors of the whole index and has no filter by image, so descriptors of
-  the other images would take places that the reconstruction's own should have.
-  This is why such an index is stale today
-  ([gui/sift-index.md](../gui/sift-index.md#none-current-stale)).
+- **Fewer images need an index of their own.** A search returns the nearest
+  descriptors of the whole index, so in an index over more images the descriptors
+  of the others would take places that the reconstruction's own should have. This is
+  why such an index is stale today
+  ([gui/sift-index.md](../gui/sift-index.md#none-current-stale)). A search that
+  filters by image, so that a larger index could serve a part of its images, was
+  considered and not chosen.
 - **Each added or removed image needs another index**, if it has a `.sift` file.
   Today such a change makes the index stale, and a person decides when to build
   the next one. Here the next run that asks builds it, over all the images.
   Undoing the change would find the old index again, which today a rebuild has
   replaced.
 
+Two costs follow from exact image sets, and have to be managed:
+
+- **Adding images a few at a time builds a new index at each run that asks.** Each
+  build is over all the images and not only the new ones. For 4054 images it takes
+  about 80 s and 5.2 GB of memory ([What it costs](#what-it-costs)), and for a step
+  that reads the cluster patches these are built again after it. A person can keep
+  the number of builds down by adding all the images first and resecting them after
+  that: an image that was added has no pose and is in the reconstruction's image set
+  already, and a resection does not change the set, so the resections share one
+  index and one cluster-patches file.
+- **Files accumulate**, one for each set of images that a run asked for. See
+  [Growth and cleanup](#growth-and-cleanup).
+
 [hand-driven-reconstruction.md § "The workspace's index files"](hand-driven-reconstruction.md#the-workspaces-index-files)
 also puts the index in the workspace, in another form: `<workspace>/indexes/`,
 with one index for each feature folder, over every image of the workspace that
-has a `.sift` file, current or stale by name, and a search filtered by image. For
-the SIFT index, the key and the place given here stand, since the maintainer's
-decision identifies an index by its images. The filtered search is still
-possible as an addition: it would let the cache serve a reconstruction from an
-index over more images, where there is none with its own key. That matters most to
-that draft's work, which adds images to a reconstruction a few at a time. It is an
-[open question](#open-questions).
+has a `.sift` file, current or stale by name, and a search filtered by image. The
+key and the place given here stand instead. That draft's work adds images to a
+reconstruction a few at a time, so the first cost above matters most to it.
 
 ### Growth and cleanup
 
-Each new set of images, and each new extraction, makes a new file at the next run
-that asks, and nothing would remove the old ones. Today a rebuild replaces the
-file of its reconstruction. Deleting a file or the directory is always safe, at
-the cost of a build. The ways to remove files that the draft sees:
+Each new set of images, each new extraction and each new format version makes a new
+file at the next run that asks, and nothing would remove the old ones. Today a
+rebuild replaces the file of its reconstruction. With one index for each exact set
+of images, a person who adds images in ten steps and runs a step that asks after
+each leaves ten indexes, each holding every descriptor of its images, and as many
+cluster-patches files if the step reads those. So what removes old files matters
+more than it would if one index served many reconstructions. It is an
+[open question](#open-questions). Deleting a file or the directory is always safe,
+at the cost of a build. The ways to remove files that the draft sees:
 
 - **By hand**, which is all the first version would have.
 - **A command**, as `sfm ws mipmaps --prune` is for mipmaps. It could delete each
-  index that no reconstruction can ask for as the files are now: one of whose
-  images has no `.sift` file any more, or one with another content hash. It
+  index that no reconstruction can ask for as the files are now: one of an older
+  format version, or one of whose images has no `.sift` file any more, or one with
+  another content hash. It
   cannot tell that an index is unused only because no reconstruction has that
   set of images, unless it reads every `.sfmr` file of the workspace.
 - **A bound on the directory's size**, applied by a build. It needs an order in
@@ -928,9 +1018,10 @@ conversion, since the format's version stays: the file still reads, and what
 changes is where one is looked for. The next run that asks builds a new one, and
 the release notes would say so and that the old files can be deleted.
 
-**`sfm ws upgrade` needs no change.** It walks the workspace for `.kdf` files and
-so finds the new directory. The key holds no format version, so an index that a
-later release upgrades in place keeps its name.
+**`sfm ws upgrade` would skip the directory.** The key holds the format version, so
+an index upgraded in place could not be found by its name
+([The format version in the keys](#the-format-version-in-the-keys)). The next run
+that asks builds a new one.
 
 ### Another draft on the index
 
@@ -947,8 +1038,10 @@ directory like the mipmaps and kdf cache". So the
 [cluster-patches file](#the-cluster-patches-file) that *Resect Image* reads is an
 entry of the workspace cache: found by a key of what it is made from, built by the
 run that needs it, and kept in a cache directory of its own at the workspace's root.
-The directory's name and the contents of the key are not decided. The rest of this
-section proposes them.
+The maintainer has also decided [the directory's name](#where-the-cluster-patches-live),
+[which images an entry serves](#which-images-an-entry-serves) and that
+[*Resect Image* builds without asking](#resect-image-builds-on-a-miss). The rest of
+this section is a proposal.
 
 The ruling names *Resect Image*. The draft gives the same file to *Create Track
 Here* and *Find Nearby Tracks*, which read the same file as *Resect Image* today.
@@ -960,6 +1053,7 @@ The key would be the XXH3-128 of a compact JSON record, as the
 
 ```json
 {"clustering":{"alpha":0.8,"d":10,"max_leaf_checks":128,"min_size":2},
+ "matches_version":10,
  "mipmap_options":{"...":"the workspace's"},
  "refinement":{"patch_size":12.0,"resolution":25,"...":"the other settings"},
  "sift_index":"<key of the index>"}
@@ -980,6 +1074,8 @@ The key would be the XXH3-128 of a compact JSON record, as the
   are averaged through the gamma set there, and the mip level files of a large
   photograph are JPEGs of the qualities set there. Changing the options would build
   the cluster patches again.
+- **The `.matches` format version**, after the maintainer's suggestion
+  ([The format version in the keys](#the-format-version-in-the-keys)).
 
 Not in the key:
 
@@ -993,9 +1089,9 @@ Not in the key:
   cover either. The neighbour search is approximate, so an index with the same key
   and another forest can give slightly different clusters.
 - **The code of the clustering and the refinement.** A release that changes a
-  result and no setting would find the old files and use them, as the viewer does
-  today. A revision number in the record, raised with each such change, would avoid
-  that. It is an [open question](#open-questions).
+  result, and neither a setting nor the format version, would find the old files and
+  use them, as the viewer does today. Whether that is acceptable is an
+  [open question](#open-questions).
 - **A photograph changed since its features were extracted.** The refinement would
   read the new pixels at the old positions, and the key would not say so. Today's
   test does not notice this either.
@@ -1003,42 +1099,43 @@ Not in the key:
 **Present or absent, never stale**, as for the index. The build would write the
 record into `matching_options`, whose contents the format leaves to the method, and
 the cache would compare its hash with the file's name when it loads the file. On a
-difference, or for a file of a format version it no longer reads, it would take the
-file as missing, and a build would replace it.
+difference it would take the file as missing, and a build would replace it.
 
 **Rows.** The image table would be the index's: sorted by name, without the images
 that have no `.sift` file. The readers need no change for this, since they map
 images by name. The build would no longer decode the photographs of the images left
 out, which it does today though no cluster can have a member in them.
 
+### Which images an entry serves
+
+**Decided by the maintainer:** an entry serves exactly the set of images in its key.
+The question was whether cluster patches made over more images may serve a
+reconstruction with fewer, and the draft had proposed that they may not. The answer:
+"Agree, let's use precise caches". The steps that read the file do skip the members
+in images that the reconstruction does not have, but the clusters would differ from
+those made over the reconstruction's own images alone.
+
+The two costs given for the [index](#which-reconstructions-share-one) hold here too:
+each set of images that a run asks for costs a build and leaves a file.
+
 ### Where the cluster patches live
 
-`<workspace>/.cluster-patches-cache/<key>.matches`, with the key as 32 hex digits.
-It would be a cache directory by the
+`<workspace>/.sfm-cluster-patches/<key>.matches`, with the key as 32 hex digits. The
+name is [decided by the maintainer](#where-it-lives), with that of the index's
+directory. It would be a cache directory by the
 [rules of the index's](#where-it-lives): a `CACHEDIR.TAG`, safe to delete at any
 time, no `.gitignore` written, and listed in this repository's own. The recorded
 `relative_path` to the workspace would be `..`.
 
-**The name is open.** The two names it should go with do not follow one pattern.
-`.sfm-mipmaps/` has the prefix `.sfm-` and says what is in it. `.kdf-cache/` has no
-prefix and names a file format. The draft writes `.cluster-patches-cache/` after the
-second, and for its contents, since `.matches` files of other kinds exist. Two
-consistent pairs:
-
-| Pattern | Index | Cluster patches |
-|---------|-------|-----------------|
-| after `.kdf-cache/` | `.kdf-cache/` | `.cluster-patches-cache/` |
-| after `.sfm-mipmaps/` | `.sfm-sift-indexes/` | `.sfm-cluster-patches/` |
-
-**Growth** is as for the index: each new set of images or extraction leaves an old
-file, and [whatever removes old indexes](#growth-and-cleanup) should remove these too.
+**Growth** is as for the index: each new set of images, extraction or format version
+leaves an old file, as does each change of the settings in the key, and [whatever removes old indexes](#growth-and-cleanup) should remove these too.
 
 **Existing files are ignored.** sfmtool 0.3, 0.4 and 0.4.1 write
 `<stem>-cluster-patches.matches`. As with the old index files, nothing would look
 for one, move it or delete it. The `.matches` format does not change, so
-[format-versions.md](../formats/format-versions.md) asks for no conversion, and
-`sfm ws upgrade`, which walks the workspace for `.matches` files, finds the new
-directory. The key holds no format version, so an upgraded file keeps its name.
+[format-versions.md](../formats/format-versions.md) asks for no conversion.
+`sfm ws upgrade` would skip the directory, as it would the
+[index's](#format-and-versions).
 
 ### The command line's cluster-patches files
 
@@ -1059,6 +1156,15 @@ chosen one. It is an [open question](#open-questions).
 
 ### Resect Image builds on a miss
 
+**Decided by the maintainer:** one click of *Resect Image* builds what is missing
+without asking first, though it can be a chain of the features, the index and the
+cluster patches. The answer to that question was: "Yes. It's cancellable and should
+be visible that it's building caches in the progress bars." So there is no prompt, a
+person can cancel the build, and the progress bars show that caches are being built.
+[A build in the progress bars](#a-build-in-the-progress-bars) proposes what they
+show, and [When it stops](#when-it-stops-and-when-two-want-the-same) says what a
+cancel leaves.
+
 *Resect Image* reads the file and computes its answer on the GUI thread today.
 [resect-image.md § "Performance"](../gui/edits/resect-image.md#performance) gives
 tens of milliseconds for it, and
@@ -1075,13 +1181,14 @@ consequences:
   its own, as *Create Track Here* is, which needs no `OpContext`.
 - **Progress and cancel.** The builds report their phases and can be cancelled. The
   kernel, `resect_images`, takes no `Progress`. It is short, so a cancel would be
-  checked before it.
+  checked before it. A run that is cancelled does not resect: it pushes no version,
+  and the image keeps the pose it had, or none.
 - **The node is locked while it runs**, as for every task that pushes a version, and
   the version is pushed when the task ends. Today it is there at once. Over MCP,
   `resect_camera_image` would answer as the tools of the other background tasks do.
-- **Which queue** is open. A build belongs on the slow one. There, an edit that takes
-  under a second when the file is present would wait behind a bundle adjustment of
-  another node.
+- **Which queue.** The draft proposes the fast one where the file is present, and the
+  slow one where something has to be built
+  ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
 - **When it refuses.** A missing file no longer greys the entry. Too few posed images
   still does. A run that gets no file, for one of the
   [reasons an index is absent](#the-missing-index), fails with that reason, where
@@ -1109,9 +1216,18 @@ extraction decodes outside the photograph cache. A larger one is read from the m
 that the extraction makes. A photograph that cannot be read fails the build, though the
 resection reads none. [What it costs](#what-it-costs) gives the times.
 
-Whether a quick step should do this by default is an [open question](#open-questions)
-already, for *Create Track Here*. It is the same question here, with one difference:
-*Resect Image* cannot go without the file, so for it the other choice is to refuse.
+### The other steps that read the file
+
+*Create Track Here* and *Find Nearby Tracks* read the same file, and the question put
+to the maintainer named only *Resect Image*. The draft reads the answer as holding
+for them too: they would build what is missing without asking, show it in the
+progress bars, and stop when cancelled. The same is proposed for the viewer's
+descriptor search, *Find matches by SIFT query*, which reads the index alone. There
+is one difference from *Resect Image*: *Create Track Here* and *Find Nearby Tracks*
+can run without the file, as they do today, so for them the other choice is to use
+only what is there. What speaks against building is that these steps run on the fast
+queue, which a build could hold for minutes. That is what is left of the
+[open question](#open-questions).
 
 ## Building on demand
 
@@ -1195,6 +1311,90 @@ and [mipmaps.md § "How a mipmap is made"](../core/camera/mipmaps.md#how-a-mipma
 - **Opening a reconstruction builds nothing**, and neither does drawing a panel.
   Only a step that a person, a client or a script starts asks for an index.
 
+### A build in the progress bars
+
+The maintainer's words for *Resect Image* are that it "should be visible that it's
+building caches in the progress bars". What the viewer's progress bars show today, from
+[background-tasks.md § "What the user sees"](../gui/background-tasks.md#what-the-user-sees):
+
+- **A task that someone asked for has its queue's line** in the Background Tasks
+  panel, with the operation's name, the node, the time so far and Cancel. The
+  progress bar is a fill behind that line. It shows the fraction the run has
+  reported, or a sliding band while nothing has reported one. The line does not say
+  which phase is running.
+- **One task's phases are listed below the lines**, under a title line with the
+  run's counts and its status, the one sentence a run can set and replace. The list
+  is that of the task a person last clicked, and otherwise the slow queue's running
+  task before the fast queue's.
+- **Both come from the run's `Progress`.** The worker's phases, counts, fraction and
+  status go to a collector that the panel reads each frame
+  ([operation-progress.md](../gui/operation-progress.md)). When the task ends, its
+  Action Log row keeps the phases and what each cost. The viewport's status line
+  shows the newest Action Log row and nothing of a task that is running.
+- ***Build mipmaps* shows less**, because it is a quiet task, which nobody asked for:
+  one dim line, `quiet Building mipmaps: 3 of 10`, with no fill, no Cancel and no
+  Action Log row. A mipmap that a run needs is made inside the run's own phase that
+  reads the photographs, whose note counts it.
+
+The draft proposes that a cache build is a named phase of the run that asked for it,
+and not a task or a quiet task of its own. The name says which cache:
+
+| Phase | Phases inside it, which the builds report today | Counts | Fraction |
+|-------|--------------------------------------------------|--------|----------|
+| `build SIFT features` | `build_sift_files` | images | by image |
+| `build SIFT index` | `read descriptors`, `build forest`, `write index` | images, while it reads | in all three |
+| `build cluster patches` | `count features`, `cluster features`, `read photographs`, `refine patches`, `write cluster patches` | images, descriptors, images, clusters | in all but the last, which reports nothing until the file is written |
+
+- **The status names the cache too**, since the newest phases are what the panel
+  keeps in view and the outer phase's row can scroll out of it. The index's and the
+  cluster patches' builds would set one, such as `Building the SIFT index of 85
+  images`. The extraction already sets one that names the image it starts on.
+- **A phase appears only for what is built.** A run that finds its files reports none
+  of the three.
+- **The bar's shares.** A run that will build gives the builds most of its range, as
+  [Progress](#progress) says for an op. The index and the cluster patches would
+  divide theirs 1 to 7, as *Build Index Files* does today. No measurement gives the
+  extraction's share beside them.
+- **Every other surface gets the same phases**, since they are the run's: MCP's
+  `get_background_tasks` gives them for the running task, and a Python or `sfm xform`
+  run reports them through its own `Progress`.
+
+### Which queue a run that builds uses
+
+The viewer has a slow queue, for operations whose cost grows with the whole
+reconstruction, and a fast one, for opening files, the bench's steps and the quiet
+tasks. Each runs one task at a time, an operation's queue is fixed and not estimated,
+and moving a task between queues is a non-goal
+([background-tasks.md § "Two queues"](../gui/background-tasks.md#two-queues)). *Build
+SIFT files* and *Build index files* are in the slow queue. For a quick step that may
+have to build, neither fixed queue is good:
+
+- **In the fast queue**, a build of minutes holds up opening a file, every other bench
+  step and the quiet tasks that keep the panels current. If a slow task is running,
+  the phase list is that task's until a person clicks the other line, so the bar
+  moves and does not say that a cache is being built.
+- **In the slow queue**, a step that takes under a second when its files are present
+  waits behind a bundle adjustment of another node, and its own node is locked while
+  it waits.
+
+**The proposal** is to choose the queue when the step is started: the fast queue where
+the files it reads are present, and the slow queue where one is missing or an image
+that could have a `.sift` file has none. With the kept key of the node's images, which
+its rows in the Scene tree need too, that costs one stat per image and one for each
+entry. The task stays in the queue it was given. If a file comes or goes before it
+starts, the step still gives the right answer, and only runs in the queue that suits
+it less. A missing entry that another task has built by the time this one starts is
+found and not built again. In the slow queue a build is also the task whose phases
+are listed, unless a person chose another.
+
+This changes the rule that an operation's queue is fixed, for the steps that read a
+cache: *Resect Image*, *Create Track Here*, *Find Nearby Tracks* and the descriptor
+search. Two alternatives keep the rule: all four in the fast queue, or a build as a
+slow task of its own, after which the person starts the step again. Moving a running
+step to the slow queue when it finds that it must build is not proposed, since that
+queue may be busy and the step would have to stop and wait. The choice is an
+[open question](#open-questions).
+
 ### What it costs
 
 The first run in a workspace without features can take much longer than the op
@@ -1222,10 +1422,17 @@ today it asks the geometry alone, and it can add other observations for it.
 
 ### When it stops, and when two want the same
 
-- **A cancel** during the extraction keeps the files written, and one during the
-  index's build leaves no index file. One during the build of the cluster patches
-  keeps the index and leaves no cluster-patches file. The next run goes on from
-  there.
+- **A cancel** reaches a build through the run's `Progress`, which every phase but the
+  write of the cluster patches polls. During the extraction it keeps the `.sift` files
+  written. During the index's build it leaves no index file. During the build of the
+  cluster patches it keeps the index and leaves no cluster-patches file, or a whole
+  one where it came during the write. No half-written file is left under an entry's
+  name: the three writers stream into a temporary file beside the target, rename it
+  when it is complete, and remove it on a cancel or an error
+  ([`write_atomically`](../../crates/sfmtool-archive-io/src/lib.rs)). Only a process
+  that is killed can leave the temporary file.
+- **The run that was cancelled does not go on** to its own work. It ends as cancelled,
+  with no version. The next run that asks starts from the files that are there.
 - **Two runs in one process** that want one index: the first builds and the other
   waits, as for a mipmap. The other stops waiting when its own `Progress` is
   cancelled, and goes on with the build if the first is cancelled.
@@ -1257,8 +1464,8 @@ px, and `.gitignore` lists `.sfm-mipmaps/`. The proposal:
 
 - **Tests** that run an op which asks the index work on a copy of the dataset in a
   temporary directory, or pass a cache with `build_missing` off.
-- **`.gitignore`** lists the directories of the index and of the cluster patches,
-  and the `features/` folders under `test-data/`.
+- **`.gitignore`** lists `.sfm-sift-indexes/` and `.sfm-cluster-patches/`, and the
+  `features/` folders under `test-data/`.
 - **The rule in AGENTS.md** names these runs too.
 
 Whether a workspace can say for itself that nothing is to be built in it is an
@@ -1302,8 +1509,9 @@ Four points bear on the list, and the first three are
 Here*, *Find Nearby Tracks* and *Resect Image* read these files and are not ops
 yet. Each has to build on a miss before the entries go, or nothing would make the
 files for it. The first three run on the fast queue, where a long build would hold
-up every later step, while the two builds run on the slow one. *Resect Image* runs on
-the GUI thread, which must not wait for a build, so it has to
+up every later step, while the two builds run on the slow one
+([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
+*Resect Image* runs on the GUI thread, which must not wait for a build, so it has to
 [move to a worker](#resect-image-builds-on-a-miss) first.
 
 *Build Index Files* is the only thing that makes the cluster patches today, so it
@@ -1475,13 +1683,15 @@ Each step is one PR and leaves every surface working.
    key's path and the viewer looks for it there, and so do the op runs of Python
    and `sfm xform`, so that no surface looks where another does not write.
    `sift_index_path`, `sift_index_staleness` and `sift_index_file=` go, `NotBuilt`
-   replaces `NoFile` and `Stale`, and the specs, the glossary and this repository's
-   `.gitignore` change with it. This step and step 2 do not need step 1.
+   replaces `NoFile` and `Stale`, `sfm ws upgrade` skips `.sfm-sift-indexes/`, and
+   the specs, the glossary and this repository's `.gitignore` change with it. This
+   step and step 2 do not need step 1.
 4. **The index in the cache, built on demand.** Add `sift_index` with the open
    file, the kept key and the keypoints, and with `build_missing`. A run that reads
    the index gets it from the cache, in the viewer and in Python, where the
    `WorkspaceCache` is made for the call around the caller's photographs. So a
-   miss is built from here on, though ops still receive prepared resources. Tests
+   miss is built from here on, though ops still receive prepared resources. The
+   phases `build SIFT features` and `build SIFT index` come with it. Tests
    on checked-in workspaces and the rule in AGENTS.md change here. The menu entries
    stay.
 5. **The cache in the context.** Every surface passes a `WorkspaceCache` in
@@ -1509,13 +1719,16 @@ Each step is one PR and leaves every surface working.
    *Find Nearby Tracks* look for it at the key's path, so that none of them looks
    where the build does not write. A missing file is still answered as today: the
    first refuses, and the others leave out the source. The rest of the staleness test
-   goes, and `.gitignore` lists the directory. This needs step 4.
+   goes, `sfm ws upgrade` skips `.sfm-cluster-patches/`, and `.gitignore` lists it.
+   This needs step 4.
 9. ***Resect Image* on a worker**, as an op that takes the cluster patches from the
-   cache and so builds them on a miss. This needs steps 7 and 8, or only step 8 as a
-   background task of its own.
+   cache and so builds them on a miss, without a prompt, with the phase `build cluster
+   patches`. The choice of its queue comes with it. This needs steps 7 and 8, or only
+   step 8 as a background task of its own.
 10. **The viewer's other steps build on demand**: the descriptor search, *Create
     Track Here* and *Find Nearby Tracks* take the index and the cluster patches from
-    the cache. This needs steps 4 and 8.
+    the cache, once the [open question](#open-questions) on them is answered. This
+    needs steps 4 and 8.
 11. **Remove the menu entries** and their MCP tools and background tasks, as
     [Menu entries to remove](#menu-entries-to-remove) lists them once the maintainer
     has confirmed it. This is a visible change, so its PR carries screenshots of the
@@ -1539,10 +1752,15 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 - Two reconstructions with the same images in another order have one key and
   share one open index, and a hit names the right image in each.
 - Removing an image that has a `.sift` file, extracting a `.sift` file again with
-  another result, and another `feature_prefix_dir` each change the key. Moving
-  the workspace, and adding an image without a `.sift` file, do not.
+  another result, another `feature_prefix_dir` and another `.kdf` format version each
+  change the key. Moving the workspace, and adding an image without a `.sift` file, do
+  not.
+- An index of the older `.kdf` version that the reader still reads, under the name its
+  own version gives, is not used, and a request builds a new one beside it. `sfm ws
+  upgrade` leaves both cache directories as they are.
 - A kept key changes when a `.sift` file does.
-- An index over more images than the reconstruction's is not used.
+- An index over more images than the reconstruction's is not used, and neither is a
+  cluster-patches file over more images.
 - A request in a workspace with no `.sift` files writes them and the index, and a
   second request writes nothing. With one `.sift` file missing, only that one is
   written, and one older than its photograph is left as it is.
@@ -1561,13 +1779,20 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 - A `<stem>-sift-index.kdf` beside the `.sfmr` is neither read nor changed, and
   neither is a `<stem>-cluster-patches.matches`.
 - The key of the cluster patches changes with the index's key, with each setting of
-  the build and with the workspace's `mipmap_options`. It does not change when a pose
+  the build, with the workspace's `mipmap_options` and with the `.matches` format
+  version. It does not change when a pose
   or a point does, or when the reconstruction is saved under another name.
 - A request for cluster patches in a workspace with no `.sift` files writes these, the
   index and the cluster patches. A second request writes nothing. With only the index
   deleted, a request answers the file that is there and builds no index.
-- A request cancelled while it builds the cluster patches leaves the index and no
-  cluster-patches file.
+- A request cancelled while it refines the cluster patches leaves the index, no
+  cluster-patches file and no temporary file.
+- *Resect Image* on a node with nothing built reports the phases `build SIFT features`,
+  `build SIFT index` and `build cluster patches`, in that order, and with everything
+  built none of them. Cancelled in each of the three, it pushes no version, and the
+  Action Log row says it was cancelled.
+- *Resect Image* with its cluster patches present goes to the fast queue, and without
+  them to the slow one, if that proposal is taken.
 - The file the cache builds equals, array for array, what the two command-line steps
   give over the same index, as today's test asserts of the viewer's build.
 - *Resect Image* gives the same version from the file in the cache directory as from
@@ -1616,11 +1841,6 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
 - **Does `images=` stay on `sfmtool.ops`?**
 - **May `cache=` of `sfmtool.ops` stop accepting a `PhotographCache`?** The
   proposal is a clean break.
-- **What are the two directories called?** The one of the index is `.kdf-cache/` in
-  the maintainer's example, and for the cluster patches the maintainer named none.
-  Either `.kdf-cache/` with `.cluster-patches-cache/`, or `.sfm-sift-indexes/` with
-  `.sfm-cluster-patches/`, after `.sfm-mipmaps/`
-  ([Where the cluster patches live](#where-the-cluster-patches-live)).
 - **Is the list of entries to remove right?** See
   [Menu entries to remove](#menu-entries-to-remove): the two builds under their
   four names, in five menus, with two MCP tools.
@@ -1628,41 +1848,37 @@ and no preparation code, so doing steps 1 to 7 first saves work there.
   does a step do for a reconstruction that records another tool?
 - **Is there still a way to build in advance in the viewer**, or is `sfm sift
   --extract` enough?
-- **Do the quick steps build?** One click of *Create Track Here* could start an
-  extraction of every image, where today the step goes without the sources it has
-  no file for. It could build, or use only what is there. One click of *Resect Image*
-  could start the same extraction and two more builds
-  ([Resect Image builds on a miss](#resect-image-builds-on-a-miss)). The ruling has
-  it use a derived file, and does not say whether the click builds without asking.
+- **Do *Create Track Here*, *Find Nearby Tracks* and the descriptor search build too?**
+  The draft reads the maintainer's answer for *Resect Image* as holding for them
+  ([The other steps that read the file](#the-other-steps-that-read-the-file)). What is
+  left is that they run on the fast queue, which a build could hold for minutes. The
+  first two could instead use only what is there, as today.
+- **May a step's queue depend on whether it has to build?** The proposal is yes: the
+  fast queue where its files are present, the slow one where one is missing. It changes
+  the rule that an operation's queue is fixed
+  ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
 - **Can a workspace say that nothing is to be built in it**, for datasets that are
   opened in place, or is an option of the cache enough? What sets that option in
   the viewer and in `sfm xform` belongs to the same question.
 - **What does a workspace that cannot be written get?** The proposal is a run
   without the index. A forest held in memory would match what mipmaps do.
-- **May a reconstruction use an index over more images than its own?** It needs a
-  search filtered by image in the k-d forest, and a rule for which of several
-  such indexes to use. With building on demand it would also save a whole build for
-  each image added
-  ([Which reconstructions share one](#which-reconstructions-share-one)).
-- **What removes old indexes?** By hand, a command, or a bound on the
-  directory's size ([Growth and cleanup](#growth-and-cleanup)).
+- **What removes old indexes and cluster patches?** By hand, a command, or a bound on
+  the directory's size ([Growth and cleanup](#growth-and-cleanup)). It matters more
+  now that an entry serves one exact set of images, since each set that a run asks for
+  leaves a file of each kind. By hand is all the first version would have, and the
+  question is whether that is enough for it.
 - **Do *Open...* and *Close Index Files* stay**, and does *Open...* take only a
   file whose key is the node's?
-- **Does the key of the cluster patches hold a revision number** for the code of the
-  clustering and the refinement? Without one, a release that improves either keeps
-  using the files it finds. With one, a person who changes that code has to remember
-  to raise it.
-- **Is *Resect Image* an op or a background task of its own, and in which queue does
-  it run?** The proposal is an op. In the slow queue it can wait behind a long task
-  even when its file is present, and in the fast queue its build would hold up the
-  bench's steps.
+- **Is the format version enough in the keys, or is a revision number for the building
+  code wanted too?** With the format version alone, a release that improves the
+  clustering, the refinement or the forest and keeps the format goes on using the files
+  it finds. With a revision number as well, a person who changes that code has to
+  remember to raise it
+  ([The format version in the keys](#the-format-version-in-the-keys)).
+- **Is *Resect Image* an op or a background task of its own?** The proposal is an op.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
   by `sfm cluster-patches` with other settings
   ([The command line's cluster-patches files](#the-command-lines-cluster-patches-files))?
-- **May cluster patches made over more images serve a reconstruction with fewer?**
-  Unlike the index's search, the steps that read them already skip the images the
-  reconstruction does not have. The clusters would differ from those made over the
-  reconstruction's own images alone. The proposal is that they may not.
 - **Which kinds come next?** Candidates are descriptors, and the viewer's `.sift`
   features for each image. The code gives no order.
 - **The names** *workspace cache*, `WorkspaceCache`, `ReadViews`, `SiftIndexKey` and

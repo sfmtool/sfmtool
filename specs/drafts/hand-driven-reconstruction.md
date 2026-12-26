@@ -195,11 +195,17 @@ workspace, and the clusters file built from it moves with it.
 The maintainer has since decided that an index is identified by its set of
 images, so for the SIFT index the key and place in
 [workspace-cache.md § "The SIFT index per workspace"](workspace-cache.md#the-sift-index-per-workspace)
-stand in place of the ones below; the filtered search is open there. The
+stand in place of the ones below. The index is in `<workspace>/.sfm-sift-indexes/`,
+and that draft lets it serve only a reconstruction with exactly its images, so the
+index over the whole workspace and the filtered search below are not chosen. The
 cluster-patches file that *Resect Image* reads is decided too: it is derived as the
-index is, into a cache directory of the workspace
+index is, into `<workspace>/.sfm-cluster-patches/`, for exactly the images it was
+made over
 ([workspace-cache.md § "The cluster patches per workspace"](workspace-cache.md#the-cluster-patches-per-workspace)),
-in place of the chosen file of § 2. Whether a person can also give a node a file
+in place of the chosen file of § 2. Adding images a few at a time then builds both
+files again at each run that asks, a cost that
+[workspace-cache.md § "Which reconstructions share one"](workspace-cache.md#which-reconstructions-share-one)
+gives. Whether a person can also give a node a file
 of their own is open there. The maintainer has also decided that a run builds a missing
 index itself, and that draft proposes to remove *Build Index Files* for that reason.
 
@@ -639,7 +645,9 @@ Each item is one or more pull requests, and each leaves the viewer usable.
 1. The workspace's index files: their place under `<workspace>/indexes/`,
    current for a reconstruction by name, and the filtered search in core's k-d
    forest. It stands alone and fixes the index lost on every new version of a
-   `.sfmr`, so it goes first.
+   `.sfmr`, so it goes first. The migration of
+   [workspace-cache.md](workspace-cache.md#migration) takes its place, with no
+   filtered search.
 2. *Resect Image*'s options, *Set Starting Pose* and the cluster support
    count. None needs a format change, and the count reads the node's
    cluster-patches file as *Resect Image* does today. With them a person
