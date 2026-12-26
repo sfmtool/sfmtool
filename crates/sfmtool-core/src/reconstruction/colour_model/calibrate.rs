@@ -463,16 +463,17 @@ pub struct ColourCalibration {
     /// mean of the three, which the view-direction terms do not change.
     pub held_out_record_variance_ratio_chromatic: f32,
     /// The figures the view-direction terms were fitted under, `None` where
-    /// no point has one: fewer than twenty points could have one, the
-    /// coefficients spread no more than their errors, a term predicts a
-    /// held-out view no better than the level alone, or no image is
-    /// calibrated. They are read from held-out gains, a point's views through
-    /// the half fit that did not see the point.
+    /// no point has one: fewer than twenty points that could have one have
+    /// six used views of calibrated images or more, the coefficients spread
+    /// no more than their errors, a term predicts a held-out view no better
+    /// than the level alone, or no image is calibrated. They are read from
+    /// held-out gains, a point's views through the half fit that did not see
+    /// the point.
     pub view_direction_term: Option<ViewDirectionTermFigures>,
     /// Per point of the reconstruction, up to the last one with a used view,
     /// its view-direction coefficients in stops along its patch frame's unit
     /// `u`, unit `v` and outward normal, and `None` for a point with no term:
-    /// one with fewer than six used views of calibrated images, or whose
+    /// one with fewer than four used views of calibrated images, or whose
     /// views are all from one direction, at infinity, without a patch normal,
     /// or held or ranged by a constraint. Empty where
     /// [`Self::view_direction_term`] is `None`. A point past the end has no
@@ -2768,7 +2769,7 @@ impl Fitter<'_, '_> {
     /// points it says have a term keep them: their gains are read with the
     /// term divided out, and the others' are not. The coefficients of the
     /// others say how their views' errors go together: a patch seen from
-    /// three to five sides looks as different from each as one seen from
+    /// two or three sides looks as different from each as one seen from
     /// twenty, and rows weighed as if only the reading's error were in them
     /// would move the records by it. A view by an image the fit does not fit
     /// has no row in such a fit: it is read through the identity record, and

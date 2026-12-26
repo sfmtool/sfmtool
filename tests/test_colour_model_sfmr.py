@@ -142,7 +142,7 @@ FIGURES = {
     "leftover_without_term_stops": 0.125,
     "coefficient_spread_stops": 0.25,
     "gain_noise_factor": 1.5,
-    "min_views": 6,
+    "min_views": 4,
     "point_count": 180,
 }
 

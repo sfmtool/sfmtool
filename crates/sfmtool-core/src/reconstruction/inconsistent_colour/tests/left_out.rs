@@ -207,12 +207,12 @@ fn the_term_of_a_point_is_fitted_to_the_views_that_are_not_left_out() {
         assert_eq!(view.flagged_texels > 0, view.row == GLARE, "{}", view.row);
     }
 
-    // Six views are enough for a term and five are not, whichever of the six
-    // is left out.
-    let six = views_from(&spread_directions(6), |_, d| trend(d));
-    assert!(term_model().take_terms(&mut six.clone(), R));
-    for one in 0..6 {
-        let mut views = leaving_out(&six, |row| row == one);
+    // The fewest views a term needs are not enough with one of them left out,
+    // whichever it is.
+    let fewest = views_from(&spread_directions(MIN_TERM_VIEWS), |_, d| trend(d));
+    assert!(term_model().take_terms(&mut fewest.clone(), R));
+    for one in 0..MIN_TERM_VIEWS {
+        let mut views = leaving_out(&fewest, |row| row == one);
         assert!(!term_model().take_terms(&mut views, R));
         assert!(views.iter().all(|view| view.direction_term.is_none()));
     }

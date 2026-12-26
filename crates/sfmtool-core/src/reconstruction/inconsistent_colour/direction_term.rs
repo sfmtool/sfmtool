@@ -34,10 +34,23 @@ use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 
 /// The fewest views with a gain a point needs for its coefficients to be
-/// fitted. A view's fit leaves the view out, so this leaves five: one more
-/// than the level and the three coefficients, so that a view that differs
-/// from the rest can be told from them. A point with fewer has no term.
-pub(in crate::reconstruction) const MIN_TERM_VIEWS: usize = 6;
+/// fitted. A point with fewer has no term.
+///
+/// A view's fit leaves the view out, so at four views it reads the level and
+/// the three coefficients from three gains. The system has a solution all the
+/// same: the shrinkage adds `1 / coefficient_variance` to each diagonal
+/// element of the coefficients' information, and what the views do not
+/// determine stays near zero with the spread of the coefficients as its
+/// error.
+pub(in crate::reconstruction) const MIN_TERM_VIEWS: usize = 4;
+
+/// The fewest views with a gain a point needs for the figures of the terms
+/// (the spread of the coefficients, the leftover and the median view's noise)
+/// to be read from it, more than [`MIN_TERM_VIEWS`]. The figures are read
+/// from the error of each view against the fit to the point's others and from
+/// coefficients fitted with no shrinkage, so they need points whose other
+/// views, five here, are more than the four numbers fitted to them.
+pub(in crate::reconstruction) const MIN_FIGURE_VIEWS: usize = 6;
 
 /// The fewest points the spread of the coefficients and the leftover are
 /// read from. Each point gives three coefficients, and the variance read
@@ -614,10 +627,11 @@ fn spread_of(coefficients: &[(f64, f64)]) -> f64 {
 impl DirectionTermModel {
     /// The model of a reconstruction from its points' `readings`, whose
     /// gains' noise has the factor `noise_factor`. `None`, and no point has
-    /// a term, where fewer than [`MIN_FIT_POINTS`] points can have one, where
-    /// the coefficients spread no more than the errors of their reading, or
-    /// where the term predicts a view left out no better than the level
-    /// alone does.
+    /// a term, where fewer than [`MIN_FIT_POINTS`] points have the
+    /// [`MIN_FIGURE_VIEWS`] views, not all from one direction, that the
+    /// figures are read from, where the coefficients spread no more than the
+    /// errors of their reading, or where the term predicts a view left out no
+    /// better than the level alone does.
     ///
     /// Two variances are read, each at the other's last value. The
     /// **leftover** is the variance at which the squared error of each view
@@ -638,7 +652,7 @@ impl DirectionTermModel {
     ) -> Result<Option<Self>, Cancelled> {
         let points: Vec<&[DirectionReading]> = (readings.iter())
             .map(Vec::as_slice)
-            .filter(|views| has_term(views, MIN_TERM_VIEWS))
+            .filter(|views| has_term(views, MIN_FIGURE_VIEWS))
             .collect();
         if points.len() < MIN_FIT_POINTS {
             return Ok(None);
@@ -682,7 +696,9 @@ impl DirectionTermModel {
     }
 
     /// The model a calibration stored as `figures`: the figures its terms
-    /// were fitted under, which are those of a [`Self::fit`].
+    /// were fitted under, which are those of a [`Self::fit`]. The views a
+    /// point needs are the stored count too, whatever [`MIN_TERM_VIEWS`] is:
+    /// which points have a term is part of the calibration stored.
     pub(super) fn of_figures(figures: &ViewDirectionTermFigures) -> Self {
         let square = |stops: f32| f64::from(stops).powi(2);
         let leftover_variance = square(figures.leftover_stops);

@@ -85,7 +85,7 @@ fn a_calibration_that_leaves_views_out_is_the_one_without_their_observations() {
 #[test]
 fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
     let (dir, whole) = seoul_bull_copy();
-    // Every other point of six views or more.
+    // Every other point that has the views a term needs.
     let offsets = &whole.point_set.observation_offsets;
     let mut long = 0;
     let mask: Vec<bool> = (offsets.windows(2))
@@ -99,7 +99,7 @@ fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
     let offsets = recon.point_set.observation_offsets.clone();
     // The first point of eight views or more is darkened in its third view.
     let dark = (0..recon.point_count())
-        .find(|&p| offsets[p + 1] - offsets[p] >= MIN_TERM_VIEWS + 2)
+        .find(|&p| offsets[p + 1] - offsets[p] >= 8)
         .unwrap();
     let dark_row = offsets[dark] + 2;
     let image = recon.point_set.tracks[dark_row].image_index as usize;
@@ -127,26 +127,27 @@ fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
             .unwrap()
     };
     let (_, all) = calibrate(&recon, None);
-    // Beside the dark view, one view of a point that has a term from six.
-    let six = (0..recon.point_count())
+    // Beside the dark view, one view of a point that has a term from the fewest
+    // views one needs.
+    let fewest = (0..recon.point_count())
         .find(|&p| {
             offsets[p + 1] - offsets[p] == MIN_TERM_VIEWS
                 && all.point_view_direction_terms[p].is_some()
         })
         .unwrap();
     let left_out: Vec<bool> = (0..offsets[recon.point_count()])
-        .map(|row| row == dark_row || row == offsets[six])
+        .map(|row| row == dark_row || row == offsets[fewest])
         .collect();
     let (held, report) = calibrate(&recon, Some(&left_out));
     let bare = without(&recon, &left_out);
     let (_, expected) = calibrate(&bare, None);
     assert_eq!(format!("{report:?}"), format!("{expected:?}"));
     // The dark view was in the term, which is another one without it, and the
-    // point of six views has none.
+    // point of the fewest views has none.
     let term = held.point_set.view_direction_term(dark);
     assert!(term.is_some());
     assert_ne!(term, all.point_view_direction_terms[dark]);
-    assert_eq!(held.point_set.view_direction_term(six), None);
+    assert_eq!(held.point_set.view_direction_term(fewest), None);
     // The colour test stored is read with the same views left out.
     let options = ClearInconsistentColourOptions::default();
     let test = |left_out: Option<&[bool]>| {
