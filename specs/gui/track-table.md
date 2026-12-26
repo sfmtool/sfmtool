@@ -636,11 +636,12 @@ picks* (`Operation::TRACK_TABLE_REFERENCE_PICKS`;
   the decode the first half of the task's range and the rule the second
   (`DECODE_AND_STEP`, as the bench steps do), and spans the whole range, since
   the list changes as the rows scroll; nothing draws a quiet task's fraction.
-- **Every camera has to be valid.** The request copies the camera and pose of
-  every image of the reconstruction, so where one image cannot be read through
-  its camera (`ImageSet::check_image_intrinsics`), no point gets a pick, whether
-  or not that image is in its track. An image that names a camera the file does
-  not hold is refused earlier, when the file is opened.
+- **Every image is read through its camera.** The request copies the camera and
+  pose of every image of the reconstruction, not only of those in the track, and
+  is refused, giving no pick, where one image cannot be read through its camera
+  (`ImageSet::check_image_intrinsics`). No file opens with such an image: a file
+  where an image names a camera it does not hold, or has an adjustment its
+  camera cannot take, is refused when it is opened.
 - **An edit cancels it.** When the document serial at its node's cursor moves
   while it runs, or the node is closed, it is asked to stop through its
   `Progress`, and a pick that comes back for a serial the node has left is

@@ -94,9 +94,10 @@ observations taken out: the step runs on the worker, lands as one version that
 keeps every point and rejoins the image to its tracks, writes the Action Log
 sentence, and undo takes the observations out again; an image already in every
 track pushes no version; the refusals are the greyed entry's sentences (unposed
-image, no patch frames, no photograph, no points, busy node); a photograph of the
-added image that is not its camera's size, or does not decode, fails the step
-with its reason and pushes no version; the outcome text names the refusals most first. `image_menu/tests.rs` checks the entry sits
+image, no patch frames, no photograph, no points, busy node); a photograph of
+the added image that is not its camera's size, or does not decode, fails the
+step with its reason and pushes no version; the outcome text names the refusals
+most first. `image_menu/tests.rs` checks the entry sits
 between `Resect Image` and `Move Camera` and is greyed with the step's reason in
 both places; `background/tests.rs` holds the operation to its `cancellable`
 claim; the MCP catalog and parse tests cover the tool.
