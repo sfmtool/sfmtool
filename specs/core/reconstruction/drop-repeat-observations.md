@@ -97,8 +97,9 @@ rotation alone. The lowest error is kept.
   observation that does not project is left out, and a point with none left
   stores `0.0`. A point that lost nothing keeps its stored error.
 - **The depth statistics follow the tracks.** The per-image depth statistics
-  and histograms count one entry per observation, so they are derived again
-  from the shortened tracks. The derivation also fills each missing normal
+  and histograms count each point an image observes once, however many
+  observations state it, and they are derived again from the shortened tracks.
+  The derivation also fills each missing normal
   with the point's mean viewing normal; the operation keeps every normal the
   value had instead, missing ones included, since this operation is about
   tracks.

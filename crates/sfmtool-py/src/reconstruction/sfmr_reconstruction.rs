@@ -255,8 +255,11 @@ impl PySfmrReconstruction {
     ///         phase ``keypoints``, with a count of ``image``, each
     ///         ``.sift`` file read, when the inline keypoints are read from
     ///         them, and the phase ``Compute depth statistics``, with a count
-    ///         of the ``images`` whose statistics are done. Cancelling it stops
-    ///         the call in either phase and before the reprojection errors,
+    ///         of the ``images`` whose statistics are done. When the pixels are
+    ///         not read, because the dict holds them or the observations are
+    ///         embedded patches, the ``keypoints`` phase reports its ``Enter``
+    ///         and no ``Leave``. Cancelling the progress stops the call in
+    ///         either phase and before the reprojection errors,
     ///         which are not counted or stopped once they have begun. The GIL
     ///         is released once the dict has been read.
     ///

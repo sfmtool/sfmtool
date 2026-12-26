@@ -14,8 +14,9 @@ use crate::types::{DepthStatistics, ImageDepthStats, ObservedDepthStats, SfmrErr
 
 const NUM_HISTOGRAM_BUCKETS: u32 = 128;
 
-/// The most observations a loop here handles between two reads of the cancel
-/// flag, unless one image alone holds more: a few milliseconds' work.
+/// How many observations a loop here handles before it reads the cancel flag
+/// again: a few milliseconds' work. The loop over the images reads it at the
+/// first image that starts after that many.
 const OBSERVATION_BLOCK: usize = 65_536;
 
 /// The shares of [`compute_depth_statistics`]'s progress range given to the
@@ -235,7 +236,8 @@ pub struct DepthStatsResult {
 /// `progress` receives a count of the `images` whose statistics are done,
 /// after the part of its range that the normals and gathering each image's
 /// observations take. The cancel flag is read between blocks of 65,536
-/// observations, or between two images where one holds more.
+/// observations, and, as the images' statistics are computed, before the first
+/// image that starts after that many.
 ///
 /// # Errors
 ///

@@ -48,3 +48,19 @@ Findings made while giving the depth statistics a `Progress`, on the branch
   move the fraction between columns.
 - **Effort:** Small to medium.
 - **Risk:** Low.
+
+**A cancelled save is `SfmrError::Io`, not `SfmrError::Cancelled`**
+
+- **Location:** `SfmrReconstruction::save` and `keypoints_for_save` in
+  [`crates/sfmtool-core/src/reconstruction/data/conversion.rs`](../crates/sfmtool-core/src/reconstruction/data/conversion.rs),
+  and `rewrite_sfmr` in
+  [`crates/sfmtool-core/src/workspace/upgrade.rs`](../crates/sfmtool-core/src/workspace/upgrade.rs).
+- **Problem:** `SfmrError` has a `Cancelled` variant, but a cancelled save
+  returns `SfmrError::Io` of kind `Interrupted`, and `rewrite_sfmr` matches
+  only that, so a `Cancelled` from a save would be reported as a failed write.
+  No save returns one today, since the writer takes no `Progress`.
+- **Proposed fix:** Return `SfmrError::Cancelled` from the three places in
+  `conversion.rs`, match it in `rewrite_sfmr`, and update the doc comment of
+  `save` and the two tests in `image_readings/tests.rs`.
+- **Effort:** Small.
+- **Risk:** Low.

@@ -225,8 +225,8 @@ impl SfmrReconstruction {
         for (point, error) in rescored {
             out.point_set.points[point].rms_reprojection_error = error;
         }
-        // The histograms count one entry per observation. The derivation also
-        // fills each missing normal with the point's mean viewing normal when
+        // The statistics are derived again from the shortened tracks, though
+        // they count a point once per image. The derivation also fills each missing normal with the point's mean viewing normal when
         // the value carries normals, and this call does not mean to touch any
         // normal, so it runs with them switched off.
         let has_normals = std::mem::replace(&mut out.point_set.has_normals, false);
