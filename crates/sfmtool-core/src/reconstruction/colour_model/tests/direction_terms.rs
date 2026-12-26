@@ -11,12 +11,14 @@ use std::sync::atomic::AtomicUsize;
 use nalgebra::{Matrix3, Point3, Vector3};
 
 use super::super::calibrate::{calibrate_from_tiles_with, render_points, CalibrationTestOptions};
+use super::super::direction_prior::{points_with_term, HeldOutViews, TermFigures};
 use super::super::fit::{fit_increment, FitRow, FitTerms, TermRows};
 use super::super::gains::PointDirections;
 use super::*;
 use crate::reconstruction::inconsistent_colour::direction_term::{
     MIN_FIGURE_VIEWS, MIN_TERM_VIEWS,
 };
+use crate::reconstruction::inconsistent_colour::tile_gain::GainReading;
 use crate::reconstruction::PointConstraintColumns;
 use crate::{
     NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
@@ -432,6 +434,64 @@ fn a_point_of_four_views_has_a_term_and_one_of_three_has_none() {
     let ratio = error / expected;
     assert!((0.6..1.6).contains(&ratio), "{ratio}");
     assert!(error < 0.7 * square, "{error} of {square}");
+}
+
+#[test]
+fn the_points_of_four_and_five_views_have_no_part_in_the_shrinkage() {
+    // A hundred points of eight views, and twice as many of four and five
+    // whose gains are read with twenty times the noise.
+    let mut points = make(&Scene::new(100, &[8], 51));
+    let few = make(&Scene::new(200, &[4, 5], 52));
+    points.coefficients.extend(few.coefficients);
+    for mut point in few.tiles.points {
+        point.point += 100;
+        points.tiles.points.push(point);
+    }
+    let (points, coefficients) = (points.tiles.points, points.coefficients);
+    let mut state = 53;
+    let light_gains: Vec<Vec<Option<GainReading>>> = (points.iter().zip(&coefficients))
+        .map(|(point, term)| {
+            (point.directions.as_ref().unwrap().of_views.iter())
+                .map(|direction| {
+                    let gain = term.dot(direction) + 0.05 * normal(&mut state);
+                    Some(GainReading {
+                        gain: gain as f32,
+                        spread: if point.views.len() == 8 { 0.05 } else { 1.0 },
+                        texels: 24,
+                        halves: None,
+                        views: point.views.len(),
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    // The errors of the records are read from the points of eight views
+    // alone, so that they are the same with the others and without.
+    let own_errors: Vec<Vec<[f32; 3]>> = (points.iter())
+        .map(|point| {
+            let error = match point.views.len() {
+                8 => 0.05 * normal(&mut state) as f32,
+                _ => f32::NAN,
+            };
+            vec![[error; 3]; point.views.len()]
+        })
+        .collect();
+    let read = |count: usize| {
+        let points = &points[..count];
+        let has_term = points_with_term(points, &[true; IMAGES]);
+        assert!(has_term.iter().all(|&has| has));
+        let views = HeldOutViews {
+            points,
+            own_errors: &own_errors[..count],
+            light_gains: &light_gains[..count],
+            fitted: &[true; IMAGES],
+            has_term: &has_term,
+        };
+        (TermFigures::read(&views, None, &Progress::none()).unwrap()).expect("figures")
+    };
+    let (with, without) = (read(300), read(100));
+    assert_eq!(with.shrinkage(), without.shrinkage());
+    assert_eq!(with, without);
 }
 
 /// The tiles the calibration reads of each point of `recon` it uses.

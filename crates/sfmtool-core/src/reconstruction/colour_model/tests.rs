@@ -2923,9 +2923,9 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     // The two calibrations' frames differ by a constant per channel, read
     // on the fourteen images both calibrated jointly. In the frame of the
     // calibration of all seventeen, each added record is within 0.05 stops
-    // of the record that calibration gave the image: 0.036, 0.008 and
-    // 0.037 stops. Without the point's own term taken from each view's
-    // gain they are 0.047, 0.074 and 0.074.
+    // of the record that calibration gave the image: 0.016, 0.004 and
+    // 0.018 stops. Without the point's own term taken from each view's
+    // gain they are 0.071, 0.071 and 0.059.
     let mut worst = 0.0_f32;
     for &image in &withheld {
         assert_eq!(
@@ -2942,7 +2942,7 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     }
     assert!(worst < 0.05, "an added record is {worst} stops off");
     // The bound is set by how far a joint calibration's own records move
-    // when three images are withheld from it: by up to 0.041 stops for the
+    // when three images are withheld from it: by up to 0.033 stops for the
     // fourteen, once the two are in one frame.
     for image in (0..17).filter(|image| !withheld.contains(image)) {
         let expected = truth_in_frame(&all.model, &joint.model, |_| true, image);

@@ -4034,17 +4034,22 @@ holds the response, from the curve to the calibration that decides it:
   not calibrated, for a reason the test does not name, its covered level
   207, the fit on every point converged, and the model, the figures in
   stops and the rounds those of the calibration that fits no response, to
-  the bit, with the leftover in stops within 0.003 of 0.089 in red and
-  within 0.002 of 0.079 in green and 0.117 in blue, and in stored levels
-  within 0.07 of 3.125 in red and within 0.05 of 2.56 in green and 3.15 in
-  blue. The leftovers differ between platforms, red the most (0.0882 stops
-  and 3.105 levels on Windows, 0.0905 and 3.165 on macOS on arm64): the
-  last steps of `λ` are close to the 2% that ends them, so the last bits
-  of the arithmetic decide how many are taken. The reason
-  is not pinned because on real photographs the figures each condition
-  compares can sit near their bars (here `NotBetter`, the pooled leftover
-  in stored levels higher with the response by 0.009); each reason is
-  tested on its own below, with a wide margin.
+  the bit, with the leftover in stops within 0.008 of 0.089 in red, 0.078 in
+  green and 0.1175 in blue, and in stored levels within 0.15 of 3.15, 2.59
+  and 3.17. The leftovers depend on the decoder of the photographs and on the
+  last bits of the arithmetic: the last steps of `λ` are close to the 2% that
+  ends them, so a small change decides how many are taken. Over 80
+  calibrations with a share of the photographs' bytes, from a thousandth to
+  all, moved by one level at random (on Windows, 2026-12-25), they were
+  0.086 to 0.091, 0.076 to 0.080 and 0.114 to 0.121 stops and 3.10 to 3.21,
+  2.53 to 2.65 and 3.10 to 3.24 levels; each bound is over twice as wide as
+  the farthest of these is from its middle. A calibration that reads each
+  half through its own fit, or leaves the channel offsets out of the read, is
+  outside them. The reason is not pinned because on real photographs the
+  figures each condition compares can sit near their bars: 58 of these
+  calibrations gave `NotBetter`, by which the pooled leftover in stored levels
+  is not lower with the response, and 22 `NotDetermined`, at a `z` of about
+  0.2. Each reason is tested on its own below, with a wide margin.
 - **The keep rule** in its two parts. On the half fits
   (`response_reason_on_half_fits`): a pooled leftover in stored levels 30%
   lower with the response passing; 30% higher not better, with the two
@@ -4145,6 +4150,9 @@ where it says otherwise:
   error of the coefficients at 4 views is within a factor of 1.6 of what the
   errors and the prior leave, and under 0.7 of the coefficients' own square,
   which is the error of having no term.
+- **The shrinkage without the points of few views**: a hundred points of 8
+  views, and the same beside two hundred of 4 and 5 whose gains have twenty
+  times the noise, give the same figures and the same `λ`.
 - **No term**: with nineteen points of 8 views, and three times as many of 4,
   which could have a term but do not count toward the figures, the calibration
   is, to the bit, that of the same tiles with no direction.
