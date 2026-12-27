@@ -848,9 +848,13 @@ fn a_moved_track_commits_its_surface_carried_by_the_reconstruction_rule() {
         super::textured_scene::tilted(frame.normal(), 6.0, 40.0),
     )
     .expect("a tilt");
-    let (slid, _) =
-        crate::bench::translate_patch(&turned, &next, frame.u_axis * (3.0 * frame.half_extent[0]))
-            .expect("a slide");
+    let (slid, _) = crate::bench::translate_patch(
+        &turned,
+        &next,
+        frame.u_axis * (3.0 * frame.half_extent[0]),
+        None,
+    )
+    .expect("a slide");
     for (moved, status) in [
         (&tilted, PatchSurfaceStatus::Measured),
         (&slid, PatchSurfaceStatus::Unmeasured),
@@ -897,9 +901,14 @@ fn a_measured_patch_a_fit_moved_starts_the_masked_fit_from_its_own_frame() {
     };
     let frame = patch_frame_of(&turned);
     let slid = |by: f64| {
-        crate::bench::translate_patch(&turned, &edited, frame.u_axis * (by * frame.half_extent[0]))
-            .expect("a slide")
-            .0
+        crate::bench::translate_patch(
+            &turned,
+            &edited,
+            frame.u_axis * (by * frame.half_extent[0]),
+            None,
+        )
+        .expect("a slide")
+        .0
     };
     let (tilted, _) = crate::bench::tilt_patch(
         &turned,

@@ -24,7 +24,7 @@ use crate::bench::{
 };
 use crate::camera::CameraModel;
 
-fn run(
+pub(super) fn run(
     scene: &Scene,
     edited: &EditedReconstruction,
     track: &EditableTrack,
@@ -41,7 +41,7 @@ fn run(
     .expect("the step runs on a finite track")
 }
 
-fn fit_of(report: &NormalReport) -> &MaskedPlaneFit {
+pub(super) fn fit_of(report: &NormalReport) -> &MaskedPlaneFit {
     match &report.estimate {
         NormalEstimate::MaskedPlane(fit) => fit,
         other => panic!("a masked plane estimate, not {other:?}"),
@@ -430,7 +430,7 @@ fn a_state_the_step_can_use_skips_the_grown_plane_stage() {
 /// textured scene's, so that a photograph's content several patch widths
 /// from where a pose projects it is a few degrees from it, as it is in a
 /// real photograph, and not a quarter of the field of view.
-const LONG_FOCAL: f64 = 1600.0;
+pub(super) const LONG_FOCAL: f64 = 1600.0;
 /// The patch's width in a photograph of that camera facing it, px.
 const PATCH_WIDTH_PX: f64 = 25.0;
 
@@ -450,7 +450,7 @@ fn with_keypoints(track: &EditableTrack, seen: Option<&[[f64; 2]]>) -> EditableT
     track
 }
 
-fn distance_px(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(super) fn distance_px(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -476,7 +476,7 @@ fn speckle(a: f64, b: f64) -> f64 {
 /// The plane of [`truth`] under [`speckle`], with noise of 2 grey levels,
 /// photographed by the four cameras 25 degrees off its normal at a focal
 /// length of [`LONG_FOCAL`]; and where each photograph shows the point.
-fn long_lens_scene() -> (Scene, Vec<[f64; 2]>) {
+pub(super) fn long_lens_scene() -> (Scene, Vec<[f64; 2]>) {
     let mut long = camera();
     long.model = CameraModel::Pinhole {
         focal_length_x: LONG_FOCAL,
@@ -503,7 +503,10 @@ fn long_lens_scene() -> (Scene, Vec<[f64; 2]>) {
 /// The value over `scene`'s poses with a patch [`PATCH_WIDTH_PX`] wide 6
 /// degrees off the plane, and its track with every keypoint at its image's
 /// entry of `seen`.
-fn long_lens_track(scene: &Scene, seen: &[[f64; 2]]) -> (EditedReconstruction, EditableTrack) {
+pub(super) fn long_lens_track(
+    scene: &Scene,
+    seen: &[[f64; 2]],
+) -> (EditedReconstruction, EditableTrack) {
     let half = PATCH_WIDTH_PX / 2.0 * DISTANCE / LONG_FOCAL;
     let edited = edited_with_half_extent(scene, truth(), half);
     let track = track_facing(&edited, tilted(truth(), 6.0, 30.0));
@@ -647,7 +650,7 @@ fn keypoints_a_pixel_off_their_projections_turn_the_fit_little() {
 }
 
 /// [`given`] with the cells' positions reported.
-fn given_with_positions() -> MaskedPlaneNormalOptions {
+pub(super) fn given_with_positions() -> MaskedPlaneNormalOptions {
     MaskedPlaneNormalOptions {
         report_cell_positions: true,
         ..given()
@@ -712,7 +715,7 @@ fn sightings(
 }
 
 /// Where a ray meets the plane of [`truth`].
-fn on_the_plane(centre: Vector3<f64>, direction: Vector3<f64>) -> Vector3<f64> {
+pub(super) fn on_the_plane(centre: Vector3<f64>, direction: Vector3<f64>) -> Vector3<f64> {
     centre + direction * meet(centre, direction, truth()).expect("the plane is ahead")
 }
 
@@ -761,10 +764,17 @@ fn a_planes_cells_are_reported_where_each_photograph_shows_them() {
 
         let (plain_turned, plain) = run(&scene, &edited, &track, &given());
         assert!(fit_of(&plain).cell_positions.is_none());
+        assert!(fit_of(&plain).cell_position_images.is_none());
+        let images = fit.cell_position_images.as_ref().expect("the rows' images");
+        let observations =
+            std::iter::once(fit.reference.expect("a reference")).chain(fit.views.iter().copied());
+        let of_rows: Vec<u32> = observations.map(|o| track.observations[o].image).collect();
+        assert_eq!(*images, of_rows);
         assert_eq!(format!("{turned:?}"), format!("{plain_turned:?}"));
         let mut without = report.clone();
         if let NormalEstimate::MaskedPlane(fit) = &mut without.estimate {
             fit.cell_positions = None;
+            fit.cell_position_images = None;
         }
         assert_eq!(format!("{without:?}"), format!("{plain:?}"));
     }
@@ -834,36 +844,8 @@ fn cells_are_reported_where_the_photographs_show_them_through_wrong_poses() {
 #[test]
 fn cells_off_the_plane_are_reported_on_the_surface() {
     let n = truth();
-    // The direction in the plane that the fold lies across, 30 degrees from
-    // the first axis of `basis`, and the direction along the fold's line.
-    let (a, b) = basis(n);
-    let turn = 30f64.to_radians();
-    let (a, b) = (
-        a * turn.cos() + b * turn.sin(),
-        b * turn.cos() - a * turn.sin(),
-    );
-    let edge = 1.1 * 0.25;
-    let fold = 8f64.to_radians();
-    // The folded part's normal, and its in-plane direction across the fold.
-    let folded = n * fold.cos() + a * fold.sin();
-    let across = a * fold.cos() - n * fold.sin();
-    let hinge = WORLD.coords + a * edge;
-    // Where a ray meets the surface, and the texture's coordinates there.
-    let meets = move |c: Vector3<f64>, d: Vector3<f64>| {
-        let flat = c + d * meet(c, d, n).expect("the plane is ahead");
-        let p = flat - WORLD.coords;
-        if p.dot(&a) < edge {
-            return (flat, [p.dot(&a), p.dot(&b)]);
-        }
-        let place = c + d * (folded.dot(&(hinge - c)) / folded.dot(&d));
-        let q = place - hinge;
-        (place, [edge + q.dot(&across), q.dot(&b)])
-    };
-    let surface = move |c: [f64; 3], d: [f64; 3]| {
-        let (_, [s, t]) = meets(Vector3::from(c), Vector3::from(d));
-        128.0 + texture(s, t, 30.0, 1.0) + grain(c, d, 2.0)
-    };
-    let scene = Scene::looking_at(&four_views(), WORLD, camera(), surface);
+    let meets = |c, d| fold().meets(c, d);
+    let scene = fold_scene();
     let edited = edited_of(&scene, n);
     let track = track_facing(&edited, tilted(n, 4.0, 0.0));
     let (_, report) = run(&scene, &edited, &track, &given_with_positions());
@@ -926,4 +908,58 @@ fn cells_off_the_plane_are_reported_on_the_surface() {
         worst_place = worst_place.max(distance_px(at.map(f64::from), expected));
     }
     assert!(worst_place < 0.5, "{worst_place} px");
+}
+
+/// The surface of [`fold_scene`]: the plane of [`truth`], which past 1.1
+/// half-extents along a direction in it folds 8 degrees away from the
+/// cameras about the line there.
+#[derive(Clone, Copy)]
+pub(super) struct Fold {
+    /// The direction in the plane that the fold lies across, 30 degrees
+    /// from the first axis of `basis`.
+    pub(super) across: Vector3<f64>,
+    /// The direction along the fold's line.
+    along: Vector3<f64>,
+}
+
+pub(super) fn fold() -> Fold {
+    let (a, b) = basis(truth());
+    let turn = 30f64.to_radians();
+    Fold {
+        across: a * turn.cos() + b * turn.sin(),
+        along: b * turn.cos() - a * turn.sin(),
+    }
+}
+
+impl Fold {
+    /// Where a ray from `c` along the unit direction `d` meets the surface,
+    /// and the texture's coordinates there.
+    pub(super) fn meets(self, c: Vector3<f64>, d: Vector3<f64>) -> (Vector3<f64>, [f64; 2]) {
+        let (n, a, b) = (truth(), self.across, self.along);
+        let edge = 1.1 * 0.25;
+        let fold = 8f64.to_radians();
+        // The folded part's normal, and its in-plane direction across the fold.
+        let folded = n * fold.cos() + a * fold.sin();
+        let across = a * fold.cos() - n * fold.sin();
+        let hinge = WORLD.coords + a * edge;
+        let flat = c + d * meet(c, d, n).expect("the plane is ahead");
+        let p = flat - WORLD.coords;
+        if p.dot(&a) < edge {
+            return (flat, [p.dot(&a), p.dot(&b)]);
+        }
+        let place = c + d * (folded.dot(&(hinge - c)) / folded.dot(&d));
+        let q = place - hinge;
+        (place, [edge + q.dot(&across), q.dot(&b)])
+    }
+}
+
+/// The fold of [`fold`] under the texture of [`plane`] with noise of 2 grey
+/// levels, photographed by [`four_views`].
+pub(super) fn fold_scene() -> Scene {
+    let fold = fold();
+    let surface = move |c: [f64; 3], d: [f64; 3]| {
+        let (_, [s, t]) = fold.meets(Vector3::from(c), Vector3::from(d));
+        128.0 + texture(s, t, 30.0, 1.0) + grain(c, d, 2.0)
+    };
+    Scene::looking_at(&four_views(), WORLD, camera(), surface)
 }

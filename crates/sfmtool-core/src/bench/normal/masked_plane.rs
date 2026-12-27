@@ -45,6 +45,8 @@
 //! - `colour`: a view's reading of the cells by colour, and the policy for
 //!   a view the colour test flags;
 //! - `fit`: the tilt fitted to the selected cells;
+//! - `positions`: the reported cell positions read at a place between
+//!   cells, for a step that lays a patch beside this one;
 //! - `report`: the report's public types;
 //! - `surface`: the patch surface measured from the last plane's cells, in
 //!   a value that holds patch surfaces.
@@ -82,6 +84,7 @@ mod colour;
 mod common_plane;
 mod crops;
 mod fit;
+mod positions;
 mod report;
 pub(crate) mod surface;
 mod texture;
@@ -89,6 +92,7 @@ mod texture;
 #[cfg(test)]
 mod tests;
 
+pub use positions::MaskedPlaneCellPositions;
 pub use report::{
     MaskedPlaneCellClass, MaskedPlaneColourTest, MaskedPlaneFit, MaskedPlaneOutcome,
     MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart,
@@ -956,6 +960,8 @@ fn masked_pass(
         });
     drop(cell_surface);
     let observation_of = |image: u32| every.iter().find(|&&(_, i)| i == image).map(|&(k, _)| k);
+    let cell_position_images =
+        (fitted.cell_positions.is_some()).then(|| chosen.iter().map(|&k| attempted[k].1).collect());
     let report = MaskedPlaneFit {
         start: options.start,
         grown_plane: None,
@@ -986,6 +992,7 @@ fn masked_pass(
         warm_start: fitted.warm_start,
         state: fitted.state,
         cell_positions: fitted.cell_positions,
+        cell_position_images,
         surface: None,
         colour_test: None,
         read_by_colour: colour_fit.is_some(),

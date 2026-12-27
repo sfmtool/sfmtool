@@ -328,11 +328,12 @@ pub(crate) fn apply(
 ) -> Result<(EditableTrack, EditReport), TrackEditError> {
     match *edit {
         PatchEdit::TranslateToPixel { viewpoint, pixel } => {
-            let (next, report) = bench::translate_patch_to_pixel(track, edited, viewpoint, pixel)?;
+            let (next, report) =
+                bench::translate_patch_to_pixel(track, edited, viewpoint, pixel, None)?;
             Ok((next, EditReport::TranslatedToPixel(report)))
         }
         PatchEdit::Translate { by } => {
-            let (next, report) = bench::translate_patch(track, edited, Vector3::from(by))?;
+            let (next, report) = bench::translate_patch(track, edited, Vector3::from(by), None)?;
             Ok((next, EditReport::Translated(report)))
         }
         PatchEdit::Resize {

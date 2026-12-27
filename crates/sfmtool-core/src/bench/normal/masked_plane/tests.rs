@@ -1187,3 +1187,253 @@ fn a_clipped_sample_is_searched_and_not_counted_by_the_cells_test() {
     assert_eq!(count(&read_one(&test, &reference, &brighter, true)), 0);
     assert!(count(&read_one(&test, &reference, &clipped(brighter), true)) > 100);
 }
+
+/// Rows of cell positions that are straight-line maps of the grid: 11 cells
+/// a side, the reference's 4 px a cell step from `[100, 200]` and one other
+/// view's sheared, from `[300, 50]`.
+fn straight_rows() -> Vec<Vec<[f32; 2]>> {
+    let row = |at: fn(f64, f64) -> [f64; 2]| {
+        (0..121)
+            .map(|k| at((k % 11) as f64, (k / 11) as f64).map(|c| c as f32))
+            .collect()
+    };
+    vec![row(reference_at), row(view_at)]
+}
+
+fn reference_at(i: f64, j: f64) -> [f64; 2] {
+    [100.0 + 4.0 * i, 200.0 + 4.0 * j]
+}
+
+fn view_at(i: f64, j: f64) -> [f64; 2] {
+    [300.0 + 3.0 * i + j, 50.0 - 0.5 * i + 3.5 * j]
+}
+
+fn positions_of(rows: &[Vec<[f32; 2]>]) -> MaskedPlaneCellPositions<'_> {
+    MaskedPlaneCellPositions {
+        images: &[7, 3],
+        cell_side: 8,
+        cells_per_side: 11,
+        rows,
+    }
+}
+
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// A place between cells is read through the row of the view that names it:
+/// named by the reference's pixel, the other view's answer is where its own
+/// map puts that grid place, and named by the other view's pixel, the
+/// reference's is. The naming row's entry is the pixel it was given.
+#[test]
+fn cell_positions_are_read_at_a_place_between_cells() {
+    let rows = straight_rows();
+    let cells = positions_of(&rows);
+    for (i, j) in [(4.3, 6.7), (1.2, 8.9), (5.0, 5.0)] {
+        let by_reference = cells.at_pixel(0, reference_at(i, j)).expect("a place");
+        assert_eq!(by_reference[0], Some(reference_at(i, j)));
+        let off = apart(by_reference[1].expect("an answer"), view_at(i, j));
+        assert!(off < 1e-6, "{off} px at {i}, {j}");
+        let by_view = cells.at_pixel(1, view_at(i, j)).expect("a place");
+        assert_eq!(by_view[1], Some(view_at(i, j)));
+        let off = apart(by_view[0].expect("an answer"), reference_at(i, j));
+        assert!(off < 1e-6, "{off} px at {i}, {j}");
+    }
+}
+
+/// A place has an answer up to where the cells about it lie to one side:
+/// 0.3 cell steps past the outer cells' centres it has one, and so has a
+/// place 0.4 steps in from a corner of them, while 0.7 steps past them,
+/// and far outside the read square, there is none.
+#[test]
+fn cell_positions_have_no_answer_outside_the_read_square() {
+    let rows = straight_rows();
+    let cells = positions_of(&rows);
+    for (i, j) in [(-0.3, 5.3), (10.3, 3.4), (5.6, 10.3), (0.4, 0.4)] {
+        let read = cells.at_pixel(0, reference_at(i, j)).expect("a place");
+        let off = apart(read[1].expect("an answer"), view_at(i, j));
+        assert!(off < 1e-6, "{off} px at {i}, {j}");
+    }
+    for (i, j) in [(-0.7, 5.3), (10.7, 3.4), (5.6, -0.7), (-40.0, 5.3)] {
+        assert_eq!(cells.at_pixel(0, reference_at(i, j)), None, "at {i}, {j}");
+    }
+}
+
+/// A view has an answer at a place from eight matched cells about it and
+/// none from seven; the reference, which has every cell, still names the
+/// place.
+#[test]
+fn cell_positions_need_eight_matched_cells_about_a_place() {
+    let mut rows = straight_rows();
+    for (k, cell) in rows[1].iter_mut().enumerate() {
+        let (i, j) = (k % 11, k / 11);
+        let ring = i.abs_diff(5) <= 1 && j.abs_diff(5) <= 1 && (i, j) != (5, 5);
+        if !ring {
+            *cell = [f32::NAN; 2];
+        }
+    }
+    let at = reference_at(5.2, 4.9);
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    let off = apart(read[1].expect("eight cells answer"), view_at(5.2, 4.9));
+    assert!(off < 1e-6, "{off} px");
+    rows[1][4 * 11 + 4] = [f32::NAN; 2];
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    assert_eq!(read, vec![Some(at), None]);
+    // The view cannot name a place its own cells do not cover.
+    assert_eq!(positions_of(&rows).at_pixel(1, view_at(5.2, 4.9)), None);
+}
+
+/// A cell matched 3 px from its place, and another 2 px from its own, are
+/// left out of the fit: the answer at a place beside them is the answer
+/// without the wrong matches, where a fit of all 25 cells is 0.27 px from
+/// it.
+#[test]
+fn a_wrongly_matched_cell_is_left_out_of_the_answer() {
+    let mut rows = straight_rows();
+    rows[1][5 * 11 + 5][0] += 3.0;
+    rows[1][6 * 11 + 4][1] -= 2.0;
+    let read = positions_of(&rows)
+        .at_pixel(0, reference_at(5.2, 5.4))
+        .expect("a place");
+    let off = apart(read[1].expect("an answer"), view_at(5.2, 5.4));
+    assert!(off < 1e-6, "{off} px");
+}
+
+/// No input panics: a row past the last, a pixel that is not finite, rows
+/// that are not one per view of every cell, and a grid of fewer than two
+/// cells a side or more than the rows hold, each have no answer.
+#[test]
+fn cell_positions_of_no_grid_have_no_answer() {
+    let rows = straight_rows();
+    let cells = positions_of(&rows);
+    let at = reference_at(5.0, 5.0);
+    assert!(cells.at_pixel(0, at).is_some());
+    assert_eq!(cells.at_pixel(2, at), None);
+    assert_eq!(cells.at_pixel(0, [f64::NAN, 0.0]), None);
+    assert_eq!(cells.at_pixel(0, [f64::INFINITY, 0.0]), None);
+    let none = |cells: MaskedPlaneCellPositions<'_>| assert_eq!(cells.at_pixel(0, at), None);
+    none(MaskedPlaneCellPositions {
+        rows: &rows[..1],
+        ..cells
+    });
+    none(MaskedPlaneCellPositions {
+        images: &[7],
+        ..cells
+    });
+    none(MaskedPlaneCellPositions {
+        images: &[],
+        rows: &[],
+        ..cells
+    });
+    for cells_per_side in [0, 1, 10, 12, u32::MAX] {
+        none(MaskedPlaneCellPositions {
+            cells_per_side,
+            ..cells
+        });
+    }
+    let one: Vec<Vec<[f32; 2]>> = vec![vec![[1.0, 1.0]]; 2];
+    assert_eq!(
+        MaskedPlaneCellPositions {
+            cells_per_side: 1,
+            rows: &one,
+            ..cells
+        }
+        .at_pixel(0, [1.0, 1.0]),
+        None
+    );
+    // A cell of no samples is no reason to fail: the grid's step is not read
+    // for an answer.
+    let zero = MaskedPlaneCellPositions {
+        cell_side: 0,
+        ..cells
+    };
+    assert!(zero.at_pixel(0, at).is_some());
+}
+
+/// Leaving cells out takes the three passes it is given. Three cells of the
+/// block are matched 300 px, 10 px and half a pixel from their places. The
+/// first fit is pulled by the 300 px cell so far that the other two lie
+/// within its bar; with that cell out, the 10 px cell hides the half pixel
+/// one in the same way; the third pass leaves that one out, and the answer
+/// is the answer without the three, within 10⁻⁶ px. Two passes leave it
+/// 0.03 px off and one 0.9 px.
+#[test]
+fn wrongly_matched_cells_of_three_sizes_are_left_out_one_pass_each() {
+    let mut rows = straight_rows();
+    rows[1][5 * 11 + 5][0] += 300.0;
+    rows[1][6 * 11 + 4][0] += 10.0;
+    rows[1][4 * 11 + 6][0] += 0.5;
+    let read = positions_of(&rows)
+        .at_pixel(0, reference_at(5.2, 5.4))
+        .expect("a place");
+    let off = apart(read[1].expect("an answer"), view_at(5.2, 5.4));
+    assert!(off < 1e-6, "{off} px");
+}
+
+/// A place is found to a thousandth of a cell step where the naming row is
+/// not a straight-line map. The reference's row here bends, 0.3 px times
+/// the square of the column, so one step from the nearest cell does not
+/// land on the pixel. The pixel that row shows at a grid place is read by
+/// naming the place through the other row, which is straight; named back
+/// through the bent row at that pixel, the other row's answer is where its
+/// map puts the place, within 10⁻⁶ px. Stopped at the first step shorter
+/// than a cell, it is 0.06 to 0.09 px off.
+#[test]
+fn a_place_is_found_on_a_row_that_bends() {
+    let mut rows = straight_rows();
+    for (k, cell) in rows[0].iter_mut().enumerate() {
+        let i = (k % 11) as f32;
+        cell[0] += 0.3 * i * i;
+    }
+    let cells = positions_of(&rows);
+    for (i, j) in [(4.4, 6.7), (5.5, 5.5), (6.45, 3.3)] {
+        let shown = cells.at_pixel(1, view_at(i, j)).expect("a place")[0].expect("an answer");
+        let back = cells.at_pixel(0, shown).expect("a place");
+        let off = apart(back[1].expect("an answer"), view_at(i, j));
+        assert!(off < 1e-6, "{off} px at {i}, {j}");
+    }
+}
+
+/// A row whose cells about a place lie on one point of its photograph, or
+/// on one line of it, has no answer there, and cannot name a place: such
+/// positions say nothing of where the place is. A row is not refused for
+/// being small: the other view's map shrunk until a cell step spans 0.017
+/// px of its photograph still answers, within a thousandth of a pixel, and
+/// shrunk to 0.007 px a step, under `MIN_STEP_PX`, it has no answer.
+#[test]
+fn cell_positions_that_span_no_area_have_no_answer() {
+    let at = reference_at(5.2, 4.9);
+    // `view_at` spans the square root of 11, 3.32 px, a cell step.
+    let shrunk = |scale: f64| {
+        let mut rows = straight_rows();
+        for cell in &mut rows[1] {
+            *cell = [0, 1].map(|c| (f64::from(cell[c]) * scale) as f32);
+        }
+        rows
+    };
+    let rows = shrunk(0.005);
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    let wanted = view_at(5.2, 4.9).map(|c| c * 0.005);
+    let off = apart(read[1].expect("a small row answers"), wanted);
+    assert!(off < 1e-3, "{off} px");
+    let rows = shrunk(0.002);
+    let read = positions_of(&rows).at_pixel(0, at).expect("a place");
+    assert_eq!(read, vec![Some(at), None]);
+    let on_a_point = |_: usize| [0.0f32, 0.0];
+    let on_a_line = |k: usize| [300.0 + 3.0 * (k % 11) as f32, 50.0 + 1.5 * (k % 11) as f32];
+    for (case, flat) in [on_a_point as fn(usize) -> [f32; 2], on_a_line]
+        .into_iter()
+        .enumerate()
+    {
+        let mut rows = straight_rows();
+        rows[1] = (0..121).map(flat).collect();
+        let cells = positions_of(&rows);
+        let read = cells.at_pixel(0, at).expect("a place");
+        assert_eq!(read, vec![Some(at), None], "case {case}");
+        assert_eq!(
+            cells.at_pixel(1, flat(60).map(f64::from)),
+            None,
+            "case {case}"
+        );
+    }
+}

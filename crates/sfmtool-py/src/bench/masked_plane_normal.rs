@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Python binding for the masked-plane normal (`masked_plane_normal`), and
-//! the dict forms of its report and of the per-cell state it leaves.
+//! the dict forms of its report, of the per-cell state it leaves and of the
+//! cell positions a translation of the patch takes back.
 
 use std::sync::Arc;
 
-use numpy::{PyArray1, PyArray3, PyReadonlyArray1};
+use numpy::{PyArray1, PyArray3, PyReadonlyArray1, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::bench::{
-    masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneFit,
-    MaskedPlaneNormalOptions, MaskedPlaneReading, MaskedPlaneShares, MaskedPlaneSkipReason,
-    MaskedPlaneStart, MaskedPlaneState, MaskedPlaneSurface, MaskedPlaneWarmStart,
+    masked_plane_normal as core_masked_plane_normal, MaskedPlaneCellClass,
+    MaskedPlaneCellPositions, MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneReading,
+    MaskedPlaneShares, MaskedPlaneSkipReason, MaskedPlaneStart, MaskedPlaneState,
+    MaskedPlaneSurface, MaskedPlaneWarmStart,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_params::{ParamField, ParamPath, Params};
@@ -114,6 +116,90 @@ fn parse_state(d: &Bound<'_, PyDict>) -> PyResult<MaskedPlaneState> {
     })
 }
 
+/// The cell positions of a masked-plane fit, read back from the dict form of
+/// its report ([`fit_dict`]) for a translation of the patch to place
+/// keypoints from.
+pub(super) struct CellPositions {
+    images: Vec<u32>,
+    cell_side: u32,
+    cells_per_side: u32,
+    rows: Vec<Vec<[f32; 2]>>,
+}
+
+impl CellPositions {
+    /// The positions a `masked_plane_fit` dict holds. A dict that is not a
+    /// masked-plane normal's estimate with cell positions is a `ValueError`,
+    /// an entry of the wrong type or out of its range included; whether the
+    /// positions can be read for the track being moved is the step's to
+    /// say.
+    pub(super) fn parse(d: &Bound<'_, PyDict>) -> PyResult<Self> {
+        fn within<'py>(d: &Bound<'py, PyDict>, key: &str) -> PyResult<Bound<'py, PyAny>> {
+            d.get_item(key)?
+                .filter(|value| !value.is_none())
+                .ok_or_else(|| PyValueError::new_err(format!("masked_plane_fit has no {key:?}")))
+        }
+        // An entry of the wrong type, or a count that is negative or too
+        // large, is a wrong value of the dict: one exception for all three.
+        fn value<'py, T: for<'a> FromPyObject<'a, 'py>>(
+            d: &Bound<'py, PyDict>,
+            key: &str,
+        ) -> PyResult<T> {
+            within(d, key)?.extract().map_err(|_| {
+                PyValueError::new_err(format!(
+                    "masked_plane_fit's {key:?} is not what an estimate holds"
+                ))
+            })
+        }
+        let get = |key: &str| within(d, key);
+        let positions = d
+            .get_item("cell_positions")?
+            .filter(|value| !value.is_none())
+            .ok_or_else(|| {
+                PyValueError::new_err(
+                    "masked_plane_fit holds no cell positions; run masked_plane_normal with \
+                     report_cell_positions=True",
+                )
+            })?;
+        let positions: PyReadonlyArray3<'_, f32> = positions.extract().map_err(|_| {
+            PyValueError::new_err("masked_plane_fit's cell_positions is not a float32 array")
+        })?;
+        let positions = positions.as_array();
+        if positions.shape()[2] != 2 {
+            return Err(PyValueError::new_err(
+                "masked_plane_fit's cell_positions is not of shape (views, cells, 2)",
+            ));
+        }
+        let rows = positions
+            .outer_iter()
+            .map(|row| row.outer_iter().map(|at| [at[0], at[1]]).collect())
+            .collect();
+        let state = get("state")?;
+        let state = state
+            .cast::<PyDict>()
+            .map_err(|_| PyValueError::new_err("masked_plane_fit's state is not a dict"))?;
+        let reading = within(state, "reading")?;
+        let reading = reading
+            .cast::<PyDict>()
+            .map_err(|_| PyValueError::new_err("masked_plane_fit's state has no reading dict"))?;
+        Ok(CellPositions {
+            images: value(d, "cell_position_images")?,
+            cell_side: value(reading, "cell_side")?,
+            cells_per_side: value(d, "cells_per_side")?,
+            rows,
+        })
+    }
+
+    /// The form the core steps take.
+    pub(super) fn view(&self) -> MaskedPlaneCellPositions<'_> {
+        MaskedPlaneCellPositions {
+            images: &self.images,
+            cell_side: self.cell_side,
+            cells_per_side: self.cells_per_side,
+            rows: &self.rows,
+        }
+    }
+}
+
 /// The dict form of the masked-plane normal's report.
 pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
@@ -187,6 +273,7 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
         None => None,
     };
     d.set_item("cell_positions", positions)?;
+    d.set_item("cell_position_images", fit.cell_position_images.clone())?;
     d.set_item("surface", fit.surface.map(|s| s.name()))?;
     d.set_item(
         "included_texels",
@@ -277,7 +364,8 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// (``reading``, the settings its cells were read with, ``half_extent``,
 /// ``spacing``, ``side``, ``cells_per_side``, ``classes``
 /// as words, ``heights`` in half-extents and ``selected``, row-major), or
-/// ``None``, ``cell_positions``, ``surface``, ``included_texels``,
+/// ``None``, ``cell_positions``, ``cell_position_images``, ``surface``,
+/// ``included_texels``,
 /// ``colour_test``, ``read_by_colour``, ``left_out`` and
 /// ``over_colour_limit``.
 ///
@@ -294,8 +382,10 @@ pub(super) fn fit_dict<'py>(py: Python<'py>, fit: &MaskedPlaneFit) -> PyResult<B
 /// centre moved by the view's offset and the cell's shift, on the read
 /// square slid onto the view's keypoint, through the view's camera. A cell a
 /// view did not match in that round is ``[nan, nan]``, as is every cell of a
-/// view that was not rendered in it. ``cell_positions`` is ``None`` by
-/// default, and where ``state`` is ``None``. The setting changes nothing
+/// view that was not rendered in it. ``cell_position_images`` is then the
+/// image each row is of, a list of ``1 + len(views)`` image indexes, by
+/// which :func:`translate_patch` matches a row to an observation. Both are
+/// ``None`` by default, and where ``state`` is ``None``. The setting changes nothing
 /// else the step does or reports.
 ///
 /// ``colour_reading=True`` reads a point through the reconstruction's colour

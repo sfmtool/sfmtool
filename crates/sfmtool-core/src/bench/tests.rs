@@ -18,6 +18,7 @@ mod expand_track_views;
 mod fill_surface_gaps;
 mod geometry_search_placement;
 mod grown_plane_normal;
+mod keypoints_from_cells;
 mod masked_plane_colour;
 mod masked_plane_normal;
 mod masked_plane_surface;
@@ -5126,9 +5127,14 @@ fn translate_case(edited: &EditedReconstruction, tolerance: f64) {
     // patch slid onto the sighting's keypoint's ray.
     let target = corner_pixel(&seen, &camera, &pose, 0.7, 0.4);
 
-    let (next, report) =
-        translate_patch_to_pixel(&track, edited, Viewpoint::Observation(dragged), target)
-            .expect("a pixel the ray reaches");
+    let (next, report) = translate_patch_to_pixel(
+        &track,
+        edited,
+        Viewpoint::Observation(dragged),
+        target,
+        None,
+    )
+    .expect("a pixel the ray reaches");
     assert!(report.changed);
     assert_eq!(report.observation, Some(dragged));
     assert_eq!(report.image, track.observations[dragged].image);
@@ -5199,7 +5205,7 @@ fn translate_case(edited: &EditedReconstruction, tolerance: f64) {
 
     // A slide to where the dragged sighting already sits changes nothing.
     let (again, report) =
-        translate_patch_to_pixel(&next, edited, Viewpoint::Observation(dragged), landed)
+        translate_patch_to_pixel(&next, edited, Viewpoint::Observation(dragged), landed, None)
             .expect("the same place");
     assert!(report.moved < 1e-3, "a slide to where it is moved it");
     let _ = again;
@@ -5213,7 +5219,8 @@ fn translate_case(edited: &EditedReconstruction, tolerance: f64) {
             &track_of(&bench, &made.label),
             edited,
             Viewpoint::Observation(0),
-            where_at
+            where_at,
+            None
         ),
         Err(TrackEditError::WrongStage { .. })
     ));
@@ -5241,8 +5248,9 @@ fn a_pixel_named_in_an_image_reads_the_patch_as_it_stands() {
     let (track, _) = sight_observation(&track, &edited, 1, off).expect("a usable pixel");
 
     let target = corner_pixel(&patch, &camera, &pose, 0.7, 0.4);
-    let (slid, report) = translate_patch_to_pixel(&track, &edited, Viewpoint::Image(image), target)
-        .expect("a pixel the ray reaches");
+    let (slid, report) =
+        translate_patch_to_pixel(&track, &edited, Viewpoint::Image(image), target, None)
+            .expect("a pixel the ray reaches");
     assert!(report.changed);
     assert_eq!(report.observation, None);
     assert_eq!(report.image, image);
@@ -5280,7 +5288,7 @@ fn a_pixel_named_in_an_image_reads_the_patch_as_it_stands() {
     );
 
     assert!(matches!(
-        translate_patch_to_pixel(&track, &edited, Viewpoint::Image(u32::MAX), target),
+        translate_patch_to_pixel(&track, &edited, Viewpoint::Image(u32::MAX), target, None),
         Err(TrackEditError::NoSuchImage { .. })
     ));
     let where_at = scene_pixel(&edited);
@@ -5440,7 +5448,7 @@ fn a_translation_across_the_plane_moves_the_centre_and_every_sighting() {
     // this is the whole of the displacement.
     let wanted = was.u_axis * 0.05 + was.v_axis * (-0.03);
 
-    let (next, report) = translate_patch(&track, &edited, Vector3::new(0.05, -0.03, 0.0))
+    let (next, report) = translate_patch(&track, &edited, Vector3::new(0.05, -0.03, 0.0), None)
         .expect("a finite displacement");
     assert!(report.changed);
     let patch_frame = patch_frame_of(&next);
@@ -5473,7 +5481,7 @@ fn a_translation_across_the_plane_moves_the_centre_and_every_sighting() {
 
     // A displacement of nothing is not a move.
     let (again, report) =
-        translate_patch(&next, &edited, Vector3::zeros()).expect("no displacement at all");
+        translate_patch(&next, &edited, Vector3::zeros(), None).expect("no displacement at all");
     assert!(!report.changed);
     assert_eq!(patch_frame_of(&again).center, patch_frame.center);
 }
@@ -5492,7 +5500,8 @@ fn a_translation_with_both_parts_moves_the_centre_by_their_sum() {
     let was = patch_frame_of(&track);
     let by = Vector3::new(0.05, -0.03, 0.02);
 
-    let (mixed, report) = translate_patch(&track, &edited, by).expect("a finite displacement");
+    let (mixed, report) =
+        translate_patch(&track, &edited, by, None).expect("a finite displacement");
     assert!(report.changed);
     assert_eq!(report.by, by);
     let wanted = was.u_axis * by.x + was.v_axis * by.y + was.normal() * by.z;
@@ -5505,9 +5514,9 @@ fn a_translation_with_both_parts_moves_the_centre_by_their_sum() {
 
     // And the same two parts taken one at a time land the patch in the same
     // place, which is what says the step is one addition and not two rules.
-    let (across, _) = translate_patch(&track, &edited, Vector3::new(by.x, by.y, 0.0))
+    let (across, _) = translate_patch(&track, &edited, Vector3::new(by.x, by.y, 0.0), None)
         .expect("a finite displacement");
-    let (both, _) = translate_patch(&across, &edited, Vector3::new(0.0, 0.0, by.z))
+    let (both, _) = translate_patch(&across, &edited, Vector3::new(0.0, 0.0, by.z), None)
         .expect("a finite displacement");
     assert!((patch_frame_of(&both).center - patch_frame_of(&mixed).center).norm() < 1e-12);
     // The axes do not turn, so the second call reads the same `n` the first did.
@@ -5533,7 +5542,7 @@ fn a_move_that_carries_a_sighting_off_its_photograph_turns_it_out_and_unpins_it(
     let mut stayed_on = 0;
     for step in [0.05, 0.2, 0.5, 1.0, 2.0, 5.0] {
         let (next, _) =
-            translate_patch(&track, &edited, Vector3::new(step, 0.0, 0.0)).expect("a move");
+            translate_patch(&track, &edited, Vector3::new(step, 0.0, 0.0), None).expect("a move");
         for (was, now) in track.observations.iter().zip(&next.observations) {
             let (camera, _) = view(&edited, now.image as usize);
             let on = now
@@ -5679,7 +5688,7 @@ fn a_translate_that_carries_a_keypoint_off_its_photograph_turns_it_out() {
         (Verdict::In, true)
     );
 
-    let (next, _) = translate_patch(&track, &edited, by).expect("a move");
+    let (next, _) = translate_patch(&track, &edited, by, None).expect("a move");
     let row = &next.observations[0];
     let k = row
         .track
@@ -5720,10 +5729,15 @@ fn a_pixel_gesture_is_the_step_the_pointer_named() {
         0.0,
     );
 
-    let (by_pixel, _) =
-        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(dragged), target)
-            .expect("a usable drag");
-    let (by_axes, _) = translate_patch(&track, &edited, by).expect("a finite displacement");
+    let (by_pixel, _) = translate_patch_to_pixel(
+        &track,
+        &edited,
+        Viewpoint::Observation(dragged),
+        target,
+        None,
+    )
+    .expect("a usable drag");
+    let (by_axes, _) = translate_patch(&track, &edited, by, None).expect("a finite displacement");
     assert!(
         (patch_frame_of(&by_pixel).center - patch_frame_of(&by_axes).center).norm() < 1e-12,
         "the pixel and the displacement it names slid the patch to two different centres",
@@ -5852,8 +5866,8 @@ fn a_bearing_takes_a_tangential_translation_and_refuses_a_normal_one() {
     // sphere.
     let along = 0.7 * was.half_extent[0];
     let point = was.center + was.u_axis * along;
-    let (slid, report) =
-        translate_patch(&track, &edited, Vector3::new(along, 0.0, 0.0)).expect("a tangent step");
+    let (slid, report) = translate_patch(&track, &edited, Vector3::new(along, 0.0, 0.0), None)
+        .expect("a tangent step");
     assert!(report.changed);
     let patch_frame = patch_frame_of(&slid);
     assert_eq!(patch_frame.w, 0.0, "a bearing stays a bearing");
@@ -5866,11 +5880,11 @@ fn a_bearing_takes_a_tangential_translation_and_refuses_a_normal_one() {
     // The normal part is the refusal, and it is the part that earns it: the same
     // call with a zero `z` is the one above.
     assert!(matches!(
-        translate_patch(&track, &edited, Vector3::new(along, 0.0, 0.01)),
+        translate_patch(&track, &edited, Vector3::new(along, 0.0, 0.01), None),
         Err(TrackEditError::AtInfinity)
     ));
     assert!(matches!(
-        translate_patch(&track, &edited, Vector3::new(0.0, 0.0, 0.01)),
+        translate_patch(&track, &edited, Vector3::new(0.0, 0.0, 0.01), None),
         Err(TrackEditError::AtInfinity)
     ));
 
@@ -5913,7 +5927,7 @@ fn a_displacement_that_is_not_one_and_a_cluster_are_both_refused() {
     let nowhere = Vector3::new(0.0, f64::NAN, 0.0);
 
     assert!(matches!(
-        translate_patch(&track, &edited, nowhere),
+        translate_patch(&track, &edited, nowhere, None),
         Err(TrackEditError::BadDisplacement(_))
     ));
     assert!(matches!(
@@ -5930,7 +5944,7 @@ fn a_displacement_that_is_not_one_and_a_cluster_are_both_refused() {
     let cluster = track_of(&bench, &made.label);
     let somewhere = Vector3::new(0.01, 0.0, 0.0);
     assert!(matches!(
-        translate_patch(&cluster, &edited, somewhere),
+        translate_patch(&cluster, &edited, somewhere, None),
         Err(TrackEditError::WrongStage { .. })
     ));
     assert!(matches!(
@@ -5989,7 +6003,7 @@ fn a_translation_along_the_normal_carries_each_slid_point_in_3d() {
     let carried = carried_pixels(&track, &edited, was.normal() * -0.37);
 
     let distance = -0.37;
-    let (next, report) = translate_patch(&track, &edited, Vector3::new(0.0, 0.0, distance))
+    let (next, report) = translate_patch(&track, &edited, Vector3::new(0.0, 0.0, distance), None)
         .expect("a finite displacement");
     assert!(report.changed);
     assert_eq!(report.by.z, distance);
@@ -6078,6 +6092,7 @@ fn a_translation_along_the_normal_carries_each_slid_point_in_3d() {
         &next,
         &edited,
         Vector3::new(0.0, 0.0, patch_frame.half_extent[0] * 1e-9),
+        None,
     )
     .expect("a finite displacement");
     assert!(!report.changed);
@@ -6097,8 +6112,9 @@ fn a_translation_that_takes_the_patch_out_of_every_photograph_leaves_no_keypoint
 
     // The outward normal faces the cameras, which stand a plane's depth in
     // front of the patch, so this offset takes it out behind them.
-    let (next, report) = translate_patch(&track, &edited, Vector3::new(0.0, 0.0, WORLD.z + 1.0))
-        .expect("a finite displacement");
+    let (next, report) =
+        translate_patch(&track, &edited, Vector3::new(0.0, 0.0, WORLD.z + 1.0), None)
+            .expect("a finite displacement");
     assert!(report.changed);
     assert_eq!(report.placed, 0, "nothing should still hold the patch");
     for observation in &next.observations {
@@ -6121,13 +6137,13 @@ fn a_translation_refuses_a_displacement_that_is_not_one_and_a_bearing_along_its_
 
     for distance in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(matches!(
-            translate_patch(&track, &edited, Vector3::new(0.0, 0.0, distance)),
+            translate_patch(&track, &edited, Vector3::new(0.0, 0.0, distance), None),
             Err(TrackEditError::BadDisplacement(_))
         ));
     }
     // Finite components whose length is not: the move would carry the patch
     // past every distance the bench measures. The refusal stays short.
-    let Err(error) = translate_patch(&track, &edited, Vector3::new(1e300, 0.0, 0.0)) else {
+    let Err(error) = translate_patch(&track, &edited, Vector3::new(1e300, 0.0, 0.0), None) else {
         panic!("a displacement of 1e300 was taken");
     };
     assert!(matches!(error, TrackEditError::BadDisplacement(_)));
@@ -6136,7 +6152,8 @@ fn a_translation_refuses_a_displacement_that_is_not_one_and_a_bearing_along_its_
         translate_patch(
             &as_bearing(&track, &edited),
             &edited,
-            Vector3::new(0.0, 0.0, 0.01)
+            Vector3::new(0.0, 0.0, 0.01),
+            None
         ),
         Err(TrackEditError::AtInfinity)
     ));
@@ -6147,7 +6164,8 @@ fn a_translation_refuses_a_displacement_that_is_not_one_and_a_bearing_along_its_
         translate_patch(
             &track_of(&bench, &made.label),
             &edited,
-            Vector3::new(0.0, 0.0, 0.01)
+            Vector3::new(0.0, 0.0, 0.01),
+            None
         ),
         Err(TrackEditError::WrongStage { .. })
     ));
@@ -6457,7 +6475,7 @@ fn a_drag_through_a_perspective_sighting_whose_ray_meets_the_plane_behind_its_ca
         })
         .expect("part of the slid square is on the photograph");
     let (moved, report) =
-        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), target)
+        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), target, None)
             .expect("the drag is read against the slid square");
     assert!(report.changed);
     let landed = moved.observations[0].site().expect("a keypoint");
@@ -6494,7 +6512,7 @@ fn a_sighting_never_localized_takes_the_projection_of_the_new_centre() {
     let was = patch_frame_of(&track);
     let localized = track.observations[0].site().expect("a sighting");
 
-    let (moved, report) = translate_patch(&track, &edited, Vector3::new(0.0, 0.0, -0.37))
+    let (moved, report) = translate_patch(&track, &edited, Vector3::new(0.0, 0.0, -0.37), None)
         .expect("a finite displacement");
     assert_eq!(report.placed, track.observations.len());
     let centre = patch_frame_of(&moved);
@@ -7713,6 +7731,7 @@ fn moving_sizing_and_turning_a_bearing_keeps_its_direction_on_the_unit_sphere() 
         &edited,
         Viewpoint::Observation(0),
         [centre[0] + 2.0, centre[1]],
+        None,
     )
     .expect("a pixel the ray reaches");
     let patch_frame = patch_frame_of(&slid);
@@ -8434,7 +8453,7 @@ fn a_patch_edit_that_changes_nothing_reports_no_effect() {
     // The centre put back under the pixel it already projects to.
     let site = track.observations[0].site().expect("a sighting");
     let (moved, report) =
-        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), site)
+        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), site, None)
             .expect("the sighting's own pixel");
     assert!(!report.changed, "the patch already sits there: {report:?}");
     assert_eq!(report.moved, 0.0);
@@ -8544,8 +8563,9 @@ fn a_pixel_off_the_photograph_is_brought_inside_it() {
     let track = track_of(&bench, &label);
     let off = [-500.0, -500.0];
 
-    let (_, report) = translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), off)
-        .expect("a finite pixel");
+    let (_, report) =
+        translate_patch_to_pixel(&track, &edited, Viewpoint::Observation(0), off, None)
+            .expect("a finite pixel");
     assert_eq!(
         report.clamped_from,
         Some(off),
