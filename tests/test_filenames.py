@@ -326,9 +326,32 @@ def test_group_by_directory_on_windows():
         Path("C:/w/a/f_1.jpg"),
         Path("D:/w/a/f_1.jpg"),
         Path("//server/share/w/a/f_1.jpg"),
+        Path("//nas_1/data/a/f_1.jpg"),
+        Path("//nas/1_data/a/f_1.jpg"),
     ]
     assert group_by_directory(paths) == {
         ("C", "w", "a"): paths[:1],
         ("D", "w", "a"): paths[1:2],
-        ("server_share", "w", "a"): paths[2:],
+        ("UNC", "server", "share", "w", "a"): paths[2:3],
+        ("UNC", "nas_1", "data", "a"): paths[3:4],
+        ("UNC", "nas", "1_data", "a"): paths[4:],
     }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows path rules")
+def test_group_by_directory_reads_past_a_device_prefix():
+    r"""A leading `\\?\` or `\\.\` neither divides a directory nor enters a key."""
+    paths = [
+        Path(r"\\?\C:\w\a\f_1.jpg"),
+        Path(r"C:\w\a\f_2.jpg"),
+        Path(r"\\.\C:\w\a\f_3.jpg"),
+        Path(r"\\?\UNC\nas\data\a\f_1.jpg"),
+        Path(r"\\nas\data\a\f_2.jpg"),
+        Path(r"\\?\Volume{12-34}\a\f_1.jpg"),
+    ]
+    assert group_by_directory(paths) == {
+        ("C", "w", "a"): paths[:3],
+        ("UNC", "nas", "data", "a"): paths[3:5],
+        ("Volume{12-34}", "a"): paths[5:],
+    }
+    assert group_by_directory(paths[:3]) == {(): paths[:3]}

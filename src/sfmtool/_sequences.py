@@ -4,8 +4,8 @@
 """Numbered sequences among image files and image names.
 
 A numbered sequence is at least three images of one directory whose file names
-differ only in the number that ends the name, as `summarize_paths_by_sequence`
-finds them. Frames with the same number, or the same file name, in two
+differ only in the number that ends the name, padded with zeros to one width.
+Frames with the same number, or the same file name, in two
 directories belong to two sequences.
 """
 
@@ -26,6 +26,9 @@ __all__ = [
     "skipped_images_message",
 ]
 
+# The fewest images that make a sequence.
+_MIN_SEQUENCE_IMAGES = 3
+
 # How many images a message lists before it says how many more there are.
 _MAX_LISTED_IMAGES = 5
 
@@ -40,10 +43,11 @@ class NumberedSequence[T]:
 
     name: str
     """The pattern up to the number, without underscores at its end, such as
-    `walk1/frame`. Sequences of one directory that would share a name, compared
-    without regard to letter case, each have their whole pattern as their name
-    instead, so a name identifies its sequence and can start the names of its
-    output files."""
+    `walk1/frame`. A sequence has its whole pattern as its name instead when,
+    without regard to letter case, that shorter name is also the one of another
+    sequence of its directory or is the pattern of one. So no two sequences
+    share a name, and a name can start the names of its sequence's output
+    files."""
 
     images: dict[int, T]
     """Each image by its frame number, in ascending order: its path from
@@ -63,15 +67,19 @@ def sequences_of_names(
     for summary in summarize_paths_by_sequence(
         list(outside), path_format=PathFormat.POSIX
     ):
-        if not summary.index_set:
+        # Names padded to different widths are split into one summary for each
+        # width, which can leave a pattern with one or two images.
+        if len(summary.index_set) < _MIN_SEQUENCE_IMAGES:
             continue
         prefix, padding, suffix = _split_pattern(summary.path)
         images = {
             number: f"{prefix}{number:0{padding}d}{suffix}"
             for number in sorted(summary.index_set)
         }
-        # The pattern gives back the names it was made from, except for numbers
-        # in digits other than 0-9, whose images stay outside.
+        # The pattern gives back the names it was made from, with two
+        # exceptions, whose images stay outside: a number in digits other than
+        # 0-9, and a file name with a `%d` of its own after the number, such as
+        # `a_01.%d.jpg`, since `_split_pattern` takes the last field.
         if not outside.issuperset(images.values()):
             continue
         outside.difference_update(images.values())
@@ -129,14 +137,21 @@ def skipped_images_message(names: list[str]) -> str:
 def _with_distinct_names[T](
     sequences: list[NumberedSequence[T]],
 ) -> list[NumberedSequence[T]]:
-    """Name each sequence that shares its name with another by its pattern.
+    """Give each sequence whose name does not identify it its pattern as its name.
 
-    A pattern holds the `%` of its number where a name taken from another
-    pattern ends before it, so the new names are distinct from the rest.
+    A name is kept only when, without regard to letter case, no other sequence
+    has it and it is no sequence's pattern, which it can be when a file name
+    holds a `%02d` of its own. The names kept then differ from each other and
+    from every pattern, and no two patterns are the same.
     """
     counts = Counter(seq.name.casefold() for seq in sequences)
+    patterns = {seq.pattern.casefold() for seq in sequences}
+
+    def identifies(name: str) -> bool:
+        return counts[name.casefold()] == 1 and name.casefold() not in patterns
+
     return [
-        replace(seq, name=seq.pattern) if counts[seq.name.casefold()] > 1 else seq
+        seq if identifies(seq.name) else replace(seq, name=seq.pattern)
         for seq in sequences
     ]
 

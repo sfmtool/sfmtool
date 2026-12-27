@@ -124,20 +124,26 @@ An unorganized collection of image file paths. The tool groups them by directory
 detects the numbered sequences among the filenames of each directory (e.g.,
 `frame_001.jpg` through `frame_100.jpg`). A numbered sequence is at least three images
 of one directory whose filenames differ only in the number at their end, before the
-extension, and pad it with zeros to one width. Frames with the same filename or the same number in two directories, such as
-the frames `sfm extract-frames` writes for two videos, belong to two sequences, so flow
-is never measured between images of two directories. Each detected sequence is analyzed
-independently, in sorted order of directory and then of pattern.
+extension, and pad it with zeros to one width. Frames with the same filename or the same
+number in two directories, such as the frames `sfm extract-frames` writes for two videos,
+belong to two sequences, so flow is never measured between images of two directories.
+Each detected sequence is analyzed independently, in sorted order of directory and then
+of pattern.
 
 The **pattern** of a sequence is its directory and its filenames with the number written
 as a printf field, such as `walk1/frame_%06d.jpg`. The directory is relative to the
 deepest directory that holds all the images and is written with forward slashes, so when
 all the images are in one directory the pattern is `frame_%06d.jpg` alone. On Windows,
-when the images are on several drives, it is the whole path starting with the drive
-letter without its colon (`C/walks/walk1/frame_%06d.jpg`). The **name** of a sequence is
-its pattern up to the number, without underscores at its end: `walk1/frame`. When several
-sequences of one directory would have the same name, such as `frame_%02d.jpg` and
-`frame_%02d.png`, each has its whole pattern as its name.
+images on several drives or network shares have no such directory, and it is then the
+whole path: a drive is written as its letter (`C/walks/walk1/frame_%06d.jpg`) and a share
+as `UNC`, its server and its name (`UNC/nas/data/walk1/frame_%06d.jpg` for
+`\\nas\data\walk1`).
+
+The **name** of a sequence is its pattern up to the number, without underscores at its
+end: `walk1/frame`. When several sequences of one directory would have the same name,
+such as `frame_%02d.jpg` and `frame_%02d.png`, each has its whole pattern as its name.
+So does a sequence whose name would be the pattern of another, which filenames that hold
+a `%02d` of their own can give. No two sequences have the same name.
 
 The command prints `Found N images in K sequence(s)`, counting the images that are in a
 sequence. When other images were given, the next line says how many are skipped and names

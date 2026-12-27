@@ -154,7 +154,7 @@ def motion(
         )
 
     click.echo(
-        f"Found {len(image_paths) - len(outside)} images in "
+        f"Found {sum(len(seq.images) for seq in sequences)} images in "
         f"{len(sequences)} sequence(s)"
     )
     if outside:

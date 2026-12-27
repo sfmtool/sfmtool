@@ -288,6 +288,53 @@ def test_sequences_of_one_directory_do_not_share_flow_images(runner, tmp_path):
     ]
 
 
+def test_a_file_name_with_a_pattern_in_it_keeps_the_names_distinct(
+    runner, tmp_path, recorded_sequences
+):
+    """A sequence whose name up to the number is the pattern that another
+    sequence has as its name is named by its own pattern."""
+    for name in ("f_{:02d}.jpg", "F_{:02d}.png", "f_%02d.jpg_{:02d}.jpg"):
+        _empty_files(tmp_path, [name.format(n) for n in (1, 2, 3)])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert sorted(name for name, _, _ in recorded_sequences) == [
+        "F_%02d.png",
+        "f_%02d.jpg",
+        "f_%02d.jpg_%02d.jpg",
+    ]
+
+
+@pytest.mark.parametrize(
+    "numbers, sequence, skipped",
+    [
+        (["1", "2", "03", "004", "005", "006"], ["004", "005", "006"], "1 2 03"),
+        (["1", "2", "3", "04", "05"], ["1", "2", "3"], "04 05"),
+    ],
+)
+def test_too_few_images_of_one_padding_are_named(
+    runner, tmp_path, recorded_sequences, numbers, sequence, skipped
+):
+    """Numbers padded to different widths make different sequences, and a
+    width with fewer than three images makes none."""
+    _empty_files(tmp_path, [f"f_{n}.png" for n in numbers])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert f"Found {len(sequence)} images in 1 sequence(s)" in result.output
+    names = ", ".join(sorted(f"f_{n}.png" for n in skipped.split()))
+    assert f"at least three images: {names}\n" in result.output
+    assert [[p.name for p in paths] for _, _, paths in recorded_sequences] == [
+        [f"f_{n}.png" for n in sequence]
+    ]
+
+
+def test_three_images_of_two_paddings_are_no_sequence(runner, tmp_path):
+    """Three images do not make a sequence when no padding covers them all."""
+    _empty_files(tmp_path, ["f_1.png", "f_2.png", "f_03.png"])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code != 0
+    assert "No numbered sequences" in result.output
+
+
 def test_directories_with_different_frame_numbers_are_not_joined(
     runner, tmp_path, recorded_sequences, monkeypatch
 ):
