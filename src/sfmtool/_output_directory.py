@@ -5,8 +5,10 @@
 
 A command that writes several files into a directory calls one of these before
 it writes anything. A directory that is missing or empty holds nothing to
-replace, whichever way its path is spelled (a link, another letter case, a
-``..``), so the checks look at what a directory holds and never compare paths.
+replace, whichever way its path is spelled (a link, another letter case), so the
+checks look at what a directory holds. ``require_files_absent`` compares files
+only to mark an input in its message, and resolves the path first, since on Linux
+``new/../out`` is missing while ``new`` is.
 
 No check looks for the mark of an earlier output, to replace that alone: an
 interrupted run may not have written the mark, and a finished output does not

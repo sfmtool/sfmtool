@@ -15,9 +15,8 @@ models of `sfm solve -o` replace no existing file, on branch
 - **Problem:** The path is first used when the first model is saved. With `-o`
   naming an existing directory `d.sfmr`, or `f/x.sfmr` where `f` is a file, the
   save raises an error, so the result of the solve is lost, unless
-  `--colmap-dir` kept the mapper's models. That the save fails on both paths was
-  confirmed by calling it; that nothing checks the path earlier was read from
-  the code, not confirmed by a solve.
+  `--colmap-dir` kept the mapper's models. Both were confirmed by solves of the
+  17 `seoul_bull_sculpture` images.
 - **Proposed fix:** Refuse both before any work, with `is_below_a_file` from
   [`_output_directory.py`](../src/sfmtool/_output_directory.py) and `is_dir`, as
   `require_writable_database_path` in

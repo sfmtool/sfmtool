@@ -52,6 +52,15 @@ def test_a_directory_that_can_be_made_is_accepted(tmp_path, monkeypatch, path):
     require_writable_database_path(Path(path) / "x.db")
 
 
+def test_a_link_to_nothing_is_in_the_way(tmp_path):
+    (tmp_path / "target").mkdir()
+    link_directory(tmp_path / "target", tmp_path / "x.txt")
+    (tmp_path / "target").rmdir()
+
+    with pytest.raises(ValueError, match="already holds x.txt"):
+        require_files_absent(tmp_path, ["x.txt"], command="x", argument="with -o")
+
+
 @pytest.mark.parametrize("path", ["out", "link", "OUT", "out/../out", "new/../out"])
 def test_files_in_the_way_are_found_by_any_path(tmp_path, monkeypatch, path):
     monkeypatch.chdir(tmp_path)

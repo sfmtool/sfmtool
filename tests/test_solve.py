@@ -445,6 +445,25 @@ def test_resolve_output_path_explicit(tmp_path: Path):
     assert p2 == tmp_path / "mine-2.sfmr"
 
 
+def test_resolve_output_path_passes_over_a_link_to_nothing(tmp_path: Path):
+    from sfmtool._incremental_sfm import _resolve_output_path
+
+    from .conftest import link_directory
+
+    (tmp_path / "target").mkdir()
+    link_directory(tmp_path / "target", tmp_path / "mine-1.sfmr")
+    (tmp_path / "target").rmdir()
+
+    path = _resolve_output_path(
+        saved_paths=[tmp_path / "mine.sfmr"],
+        explicit_output=tmp_path / "mine.sfmr",
+        recon_image_paths=[],
+        sfmr_dir=None,
+        workspace_dir=tmp_path,
+    )
+    assert path == tmp_path / "mine-2.sfmr"
+
+
 def test_resolve_output_path_auto_per_recon(tmp_path: Path):
     """Auto-name: each reconstruction gets its own descriptor reflecting the
     images actually present in that reconstruction."""
