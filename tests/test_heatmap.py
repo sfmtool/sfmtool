@@ -421,6 +421,7 @@ def heatmap_run(tmp_path, monkeypatch):
             point_count=1,
             observation_count=n,
             feature_source="stand-in",
+            sift_content_hashes=[bytes(16)] * n,
             track_image_indexes=np.arange(n),
             track_feature_indexes=np.zeros(n, dtype=np.uint32),
             track_point_indexes=np.zeros(n, dtype=np.uint32),
@@ -442,7 +443,7 @@ def heatmap_run(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(
-        heatmap_command, "get_sift_path_from_recon", lambda recon, name: tmp_path / name
+        heatmap_command, "checked_sift_path", lambda recon, name, _: tmp_path / name
     )
     monkeypatch.setattr(heatmap_command, "SiftFile", Sift)
     monkeypatch.setattr(heatmap_command, "render_heatmap_overlay", draw)

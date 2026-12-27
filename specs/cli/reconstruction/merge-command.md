@@ -56,7 +56,11 @@ merge, and stops with an error naming the inputs, writing nothing, when:
 - the first input's workspace is version 1 (the error naming sfmtool 0.4.1),
   since saving the merged file reads the
   [image readings](../../formats/sfmr-file-format.md#image-readings) that the
-  inputs do not supply from the `.sift` files there.
+  inputs do not supply from the `.sift` files there;
+- two inputs record different
+  [content hashes](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+  for the `.sift` file of an image both have, so their feature indexes do not
+  refer to the same features. The error names the inputs and the image.
 
 Points at infinity are accepted (step 5 says how they merge). The checks live
 in `_check_inputs` in

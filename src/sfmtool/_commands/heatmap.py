@@ -15,7 +15,7 @@ from .._output_directory import WrittenFiles, make_picture_directory
 from ._sfmr_path import check_sfmr_path
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
-from ..sift.file import get_sift_path_from_recon
+from ..sift.file import checked_sift_path
 from ..fileio import SiftFile
 from ..visualization import render_heatmap_overlay
 from ._output_path import PictureDirectory
@@ -229,6 +229,12 @@ def heatmap(
             recon.track_point_indexes,
         )
         image_names = recon.image_names
+        # The files those feature indexes refer to, checked before any drawing.
+        content_hashes = recon.sift_content_hashes
+        sift_paths = {
+            i: checked_sift_path(recon, image_names[i], content_hashes[i])
+            for i in image_features
+        }
         rms_reprojection_errors = recon.rms_reprojection_errors
         observation_counts = recon.observation_counts
 
@@ -247,11 +253,7 @@ def heatmap(
                 raise FileNotFoundError(f"Image not found: {image_path}")
 
             # Get feature positions from SIFT file
-            sift_path = get_sift_path_from_recon(recon, image_name)
-            if not sift_path.exists():
-                raise FileNotFoundError(f"SIFT file not found: {sift_path}")
-
-            with SiftFile(sift_path) as reader:
+            with SiftFile(sift_paths[img_idx]) as reader:
                 all_positions = reader.read_positions()
 
             # Get positions of tracked features only

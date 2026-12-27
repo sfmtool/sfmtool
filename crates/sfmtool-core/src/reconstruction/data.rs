@@ -36,11 +36,12 @@ use std::path::{Path, PathBuf};
 use nalgebra::{Point3, UnitQuaternion, Vector3};
 use ndarray::Array2;
 
+use sfmtool_archive_io::parse_hash_bytes;
 use sfmtool_sfmr_format::{
     AnnotationsData, ContentHash, MeasurementsData, SfmrMetadata, NO_REFERENCE_IMAGE,
     POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
 };
-use sfmtool_sift_format::SiftError;
+use sfmtool_sift_format::{SiftContentHash, SiftError};
 
 use crate::camera::intrinsics::IntrinsicAdjustment;
 use crate::camera::CameraIntrinsics;
@@ -110,7 +111,8 @@ pub use conversion::unit_quaternion_preserving;
 #[derive(Debug)]
 pub enum ReconstructionError {
     /// The `.sift` file at `path` could not be read, or does not hold what the
-    /// reconstruction needs of it. `source` names the file
+    /// reconstruction needs of it, or is not the file the reconstruction was
+    /// built from ([`SiftError::OtherExtraction`]). `source` names the file
     /// ([`SiftError::in_file`]), so it is the whole message.
     SiftRead { path: PathBuf, source: SiftError },
     /// The operation is not supported for this reconstruction's feature source
@@ -734,6 +736,81 @@ impl SfmrReconstruction {
             .join(image_parent)
             .join(prefix)
             .join(&sift_filename)
+    }
+
+    /// [`Self::sift_path_for_image`], checked to be the `.sift` file this
+    /// reconstruction was built from.
+    ///
+    /// The feature indexes of a `sift_files` reconstruction are rows of that
+    /// very file: in another extraction of the photograph they are other
+    /// features. So whatever looks a feature up by its index, or adds
+    /// observations by index, takes the path from here. Only the file's
+    /// metadata and stored content hash are read
+    /// ([`Self::check_sift_content`]), about 0.2 ms.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::SiftRead`], which names the file, when there is
+    /// no readable file or it is another extraction.
+    ///
+    /// ```no_run
+    /// # fn run(recon: &sfmtool_core::SfmrReconstruction) {
+    /// match recon.checked_sift_path(0) {
+    ///     Ok(path) => println!("built from {}", path.display()),
+    ///     Err(e) => println!("{e}"),
+    /// }
+    /// # }
+    /// ```
+    pub fn checked_sift_path(&self, image_idx: usize) -> Result<PathBuf, ReconstructionError> {
+        let path = self.sift_path_for_image(image_idx);
+        match sfmtool_sift_format::read_sift_metadata(&path) {
+            Ok((_, _, content_hash)) => self.check_sift_content(image_idx, &content_hash)?,
+            Err(e) => return Err(ReconstructionError::sift_read(path, e)),
+        }
+        Ok(path)
+    }
+
+    /// Check `content_hash`, as read from image `image_idx`'s `.sift` file,
+    /// against the image's entry of [`Self::sift_content_hashes`]. For a
+    /// caller whose read of the file returns the hash, which
+    /// [`Self::checked_sift_path`] would open the file once more for.
+    ///
+    /// An `embedded_patches` reconstruction records no such hash and has no
+    /// feature indexes, so any file passes.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::SiftRead`], which names the file, when the hash
+    /// is not the recorded one.
+    pub fn check_sift_content(
+        &self,
+        image_idx: usize,
+        content_hash: &SiftContentHash,
+    ) -> Result<(), ReconstructionError> {
+        let Some(hashes) = self.sift_content_hashes() else {
+            return Ok(());
+        };
+        let stored = parse_hash_bytes(&content_hash.content_xxh128).ok();
+        if stored.is_some() && stored.as_ref() == hashes.get(image_idx) {
+            return Ok(());
+        }
+        Err(ReconstructionError::sift_read(
+            self.sift_path_for_image(image_idx),
+            SiftError::OtherExtraction,
+        ))
+    }
+
+    /// The positions of the first `count` features of image `image_idx`'s
+    /// `.sift` file, or of all of them when it has fewer, once
+    /// [`Self::checked_sift_path`] has accepted the file.
+    pub fn read_sift_positions(
+        &self,
+        image_idx: usize,
+        count: usize,
+    ) -> Result<Vec<[f32; 2]>, ReconstructionError> {
+        let path = self.checked_sift_path(image_idx)?;
+        sfmtool_sift_format::read_sift_positions(&path, count)
+            .map_err(|e| ReconstructionError::sift_read(path, e))
     }
 
     /// Rebuild derived fields (observation offsets, feature→point maps, and the

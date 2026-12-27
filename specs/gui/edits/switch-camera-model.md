@@ -182,7 +182,8 @@ The panel shows a strip of controls under the header
   ([../../core/reconstruction/outermost-keypoint.md](../../core/reconstruction/outermost-keypoint.md)),
   `outermost keypoint: 230.3 px, 95.8° observed; 259.2 px, 108.8° detected`,
   and a **Use 108.8°** button that sets the domain to that angle: the detected
-  keypoint's, and the observed one's where no `.sift` file could be read. The
+  keypoint's, and the observed one's where no `.sift` file could be read or
+  each is not [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only). The
   default domain is not changed by it: a circular fisheye is trimmed to its
   image circle by choice.
 - **Drop per image**, for a camera that varies parameters per image: one

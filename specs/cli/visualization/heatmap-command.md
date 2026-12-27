@@ -8,6 +8,9 @@ is drawn as a colored circle, with color encoding the metric value.
 The feature positions are read from each image's `.sift` file, so the input is a
 `sift_files` reconstruction. One whose features are embedded patches has no
 feature indexes into those files, and the command fails with an error saying so.
+A file that is missing, or is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+is an error that names it, before any overlay is written.
 
 ## Command Syntax
 

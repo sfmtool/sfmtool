@@ -14,7 +14,7 @@ from ._sfmtool.analysis import (
     find_point_correspondences_by_coordinate as _rust_find_point_correspondences_by_coordinate,
 )
 from ._sfmtool.fileio import read_sift_partial
-from .sift.file import get_sift_path_from_recon
+from .sift.file import checked_sift_path
 
 
 class NoPointCorrespondencesError(ValueError):
@@ -139,7 +139,8 @@ def _observation_xy_by_image(
     for ``sift_files`` reconstructions, or from the embedded per-observation
     keypoints for ``embedded_patches`` ones) and ``point_ids`` is the parallel
     ``(K,)`` array of 3D point ids. Only the observations actually used by the
-    reconstruction are included.
+    reconstruction are included. A ``.sift`` file that is not the one the
+    reconstruction was built from raises ``ValueError``.
     """
     track_image_indexes = np.asarray(recon.track_image_indexes)
     track_point_indexes = np.asarray(recon.track_point_indexes)
@@ -151,6 +152,7 @@ def _observation_xy_by_image(
         track_feature_indexes = np.asarray(recon.track_feature_indexes)
 
     image_names = recon.image_names
+    content_hashes = recon.sift_content_hashes
 
     out: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     for img_idx in np.unique(track_image_indexes):
@@ -164,14 +166,14 @@ def _observation_xy_by_image(
 
         feat_idxs = track_feature_indexes[mask]
         image_rel = image_names[img_idx]
-        sift_path = get_sift_path_from_recon(recon, image_rel)
-        if not sift_path.exists():
+        try:
+            sift_path = checked_sift_path(recon, image_rel, content_hashes[img_idx])
+        except FileNotFoundError as e:
             raise FileNotFoundError(
-                f"Missing SIFT file for '{image_rel}' at {sift_path}. "
-                "Matching points by keypoint position reads a sift_files "
+                f"{e} Matching points by keypoint position reads a sift_files "
                 "reconstruction's keypoint positions from its workspace .sift "
                 "files; run feature extraction in that workspace."
-            )
+            ) from e
 
         sift_data = read_sift_partial(str(sift_path), int(feat_idxs.max()) + 1)
         positions = np.asarray(sift_data["positions_xy"], dtype=np.float64)

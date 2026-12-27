@@ -11,6 +11,7 @@ import numpy as np
 from ..align.core import ImageMatch, estimate_pairwise_alignment
 from .._histogram_utils import print_histogram
 from .._point_correspondence import (
+    NoPointCorrespondencesError,
     find_point_correspondences,
     find_point_correspondences_by_coordinate,
 )
@@ -762,7 +763,7 @@ def _compare_3d_points(
                 target_recon=recon2,
                 shared_images=matches,
             )
-    except ValueError:
+    except NoPointCorrespondencesError:
         n_points1 = recon1.point_count
         n_points2 = recon2.point_count
 

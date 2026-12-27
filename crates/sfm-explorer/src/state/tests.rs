@@ -205,6 +205,7 @@ fn only_a_real_sift_read_records_a_stage() {
             positions_xy: vec![[1.0, 2.0]; 4],
             affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]; 4],
             read_count: 4,
+            other_extraction: None,
         },
     );
     let collector = crate::progress::Collector::new(false);
@@ -228,4 +229,50 @@ fn only_a_real_sift_read_records_a_stage() {
         collector.take().is_empty(),
         "a failed read left a row in every frame's entry"
     );
+}
+
+/// A `.sift` file of another extraction answers nothing, as a missing one does,
+/// and is not opened again while it stays as it is. The right file put back is
+/// read.
+#[test]
+fn a_sift_file_of_another_extraction_gives_no_features() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, id) = edits::tests::convertible_state(dir.path());
+    let recon = state.scene[0].recon();
+    let image = ImageRef::new(id, 0);
+    let path = recon.sift_path_for_image(0);
+    let right = std::fs::read(&path).unwrap();
+    let ask = |cache: &mut HashMap<ImageRef, CachedSiftFeatures>| {
+        let collector = crate::progress::Collector::new(false);
+        let found = ensure_sift_cached(cache, recon, image, 2, &collector.progress())
+            .map(|features| features.positions_xy.clone());
+        let stages = collector.take();
+        assert_eq!(stages.is_empty(), found.is_none(), "a refusal is no stage");
+        found
+    };
+
+    let mut cache = HashMap::new();
+    let expected = ask(&mut cache).expect("the file the value was built from");
+
+    // Another image's file, whose features are at other pixels.
+    std::fs::copy(recon.sift_path_for_image(1), &path).unwrap();
+    cache.clear();
+    assert_eq!(ask(&mut cache), None);
+
+    // The right file, under the stamp the refusal remembers: not opened.
+    std::fs::write(&path, &right).unwrap();
+    let modified = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1 << 30);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let entry = cache.get_mut(&image).expect("the refusal is remembered");
+    entry.other_extraction = Some((right.len() as u64, Some(modified)));
+    assert_eq!(ask(&mut cache), None);
+
+    // Under another stamp it is opened, checked and read.
+    cache.get_mut(&image).unwrap().other_extraction = Some((0, None));
+    assert_eq!(ask(&mut cache), Some(expected));
 }

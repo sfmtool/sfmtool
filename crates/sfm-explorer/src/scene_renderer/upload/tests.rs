@@ -242,6 +242,7 @@ fn sift_cache(images: usize, features: usize) -> HashMap<ImageRef, CachedSiftFea
                     positions_xy: vec![[500.0, 300.0]; features],
                     affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]; features],
                     read_count: features,
+                    other_extraction: None,
                 },
             )
         })

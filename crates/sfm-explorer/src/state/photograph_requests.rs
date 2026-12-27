@@ -202,11 +202,11 @@ const MAX_KEPT_TILES: usize = 32;
 const MAX_KEPT_LEVELS: usize = 3;
 
 /// A file's length and modification time, which tell a file that changed
-/// since a decode of it failed: `None` when it cannot be read.
-type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
+/// since a read of it failed or refused it: `None` when it cannot be read.
+pub(super) type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
 
 /// `path`'s [`FileStamp`] now.
-fn file_stamp(path: &Path) -> FileStamp {
+pub(super) fn file_stamp(path: &Path) -> FileStamp {
     std::fs::metadata(path)
         .ok()
         .map(|m| (m.len(), m.modified().ok()))

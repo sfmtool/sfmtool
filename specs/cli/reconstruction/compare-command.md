@@ -117,7 +117,9 @@ The 3D-point comparison (step 6) can correspond points two ways:
   sfmtool extractor), where the same scene keypoint lands at the same pixel under a different
   feature index. Keypoint coordinates are read from each reconstruction's workspace `.sift`
   files, or from the inline per-observation keypoints for an `embedded_patches`
-  reconstruction (which has no `.sift` files).
+  reconstruction (which has no `.sift` files). A file that is missing, or is not
+  [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+  is an error that names it. `--strips` matches the points this way too.
 
 The default is **auto**: coordinate matching is used when every shared image uses a different
 SIFT file (including when either reconstruction stores no SIFT content hashes at all),

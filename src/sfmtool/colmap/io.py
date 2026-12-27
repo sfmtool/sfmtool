@@ -9,7 +9,7 @@ import numpy as np
 
 from .._workspace import recorded_feature_type
 from ..camera.cameras import pycolmap_camera_to_intrinsics
-from ..sift.file import get_sift_path_from_recon
+from ..sift.file import checked_sift_paths
 from ..fileio import SiftFile
 from ..workspace import find_workspace_for_path, image_name_order
 
@@ -948,6 +948,11 @@ def save_colmap_binary(
     whose images carry a radial correction or rolling-shutter rates, which no
     COLMAP camera model holds.
 
+    The keypoints of a ``sift_files`` reconstruction are read from its ``.sift``
+    files. A missing one raises ``FileNotFoundError``, and one that is not the
+    file the reconstruction was built from ``ValueError``, before anything is
+    written.
+
     The canonical poses/points are converted back to COLMAP convention on the
     way out (inverse of the import conversion). Pass
     ``apply_world_rotation=False`` for an in-pipeline round trip (D3), applying
@@ -988,10 +993,9 @@ def save_colmap_binary(
             len(recon.image_names),
         )
     else:
-        # Read keypoints from .sift files for each image
+        # Read keypoints from the .sift files the feature indexes refer to
         keypoints_per_image = []
-        for img_name in recon.image_names:
-            sift_path = get_sift_path_from_recon(recon, img_name)
+        for sift_path in checked_sift_paths(recon):
             with SiftFile(sift_path) as reader:
                 positions = reader.read_positions(count=max_features)
             keypoints_per_image.append(np.asarray(positions, dtype=np.float64))

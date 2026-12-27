@@ -516,6 +516,7 @@ fn write_sift_files(recon: &mut SfmrReconstruction, dir: &tempfile::TempDir) {
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();
     }
+    recon.record_sift_content_hashes();
 }
 
 #[test]

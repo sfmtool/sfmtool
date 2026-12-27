@@ -66,6 +66,15 @@ that change.
 - **Risk:** Medium: a workspace whose features were extracted again stops
   working with commands that now give wrong output for it.
 
+> _Status (2026-12-27): **Done** — every reader listed checks the stored content
+> hash first: in `sfmtool-core` through `SfmrReconstruction::checked_sift_path`
+> or `check_sift_content`, in Python through `checked_sift_path`. The commands
+> stop with an error that names the file; the patch sizing, the outermost
+> detected keypoint and the viewer treat the file as a missing one. `sfm merge`
+> checks its inputs before its first step, and `sfm compare` no longer reports
+> such an error as "no corresponding points", branch
+> `fix-1226-19-sift-content-checked`._
+
 **A damaged `.sfmr`, `.matches`, `.camrig` or `.kdf` file gives an error that does not name the file**
 
 - **Location:** The readers and verifiers of `sfmtool-sfmr-format`,

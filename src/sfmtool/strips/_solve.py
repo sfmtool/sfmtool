@@ -470,17 +470,18 @@ class _SolveStrips:
 
     def _image_feature_sizes(self, i: int) -> np.ndarray:
         """Per-keypoint image-plane feature size (pixels) for image ``i``,
-        loaded from its .sift file and cached."""
+        loaded from its .sift file and cached. Raises ``ValueError`` when that
+        is not the file the reconstruction was built from."""
         if i not in self._feat_sizes:
-            from sfmtool.sift.file import feature_size, get_sift_path_from_recon
+            from sfmtool.sift.file import checked_sift_path_from_recon, feature_size
             from sfmtool.fileio import SiftFile
 
-            path = get_sift_path_from_recon(self.recon, self.names[i])
             try:
+                path = checked_sift_path_from_recon(self.recon, i)
                 shapes = np.asarray(SiftFile(path).read_affine_shapes())
-            except (FileNotFoundError, OSError) as e:
+            except OSError as e:
                 raise FileNotFoundError(
-                    f"Cannot read SIFT features for '{self.names[i]}' at {path}. "
+                    f"Cannot read SIFT features for '{self.names[i]}': {e} "
                     "The feature-size / world-size strip rankings need each "
                     "reconstruction's .sift files in its workspace."
                 ) from e

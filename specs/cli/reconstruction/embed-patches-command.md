@@ -289,6 +289,9 @@ captures; the review is the reason for the default.
 - Input is already `embedded_patches` → error (nothing to convert).
 - A referenced image has no resolvable `.sift` (needed for `image_file_hashes`)
   → error naming the image.
+- An image's `.sift` is not
+  [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+  → error naming the file.
 
 ## Output
 

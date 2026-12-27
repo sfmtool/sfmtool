@@ -65,7 +65,8 @@ pub enum PatchCloudError {
     ///   usually means the reconstruction's image names do not match the
     ///   workspace's feature layout, or the features were never extracted.
     /// - `unreadable_scale` — the observation's keypoint scale could not be
-    ///   read although its `.sift` file exists (the file is stale or damaged, or
+    ///   read although its `.sift` file exists (the file is damaged or is not
+    ///   the one the reconstruction was built from, or
     ///   the observation carries no feature index), or, from
     ///   [`PatchCloud::from_tracks`], its supplied scale is `NaN`.
     /// - `coincident_with_camera` — the observation's viewing distance
@@ -175,8 +176,8 @@ impl std::fmt::Display for PatchCloudError {
                 if *unreadable_scale > 0 {
                     f.write_str(
                         " A scale that cannot be read means the observation's .sift file is \
-                         stale or damaged, the observation has no feature index, or its \
-                         supplied scale is NaN.",
+                         damaged or is not the one the reconstruction was built from, the \
+                         observation has no feature index, or its supplied scale is NaN.",
                     )?;
                 }
                 if *coincident_with_camera > 0 {
@@ -2095,7 +2096,8 @@ enum ImageScales {
     Read(Vec<f64>),
     /// No file exists at the resolved `.sift` path.
     FileNotFound(PathBuf),
-    /// The file exists but could not be read, or the image has no tracks.
+    /// The file exists but could not be read or is not the one the
+    /// reconstruction was built from, or the image has no tracks.
     Unreadable,
 }
 
@@ -2110,11 +2112,16 @@ fn read_image_scales(recon: &SfmrReconstruction, image_index: usize) -> ImageSca
         return ImageScales::Unreadable;
     };
     let read_count = max_feature as usize + 1;
-    let path = recon.sift_path_for_image(image_index);
-    let shapes = match sfmtool_sift_format::read_sift_keypoints(&path, read_count) {
-        Ok((_, shapes)) => shapes,
-        Err(_) if !path.exists() => return ImageScales::FileNotFound(path),
-        Err(_) => return ImageScales::Unreadable,
+    let Ok(path) = recon.checked_sift_path(image_index) else {
+        let path = recon.sift_path_for_image(image_index);
+        return if path.exists() {
+            ImageScales::Unreadable
+        } else {
+            ImageScales::FileNotFound(path)
+        };
+    };
+    let Ok((_, shapes)) = sfmtool_sift_format::read_sift_keypoints(&path, read_count) else {
+        return ImageScales::Unreadable;
     };
     ImageScales::Read(
         shapes
