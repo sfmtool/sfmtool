@@ -1114,3 +1114,20 @@ fn the_colour_model_panels_gestures_go_through_the_shared_paths() {
     let images = &state.node(id).expect("loaded").recon().image_set.images;
     assert_eq!(images.len(), 4);
 }
+
+/// The images whose bins and rows a panel marks are the selected and the
+/// hovered one of the reconstruction asked for, and none of another's.
+#[test]
+fn highlighted_images_are_those_of_the_reconstruction_asked_for() {
+    let (shown, other) = (ReconId::from_raw(1), ReconId::from_raw(2));
+    let mut state = AppState::new();
+    state.selected_image = Some(ImageRef::new(shown, 3));
+    state.own_hover(Some(ImageRef::new(shown, 5)), None);
+    let both = crate::histogram::Highlight {
+        selected: Some(3),
+        hovered: Some(5),
+    };
+    assert_eq!(state.highlighted_images(shown), both);
+    let neither = crate::histogram::Highlight::default();
+    assert_eq!(state.highlighted_images(other), neither);
+}

@@ -295,6 +295,96 @@ fn collect_text_rects(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<Paint
     }
 }
 
+/// How one histogram bin of a frame is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BinMarks {
+    /// Its bar is outlined, as the selected item's is.
+    pub(crate) outlined: bool,
+    /// Its bar has the full colour, as the hovered item's has.
+    pub(crate) brighter: bool,
+}
+
+/// The marks of the bins a frame already run drew with
+/// [`crate::histogram::show_histogram`] whose names start with `named`, left
+/// to right. The context needs AccessKit on, and has to be in the visuals the
+/// frame was drawn in.
+pub(crate) fn output_bin_marks(
+    output: &egui::FullOutput,
+    ctx: &egui::Context,
+    named: &str,
+) -> Vec<BinMarks> {
+    let full = crate::plot::Palette::resolve(&ctx.global_style().visuals).model;
+    let update = output.platform_output.accesskit_update.as_ref();
+    let mut bins: Vec<egui::Rect> = update
+        .expect("AccessKit is on")
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.label().is_some_and(|label| label.starts_with(named)))
+        .map(|(_, node)| {
+            let b = node.bounds().expect("a bin has a rectangle");
+            egui::Rect::from_min_max(
+                egui::pos2(b.x0 as f32, b.y0 as f32),
+                egui::pos2(b.x1 as f32, b.y1 as f32),
+            )
+        })
+        .collect();
+    bins.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    let rects = output_rects(output);
+    bins.into_iter()
+        .map(|bin| {
+            // The bar stands on the bin's lower edge, half a point inside its
+            // sides.
+            let bars: Vec<&egui::epaint::RectShape> = rects
+                .iter()
+                .filter(|shape| {
+                    (shape.rect.left() - bin.left() - 0.5).abs() < 0.1
+                        && (shape.rect.right() - bin.right() + 0.5).abs() < 0.1
+                        && (shape.rect.bottom() - bin.bottom()).abs() < 0.1
+                })
+                .collect();
+            let filled = bars.iter().find(|shape| shape.fill.a() > 0);
+            BinMarks {
+                outlined: bars.iter().any(|shape| shape.stroke.width > 0.0),
+                brighter: filled.expect("a bin has a bar").fill == full,
+            }
+        })
+        .collect()
+}
+
+/// Every rectangle a frame already run painted, in paint order.
+pub(crate) fn output_rects(output: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<egui::epaint::RectShape>) {
+        match shape {
+            egui::Shape::Rect(rect) => out.push(rect.clone()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+            _ => {}
+        }
+    }
+    let mut rects = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut rects);
+    }
+    rects
+}
+
+/// The marks [`output_bin_marks`] is to read off `histogram` where the
+/// `selected` item's bin is outlined and the `hovered` one's is brighter: one
+/// entry per bin that holds an item, since an empty one is not drawn.
+pub(crate) fn expected_bin_marks(
+    histogram: &crate::histogram::Histogram,
+    selected: usize,
+    hovered: usize,
+) -> Vec<BinMarks> {
+    let holds = |bin: &[(usize, f64)], item| bin.iter().any(|&(i, _)| i == item);
+    let filled = histogram.bins.iter().filter(|bin| !bin.is_empty());
+    filled
+        .map(|bin| BinMarks {
+            outlined: holds(bin, selected),
+            brighter: holds(bin, hovered),
+        })
+        .collect()
+}
+
 /// The rectangle each spinner a frame already run painted spans, in paint
 /// order: egui paints a spinner as one open path stroked 3 points wide,
 /// which no other shape a panel paints is.

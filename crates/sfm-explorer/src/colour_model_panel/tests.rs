@@ -13,7 +13,9 @@ use super::figures::{connected_sets, image_figures};
 use super::*;
 use crate::scene::ImageRef;
 use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
-use crate::test_support::{output_text_rects, PaintedText};
+use crate::test_support::{
+    expected_bin_marks, output_bin_marks, output_rects, output_text_rects, PaintedText,
+};
 
 // -- Fixtures ----------------------------------------------------------------
 
@@ -122,6 +124,12 @@ impl Fixture {
     }
 
     fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<PaintedText>, ColourModelResponse) {
+        let (output, response) = self.output(events);
+        (output_text_rects(&output), response)
+    }
+
+    /// One frame's whole output, and its response.
+    fn output(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, ColourModelResponse) {
         self.time += 0.02;
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, self.size)),
@@ -134,7 +142,7 @@ impl Fixture {
             response = Some(self.panel.show(ui, &self.node, self.highlight, &|| None));
         });
         output.textures_delta.clear();
-        (output_text_rects(&output), response.expect("the panel ran"))
+        (output, response.expect("the panel ran"))
     }
 
     fn texts(&mut self) -> Vec<String> {
@@ -421,4 +429,46 @@ fn a_new_version_replaces_the_figures() {
     state.delete_image(ImageRef::new(id, 2)).expect("deleted");
     std::mem::swap(&mut fixture.node, &mut state.scene[0]);
     counts(&mut fixture, "4 of 4 images calibrated");
+}
+
+/// The selected image's bin is outlined in each histogram and its row has the
+/// selection fill; the bin of an image hovered in another panel has a
+/// brighter bar and its row the hover fill; and no other bin or row is
+/// marked.
+#[test]
+fn the_selected_and_the_hovered_images_are_marked() {
+    let mut fixture = Fixture::new(five());
+    fixture.ctx.enable_accesskit();
+    let (selected, hovered) = (0, 4);
+    fixture.highlight = Highlight {
+        selected: Some(selected),
+        hovered: Some(hovered),
+    };
+    let (output, _) = fixture.output(Vec::new());
+
+    let figures = image_figures(&fixture.node.recon().image_set.colour_model_in_step());
+    let set = &connected_sets(&figures)[0];
+    for (component, histogram) in COMPONENTS.iter().zip(&set.histograms) {
+        assert_eq!(
+            output_bin_marks(&output, &fixture.ctx, &format!("{component} ")),
+            expected_bin_marks(histogram, selected, hovered),
+            "{component}"
+        );
+    }
+
+    let visuals = fixture.ctx.global_style().visuals.clone();
+    let [selection, hover] = [
+        visuals.selection.bg_fill,
+        visuals.widgets.hovered.weak_bg_fill,
+    ];
+    assert_ne!(selection, hover);
+    let rects = output_rects(&output);
+    let filled = |color| -> Vec<usize> {
+        let rows = fixture.panel.drawn.iter();
+        rows.filter(|(_, row)| rects.iter().any(|r| r.rect == *row && r.fill == color))
+            .map(|(image, _)| *image)
+            .collect()
+    };
+    assert_eq!(filled(selection), [selected]);
+    assert_eq!(filled(hover), [hovered]);
 }

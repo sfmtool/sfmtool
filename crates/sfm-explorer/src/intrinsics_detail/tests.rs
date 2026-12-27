@@ -2093,8 +2093,7 @@ type HistogramFrame = (
 );
 
 /// One frame of the panel on camera 0 of `node`, `width` wide, with `image`
-/// selected and `events` in its input. Tooltips show at once, since a
-/// headless frame has no clock to wait out their delay.
+/// selected and `events` in its input.
 fn histogram_frame(
     panel: &mut IntrinsicsDetail,
     ctx: &egui::Context,
@@ -2103,6 +2102,30 @@ fn histogram_frame(
     width: f32,
     events: Vec<egui::Event>,
 ) -> HistogramFrame {
+    let (output, response) = histogram_output(panel, ctx, node, selecting(image), width, events);
+    let painted = crate::test_support::output_text_rects(&output);
+    let nodes = output
+        .platform_output
+        .accesskit_update
+        .expect("AccessKit is on")
+        .nodes
+        .into_iter()
+        .map(|(_, node)| node)
+        .collect();
+    (painted, nodes, response)
+}
+
+/// [`histogram_frame`]'s whole output, with `images` selected and hovered.
+/// Tooltips show at once, since a headless frame has no clock to wait out
+/// their delay.
+fn histogram_output(
+    panel: &mut IntrinsicsDetail,
+    ctx: &egui::Context,
+    node: &SceneNode,
+    images: crate::histogram::Highlight,
+    width: f32,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, super::IntrinsicsDetailResponse) {
     ctx.enable_accesskit();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -2118,19 +2141,10 @@ fn histogram_frame(
     };
     let mut response = None;
     let mut output = ctx.run_ui(input, |ui| {
-        response = Some(panel.show(ui, node, Some(0), selecting(image), None, None));
+        response = Some(panel.show(ui, node, Some(0), images, None, None));
     });
     output.textures_delta.clear();
-    let painted = crate::test_support::output_text_rects(&output);
-    let nodes = output
-        .platform_output
-        .accesskit_update
-        .expect("AccessKit is on")
-        .nodes
-        .into_iter()
-        .map(|(_, node)| node)
-        .collect();
-    (painted, nodes, response.expect("the panel ran"))
+    (output, response.expect("the panel ran"))
 }
 
 /// The bins a frame drew, by their names, with their rectangles.
@@ -2222,6 +2236,41 @@ fn every_varied_component_draws_its_histogram() {
             .count();
         assert_eq!(drawn, filled, "{named}: {bins:?}");
     }
+}
+
+/// In every component's histogram the selected image's bin is outlined, the
+/// bin of an image hovered in another panel has a brighter bar, and no other
+/// bin is marked.
+#[test]
+fn the_selected_and_the_hovered_images_bins_are_marked() {
+    let node = seoul_bull_v02();
+    let (selected, hovered) = (0, 16);
+    let images = crate::histogram::Highlight {
+        selected: Some(selected),
+        hovered: Some(hovered),
+    };
+    let mut panel = IntrinsicsDetail::new();
+    let ctx = egui::Context::default();
+    // The first frames size the table's columns.
+    for _ in 0..4 {
+        histogram_output(&mut panel, &ctx, &node, images, 482.0, Vec::new());
+    }
+    let (output, _) = histogram_output(&mut panel, &ctx, &node, images, 482.0, Vec::new());
+    let mut apart = 0;
+    for row in seoul_bull_rows(&node) {
+        let Some(histogram) = &row.histogram else {
+            continue;
+        };
+        let expected = crate::test_support::expected_bin_marks(histogram, selected, hovered);
+        apart += usize::from(!expected.iter().any(|bin| bin.outlined && bin.brighter));
+        let named = format!("{} ", row.label.trim_start());
+        assert_eq!(
+            crate::test_support::output_bin_marks(&output, &ctx, &named),
+            expected,
+            "{named}"
+        );
+    }
+    assert!(apart > 0, "the two images share a bin in every histogram");
 }
 
 /// At the stock window's width the histograms go under their statistics and
