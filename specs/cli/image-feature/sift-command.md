@@ -181,7 +181,8 @@ anything:
 - **a `colmap` or `opencv` conversion other than the tool's**: the error names
   the tool and the one conversion it makes;
 - **the `sfmtool-undistort` tool**: the files of an undistorted workspace are
-  made by `sfm undistort`, and the error says to run it again.
+  made by `sfm undistort`, and the error says to run it again, into a new or
+  empty directory.
 
 The same refusals apply where [`sfm solve`](../reconstruction/solve-command.md),
 [`sfm match`](match-command.md) and

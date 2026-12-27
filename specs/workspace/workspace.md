@@ -439,7 +439,7 @@ workspace's conversion. sfmtool 0.4.1's `sfm ws upgrade` and `sfm ws init
 |---------|-----------|-------------|
 | Version 1 workspace | `load_workspace_config`, `require_version_2_workspace` | names the workspace file, says it is version 1 and that sfmtool works only in a version 2 workspace, and says that sfmtool 0.4.1 is the last release that upgrades one: install it, run `sfm ws upgrade` on the workspace, then use the workspace with this release |
 | Version 1 settings | `image_files_to_sift_files`, `build_sift_files`, for options their caller passes, since no command passes a version 1 workspace's | says the feature options carry no `image_to_gray`, so they are version 1 settings, from which no `.sift` file is written, and that sfmtool 0.4.1 is the last release that converts them: install it and run `sfm ws upgrade` on the workspace |
-| An `sfmtool-undistort` tool | `image_files_to_sift_files` | says the files of an undistorted workspace are made by `sfm undistort` and cannot be extracted, and to run `sfm undistort` again |
+| An `sfmtool-undistort` tool | `image_files_to_sift_files` | says the files of an undistorted workspace are made by `sfm undistort` and cannot be extracted, and to run `sfm undistort` again, into a new or empty directory |
 | `colmap` or `opencv` conversion differs | `image_files_to_sift_files` | names the tool and the one conversion it makes |
 | Version 1 `sfmtool` record | the viewer | says the node records version 1 `sfmtool` settings, from which no `.sift` file is written, and that sfmtool 0.4.1 is the last release that converts them |
 | Invalid workspace file at load | `load_workspace_config` | names the file and what is wrong, each case in [Loading checks](#loading-checks) |

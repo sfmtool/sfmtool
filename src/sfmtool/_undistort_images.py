@@ -255,8 +255,8 @@ def _require_new_or_empty_directory(output_dir: Path) -> None:
         return
     except NotADirectoryError:
         raise ValueError(
-            f"The output directory {output_dir} is a file. Nothing was written; "
-            "give -o a directory that is new or empty."
+            f"The output directory {output_dir} is a file, or is below one. Nothing "
+            "was written; give -o a directory that is new or empty."
         ) from None
     if names:
         held = ", ".join(names[:3])

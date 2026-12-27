@@ -392,7 +392,8 @@ undistorted image that cannot be written (`write_image_rgb` /
 `write_image_rgba`), and a camera model that cannot be fitted with a pinhole
 (see [Cameras](#cameras)). Images are processed in order and nothing is
 cleaned up, so the partially written output workspace is left on disk, as it is
-after Ctrl+C. The next run into that directory is refused until it is deleted.
+after Ctrl+C. If the run wrote anything there, the next run into that directory
+is refused until it is deleted.
 
 ### Stdout
 
