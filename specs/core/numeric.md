@@ -287,7 +287,9 @@ and menu entry named for the median one of them takes), operations that are not 
 quantile of a population (a weighted median, the KD-forest split pivot, an
 iteratively trimmed median), and the median in `sfmtool-sfmr-format`, a crate
 that `sfmtool-core` depends on, so it cannot call this module. The line
-allowlist holds top-k cuts and lines inside functions on `MEDIAN_ALLOWLIST`.
+allowlist holds top-k cuts, lines inside functions on `MEDIAN_ALLOWLIST`, and
+the spread choice's split of a cell's points into halves of equal count, which
+uses the two sets and not the coordinate between them.
 A failing test is fixed by calling this module;
 [STANDARDS.md § "Medians and quantiles come from one module"](../STANDARDS.md#medians-and-quantiles-come-from-one-module)
 says when an entry is added instead, and what the scans cannot see.

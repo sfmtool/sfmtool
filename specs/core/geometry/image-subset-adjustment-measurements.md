@@ -335,14 +335,15 @@ with a spread subset at 6, 10 and 16 images: at 10, 2.5 per run in all twelve
 runs, against two images in 1 of 36 runs of a random one. The capture's last
 eight images have 27 to 42 observations each, where its first seven have over
 150. The spread subset takes images 21 and 25 from every start, among its first
-     six. In 24 of its 36 runs the random subset leaves images 24 and 25 stuck
-     or unconstrained, where the spread one places them in all runs but one, 40
-     to 146 noise levels off. On the seoul bull at 6 and 10 images a spread
-     subset is also worse, its median image 3.6° off at 6 against 0.46°, and at
-     3 images 7 of its 12 runs end `Degenerate`, where no random run did: the
-     three images of each of those 7, which look at different parts from
-     different sides, share 3 points. At 16 images of 17 the two are the same
-     but for the image left out.
+six. At 10 images the random subset leaves images 24 and 25 stuck or
+unconstrained in 24 of its 36 runs, where the spread one leaves both fitting in
+all 12 runs but one, 38 to 146 of the reference's σ off. On the seoul bull at 6
+and 10 images a spread subset is also worse, its median image 3.6° off at 6
+against 0.46°, and at 3 images 7 of its 12 runs end `Degenerate`, where no
+random run did: the three images of each of those 7, which look at different
+parts from different sides, share 3 points. Every other spread run of the table
+ended `Placed`. At 16 images of 17 the two are the same but for the image left
+out.
 
 **Saturation.** The seoul bull saturates at 11 to 13 of its 17 images, the dino
 at 71 to 76 of 85, seattle at 11 to 14 of 26 and Kerry Park at 22 or 23 of its
@@ -351,7 +352,7 @@ the seoul bull's and seattle's rows at 16 images are past it. Captures of tens
 of images do not say how a spread subset compares at the sizes of a large one.
 The 12,310-image video capture of
 [image-subset-adjustment.md](image-subset-adjustment.md#the-spread-choice)
-saturates at 3% to 4% of its images.
+saturates at 3% to 4% of its images, measured with a prototype of the method.
 
 **The cost.** On the dino, the largest of the four with 23,432 observations,
 choosing every image takes 1.4 to 1.8 ms, the best of seven calls from each

@@ -694,9 +694,10 @@ under a second on 13 million observations. On a 12,310-image video capture it
 saturates, no other image adding a part of the scene or a direction of one, at
 about 430 to 510 images; it was better than random at 300 images and equal at
 500, and when the rest was filled with the images of the most observations it
-was worse at 1,000 and 2,000, so the rest is filled at random. On the four
+was worse at 1,000 and 2,000, so the rest is filled at random. The figures of
+that capture were measured with a prototype of the method. On the four
 test-data captures it is better than random at the smallest sizes of two and
-leaves more badly placed images on the other two
+leaves more badly placed images on the other two at 6 and 10 images
 ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#the-spread-choice)).
 
 #### The consensus of three seeds

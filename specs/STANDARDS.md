@@ -241,9 +241,11 @@ Out of scope:
   `crates/sfmtool-core/src/`: a weighted median
   (`weighted_median` in `geometry/bundle_adjust.rs`), the KD-forest split pivot
   (`median_value` in `features/kdforest/build.rs`, generic over the descriptor
-  scalar type, which takes the upper middle and never averages), and
+  scalar type, which takes the upper middle and never averages),
   `iteratively_trimmed_median` in `analysis/scene_scale.rs`, which trims a
-  sorted prefix repeatedly and keeps an actual sample on each pass.
+  sorted prefix repeatedly and keeps an actual sample on each pass, and the
+  split of a cell's points into halves of equal count in
+  `geometry/bundle_adjust/image_subset/spread.rs`, which computes no median.
 - The crates `sfmtool-core` depends on, such as the format crates, which
   cannot call it. `median_sorted` in `sfmtool-sfmr-format/src/depth_stats.rs`
   is listed for that reason.

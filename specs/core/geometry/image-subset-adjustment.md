@@ -382,7 +382,8 @@ because filling with the units of the most observations is worse. On a
 12,310-image video capture, which saturates at about 430 to 510 images, a
 spread subset filled that way was better than a random one at 300 images,
 equal at 500 and worse at 1,000 and 2,000. Clearing the marks and choosing on
-from there was no better.
+from there was no better. These figures were measured with a prototype of the
+method, not with this function.
 
 **Where it does not help.** A part of the scene that few images see, each with
 few observations, gives a gain as large as any other, so a spread subset takes
@@ -393,7 +394,10 @@ images badly placed than a random one of the same size, at 6 and 10 images and,
 on the backyard, 16; on the dino capture up to 6 images and on the rig capture
 at 2 and 3 frames it leaves fewer. The choice also does not ask that its units
 share points, so a subset of very few can share too few to be adjusted, and the
-run then ends `Degenerate`
+run then ends `Degenerate`: on the seoul bull capture 7 of 12 spread subsets of
+3 images did and no random one, and no spread subset of 6 images or more did on
+any of the four captures. A caller that asks for only a few units checks `end`,
+and on `Degenerate` runs again with a larger subset or a random one
 ([measurements](image-subset-adjustment-measurements.md#the-spread-choice)).
 
 **The gains are whole numbers.** `1/(1 + n)` is held as an integer, 720720 ·

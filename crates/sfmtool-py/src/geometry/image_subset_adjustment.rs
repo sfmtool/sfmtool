@@ -96,9 +96,10 @@ pub(crate) fn refinement_options_from_py(
 /// with ``image_frame``, that many rig frames, each frame's images taken
 /// together; or ``spread_subset_size`` of them that together see every part
 /// of the scene from several directions, as ``choose_spread_image_subset``
-/// chooses them from these arrays; or the images ``subset`` names. It is adjusted by the passes
-/// (``bundle_adjust_in_passes``) over the observations among its images of
-/// the points two or more of them observe, every intrinsic held. Every other
+/// chooses them from these arrays; or the images ``subset`` names. It is
+/// adjusted by the passes (``bundle_adjust_in_passes``) over the observations
+/// among its images of the points two or more of them observe, every
+/// intrinsic held. Every other
 /// image is then refined (``refine_image_poses``) against the points that
 /// adjustment placed, held, at the noise level it ended at, and judged
 /// fitting or stuck at that level corrected for the subset's short tracks.
@@ -115,7 +116,8 @@ pub(crate) fn refinement_options_from_py(
 ///         ``subset`` is given.
 ///     spread_subset_size: How many images, or rig frames, to choose by the
 ///         spread choice, whose rest is filled at random once no image has a
-///         part of the scene or a direction to add.
+///         part of the scene or a direction to add. The images are not chosen
+///         to share points, so a very small subset can end ``"degenerate"``.
 ///     seed: The seed of the random choice, and of the spread choice's fill
 ///         (default 0).
 ///     subset: (n,) uint32 indexes of the images to adjust together, each

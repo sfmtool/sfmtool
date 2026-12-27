@@ -49,7 +49,9 @@ pub enum ImageSubset {
     /// [`choose_spread_image_subset`] makes. Once no unit has a part or a
     /// direction to add, the rest of `size` is filled at random from `seed`;
     /// [`ImageSubsetAdjustment::spread_units`] says how many units came
-    /// before the fill.
+    /// before the fill. The units are not chosen to share points, so a very
+    /// small subset can end [`ImageSubsetAdjustmentEnd::Degenerate`] where a
+    /// random one of the same size does not.
     Spread {
         /// How many units, images or rig frames.
         size: usize,
@@ -337,7 +339,8 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 /// steps report their own; a spread choice is a phase before them, "choose
 /// the image subset". A cancel is read by a spread choice, before the
 /// adjustment, by the adjustment and the refinement, and after each step; a
-/// cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the state its steps reached.
+/// cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the state
+/// its steps reached.
 ///
 /// # Errors
 ///
