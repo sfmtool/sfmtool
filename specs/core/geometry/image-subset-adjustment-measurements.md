@@ -1,19 +1,20 @@
 # Image Subset Adjustment Measurements
 
 This file records the measurements behind
-[image-subset-adjustment.md](image-subset-adjustment.md): how close one run
-of `bundle_adjust_image_subset` comes to a full adjustment from the same
-start, how its images end, and the work it does beside the full adjustment's.
-They were taken when the function was built, the first half of step 8 of
+[image-subset-adjustment.md](image-subset-adjustment.md): how close one run of
+`bundle_adjust_image_subset` comes to a full adjustment from the same start,
+how its images end, and the work it does beside the full adjustment's. They
+were taken when the function was built, the first half of step 8 of
 [drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md#steps),
-with a script that is not in the repository, on the four test-data ground
-truths (the seoul bull's `_v02`, the dino's, seattle's and Kerry Park's
-`_v02`), on the 333-image walking video that draft measures and on an early
-solve of a 143-image capture. The walking video's file was written by a
-development build whose colour model the reader does not accept, so it was
-read from a copy whose colour model the reader accepts, and the early
-solve's likewise from a copy with another version's colour model put in;
-neither the run nor the adjuster reads the colour model.
+with a script that is not in the repository, but for [the spread
+choice](#the-spread-choice), measured when that was added, on the four
+test-data ground truths (the seoul bull's `_v02`, the dino's, seattle's and
+Kerry Park's `_v02`), on the 333-image walking video that draft measures and on
+an early solve of a 143-image capture. The walking video's file was written by
+a development build whose colour model the reader does not accept, so it was
+read from a copy whose colour model the reader accepts, and the early solve's
+likewise from a copy with another version's colour model put in; neither the
+run nor the adjuster reads the colour model.
 
 ## The setup
 
@@ -287,3 +288,75 @@ the seoul bull has, a median of 68. No measure refuses half of the
 badly placed images without refusing 6% or more of the others, and where the
 bound would lie is read from these captures alone, so the adjustment applies
 none beyond `min_observations`.
+
+## The spread choice
+
+A subset of [the spread choice](image-subset-adjustment.md#the-spread-choice)
+beside a random one, on the four test-data captures, with the reference, the
+sizes and the size of the perturbations of [the setup](#the-setup), from twelve
+perturbed starts of another random draw. The random subset is of seeds 0, 1 and
+2, so 36 runs per row. The spread one is the same for every seed up to
+saturation, so 12 runs, and 36 with those seeds past it. Each figure is the
+mean over the starts of the mean over the seeds, the random subset's first and
+the spread one's second. *Badly placed* are the fitting images further than 40
+of the reference's σ from the reference, as in [The placement noise
+level](#the-placement-noise-level). *Median rotation* is the median, over the
+runs that ended `Placed`, of the rotation error of the run's median image.
+
+| Capture | Subset | Fitting | Stuck | Badly placed | Median rotation | Kept points |
+|---|---|---|---|---|---|---|
+| seoul bull `_v02` | 3 | 6.8, 4.8 of 17 | 1.1, 0.0 | 2.1, 0.7 | 0.24°, 0.26° | 156, 224 |
+| seoul bull `_v02` | 6 | 13.3, 12.2 of 17 | 2.6, 4.2 | 8.4, 10.8 | 0.46°, 3.6° | 30, 50 |
+| seoul bull `_v02` | 10 | 16.5, 15.9 of 17 | 0.5, 1.0 | 2.6, 3.9 | 0.13°, 0.16° | 3, 5 |
+| seoul bull `_v02` | 16 | 17.0, 17.0 of 17 | 0.0, 0.0 | 0.0, 0.0 | 0.024°, 0.029° | 0, 0 |
+| dino | 3 | 53.6, 70.8 of 85 | 19.0, 10.1 | 22.0, 1.8 | 0.065°, 0.02° | 175, 20 |
+| dino | 6 | 72.9, 81.5 of 85 | 9.6, 3.5 | 5.6, 2.0 | 0.017°, 0.011° | 27, 2 |
+| dino | 10 | 82.3, 83.6 of 85 | 1.7, 1.4 | 0.6, 0.8 | 0.012°, 0.0071° | 1, 0 |
+| dino | 16 | 84.3, 84.8 of 85 | 0.7, 0.2 | 0.6, 0.0 | 0.0082°, 0.005° | 0, 0 |
+| seattle | 3 | 11.7, 14.5 of 26 | 7.2, 5.8 | 4.3, 2.6 | 0.19°, 0.059° | 113, 44 |
+| seattle | 6 | 22.1, 24.5 of 26 | 1.5, 1.0 | 2.7, 3.8 | 0.034°, 0.064° | 17, 4 |
+| seattle | 10 | 23.9, 25.9 of 26 | 0.8, 0.0 | 0.1, 2.5 | 0.023°, 0.025° | 10, 0 |
+| seattle | 16 | 25.9, 26.0 of 26 | 0.1, 0.0 | 0.0, 0.6 | 0.012°, 0.017° | 0, 0 |
+| Kerry Park `_v02` | 2 frames | 20.6, 22.4 of 48 | 26.8, 24.5 | 6.9, 3.2 | 0.31°, 0.16° | 120, 74 |
+| Kerry Park `_v02` | 3 frames | 27.3, 46.0 of 48 | 20.7, 2.0 | 1.6, 1.3 | 0.15°, 0.068° | 101, 3 |
+| Kerry Park `_v02` | 6 frames | 47.4, 46.2 of 48 | 0.6, 1.8 | 0.0, 0.0 | 0.044°, 0.037° | 1, 3 |
+| Kerry Park `_v02` | 10 frames | 46.4, 47.2 of 48 | 1.6, 0.8 | 0.0, 0.0 | 0.024°, 0.03° | 1, 1 |
+
+**Where it helps.** On the dino a spread subset of 3 images leaves 1.8 fitting
+images badly placed where a random one leaves 22.0, with 71 images fitting
+against 54, and at 6 images 2.0 against 5.6; at 10 images the two leave about
+as many, 0.8 and 0.6. Its median image is closer at every size. On Kerry Park a
+spread subset of 3 frames places 46 of the 48 images against 27, and at 2
+frames fewer of the fitting images are badly placed. At 6 and 10 frames
+neither kind leaves a badly placed fitting image, and the two are alike.
+
+**Where it does not.** On seattle more of the fitting images are badly placed
+with a spread subset at 6, 10 and 16 images: at 10, 2.5 per run in all twelve
+runs, against two images in 1 of 36 runs of a random one. The capture's last
+eight images have 27 to 42 observations each, where its first seven have over
+150. The spread subset takes images 21 and 25 from every start, among its first
+     six. In 24 of its 36 runs the random subset leaves images 24 and 25 stuck
+     or unconstrained, where the spread one places them in all runs but one, 40
+     to 146 noise levels off. On the seoul bull at 6 and 10 images a spread
+     subset is also worse, its median image 3.6° off at 6 against 0.46°, and at
+     3 images 7 of its 12 runs end `Degenerate`, where no random run did: the
+     three images of each of those 7, which look at different parts from
+     different sides, share 3 points. At 16 images of 17 the two are the same
+     but for the image left out.
+
+**Saturation.** The seoul bull saturates at 11 to 13 of its 17 images, the dino
+at 71 to 76 of 85, seattle at 11 to 14 of 26 and Kerry Park at 22 or 23 of its
+24 frames, over these starts; from the stored poses, 12, 75, 12 and 22. Only
+the seoul bull's and seattle's rows at 16 images are past it. Captures of tens
+of images do not say how a spread subset compares at the sizes of a large one.
+The 12,310-image video capture of
+[image-subset-adjustment.md](image-subset-adjustment.md#the-spread-choice)
+saturates at 3% to 4% of its images.
+
+**The cost.** On the dino, the largest of the four with 23,432 observations,
+choosing every image takes 1.4 to 1.8 ms, the best of seven calls from each
+start, and computes 509 to 548 gains, where a scan of every image at each step
+would compute about 3,600. On a synthetic scene of 12,310 images and 13.0
+million observations of 1.5 million points it takes 0.45 s, the best of three,
+through the Python binding, and computes 82,435 gains to saturation at 855
+images, where a scan would compute about 10 million.

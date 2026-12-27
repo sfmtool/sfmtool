@@ -1,18 +1,22 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Binding for the adjustment of an image subset, `bundle_adjust_image_subset`
+//! Bindings for the adjustment of an image subset, `bundle_adjust_image_subset`,
+//! and the spread choice of one, `choose_spread_image_subset`
 //! (`specs/core/geometry/image-subset-adjustment.md`).
 
+use nalgebra::Vector3;
 use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use sfmtool_core::geometry::{
-    bundle_adjust_image_subset as core_bundle_adjust_image_subset, AdjustmentPassesOptions,
+    bundle_adjust_image_subset as core_bundle_adjust_image_subset,
+    choose_spread_image_subset as core_choose_spread_image_subset, AdjustmentPassesOptions,
     FreePointPolicy, ImageClass, ImagePoseRefinementOptions, ImageSubset, ImageSubsetAdjustment,
     ImageSubsetAdjustmentEnd, ImageSubsetAdjustmentOptions, ImageSubsetPoint,
+    SpreadImageSubsetError,
 };
 use sfmtool_core::progress::Cancelled;
 
@@ -22,7 +26,7 @@ use crate::geometry::bundle_adjust_in_passes::{
 };
 use crate::geometry::bundle_adjust_inclusion::{indexes_to_py, PyInclusion};
 use crate::geometry::image_pose_refinement::report_to_py;
-use crate::geometry::reconstruction_growth::rows_to_py;
+use crate::geometry::reconstruction_growth::{read_rows, rows_to_py, unit_quaternions};
 use crate::geometry::PyCameraIntrinsics;
 use crate::helpers::value_err;
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
@@ -90,7 +94,9 @@ pub(crate) fn refinement_options_from_py(
 ///
 /// The subset is ``subset_size`` images chosen at random from ``seed``, or,
 /// with ``image_frame``, that many rig frames, each frame's images taken
-/// together; or the images ``subset`` names. It is adjusted by the passes
+/// together; or ``spread_subset_size`` of them that together see every part
+/// of the scene from several directions, as ``choose_spread_image_subset``
+/// chooses them from these arrays; or the images ``subset`` names. It is adjusted by the passes
 /// (``bundle_adjust_in_passes``) over the observations among its images of
 /// the points two or more of them observe, every intrinsic held. Every other
 /// image is then refined (``refine_image_poses``) against the points that
@@ -105,8 +111,13 @@ pub(crate) fn refinement_options_from_py(
 ///         obs_image, obs_point: As ``bundle_adjust_solve``.
 ///     subset_size: How many images, or rig frames with ``image_frame``, to
 ///         choose at random; at or over the count there is, every one.
-///         Exactly one of ``subset_size`` and ``subset`` is given.
-///     seed: The seed of the random choice (default 0).
+///         Exactly one of ``subset_size``, ``spread_subset_size`` and
+///         ``subset`` is given.
+///     spread_subset_size: How many images, or rig frames, to choose by the
+///         spread choice, whose rest is filled at random once no image has a
+///         part of the scene or a direction to add.
+///     seed: The seed of the random choice, and of the spread choice's fill
+///         (default 0).
 ///     subset: (n,) uint32 indexes of the images to adjust together, each
 ///         once. ``image_frame`` is not read for it.
 ///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
@@ -125,15 +136,18 @@ pub(crate) fn refinement_options_from_py(
 ///         keyed as ``refine_image_poses``' keyword arguments.
 ///     progress: A ``sfmtool.progress.Progress`` that receives the phases
 ///         ``adjust the image subset``, ``place the other images`` and
-///         ``triangulate the other points``. Cancelling it stops the call.
+///         ``triangulate the other points``, after ``choose the image
+///         subset`` with ``spread_subset_size``. Cancelling it stops the call.
 ///         The GIL is released while it runs.
 ///
 /// Returns:
 ///     A dict of ``quaternions_wxyz`` (n_img, 4), ``translations``
 ///     (n_img, 3), ``points`` (n_pt, 3) and ``point_at_infinity`` (n_pt,),
 ///     the state the call returned; ``subset`` (int64), the images adjusted
-///     together, ascending, and ``subset_classes``, each one's class at the
-///     end of its adjustment; ``subset_observations`` (int64), the
+///     together, ascending, ``spread_units``, how many images or rig frames
+///     the spread choice took before its random fill, ``None`` for another
+///     choice, and ``subset_classes``, each image's class at the end of the
+///     subset's adjustment; ``subset_observations`` (int64), the
 ///     observations that adjustment was given, which the indexes of
 ///     ``passes`` are positions in; ``passes``, a dict of ``end``,
 ///     ``passes`` (one dict per pass, as ``bundle_adjust_in_passes``
@@ -155,9 +169,10 @@ pub(crate) fn refinement_options_from_py(
 /// Raises:
 ///     ValueError: For an array not as long as what it is parallel to, an
 ///         index out of range, cameras ``bundle_adjust_solve`` would refuse,
-///         both or neither of ``subset_size`` and ``subset``, an image named
-///         twice in ``subset``, a subset of fewer than two images, a pose
-///         that is not finite, and a setting outside its range.
+///         none or more than one of ``subset_size``, ``spread_subset_size``
+///         and ``subset``, an image named twice in ``subset``, a subset of
+///         fewer than two images, a pose that is not finite, and a setting
+///         outside its range.
 ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
 ///     or ``progress``'s ``on_event`` raised while the call ran, which
 ///     stops it.
@@ -177,6 +192,7 @@ pub(crate) fn refinement_options_from_py(
     obs_point,
     *,
     subset_size = None,
+    spread_subset_size = None,
     seed = 0,
     subset = None,
     image_frame = None,
@@ -204,6 +220,7 @@ pub fn bundle_adjust_image_subset<'py>(
     obs_image: PyReadonlyArray1<'py, u32>,
     obs_point: PyReadonlyArray1<'py, u32>,
     subset_size: Option<usize>,
+    spread_subset_size: Option<usize>,
     seed: u64,
     subset: Option<PyReadonlyArray1<'py, u32>>,
     image_frame: Option<PyReadonlyArray1<'py, u32>>,
@@ -250,12 +267,13 @@ pub fn bundle_adjust_image_subset<'py>(
         "n_pt",
         pts.len(),
     )?;
-    let choice = match (subset_size, &subset) {
-        (Some(size), None) => ImageSubset::Random { size, seed },
-        (None, Some(images)) => ImageSubset::Images(to_contiguous!(images).into_owned()),
+    let choice = match (subset_size, spread_subset_size, &subset) {
+        (Some(size), None, None) => ImageSubset::Random { size, seed },
+        (None, Some(size), None) => ImageSubset::Spread { size, seed },
+        (None, None, Some(images)) => ImageSubset::Images(to_contiguous!(images).into_owned()),
         _ => {
             return Err(PyValueError::new_err(
-                "give exactly one of subset_size and subset",
+                "give exactly one of subset_size, spread_subset_size and subset",
             ))
         }
     };
@@ -312,6 +330,7 @@ pub(crate) fn report_into<'py>(
     out: &ImageSubsetAdjustment,
 ) -> PyResult<()> {
     d.set_item("subset", indexes_to_py(py, &out.subset))?;
+    d.set_item("spread_units", out.spread_units)?;
     d.set_item(
         "subset_classes",
         out.subset_classes
@@ -376,7 +395,118 @@ pub(crate) fn report_into<'py>(
     Ok(())
 }
 
+/// Choose images, or rig frames, that together see every part of the scene,
+/// and each part from several directions, from the poses, points and
+/// observations alone
+/// (``specs/core/geometry/image-subset-adjustment.md``).
+///
+/// It is the choice ``bundle_adjust_image_subset`` makes with
+/// ``spread_subset_size``, for a caller that wants the units in the order they
+/// were chosen, or the capture's saturation point: how many units it takes
+/// until no other sees a part of the scene from a direction they do not.
+/// ``size`` at the number of images gives that point. The units past it are
+/// filled at random.
+///
+/// Args:
+///     quaternions_wxyz: (n_img, 4) float64 world-to-camera rotations.
+///     translations: (n_img, 3) float64 world-to-camera translations.
+///     points: (n_pt, 3) float64 positions, or directions where
+///         ``point_at_infinity`` marks them.
+///     obs_image, obs_point: (n_obs,) uint32 image and point of each
+///         observation.
+///     size: How many images, or rig frames with ``image_frame``, to choose;
+///         at or over the count there is, every one.
+///     seed: The seed of the random fill (default 0).
+///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
+///     point_at_infinity: Optional (n_pt,) bool.
+///     progress: A ``sfmtool.progress.Progress`` that receives the count of
+///         units chosen. Cancelling it stops the call. The GIL is released
+///         while it runs.
+///
+/// Returns:
+///     A dict of ``units`` (int64), the images or rig frames in the order they
+///     were chosen; ``spread_units``, how many of them, from the front, were
+///     chosen for what they add, the rest being the random fill; and
+///     ``images`` (int64), the images of ``units``, ascending.
+///
+/// Raises:
+///     ValueError: For an array of the wrong shape or not as long as what it is
+///         parallel to, an index out of range, and a pose that is not finite.
+///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
+///     or ``progress``'s ``on_event`` raised while the call ran, which
+///     stops it.
+///     InterruptedError: When ``progress`` was cancelled.
+// A Python docstring, not Rust prose: rustdoc would parse the indented
+// continuation lines of ``Args:`` as Rust code blocks.
+#[allow(rustdoc::invalid_rust_codeblocks)]
+#[pyfunction]
+#[pyo3(signature = (
+    quaternions_wxyz,
+    translations,
+    points,
+    obs_image,
+    obs_point,
+    *,
+    size,
+    seed = 0,
+    image_frame = None,
+    point_at_infinity = None,
+    progress = None,
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn choose_spread_image_subset<'py>(
+    py: Python<'py>,
+    quaternions_wxyz: PyReadonlyArray2<'py, f64>,
+    translations: PyReadonlyArray2<'py, f64>,
+    points: PyReadonlyArray2<'py, f64>,
+    obs_image: PyReadonlyArray1<'py, u32>,
+    obs_point: PyReadonlyArray1<'py, u32>,
+    size: usize,
+    seed: u64,
+    image_frame: Option<PyReadonlyArray1<'py, u32>>,
+    point_at_infinity: Option<PyReadonlyArray1<'py, bool>>,
+    progress: Option<PyRef<'py, PyProgress>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let quats = unit_quaternions(&read_rows::<4>(&quaternions_wxyz, "quaternions_wxyz")?);
+    let trans: Vec<Vector3<f64>> = read_rows::<3>(&translations, "translations")?
+        .into_iter()
+        .map(Vector3::from)
+        .collect();
+    let pts = read_rows::<3>(&points, "points")?;
+    let oi = to_contiguous!(obs_image).into_owned();
+    let op = to_contiguous!(obs_point).into_owned();
+    let frames: Option<Vec<u32>> = image_frame.as_ref().map(|f| to_contiguous!(f).into_owned());
+    let at_infinity: Option<Vec<bool>> = point_at_infinity
+        .as_ref()
+        .map(|a| to_contiguous!(a).into_owned());
+    let out = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        core_choose_spread_image_subset(
+            &quats,
+            &trans,
+            &pts,
+            &oi,
+            &op,
+            at_infinity.as_deref(),
+            frames.as_deref(),
+            size,
+            seed,
+            progress,
+        )
+    })?
+    .map_err(|e| match e {
+        SpreadImageSubsetError::Cancelled => cancelled_err(Cancelled),
+        e => value_err(e),
+    })?;
+    let units: Vec<usize> = out.units.iter().map(|&u| u as usize).collect();
+    let d = PyDict::new(py);
+    d.set_item("units", indexes_to_py(py, &units))?;
+    d.set_item("spread_units", out.spread_units)?;
+    d.set_item("images", indexes_to_py(py, &out.images))?;
+    Ok(d)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(pyo3::wrap_pyfunction!(choose_spread_image_subset, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(bundle_adjust_image_subset, m)?)?;
     Ok(())
 }

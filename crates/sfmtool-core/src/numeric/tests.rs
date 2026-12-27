@@ -754,6 +754,12 @@ const ORDER_STATISTIC_ALLOWLIST: &[(&str, &str, &str)] = &[
          `log_median`'s",
     ),
     (
+        "sfmtool-core/src/geometry/bundle_adjust/image_subset/spread.rs",
+        "group.select_nth_unstable_by(half,",
+        "a split of a cell's points into halves of equal count: the two sets \
+         of points are used, not the coordinate between them",
+    ),
+    (
         "sfmtool-core/src/analysis/scene_scale.rs",
         "sorted[len / 2]",
         "`iteratively_trimmed_median`, on MEDIAN_ALLOWLIST: each pass must \

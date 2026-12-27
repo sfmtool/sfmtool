@@ -1,8 +1,9 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the binding of the adjustment of an image subset,
-``sfmtool.geometry.bundle_adjust_image_subset``
+"""Tests for the bindings of the adjustment of an image subset,
+``sfmtool.geometry.bundle_adjust_image_subset``, and of the spread choice of
+one, ``choose_spread_image_subset``
 (``specs/core/geometry/image-subset-adjustment.md``), on the seoul bull ground
 truth ``_v02`` with its per-image adjustments.
 """
@@ -10,7 +11,7 @@ truth ``_v02`` with its per-image adjustments.
 import numpy as np
 import pytest
 
-from sfmtool.geometry import bundle_adjust_image_subset
+from sfmtool.geometry import bundle_adjust_image_subset, choose_spread_image_subset
 from sfmtool.progress import Progress
 from tests.conftest import cancel_as_called
 
@@ -58,6 +59,7 @@ def test_a_run_places_the_images_and_reports_each_step(seoul_bull):
     out = bundle_adjust_image_subset(*start, subset_size=16, seed=3, **keywords)
     assert out["end"] == "placed"
     subset = out["subset"]
+    assert out["spread_units"] is None
     assert len(subset) == 16 and list(subset) == sorted(subset)
     assert out["subset_classes"] == ["fitting"] * 16
     refined = out["refined"]
@@ -84,6 +86,69 @@ def test_a_run_places_the_images_and_reports_each_step(seoul_bull):
     np.testing.assert_array_equal(again["points"], out["points"])
 
 
+def _spread(positional, keywords, size, **more):
+    return choose_spread_image_subset(
+        *positional[2:5],
+        *positional[6:8],
+        size=size,
+        point_at_infinity=keywords["point_at_infinity"],
+        **more,
+    )
+
+
+def test_a_spread_subset_is_the_one_adjusted(seoul_bull):
+    positional, keywords = seoul_bull
+    n_img = len(positional[2])
+    every = _spread(positional, keywords, n_img)
+    assert sorted(every["units"]) == list(range(n_img))
+    saturation = every["spread_units"]
+    # The rest of this test needs a fill of more than one image.
+    assert 2 < saturation < n_img - 1
+
+    chosen = _spread(positional, keywords, 8)
+    assert list(chosen["units"]) == list(every["units"][:8])
+    assert list(chosen["images"]) == sorted(chosen["units"])
+    out = bundle_adjust_image_subset(*positional, spread_subset_size=8, **keywords)
+    assert out["end"] == "placed"
+    assert list(out["subset"]) == list(chosen["images"])
+    assert out["spread_units"] == chosen["spread_units"] == min(8, saturation)
+
+    # The seed orders the fill and nothing before it.
+    fills = set()
+    for seed in range(4):
+        units = _spread(positional, keywords, n_img, seed=seed)["units"]
+        assert list(units[:saturation]) == list(every["units"][:saturation])
+        fills.add(tuple(units[saturation:]))
+    assert len(fills) > 1
+
+    # Frames are chosen whole, under the indexes given.
+    frames = np.arange(n_img, dtype=np.uint32) // 2 + 10
+    rig = _spread(positional, keywords, 3, image_frame=frames)
+    assert len(rig["units"]) == 3
+    assert list(rig["images"]) == list(np.flatnonzero(np.isin(frames, rig["units"])))
+
+
+def test_the_spread_choice_refuses_bad_input_and_heeds_a_cancel(seoul_bull):
+    positional, keywords = seoul_bull
+    n_img = len(positional[2])
+    with pytest.raises(ValueError, match="image_frame"):
+        _spread(positional, keywords, 3, image_frame=np.zeros(n_img - 1, np.uint32))
+    short = (*positional[:6], positional[6][:-1], *positional[7:])
+    with pytest.raises(ValueError, match="obs_img"):
+        _spread(short, keywords, 3)
+    past = positional[6].copy()
+    past[0] = n_img
+    with pytest.raises(ValueError, match=f"image {n_img}"):
+        _spread((*positional[:6], past, *positional[7:]), keywords, 3)
+    progress = Progress()
+    ended = cancel_as_called(
+        "choose_spread_image_subset",
+        progress,
+        lambda: _spread(positional, keywords, 3, progress=progress),
+    )
+    assert ended == ["c_exception"]
+
+
 def test_settings_reach_the_steps(seoul_bull):
     positional, keywords = seoul_bull
     start = _perturbed(positional, 2)
@@ -107,6 +172,10 @@ def test_refusals_are_value_errors(seoul_bull):
     positional, keywords = seoul_bull
     with pytest.raises(ValueError, match="exactly one"):
         bundle_adjust_image_subset(*positional, **keywords)
+    with pytest.raises(ValueError, match="exactly one"):
+        bundle_adjust_image_subset(
+            *positional, subset_size=4, spread_subset_size=4, **keywords
+        )
     with pytest.raises(ValueError, match="twice"):
         bundle_adjust_image_subset(
             *positional, subset=np.array([1, 1], dtype=np.uint32), **keywords

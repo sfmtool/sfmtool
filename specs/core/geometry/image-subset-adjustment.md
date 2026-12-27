@@ -32,6 +32,7 @@ re-exported from `sfmtool_core::geometry`, and is bound as
 ```rust
 pub enum ImageSubset {
     Random { size: usize, seed: u64 }, // size images, or rig frames, at random
+    Spread { size: usize, seed: u64 }, // size of them that see the whole scene
     Images(Vec<u32>),                  // these images
 }
 
@@ -55,6 +56,7 @@ pub enum ImageSubsetPoint {
 
 pub struct ImageSubsetAdjustment {
     pub subset: Vec<usize>,                  // ascending
+    pub spread_units: Option<usize>,         // of a Spread choice, those before its fill
     pub subset_classes: Vec<ImageClass>,     // parallel to subset, at the adjustment's end
     pub subset_observations: Vec<usize>,     // what the adjustment was given; passes index into it
     pub passes: Option<AdjustmentPasses>,    // None where cancelled before it
@@ -94,7 +96,37 @@ pub fn bundle_adjust_image_subset(
     options: &ImageSubsetAdjustmentOptions,
     progress: &Progress<'_>,
 ) -> Result<ImageSubsetAdjustment, ImageSubsetAdjustmentError>;
+
+pub struct SpreadImageSubset {
+    pub units: Vec<u32>,     // images, or rig frames, in the order chosen
+    pub spread_units: usize, // how many of them came before the random fill
+    pub images: Vec<usize>,  // the images of the units, ascending
+}
+
+pub enum SpreadImageSubsetError {
+    Input(BaInputError),
+    ImageFrameLength { len: usize, num_images: usize },
+    StartPose { image: usize },
+    Cancelled,
+}
+
+pub fn choose_spread_image_subset(
+    quats: &[UnitQuaternion<f64>],
+    trans: &[Vector3<f64>],
+    points: &[[f64; 3]],
+    obs_img: &[u32],
+    obs_pt: &[u32],
+    point_at_infinity: Option<&[bool]>,
+    image_frame: Option<&[u32]>,
+    size: usize,
+    seed: u64,
+    progress: &Progress<'_>,
+) -> Result<SpreadImageSubset, SpreadImageSubsetError>;
 ```
+
+The spread choice is in
+[image_subset/spread.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/spread.rs)
+and is bound as `sfmtool.geometry.choose_spread_image_subset`.
 
 **Why it takes the bundle adjuster's arrays.** The arguments are those of
 [`bundle_adjust_in_passes`](bundle-adjustment.md#the-passes) and
@@ -158,8 +190,30 @@ same operation.
 **Why a subset can be given.** `ImageSubset::Images` adjusts the images the
 caller names, such as the draft pipeline's forced subset, made to include
 the images the seeds disagree on; a test or a measurement names a subset to
-compare one run with another. The frame column is read only by the random
-choice: a caller naming images names whole frames if it wants them.
+compare one run with another. The frame column is read only by the random and
+the spread choice: a caller naming images names whole frames if it wants them.
+
+**Why there is a spread choice, and why it takes a seed.** A small random
+subset can leave a part of the scene seen by none of its images, or by images
+on one side only. `ImageSubset::Spread` picks images that [together see every
+part from several directions](#the-spread-choice). A capture has only so many
+images that add anything to that, and past them the spread choice says nothing
+about which image to take next: the rest of `size` is a random fill, and the
+seed is the fill's. `spread_units` tells a caller where the fill began, so one
+that gets fewer spread units than it asked for knows that a larger spread
+subset adds random images only.
+
+**Why the spread choice is also a function.** A caller that sizes its subset
+by the saturation point needs it before it runs an adjustment.
+`choose_spread_image_subset` reads the arrays without the cameras or pixels,
+which the choice does not use, and with `size` at the image count gives
+the point in `spread_units`. It returns the units in the order chosen, whose
+front, up to `spread_units`, is the choice at every smaller size. The
+adjustment runs the same code on its start, so
+`ImageSubset::Images(choice.images)` is the same run. Its constants, the cell
+count, the direction grid and the observations a pair needs, are counts that
+hold for a capture of any scale and image size, and are not settings: no
+caller has a reason to set them.
 
 **Why the report holds what it does.** The draft pipeline's consensus needs, for
 each run, the poses and points it reached, which images were in the subset,
@@ -191,6 +245,17 @@ let not_placed: Vec<usize> =
     out.refined.iter().filter(|r| !r.fits()).map(|r| r.image).collect();
 ```
 
+A subset of as many images as add a part of the scene or a direction of one,
+at most 300:
+
+```rust
+let every = choose_spread_image_subset(
+    &quats, &trans, &points, &obs_img, &obs_pt, Some(&at_infinity), None,
+    quats.len(), 0, &Progress::none(),
+)?;
+let subset = ImageSubset::Spread { size: every.spread_units.min(300), seed: 0 };
+```
+
 ## The run
 
 **1. The subset.** `ImageSubset::Random` orders the units, the images or,
@@ -200,7 +265,9 @@ from the seed and the unit's index, the generator and mixing
 ([point-subset.md](../reconstruction/point-subset.md)), and takes the first
 `size`; on a rig every image of a chosen frame is in the subset. A `size` at
 or over the number of units takes every one, and the call is then the
-passes over every image with no image outside the subset. A subset, chosen
+passes over every image with no image outside the subset. `ImageSubset::Spread`
+chooses units of the same kinds by [the spread choice](#the-spread-choice),
+from the poses, points and observations the call was given. A subset, chosen
 or given, of fewer than two images is refused (`SubsetTooSmall`), since no
 point can be placed from one image.
 
@@ -262,10 +329,85 @@ every image, run from the result, measure σ again over every observation.
 under the phase "adjust the image subset", 30% for the refinement under
 "place the other images", and 10% for the triangulation under "triangulate
 the other points"; inside each phase the step reports its own phases. A
+spread choice comes before them under "choose the image subset", with 2% of
+the range; a cancel during it ends the call with an empty `subset`. A
 cancel is read before the adjustment, by the adjustment and the refinement
 as their own specs say, and after each step; the triangulation does not read
 one. A cancel ends the call `Cancelled` with the state its steps reached,
 running no later step.
+
+## The spread choice
+
+The choice reads the start's poses, points and observations and nothing else:
+no pixel and no image name. The images' order decides nothing but a tie.
+
+**Cells.** The scene's parts are **cells** of its finite points that have an
+observation. The points are cut in two halves of equal count, each half again,
+and so on eight times, to at most 256 cells; a cell of 8 points or fewer is not
+cut. Each cut is across the axis on which the cell's points range the
+furthest between their 10% and 90% quantiles, so a few far points do not decide
+it. Halving the count puts the cells where the points are, whatever the
+capture's scale: a small object that holds half of the points has half of the
+cells.
+
+**Directions.** An observation sees its point's cell along the ray from its
+image's centre to the point. The ray's direction falls in one of 54 bins, a
+3×3 grid on each face of a cube, about 30° across each.
+
+**Points at infinity** have a direction and no position. A direction is seen
+along the same ray from every image, so there is no second side to see it
+from: the points at infinity in one direction bin are one cell, apart from the
+finite cells, which counts as seen once a chosen unit sees it. A capture of
+points at infinity alone is chosen to see every direction.
+
+**What a unit sees.** A unit, an image or a rig frame, sees a cell from a
+direction where it has 3 observations or more there, a frame's counted over
+its images together. An observation whose point has a row that is not finite,
+or lies on the image's centre, is of no cell and direction, and counts only as
+one of its unit's observations.
+
+**The order.** Each step takes the unit with the largest gain and marks every
+pair of a cell and a direction it sees. The gain is the sum, over the pairs it
+sees that are not marked, of `1/(1 + n)`, `n` the marked directions of that
+pair's cell. A cell no chosen unit sees counts 1, a second direction of a cell
+one half and a third one third, so a unit that shows new cells comes before one
+that shows as many seen ones from a new side. Of units with equal gains the one
+with more observations is taken, and of those the one with the smaller index.
+
+**Saturation.** Once every pair some unit sees is marked, every gain is zero
+and the capture is saturated: `spread_units` is the count of units to there.
+The rest of `size` is filled with the units not taken, in the random order of
+`seed`, the order `ImageSubset::Random` takes them in. The fill is random
+because filling with the units of the most observations is worse. On a
+12,310-image video capture, which saturates at about 430 to 510 images, a
+spread subset filled that way was better than a random one at 300 images,
+equal at 500 and worse at 1,000 and 2,000. Clearing the marks and choosing on
+from there was no better.
+
+**Where it does not help.** A part of the scene that few images see, each with
+few observations, gives a gain as large as any other, so a spread subset takes
+such images where a random one mostly misses them. Their poses in the subset
+are then loosely held, and so are the points and other images placed from them.
+On the backyard and the seoul bull captures a spread subset leaves more fitting
+images badly placed than a random one of the same size, at 6 and 10 images and,
+on the backyard, 16; on the dino capture up to 6 images and on the rig capture
+at 2 and 3 frames it leaves fewer. The choice also does not ask that its units
+share points, so a subset of very few can share too few to be adjusted, and the
+run then ends `Degenerate`
+([measurements](image-subset-adjustment-measurements.md#the-spread-choice)).
+
+**The gains are whole numbers.** `1/(1 + n)` is held as an integer, 720720 ·
+2^20 divided by `1 + n`, so that a sum does not depend on the order of its
+terms and two gains that are equal compare equal; in floating point the last
+bits would decide such ties, and ties are common.
+
+**Only a few gains are computed again.** Marking a pair only lowers gains, so
+a gain computed earlier is a bound on the unit's gain now. The units are kept
+in a heap by their last computed gain, and a step computes the top unit's
+again until the top one was computed since the last mark; the unit it takes is
+the one a scan of every unit would. Before the heap, one pass over the
+observations collects the pairs each unit sees. The number of gains computed
+is reported on `progress` as the value `gain_evaluations`.
 
 ## The placement noise level
 
@@ -343,14 +485,17 @@ and 10 frames, 17 of 4,122 and 15 of 4,040 are
 
 ## Determinism
 
-The subset is a function of the seed and the unit indexes. The passes, the
-refinement and the triangulation each give the same result for every thread
-count ([bundle-adjustment.md](bundle-adjustment.md#testing-requirements),
+A random subset is a function of the seed and the unit indexes, and a spread
+one of those and the start's poses, points and observations; its units before
+the fill do not depend on the seed. The passes, the refinement and the
+triangulation each give the same result for every thread count
+([bundle-adjustment.md](bundle-adjustment.md#testing-requirements),
 [image-pose-refinement.md](image-pose-refinement.md#determinism-and-precision),
 [triangulation-rules.md](../reconstruction/triangulation-rules.md#determinism)),
-so the run's poses, points and report are the same, bit for bit, on one
-thread and on several. Two seeds give two independent runs from the same
-start.
+so the run's poses, points and report are the same, bit for bit, on one thread
+and on several. Two seeds give two independent runs from the same start with a
+random subset; with a spread one they give the same run up to saturation, and
+runs that share the spread units past it.
 
 ## Parameters
 
@@ -368,25 +513,24 @@ the image count, so the caller states it.
 
 `sfmtool.geometry.bundle_adjust_image_subset(cameras, image_camera,
 quaternions_wxyz, translations, points, uv, obs_image, obs_point, *,
-subset_size=None, seed=0, subset=None, image_frame=None,
-point_at_infinity=None, image_adjustments=None,
+subset_size=None, spread_subset_size=None, seed=0, subset=None,
+image_frame=None, point_at_infinity=None, image_adjustments=None,
 image_radial_bspline_adjustments=None, image_rolling_shutter_rates=None,
 rolling_shutter_scanlines=None, free_points_cross=True, max_iters=60,
 min_obs=12, passes=None, refinement=None, progress=None)` takes the arrays as
-`bundle_adjust_solve` does, exactly one of `subset_size` and `subset` (a
-`uint32` array), and the settings as two dicts, `passes` keyed as
-`bundle_adjust_in_passes`' keyword arguments and `refinement` as
-`refine_image_poses`'. It returns a dict of the state, `quaternions_wxyz`,
-`translations`, `points` and `point_at_infinity`; `subset`,
-`subset_classes` and `subset_observations`; `passes`, a dict of the passes'
-`end`, `passes`, `consensus_start` and `inclusion` as
-`bundle_adjust_in_passes` returns them; `sigma_px` and
-`placement_sigma_px`; `refined`, as
-`refine_image_poses` returns it; the points `adjusted`, `triangulated` and
-`kept` as index arrays; `residual_norms`, `inliers` and `end` (`"placed"` or
-`"degenerate"`). No argument is changed. Every
-`ImageSubsetAdjustmentError` is a `ValueError`, and a cancelled `progress`
-raises `InterruptedError`.
+`bundle_adjust_solve` does, exactly one of `subset_size` (a random subset),
+`spread_subset_size` (a spread one) and `subset` (a `uint32` array), and the
+settings as two dicts, `passes` keyed as `bundle_adjust_in_passes`' keyword
+arguments and `refinement` as `refine_image_poses`'. It returns a dict of the
+state, `quaternions_wxyz`, `translations`, `points` and `point_at_infinity`;
+`subset`, `spread_units` (`None` but for a spread subset), `subset_classes` and
+`subset_observations`; `passes`, a dict of the passes' `end`, `passes`,
+`consensus_start` and `inclusion` as `bundle_adjust_in_passes` returns them;
+`sigma_px` and `placement_sigma_px`; `refined`, as `refine_image_poses` returns
+it; the points `adjusted`, `triangulated` and `kept` as index arrays;
+`residual_norms`, `inliers` and `end` (`"placed"` or `"degenerate"`). No
+argument is changed. Every `ImageSubsetAdjustmentError` is a `ValueError`, and
+a cancelled `progress` raises `InterruptedError`.
 
 ```python
 import numpy as np
@@ -399,6 +543,12 @@ out = bundle_adjust_image_subset(
 )
 share = out["inliers"] / len(obs_image)
 ```
+
+`sfmtool.geometry.choose_spread_image_subset(quaternions_wxyz, translations,
+points, obs_image, obs_point, *, size, seed=0, image_frame=None,
+point_at_infinity=None, progress=None)` returns a dict of `units` and `images`
+as index arrays and `spread_units`. A `SpreadImageSubsetError` is a
+`ValueError`, but for a cancelled `progress`, which raises `InterruptedError`.
 
 ## Testing
 
@@ -436,6 +586,9 @@ left fitting, since the subset's adjustment fixes no gauge:
 - **An explicit subset** is the one adjusted, ascending; the adjustment is
   given exactly the observations of points that two of its images see, and
   a random run's subset, named, repeats that run bit for bit.
+- **A spread subset** is the one `choose_spread_image_subset` gives from the
+  start, adjusted as the same images named are, bit for bit, in a phase before
+  the three; a cancel during the choice moves nothing.
 - **Determinism.** One thread and four give the same poses, points, residuals
   and ends bit for bit; another seed chooses another subset.
 - **An early solve's images, and a subset that cannot be adjusted.** With
@@ -450,7 +603,26 @@ left fitting, since the subset's adjustment fixes no gauge:
   cancelled; uncancelled, the three phases open in order.
 - **Refusals**, each variant, with nothing written.
 
-The Python binding is tested in
+[spread/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/spread/tests.rs)
+tests the spread choice alone:
+
+- **The order**, on four parts seen by ten images: the image that sees two
+  parts first, then one of each other part, then further directions of a part,
+  ties by the observations and then the index; past saturation the fill in the
+  random order of the seed, the units before it the same for every seed.
+- **Rig frames** see with their images' observations together and are taken
+  whole.
+- **Points at infinity** are seen from one direction from every place, and add
+  to an image that sees finite points too.
+- **Degenerate scenes**: no image, a size of 0 and one past the units, images
+  with no observation, rows that are not finite, a point on its image's centre
+  and equal positions.
+- **The 54 bins** are all reached, each under 60° across.
+- **The heap**: on the dino and on seattle with directions added, the order is
+  the one found by computing every gain at every step.
+- **Refusals**, each variant, and a cancel.
+
+The Python bindings are tested in
 [test_image_subset_adjustment_rust_bindings.py](../../../tests/rust_bindings/geometry/test_image_subset_adjustment_rust_bindings.py).
 How close one run comes to a full adjustment, and the work each does, are
 measured in

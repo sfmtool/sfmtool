@@ -321,6 +321,7 @@ fn whole_run(
         seed: 0,
         adjustment: ImageSubsetAdjustment {
             subset: (0..s.n_img()).collect(),
+            spread_units: None,
             subset_classes: vec![ImageClass::Fitting; s.n_img()],
             subset_observations: Vec::new(),
             passes: None,
