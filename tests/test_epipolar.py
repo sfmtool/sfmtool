@@ -3,6 +3,7 @@
 
 """Tests for epipolar geometry visualization."""
 
+import sys
 from types import SimpleNamespace
 
 import click
@@ -460,8 +461,13 @@ class TestResolveImageName:
         assert self.resolve("right/f_1.jpg", names) == "images/right/f_1.jpg"
 
     def test_the_longest_image_name_a_path_ends_with_wins(self):
-        names = ["f_1.jpg", "a/f_1.jpg", "b/a/f_1.jpg", "c/old/b/a/f_1.jpg"]
-        assert self.resolve("old/b/a/f_1.jpg", names) == "b/a/f_1.jpg"
+        names = ["f_1.jpg", "a/f_1.jpg", "b/a/f_1.jpg"]
+        assert self.resolve("D:/old/b/a/f_1.jpg", names) == "b/a/f_1.jpg"
+
+    def test_an_image_that_has_all_of_the_path_wins(self):
+        """The path also ends with the other images' whole names."""
+        names = ["f_1.jpg", "left/f_1.jpg", "images/up/left/f_1.jpg"]
+        assert self.resolve("up/left/f_1.jpg", names) == names[2]
 
     @pytest.mark.parametrize("name", ["frame_01.jpg", "7"])
     def test_a_whole_image_name_wins(self, name):
@@ -522,15 +528,37 @@ class TestResolveImageName:
         given = str(tmp_path / "b" / "f_1.jpg")
         assert self.resolve(given, ["a/f_1.jpg", "b/f_1.jpg"], tmp_path) == "b/f_1.jpg"
 
-    def test_a_file_of_the_workspace_that_is_no_image_is_refused(self, tmp_path):
-        """The path ends with the name of the image at the root."""
+    def test_a_file_of_the_workspace_that_is_no_image_is_refused(
+        self, tmp_path, monkeypatch
+    ):
+        """An image's name ends with the path, which leads to another file."""
+        names = ["old/walk2/f_1.jpg"]
         (tmp_path / "walk2").mkdir()
+        monkeypatch.chdir(tmp_path)
+        assert self.resolve("walk2/f_1.jpg", names, tmp_path) == names[0]
         (tmp_path / "walk2" / "f_1.jpg").touch()
-        given = str(tmp_path / "walk2" / "f_1.jpg")
         with pytest.raises(click.ClickException, match="not found"):
-            self.resolve(given, ["f_1.jpg"], tmp_path)
-        # Seen from another workspace, it is a path from elsewhere.
-        assert self.resolve(given, ["f_1.jpg"]) == "f_1.jpg"
+            self.resolve("walk2/f_1.jpg", names, tmp_path)
+
+    @pytest.mark.parametrize("name", ["f_1.jpg", "a/f_1.jpg"])
+    def test_a_path_in_the_workspace_is_no_path_from_elsewhere(self, tmp_path, name):
+        """Nothing is at the path, which ends with the image's name."""
+        given = str(tmp_path / "old" / "a" / "f_1.jpg")
+        with pytest.raises(click.ClickException, match="not found"):
+            self.resolve(given, [name], tmp_path)
+
+    def test_a_path_from_elsewhere_is_no_image_at_the_root(self, tmp_path):
+        with pytest.raises(click.ClickException, match="not found"):
+            self.resolve(str(tmp_path / "f_1.jpg"), ["f_1.jpg"])
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="letter case counts")
+    def test_the_letter_case_of_a_path_on_windows(self, tmp_path):
+        given = str(tmp_path / "A" / "F_1.JPG")
+        assert self.resolve(given, ["a/f_1.jpg"], tmp_path) == "a/f_1.jpg"
+
+    def test_an_empty_argument_is_named_in_the_error(self):
+        with pytest.raises(click.ClickException, match="Image '' not found"):
+            self.resolve("", self.WALKS)
 
 
 # ===== get_image_hint_message Tests =====
@@ -563,6 +591,14 @@ class TestGetImageHintMessage:
 
         msg = get_image_hint_message(FakeRecon(), "img_001.jpg")
         assert "Did you mean" in msg
+
+    def test_a_long_list_of_similar_names_is_cut(self):
+        from sfmtool._sfmr_naming import get_image_hint_message
+
+        recon = SimpleNamespace(image_names=[f"d{i}/f_1.jpg" for i in range(40)])
+        message = get_image_hint_message(recon, "x/f_1.jpg")
+        assert message.count("  - ") == 12
+        assert "and 28 more" in message
 
     def test_images_that_share_a_file_name_are_each_listed_once(self):
         from sfmtool._sfmr_naming import get_image_hint_message

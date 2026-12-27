@@ -17,9 +17,9 @@ change.
   match, but `--near-image` takes only an image name or the end of one.
   Confirmed by calling it with the names `images/left/f_1.jpg` and
   `images/right/f_1.jpg`: `images\right\f_1.jpg`, `./images/right/f_1.jpg`,
-  `C:/ws/images/right/f_1.jpg` and a file number all match no image. The first
-  is what tab completion gives in PowerShell. Its error for several images
-  lists at most four of them. (`sfm flow` takes image files rather than image
+  `C:/ws/images/right/f_1.jpg` and a file number all match no image. Tab
+  completion in PowerShell gives `.\images\right\f_1.jpg`, which matches none
+  either. Its error for several images lists at most four of them. (`sfm flow` takes image files rather than image
   names, so its lookup, `_resolve_recon_image_index`, is a different one.)
 - **Proposed fix:** Move `resolve_image_name` to a module both commands use,
   resolve `--near-image` with it, and give the accepted forms in one spec

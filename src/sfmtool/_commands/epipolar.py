@@ -33,13 +33,15 @@ def resolve_image_name(image_input: str, recon) -> str:
 
     1. The whole image name.
     2. For an integer, the file number.
-    3. For a path with a directory, the file on disk it leads to from the
-       current directory, when that file is in the workspace. A file there
-       that is no image of `recon` is an error.
-    4. The end of the other: the longest image name that `image_input` ends
-       with, or else the image names that end with `image_input`, both compared
-       by whole path components. So a directory in `image_input` that is not
-       the image's never matches it.
+    3. For a path with a directory, the image whose place in the workspace it
+       leads to from the current directory. A file that is there and is no
+       image of `recon` is an error.
+    4. The image names that end with `image_input`.
+    5. For a path that leads out of the workspace, the longest image name with
+       a directory that it ends with.
+
+    Steps 4 and 5 compare whole path components, so a directory in
+    `image_input` that is not the image's never matches it.
 
     Args:
         image_input: The image as typed, such as "images/frame_01.jpg",
@@ -62,21 +64,26 @@ def resolve_image_name(image_input: str, recon) -> str:
     else:
         return _image_with_number(file_number, image_names)
 
+    names = []
     if "/" in given:
         names = _workspace_relative_names(given, recon.workspace_dir)
+        by_case = {os.path.normcase(name): name for name in image_names}
         for name in names:
             if name in image_names:
                 return name
+            if os.path.normcase(name) in by_case:
+                return by_case[os.path.normcase(name)]
         if names and os.path.isfile(given):
             raise click.ClickException(get_image_hint_message(recon, image_input))
 
-    given = "/" + posixpath.normpath(given)
-    whole_names = [n for n in image_names if given.endswith("/" + n)]
-    if whole_names:
-        return max(whole_names, key=len)
-    matches = [n for n in image_names if n.endswith(given)]
+    end = "/" + posixpath.normpath(given)
+    matches = [name for name in image_names if f"/{name}".endswith(end)]
     if matches:
         return _only_match(f"Image '{image_input}'", matches)
+    if not names:
+        matches = [n for n in image_names if "/" in n and end.endswith(f"/{n}")]
+        if matches:
+            return max(matches, key=len)
     raise click.ClickException(get_image_hint_message(recon, image_input))
 
 
