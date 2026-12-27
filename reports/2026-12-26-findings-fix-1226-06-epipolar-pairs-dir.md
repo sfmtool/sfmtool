@@ -55,3 +55,9 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
   real `--undistort` drawing.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-26): **Done** — `--undistort` makes its pictures and places
+> its points with sfmtool's own cameras instead of pycolmap's, so it draws every
+> camera model but a panorama, the spline models and the per-image adjustments
+> included, and leaves out features outside the undistorted pictures. Its tests
+> measure the drawn points and lines. Branch `fix-1226-07-epipolar-undistort`._

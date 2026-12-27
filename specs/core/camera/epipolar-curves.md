@@ -12,9 +12,9 @@ coordinates of a **pinhole** camera (equivalently, normalized image coordinates
 of any camera). For a feature in image 1, the set of possible matches in image 2
 is then a straight line — the epipolar line.
 
-`sfm epipolar` builds `F` from the pinhole intrinsic matrix `K`
-(`CameraIntrinsics::intrinsic_matrix`) and draws `F p1` as a straight segment.
-That is correct for `SIMPLE_PINHOLE` / `PINHOLE`, roughly correct for mild
+An `F` built from the pinhole intrinsic matrix `K`
+(`CameraIntrinsics::intrinsic_matrix`) gives the line `F p1` in the original
+image. That is correct for `SIMPLE_PINHOLE` / `PINHOLE`, roughly correct for mild
 radial distortion (`SIMPLE_RADIAL`, `RADIAL`, `OPENCV`), and **wrong** for
 fisheye / wide-FOV models (`OPENCV_FISHEYE`, `RAD_TAN_THIN_PRISM_FISHEYE`,
 `FOV`, …), where the locus of possible matches curves in pixel space. There is
@@ -48,8 +48,9 @@ generated. The Python display layer therefore does no clipping of its own.
 still used by stereo rectification and sweep matching. The curve API does **not**
 route through `F`; it goes ray → world → reproject, which is what makes it
 model-agnostic. There is no in-frame-epipole special case on this path: a polyline
-that passes through the epipole needs no special handling, and the half-line form
-survives only on the `--undistort` branch.
+that passes through the epipole needs no special handling. `sfm epipolar
+--undistort` draws the straight line `F p1` instead, with the `F` of the pinhole
+cameras its pictures are undistorted to.
 
 ## Rust API
 

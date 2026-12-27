@@ -21,7 +21,9 @@ from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
 from .._sfmtool.analysis import epipolar_curves
-from .._sfmtool.geometry import RotQuaternion
+from .._sfmtool.flow import WarpMap
+from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
+from .._undistort_images import _features_in_frame
 from ._common import get_color_palette
 from ._rectification import compute_stereo_rectification
 
@@ -32,32 +34,24 @@ def _draw_epipolar_line(
     color: tuple[int, int, int],
     thickness: int = 1,
 ) -> None:
-    """Draw an epipolar line on an image."""
+    """Draw the line `a x + b y + c = 0`, given as `(a, b, c)`, across an image."""
     h, w = image.shape[:2]
     a, b, c = line
+    if a == 0 and b == 0:
+        return
 
-    points = []
-
-    if abs(b) > 1e-10:
-        y = -c / b
-        if 0 <= y < h:
-            points.append((0, int(round(y))))
-    if abs(b) > 1e-10:
-        y = -(a * (w - 1) + c) / b
-        if 0 <= y < h:
-            points.append((w - 1, int(round(y))))
-    if abs(a) > 1e-10:
-        x = -c / a
-        if 0 <= x < w:
-            points.append((int(round(x)), 0))
-    if abs(a) > 1e-10:
-        x = -(b * (h - 1) + c) / a
-        if 0 <= x < w:
-            points.append((int(round(x)), h - 1))
-
-    points = list(dict.fromkeys(points))
-    if len(points) >= 2:
-        cv2.line(image, points[0], points[1], color, thickness)
+    # The ends are taken on the two image borders the line runs between, so for
+    # a line that crosses the image neither is far outside it.
+    if abs(b) >= abs(a):
+        ends = [(x, -(a * x + c) / b) for x in (0, w - 1)]
+        across, size = [y for _, y in ends], h
+    else:
+        ends = [(-(b * y + c) / a, y) for y in (0, h - 1)]
+        across, size = [x for x, _ in ends], w
+    if max(across) < 0 or min(across) > size - 1:
+        return
+    start, end = [(int(round(x)), int(round(y))) for x, y in ends]
+    cv2.line(image, start, end, color, thickness)
 
 
 def _curve_anchor_depths(
@@ -185,8 +179,70 @@ class _PairPoses:
 
 
 @dataclass
+class _UndistortedView:
+    """One image with its lens distortion removed, as `--undistort` draws it.
+
+    `intrinsics` are the image's own, with its intrinsic adjustment applied.
+    `pinhole` is the camera of the undistorted picture, made from the camera
+    the image shares with others, as `sfm undistort` makes it.
+    """
+
+    intrinsics: CameraIntrinsics
+    pinhole: CameraIntrinsics
+
+    @classmethod
+    def from_recon(cls, recon, image_idx: int) -> "_UndistortedView":
+        camera = recon.cameras[recon.camera_indexes[image_idx]]
+        return cls(recon.image_intrinsics(image_idx), _undistorted_camera(camera))
+
+    def undistort_image(self, image: np.ndarray) -> np.ndarray:
+        """The undistorted picture of the RGB photograph `image`."""
+        warp = WarpMap.from_cameras(src=self.intrinsics, dst=self.pinhole)
+        return warp.remap_bilinear(image)
+
+    def undistort_points(self, points: np.ndarray) -> np.ndarray:
+        """Where (N, 2) points of the photograph are in the undistorted picture.
+
+        A point whose ray is 90° or more off the axis has no place there, and
+        its row is NaN.
+        """
+        points = np.asarray(points, dtype=np.float64)
+        rays = self.intrinsics.pixel_to_ray_batch(points)
+        return self.pinhole.ray_to_pixel_batch(rays)
+
+    def holds(self, undistorted_points: np.ndarray) -> np.ndarray:
+        """Whether each (N, 2) point is inside the undistorted picture."""
+        keep, _ = _features_in_frame(
+            undistorted_points, self.pinhole.width, self.pinhole.height
+        )
+        return keep
+
+
+def _undistorted_camera(camera: CameraIntrinsics) -> CameraIntrinsics:
+    """The pinhole camera that images of `camera` are undistorted to, of its size.
+
+    For a perspective camera it is the widest pinhole with no black border. A
+    fisheye camera can see 180° or more, which no pinhole does, so there it is
+    the pinhole with the camera's own focal lengths and principal point: the
+    middle of the picture keeps its scale and the periphery falls outside.
+    """
+    if "FISHEYE" not in camera.model:
+        return camera.best_fit_inside_pinhole(camera.width, camera.height)
+    fx, fy = camera.focal_lengths
+    cx, cy = camera.principal_point
+    parameters = {
+        "focal_length_x": fx,
+        "focal_length_y": fy,
+        "principal_point_x": cx,
+        "principal_point_y": cy,
+    }
+    return CameraIntrinsics("PINHOLE", camera.width, camera.height, parameters)
+
+
+@dataclass
 class _UndistortedPair:
-    """Both images and their cameras, before and after removing lens distortion."""
+    """Both images and their COLMAP cameras, before and after removing lens
+    distortion, as `--rectify` uses them."""
 
     cam1: pycolmap.Camera
     cam2: pycolmap.Camera
@@ -292,7 +348,6 @@ def _shared_track_pairs(
     image2_idx: int,
     image1_name: str,
     image2_name: str,
-    max_features: int | None,
 ) -> tuple[list[tuple[int, int]], np.ndarray]:
     """Feature pairs that observe the same 3D point in both images.
 
@@ -328,45 +383,66 @@ def _shared_track_pairs(
         feature_pairs.append((feat1_idx, feat2_idx))
         track_point_indexes.append(point_id)
 
-    indices = _subsample_evenly(feature_pairs, max_features)
-    if indices is not None:
-        feature_pairs = [feature_pairs[i] for i in indices]
-        track_point_indexes = [track_point_indexes[i] for i in indices]
     return feature_pairs, np.asarray(track_point_indexes, dtype=np.int64)
+
+
+def _seen_in_both(
+    views: tuple[_UndistortedView, _UndistortedView],
+    feature_pairs: list[tuple[int, int]],
+    positions1: np.ndarray,
+    positions2: np.ndarray,
+) -> np.ndarray:
+    """Which feature pairs lie inside both undistorted pictures, as a mask.
+
+    Prints how many do not, and raises `ValueError` when none does.
+    """
+    pairs = np.asarray(feature_pairs)
+    keep = np.ones(len(pairs), dtype=bool)
+    for view, positions, features in zip(views, (positions1, positions2), pairs.T):
+        keep &= view.holds(view.undistort_points(positions[features]))
+    if not keep.any():
+        raise ValueError(
+            f"None of the {len(keep)} shared features lies inside both "
+            "undistorted pictures. Draw the pair without --undistort."
+        )
+    if not keep.all():
+        print(
+            f"Leaving out {np.count_nonzero(~keep)} of {len(keep)} shared "
+            "features, which lie outside an undistorted picture"
+        )
+    return keep
 
 
 @dataclass
 class _SweepResult:
     """Sort-and-sweep matches between the two images.
 
-    `rectification` and the rectified feature positions are `None` when the
-    epipole lies in the frame, in which case the matcher swept in polar
-    coordinates and no rectified view exists.
+    `rectification_safe` is false when the epipole lies in the frame, in which
+    case the matcher swept in polar coordinates and no rectified view exists.
     """
 
     feature_pairs: list[tuple[int, int]]
     positions1: np.ndarray
     positions2: np.ndarray
-    undistorted: _UndistortedPair
-    rectification: object | None
-    rect_pts1: np.ndarray | None
-    rect_pts2: np.ndarray | None
+    rectification_safe: bool
 
 
 def _sweep_matches(
-    recon,
-    image1_idx: int,
-    image2_idx: int,
-    image1_path: Path,
-    image2_path: Path,
+    cam1: CameraIntrinsics,
+    cam2: CameraIntrinsics,
     sift1_path: Path,
     sift2_path: Path,
     poses: _PairPoses,
     sweep_max_features: int,
     sweep_window_size: int,
     max_features: int | None,
+    views: tuple[_UndistortedView, _UndistortedView] | None,
 ) -> _SweepResult:
-    """Match the first `sweep_max_features` features of each image by sort-and-sweep."""
+    """Match the first `sweep_max_features` features of each image by sort-and-sweep.
+
+    With `views`, the features inside the undistorted pictures are matched, at
+    their places there. The positions returned are in the photographs.
+    """
     with SiftFile(sift1_path) as reader:
         positions1 = reader.read_positions(count=sweep_max_features)
         descriptors1 = reader.read_descriptors(count=sweep_max_features)
@@ -375,11 +451,15 @@ def _sweep_matches(
         positions2 = reader.read_positions(count=sweep_max_features)
         descriptors2 = reader.read_descriptors(count=sweep_max_features)
 
-    undistorted = _read_and_undistort(
-        recon, image1_idx, image2_idx, image1_path, image2_path
-    )
-    cam1 = undistorted.cam1
-    cam2 = undistorted.cam2
+    match_positions1, match_positions2 = positions1, positions2
+    if views is not None:
+        cam1, cam2 = views[0].pinhole, views[1].pinhole
+        match_positions1 = views[0].undistort_points(positions1)
+        match_positions2 = views[1].undistort_points(positions2)
+        kept1 = np.flatnonzero(views[0].holds(match_positions1))
+        kept2 = np.flatnonzero(views[1].holds(match_positions2))
+        match_positions1, descriptors1 = match_positions1[kept1], descriptors1[kept1]
+        match_positions2, descriptors2 = match_positions2[kept2], descriptors2[kept2]
 
     from ..feature_match._geometry import check_rectification_safe
 
@@ -406,23 +486,17 @@ def _sweep_matches(
         pose2,
         cam1,
         cam2,
-        positions1,
+        match_positions1,
         descriptors1,
-        positions2,
+        match_positions2,
         descriptors2,
         window_size=sweep_window_size,
     )
 
     if rectification_safe:
         match_method = "rectified sweep"
-        rectification = _compute_rectification(undistorted, poses)
-        rect_pts1 = rectification.rectify_points_1(positions1)
-        rect_pts2 = rectification.rectify_points_2(positions2)
     else:
         match_method = "polar sweep (in-frame epipole)"
-        rectification = None
-        rect_pts1 = None
-        rect_pts2 = None
 
     if not mutual_matches:
         raise ValueError(f"No mutual matches found using {match_method}.")
@@ -431,15 +505,16 @@ def _sweep_matches(
     if indices is not None:
         mutual_matches = [mutual_matches[i] for i in indices]
 
-    print(f"Found {len(mutual_matches)} matches using {match_method}")
+    feature_pairs = [(m[0], m[1]) for m in mutual_matches]
+    if views is not None:
+        feature_pairs = [(kept1[i], kept2[j]) for i, j in feature_pairs]
+
+    print(f"Found {len(feature_pairs)} matches using {match_method}")
     return _SweepResult(
-        feature_pairs=[(m[0], m[1]) for m in mutual_matches],
+        feature_pairs=feature_pairs,
         positions1=positions1,
         positions2=positions2,
-        undistorted=undistorted,
-        rectification=rectification,
-        rect_pts1=rect_pts1,
-        rect_pts2=rect_pts2,
+        rectification_safe=rectification_safe,
     )
 
 
@@ -474,7 +549,8 @@ def _draw_rectified(
 def _draw_undistorted(
     img1: np.ndarray,
     img2: np.ndarray,
-    undistorted: _UndistortedPair,
+    pinhole1: CameraIntrinsics,
+    pinhole2: CameraIntrinsics,
     poses: _PairPoses,
     pts1: np.ndarray,
     pts2: np.ndarray,
@@ -485,30 +561,31 @@ def _draw_undistorted(
 ) -> None:
     """Draw features and straight epipolar lines on an undistorted pair.
 
-    `pts1` and `pts2` are feature positions in the original (distorted) images;
-    they are moved into the undistorted images first.
+    `pts1` and `pts2` are feature positions in the undistorted images, whose
+    cameras are `pinhole1` and `pinhole2`.
     """
-    cam1, cam2 = undistorted.cam1, undistorted.cam2
-    undist_cam1, undist_cam2 = undistorted.undist_cam1, undistorted.undist_cam2
-
-    undist_pts1 = np.array([cam1.cam_from_img(p) for p in pts1])
-    undist_pts2 = np.array([cam2.cam_from_img(p) for p in pts2])
-
-    undist_pts1 = np.array([undist_cam1.img_from_cam(p) for p in undist_pts1])
-    undist_pts2 = np.array([undist_cam2.img_from_cam(p) for p in undist_pts2])
-
     from ..feature_match._geometry import get_fundamental_matrix
 
-    K1_undist = get_intrinsic_matrix(undist_cam1)
-    K2_undist = get_intrinsic_matrix(undist_cam2)
     F_undist = get_fundamental_matrix(
-        K1_undist, poses.R1, poses.t1, K2_undist, poses.R2, poses.t2
+        get_intrinsic_matrix(pinhole1),
+        poses.R1,
+        poses.t1,
+        get_intrinsic_matrix(pinhole2),
+        poses.R2,
+        poses.t2,
     )
 
-    for i in range(len(undist_pts1)):
+    # Pixel (0, 0) covers [0, 1) x [0, 1) in the cameras' coordinates and is
+    # drawn at (0, 0), so a drawing position is a camera position less 0.5.
+    from_drawing = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
+    F_undist = from_drawing.T @ F_undist @ from_drawing
+    pts1 = pts1 - 0.5
+    pts2 = pts2 - 0.5
+
+    for i in range(len(pts1)):
         color = colors[i]
-        pos1 = undist_pts1[i]
-        pos2 = undist_pts2[i]
+        pos1 = pts1[i]
+        pos2 = pts2[i]
 
         pt1 = (int(round(pos1[0])), int(round(pos1[1])))
         cv2.circle(img1, pt1, feature_size, color, -1)
@@ -685,7 +762,8 @@ def draw_epipolar_visualization(
         line_thickness: Thickness of epipolar lines in pixels
         feature_size: Size of feature point markers in pixels
         rectify: Whether to rectify images
-        undistort: Whether to remove lens distortion
+        undistort: Whether to remove lens distortion. Features outside either
+            undistorted image are left out
         side_by_side: Whether to combine images side-by-side or save separately
         sweep_max_features: If set, runs sort-and-sweep matching with this many features
         sweep_window_size: Window size for sort-and-sweep matching
@@ -741,20 +819,25 @@ def draw_epipolar_visualization(
     sift1_path = _require_sift_path(recon, image1_idx, image1_name)
     sift2_path = _require_sift_path(recon, image2_idx, image2_name)
 
+    views = None
+    if undistort:
+        views = (
+            _UndistortedView.from_recon(recon, image1_idx),
+            _UndistortedView.from_recon(recon, image2_idx),
+        )
+
     sweep = None
     if sweep_max_features is not None:
         sweep = _sweep_matches(
-            recon,
-            image1_idx,
-            image2_idx,
-            image1_path,
-            image2_path,
+            cam1_intrinsics,
+            cam2_intrinsics,
             sift1_path,
             sift2_path,
             poses,
             sweep_max_features,
             sweep_window_size,
             max_features,
+            views,
         )
         feature_pairs = sweep.feature_pairs
         positions1 = sweep.positions1
@@ -765,18 +848,26 @@ def draw_epipolar_visualization(
         track_point_indexes = np.full(len(feature_pairs), -1, dtype=np.int64)
     else:
         feature_pairs, track_point_indexes = _shared_track_pairs(
-            recon, image1_idx, image2_idx, image1_name, image2_name, max_features
+            recon, image1_idx, image2_idx, image1_name, image2_name
         )
         with SiftFile(sift1_path) as reader:
             positions1 = reader.read_positions()
         with SiftFile(sift2_path) as reader:
             positions2 = reader.read_positions()
+        if views is not None:
+            keep = _seen_in_both(views, feature_pairs, positions1, positions2)
+            feature_pairs = [pair for pair, kept in zip(feature_pairs, keep) if kept]
+            track_point_indexes = track_point_indexes[keep]
+        indices = _subsample_evenly(feature_pairs, max_features)
+        if indices is not None:
+            feature_pairs = [feature_pairs[i] for i in indices]
+            track_point_indexes = track_point_indexes[indices]
 
     colors = get_color_palette(len(feature_pairs))
     feat1_indices = [f[0] for f in feature_pairs]
     feat2_indices = [f[1] for f in feature_pairs]
 
-    if rectify and sweep is not None and sweep.rectification is None:
+    if rectify and sweep is not None and not sweep.rectification_safe:
         print(
             "Warning: Rectified visualization not available for in-frame epipole cases."
         )
@@ -784,40 +875,17 @@ def draw_epipolar_visualization(
         rectify = False
 
     if rectify:
-        if sweep is not None:
-            undistorted = sweep.undistorted
-            rectification = sweep.rectification
-            rect_pts1 = sweep.rect_pts1[feat1_indices]
-            rect_pts2 = sweep.rect_pts2[feat2_indices]
-        else:
-            undistorted = _read_and_undistort(
-                recon, image1_idx, image2_idx, image1_path, image2_path
-            )
-            rectification = _compute_rectification(undistorted, poses)
-            rect_pts1 = rectification.rectify_points_1(positions1[feat1_indices])
-            rect_pts2 = rectification.rectify_points_2(positions2[feat2_indices])
+        undistorted = _read_and_undistort(
+            recon, image1_idx, image2_idx, image1_path, image2_path
+        )
+        rectification = _compute_rectification(undistorted, poses)
+        rect_pts1 = rectification.rectify_points_1(positions1[feat1_indices])
+        rect_pts2 = rectification.rectify_points_2(positions2[feat2_indices])
         img1, img2 = undistorted.rgb_images()
         img1 = rectification.rectify_image_1(img1)
         img2 = rectification.rectify_image_2(img2)
         _draw_rectified(
             img1, img2, rect_pts1, rect_pts2, colors, feature_size, draw_lines
-        )
-    elif undistort:
-        undistorted = _read_and_undistort(
-            recon, image1_idx, image2_idx, image1_path, image2_path
-        )
-        img1, img2 = undistorted.rgb_images()
-        _draw_undistorted(
-            img1,
-            img2,
-            undistorted,
-            poses,
-            positions1[feat1_indices],
-            positions2[feat2_indices],
-            colors,
-            feature_size,
-            line_thickness,
-            draw_lines,
         )
     else:
         try:
@@ -825,6 +893,25 @@ def draw_epipolar_visualization(
             img2 = read_image_rgb(image2_path)
         except OSError as e:
             raise ValueError(f"Failed to load image files: {e}") from e
+
+    if views is not None:
+        view1, view2 = views
+        img1 = view1.undistort_image(img1)
+        img2 = view2.undistort_image(img2)
+        _draw_undistorted(
+            img1,
+            img2,
+            view1.pinhole,
+            view2.pinhole,
+            poses,
+            view1.undistort_points(positions1[feat1_indices]),
+            view2.undistort_points(positions2[feat2_indices]),
+            colors,
+            feature_size,
+            line_thickness,
+            draw_lines,
+        )
+    elif not rectify:
         _draw_on_original(
             img1,
             img2,

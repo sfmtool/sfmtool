@@ -13,6 +13,7 @@ import pycolmap
 
 from ._geometric_filter import GeometricFilterConfig
 from ..camera.cameras import get_intrinsic_matrix
+from .._sfmtool.geometry import CameraIntrinsics
 from .._sfmtool.matching import (
     match_image_pair as _rust_match_image_pair,
     match_image_pairs_batch as _rust_match_image_pairs_batch,
@@ -22,8 +23,8 @@ from .._sfmtool.matching import (
 def match_image_pair(
     img_i_cam_from_world: pycolmap.Rigid3d,
     img_j_cam_from_world: pycolmap.Rigid3d,
-    cam_i: pycolmap.Camera,
-    cam_j: pycolmap.Camera,
+    cam_i: pycolmap.Camera | CameraIntrinsics,
+    cam_j: pycolmap.Camera | CameraIntrinsics,
     positions_i: np.ndarray,
     descriptors_i: np.ndarray,
     positions_j: np.ndarray,

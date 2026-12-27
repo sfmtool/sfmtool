@@ -26,8 +26,8 @@ Image arguments accept filenames (e.g., `image_003.jpg`) or file numbers (e.g., 
 | `--max-features` | int | all | Maximum shared features to visualize |
 | `--line-thickness` | int | 1 | Thickness of epipolar lines (pixels) |
 | `--feature-size` | int | 3 | Size of feature markers (pixels) |
-| `--rectify / --no-rectify` | bool | `false` | Apply stereo rectification (pinhole/radial models only) |
-| `--undistort` | flag | | Remove lens distortion (mutually exclusive with `--rectify`) |
+| `--rectify / --no-rectify` | bool | `false` | Apply stereo rectification ([COLMAP's pinhole and radial models only](#camera-models-and-epipolar-curves)) |
+| `--undistort` | flag | | Remove lens distortion and draw straight lines ([below](#undistorted-pictures); mutually exclusive with `--rectify`) |
 | `--draw-lines / --no-lines` | bool | `true` | Draw epipolar lines/curves vs. horizontal scanlines |
 | `--side-by-side / --separate` | bool | `false` | Single combined image, or two separate files (the second suffixed `_other`, [which must not exist yet](#single-pair)) |
 | `--sweep-with-max-features` | int | | Run sort-and-sweep matching ([descriptor-matching.md](../../core/features/descriptor-matching.md)) with this many features |
@@ -115,12 +115,42 @@ reprojecting through the destination camera model — see
 endpoint behavior (epipole / vanishing point), and degeneracies.
 
 `--rectify` requires a rectifying homography, which only exists for
-pinhole/radial models; it is rejected for fisheye cameras. `--undistort` works
-for fisheye but discards the wide-FOV periphery, so the default (curves on the
-original images) is preferred for those cameras. A full panorama
+pinhole/radial models; it is rejected for fisheye cameras. It undistorts the
+images through COLMAP, so it is refused for an `SFMTOOL_PINHOLE` camera too,
+which no COLMAP model represents. `--undistort` works for every model but a
+panorama. For fisheye it discards the wide-FOV periphery, so the default
+(curves on the original images) is preferred for those cameras. A full panorama
 (`EQUIRECTANGULAR`) has the default only: `--rectify`, `--undistort` and
-sort-and-sweep matching are refused for a pair with one, since each needs a
-perspective image.
+sort-and-sweep matching are refused for a pair with one, before anything is
+drawn, since each needs a perspective image.
+
+### Undistorted pictures
+
+`--undistort` warps each photograph to a pinhole camera of the same size,
+resampling bilinearly, and draws the features and the straight epipolar lines
+of the fundamental matrix of the two pinhole cameras.
+
+| Camera | Pinhole of the picture |
+|--------|------------------------|
+| perspective (`PINHOLE`, `SIMPLE_RADIAL`, `OPENCV`, `SFMTOOL_PINHOLE`, …) | `CameraIntrinsics.best_fit_inside_pinhole`, the widest with no black border, as [`sfm undistort --fit inside`](../image-processing/undistort-command.md#cameras) uses |
+| fisheye (`OPENCV_FISHEYE`, `SFMTOOL_FISHEYE`, …) | the camera's own focal lengths and principal point, so the middle of the picture keeps its scale |
+
+`sfm undistort` refuses a fisheye camera, because the pinhole that holds a
+view of 180° or more does not exist. Here the part of the photograph outside
+the picture is left out instead.
+
+The photograph and its features are read through the image's own intrinsics,
+its camera's with the
+[intrinsic adjustment](../../formats/sfmr-file-format.md#per-image-intrinsic-adjustments-optional)
+of the image applied, and the pinhole is fitted to the camera without it. So
+the adjustment is removed with the distortion, and an image with an offset
+principal point can have a black strip along one side.
+
+A shared feature is drawn when it lies inside both pictures. The command prints
+how many do not, `--max-features` chooses from those that do, and a pair with
+none is an error. With `--sweep-with-max-features`, the features that lie
+inside the pictures are matched at their undistorted positions, through the
+pinhole cameras.
 
 ## Usage Examples
 
@@ -130,6 +160,9 @@ sfm epipolar solve.sfmr 3 7 --draw epipolar_3_7.png
 
 # Rectified side-by-side view
 sfm epipolar solve.sfmr image_003.jpg image_007.jpg --draw rect.png --rectify --side-by-side
+
+# Straight epipolar lines on images without lens distortion
+sfm epipolar solve.sfmr 3 7 --draw undistorted.png --undistort --side-by-side
 
 # Batch all adjacent pairs, once for each set of options
 sfm epipolar solve.sfmr --pairs-dir epipolar_viz/
