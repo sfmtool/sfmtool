@@ -71,6 +71,10 @@ lint job (`ruff format --check`, `ruff check`, `cargo fmt --check`,
 The Linux pytest run is split into three shards that run side by side;
 `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs the second of them locally, and
 with the variable unset every test runs.
+CI does not build or test a draft pull request, and the required check `ci-ok`
+fails on one; marking it ready for review starts the full run. Open a pull
+request whose branch holds the commits of another open one as a draft, and mark
+it ready once the other has merged and the branch is rebased onto `main`.
 The lint job and the test jobs start together, so a formatting slip does not
 stop the tests. When a run fails only because GitHub cancelled jobs it
 never gave a runner, `.github/workflows/rerun-no-runner.yml` re-runs the

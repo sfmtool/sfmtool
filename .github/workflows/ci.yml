@@ -8,6 +8,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # The first three are the default. The others start a run when a draft is
+    # marked ready, and cancel the run in progress of one made a draft, through
+    # `concurrency` below.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -41,7 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      # `false` for a draft pull request, whatever it changes, so every job that
+      # builds or tests is skipped and leaves its runner to other runs. ci-ok
+      # fails on a draft. On a push, `pull_request.draft` is null, so this is
+      # the filter's answer.
+      code: ${{ !github.event.pull_request.draft && steps.filter.outputs.code }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -1638,6 +1646,15 @@ jobs:
       # Reading a job's annotations.
       checks: read
     steps:
+      # The other jobs were skipped. This one must fail rather than be skipped
+      # or pass: marking the draft ready starts a new run for the same commit,
+      # whose ci-ok is listed only once its other jobs end, and until then
+      # GitHub goes by this result. It takes a skipped check for a passed one.
+      - name: Fail on a draft pull request, whose tests did not run
+        if: github.event.pull_request.draft
+        run: |
+          echo "::error title=Draft pull request::CI does not test a draft. Mark the pull request ready for review to run it."
+          exit 1
       - name: Fail if any required job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1

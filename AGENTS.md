@@ -119,6 +119,23 @@ you hand it and no warning that a template existed. Keep the checklist items and
 License block verbatim, ticking what applies and marking the rest `n/a` with
 the reason, rather than deleting the lines.
 
+**Open a stacked pull request as a draft** (`gh pr create --draft`). A pull
+request is stacked when its branch holds the commits of another open pull
+request. CI does not build or test a draft: a full run takes more than three
+hours of runner time, the runners are shared by every open pull request and
+`main`, and the result is out of date once the branch is rebased. The required
+check `ci-ok` fails on a draft for that reason, so its failure there needs no
+fix. For a stack:
+
+- Name the pull requests to merge first in the Summary: "**Merge after #N**".
+- When the last of them has merged, rebase the branch onto `main`, push it,
+  remove that line, and then run `gh pr ready N`, which starts CI. Pushing
+  first avoids a run on the old commit.
+- Do this only for the next pull request of the stack. Leave the ones above it
+  drafts, and do not rebase and mark a whole stack ready at once.
+
+A pull request that is not stacked is opened ready for review.
+
 **A visible change needs screenshots or renders in the PR**, in its
 "Screenshots and Renders" section. That is any change to what the viewer
 draws (a menu entry, a label, a tooltip, a panel, a layout, a colour, the 3D
@@ -432,7 +449,8 @@ empty-handed". Name the thing and say what it does.
   (when a CI run fails only because GitHub never gave some of its jobs a
   runner, it re-runs the failed jobs, at most twice, by
   `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`. On a pull request
-  the required check `ci-ok` accepts a macOS job that never got a runner, with
+  the required check `ci-ok` fails while it is a draft, whose build and test jobs
+  are skipped, and accepts a macOS job that never got a runner, with
   a warning naming it, and such a run is not re-run; on a push to main it does
   not (`scripts/ci_ok.sh`; the rule for "never got a runner" is in
   `scripts/ci_no_runner.sh`). Every job in
