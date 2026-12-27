@@ -681,6 +681,32 @@ def test_a_pattern_covering_left_out_images_is_refused(stub_estimate, tmp_path):
     assert out_path.exists()
 
 
+def test_images_named_like_drawings_get_a_camrig_without_r(stub_estimate, tmp_path):
+    """The images voted on are the pattern's, whatever their names."""
+    names = ["images/f_1.sift.jpg", "images/f_2.sift.jpg"]
+    data = {**_selected(tmp_path, names, names), "selection_label": None}
+    out_path = tmp_path / "a.camrig"
+    result = _estimate(camera_model="Pinhole", focal_px=300.0)
+    out = stub_estimate(result, "--write-camrig", str(out_path), data=data)
+    assert out.exit_code == 0, out.output
+    assert out_path.exists()
+
+
+def test_a_left_out_image_named_like_a_drawing_counts(stub_estimate, tmp_path):
+    """The `.matches` file holds it as an image, so `sfm solve` would give it
+    the `.camrig`'s camera; a drawing the file does not hold is not counted."""
+    selected = ["images/f_1.jpg", "images/f_2.jpg"]
+    data = _selected(tmp_path, selected, [*selected, "images/f_3.sift.jpg"])
+    (tmp_path / "images" / "f_4.sift.jpg").write_bytes(b"jpeg")
+    out_path = tmp_path / "a.camrig"
+    result = _estimate(camera_model="Pinhole", focal_px=300.0)
+    out = stub_estimate(result, "--write-camrig", str(out_path), data=data)
+    assert out.exit_code != 0
+    assert "matches 1 image(s)" in out.output
+    assert "images/f_3.sift.jpg" in out.output
+    assert not out_path.exists()
+
+
 # ── Images of several cameras ────────────────────────────────────────────────
 
 
@@ -895,6 +921,8 @@ def test_the_vote_reads_the_backbones_positions(cluster_matches_file):
     positions = np.asarray(selection.member_positions(), dtype=np.float64)
     assert len(positions) == data["observation_count"] > 0
     assert np.isfinite(positions).all()
+    # Without -r too, since `--write-camrig` finds the file's images by it.
+    assert data["workspace_dir"] is not None
 
     expected = MatchesFile(cluster_matches_file).select_clusters()
     npt.assert_array_equal(

@@ -220,9 +220,9 @@ matched against the reconstruction's image names rather than the filesystem,
 so it works where the image files are absent. It selects the reconstruction's
 images that are members, in the reconstruction's order; members the
 reconstruction does not hold are ignored, and it is an error, naming the list,
-when none are left. A drawing of `sfm sift --draw` that an earlier solve took
-for an image is not a member either, and the command prints how many it left
-out. A slice indexes the members the reconstruction holds, in
+when none are left. The drawings of `sfm sift --draw`, which a reconstruction
+holds when a solve was given them as images, are not members either, and the
+command prints how many it left out. A slice indexes the members the reconstruction holds, in
 the list's order, and the images it keeps are then used in the
 reconstruction's order. `--filter-points` keeps its meaning, and accepts a list in
 place of a range. `analyze --metrics` reports which list it used and how many

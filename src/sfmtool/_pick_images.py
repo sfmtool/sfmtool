@@ -176,7 +176,7 @@ def find_rigs(image_paths: list[Path], workspace_dir: Path):
             continue
         notes.append(f"  Camera rig: {camrig_file} ({sensor_count} sensors)")
         try:
-            assignments = _build_rig_assignments(camrig_file, data)
+            assignments = _build_rig_assignments(camrig_file, data, covered)
         except (CamrigSolveError, ValueError) as e:
             raise PickImagesInputError(str(e)) from None
         rigs.append(

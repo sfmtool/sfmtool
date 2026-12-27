@@ -25,8 +25,10 @@ from sfmtool._commands._range_options import (
     parse_image_selection,
     reconstruction_list_indices,
 )
+from sfmtool._pick_images import find_rigs
+from sfmtool.camrig.resolver import resolve_camrig_for_solve
 from sfmtool.cli import main
-from sfmtool.fileio import read_camrig
+from sfmtool.fileio import read_camrig, write_camrig
 from sfmtool.workspace import NAMED_IMAGE_LISTS_FILE_NAME, PHOTOGRAPH_EXTENSIONS
 
 PHOTOS = [f"b/f_{i}.jpg" for i in (1, 2, 3, 4)]
@@ -142,10 +144,9 @@ def test_ws_mipmaps_counts_the_photographs(workspace, flag):
     assert lines[1].startswith("Left out 2 drawing(s)")
 
 
-def test_a_camrig_pattern_matches_no_drawing(workspace):
-    """`create` refuses a file that is not an image, not a drawing, and what it
-    counts is what a solve then covers, since both match patterns through
-    `camrig/pattern.py`."""
+def test_camrig_create_matches_no_drawing(workspace):
+    """`create` refuses a file that is not an image, but leaves a drawing out
+    and counts it."""
     create = ["camrig", "create"]
     params = ["--camera-model", "PINHOLE", "--params", "8,8,4,2"]
     # A pattern that matches nothing in the current directory, since on Windows
@@ -161,6 +162,47 @@ def test_a_camrig_pattern_matches_no_drawing(workspace):
     assert result.exit_code == 1
     assert "all drawings of `sfm sift --draw`" in result.output
     assert not out.exists()
+
+
+def write_rig(path: str, *patterns: str):
+    """A `.camrig` with one sensor per pattern, all with an 8 x 4 camera."""
+    keys = ("focal_length_x", "focal_length_y", "principal_point_x")
+    parameters = {**dict.fromkeys(keys, 4.0), "principal_point_y": 2.0}
+    count = len(patterns)
+    write_camrig(
+        path=path,
+        name="r",
+        rig_type="generic",
+        cameras=[
+            {"model": "PINHOLE", "width": 8, "height": 4, "parameters": parameters}
+        ],
+        sensor_image_patterns=list(patterns),
+        camera_indexes=[0] * count,
+        quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]] * count),
+        translations_xyz=np.zeros((count, 3)),
+    )
+
+
+def test_a_single_sensor_camrig_covers_the_drawing_it_is_given(workspace, capsys):
+    """An image of the run takes its `.camrig`'s camera whatever its name."""
+    write_rig("r.camrig", "**/*.jpg")
+    given = [(workspace / name).resolve() for name in (*PHOTOS, DRAWINGS[0])]
+    result = resolve_camrig_for_solve(given, workspace, None)
+    assert [camera.images for camera in result.cameras] == [set(given)]
+    assert "covered by no .camrig" not in capsys.readouterr().out
+
+
+def test_a_multi_sensor_camrig_covers_the_drawing_it_is_given(workspace):
+    """The drawing in `b` that nobody gave captures the frame number of the one
+    in `a`, which would be a clash if the pattern found it."""
+    shutil.copy(DRAWINGS[0], "b")
+    write_rig("r.camrig", "b/f_%d.jpg", "*/f_%d.sift.jpg")
+    given = [(workspace / name).resolve() for name in (PHOTOS[0], DRAWINGS[0])]
+    expected = {given[0]: (0, 1), given[1]: (1, 1)}
+    result = resolve_camrig_for_solve(given, workspace, None)
+    assert [rig.assignments for rig in result.rigs] == [expected]
+    rigs, _cameras, _notes = find_rigs(given, workspace)
+    assert [rig.assignments for rig in rigs] == [expected]
 
 
 def test_camrig_cp_gives_the_sensors_their_photographs(workspace, photo):

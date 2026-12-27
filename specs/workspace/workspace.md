@@ -550,17 +550,20 @@ writes, which has `.sift` before the extension, in any letter case:
 Python in `sfmtool.workspace`; `PHOTOGRAPH_EXTENSIONS` is there a tuple of
 lower-case extensions with their leading `.`.
 
-Every command and the viewer choose photographs by it. These are the files
+Every command and the viewer that search for photographs choose them by it.
+These are the files
 `sfm sift`, `sfm match`, `sfm solve`, `sfm pick-images`,
 `sfm estimate-intrinsics` and `sfm ws mipmaps` take for images when they
 expand a directory or a named image list, the files `sfm camrig cp` assigns
-to a `rig_config.json` sensor, the image files `sfm inspect` summarizes, the
-files the viewer's [*Add Images...*](../gui/edits/add-images.md) dialog
+to a `rig_config.json` sensor, the files the viewer's [*Add Images...*](../gui/edits/add-images.md) dialog
 lists, the image sequence `sfm motion` reads, the files a sensor's pattern may
 match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
-writes, the panoramas `sfm pano2rig` reads, and the files
-`sfm extract-frames` and `sfm pick-images` refuse as a video because ffmpeg
-would open them as a one-frame video.
+writes, and the panoramas `sfm pano2rig` reads.
+
+Three commands test a file named directly by its extension alone, so they treat
+one named like a drawing as any other image file: `sfm inspect` summarizes it,
+and `sfm extract-frames` and `sfm pick-images` refuse it where they take a
+video, because ffmpeg would open it as a one-frame video.
 
 Each of the six formats is read by every image reader that takes
 photographs: the Rust readers (`ImageU8::read_rgb` and `image_dimensions`,
@@ -571,9 +574,9 @@ which the `sfmtool` and `opencv` SIFT backends, the `.sift` thumbnails, the
 mipmaps and the viewer decode through, and COLMAP's own reader, which the
 `colmap` SIFT backend extracts through.
 
-**Drawings.** No search of a directory, no named image list and no image
-pattern of a `.camrig` takes a drawing, whatever directory it is in. A command
-that leaves drawings out of the images it chooses prints how many, as
+**Drawings.** No search of a directory and no named image list takes a drawing,
+whatever directory it is in, and no image pattern of a `.camrig` finds one by
+itself. A command that leaves drawings out of the images it chooses prints how many, as
 ``Left out 3 drawing(s) of `sfm sift --draw`, named with .sift before the
 extension``, and stops with an error when the drawings are all it found. The
 viewer's *Add Images...* dialog leaves them out as it does any other file that
@@ -585,9 +588,13 @@ The commands that expand a directory use a file named directly on the command
 line, rather than found in a directory or a list, whatever its name, except
 that `sfm sift --draw` refuses a drawing. `Browse...` in the *Add Images...*
 dialog lists a chosen file by its extension alone. So a photograph that happens
-to be named like a drawing can be used by naming it. A pattern on the command
-line that the shell expands, such as `images/*.jpg`, names each of its files
-directly.
+to be named like a drawing can be used by naming it. A `.camrig` pattern that
+matches such an image of the run covers it like the others, so it takes the
+`.camrig`'s camera and, in a rig, its sensor and frame; the same holds for an
+image that a `.matches` file holds. A wildcard argument such as `images/*.jpg`
+that is expanded into file names before the command reads it names each of its
+files directly. A shell such as bash expands it when it is not quoted, and
+on Windows `sfm` itself expands it, through Click, whether or not it is quoted.
 
 ### Reconstruction Output
 
