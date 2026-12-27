@@ -50,7 +50,8 @@ def _check_drawn_images(ctx, param, value):
     "-r",
     "reconstruction_path",
     type=click.Path(exists=True),
-    help="Compare flow against correspondences from this .sfmr reconstruction.",
+    help="Compare flow against correspondences from this .sfmr reconstruction. "
+    "Both images must be images of it, in its workspace.",
 )
 @click.option(
     "--max-features",
@@ -111,11 +112,11 @@ def flow(
 
     Computes dense optical flow from IMAGE1 to IMAGE2 using the Rust DIS
     algorithm, moves IMAGE1's SIFT keypoints along it, and reports how many
-    land within --tolerance of an IMAGE2 keypoint (a hit). Both images need
-    .sift files and must have the same dimensions. --descriptor-threshold
-    affects the printed statistics only; --max-features affects the drawing
-    only. With --draw, '<stem>_flow<ext>' shows the flow field, hue encoding
-    direction and saturation magnitude.
+    land within --tolerance of an IMAGE2 keypoint (a hit). Both images must be
+    in one workspace, need .sift files and must have the same dimensions.
+    --descriptor-threshold affects the printed statistics only; --max-features
+    affects the drawing only. With --draw, '<stem>_flow<ext>' shows the flow
+    field, hue encoding direction and saturation magnitude.
 
     \b
     Without --reconstruction:

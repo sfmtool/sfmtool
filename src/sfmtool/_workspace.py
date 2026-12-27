@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import os
 from pathlib import Path
 
 # The file that marks a directory as a workspace and holds its feature
@@ -53,6 +54,36 @@ def require_version_2_workspace(workspace_dir: str | Path) -> None:
         version = config.get("version")
         if version == 1 and not isinstance(version, bool):
             raise _version_1_workspace_error(config_file)
+
+
+def image_names_at_path(
+    path: str | Path, workspace_dir: str | Path, image_names: list[str]
+) -> list[str] | None:
+    """The names in ``image_names`` of the image at ``path``, which is absolute
+    or relative to the current directory: none when the workspace at
+    ``workspace_dir`` has no such image, and ``None`` when ``path`` is outside
+    the workspace.
+
+    The path as typed is looked up first, so that an image that is a link to
+    another image is itself, and then the path with its links followed. Letter
+    case counts only where paths tell it apart; several names are returned only
+    when they differ in nothing else and none is spelled as the path is.
+    """
+    outside = True
+    for absolute in (os.path.abspath, os.path.realpath):
+        try:
+            relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
+        except ValueError:
+            continue
+        outside = False
+        name = relative.as_posix()
+        if name in image_names:
+            return [name]
+        cased = os.path.normcase(name)
+        matches = [n for n in image_names if os.path.normcase(n) == cased]
+        if matches:
+            return matches
+    return None if outside else []
 
 
 def init_workspace(
