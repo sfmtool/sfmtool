@@ -39,8 +39,8 @@ refuses, on branch `fix-1226-16-epipolar-drawing`, outside that change.
   Confirmed on images 62 and 63 of `dino_dog_toy`, with the ground truth's
   cameras changed to `PINHOLE`: the matching features differ by a median of
   214 px in row and 2.8 px in column, and no line passes through its features.
-  Of the dino pairs up to five images apart, 181 of 410 have such a baseline,
-  and 25 of 115 of `seattle_backyard`.
+  Of the dino pairs up to five images apart, 179 of 410 have such a baseline,
+  and 20 of 115 of `seattle_backyard`.
 - **Proposed fix:** Draw columns when the second projection matrix has its
   baseline in y (`P2[1, 3] != 0`).
 - **Effort:** Small.

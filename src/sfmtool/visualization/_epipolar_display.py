@@ -50,7 +50,11 @@ def _draw_epipolar_line(
     color: tuple[int, int, int],
     thickness: int = 1,
 ) -> None:
-    """Draw the line `a x + b y + c = 0`, given as `(a, b, c)`, across an image."""
+    """Draw the line `a x + b y + c = 0`, given as `(a, b, c)`, across an image.
+
+    `x` and `y` are column and row numbers, so (0, 0) is the centre of pixel
+    (0, 0).
+    """
     h, w = image.shape[:2]
     a, b, c = line
     if a == 0 and b == 0:
@@ -67,7 +71,7 @@ def _draw_epipolar_line(
     # The outer halves of the border pixels are inside the image.
     if max(across) < -0.5 or min(across) > size - 0.5:
         return
-    start, end = [(int(round(x)), int(round(y))) for x, y in ends]
+    start, end = [_covering_pixel((x + 0.5, y + 0.5)) for x, y in ends]
     cv2.line(image, start, end, color, thickness)
 
 
@@ -597,24 +601,19 @@ def _draw_undistorted(
     # drawn at (0, 0), so a drawing position is a camera position less 0.5.
     from_drawing = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
     F_undist = from_drawing.T @ F_undist @ from_drawing
-    pts1 = pts1 - 0.5
-    pts2 = pts2 - 0.5
 
     for i in range(len(pts1)):
         color = colors[i]
-        pos1 = pts1[i]
-        pos2 = pts2[i]
-
-        pt1 = (int(round(pos1[0])), int(round(pos1[1])))
-        cv2.circle(img1, pt1, feature_size, color, -1)
+        cv2.circle(img1, _covering_pixel(pts1[i]), feature_size, color, -1)
+        pos1 = pts1[i] - 0.5
+        pos2 = pts2[i] - 0.5
 
         if draw_lines:
             p1_homog = np.array([pos1[0], pos1[1], 1.0])
             epipolar_line2 = F_undist @ p1_homog
             _draw_epipolar_line(img2, epipolar_line2, color, line_thickness)
 
-        pt2 = (int(round(pos2[0])), int(round(pos2[1])))
-        cv2.circle(img2, pt2, feature_size, color, -1)
+        cv2.circle(img2, _covering_pixel(pts2[i]), feature_size, color, -1)
 
         if draw_lines:
             p2_homog = np.array([pos2[0], pos2[1], 1.0])

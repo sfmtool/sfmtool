@@ -20,6 +20,7 @@ from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.visualization import _epipolar_display as display
 from sfmtool.visualization._common import get_color_palette
 from sfmtool.visualization._rectification import compute_stereo_rectification
+from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
 
 MODES = ("--no-rectify", "--undistort", "--rectify")
 
@@ -66,6 +67,33 @@ def test_a_default_marker_and_curve_are_on_the_pixel_that_covers_the_point():
         # Away from the marker, the curve covers one row.
         away = np.delete(curve[:, :, 0], [x - 1, x, x + 1], axis=1)
         assert np.flatnonzero(away.any(axis=1)).tolist() == [y]
+
+
+def test_undistorted_marks_at_a_pixel_border_are_on_the_pixel_after_it():
+    """Pixel 11 covers [11, 12), so a position of exactly 11 is on it."""
+    pictures = [np.zeros((200, 200, 3), np.uint8) for _ in range(2)]
+    recon = SimpleNamespace(
+        quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]] * 2),
+        translations=np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]),
+    )
+    points = [np.array([[11.0, 13.0]]), np.array([[12.0, 15.0]])]
+    display._draw_undistorted(
+        *pictures,
+        _pinhole(100.0),
+        _pinhole(100.0),
+        display._PairPoses.from_recon(recon, 0, 1),
+        *points,
+        [(255, 0, 0)],
+        feature_size=0,
+        line_thickness=1,
+        draw_lines=False,
+    )
+    for picture, point in zip(pictures, points):
+        assert np.argwhere(picture[:, :, 0]).tolist() == [[point[0, 1], point[0, 0]]]
+    # Row number 10.5 is the border between pixels 10 and 11.
+    line = np.zeros((20, 20, 3), np.uint8)
+    display._draw_epipolar_line(line, np.array([0.0, 1.0, -10.5]), (255, 0, 0))
+    assert np.flatnonzero(line[:, :, 0].any(axis=1)).tolist() == [11]
 
 
 def test_a_rectified_picture_shows_a_point_where_rectify_points_puts_it():
@@ -184,6 +212,7 @@ def test_a_photograph_of_another_size_is_refused(embedded_pairs, tmp_path):
     assert result.output.count(message) == 2
     assert "Drew 2 of 4 images" in result.output
     assert sorted(path.name for path in out.iterdir()) == [
+        NOT_PHOTOGRAPHS_MARKER,
         "seoul_bull_sculpture_03.png",
         "seoul_bull_sculpture_04.png",
     ]

@@ -126,10 +126,10 @@ and writes nothing.
 A pair that cannot be drawn, such as one with no shared features, with a
 [photograph of another size](#photographs-of-another-size) or, with `--rectify`,
 with [one camera centre](#images-with-one-camera-centre), is reported on
-stderr with its error, and the other pairs are still drawn. So a photograph of
-another size costs its own picture and those of the images drawn with it as
-their neighbour. The command ends with how many images it drew, and exits with
-status 1 when any pair failed.
+stderr with its error, and the other pairs are still drawn. So with a photograph
+of another size, its own picture and those of the images drawn with it as their
+neighbour are missing. The command ends with how many images it drew, and exits
+with status 1 when any pair failed.
 
 #### Names of the pictures
 
