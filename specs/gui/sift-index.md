@@ -3,8 +3,9 @@
 A reconstruction's **SIFT index** is one file holding every SIFT descriptor its
 photographs contain, arranged so that "which other photographs contain this
 patch" can be answered in milliseconds rather than by comparing the patch
-against every descriptor of the capture in turn. The viewer builds one on
-request, finds it in the workspace whenever something needs it, and queries it when
+against every descriptor of the capture in turn. A run of an op that reads it builds
+it where the workspace has none, as the viewer's *Build Index Files* does on request.
+The viewer finds it in the workspace whenever something needs it, and queries it when
 a person asks a track on the bench to find the images it is missing. It is a
 `.kdf` file -- a randomized k-d tree forest
 ([`../core/features/randomized-kdtree-forest.md`](../core/features/randomized-kdtree-forest.md))
@@ -18,8 +19,9 @@ An index is an index of one set of images and one extraction of their features.
 The key names exactly that, so the question "is there an index of this
 reconstruction" is whether one file is there, and a file that is there answers
 for the reconstruction as it stands. Nobody opens or closes one: the viewer, a run
-of an op from Python and `sfm xform` each look for the file the key names, so they
-agree about the same reconstruction. A match the index returns names an image by
+of an op from Python and `sfm xform` each ask the
+[workspace cache](../core/workspace/workspace-cache.md#the-sift-index), which looks for
+the file the key names, so they agree about the same reconstruction. A match the index returns names an image by
 its position in the index's own image table, and the candidate that match becomes
 names an image by its position in the reconstruction's; a query takes the one to
 the other by the image's name (§ "Rows and images").
@@ -40,7 +42,7 @@ digits. The workspace is the one the reconstruction resolved when it was loaded
   `.gitignore`, so a user who keeps a workspace in git adds the directory to their
   own.
 - **Nothing removes an index.** Each set of images and each extraction that a
-  person builds for leaves a file, until someone deletes it.
+  person or a run builds for leaves a file, until someone deletes it.
 - **`sfm ws upgrade` leaves the directory alone**
   ([ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md)). The key holds
   the format version, so an index rewritten in place at another version would keep
@@ -48,10 +50,10 @@ digits. The workspace is the one the reconstruction resolved when it was loaded
 
 A reconstruction saved under another name, and a second one with the same images,
 use the index that is there, whatever their poses, their points and the order of
-their images. One that was never saved uses it too, as long as it has a workspace;
-building is what needs a `.sfmr` file, for the cluster patches that are written
-beside it, and until there is one every entry that builds is greyed with *"Save
-‹label› first: the cluster patches are written beside the .sfmr file."*
+their images. One that was never saved uses it too, as long as it has a workspace, and
+a run on it builds the index. *Build Index Files* needs a `.sfmr` file, for the cluster
+patches that are written beside it, and until there is one every such entry is greyed
+with *"Save ‹label› first: the cluster patches are written beside the .sfmr file."*
 
 sfmtool 0.3 to 0.4.1 wrote the index of `<stem>.sfmr` beside it, as
 `<stem>-sift-index.kdf`. Such a file is not looked for, moved or deleted.
@@ -122,16 +124,18 @@ of an op that reads the index fails with it, as it does from Python.
 ### When it is looked for again
 
 What a look came to is **held** per node: the open forest and its rows, or that
-there was none, with the key it looked by and what it saw on disk. This is a cache of
-the look and not a state that a person sets. The next look
-([`look`](../../crates/sfm-explorer/src/sift_index.rs)) reads again only what has
-changed:
+there was none. This is what the panels show between two looks and not a state that a
+person sets. The forest is the workspace cache's
+([workspace-cache.md](../core/workspace/workspace-cache.md#the-sift-index)), of which
+the viewer has one for each workspace, so two nodes with the same images, and a run on
+either, hold one open file. A look (`WorkspaceCache::look_for_sift_index`) reads again
+only what has changed:
 
 | What it sees | What it reads |
 |--------------|---------------|
 | Every `.sift` file and the index file as they were | nothing; the forest stays |
-| The `.sift` files as they were, and the index file appeared, gone or written again | the index file, by the key it has |
-| A `.sift` file appeared, gone, or with another modification time or length; or another set of images; or another `feature_prefix_dir` | the metadata of every `.sift` file, for the key, and then the index file, unless the key is still that of the forest it holds |
+| The `.sift` files in a state that the cache has the key of, and the index file appeared, gone or written again | the index file, by that key |
+| A `.sift` file appeared, gone, or with another modification time or length; or another set of images; or another `feature_prefix_dir` | the metadata of every `.sift` file, for the key, and then the index file, unless it is open already |
 
 A look that failed is repeated in full by the next step, menu, tooltip or reply that
 asks. The states on disk are read before what they are the states of, so a file that
@@ -155,9 +159,10 @@ There are three moments to ask, by what each can afford:
 - **Each step that reads the index, and each reply on the wire that reports it**
   (`look_for_index_files`) stats every `.sift` file too: a descriptor search, *Create
   Track Here*, *Find Nearby Tracks*, *Resect Image* (for the cluster patches, which are
-  judged against the index), a run of an op that reads the index, the build of the index
+  judged against the index), the build of the index
   files, and `get_bench`, `get_scene` and the other replies with an `index_files`
-  object. *Build SIFT Files* asks when it ends. So a step goes by the `.sift` files as
+  object. *Build SIFT Files* asks when it ends, and so does a run of an op that asked for
+  the index, however it ended, so the row has an index that the run built. So a step goes by the `.sift` files as
   they are when it starts, also where the row still shows what the frame before had.
 - **Each menu or tooltip that goes by the index files, once, as it opens**, asks as a
   step does: Track View's row menu, which offers the search or the builds; the image menu
@@ -169,12 +174,14 @@ There are three moments to ask, by what each can afford:
   these corrects the row. A row's text alone, with no menu or tooltip opened, is as the
   last look had it.
 
-**A run of an op looks again on its worker, as it runs**, and not only when it is
-asked for ([../ops.md](../ops.md#the-surfaces)). It can wait in its queue behind the
-build of the very index, for another node of the workspace with the same images, and
-it then finds what that build wrote.
+**A run of an op asks on its worker, as it runs**, and not when it is started
+([../ops.md](../ops.md#the-surfaces)). It can wait in its queue behind the build of the
+very index, for another node of the workspace with the same images, and it then finds
+what that build wrote. Where there is no index it builds it, and first the `.sift` files
+of the images that have none, in the phases `build SIFT features` and `build SIFT index`
+([workspace-cache.md](../core/workspace/workspace-cache.md#the-sift-index)).
 
-**A look reads files on eight threads of its own**, which do nothing else
+**The viewer's looks read files on eight threads of their own**, which do nothing else
 (`on_look_threads`), and not on the global rayon pool. The GUI thread is not one of that
 pool's threads, so a loop of the pool would wait there until a run of an op or a build
 leaves one free, and hold the frame, or an MCP call, for as long.
@@ -194,10 +201,13 @@ Whenever the index a node holds changes, the cluster patches are judged again ag
 it, because they are only current beside the index they were made from
 ([index-files.md](index-files.md) § "When the cluster patches are stale").
 
-**Nothing is built behind the person's back.** An index that is not there is the
-ordinary state of a reconstruction, and the row says `none` rather than refusing
-anything. A look that finds an index it did not hold writes one Action Log row, *"Found
-the SIFT index of ‹label›: ‹file› with N descriptors"*. The row is attributed to the
+**A look builds nothing.** An index that is not there is the ordinary state of a
+reconstruction, and the row says `none` rather than refusing anything: opening a file or
+showing its row writes nothing in its workspace. Only a run of an op that reads the index
+and the two build entries do. A look that finds an index the node did not hold writes one
+Action Log row, *"Found the SIFT index of ‹label›: ‹file› with N descriptors"*, also
+where a run has just built it, but not after *Build Index Files*, whose own row names the
+file. The row is attributed to the
 **viewer** rather than to whoever was acting: nobody asked for it, and it lands in the
 middle of the step that set it off, so attributing it to that step's actor would make it
 the last row the step wrote -- and a wire reply that reports the step's own
@@ -323,10 +333,11 @@ The index is the first half of the index-files build
 ([index-files.md](index-files.md) § "Building them"), a background task over
 every `.sift` file the node's images resolve to, reporting the phases `read
 descriptors`, `build forest` and `write index`, with `count features` and `read
-features` under the first of them. It is core's `build_sift_index`, which writes
+features` under the first of them. It is core's `build_sift_index`, called through the
+workspace cache as a run of an op calls it, so the two do not build at once. It writes
 the index at the path its key names, replacing what is there, and reads back what it
-wrote. The node holds that from the moment the build lands, unless its images or their
-`.sift` files are no longer the ones the build read, when it is looked for instead. A
+wrote, which the cache keeps open. The node looks for its index when the build lands, so
+it holds what was built unless its images or their `.sift` files have changed since. A
 build keeps the index that is there, instead of building it again,
 when the cluster patches are the file that is missing or out of date; the rest of
 this section is what happens when it does build one. *Rebuild Index Files* on a
@@ -416,10 +427,9 @@ what the last look came to per loaded node on `AppState`; what it shares with th
 cluster patches -- the state word, the build and the look for the pair -- is in
 [index_files.rs](../../crates/sfm-explorer/src/index_files.rs). The key, the
 directory, the look on disk and the build are in core's
-[bench/sift_index.rs](../../crates/sfmtool-core/src/bench/sift_index.rs), which
-`sfmtool.ops.run` and `sfm xform` also find the index by when a run of an op reads
-it ([../ops.md](../ops.md#the-surfaces)), so what the viewer builds is what they
-find. The Scene tree's rows and their menus are in
+[bench/sift_index.rs](../../crates/sfmtool-core/src/bench/sift_index.rs). The
+[workspace cache](../core/workspace/workspace-cache.md#the-sift-index), which every
+surface asks, keeps what they find open and builds what is missing. The Scene tree's rows and their menus are in
 [scene_graph/](../../crates/sfm-explorer/src/scene_graph/), the search entry in
 [track_view/body/table.rs](../../crates/sfm-explorer/src/track_view/body/table.rs),
 and the wire in [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs).
@@ -441,17 +451,18 @@ impl SiftIndexKey {
         -> Result<Result<Self, SiftIndexAbsent>, KdfError>;
     /// The index of this key in a workspace, for a caller that still has the
     /// key. `find_sift_index` is this after `to_look_for`.
-    pub fn open_index(&self, workspace_dir: &Path, progress: &Progress<'_>)
+    pub fn open_index(&self, workspace_dir: &Path, options: KdfOpenOptions, progress: &Progress<'_>)
         -> Result<Option<FoundSiftIndex>, KdfError>;
     /// The key an open index has by its own contents.
     pub fn of_index(forest: &LazyKdForestU8) -> Option<Self>;
     pub fn index_path(&self, workspace_dir: &Path) -> PathBuf;
 }
 
-pub struct FoundSiftIndex { pub path: PathBuf, pub key: SiftIndexKey, pub forest: LazyKdForestU8 }
+pub struct FoundSiftIndex { pub path: PathBuf, pub key: SiftIndexKey, pub forest: Arc<LazyKdForestU8> }
 
 /// The workspace's index of the images of `recon`, or why there is none:
-/// `NoFeatures` where no image has a `.sift` file, else `NotBuilt`.
+/// `NoFeatures` where no image has a `.sift` file, else `NotBuilt`. Keeps nothing
+/// and builds nothing.
 pub fn find_sift_index(recon: &SfmrReconstruction, progress: &Progress<'_>)
     -> Result<Result<FoundSiftIndex, SiftIndexAbsent>, KdfError>;
 
@@ -481,13 +492,8 @@ pub(crate) struct SiftIndex {
     pub(crate) images: usize,
 }
 
-/// What a look came to and what it saw on disk; `AppState` holds one per node.
+/// What the last look came to; `AppState` holds one per node.
 pub(crate) struct SiftIndexSlot { /* … */ }
-
-/// Look for the index of `recon`, reading again only what has changed since
-/// `last`. Called on the GUI thread and on an op's worker.
-pub(crate) fn look(recon: &SfmrReconstruction, last: Option<&SiftIndexSlot>,
-                   progress: &Progress<'_>) -> SiftIndexSlot;
 
 impl SiftIndex {
     pub(crate) fn feature_count(&self) -> usize;
@@ -512,6 +518,8 @@ impl AppState {
     /// Look for it as the files are now. Called through `look_for_index_files`
     /// and by the search.
     pub(crate) fn look_for_sift_index(&mut self, id: ReconId);
+    /// The one cache of a workspace, which looks and runs go through.
+    pub(crate) fn workspace_cache(&self, workspace_dir: &Path) -> WorkspaceCache;
     /// Why the last look could not tell, such as an unreadable `.sift` file.
     pub(crate) fn sift_index_look_error(&self, id: ReconId) -> Option<String>;
 
@@ -603,13 +611,14 @@ beside the `.sfmr` left alone; and a cancelled rebuild leaving the index byte fo
 as it was, with no temporary file beside it.
 
 A run of Expand All Track Views finding the index that the build before it in the queue
-wrote, and finding none once the file is deleted, with no look between, is in
+wrote, sharing its open forest, and building it again once the file is deleted or a
+`.sift` file has changed, with the node's row then showing it, is in
 [expand_all_track_views.rs](../../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs).
 
 In Python,
 [test_expand_all_track_views_rust_bindings.py](../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
 writes an index at a path it computes from the record above, and a run of the op
-finds it.
+finds it, and on a workspace with no features a run builds the index at that path.
 
 The Scene tree row's texts and its menu are in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs),

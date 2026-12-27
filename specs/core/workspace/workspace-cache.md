@@ -9,6 +9,12 @@ camera says, and answers one view per image, ready for the functions that
 compare patches of the photographs. What it has read stays in memory under a
 byte budget, so the next operation on the same images decodes nothing.
 
+It also answers the workspace's [SIFT index](../../gui/sift-index.md) of a
+reconstruction's images, a file with every SIFT descriptor of those images, by
+which an operation finds the images that show a patch. Where the index, or the
+`.sift` feature files it is made from, are not in the workspace yet, the request
+builds them there first.
+
 The photographs themselves are kept by the
 [photograph cache](../camera/photograph-cache.md), which knows files and not
 reconstructions. The workspace cache is the step above it, which works out from
@@ -27,8 +33,11 @@ for the call (see [Who reads through it](#who-reads-through-it)).
 pub struct WorkspaceCache { /* … */ }
 
 impl WorkspaceCache {
-    pub fn new(workspace_dir: &Path, photographs: Arc<PhotographCache>) -> Self;
+    pub fn new(workspace_dir: &Path, photographs: Arc<PhotographCache>,
+        options: WorkspaceCacheOptions) -> Self;
     pub fn workspace_dir(&self) -> &Path;
+    /// Whether it serves the reconstructions of this directory.
+    pub fn is_of(&self, workspace_dir: &Path) -> bool;
     pub fn photographs(&self) -> &Arc<PhotographCache>;
 
     /// The photographs of `images` read; one that cannot be, or is not its
@@ -45,8 +54,54 @@ impl WorkspaceCache {
     pub fn check_photographs(&self, recon: &SfmrReconstruction, images: &[usize],
         progress: &Progress<'_>) -> Result<(), WorkspaceCacheError>;
 
+    /// The workspace's SIFT index of the reconstruction's images, or why there
+    /// is none. Builds what is missing, unless `build_missing` is off.
+    pub fn sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
+        -> Result<Result<OpenSiftIndex, SiftIndexAbsent>, WorkspaceCacheError>;
+
+    /// The same, with what is left of `progress`'s range for the caller's work.
+    pub fn sift_index_and_rest<'p>(&self, recon: &SfmrReconstruction, progress: &Progress<'p>)
+        -> Result<(Result<OpenSiftIndex, SiftIndexAbsent>, Progress<'p>), WorkspaceCacheError>;
+
+    /// Whether the index is there now. Builds nothing and waits for no build.
+    pub fn look_for_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
+        -> SiftIndexLook;
+
+    /// Build the index from the `.sift` files that are there, also where there is
+    /// one already.
+    pub fn build_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
+        -> Result<FoundSiftIndex, WorkspaceCacheError>;
+
     pub fn stats(&self) -> WorkspaceCacheStats;
 }
+
+pub struct WorkspaceCacheOptions {
+    pub sift_index: KdfOpenOptions,  // how an index file is opened
+    pub open_sift_indexes: usize,    // how many are kept open, 2 by default
+    pub build_missing: bool,         // on by default
+}
+
+/// An open index with its rows matched to the reconstruction's images and every
+/// image's keypoints.
+#[derive(Clone)]
+pub struct OpenSiftIndex { /* … */ }
+impl OpenSiftIndex {
+    pub fn source(&self) -> SiftIndexSource<'_>; // what the descriptor searches take
+    pub fn index(&self) -> &FoundSiftIndex;      // the file, its key, the forest
+}
+
+pub struct SiftIndexLook {
+    pub found: Result<Result<FoundSiftIndex, SiftIndexAbsent>, WorkspaceCacheError>,
+    /* … */
+}
+impl SiftIndexLook {
+    /// Whether the index file has come, gone or changed since, by one stat.
+    pub fn index_moved(&self) -> bool;
+}
+
+pub const FIND_SIFT_INDEX_PHASE: &str = "find the SIFT index";
+pub const BUILD_SIFT_FEATURES_PHASE: &str = "build SIFT features";
+pub const BUILD_SIFT_INDEX_PHASE: &str = "build SIFT index";
 
 #[derive(Clone)]
 pub struct ReadViews { /* … */ }
@@ -61,7 +116,10 @@ impl ReadViews {
     pub fn wrong_size_count(&self) -> usize;
 }
 
-pub struct WorkspaceCacheStats { pub photographs: PhotographCacheStats }
+pub struct WorkspaceCacheStats {
+    pub photographs: PhotographCacheStats,
+    pub open_sift_indexes: usize,
+}
 
 pub enum WorkspaceCacheError {
     Photograph { image: String, error: GetError },
@@ -69,22 +127,31 @@ pub enum WorkspaceCacheError {
     NoSuchImage { index: usize, image_count: usize },
     Cameras(String),
     OtherWorkspace { reconstruction: PathBuf, cache: PathBuf },
+    SiftIndex(SiftIndexError),           // a .sift file or an index cannot be read
+    SiftFiles(BuildSiftFilesError),      // features cannot be extracted
+    BuildSiftIndex(BuildSiftIndexError), // the index cannot be built
     Cancelled,
 }
 ```
 
-An operation that reads the photographs of `images`:
+An operation that reads the photographs of `images`, and one that reads the index:
 
 ```rust
-use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 
-let cache = WorkspaceCache::new(&recon.workspace_dir, Arc::clone(&photographs));
+let options = WorkspaceCacheOptions::default();
+let cache = WorkspaceCache::new(&recon.workspace_dir, Arc::clone(&photographs), options);
 let read = {
     let phase = progress.phase("decode images");
     cache.read_views(&recon, &images, &phase)?
 };
 let (next, report) =
     refine_normals_by(&recon, &read.views(), &pool, &step, None, progress)?;
+
+match cache.sift_index(&recon, progress)? {
+    Ok(index) => search(index.source()),
+    Err(absent) => go_on_without(absent), // NotBuilt, NoFeatures or NotWritable
+}
 ```
 
 Why it is shaped this way:
@@ -110,6 +177,16 @@ Why it is shaped this way:
 - **The photograph cache is given, in an `Arc`.** Caches of several workspaces
   can then share one budget. `stats` reports the shared cache, so it counts
   every workspace that uses it.
+- **An absent index is an answer and not an error**, because an operation with
+  another source goes on without one. What the caller cannot do anything about,
+  such as a damaged file, is an error.
+- **A look and a request are two methods.** A panel that shows whether there is an
+  index must not build one and must not wait for a build, and an operation that
+  reads it must have it.
+- **`sift_index_and_rest` divides the progress bar itself**, because only the look
+  tells whether anything is built, and the caller cannot divide its range before
+  that. Where something is built, the build has three quarters of the range and the
+  caller the last one; where nothing is, the caller has all of it.
 
 ## Reading a set of images
 
@@ -136,6 +213,66 @@ no file behind it while a tile of it is kept, since a read answers it.
 
 **Cancelling.** Each request polls its `Progress` before each file it looks for
 and as `get_many` does. What was decoded before stays in the photograph cache.
+
+## The SIFT index
+
+Which file is the index of a reconstruction, and what is in it, is
+[gui/sift-index.md](../../gui/sift-index.md). The cache looks for it, keeps it open
+and builds what is missing.
+
+**What a look reads.** It stats every `.sift` file and the index file. The key,
+which needs the metadata of every `.sift` file, is kept for the state of the files it
+was computed from, so it is read again only when a file has come, gone or changed its
+length or modification time. The index file is opened again only when it has changed.
+The states are read before what they are the states of, so a file that changes during
+a look is seen by the next one. A file whose own contents name another key is not
+used, and is warned of once for as long as it stays as it is.
+
+**What stays open.** The cache holds the `open_sift_indexes` indexes asked for last,
+each with the keypoints read for it. An index that somebody else still holds is not
+opened a second time after the cache has let go of it, so there is one open forest for
+a file in a process that uses one cache for the workspace.
+
+**What a request builds.** Where an image has no `.sift` file, or the workspace has no
+index of the images that have one:
+
+1. The photographs of the images without a `.sift` file are looked for, and one that is
+   missing fails the request before anything is extracted.
+2. Their features are extracted with the settings that the reconstruction records, by
+   [`build_sift_files`](../features/sift.md#building-sift-files), in the phase `build SIFT
+   features`. A `.sift` file that is there is left as it is, also one that is older than
+   its photograph.
+3. The index of every image that has a `.sift` file then is built, unless it is there, in
+   the phase `build SIFT index`, whose status is *"Building the SIFT index of N images"*.
+
+Each phase is open only while that is built, so a surface tells by it which cache an
+operation is building. The look is in a phase of its own, `find the SIFT index`.
+
+**Features of another tool are not extracted.** Where the reconstruction records another
+feature tool than `sfmtool`, or settings that no `.sift` file is written from any more,
+the images without a file are left out of the index. A warning says how many and why, and
+for `colmap` and `opencv` names the command that extracts them. The reconstruction's
+record is not changed. Where no image has a file, the answer is `NoFeatures`.
+
+**A workspace that cannot be written** answers `NotWritable`, with a warning that names
+the file. If some `.sift` files could not be written and the index of the others is
+there, that index is the answer.
+
+**Two requests at once.** One request of a cache builds at a time. A second one that has
+to build waits, with the status *"Waiting for another build of a SIFT index"*, and then
+looks again: it finds what the first built, or builds the rest where the first was
+cancelled or failed. Its own `Progress` cancels its wait. A request that finds its index
+does not wait. Two processes that build one index each write a whole file, and the last
+one written stays.
+
+**Cancelling.** The extraction stops between images and the index build inside its three
+phases. The `.sift` files that were written are whole and stay, and the index file is
+put in its place only once it is whole, so the next request does the rest.
+
+**With `build_missing` off** a request writes no `.sift` file and no index, and answers
+`NotBuilt` or `NoFeatures`. It does not change what the photograph cache does about
+mipmaps. A build uses the rayon pool, so neither `sift_index` nor `build_sift_index` may
+be called from inside a parallel loop.
 
 ## Which workspace a reconstruction belongs to
 
@@ -168,10 +305,20 @@ never wrong.
 | `ImagePyramidSet.read` of a reconstruction, [patches/views.rs](../../../crates/sfmtool-py/src/patches/views.rs) | `read_views` | none |
 | The colour calibrations, *Clear Inconsistent Colour* and the display bitmap render in core, which take a `&PhotographCache` | `read_available`, the crate's own form of `read_available_views` | `decode photographs` |
 
-- **Each reader makes a cache where it needs one**, from the reconstruction's own
-  `workspace_dir` and the photograph cache it shares. A `WorkspaceCache` holds
-  nothing of its own besides these two, so two of one workspace answer as one
-  does.
+The SIFT index is read through it by the runs of an op that asks for the index, in the
+viewer and from Python, with `sift_index_and_rest`; by the viewer's rows and its other
+steps that read the index, which look and build nothing
+([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)); and by *Build
+Index Files*, with `build_sift_index`.
+
+- **The viewer has one cache for each workspace** of its loaded nodes
+  (`AppState::workspace_cache`), all over its one photograph cache, so that its nodes and
+  runs share the open indexes. It goes when the last node of the workspace closes.
+- **A binding makes one for the call**, from the reconstruction's own `workspace_dir` and
+  the caller's photograph cache, and so do the Track Table's picks, which read
+  photographs alone. With photographs that the caller supplies in place of the files,
+  `sfmtool.ops.run` makes it with `build_missing` off, since such a call may be for a
+  reconstruction whose files are not there.
 - **The core functions call `read_available`**, which takes a `&PhotographCache`
   and reads in the reconstruction's own workspace, so it has no other workspace
   to refuse and fails only when it is cancelled.
@@ -182,7 +329,8 @@ never wrong.
   by path, through the photograph cache.
 
 The bindings raise `get_err`'s exception for `Photograph` (`FileNotFoundError`,
-`OSError` or `RuntimeError`), `InterruptedError` for `Cancelled`, and
+`OSError` or `RuntimeError`), `InterruptedError` for `Cancelled`, what the binding of the
+same read or build raises for `SiftIndex`, `SiftFiles` and `BuildSiftIndex`, and
 `ValueError` for the rest.
 
 ## Testing
@@ -202,11 +350,30 @@ and the viewer's use of the cache is tested in
 - An image index or a camera index past the end is an error and no panic.
 - A cancelled request decodes nothing.
 
+The SIFT index is tested in
+[cache/sift_index/tests.rs](../../../crates/sfmtool-core/src/workspace/cache/sift_index/tests.rs),
+on one to three generated photographs of 96 x 72 pixels:
+
+- A request builds the `.sift` files and the index that are missing, and nothing that is
+  there; the next one builds nothing, opens no second forest and reports only its look.
+- A build has three quarters of the bar, and a request that finds its index none.
+- With `build_missing` off nothing is written, and the answer says why.
+- A cancel while features are extracted, and one while the index is built, leave whole
+  files only, and the next request does the rest.
+- Two requests at once build once. The one that waits builds where the first was
+  cancelled, and can be cancelled itself, and a look does not wait.
+- Features of another tool or of old settings are not extracted and are warned of.
+- A missing photograph fails the request with nothing extracted, and a workspace that
+  cannot be written is `NotWritable` with a warning.
+- A reconstruction with its images in another order shares the forest and gets its own
+  rows and keypoints.
+- A look follows the files, and opens each file once.
+
 ## Non-goals
 
-- **The SIFT index and the cluster patches** are not read through the cache, a
-  single photograph cannot be asked for from inside a parallel loop, and ops do
-  not receive the cache. [workspace-cache.md](../../drafts/workspace-cache.md)
-  in the drafts proposes these.
+- **The cluster patches** are not read through the cache, a single photograph cannot be
+  asked for from inside a parallel loop, and ops do not receive the cache: the surface
+  that starts a run asks it for what the op declares.
+  [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes these.
 - **Nothing is shared between processes.** Each has its own cache in memory;
   they share the files.

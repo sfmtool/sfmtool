@@ -4,22 +4,62 @@
 //! The workspace cache: what has been loaded from one workspace's files, for
 //! the code that reads them through a reconstruction. It holds photographs,
 //! through the [`PhotographCache`] it is made with, and answers a set of a
-//! reconstruction's images as the views the patch kernels take.
+//! reconstruction's images as the views the patch kernels take. It holds open
+//! SIFT indexes too, and answers the one of a reconstruction's images, building
+//! it where it is missing.
 //!
 //! `specs/core/workspace/workspace-cache.md` describes it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::bench::BuildSiftIndexError;
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{
     CameraIntrinsics, GetError, GetManyTally, PhotographCache, PhotographCacheStats,
     TiledPhotograph,
 };
+use crate::features::kdforest::KdfOpenOptions;
+use crate::features::sift::BuildSiftFilesError;
 use crate::geometry::RigidTransform;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 use crate::SfmrReconstruction;
+
+mod sift_index;
+
+use sift_index::SiftIndexes;
+pub use sift_index::{
+    OpenSiftIndex, SiftIndexError, SiftIndexLook, BUILD_SIFT_FEATURES_PHASE,
+    BUILD_SIFT_INDEX_PHASE, FIND_SIFT_INDEX_PHASE,
+};
+
+/// How a [`WorkspaceCache`] opens and builds what is not a photograph.
+#[derive(Clone, Debug)]
+pub struct WorkspaceCacheOptions {
+    /// How an index file is opened, its block cache's bytes included.
+    pub sift_index: KdfOpenOptions,
+    /// How many open SIFT indexes, each with its keypoints, the cache keeps, the
+    /// least recently asked for dropped first. One that somebody else holds stays
+    /// open and is not opened again.
+    pub open_sift_indexes: usize,
+    /// Whether a request builds the `.sift` files and the index it finds
+    /// missing. `false` writes neither, and the request answers why there is no
+    /// index. It says nothing of mipmaps, which the photograph cache makes.
+    pub build_missing: bool,
+}
+
+impl Default for WorkspaceCacheOptions {
+    /// Two open indexes, opened with [`KdfOpenOptions::default`], and missing
+    /// files built.
+    fn default() -> Self {
+        Self {
+            sift_index: KdfOpenOptions::default(),
+            open_sift_indexes: 2,
+            build_missing: true,
+        }
+    }
+}
 
 /// What has been loaded from one workspace's files, shared by everything that
 /// reads them. Every method takes `&self`, and a clone is another handle on
@@ -30,15 +70,20 @@ use crate::SfmrReconstruction;
 ///
 /// use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 /// use sfmtool_core::progress::Progress;
-/// use sfmtool_core::workspace::cache::WorkspaceCache;
+/// use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 /// use sfmtool_core::SfmrReconstruction;
 ///
 /// # fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// let recon = SfmrReconstruction::load("scene.sfmr".as_ref(), &Progress::none())?;
 /// let photographs = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
-/// let cache = WorkspaceCache::new(&recon.workspace_dir, photographs);
+/// let options = WorkspaceCacheOptions::default();
+/// let cache = WorkspaceCache::new(&recon.workspace_dir, photographs, options);
 /// let read = cache.read_views(&recon, &[0, 1], &Progress::none())?;
 /// let views = read.views(); // one per image of `recon`, for a kernel
+/// match cache.sift_index(&recon, &Progress::none())? {
+///     Ok(index) => println!("{} descriptors", index.source().forest.len()),
+///     Err(absent) => println!("no index: {absent:?}"),
+/// }
 /// # Ok(())
 /// # }
 /// ```
@@ -51,6 +96,8 @@ pub struct WorkspaceCache {
 struct Shared {
     workspace_dir: PathBuf,
     photographs: Arc<PhotographCache>,
+    options: WorkspaceCacheOptions,
+    sift_indexes: SiftIndexes,
 }
 
 /// What [`WorkspaceCache::stats`] reports.
@@ -58,6 +105,8 @@ struct Shared {
 pub struct WorkspaceCacheStats {
     /// The photograph cache's, which count every workspace that shares it.
     pub photographs: PhotographCacheStats,
+    /// How many SIFT indexes the cache keeps open.
+    pub open_sift_indexes: usize,
 }
 
 /// Why a [`WorkspaceCache`] has no answer.
@@ -100,6 +149,12 @@ pub enum WorkspaceCacheError {
         /// The cache's.
         cache: PathBuf,
     },
+    /// A `.sift` file or an index is there and cannot be read.
+    SiftIndex(SiftIndexError),
+    /// The features of a photograph cannot be extracted.
+    SiftFiles(BuildSiftFilesError),
+    /// The SIFT index cannot be built.
+    BuildSiftIndex(BuildSiftIndexError),
     /// The caller's `Progress` was cancelled.
     Cancelled,
 }
@@ -133,6 +188,9 @@ impl std::fmt::Display for WorkspaceCacheError {
                 reconstruction.display().to_string(),
                 cache.display().to_string()
             ),
+            Self::SiftIndex(error) => write!(f, "{error}"),
+            Self::SiftFiles(error) => write!(f, "{error}"),
+            Self::BuildSiftIndex(error) => write!(f, "{error}"),
             Self::Cancelled => write!(f, "{Cancelled}"),
         }
     }
@@ -150,11 +208,17 @@ impl WorkspaceCache {
     /// A cache for the workspace at `workspace_dir`, reading its photographs
     /// through `photographs`, which several workspaces can share. Reads
     /// nothing.
-    pub fn new(workspace_dir: &Path, photographs: Arc<PhotographCache>) -> Self {
+    pub fn new(
+        workspace_dir: &Path,
+        photographs: Arc<PhotographCache>,
+        options: WorkspaceCacheOptions,
+    ) -> Self {
         Self {
             shared: Arc::new(Shared {
                 workspace_dir: workspace_dir.to_path_buf(),
                 photographs,
+                options,
+                sift_indexes: SiftIndexes::default(),
             }),
         }
     }
@@ -162,6 +226,12 @@ impl WorkspaceCache {
     /// The workspace directory, as [`Self::new`] was given it.
     pub fn workspace_dir(&self) -> &Path {
         &self.shared.workspace_dir
+    }
+
+    /// Whether this cache is of the workspace at `workspace_dir`, however either
+    /// spells it, and so serves the reconstructions that have that directory.
+    pub fn is_of(&self, workspace_dir: &Path) -> bool {
+        same_directory(workspace_dir, &self.shared.workspace_dir)
     }
 
     /// The photograph cache, for code that reads photographs or tiles by path.
@@ -272,7 +342,18 @@ impl WorkspaceCache {
     pub fn stats(&self) -> WorkspaceCacheStats {
         WorkspaceCacheStats {
             photographs: self.shared.photographs.stats(),
+            open_sift_indexes: self.shared.sift_indexes.open_count(),
         }
+    }
+
+    fn check_workspace(&self, recon: &SfmrReconstruction) -> Result<(), WorkspaceCacheError> {
+        if self.is_of(&recon.workspace_dir) {
+            return Ok(());
+        }
+        Err(WorkspaceCacheError::OtherWorkspace {
+            reconstruction: recon.workspace_dir.clone(),
+            cache: self.shared.workspace_dir.clone(),
+        })
     }
 
     /// `images` ascending, each once, when `recon` is of this workspace and
@@ -282,12 +363,7 @@ impl WorkspaceCache {
         recon: &SfmrReconstruction,
         images: &[usize],
     ) -> Result<Vec<usize>, WorkspaceCacheError> {
-        if !same_directory(&recon.workspace_dir, &self.shared.workspace_dir) {
-            return Err(WorkspaceCacheError::OtherWorkspace {
-                reconstruction: recon.workspace_dir.clone(),
-                cache: self.shared.workspace_dir.clone(),
-            });
-        }
+        self.check_workspace(recon)?;
         let mut images = images.to_vec();
         images.sort_unstable();
         images.dedup();

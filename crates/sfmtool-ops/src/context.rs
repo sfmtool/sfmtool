@@ -11,6 +11,7 @@ pub use sfmtool_core::bench::SiftIndexAbsent;
 use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::workspace::cache::OpenSiftIndex;
 use sfmtool_core::EditedReconstruction;
 
 use crate::error::OpError;
@@ -30,9 +31,11 @@ pub struct Photographs<'a> {
 }
 
 /// The SIFT index of the workspace of the reconstruction on an op's port, or
-/// why the run has none. The surface looks for it
-/// ([`find_sift_index`](sfmtool_core::bench::find_sift_index)). An op that reads the index receives this value
-/// and decides what an absent index means for its run.
+/// why the run has none. The surface asks its workspace cache for it
+/// ([`WorkspaceCache::sift_index`](sfmtool_core::workspace::cache::WorkspaceCache::sift_index)),
+/// which builds what is missing, and makes this of the answer. An op that reads
+/// the index receives this value and decides what an absent index means for its
+/// run.
 #[derive(Clone, Copy)]
 pub enum SiftIndex<'a> {
     /// The index, open, with the map between its rows and the
@@ -51,6 +54,16 @@ pub enum SiftIndex<'a> {
     Present(SiftIndexSource<'a>),
     /// There is no index to read.
     Absent(SiftIndexAbsent),
+}
+
+impl<'a> From<&'a Result<OpenSiftIndex, SiftIndexAbsent>> for SiftIndex<'a> {
+    /// What a workspace cache answered, as a run receives it.
+    fn from(answer: &'a Result<OpenSiftIndex, SiftIndexAbsent>) -> Self {
+        match answer {
+            Ok(index) => Self::Present(index.source()),
+            Err(absent) => Self::Absent(*absent),
+        }
+    }
 }
 
 /// The resources a caller prepared for a run. It starts with none, and each

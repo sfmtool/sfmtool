@@ -13,6 +13,7 @@ import click
 from .._progress import _poll_counts
 from .._sfmtool.ops import OpRefusedError, op_info, parse_op_text, run
 from .._sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
+from ..progress import Event
 
 
 class OpTransform:
@@ -36,11 +37,12 @@ class OpTransform:
         self.reads_photographs = "photographs" in op_info(op_id)["reads"]
 
     def apply(self, recon: SfmrReconstruction, cache=None) -> SfmrReconstruction:
-        # The run echoes what it counts every few seconds, and Ctrl-C stops it:
+        # The run echoes what it counts every few seconds and the caches of the
+        # workspace that it builds, and Ctrl-C stops it:
         # the binding runs Python's signal handlers while it waits, and raises
         # their KeyboardInterrupt.
         try:
-            with _poll_counts(print) as progress:
+            with _poll_counts(print, on_event=_print_builds) as progress:
                 done = run(
                     self.op_id,
                     EditedReconstruction(recon),
@@ -71,6 +73,17 @@ class OpTransform:
             defaults = op_info(choice["op"])["defaults"]
             given = [choice["op"], *_given(choice["params"], defaults)]
         return f"{title} ({', '.join(given)})" if given else title
+
+
+def _print_builds(event: Event) -> None:
+    """Print the start of each phase that builds a SIFT cache the workspace is
+    missing, which can take longer than the run itself, and what the run warns
+    of, such as why it extracts no features."""
+    match event:
+        case Event.Enter(phase="build SIFT features" | "build SIFT index" as phase):
+            print(f"  {phase}...")
+        case Event.Message(level="warn", text=text):
+            print(f"  Warning: {text}")
 
 
 def _given(params: dict, defaults: dict, group: str = "") -> list[str]:

@@ -52,7 +52,8 @@ fn photographs() -> Arc<PhotographCache> {
 }
 
 fn cache_of(recon: &SfmrReconstruction) -> WorkspaceCache {
-    WorkspaceCache::new(&recon.workspace_dir, photographs())
+    let options = WorkspaceCacheOptions::default();
+    WorkspaceCache::new(&recon.workspace_dir, photographs(), options)
 }
 
 fn decodes(cache: &WorkspaceCache) -> u64 {
@@ -328,8 +329,11 @@ fn a_request_counts_its_images_and_opens_no_phase() {
 fn workspaces_share_one_photograph_cache() {
     let ((_a, first), (_b, second)) = (scene(), scene());
     let photographs = photographs();
-    let a = WorkspaceCache::new(&first.workspace_dir, Arc::clone(&photographs));
-    let b = WorkspaceCache::new(&second.workspace_dir, photographs);
+    let cache = |recon: &SfmrReconstruction| {
+        let options = WorkspaceCacheOptions::default();
+        WorkspaceCache::new(&recon.workspace_dir, Arc::clone(&photographs), options)
+    };
+    let (a, b) = (cache(&first), cache(&second));
     a.read_views(&first, &[0], &Progress::none()).unwrap();
     b.read_views(&second, &[0, 1], &Progress::none()).unwrap();
     assert_eq!((decodes(&a), decodes(&b), decodes(&a.clone())), (3, 3, 3));

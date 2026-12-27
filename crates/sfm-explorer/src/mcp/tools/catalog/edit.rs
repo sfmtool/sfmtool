@@ -709,10 +709,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           camera image is a candidate observation where a keypoint search \
                           finds the patch near the pixel the warp gives, or at that pixel \
                           where it finds nothing; \
-                          a camera image both propose has a candidate at each place. On a node \
-                          whose workspace has no SIFT index of its images the \
-                          geometry alone is asked, and the report says why; no index is built \
-                          here (build_index_files does that). The \
+                          a camera image both propose has a candidate at each place. Where the \
+                          node's workspace has no SIFT index of its images, or an image has no \
+                          .sift file, the run builds them there first, which can take longer \
+                          than the rest of it. Features of another tool than sfmtool are not \
+                          extracted; with no index the \
+                          geometry alone is asked, and the report says why. The \
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \

@@ -121,7 +121,9 @@ impl LiveState {
                     self.open.pop();
                 }
             }
-            Event::Status { text } => self.status = Some(text.to_string()),
+            Event::Status { text } => {
+                self.status = (!text.is_empty()).then(|| text.to_string());
+            }
             Event::Count { done, total, unit } => {
                 let count = Count {
                     done,
@@ -154,7 +156,8 @@ impl LiveState {
         }
     }
 
-    /// What the operation last said it was doing, if anything.
+    /// What the operation last said it was doing, if anything. An empty status
+    /// takes back the one before it.
     pub fn status(&self) -> Option<&str> {
         self.status.as_deref()
     }

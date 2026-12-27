@@ -767,6 +767,13 @@ pub(crate) struct AppState {
     /// images, and the panels only show which file it is.
     pub(crate) sift_indexes: HashMap<ReconId, crate::sift_index::SiftIndexSlot>,
 
+    /// One workspace cache for each workspace directory among the loaded nodes
+    /// that something has been asked of, all over [`Self::photographs`]
+    /// ([`Self::workspace_cache`]). It holds the open SIFT indexes. In a cell,
+    /// since a job is made from a shared borrow of the state.
+    pub(crate) workspace_caches:
+        std::cell::RefCell<Vec<sfmtool_core::workspace::cache::WorkspaceCache>>,
+
     /// The cluster-patches file open beside each node
     /// ([`crate::cluster_patches`]), kept per node for the reasons
     /// [`Self::sift_indexes`] is, with `None` remembering a look that found
@@ -1182,6 +1189,7 @@ impl AppState {
             frustum_size_multiplier: DEFAULT_FRUSTUM_SIZE_MULTIPLIER,
             sift_cache: HashMap::new(),
             sift_indexes: HashMap::new(),
+            workspace_caches: Default::default(),
             cluster_patches: HashMap::new(),
             photographs: Arc::new(PhotographCache::new(PhotographCacheOptions::default())),
             photograph_requests: PhotographRequests::default(),
@@ -1337,6 +1345,7 @@ impl AppState {
         self.masked_plane_states.clear();
         self.sift_cache.clear();
         self.sift_indexes.clear();
+        self.workspace_caches.get_mut().clear();
         self.cluster_patches.clear();
         self.forget_closed_mipmaps();
         if closed > 0 {

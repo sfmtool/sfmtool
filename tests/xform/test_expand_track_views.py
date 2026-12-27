@@ -12,7 +12,10 @@ specs/cli/reconstruction/xform/expand-track-views-command.md.
 """
 
 import io
+import json
 import re
+import zipfile
+from compression import zstd
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
@@ -150,17 +153,18 @@ def _observations(recon, point):
 
 
 def test_the_transform_adds_observations_and_prints_the_ops_outcome():
-    """Read in place from the checked-in ground truth, never written."""
+    """Read in place from the checked-in ground truth, never written: the run
+    does not ask for the index, which it would build."""
     recon, _ = with_shortened_tracks(
         SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = _expand().apply(recon)
+        out = _expand("sift_index.enabled=off").apply(recon)
     text = printed.getvalue()
     found = re.search(
         r"  added (\d+) observations? to (\d+) of 6 points \((\d+) candidates?\), all from "
-        r"the geometry; the SIFT index was not asked: no image has a \.sift file; geometry "
+        r"the geometry; geometry "
         r"search: (\d+) moved up to (\d\.\d) texels, \d+ refused at the edge of the "
         r"search\n",
         text,
@@ -189,14 +193,17 @@ def test_the_transforms_setting_reaches_the_run():
     )
     printed = io.StringIO()
     with redirect_stdout(printed):
-        out = _expand("geometry.min_relative_zncc=1").apply(recon)
+        settings = "geometry.min_relative_zncc=1,sift_index.enabled=off"
+        out = _expand(settings).apply(recon)
     assert "added 0 observations to 0 of 6 points" in printed.getvalue()
     assert out.observation_count == recon.observation_count
 
 
 def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
-    """The command writes the longer tracks, prints the op's outcome, and records
-    the step with its setting in the output's metadata."""
+    """The command builds the ``.sift`` files and the SIFT index that the
+    workspace is missing and says so, writes the longer tracks, prints the op's
+    outcome, and records the step with its setting in the output's metadata. A
+    second run finds both."""
     recon, _ = with_shortened_tracks(
         SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     )
@@ -219,8 +226,28 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     assert found, result.output
     added = int(found.group(1))
     assert added >= 1
-    # The input's images have no .sift file, and the line says so.
-    assert "the SIFT index was not asked: no image has a .sift file" in result.output
+    # Each build is reported once, the features before the index. A slow run
+    # prints counts between the two lines, so they are found one by one.
+    features = "  build SIFT features...\n"
+    index = "  build SIFT index...\n"
+    assert result.output.count(features) == 1, result.output
+    assert result.output.count(index) == 1, result.output
+    assert result.output.index(features) < result.output.index(index)
+    assert "the SIFT index was not asked" not in result.output
+    assert sift_index_path(recon).is_file()
+    again = CliRunner().invoke(
+        main,
+        [
+            "xform",
+            str(input_sfmr),
+            str(output_sfmr.with_name("again.sfmr")),
+            "--expand-track-views",
+            "geometry.min_relative_zncc=0.6",
+        ],
+    )
+    assert again.exit_code == 0, again.output
+    assert "build SIFT" not in again.output
+    assert found[0] in again.output
 
     before = SfmrReconstruction.load(input_sfmr)
     after = SfmrReconstruction.load(output_sfmr)
@@ -239,10 +266,10 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
 
 def test_cli_looks_for_the_index_in_the_workspace(seoul_bull_workspace):
     """The step looks for the index of the input's images in the workspace, and
-    says there is none; the file a release before wrote beside the input, here
-    one that is no index, is not opened. A file at the index's own path that is
-    no index fails the step, and is not opened with the index's source switched
-    off."""
+    builds it there from the ``.sift`` files, which it leaves alone; the file a
+    release before wrote beside the input, here one that is no index, is not
+    opened. A file at the index's own path that is no index fails the step, and is
+    not opened with the index's source switched off."""
     embedded = SfmrReconstruction.load(seoul_bull_workspace).to_embedded_patches(
         normal="mean_viewing", extent_value=5.0
     )
@@ -258,12 +285,12 @@ def test_cli_looks_for_the_index_in_the_workspace(seoul_bull_workspace):
 
     result = run()
     assert result.exit_code == 0, result.output
-    says = "the SIFT index was not asked: the workspace has no index of these images"
-    assert says in result.output
+    assert "  build SIFT index...\n" in result.output
+    assert "build SIFT features" not in result.output
 
     output_sfmr.unlink()
     index = sift_index_path(recon)
-    index.parent.mkdir()
+    assert list(index.parent.glob("*.kdf")) == [index]
     index.write_bytes(b"not an index")
     failed = run()
     assert failed.exit_code == 1, failed.output
@@ -271,6 +298,36 @@ def test_cli_looks_for_the_index_in_the_workspace(seoul_bull_workspace):
     without = run("sift_index.enabled=off")
     assert without.exit_code == 0, without.output
     assert re.search(r"\(\d+ candidates?\), all from the geometry[;\n]", without.output)
+
+
+def test_cli_says_why_it_extracts_no_features(seoul_bull_ground_truth_sfmr):
+    """An input whose features another tool extracts gets none from this step,
+    which prints the command that extracts them and goes on without the index."""
+    workspace = seoul_bull_ground_truth_sfmr.parent
+    recon, _ = with_shortened_tracks(
+        SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    )
+    input_sfmr = workspace / "shortened.sfmr"
+    recon.save(str(input_sfmr), operation="test subset")
+    with zipfile.ZipFile(input_sfmr) as source:
+        entries = {name: source.read(name) for name in source.namelist()}
+    metadata = json.loads(zstd.decompress(entries["metadata.json.zst"]))
+    metadata["workspace"]["contents"]["feature_tool"] = "colmap"
+    entries["metadata.json.zst"] = zstd.compress(json.dumps(metadata).encode())
+    with zipfile.ZipFile(input_sfmr, "w", zipfile.ZIP_STORED) as out:
+        for name, raw in entries.items():
+            out.writestr(name, raw)
+    before = set(workspace.iterdir())
+    output_sfmr = workspace / "expanded.sfmr"
+    result = CliRunner().invoke(
+        main, ["xform", str(input_sfmr), str(output_sfmr), "--expand-track-views"]
+    )
+    assert result.exit_code == 0, result.output
+    text = result.output
+    assert "  Warning: No SIFT features are extracted for " in text
+    assert "sfm sift --extract" in text
+    assert "the SIFT index was not asked: no image has a .sift file" in text
+    assert set(workspace.iterdir()) == before | {output_sfmr}
 
 
 def test_cli_a_bad_setting_is_rejected_before_loading(seoul_bull_ground_truth_sfmr):

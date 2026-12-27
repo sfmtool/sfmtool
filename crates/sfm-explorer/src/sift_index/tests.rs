@@ -360,7 +360,10 @@ pub(crate) fn index_with_rows(
         .write_kdf(
             path,
             Some(&sources),
-            &KdfWriteOptions::default(),
+            &KdfWriteOptions {
+                replace_existing: true,
+                ..Default::default()
+            },
             &Progress::none(),
         )
         .expect("the index is written");
@@ -370,16 +373,6 @@ pub(crate) fn index_with_rows(
 /// The index the node holds.
 fn held(state: &AppState, id: ReconId) -> &SiftIndex {
     state.sift_index(id).expect("there is an index")
-}
-
-fn held_mut(state: &mut AppState, id: ReconId) -> &mut SiftIndex {
-    match state.sift_indexes.get_mut(&id) {
-        Some(SiftIndexSlot {
-            found: Ok(Ok(index)),
-            ..
-        }) => index,
-        _ => panic!("there is no index"),
-    }
 }
 
 /// The node's images in reverse, without the one that has no `.sift` file: the
@@ -392,21 +385,12 @@ pub(crate) fn reversed_rows(state: &AppState, id: ReconId) -> Vec<u32> {
         .collect()
 }
 
-/// Put [`reversed_rows`]' index, written in `dir`, in the place of the one the
-/// node holds, matched to the node by name as a look matches it.
-pub(crate) fn hold_reversed_index(state: &mut AppState, id: ReconId, dir: &Path) {
-    let row_images = reversed_rows(state, id);
-    let forest = index_with_rows(state, id, &dir.join("reversed.kdf"), &row_images);
-    let rows = index_rows(&forest, state.node(id).expect("loaded").recon());
-    let held = held_mut(state, id);
-    held.forest = Arc::new(forest);
-    held.rows = rows;
-}
-
-/// Have the index the node holds take each row for the image of its number.
-pub(crate) fn hold_rows_in_order(state: &mut AppState, id: ReconId) {
-    let held = held_mut(state, id);
-    held.rows = Arc::new(SiftIndexRows::in_order(&held.forest));
+/// Write [`reversed_rows`]' index in the place of the one the node holds, which
+/// is of the same images and features and so has its name, and look for it.
+pub(crate) fn hold_reversed_index(state: &mut AppState, id: ReconId) {
+    let path = held(state, id).path.clone();
+    index_with_rows(state, id, &path, &reversed_rows(state, id));
+    state.look_for_index_files(id);
 }
 
 // ── Where the file goes ─────────────────────────────────────────────────
@@ -699,9 +683,12 @@ fn nodes_with_the_same_images_share_an_index() {
         .start_build_index_files(id)
         .expect("it can be indexed");
     state.finish_background_tasks();
-    // The look that found none is not remembered past the build.
+    // The look that found none is not remembered past the build, and the file is
+    // opened once for the two.
     state.refresh_index_files(unsaved);
-    assert_eq!(held(&state, unsaved).path, held(&state, id).path);
+    let [one, other] = [id, unsaved].map(|id| held(&state, id));
+    assert_eq!(other.path, one.path);
+    assert!(Arc::ptr_eq(&other.forest, &one.forest));
     assert_eq!(state.cluster_patches_state(unsaved), IndexFileState::None);
     assert_eq!(state.sift_index_search_refusal(unsaved), None);
 }
@@ -820,6 +807,8 @@ fn a_frame_sees_the_index_file_go_and_appear() {
     with_sift_files(&state, id, [900.0, 500.0]);
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
+    // Loading a node and showing it builds nothing.
+    assert!(!other.path().join(SIFT_INDEX_DIR_NAME).exists());
     let recon = state.node(id).expect("loaded").recon();
     sfmtool_core::bench::build_sift_index(recon, &Progress::none()).expect("it builds");
     state.refresh_index_files(id);
@@ -841,11 +830,12 @@ fn a_look_that_finds_the_same_index_keeps_the_forest() {
     assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
 
     let sift = recon.sift_path_for_image(2);
-    let before = sift_files_digest(&recon);
+    let written = || std::fs::metadata(&sift).unwrap().modified().unwrap();
+    let before = written();
     let bytes = std::fs::read(&sift).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(&sift, bytes).unwrap();
-    assert_ne!(sift_files_digest(&recon), before, "test setup");
+    assert_ne!(written(), before, "test setup");
     state.look_for_sift_index(id);
     assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
     assert_eq!(state.action_log.entries().count(), rows);
@@ -876,6 +866,9 @@ fn a_look_finishes_while_the_global_pool_is_busy() {
     let dir = tempfile::tempdir().unwrap();
     let (state, id, _) = searchable(dir.path());
     let recon = state.node(id).unwrap().recon().clone();
+    // One that has computed no key yet.
+    let photographs = Arc::clone(&state.photographs);
+    let cache = WorkspaceCache::new(&recon.workspace_dir, photographs, Default::default());
 
     let shut = GATE.write().unwrap();
     let (taken, threads) = std::sync::mpsc::channel();
@@ -891,9 +884,8 @@ fn a_look_finishes_while_the_global_pool_is_busy() {
     }
     let (done, looked) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let first = look(&recon, None, &Progress::none());
-        let again = look(&recon, Some(&first), &Progress::none());
-        let _ = done.send((first.index().is_some(), again.index().is_some()));
+        let finds = || matches!(look(&cache, &recon, &Progress::none()).found, Ok(Ok(_)));
+        let _ = done.send((finds(), finds()));
     });
     let looked = looked.recv_timeout(std::time::Duration::from_secs(10));
     drop(shut);

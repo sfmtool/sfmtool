@@ -525,7 +525,7 @@ my_project/
 │   └── ...
 ├── matches/                             # Default matches output directory
 │   └── 20250115-00-sequential_1-50.matches
-├── .sfm-sift-indexes/                   # SIFT indexes (built on request)
+├── .sfm-sift-indexes/                   # SIFT indexes (built when needed)
 │   ├── CACHEDIR.TAG
 │   └── 5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf
 ├── tvg-matches/                         # Matches with two-view geometries
@@ -624,12 +624,13 @@ images span several image directories still has one index.
 
 It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
 `sfm ws upgrade` does not enter it. The files are optional and nothing creates one
-as part of `sfm ws init` or `sfm sift`. The SfM Explorer finds the one of a loaded
-`.sfmr`'s images whenever it needs it, says on the node's Scene tree row whether there
-is one, and offers to build one where a person finds they need it
-([`../gui/sift-index.md`](../gui/sift-index.md)). A run of an op from Python or
-`sfm xform` that reads the index looks for it in the same place
-([`../ops.md`](../ops.md#the-surfaces)).
+as part of `sfm ws init` or `sfm sift`. A run of an op that reads the index, from the SfM
+Explorer, Python or `sfm xform`, finds the one of its reconstruction's images, and builds
+it where it is missing, with the `.sift` files that the images lack
+([`../core/workspace/workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index)).
+The SfM Explorer says on the node's Scene tree row whether there is one, and offers to
+build one for its other steps that read it
+([`../gui/sift-index.md`](../gui/sift-index.md)).
 
 ## Workspace Discovery
 

@@ -37,6 +37,8 @@
 
 use std::time::Duration;
 
+use sfmtool_core::workspace::cache::{BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE};
+
 use crate::action_log::{detail_row, detail_text, ActionLog, Breakdown};
 use crate::background::{Ended, FinishedTask, Queue, TaskState};
 use crate::progress::{Collector, Count, Detail, Live, StageCount};
@@ -248,17 +250,20 @@ pub(crate) fn chosen_task(state: &AppState) -> Option<u64> {
 /// `selected` draws it as egui draws a selected button. A running line passes
 /// false and is outlined whole instead ([`fill_shape`]), because its fill is
 /// the selection's colour too and the two would run together.
+///
+/// `full_name` is what the hover calls the task: the operation, also where the
+/// line shows the cache it is building in its place.
 fn name_button(
     ui: &mut egui::Ui,
     text: egui::RichText,
+    full_name: &str,
     id: u64,
     selected: bool,
     asked: &mut Asked,
 ) {
-    let name = text.text().to_string();
     if ui
         .add(egui::Button::selectable(selected, text).truncate())
-        .on_hover_text(format!("{name}: show its phases below."))
+        .on_hover_text(format!("{full_name}: show its phases below."))
         .clicked()
     {
         asked.shown = Some(id);
@@ -390,6 +395,17 @@ fn counts_in(ui: &egui::Ui, counts: &[Count], room: f32) -> Option<String> {
         .or(Some(innermost))
 }
 
+/// The cache of the workspace that the operation is building, by the phase of
+/// the build that is open, or `None` while it builds none.
+pub(crate) fn cache_being_built(live: &Live) -> Option<&'static str> {
+    let open = live.open.iter().filter_map(|&row| phase_name(live, row));
+    open.into_iter().find_map(|phase| match phase {
+        BUILD_SIFT_FEATURES_PHASE => Some("SIFT features"),
+        BUILD_SIFT_INDEX_PHASE => Some("SIFT index"),
+        _ => None,
+    })
+}
+
 /// The name of the phase at `row`, or `None` where that row is a message.
 fn phase_name(live: &Live, row: usize) -> Option<&str> {
     match live.rows.get(row) {
@@ -408,10 +424,16 @@ fn phase_name(live: &Live, row: usize) -> Option<&str> {
 fn show_running(ui: &mut egui::Ui, state: &AppState, id: u64, asked: &mut Asked) {
     let refusal = state.cancel_refusal(id);
     let task = state.running_task(id).expect("the queue's running task");
-    let name = task.operation.name;
+    let live = task.collector.live();
+    let operation = task.operation.name;
+    // While the task builds a cache that it reads, the line names that: the
+    // phase list below can be another task's.
+    let (name, full_name) = match cache_being_built(&live) {
+        Some(cache) => (cache, format!("{operation}, building its {cache}")),
+        None => (operation, operation.to_string()),
+    };
     let label = task.label.clone();
     let elapsed = task.started.elapsed();
-    let live = task.collector.live();
     let count = match bar(&task.collector, &live) {
         Bar::Measured { count, .. } => count,
         Bar::Unmeasured { .. } => None,
@@ -464,7 +486,7 @@ fn show_running(ui: &mut egui::Ui, state: &AppState, id: u64, asked: &mut Asked)
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let text = egui::RichText::new(name).strong();
             name_and_node(ui, name, Name::Button, &label, |ui| {
-                name_button(ui, text, id, false, asked)
+                name_button(ui, text, &full_name, id, false, asked)
             });
         });
     });
@@ -798,7 +820,7 @@ fn show_idle(ui: &mut egui::Ui, state: &AppState, queue: Queue, asked: &mut Aske
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let text = egui::RichText::new(name).weak();
             name_and_node(ui, name, Name::Button, &label, |ui| {
-                name_button(ui, text, id, chosen == Some(id), asked)
+                name_button(ui, text, name, id, chosen == Some(id), asked)
             });
         });
     });

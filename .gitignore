@@ -58,6 +58,7 @@ site/
 # those of the checked-in datasets under test-data/
 .sfm-mipmaps/
 
-# SIFT indexes that SfM Explorer builds in a workspace, such as the checked-in
-# datasets under test-data/
+# SIFT indexes that a run which reads them builds in a workspace, such as the
+# checked-in datasets under test-data/, and the .sift files it extracts there
 .sfm-sift-indexes/
+/test-data/**/features/

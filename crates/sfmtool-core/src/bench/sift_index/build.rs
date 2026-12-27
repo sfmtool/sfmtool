@@ -160,6 +160,15 @@ pub fn build_sift_index(
     recon: &SfmrReconstruction,
     progress: &Progress<'_>,
 ) -> Result<BuiltSiftIndex, BuildSiftIndexError> {
+    build_sift_index_with(recon, KdfOpenOptions::default(), progress)
+}
+
+/// [`build_sift_index`], opening what it wrote with `open`.
+pub(crate) fn build_sift_index_with(
+    recon: &SfmrReconstruction,
+    open: KdfOpenOptions,
+    progress: &Progress<'_>,
+) -> Result<BuiltSiftIndex, BuildSiftIndexError> {
     let sources = sift_sources(recon);
     if sources.is_empty() {
         return Err(BuildSiftIndexError::NoSiftFiles);
@@ -253,11 +262,9 @@ pub fn build_sift_index(
             })?;
     }
 
-    let forest = LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| {
-        BuildSiftIndexError::Reopen {
-            path: path.clone(),
-            problem: e.to_string(),
-        }
+    let forest = LazyKdForestU8::open(&path, open).map_err(|e| BuildSiftIndexError::Reopen {
+        path: path.clone(),
+        problem: e.to_string(),
     })?;
     Ok(BuiltSiftIndex {
         path,

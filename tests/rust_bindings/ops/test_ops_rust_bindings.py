@@ -348,9 +348,10 @@ def test_images_and_a_cache_together_are_refused(few):
 def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
     recon, _ = few
     events = []
-    ops.run(
-        EXPAND, EditedReconstruction(recon), progress=Progress(on_event=events.append)
-    )
+    # Without the SIFT index, whose own phases come before the read.
+    settings = {"sift_index": {"enabled": False}}
+    progress = Progress(on_event=events.append)
+    ops.run(EXPAND, EditedReconstruction(recon), settings, progress=progress)
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
     assert entered == ["decode images", "expand track views", "write back"]
     counts = [e for e in events if isinstance(e, Event.Count) and e.unit == "images"]
@@ -366,7 +367,7 @@ def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
 
     progress = Progress(on_event=cancel_in_the_read)
     with pytest.raises(InterruptedError):
-        ops.run(EXPAND, EditedReconstruction(recon), progress=progress)
+        ops.run(EXPAND, EditedReconstruction(recon), settings, progress=progress)
     assert entered == ["decode images"]
 
 

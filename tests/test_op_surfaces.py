@@ -84,10 +84,13 @@ def test_every_op_runs_from_xform_or_says_why_not():
 
 
 @pytest.mark.parametrize("op_id", XFORM_OPTIONS)
-def test_an_op_does_the_same_from_xform_as_from_python(op_id, capsys):
-    """Read in place from the checked-in ground truth, never written. The two
-    surfaces read the photographs themselves, where the op reads any."""
-    recon = SfmrReconstruction.load(str(SEOUL_BULL_GROUND_TRUTH))
+def test_an_op_does_the_same_from_xform_as_from_python(
+    op_id, capsys, seoul_bull_ground_truth_sfmr
+):
+    """On a copy of the ground truth, since an op that reads the SIFT index
+    writes it to the workspace. The two surfaces read the photographs themselves,
+    where the op reads any."""
+    recon = SfmrReconstruction.load(str(seoul_bull_ground_truth_sfmr))
     if ops.op_info(op_id)["reads"]:
         # A few points, since a run on them costs more than a prune of them all.
         recon, _ = with_shortened_tracks(recon)

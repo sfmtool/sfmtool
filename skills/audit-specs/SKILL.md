@@ -293,8 +293,8 @@ that lags the code's signature) needs no run.
 
 Each reader works in a temporary directory of its own (`mktemp -d`), which
 holds its dataset copies, scripts and output. Nothing is run inside
-`test-data`, and never `sfm sift` or a solve there: the marker would put the
-output in `test-data` (`AGENTS.md`).
+`test-data`, and never `sfm sift`, a solve or an op that reads the SIFT index
+there: the marker would put the output in `test-data` (`AGENTS.md`).
 
 What a reader may run while other readers run:
 

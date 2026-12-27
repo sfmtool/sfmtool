@@ -138,7 +138,8 @@ is read again, is [sift-index.md](sift-index.md) § "When it is looked for again
 cluster patches are opened the first time either looks, read for
 their metadata and image names only, two JSON entries of the archive
 (`sfmtool_matches_format::read_matches_image_names`), and that is remembered per node,
-the miss included. Nothing is built behind the person's back, and the rows a look
+the miss included. A look builds nothing: the index is built by a run of an op that reads
+it or by the build below, and the cluster patches by the build alone. The rows a look
 writes are attributed to the viewer, for the reason the index's are.
 
 **A person can open and close the cluster patches, and not the index.** The cluster

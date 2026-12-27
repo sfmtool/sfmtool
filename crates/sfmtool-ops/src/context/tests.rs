@@ -62,6 +62,7 @@ impl Handed {
             }
             Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)) => ("not_built", 0, 0),
             Some(SiftIndex::Absent(SiftIndexAbsent::NoFeatures)) => ("no_features", 0, 0),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NotWritable)) => ("not_writable", 0, 0),
         };
         Self {
             photographs: photographs.is_some(),

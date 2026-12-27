@@ -96,6 +96,13 @@ On Linux the viewer needs a display and a Vulkan driver
 - The copy sits in a folder **beside** the original, inside its workspace,
   because a `.sfmr` resolves its images through its workspace. A copy in the
   scratchpad is a separate test case: the orphaned file.
+- **A step that builds writes to the workspace, not beside the copy**: *Build SIFT
+  Files*, *Build Index Files*, and an op that reads the SIFT index (*Expand All
+  Track Views*), which extracts the features and builds the index that are
+  missing. For a reconstruction in `test-data`, or another workspace that must
+  stay as it is, copy the whole dataset directory, with its
+  `.sfm-workspace.json` and its photographs, into the scratchpad and launch on
+  that.
 - **Save only with an explicit `path`**, into the same `bugbash-<date>-<port>/`
   folder. `save_reconstruction` with no path writes over the file the node came
   from. Save-as relabels the node to the new file's stem (specified), so read

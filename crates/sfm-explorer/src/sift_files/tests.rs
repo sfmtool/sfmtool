@@ -274,6 +274,34 @@ fn the_index_is_looked_for_again_after_a_build() {
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
 }
 
+/// A run of an op that reads the SIFT index extracts the `.sift` files that are
+/// not there and builds the index, and the node's row has it when the run is over,
+/// also when the run then failed, here on photographs that are not the size of
+/// their cameras. The panels read the node's files again, as after *Build SIFT
+/// Files*.
+#[test]
+fn a_run_that_reads_the_index_builds_the_features_and_the_index() {
+    use crate::index_files::IndexFileState;
+    use crate::state::edits::ConfiguredOp;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path(), "sfmtool");
+    state.refresh_index_files(id);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
+
+    let expand = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
+    state.start_op(id, &expand).expect("it starts");
+    let polled = state.finish_background_tasks();
+    let entry = state.action_log.entries().next_back().expect("an entry");
+    assert!(
+        entry.failed && entry.text.contains("its camera is"),
+        "{}",
+        entry.text
+    );
+    assert!(every_sift_file_is_there(&state, id));
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(polled.installed, [id]);
+}
+
 /// Undoing the switch moves where the node's `.sift` files are, so the index
 /// is looked for again on the next frame: there is none after the undo, where
 /// no `.sift` file is, and the redo finds the one that was built.

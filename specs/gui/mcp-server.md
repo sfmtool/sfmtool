@@ -6146,9 +6146,10 @@ the op is an argument of the tool with no change here.
 
 Both sources are on by default, so a call that names neither asks the node's SIFT
 index as well as the geometry. The index is the one the workspace has of the node's
-images ([sift-index.md](sift-index.md)); the tool builds none. Where there is none, the
-run asks the geometry alone and its sentence says the index
-was not asked and why. A call with both `"geometry": { "enabled": false }` and
+images ([sift-index.md](sift-index.md)), which the run builds where it is missing. Where
+it cannot, as with features of another tool than `sfmtool` and no `.sift` file, the run
+asks the geometry alone and its sentence says the index was not asked and why. A call
+with both `"geometry": { "enabled": false }` and
 `"sift_index": { "enabled": false }` leaves no source on and is refused.
 
 **A refusal of a setting names it by its path**, at the parse, so `sfm
@@ -6185,6 +6186,11 @@ camera model proposal is open on the node, the refusal is the proposal's
 sentence alone, *"Apply or cancel the camera model proposal first."*, as for
 every other edit of the node. A photograph that cannot be read fails the run
 on the worker.
+
+A run that reads the SIFT index builds it in the node's workspace where it is missing,
+and first the `.sift` files of the images that have none
+([sift-index.md](sift-index.md)). `get_background_tasks` shows that as the phases `build
+SIFT features` and `build SIFT index`.
 
 ### `prune_covered_observations`
 
@@ -6247,7 +6253,7 @@ of the op's values schema:
               "source_disagreements": 0,
               "added_moved": 9, "largest_move_px": 2.4, "refused_at_edge": 12,
               "added_sift_index_moved": 1, "largest_sift_index_move_px": 3.1,
-              "sift_index_skipped": "not_built",   // the workspace has no index of its images
+              "sift_index_skipped": "no_features",   // no image has a .sift file
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 

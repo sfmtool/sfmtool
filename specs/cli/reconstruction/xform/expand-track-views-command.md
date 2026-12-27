@@ -95,16 +95,22 @@ another option leaves that option alone.
   ([xform-command.md § "Photographs"](xform-command.md#photographs)), one
   per image. A missing image is a `FileNotFoundError`.
 
-**The SIFT index is not required.** An index is a file of the workspace,
+**The step builds the SIFT index it needs.** An index is a file of the workspace,
 `.sfm-sift-indexes/<key>.kdf`, named by the images it is of and the content of
-their `.sift` files, which SfM Explorer's *Build Index Files* writes
-([sift-index.md](../../../gui/sift-index.md)). With `sift_index.enabled` on, the
-step looks for the one of the reconstruction's images as the step receives them,
-from the `.sift` files on disk now. It builds none. Where there is none, as after
-an earlier step of the chain that removed images, the step asks the geometry alone
-and its outcome line says why the index was not asked. With `geometry.enabled=off`
-as well, it then asks no source and adds nothing. With `sift_index.enabled=off`
-the file is not opened. No `sfm` command builds the index.
+their `.sift` files ([sift-index.md](../../../gui/sift-index.md)). With
+`sift_index.enabled` on, the step looks for the one of the reconstruction's images as the
+step receives them, from the `.sift` files on disk now. Where images have no `.sift` file
+it extracts them, with the settings the reconstruction records, and where there is no
+index it builds it, as after an earlier step of the chain that removed images. Both stay
+in the workspace, and the next run finds them. The first run in a workspace without
+features can so take much longer than the step itself.
+
+`sift_index.enabled=off` builds nothing and opens no index file, for a workspace that
+must stay as it is. Features that another tool than `sfmtool` extracts are not extracted:
+the step prints a warning, which for `colmap` and `opencv` names `sfm sift --extract`.
+Where there is then no index, or the workspace cannot be written, the step asks the
+geometry alone and its outcome line says why the index was not asked. With
+`geometry.enabled=off` as well, it then asks no source and adds nothing.
 
 A reconstruction the op refuses, as one with no posed image is too, is a usage
 error with the refusal's sentence: `sfm xform` exits with status 2 and writes
@@ -151,7 +157,13 @@ views (geometry.min_relative_zncc=0.5)`.
 
 ## Console output
 
-The step prints the op's outcome, one line:
+The step prints a line as it starts to build each thing that is missing, and then the
+op's outcome, one line:
+
+```
+  build SIFT features...
+  build SIFT index...
+```
 
 ```
   added 5 observations to 4 of 6 points (8 candidates), all from the geometry; the SIFT index was not asked: no image has a .sift file; geometry search: 4 moved up to 1.4 texels, 8 refused at the edge of the search
@@ -167,8 +179,8 @@ from both, which disagreed on D candidates`, the observations added in images
 only the geometry proposed or the two placed apart, in images only the index
 proposed and in images the two agreed on, and the images the two placed
 further apart than the track's largest reprojection error; and for an index
-that is switched on and was not asked, `; the SIFT index was not asked: the
-workspace has no index of these images` or `no image has a .sift file`. Then comes
+that is switched on and was not asked, `; the SIFT index was not asked: no image has a
+.sift file` or `it cannot be written in the workspace`. Then comes
 what the geometry search did in placing the patches, where there is any: `; geometry search: 2 moved up to
 4.2 texels, 1 refused at the edge of the search`, the observations added at least
 half a texel from the projection with the longest of those moves, and the
@@ -225,10 +237,11 @@ that the transform adds observations and prints their count, that the output's
 observation count is the input's plus the count printed, and that every
 observation the input had is in the output at its keypoint; that a setting given
 to the transform reaches the run, which adds nothing at a bar of 1; that the
-command writes that output with the step in its metadata, and that with no `.sift`
-file the line says so; that over a workspace with `.sift` files and no index the
-line says that, and a file beside the input named `<stem>-sift-index.kdf` is not
-opened; that a file at the index's own path that is no `.kdf` fails the step,
+command writes that output with the step in its metadata, builds the `.sift` files and
+the index that are missing and says so, and builds nothing when run again; that over a
+workspace with `.sift` files and no index it builds the index alone, and a file beside the
+input named `<stem>-sift-index.kdf` is not opened; that with features of another tool it
+warns and extracts none; that a file at the index's own path that is no `.kdf` fails the step,
 status 1, and is not opened with `sift_index.enabled=off`; a bare option before another; and the refusal of a `sift_files` input. The
 op's tests from Python are in
 [`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)

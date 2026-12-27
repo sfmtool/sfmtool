@@ -255,17 +255,6 @@ impl AppState {
         };
         Ok(Box::new(move |progress| build(plan, progress)))
     }
-
-    /// What a node's caches say about its `.sift` files, asked again after a
-    /// build wrote some, however it ended.
-    ///
-    /// The SIFT index is looked for again, since which one is the node's
-    /// depends on the `.sift` files' content hashes, and that asks the cluster
-    /// patches again too. The panels' caches are dropped by the frame, which
-    /// reads the node off `Polled::installed`.
-    pub(crate) fn sift_files_built(&mut self, id: ReconId) {
-        self.look_for_index_files(id);
-    }
 }
 
 /// A switch of the node's workspace definition to the `sfmtool` tool, pushed

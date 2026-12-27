@@ -16,16 +16,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sfmtool_core::bench::{build_sift_index, BuildSiftIndexError, BuiltSiftIndex};
 use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_core::patch::cluster_refine::MAX_PATCH_ELONGATION;
 use sfmtool_core::progress::Progress;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::SfmrReconstruction;
 
 use crate::background::{Finished, IndexFilesEnd, Job, Operation};
 use crate::cluster_patches::{self, ClusterPlan};
 use crate::scene::{ReconId, SceneNode};
-use crate::sift_index::{normalized, sift_files_digest, SiftIndexSlot};
+use crate::sift_index::normalized;
 use crate::state::AppState;
 
 #[cfg(test)]
@@ -237,7 +237,10 @@ impl AppState {
                 path: index.path.clone(),
                 forest: Arc::clone(&index.forest),
             },
-            _ => IndexSource::Build(Arc::clone(recon)),
+            _ => IndexSource::Build {
+                recon: Arc::clone(recon),
+                cache: self.workspace_cache(&recon.workspace_dir),
+            },
         };
         let plan = IndexFilesPlan {
             label: node.label.clone(),
@@ -251,16 +254,19 @@ impl AppState {
     /// wrote one, and the cluster-patches file, if it wrote that.
     ///
     /// Neither is taken as the node's because the build just made it: the index
-    /// is held only if the node's images and `.sift` files are still the ones it
-    /// was built from, and the cluster patches are judged as an opened file is.
+    /// is looked for, so it is held only if the node's images and `.sift` files
+    /// are still the ones it was built from, and the cluster patches are judged
+    /// as an opened file is. The other nodes of the workspace find the index by
+    /// looking, on the next frame that shows them or the next step that reads
+    /// it.
     pub(crate) fn install_index_files(
         &mut self,
         id: ReconId,
-        index: Option<WrittenIndex>,
+        index: Option<PathBuf>,
         cluster_patches: Option<PathBuf>,
     ) {
         if let Some(index) = index {
-            self.install_sift_index(id, index.slot);
+            self.look_for_written_sift_index(id, &index);
         }
         if let Some(path) = cluster_patches {
             self.install_cluster_patches(id, path);
@@ -274,17 +280,14 @@ impl AppState {
     }
 }
 
-/// A SIFT index a build wrote, as the frame installs it.
-pub(crate) struct WrittenIndex {
-    pub(crate) path: PathBuf,
-    /// The index as a look would have found it.
-    pub(crate) slot: SiftIndexSlot,
-}
-
 /// Where the index the cluster patches are made from comes from.
 enum IndexSource {
-    /// Built by this job, of this value's images.
-    Build(Arc<SfmrReconstruction>),
+    /// Built by this job, of this value's images, through its workspace's cache,
+    /// which keeps it open.
+    Build {
+        recon: Arc<SfmrReconstruction>,
+        cache: WorkspaceCache,
+    },
     /// The index that is there already.
     Keep {
         path: PathBuf,
@@ -313,34 +316,26 @@ fn build(plan: IndexFilesPlan, progress: &Progress<'_>) -> Finished {
     } = plan;
     let (written, index_path, forest, cluster_share) = match index {
         IndexSource::Keep { path, forest } => (None, path, forest, *progress),
-        IndexSource::Build(recon) => {
+        IndexSource::Build { recon, cache } => {
             let [index_share, cluster_share] = progress.split([INDEX_SHARE, CLUSTER_SHARE]);
-            // Before the build reads them, so that a file written meanwhile is
-            // seen when the index is installed.
-            let sift_files = sift_files_digest(&recon);
-            let built = match build_sift_index(&recon, &index_share) {
+            let built = match cache.build_sift_index(&recon, &index_share) {
                 Ok(built) => built,
-                Err(BuildSiftIndexError::Cancelled) => return Finished::Cancelled,
+                Err(WorkspaceCacheError::Cancelled) => return Finished::Cancelled,
                 Err(why) => return Finished::Failed(why.to_string()),
             };
-            let BuiltSiftIndex {
-                path,
-                key,
-                forest,
-                descriptors,
-                images,
-            } = built;
-            let path = normalized(&path);
+            let path = normalized(&built.path);
             let text = format!(
-                "the SIFT index {} with {descriptors} descriptors of {images} images",
-                path.display()
+                "the SIFT index {} with {} descriptors of {} images",
+                path.display(),
+                built.forest.len(),
+                built.forest.image_count().unwrap_or(0)
             );
-            let forest = Arc::new(forest);
-            let index = WrittenIndex {
-                slot: SiftIndexSlot::built(&recon, sift_files, &path, key, Arc::clone(&forest)),
-                path: path.clone(),
-            };
-            (Some((index, text)), path, forest, cluster_share)
+            (
+                Some((path.clone(), text)),
+                path,
+                built.forest,
+                cluster_share,
+            )
         }
     };
     let made = cluster_patches::build(cluster, &forest, &index_path, &cluster_share);

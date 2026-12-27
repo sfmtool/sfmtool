@@ -90,7 +90,7 @@ pub struct Photographs<'a> {
 // sfmtool_core::bench::SiftIndexSource: the open index, which of its rows is
 // which of the reconstruction's images, and the keypoints of each of them.
 pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
-pub enum SiftIndexAbsent { NotBuilt, NoFeatures } // core's, re-exported
+pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
 pub struct OpContext<'a> { /* one optional field per resource */ }
 impl<'a> OpContext<'a> {
     pub fn new() -> Self; // no resource
@@ -360,11 +360,13 @@ pub struct SiftIndexViewSourceOptions {
   image, from which `search_descriptors` takes the index, the rows and the
   keypoints of the image it searches from
   ([core/bench/editable-track.md](core/bench/editable-track.md)), or why there is
-  none, `NotBuilt` where the workspace has no index of the reconstruction's images
-  as their `.sift` files are now, and `NoFeatures` where no image has a `.sift`
-  file. The surface finds out which, by looking in the workspace for the index of the
-  reconstruction's images ([gui/sift-index.md](gui/sift-index.md)); the crate opens no
-  file and checks no index. An op that reads the index receives the value in both
+  none: `NotBuilt` where the workspace has no index of the reconstruction's images
+  as their `.sift` files are now and the caller may not build one, `NoFeatures` where no
+  image has a `.sift` file and none was extracted, and `NotWritable` where the files
+  cannot be written. The surface gets it from the workspace cache
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)),
+  which builds what is missing, and `SiftIndex` is `From` the cache's answer; the crate
+  opens no file and checks no index. An op that reads the index receives the value in both
   cases, because an op with another source switched on can run without the index, and
   reports or refuses as its own contract says. What is refused, with
   `OpError::MissingResource`, is a run that reads the index on a context in which
@@ -532,7 +534,7 @@ with that source off reads no index, so a surface that goes by `run_reads`
 opens none for it. An index that is `SiftIndex::Absent` is not a refusal: the
 run asks the geometry alone where that is on, and asks no source and returns
 its input unchanged where it is not, and the values' `sift_index_skipped`
-gives the reason (`not_built` or `no_features`). An index that is present and is not
+gives the reason (`not_built`, `no_features` or `not_writable`). An index that is present and is not
 of the reconstruction's images fails the run
 (`ExpandTrackViewsError::SiftIndexImages`), which is the surface's mistake
 and not a refusal of the request.
@@ -649,20 +651,19 @@ if done.changed:
   need not exist. A caller that holds the photographs gives them as `images`
   instead, one decoded image per image or an `ImagePyramidSet`. An op that
   reads none uses neither.
-- **The SIFT index** is prepared where the run reads it
-  ([ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs)), and the
-  caller names none: `find_sift_index` looks for the one the reconstruction's
-  workspace has of its images, as their `.sift` files are now, which is where the
-  viewer's Build Index Files writes it and looks for it
-  ([gui/sift-index.md](gui/sift-index.md); both call
-  [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)). Where
-  there is none the op is given `SiftIndex::Absent` with the reason, and the run
-  builds none. One that is there is `Present`, with its rows matched to the
-  reconstruction's images by name (`SiftIndexRows`) and every image's `.sift`
-  keypoints read by `read_sift_index_keypoints`. An index file that is no `.kdf`
-  is an `OSError`.
-- **The progress** has the phase `decode images`, with its count of `images`,
-  where the run reads files, and then the op's own phases. Cancelling it, or a
+- **The SIFT index** is prepared where the run reads it, and the caller names none.
+  The run asks the same `WorkspaceCache` that it reads the photographs through for the
+  index of the reconstruction's images, as their `.sift` files are now
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
+  Where a `.sift` file or the index is missing, **the run builds it in the workspace**.
+  A run that is given `images` builds nothing, since it reads no file of the
+  photographs. The answer is given to the op as `SiftIndex`, `Present` or `Absent` with
+  the reason. An index file that is no `.kdf` is an `OSError`.
+- **The progress** has the phase `find the SIFT index` where the run reads the index,
+  with `build SIFT features` and `build SIFT index` after it for what is built, then
+  `decode images`, with its count of `images`, where the run reads files, and then the
+  op's own phases. The index comes first because a build can take minutes. It has three
+  quarters of the bar where anything is built. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
 - **What it refuses**: an id that names no op, listing the ids, and an op whose
   ports ask for more than one reconstruction, before it reads the
@@ -737,8 +738,10 @@ that is an op, and a Click option for its help:
 
 A step whose op reads photographs says so from `op_info`, and gets the run's
 photograph cache. A step whose op reads the SIFT index is given nothing for it: the
-run looks for the index of the images as the steps before left them, so after a
-step that removes images there may be none. The step prints the op's outcome,
+run asks for the index of the images as the steps before left them, so after a
+step that removes images it is another index, which the run builds. The step prints
+`build SIFT features...` and `build SIFT index...` as each build starts, and a warning
+of the run as `Warning: ` and its text. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
@@ -757,7 +760,7 @@ taken. Every surface of the viewer goes through it:
   this path does not take, by its ports, then the op's own `check` on the value
   at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
   itself ask it. That the node has no SIFT index is not among the reasons,
-  since the op decides what a run without one does.
+  since the run builds it, and the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
   cost a pass over the observations, so the node keeps the check's answers
   (`OpRefusals`,
@@ -778,15 +781,14 @@ taken. Every surface of the viewer goes through it:
   it makes for the call, and a `read regions` phase after the run notes how its
   reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
   read photographs"). The SIFT index is the one the workspace has of the node's
-  images, looked for on the worker after the photographs, in a `find the SIFT index`
-  phase ([gui/sift-index.md](gui/sift-index.md#when-it-is-looked-for-again)): one is
-  `Present`, with every image's `.sift` keypoints read by
-  `read_sift_index_keypoints`; none is `Absent(NotBuilt)`, or `Absent(NoFeatures)`
-  where no image has a `.sift` file. That is the answer `sfmtool.ops.run` gets for the
-  same reconstruction. A `.sift` file or an index file that cannot be read fails the
-  run. The start looks too, so that the node's row says what the run finds. Neither
-  builds an index, and for a run that does not read the index neither looks for one
-  nor reads a keypoint.
+  images, which the job asks the node's workspace cache for on the worker, before the
+  photographs, and which that builds where it is missing
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
+  That is the answer `sfmtool.ops.run` gets for the same reconstruction. The start
+  itself looks for nothing. A `.sift` file or an index file that cannot be read fails the
+  run. When the run ends, however it ended, the node's rows look for what it built, and
+  the panels read the node's `.sift` files again where it extracted any. A run that does
+  not read the index neither looks for one nor reads a keypoint.
 - **The run** is a background task of the `background::Operation` that
   `Operation::of_op` gives for the op's id
   ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
@@ -1003,8 +1005,8 @@ another node. The tests of the two ops that read photographs are beside it, in
 and
 [`tests/expand_all_track_views.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
 the second also checking what is kept with the version, and the SIFT index: a run
-that reads it is given the node's, or that the node has none or a stale one, and
-one that does not reads no keypoints.
+that reads it is given the node's, builds it where it is missing, or is told that no
+image has features, and one that does not read it reads no keypoints.
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
 finds the values per point of a report that holds them at the top, in an option,
 in a list and in a variant, and checks that a release drops their entries alone.

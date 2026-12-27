@@ -12,6 +12,8 @@ viewer, on branch `workspace-cache-no-open-index`, and outside that change.
 - Effort: medium.
 - Risk: medium: the bench steps decide their refusals from the index in the caller's own hand today.
 
+> _Status (2026-12-26): **Partially done** — starting a run of an op no longer looks on the GUI thread: its worker asks the workspace cache for the index. The row, the menus, the wire's replies and the other steps still look on the GUI thread, and so does the look at the node when such a run ends, branch `workspace-cache-index-on-demand`._
+
 **An unreadable `.sift` file is reported as "invalid KDF format"**
 - Location: `content_hash_of` in `crates/sfmtool-core/src/bench/sift_index/key.rs`, which turns every error of `read_sift_metadata` that is not an I/O error into `KdfError::InvalidFormat`.
 - Problem: when a `.sift` file cannot be read for the key, the viewer's hover on the *SIFT Index* row, a run from Python and `sfm xform` say "invalid KDF format: ‹path›.sift: …". The file named is a `.sift` file and no `.kdf` file is at fault, so the first words of the message point at the wrong format. Seen in the viewer with one `.sift` file overwritten with other bytes. The message is older than the branch: it came with the key, in PR #1913.

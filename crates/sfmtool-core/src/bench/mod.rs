@@ -166,6 +166,7 @@ pub use search::{
     place_search_candidates, search_descriptors, search_placement_images, Found, SearchError,
     SearchMatch, SearchOptions, SearchPlacement, SearchReport, SearchStart, DEFAULT_RADIUS_PX,
 };
+pub(crate) use sift_index::build_sift_index_with;
 pub use sift_index::{
     build_sift_index, find_sift_index, read_sift_index_keypoints, BuildSiftIndexError,
     BuiltSiftIndex, FoundSiftIndex, SiftIndexKey, SiftIndexRows, SIFT_INDEX_DIR_NAME,

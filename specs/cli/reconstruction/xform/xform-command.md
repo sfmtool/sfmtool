@@ -950,8 +950,9 @@ views, a dot and a setting, as in `geometry.min_relative_zncc=0.5`; `sfm
 xform --op-help expand_all_track_views` lists them. It removes and moves no
 observation and moves no point. It reads the workspace's photographs
 (§ "Photographs") and, unless `sift_index.enabled=off`, the workspace's SIFT index
-of the reconstruction's images, where SfM Explorer's *Build Index Files* has built
-one ([sift-index.md](../../../gui/sift-index.md)). It requires an
+of the reconstruction's images, which it builds in the workspace where it is missing, with
+the `.sift` files it is made from
+([sift-index.md](../../../gui/sift-index.md)). It requires an
 `embedded_patches` reconstruction. A key
 that does not exist, a value a setting does not take, or every source
 switched off is a usage error.
