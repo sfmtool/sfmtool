@@ -642,7 +642,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
 /// the two. A run whose cache was given the photographs finds the index too. A
 /// run with the index's source switched off does not look for it.
 #[test]
-fn a_run_that_loads_gives_what_prepared_resources_give() {
+fn a_run_that_loads_gives_what_core_gives_on_what_is_loaded_beforehand() {
     let workspace = Workspace::new();
     let cache = workspace.cache(true);
     let (first, phases) = workspace.run(&cache, &json!({}));
