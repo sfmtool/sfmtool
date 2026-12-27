@@ -224,7 +224,7 @@ def test_a_plain_named_drawing_of_an_earlier_release_is_kept(tmp_path):
         "a.jpg": "viz/a.jpg",
         "images/a.sift.jpg": "drawn images/a.jpg",
     }
-    assert "1 of the images that were not drawn" in result.output
+    assert "itself: 1. sfmtool 0.4.1 and earlier" in result.output
     assert "sfmtool 0.4.1 and earlier" in result.output
 
 

@@ -228,8 +228,8 @@ of the same run. The last happens to two images whose paths differ only in
 letter case, when `<DIR>` is on a file system that ignores letter case: the first
 is drawn and the second is not.
 
-The last line is `Drew <n> of <m> images in <DIR>`. The command exits with
-status 1 when any image was not drawn, and with 0 otherwise.
+After the images, the command prints `Drew <n> of <m> images in <DIR>`. It
+exits with status 1 when any image was not drawn, and with 0 otherwise.
 
 sfmtool 0.4.1 and earlier gave a drawing its image's own name. Such a file is not
 recognized as a drawing: it is used as an image like any other and never

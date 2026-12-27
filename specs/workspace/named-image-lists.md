@@ -138,12 +138,14 @@ first by a range when one is given, and reduced to what the command uses:
   `sfm solve`, the members that are image files, after the extension test
   those commands apply ([the commands](#the-commands)), so `walk1[:30]` is 30
   images whenever the list has 30, even when its patterns also match files
-  that are not images. `sfm sift` also leaves out the
-  [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings),
-  before the slice. `sfm solve` with a `.matches` file, and
+  that are not images. `sfm solve` with a `.matches` file, and
   `sfm estimate-intrinsics`, take the same array, resolved in the file's
-  workspace, and then keep the images the slice selects that the file holds, so `walk1[:30]` means the same 30 images
-  with or without the file and is fewer when the file lacks some of them.
+  workspace, and then keep the images the slice selects that the file holds, so
+  `walk1[:30]` means the same 30 images with or without the file and is fewer
+  when the file lacks some of them. `sfm sift` alone also leaves out the
+  [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings),
+  before the slice, so where a list's patterns match drawings a slice can take
+  other images in `sfm sift` than in the other commands.
 - For `sfm analyze --metrics`, `sfm panorama`, `sfm to-colmap-bin` and
   `sfm to-nerfstudio`, the members among the reconstruction's image names, in
   the list's order, as `resolve_in_names` returns them. The images the slice

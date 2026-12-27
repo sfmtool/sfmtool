@@ -111,7 +111,11 @@ file's name. `sfm epipolar --pairs-dir` has the same problem and is in
   [`ws.py`](../src/sfmtool/_commands/ws.py), the callers of
   `resolve_list_images` and `matches_image_filter` in
   [`_range_options.py`](../src/sfmtool/_commands/_range_options.py) that do not
-  leave drawings out, and the folder search of *Add Images...* in
+  leave drawings out, `find_panorama_images` in
+  [`pano2rig.py`](../src/sfmtool/rig/pano2rig.py), the image search in
+  [`from_rig_config.py`](../src/sfmtool/camrig/from_rig_config.py), a pattern
+  such as `x/*.jpg` given to `sfm camrig create`, and the folder search of
+  *Add Images...* in
   [`add_images.rs`](../crates/sfm-explorer/src/add_images.rs).
 - **Problem:** `sfm sift` leaves out files named with `.sift` before the
   extension, by `is_sift_drawing`. The others do not, so a search of a

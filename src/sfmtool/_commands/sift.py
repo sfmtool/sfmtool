@@ -345,10 +345,10 @@ def sift(
             )
             if inside:
                 click.echo(
-                    f"{inside} of the images that were not drawn are in "
-                    f"{draw_output_dir} itself. sfmtool 0.4.1 and earlier gave a "
-                    "drawing its photograph's own name; if these are such "
-                    "drawings, move them out of the searched directories.",
+                    f"Images not drawn that are in {draw_output_dir} itself: "
+                    f"{inside}. sfmtool 0.4.1 and earlier gave a drawing its "
+                    "photograph's own name; if these are such drawings, move "
+                    "them out of the searched directories.",
                     err=True,
                 )
             raise click.exceptions.Exit(1)
