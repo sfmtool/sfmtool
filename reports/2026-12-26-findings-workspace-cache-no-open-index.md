@@ -11,3 +11,10 @@ viewer, on branch `workspace-cache-no-open-index`, and outside that change.
 - Proposed fix: make the look that has to read metadata a quiet background task that the row shows as *looking...*, with the held outcome in use until it lands, and have the steps that read the index look on their own workers, as a run of an op does. Step 4 of [`specs/drafts/workspace-cache.md`](../specs/drafts/workspace-cache.md) § "Migration" moves an op run's look into the workspace cache, and is a natural place for it.
 - Effort: medium.
 - Risk: medium: the bench steps decide their refusals from the index in the caller's own hand today.
+
+**An unreadable `.sift` file is reported as "invalid KDF format"**
+- Location: `content_hash_of` in `crates/sfmtool-core/src/bench/sift_index/key.rs`, which turns every error of `read_sift_metadata` that is not an I/O error into `KdfError::InvalidFormat`.
+- Problem: when a `.sift` file cannot be read for the key, the viewer's hover on the *SIFT Index* row, a run from Python and `sfm xform` say "invalid KDF format: ‹path›.sift: …". The file named is a `.sift` file and no `.kdf` file is at fault, so the first words of the message point at the wrong format. Seen in the viewer with one `.sift` file overwritten with other bytes. The message is older than the branch: it came with the key, in PR #1913.
+- Proposed fix: give the look an error of its own with a variant for a `.sift` file that cannot be read, which carries the `SiftError`, in place of borrowing `KdfError`; or, as a smaller step, word the message "cannot read the SIFT file ‹path›: …".
+- Effort: small.
+- Risk: low: the error's text is asserted by a few tests.
