@@ -2456,7 +2456,12 @@ or leaves the image. `1 + s_i = exp(t_i)` is then positive by construction. The
 principal point's test reads every image of a camera that releases its
 principal point, shared or per image, whose adjustment is released or not zero;
 an image at a zero held adjustment is the shared principal point, which its own
-guard checks.
+guard checks. Nothing else bounds how far an image's focal scale or
+principal-point offset moves from the camera's: the prior is a width, not a
+limit, so an image with few observations and a wrong pose can take a focal or a
+principal point no lens has
+([`../../drafts/bundle-adjustment-per-image-bounds-amendment.md`](../../drafts/bundle-adjustment-per-image-bounds-amendment.md)
+proposes fixed intervals).
 
 **The result.** `BundleAdjustment::image_adjustments` holds every image's
 adjustment after the solve, and `image_priors` one `Option<ImagePrior>` per
@@ -2636,7 +2641,10 @@ corner pixel's normalized position taken as its distorted point, which differs
 from it only by the step's own small displacement: it bounds the
 contraction of the unprojection's fixed-point iteration, which converges while
 it is under one. Measured rates give about `10⁻³`, so `0.5` holds no real image
-and keeps the iteration well inside convergence.
+and keeps the iteration well inside convergence. No interval bounds the radial
+correction's coefficients beyond the monotone test
+([`../../drafts/bundle-adjustment-per-image-bounds-amendment.md`](../../drafts/bundle-adjustment-per-image-bounds-amendment.md)
+proposes one).
 
 **The spline penalty** is unchanged: it smooths the shared coefficients `c`,
 and a two-coefficient correction has no interior coefficient for it to act on.
