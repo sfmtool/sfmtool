@@ -2416,10 +2416,9 @@ beside it whose read square holds the place, and with it:
   keypoint, since each is where its photograph shows the place it names.
   An `out` observation names no place: the bars or a person turned it
   `out`, so the track does not take its keypoint for a sighting of the
-  patch. A naming observation that has never been localized has no
-  keypoint to carry and names the place by the projection of the moved
-  centre through its pose, so the keypoints placed from it carry that
-  pose's error.
+  patch. Only a keypoint names the place: an observation with no keypoint
+  to carry names none, and the positions are then ignored, as the last
+  point of this list says.
 - **Each other observation a row is of, with an answer at the place, takes
   it as its keypoint**
   (`MaskedPlaneCellPositions::at_pixel`,
@@ -2430,9 +2429,8 @@ beside it whose read square holds the place, and with it:
   carried one is, and turned `out` and unpinned where it is off it.
 - **Everything else is carried, as with no `cells`:** an observation in no
   image of the fit, and one with no answer at the place, which
-  is so where the place is outside the fit's read square, where too few of
-  the view's cells about it are matched, and where the naming observation's
-  carried keypoint does not project.
+  is so where the place is outside the fit's read square and where too few
+  of the view's cells about it are matched.
 - **Nothing else changes.** The centre moves by `by` on the patch's plane,
   and the frame, the rule for verdicts and pins, the dropped measurements
   and bitmap and the refusals are those of the step with no `cells`. The
@@ -2459,6 +2457,21 @@ beside it whose read square holds the place, and with it:
   refusal: the move a caller asked for is still the right move, and the
   carried keypoints are what the step gives with no positions. A caller
   that needs the positions used reads the report.
+- **Positions whose place no keypoint names place nothing.** The
+  observation that names the place can have no keypoint to name it by: it
+  was never localized, or the move leaves it with none, because the slide
+  refuses its keypoint's ray, its carried point does not project or the
+  reconstruction cannot name its image (`Unmeasured::NoProjection`). The
+  move gives a sighting never localized the projection of the moved centre,
+  which is a pixel from that observation's pose and not from its
+  photograph, so the keypoints placed from it would be only as right as
+  that pose, and the positions are for a reconstruction whose poses are not
+  yet right. The positions are ignored as ones that cannot be read are:
+  the move is the one with no positions, the sighting never localized
+  taking the projection of the moved centre, and `cell_positions` is
+  `CellPositionsUse::Ignored` with the reason `the observation of this
+  track that names the place has no keypoint`. A move too small to change
+  the track reports the same for an observation never localized.
 
 With `None` every keypoint is carried, and nothing of the positions is
 read.
@@ -2508,7 +2521,9 @@ there, so the sighting still lands under the pointer. Through any other
 viewpoint, an `out` observation and one in no image of the fit among them,
 the fit's reference names the place, as in `translate_patch`, and the
 observation the drag is through is carried onto the pixel and not placed
-from its row. An image
+from its row. Where the observation that names the place has no keypoint,
+whether it is the one the drag is through or the fit's reference, the
+positions are ignored as `translate_patch` ignores them. An image
 the track has no sighting in draws the patch as it stands (the viewer's ghost
 outline), so through `Viewpoint::Image` the patch's own centre lands under the
 pointer; any image with a camera is accepted, one the track observes included,
@@ -4746,9 +4761,23 @@ made once and read by every test that uses it.
   and the carried ones under 0.1 px (0.04): the straight fit of the cells
   rounds a crease that crosses its block.
 - **A naming observation with no keypoint.** With the reference's keypoint
-  removed, the move gives the reference the projection of the moved centre,
-  uses the positions and places the three other views within half a pixel
-  of where their photographs show the place that pixel names.
+  removed, the positions are ignored with the reason `the observation of
+  this track that names the place has no keypoint` and the move gives the
+  carried track to the bit: the reference has the projection of the moved
+  centre, and each of the three other views has its carried keypoint, over
+  0.9 px from the one the positions place on the track with the
+  reference's keypoint. A move of zero reports the same and changes
+  nothing.
+- **A drag whose place the reference names, with no keypoint there.**
+  With the reference's keypoint removed, a drag through a view turned
+  `out`, and one through a view the positions have no row of, each ignore
+  the positions with that reason and give the carried track to the bit,
+  the dragged sighting on the pixel.
+- **A naming observation the move leaves with no keypoint.** Moved to
+  twice the reference camera's distance along the line from the centre to
+  that camera, the centre is behind it and the reference has no keypoint:
+  the positions are ignored with that reason and the track is the carried
+  one to the bit.
 
 ### [bench/tests/descriptor_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/descriptor_search_placement.rs)
 

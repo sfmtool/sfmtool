@@ -1027,11 +1027,14 @@ the reason, where:
 The place is named by a keypoint, so the keypoints a step places are only
 as right as the naming observation's carried keypoint: each is where its
 photograph shows the place that one names, so an error of the naming
-keypoint is an error of the same place in every placed keypoint. A naming
-observation that has never been localized has no keypoint, and what is
-carried for it is the projection of the moved centre through its pose
-([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)):
-the placed keypoints then carry that pose's error.
+keypoint is an error of the same place in every placed keypoint. Only a
+keypoint names it. A naming observation that has never been localized has
+no keypoint, and what a move carries for it is the projection of the moved
+centre through its pose, a pixel that is only as right as that pose. A
+translation does not read the positions at that pixel: it ignores them,
+with a reason of its own, and does the same where the move leaves the
+naming observation with no keypoint
+([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)).
 
 Nothing else of the track is compared. A position is a place in a
 photograph, and the place a caller names is a pixel, so the positions stay

@@ -1295,7 +1295,8 @@ fn set_reference(
 /// ``pixel``, and the fit's other views, its reference among them, are
 /// placed from it. Through an ``out`` observation the place is the one
 /// :func:`translate_patch` reads, and that sighting is carried onto
-/// ``pixel``.
+/// ``pixel``. Where the observation that names the place has no keypoint,
+/// the positions place nothing, as in :func:`translate_patch`.
 ///
 /// Returns ``(EditableTrack, report)`` carrying ``observation``, ``image``,
 /// ``pixel`` (where that observation's sighting now sits), ``center``, ``moved``,
@@ -1375,6 +1376,11 @@ fn translate_patch_to_pixel(
 /// each of its ``cell_position_images``, those name one image twice, the
 /// track has two ``in`` observations in one of them, or no ``in``
 /// observation in the reference's) place nothing, and the report says why.
+/// Only a keypoint names the place: where the naming observation has none,
+/// because it was never localized or because the move leaves it with none,
+/// the positions place nothing either, and the report says so. A sighting
+/// never localized has the moved centre's projection, which is only as
+/// right as its pose.
 /// A dict with no ``cell_positions``, or one whose ``cell_positions``,
 /// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
 /// not what an estimate holds, raises ``ValueError``.
