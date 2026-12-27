@@ -463,10 +463,11 @@ both on the gain multiplies the corrected texel. It is one entry of
 `viewer_3d::display::Field`, stored in `AppState::patch_view_direction`,
 recorded as `View Direction on` or `off`, and read and written over MCP as
 `patch_view_direction`. Like the other HUD settings it lasts for the session
-and is not saved. This draft proposes it **off by default**: it draws a
-prediction in place of the stored colours, it changes how every patch with a
-term looks, and with it on two screenshots from different positions differ in
-brightness as well as in viewpoint. Where no point has a term the box stays
+and is not saved. It is **off when the viewer starts**
+([decision 9](#decisions)): it draws a prediction in place of the stored
+colours, it changes how every patch with a term looks, and with it on two
+screenshots from different positions differ in brightness as well as in
+viewpoint. Where no point has a term the box stays
 enabled and changes nothing, as *Colour Correction* does with no calibrated
 image, and its hover text says so.
 
@@ -501,7 +502,7 @@ position.
 
 **The points drawn as dots** keep their stored colour. A point's colour does
 not record the direction it was seen from, so there is no `d_ref` to measure
-from ([question 3](#open-questions-on-the-3d-view)).
+from ([decision 11](#decisions)).
 
 **The other proposal for these patches.**
 [view-direction-term-stored.md § Part A](view-direction-term-stored.md#part-a-reading-the-stored-terms) proposes
@@ -580,17 +581,6 @@ against the stored bitmap's levels and would have to be read again from the
 photographs. The stored levels and the colour model's curve already give the
 same light.
 
-### Open questions on the 3D view
-
-1. **Is the box on or off when the viewer starts?** Recommended: off, for the
-   reasons above. On would show the lighting change without a click.
-2. **Is the term held within its values over the point's views?** Recommended:
-   yes. Without it a patch goes on changing at directions no photograph shows,
-   by several stops at the largest terms.
-3. **Do the dots take the term too?** Recommended: no. They would need a
-   direction recorded with each point's colour, and a dot is small enough that
-   its brightness is hard to follow.
-
 ## Track Table
 
 Three columns, hidden until chosen in the *Columns* menu:
@@ -661,6 +651,14 @@ The maintainer has decided these.
    mean exists for every point with views.
 8. **A double-click on the Scene tree's row raises the panel**, with the new
    row in G2's table. Without it, only the Panels menu would raise the panel.
+9. **The 3D view's *View Direction* box is off when the viewer starts.** With
+   it on, the patches show a prediction in place of their stored colours.
+10. **The 3D view holds the term within its range over the point's own views.**
+    Without that, a patch goes on changing at directions no photograph shows,
+    by several stops at the largest terms.
+11. **The points drawn as dots do not take the term.** They would need a
+    direction recorded with each point's colour, and a dot is small enough that
+    its brightness is hard to follow.
 
 ## Build order
 
