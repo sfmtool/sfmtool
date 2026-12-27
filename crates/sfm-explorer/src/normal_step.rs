@@ -7,14 +7,12 @@
 //! give one, and it supplies the names the Action Log, the version labels and
 //! the background task use for the step.
 
-use sfmtool_core::bench::{
-    EditableTrack, MaskedPlaneNormalOptions, MaskedPlaneState, NormalReport, TrackNormal,
-};
-use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::bench::{MaskedPlaneNormalOptions, MaskedPlaneState, NormalReport, TrackNormal};
 use sfmtool_core::progress::Progress;
-use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpError, RefineAllNormals};
+use sfmtool_ops::{
+    registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpContext, OpError, RefineAllNormals,
+    TrackInputs, TrackNormalMember, TrackOutputs,
+};
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::Params;
 
@@ -103,12 +101,15 @@ impl NormalStep {
         }
     }
 
+    fn member(&self) -> &'static TrackNormalMember {
+        registry::track_normal_member(self.op)
+            .expect("a step is made only from a member of the family")
+    }
+
     /// The configured step, or why its params are refused: by their schema,
     /// then by the step's own check. Reads no photograph.
     pub(crate) fn configured(&self) -> Result<Box<dyn TrackNormal>, OpError> {
-        let member = registry::track_normal_member(self.op)
-            .expect("a step is made only from a member of the family");
-        let step = member.build(&self.params)?;
+        let step = self.member().build(&self.params)?;
         step.check()?;
         Ok(step)
     }
@@ -127,36 +128,24 @@ impl NormalStep {
         self.op == MaskedPlaneNormal::ID
     }
 
-    /// Runs the step on one track, starting from `warm_start` where it is
+    /// Runs the step's op on one track, starting from `warm_start` where it is
     /// given, which only Masked Plane Normal takes
-    /// ([`Self::takes_masked_plane_state`]).
-    #[allow(clippy::too_many_arguments)]
+    /// ([`Self::takes_masked_plane_state`]). The op reads the photographs through
+    /// the cache of `ctx`, so this is for a worker.
     pub(crate) fn run(
         &self,
-        track: &EditableTrack,
-        edited: &EditedReconstruction,
-        views: &[ProjectedImage<'_>],
-        pool: &RegionPool,
+        inputs: TrackInputs,
         warm_start: Option<MaskedPlaneState>,
+        ctx: &OpContext<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(EditableTrack, NormalReport), OpError> {
+    ) -> Result<(TrackOutputs, NormalReport), OpError> {
         if self.op == MaskedPlaneNormal::ID && warm_start.is_some() {
             let options = MaskedPlaneNormalOptions {
                 warm_start,
                 ..MaskedPlaneNormalOptions::from_value(&self.params)?
             };
-            return sfmtool_core::bench::masked_plane_normal(
-                track, edited, views, pool, &options, progress,
-            )
-            .map_err(OpError::from);
+            return <MaskedPlaneNormal as Op>::run(inputs, &options, (), ctx, progress);
         }
-        self.configured()?
-            .run(track, edited, views, pool, progress)
-            .map_err(OpError::from)
+        self.member().run(&self.params, inputs, ctx, progress)
     }
-}
-
-/// Whether `error` says the step was cancelled.
-pub(crate) fn is_cancelled(error: &OpError) -> bool {
-    matches!(error, OpError::Cancelled)
 }

@@ -66,8 +66,9 @@ impl<'a> From<&'a Result<OpenSiftIndex, SiftIndexAbsent>> for SiftIndex<'a> {
     }
 }
 
-/// What a run reads besides its ports: the cache of the workspace, and the
-/// resources the caller prepared. It starts with no resource, and each
+/// What a run reads besides its ports: the cache of the workspace, which an op
+/// that loads for itself asks as it runs, and the resources the caller
+/// prepared for an op that declares them. It starts with no resource, and each
 /// `with_` method adds one, so a caller names only what the run reads
 /// ([`DynOp::run_reads`](crate::DynOp::run_reads), or
 /// [`DynOp::reads`](crate::DynOp::reads) for a run at any settings).
@@ -81,8 +82,8 @@ pub struct OpContext<'a> {
     /// caller that holds the photographs decoded and has no files to read makes
     /// one with [`WorkspaceCache::with_photographs`].
     ///
-    /// No registered op reads through it: each reads the resources that the
-    /// caller prepared.
+    /// The normal steps read their photographs through it. Every other
+    /// registered op reads the resources that the caller prepared.
     pub cache: &'a WorkspaceCache,
     photographs: Option<Photographs<'a>>,
     sift_index: Option<SiftIndex<'a>>,
@@ -121,8 +122,7 @@ impl<'a> OpContext<'a> {
 /// Which photographs an op reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhotographScope {
-    /// The images that the object the op replaces observes: a live point of
-    /// the reconstruction, or the track.
+    /// The images that a live point of the reconstruction observes.
     Observed,
     /// Every image of the reconstruction.
     All,

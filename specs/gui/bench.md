@@ -1381,7 +1381,10 @@ its camera is 16 x 12 px."*), is the worker's refusal, arriving as the task's fa
 the gesture -- which is honest: whether a file is readable is not a question the
 gesture can answer without doing the read. Beside those views the worker gets a
 clone of the value at the cursor and a clone of the track, so it holds no
-reference into the scene. The images it decodes are the ones the track's
+reference into the scene. A normal step has no `ViewSources`: its worker runs the
+step's op with the node's workspace cache, and the op makes the same request, under the
+same phase and with the same note and refusals ([../ops.md](../ops.md)). The images either
+decodes are the ones the track's
 observations name; every other entry of the view slice is a one-pixel
 placeholder, which no kernel samples. The masked-plane normal's colour test
 needs no other image's photograph where the node's colour model stores it,

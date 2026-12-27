@@ -20,13 +20,13 @@
 //! dialogs and the MCP tools of the three, and the normal steps, which turn one
 //! track, have code of their own.
 //!
-//! What a run reads besides its ports is a resource, which the caller
-//! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and
-//! a workspace's [`SiftIndex`]. An op's type declares the resources it reads
-//! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives
-//! those that a run at particular params reads. The context also holds the
-//! workspace's cache ([`OpContext::cache`]), which each op's run receives and
-//! no op reads through.
+//! What a run reads besides its ports comes in an [`OpContext`], in one of two
+//! ways. The context holds the workspace's cache ([`OpContext::cache`]), which
+//! each op's run receives and from which the normal steps load their
+//! photographs as they start. Or it is a resource, which the caller prepares:
+//! the decoded [`Photographs`], and a workspace's [`SiftIndex`]. An op's type
+//! declares the resources it reads ([`Op::Resources`], [`DynOp::reads`]), and
+//! [`DynOp::run_reads`] gives those that a run at particular params reads.
 //!
 //! `specs/ops.md` describes the crate.
 //!
@@ -60,6 +60,7 @@ mod expand;
 mod normal;
 mod object;
 mod op;
+mod photographs;
 mod port;
 mod prune_covered;
 mod reconstruction;

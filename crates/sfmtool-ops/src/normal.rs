@@ -6,14 +6,18 @@
 //! Each op reads a track and the reconstruction it was put on the bench
 //! from, writes the turned track as the next version of its input track, and
 //! reports the step's [`NormalReport`]. Its params are the step's own
-//! `*Options` struct, which is also the family's configured op.
+//! `*Options` struct, which is also the family's configured op. It loads the
+//! photographs of the images its track observes from the workspace's cache as
+//! its run starts.
 
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
     grown_plane_normal, masked_plane_normal, track_normal_preconditions, EditableTrack,
-    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalReport, TrackNormal,
+    GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport, TrackNormal,
 };
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::serde_json::Value;
 use sfmtool_params::{
@@ -22,11 +26,12 @@ use sfmtool_params::{
 };
 use sfmtool_progress::Progress;
 
-use crate::context::{ObservedPhotographs, OpContext, Photographs};
+use crate::context::{OpContext, Resources};
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
 use crate::object::{ObjectType, ObjectValue, OutputValue};
 use crate::op::{Op, OpMeta};
+use crate::photographs::{note_region_reads, read_views};
 use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
 use crate::text::{OpText, VersionLabel};
 
@@ -105,6 +110,42 @@ fn version_label(title: &str) -> VersionLabel {
     VersionLabel::around(format!("{noun} of"), "")
 }
 
+/// How a normal step's progress is divided between reading the photographs and
+/// the step, as weights for [`Progress::split`]. They are even, because either
+/// can take longer: the read where every file is decoded, and the step where the
+/// cache holds them.
+const READ_AND_STEP: [f32; 2] = [1.0, 1.0];
+
+/// Runs `step` on `inputs`, which the op's check has taken, with the photographs
+/// of the images that the track observes, `in` or not. They are asked of the
+/// cache with one request, before the step starts, so a photograph that cannot be
+/// read fails the run with no work of the step done. Every other image is a
+/// one-pixel placeholder.
+fn load_and_run(
+    inputs: &TrackInputs,
+    ctx: &OpContext<'_>,
+    progress: &Progress<'_>,
+    step: impl FnOnce(
+        &[ProjectedImage<'_>],
+        &RegionPool,
+        &Progress<'_>,
+    ) -> Result<(EditableTrack, NormalReport), NormalError>,
+) -> Result<(TrackOutputs, NormalReport), OpError> {
+    progress.check_cancel()?;
+    let [p_read, p_step] = progress.split(READ_AND_STEP);
+    let images: Vec<usize> = (inputs.track.observations.iter())
+        .map(|observation| observation.image as usize)
+        .collect();
+    let read = read_views(ctx, &inputs.reconstruction.base, &images, &p_read)?;
+    progress.check_cancel()?;
+    let pool = RegionPool::for_kernel_call();
+    let turned = step(&read.views(), &pool, &p_step);
+    note_region_reads(&pool, &p_step);
+    let (track, report) = turned?;
+    let track = Arc::new(track);
+    Ok((TrackOutputs { track }, report))
+}
+
 /// Declares the op `$op` for a normal step: its id, title, doc,
 /// "good for" text, options struct and the core function it calls.
 macro_rules! normal_op {
@@ -119,7 +160,7 @@ macro_rules! normal_op {
             type Inputs = TrackInputs;
             type Outputs = TrackOutputs;
             type Values = NormalReport;
-            type Resources<'a> = ObservedPhotographs<'a>;
+            type Resources<'a> = ();
 
             fn meta() -> OpMeta {
                 OpMeta {
@@ -143,24 +184,20 @@ macro_rules! normal_op {
             fn run(
                 inputs: TrackInputs,
                 params: &$options,
-                ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
-                _ctx: &OpContext<'_>,
+                (): (),
+                ctx: &OpContext<'_>,
                 progress: &Progress<'_>,
             ) -> Result<(TrackOutputs, NormalReport), OpError> {
-                let (track, report) = $step(
-                    &inputs.track,
-                    &inputs.reconstruction,
-                    images,
-                    pool,
-                    params,
-                    progress,
-                )?;
-                Ok((
-                    TrackOutputs {
-                        track: Arc::new(track),
-                    },
-                    report,
-                ))
+                // A typed caller can run without a check, and what the check
+                // refuses is refused before a photograph is read.
+                <Self as Op>::check(&inputs, params)?;
+                load_and_run(&inputs, ctx, progress, |images, pool, progress| {
+                    let TrackInputs {
+                        track,
+                        reconstruction,
+                    } = &inputs;
+                    $step(track, reconstruction, images, pool, params, progress)
+                })
             }
 
             fn text(_params: &$options, report: &NormalReport) -> OpText {
@@ -213,25 +250,35 @@ normal_op!(
     masked_plane_normal
 );
 
-/// A member of the [`TrackNormal`] family: its op, and how a member's params
-/// become a configured op.
+/// A run of a member's op, from its params as JSON to its typed values.
+type RunMember = fn(
+    &Value,
+    TrackInputs,
+    &OpContext<'_>,
+    &Progress<'_>,
+) -> Result<(TrackOutputs, NormalReport), OpError>;
+
+/// A member of the [`TrackNormal`] family: its op, how a member's params
+/// become a configured op, and its op's run with typed inputs and values.
 #[derive(Clone, Copy)]
 pub struct TrackNormalMember {
     /// The member's op.
     pub op: &'static dyn DynOp,
     build: fn(&Value) -> Result<Box<dyn TrackNormal>, ParamsError>,
+    run: RunMember,
 }
 
 impl TrackNormalMember {
     /// The member of op `T`, whose params are its configured op.
     pub const fn of<T>(op: &'static T) -> Self
     where
-        T: Op,
+        T: Op<Inputs = TrackInputs, Outputs = TrackOutputs, Values = NormalReport>,
         T::Params: TrackNormal,
     {
         Self {
             op,
             build: build::<T>,
+            run: run::<T>,
         }
     }
 
@@ -242,6 +289,23 @@ impl TrackNormalMember {
     /// The [`ParamsError`] naming the param that is refused.
     pub fn build(&self, params: &Value) -> Result<Box<dyn TrackNormal>, ParamsError> {
         (self.build)(params)
+    }
+
+    /// Runs the member's op as [`DynOp::run`] does, for a caller that needs the
+    /// [`NormalReport`] itself: a [`DynRun`](crate::DynRun) holds it as JSON,
+    /// without the per-cell state of a masked-plane fit.
+    ///
+    /// # Errors
+    ///
+    /// As [`DynOp::run`].
+    pub fn run(
+        &self,
+        params: &Value,
+        inputs: TrackInputs,
+        ctx: &OpContext<'_>,
+        progress: &Progress<'_>,
+    ) -> Result<(TrackOutputs, NormalReport), OpError> {
+        (self.run)(params, inputs, ctx, progress)
     }
 }
 
@@ -259,6 +323,21 @@ where
     T::Params: TrackNormal,
 {
     Ok(Box::new(T::Params::from_value(params)?))
+}
+
+fn run<T>(
+    params: &Value,
+    inputs: TrackInputs,
+    ctx: &OpContext<'_>,
+    progress: &Progress<'_>,
+) -> Result<(TrackOutputs, NormalReport), OpError>
+where
+    T: Op<Inputs = TrackInputs, Outputs = TrackOutputs, Values = NormalReport>,
+{
+    let params = T::Params::from_value(params)?;
+    T::check(&inputs, &params)?;
+    let resources = T::Resources::for_run(ctx, T::run_reads(&params))?;
+    T::run(inputs, &params, resources, ctx, progress)
 }
 
 /// The family of the normal steps as an op choice: `track_normal`, whose

@@ -173,6 +173,7 @@ pub enum OpError {
     WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
     NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
     MissingResource { resource: Resource },
+    WorkspaceCache(WorkspaceCacheError), // sfmtool_core::workspace::cache's
     Cancelled,
     Normal(NormalError),
     RefineNormals(RefineNormalsError),
@@ -201,10 +202,15 @@ pub struct TrackNormalFamily; // OpFamily "track_normal", default masked_plane_n
 impl TrackNormalFamily {
     pub fn build(choice: &OpChoice<Self>) -> Result<Box<dyn TrackNormal>, OpError>;
 }
-pub struct TrackNormalMember { pub op: &'static dyn DynOp, /* build */ }
+pub struct TrackNormalMember { pub op: &'static dyn DynOp, /* build and run */ }
 impl TrackNormalMember {
-    pub const fn of<T: Op>(op: &'static T) -> Self where T::Params: TrackNormal;
+    pub const fn of<T>(op: &'static T) -> Self
+        where T: Op<Inputs = TrackInputs, Outputs = TrackOutputs, Values = NormalReport>,
+            T::Params: TrackNormal;
     pub fn build(&self, params: &Value) -> Result<Box<dyn TrackNormal>, ParamsError>;
+    // As DynOp::run, with typed inputs and values.
+    pub fn run(&self, params: &Value, inputs: TrackInputs, ctx: &OpContext<'_>,
+        progress: &Progress<'_>) -> Result<(TrackOutputs, NormalReport), OpError>;
 }
 
 // The ops: unit structs.
@@ -320,6 +326,7 @@ pub struct SiftIndexViewSourceOptions {
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
   | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
+  | `WorkspaceCache` | | all: a file that is not there or cannot be read, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
@@ -329,18 +336,32 @@ pub struct SiftIndexViewSourceOptions {
   [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
   op's port, from which a run can ask for photographs or the SIFT index as it works. A
   caller with photographs in memory makes one with
-  `WorkspaceCache::with_photographs`. Every op's `run` receives the context, and no
-  registered op reads through its cache: each reads the resources below, which the
-  surface prepares from that same cache.
-  [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes that ops read
-  through it instead of declaring resources.
-- **What a run reads besides its ports is a type.** `Op::Resources` names the
+  `WorkspaceCache::with_photographs`. Every op's `run` receives the context. The two
+  normal steps read through its cache and declare `()`. Refine All Normals and Expand
+  All Track Views read the resources below, which the surface prepares from that same
+  cache. [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes that every op
+  reads through the cache instead of declaring resources.
+- **An op that loads for itself asks for everything before it works.** Its `run` asks
+  the cache for the photographs with one `read_views`, which decodes in parallel those the
+  cache does not hold, and starts its kernel after that. So a photograph that is not
+  there fails the run at the cost of one look per file, before anything is decoded, and
+  with nothing of the kernel's work lost; and a run decodes each photograph at most once.
+  What fails is `OpError::WorkspaceCache`, which holds the cache's error, and a request
+  that was cancelled is `OpError::Cancelled`. The op divides its own `Progress`, half to
+  the read and half to the kernel, and writes the phases `decode images`, whose note says
+  how many photographs were read from disk and how many the cache already had, and
+  `read regions`, after the kernel, whose note says how the kernel's reads reached their
+  pixels. So a surface that runs it opens neither phase. The run asks the op's check
+  before it reads, because a typed caller of `Op::run` may not have. `read_views`
+  decodes in a parallel loop of its own, so such an op is not run from inside
+  another; Refine All Normals calls the core step of a point, not the op.
+- **What the caller prepares for a run is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives them as that type. The resources
   in the context it receives are private, so an op cannot read one it has not declared.
   `DynOp::reads`
   gives the same declaration as an `OpReads`, from which a caller knows what to
-  prepare: no photographs, those of the images that the replaced object
-  observes, or every image's; and whether to prepare the SIFT index. For a
+  prepare: no photographs, those of the images that the live points
+  observe, or every image's; and whether to prepare the SIFT index. For a
   reconstruction `PhotographScope::images` lists the images whose photographs
   a run reads, its pending edits included. The caller puts the resources in an
   `OpContext`, which starts with none. A run whose context lacks a resource the run
@@ -389,9 +410,9 @@ pub struct SiftIndexViewSourceOptions {
   hold what it found from one run to the next, and `OpContext` stays `Copy`. Expand
   All Track Views is the op that reads the SIFT index.
 - **The photographs and the region pool are a resource, not a port.** The
-  normal steps borrow each image's camera, pose and decoded photograph as a
-  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
-  decodes them and passes them with the run. The draft proposes an `ImageSet`
+  kernels borrow each image's camera, pose and decoded photograph as a
+  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so they
+  reach a run beside its ports, prepared by the caller or loaded by the op. The draft proposes an `ImageSet`
   port in their place.
 - **A run's values name points by their indexes in the reconstruction it
   returned.** For a `Next` that is the next version, and for an `Unchanged` the
@@ -483,7 +504,13 @@ its input track. Its params are the step's own options struct
 `Values`. Its check is the step's own check of its options and
 `track_normal_preconditions`: a track at the track stage with a finite patch
 frame and two `in` observations, each of whose observations names an image of
-the reconstruction. Its run calls the core step function. The masked-plane
+the reconstruction. Its run loads the photographs of the images that the
+track observes, `in` or not, through the workspace cache as it starts, and
+calls the core step function on them with a region pool of its own; every
+other image is a one-pixel placeholder. `TrackNormalMember::run` is a member's
+run from params as JSON to a typed `NormalReport`, which the viewer uses,
+since the values of a `DynRun` leave out the per-cell state it keeps for the
+next run. The masked-plane
 normal's `warm_start` is no param, so through `DynOp` it is always `None`; a
 typed caller that sets it gives the step its state. Its
 `report_cell_positions` is no param either, and through `DynOp` always
@@ -911,11 +938,20 @@ surfaces.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas; that every member,
+members in order, with consistent ports and params schemas, and that the normal steps declare no
+photographs; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
-is good for; that each normal op through `DynOp` gives the same track, its
-normal turned, and the same values as its core step called directly, the
-estimate of the expected kind, and values that fit its values schema; that a
+is good for; that each normal op, loading from the files of a workspace that holds the
+photographs of the track's images alone, gives the same track, its
+normal turned, and the same values bit for bit as its core step called directly
+on photographs decoded beforehand, the
+estimate of the expected kind, and values that fit its values schema, and that
+it does so on photographs the cache was given; that this run decodes each of
+those photographs once, in its first phase; that a photograph that is not there,
+supplied photographs that are not one per image and a cache of another workspace
+each fail the run with the cache's error, which is no refusal, before the step
+opens a phase; that a cancel before the run and one while it loads are both
+`OpError::Cancelled`; that a
 swapped or missing object and a bad, unknown or out-of-range param are refused
 by port or by path, on a normal op and on Refine All Normals; that Refine All
 Normals' op choice lists the two members with their schemas and defaults to

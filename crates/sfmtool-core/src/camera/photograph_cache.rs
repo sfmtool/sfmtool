@@ -367,6 +367,18 @@ pub struct PhotographCacheStats {
     pub build_reserved_bytes: u64,
 }
 
+impl PhotographCacheStats {
+    /// How full the cache is, as a phase note says it: `"cache 1.5 of 16.0 GiB"`.
+    pub fn occupancy(&self) -> String {
+        const GIB: f64 = (1u64 << 30) as f64;
+        format!(
+            "cache {:.1} of {:.1} GiB",
+            self.bytes as f64 / GIB,
+            self.budget_bytes as f64 / GIB
+        )
+    }
+}
+
 /// How a [`PhotographCache::get_many`] call's photographs were found. The five
 /// counts add up to the number of paths asked for. For photographs outside
 /// every workspace, or with no side over
@@ -390,6 +402,26 @@ pub struct GetManyTally {
     pub reused: usize,
     /// Could not be read, decoded or made, now or when last tried.
     pub unreadable: usize,
+}
+
+/// The counts of what was read, as a phase note gives them: `"3 read from disk,
+/// 5 reused from the cache, 2 read from mip level files, 1 mipmaps made"`, each
+/// of the last two only when it is not 0. `unreadable` is not among them.
+impl std::fmt::Display for GetManyTally {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} read from disk, {} reused from the cache",
+            self.read, self.reused
+        )?;
+        if self.from_mipmaps > 0 {
+            write!(f, ", {} read from mip level files", self.from_mipmaps)?;
+        }
+        if self.mipmaps_made > 0 {
+            write!(f, ", {} mipmaps made", self.mipmaps_made)?;
+        }
+        Ok(())
+    }
 }
 
 /// What [`PhotographCache::build_mipmaps`] did for each path it was given,

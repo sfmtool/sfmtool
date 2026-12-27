@@ -8,6 +8,7 @@ use std::fmt;
 use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
 use sfmtool_core::bench::{EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError};
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
+use sfmtool_core::workspace::cache::WorkspaceCacheError;
 use sfmtool_params::{ParamPath, ParamsError};
 use sfmtool_progress::Cancelled;
 
@@ -52,6 +53,11 @@ pub enum OpError {
         /// The resource.
         resource: Resource,
     },
+    /// The workspace's cache could not answer what the op asked it for, such
+    /// as a photograph that is not there. Never
+    /// [`WorkspaceCacheError::Cancelled`], which converts to
+    /// [`OpError::Cancelled`].
+    WorkspaceCache(WorkspaceCacheError),
     /// The run was asked to stop, and it did, so it wrote nothing. Every
     /// op's own cancelled error converts to this one.
     Cancelled,
@@ -104,7 +110,8 @@ impl OpError {
     /// Whether the op refused the request, its settings or its inputs, or a
     /// run of them that would need too much memory: the same request is refused
     /// again until one of them changes. `false` for a run that failed or was
-    /// cancelled, and for views or a resource that the surface did not prepare.
+    /// cancelled, for views or a resource that the surface did not prepare, and
+    /// for what the workspace's cache could not answer.
     ///
     /// The kind alone decides, not when the run found it: Refine All Normals
     /// refuses some settings only once it knows the photographs' channels.
@@ -115,7 +122,9 @@ impl OpError {
             | OpError::WrongObjectType { .. }
             | OpError::NoSuchPoint { .. }
             | OpError::NoViewSource { .. } => true,
-            OpError::MissingResource { .. } | OpError::Cancelled => false,
+            OpError::MissingResource { .. } | OpError::WorkspaceCache(_) | OpError::Cancelled => {
+                false
+            }
             OpError::Normal(e) => match e {
                 NormalError::ClusterStage
                 | NormalError::NoPatchFrame
@@ -216,6 +225,7 @@ impl fmt::Display for OpError {
                 f,
                 "the operation reads the {resource}, and the run was given none"
             ),
+            OpError::WorkspaceCache(e) => e.fmt(f),
             OpError::Cancelled => write!(
                 f,
                 "the operation was asked to stop before it had an answer, so nothing was written"
@@ -244,6 +254,15 @@ impl From<ParamsError> for OpError {
 impl From<Cancelled> for OpError {
     fn from(_: Cancelled) -> Self {
         OpError::Cancelled
+    }
+}
+
+impl From<WorkspaceCacheError> for OpError {
+    fn from(e: WorkspaceCacheError) -> Self {
+        match e {
+            WorkspaceCacheError::Cancelled => OpError::Cancelled,
+            e => OpError::WorkspaceCache(e),
+        }
     }
 }
 
@@ -383,6 +402,10 @@ mod tests {
             OpError::MissingResource {
                 resource: Resource::Photographs,
             },
+            OpError::WorkspaceCache(WorkspaceCacheError::SuppliedPhotographs {
+                photographs: 1,
+                images: 2,
+            }),
             OpError::RefineNormals(RefineNormalsError::Photograph(photograph())),
             OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(photograph())),
             OpError::Normal(NormalError::Photograph(photograph())),

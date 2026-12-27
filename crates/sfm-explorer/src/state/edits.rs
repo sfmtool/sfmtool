@@ -612,25 +612,6 @@ pub(crate) fn note_region_reads(
     progress_note!(phase, "{}", pool.stats());
 }
 
-/// Bytes in a GiB, for the cache occupancy in the `decode images` note and
-/// the cluster-patches build's `read photographs` note.
-pub(crate) const GIB: f64 = (1u64 << 30) as f64;
-
-/// The out-of-core photographs a `get_many` read from their mip level files
-/// and the mipmaps it made, for the `decode images` and `read photographs`
-/// notes: `, {f} read from mip level files, {m} mipmaps made`, each part only
-/// when it is not 0, so a read of in-core photographs alone adds nothing.
-pub(crate) fn mipmap_counts(tally: &sfmtool_core::camera::GetManyTally) -> String {
-    let mut counts = String::new();
-    if tally.from_mipmaps > 0 {
-        counts += &format!(", {} read from mip level files", tally.from_mipmaps);
-    }
-    if tally.mipmaps_made > 0 {
-        counts += &format!(", {} mipmaps made", tally.mipmaps_made);
-    }
-    counts
-}
-
 impl ViewSources {
     /// The images whose photographs this reads, in index order: every image
     /// but the placeholders.
@@ -672,7 +653,7 @@ impl ViewSources {
         let read = (self.cache)
             .read_views(&self.recon, &self.images, &phase)
             .map_err(refusal_sentence)?;
-        progress_note!(phase, "{}, {}", found_counts(&read), self.occupancy());
+        progress_note!(phase, "{}, {}", read.tally(), self.occupancy());
         Ok(read)
     }
 
@@ -702,38 +683,18 @@ impl ViewSources {
         if read.wrong_size_count() > 0 {
             left_out += &format!(", {} not their camera's size", read.wrong_size_count());
         }
-        progress_note!(
-            phase,
-            "{}, {left_out}, {}",
-            found_counts(&read),
-            self.occupancy()
-        );
+        progress_note!(phase, "{}, {left_out}, {}", read.tally(), self.occupancy());
         Ok(read)
     }
 
     fn occupancy(&self) -> String {
-        let stats = self.cache.stats().photographs;
-        format!(
-            "cache {:.1} of {:.1} GiB",
-            stats.bytes as f64 / GIB,
-            stats.budget_bytes as f64 / GIB
-        )
+        self.cache.stats().photographs.occupancy()
     }
-}
-
-fn found_counts(read: &ReadViews) -> String {
-    let tally = read.tally();
-    format!(
-        "{} read from disk, {} reused from the cache{}",
-        tally.read,
-        tally.reused,
-        mipmap_counts(tally)
-    )
 }
 
 /// Why a step's photographs, or the SIFT index it reads, could not be had, as
 /// the sentence its refusal ends in.
-fn refusal_sentence(error: WorkspaceCacheError) -> String {
+pub(crate) fn refusal_sentence(error: WorkspaceCacheError) -> String {
     match error {
         WorkspaceCacheError::Photograph { image, .. } => format!("Cannot read {image}."),
         WorkspaceCacheError::PhotographSize {

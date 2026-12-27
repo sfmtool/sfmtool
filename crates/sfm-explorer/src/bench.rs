@@ -46,14 +46,15 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::readable::Readable;
 use sfmtool_core::EditedReconstruction;
+use sfmtool_ops::{OpContext, OpError, TrackInputs};
 
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
 use crate::click::{Click, RowClick};
-use crate::normal_step::{is_cancelled, NormalStep};
+use crate::normal_step::NormalStep;
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
-use crate::state::edits::{note_region_reads, version_before, DECODE_AND_STEP};
+use crate::state::edits::{note_region_reads, refusal_sentence, version_before, DECODE_AND_STEP};
 use crate::state::AppState;
 
 pub(crate) mod geometry;
@@ -3180,13 +3181,19 @@ impl AppState {
 
     /// A normal step itself, as a function of the `Progress` it reports
     /// through. Crate-visible for the reason [`AppState::bench_fit_job`] is.
+    ///
+    /// The job runs the step's op, which asks the node's workspace cache for the
+    /// photographs of the images the track observes, so nothing is prepared
+    /// here but the op's inputs.
     pub(crate) fn bench_normal_job(
         &mut self,
         id: ReconId,
         label: &str,
         step: NormalStep,
     ) -> Result<Job, String> {
-        let (edited, track, sources) = self.bench_photometric_inputs(id, label)?;
+        let (index, track) = self.bench_track_to_read(id, label)?;
+        let edited = self.scene[index].edited().clone();
+        let cache = self.workspace_cache(&edited.base.workspace_dir);
         let label = label.to_string();
         // Masked Plane Normal starts from the state the track's last one left,
         // where the track is still where that one left it, and replaces it
@@ -3197,30 +3204,19 @@ impl AppState {
             .takes_masked_plane_state()
             .then(|| states.for_track(id, &label, &track))
             .flatten();
+        let inputs = TrackInputs {
+            track,
+            reconstruction: Arc::new(edited),
+        };
         Ok(Box::new(move |progress| {
-            let failed = |e: &dyn std::fmt::Display| {
-                Finished::Failed(format!("Cannot {} {label}: {e}", step.verb()))
-            };
-            if progress.is_cancelled() {
-                return Finished::Cancelled;
-            }
-            let [p_decode, p_work] = progress.split(DECODE_AND_STEP);
-            let decoded = match sources.decode(&p_decode) {
-                Ok(decoded) => decoded,
-                Err(_) if progress.is_cancelled() => return Finished::Cancelled,
-                Err(e) => return failed(&e),
-            };
-            if progress.is_cancelled() {
-                return Finished::Cancelled;
-            }
-            let views = decoded.views();
-            let pool = RegionPool::for_kernel_call();
-            let outcome = step.run(&track, &edited, &views, &pool, warm_start, &p_work);
-            note_region_reads(&p_work, &pool);
-            match outcome {
-                Err(e) if is_cancelled(&e) => Finished::Cancelled,
-                Err(e) => failed(&e),
-                Ok((turned, report)) => {
+            let failed =
+                |why: String| Finished::Failed(format!("Cannot {} {label}: {why}", step.verb()));
+            match step.run(inputs, warm_start, &OpContext::new(&cache), progress) {
+                Err(OpError::Cancelled) => Finished::Cancelled,
+                Err(OpError::WorkspaceCache(e)) => failed(refusal_sentence(e)),
+                Err(e) => failed(e.to_string()),
+                Ok((outputs, report)) => {
+                    let turned = Arc::unwrap_or_clone(outputs.track);
                     if let NormalEstimate::MaskedPlane(fit) = &report.estimate {
                         states.keep(id, &label, &turned, fit.state.clone());
                     }
@@ -3251,19 +3247,28 @@ impl AppState {
         ),
         String,
     > {
+        let (_, track) = self.bench_track_to_read(id, label)?;
+        let track = Arc::unwrap_or_clone(track);
+        let (edited, sources) = self.track_photometric_inputs(id, &track)?;
+        Ok((edited, track, sources))
+    }
+
+    /// The node's index in the scene and the track called `label` on its bench,
+    /// for a step that reads its photographs. Refused while a background task
+    /// holds the node.
+    fn bench_track_to_read(
+        &self,
+        id: ReconId,
+        label: &str,
+    ) -> Result<(usize, Arc<EditableTrack>), String> {
         if let Some(why) = self.busy_refusal(id) {
             return Err(why);
         }
         let index = self.node_index(id)?;
-        let node = &self.scene[index];
-        let track = node
-            .history
-            .current_bench()
+        let track = (self.scene[index].history.current_bench())
             .track(label)
             .ok_or_else(|| self.no_such_track(id, label))?;
-        let track = (**track).clone();
-        let (edited, sources) = self.track_photometric_inputs(id, &track)?;
-        Ok((edited, track, sources))
+        Ok((index, Arc::clone(track)))
     }
 
     /// The geometry search can match any image of the node, unlike an

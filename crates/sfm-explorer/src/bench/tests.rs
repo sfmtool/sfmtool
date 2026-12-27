@@ -1452,6 +1452,29 @@ fn a_photometric_step_decodes_on_the_worker() {
     assert!(rows[0].1.contains("Cannot read"), "{rows:?}");
 }
 
+/// A normal step's op loads the photographs on the worker, and one that cannot
+/// be read fails the task with the sentence every photometric step has for it,
+/// led by what the step set out to do. No version is pushed.
+#[test]
+fn a_normal_step_fails_on_the_worker_for_a_photograph_it_cannot_read() {
+    use super::NormalStep;
+    let (mut state, id) = state();
+    let label = put_on_bench(&mut state, id);
+    state.photographs.clear();
+    let name = state.scene[0].recon().image_set.images[0].name.clone();
+    let before = versions(&state, id);
+    for step in [NormalStep::grown_plane(), NormalStep::masked_plane()] {
+        state.action_log.clear();
+        let expected = format!("Cannot {} {label}: Cannot read {name}.", step.verb());
+        let started = state.start_bench_normal(id, &label, step);
+        started.expect("the start reads no photograph");
+        assert!(state.running_tasks().next().is_some());
+        state.finish_background_tasks();
+        assert_eq!(rows(&state), vec![(Kind::Bench, expected)]);
+        assert_eq!(versions(&state, id), before);
+    }
+}
+
 // ── A report that comes home late ───────────────────────────────────────
 
 #[test]
@@ -2448,13 +2471,14 @@ fn a_rebench_drops_a_bitmap_its_kept_reference_row_no_longer_matches() {
     assert_eq!(outcome(&sighted), (false, Some(r)));
 }
 
-/// A bench step makes the region pool for its kernel call, and its `read
-/// regions` note counts how the call's reads reached their pixels. The grown
+/// A normal step's `decode images` note says that its photographs were found in
+/// the viewer's cache. The step makes the region pool for its kernel call, and
+/// its `read regions` note counts how the call's reads reached their pixels. The grown
 /// plane reads every view of the fixture's track through copied regions, which
 /// the pool of `RegionPool::for_kernel_call` holds, so the note counts region
 /// pyramids and no read on tiles.
 #[test]
-fn a_bench_step_notes_how_its_reads_reached_their_pixels() {
+fn a_normal_step_notes_how_its_reads_reached_their_pixels() {
     let (mut state, id) = state();
     let label = put_on_bench(&mut state, id);
     let job = state
@@ -2466,8 +2490,14 @@ fn a_bench_step_notes_how_its_reads_reached_their_pixels() {
         matches!(finished, Finished::BenchTrack { .. }),
         "the step turned the track"
     );
-    let note = crate::test_support::phase_note(&collector.take(), "read regions")
-        .expect("a read regions note");
+    let detail = collector.take();
+    let decoded = crate::test_support::phase_note(&detail, "decode images").expect("a note");
+    assert!(
+        decoded.starts_with("0 read from disk, 3 reused from the cache, cache "),
+        "{decoded}"
+    );
+    let note =
+        crate::test_support::phase_note(&detail, "read regions").expect("a read regions note");
     let counts: Vec<u64> = note
         .split(", ")
         .map(|part| {

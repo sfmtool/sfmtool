@@ -21,8 +21,9 @@ The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
 the index of its images, which it builds where it is missing. Every op's run receives
-the cache in its context ([ops.md](../ops.md)), and none reads through it yet. This draft
-proposes the rest, that ops load through the cache in place of their declarations, and
+the cache in its context ([ops.md](../ops.md)), and the two normal steps load their
+photographs through it. This draft
+proposes the rest, that every op loads through the cache in place of its declarations, and
 that the cluster patches join it.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
@@ -330,7 +331,8 @@ four things:
   [open question](#open-questions).
 
 **Which form each op would use.** Of the five registered ops, the four that read
-photographs know which before they work, and today get them all before `run`:
+photographs know which before they work. The normal steps load them so, and the other two
+get them all before `run` today:
 
 | Op | Photographs | Form |
 |----|-------------|------|
@@ -535,7 +537,8 @@ What is kept, and how:
   `OpError::Cancelled`. Python would raise the same exceptions from it.
   `OpError` is `Clone` and `PartialEq` and `KdfError` is neither, so the
   variant needs a form of `KdfError` that is, such as its kind, the kind of the
-  I/O error where it holds one, and its message.
+  I/O error where it holds one, and its message. This is built, as
+  `OpError::WorkspaceCache`.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 
@@ -1702,7 +1705,7 @@ Each step is one PR and leaves every surface working.
    [workspace-cache.md](../core/workspace/workspace-cache.md#photographs-that-are-not-files)
    describe: every surface passes a `WorkspaceCache` in `OpContext` beside the resources it
    prepares, and `Op::run` receives the context beside its resources. No op reads through
-   the cache yet. What was built differs from the sketches here in three points. `stats`
+   the cache in that step. What was built differs from the sketches here in three points. `stats`
    counts the distinct photographs decoded whole, and not those asked for
    ([above](#knowing-in-advance-what-an-op-reads)). `with_photographs` refuses a
    reconstruction whose count of images is not that of the photographs, and
@@ -1711,7 +1714,15 @@ Each step is one PR and leaves every surface working.
    ignored them.
 6. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`, at its
-   start. A test checks that the results equal the ones before.
+   start. A test checks that the results equal the ones before. The normal steps are
+   built, as [ops.md](../ops.md) describes; the other two are not. What was built for them
+   differs from the sketches here in three points. Their `run` asks the op's check itself
+   before it reads, since the viewer calls a typed `run` with the masked plane's
+   `warm_start`, and no check has come first there. `TrackNormalMember::run` was added,
+   because the viewer keeps the fit's per-cell state, which a `DynRun`'s values leave out.
+   And the viewer words a failed read with its own sentence for every step, in place of
+   the `OpError`'s. Refine All Normals calls the core step of each point and not the op, so
+   it still reads the photographs that its surface prepared, once for the run.
 7. **Remove the declarations**: `Op::Resources`, `Op::run_reads`, `Resources`,
    `OpReads`, `Resource`, `DynOp::reads`, `DynOp::run_reads`,
    `OpContext::with_photographs`, `OpContext::with_sift_index` and
