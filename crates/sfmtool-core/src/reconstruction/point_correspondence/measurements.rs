@@ -71,7 +71,8 @@ pub struct MeasurementConflict {
 /// A row with an absent endpoint does not say which measurement it is, so it
 /// is a repeat only of an earlier row equal to it in every column. Rows of one
 /// input are never compared with each other, so an input that states a length
-/// twice keeps both rows. A stated length is a physical one in its row's own
+/// twice keeps both rows, also where the first of them gave its length to an
+/// earlier row. A stated length is a physical one in its row's own
 /// unit, so it is copied whatever `world_space_unit` the inputs declare.
 ///
 /// # Errors
@@ -121,10 +122,22 @@ pub fn merge_measurements(
                 added.push((Some(pixels), row));
                 continue;
             };
-            let repeats = |&i: &usize| same_length(&kept[i].1, &row);
-            if row.distance.is_none() || earlier.iter().any(repeats) {
+            if row.distance.is_none() {
                 merged.repeated += 1;
-            } else if let Some(&i) = earlier.iter().find(|&&i| kept[i].1.distance.is_some()) {
+                continue;
+            }
+            // An earlier row that this input gave its length to states one of
+            // this input's own lengths, so it is not compared.
+            let others: Vec<usize> = earlier
+                .iter()
+                .copied()
+                .filter(|&i| kept[i].0 != recon_idx)
+                .collect();
+            if others.is_empty() {
+                added.push((Some(pixels), row));
+            } else if others.iter().any(|&i| same_length(&kept[i].1, &row)) {
+                merged.repeated += 1;
+            } else if let Some(&i) = others.iter().find(|&&i| kept[i].1.distance.is_some()) {
                 merged.conflicts.push(MeasurementConflict {
                     recon_idx,
                     left_out: row,
@@ -132,7 +145,7 @@ pub fn merge_measurements(
                     kept: kept[i].1.clone(),
                 });
             } else {
-                let (stated_by, first) = &mut kept[earlier[0]];
+                let (stated_by, first) = &mut kept[others[0]];
                 *stated_by = recon_idx;
                 first.distance = row.distance;
                 first.unit = row.unit;

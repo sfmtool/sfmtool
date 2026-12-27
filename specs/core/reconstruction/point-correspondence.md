@@ -223,7 +223,8 @@ Errors are a `MergePointsAndTracksError`, raised as `ValueError` by the
 binding. `ReconstructionIndexOutOfRange`, `ImageIndexOutOfRange` and
 `PointIndexOutOfRange` name an entry of `image_mapping` or
 `correspondence_groups` that refers to a reconstruction, image or point that
-does not exist. `MissingKeypoints` names an input without inline keypoints.
+does not exist. `MissingKeypoints` and `FeatureIndexCount` name an input
+without an inline keypoint or a feature index for each observation.
 Because the merge keys observations on `(image, feature_index)`
 identity, `embedded_patches` inputs are **rejected** with `EmbeddedPatches` —
 they have no feature indexes, and substituting a placeholder would collapse

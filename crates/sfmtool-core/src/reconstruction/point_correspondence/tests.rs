@@ -634,6 +634,31 @@ fn test_merge_takes_the_first_reading_at_the_merged_keypoint() {
 }
 
 #[test]
+fn test_merge_rejects_columns_of_another_length() {
+    let error = |a: &SfmrReconstruction, b: &SfmrReconstruction, mapping: &[_]| {
+        merge_points_and_tracks(&[a, b], &[], mapping).err()
+    };
+    let (a, mut b, mapping) = two_demo_copies();
+    let count = b.point_set.tracks.len();
+    b.point_set.keypoints_xy = Some(ndarray::Array2::zeros((count, 1)));
+    assert_eq!(
+        error(&a, &b, &mapping),
+        Some(MergePointsAndTracksError::MissingKeypoints { recon_idx: 1 })
+    );
+
+    let (a, mut b, mapping) = two_demo_copies();
+    feature_indexes_mut(&mut b).pop();
+    assert_eq!(
+        error(&a, &b, &mapping),
+        Some(MergePointsAndTracksError::FeatureIndexCount {
+            recon_idx: 1,
+            num_feature_indexes: count - 1,
+            observation_count: count,
+        })
+    );
+}
+
+#[test]
 fn test_merge_rejects_an_input_without_keypoints() {
     let (a, mut b, mapping) = two_demo_copies();
     b.point_set.keypoints_xy = None;

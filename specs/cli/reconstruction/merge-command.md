@@ -110,14 +110,13 @@ name.
    refinement fails does.
 7. **Combine tracks** — Build the final unified track data. Where an input
    carries [observation readings](../../formats/sfmr-file-format.md#observation-readings-optional),
-   each merged observation takes the row of the first of those inputs that
-   holds it at its merged keypoint, since the merge renders nothing, with
+   each merged observation takes the row of the first input that holds it at
+   its merged keypoint, among the inputs whose readings stand under the
+   options of the first input that has readings. The merge renders nothing,
+   and a reading describes a render at one keypoint, so an observation that no
+   such input holds at that keypoint is not measured. The row has
    its two scores cleared to `NaN`, since they were read against an input
-   point's stored bitmap and the merged file stores none of those bitmaps; an
-   observation is not measured where no input that has readings holds it at
-   that keypoint, since a reading describes a render at one keypoint, or where
-   that input's readings stand under other options than the first input's that
-   has them.
+   point's stored bitmap and the merged file stores none of those bitmaps.
 8. **Score the points** — Each point's RMS reprojection error is computed
    over its merged track at the refined poses (`recompute_point_errors`),
    replacing the average of the merged points' stored errors that step 5

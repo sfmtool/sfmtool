@@ -122,6 +122,31 @@ fn a_row_with_no_length_takes_a_later_inputs() {
 }
 
 #[test]
+fn a_second_length_of_the_input_that_filled_a_row_is_kept() {
+    let a = row([Some((1, 1.0)), Some((2, 2.0))], None, Metre, "a");
+    let ends = [Some((0, 1.0)), Some((1, 2.0))];
+    for second in [1.0, 1.1] {
+        let merged = merge(
+            std::slice::from_ref(&a),
+            &[
+                row(ends, Some(1.0), Metre, "first time"),
+                row(ends, Some(second), Metre, "second time"),
+            ],
+        );
+        let merged_ends = [Some((1, 1.0)), Some((2, 2.0))];
+        assert_eq!(
+            rows(&merged),
+            [
+                row(merged_ends, Some(1.0), Metre, "a"),
+                row(merged_ends, Some(second), Metre, "second time"),
+            ]
+        );
+        assert_eq!(merged.repeated, 1);
+        assert!(merged.conflicts.is_empty());
+    }
+}
+
+#[test]
 fn a_row_with_an_absent_endpoint_repeats_only_an_equal_row() {
     let a = row([Some((1, 1.0)), None], Some(1.0), Metre, "a");
     let same = row([Some((0, 1.0)), None], Some(1.0), Metre, "a");

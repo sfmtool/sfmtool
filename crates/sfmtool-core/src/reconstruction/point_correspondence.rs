@@ -301,9 +301,11 @@ pub struct MergedPointsAndTracks {
 /// [`MergePointsAndTracksError::ImageIndexOutOfRange`] and
 /// [`MergePointsAndTracksError::PointIndexOutOfRange`] when `image_mapping` or
 /// `correspondence_groups` names a reconstruction, image or point that does
-/// not exist; [`MergePointsAndTracksError::MissingKeypoints`] when an input does
-/// not have an inline keypoint for each observation; and [`MergePointsAndTracksError::EmbeddedPatches`] when
-/// an input reconstruction is `embedded_patches`. Merge keys observations on
+/// not exist; [`MergePointsAndTracksError::FeatureIndexCount`] and
+/// [`MergePointsAndTracksError::MissingKeypoints`] when an input does not have
+/// a feature index or an inline keypoint for each observation; and
+/// [`MergePointsAndTracksError::EmbeddedPatches`] when an input reconstruction
+/// is `embedded_patches`. Merge keys observations on
 /// `(image, feature_index)` identity, which an `embedded_patches`
 /// reconstruction has no feature index to provide; merging those is not
 /// supported.
@@ -331,16 +333,23 @@ pub fn merge_points_and_tracks(
     // embedded_patches up front rather than silently substituting a placeholder
     // feature index (which would collapse distinct observations in an image).
     for (recon_idx, recon) in reconstructions.iter().enumerate() {
-        if recon.feature_indexes().is_none() {
+        let Some(feature_indexes) = recon.feature_indexes() else {
             return Err(MergePointsAndTracksError::EmbeddedPatches {
                 recon_idx,
                 feature_source: recon.feature_source().to_string(),
             });
-        }
+        };
         let observation_count = recon.point_set.tracks.len();
+        if feature_indexes.len() != observation_count {
+            return Err(MergePointsAndTracksError::FeatureIndexCount {
+                recon_idx,
+                num_feature_indexes: feature_indexes.len(),
+                observation_count,
+            });
+        }
         if recon
             .keypoints_xy()
-            .is_none_or(|xy| xy.nrows() != observation_count)
+            .is_none_or(|xy| xy.dim() != (observation_count, 2))
         {
             return Err(MergePointsAndTracksError::MissingKeypoints { recon_idx });
         }
@@ -721,6 +730,12 @@ pub enum MergePointsAndTracksError {
         recon_idx: usize,
         feature_source: String,
     },
+    /// An input has another number of feature indexes than observations.
+    FeatureIndexCount {
+        recon_idx: usize,
+        num_feature_indexes: usize,
+        observation_count: usize,
+    },
     /// An input `sift_files` reconstruction does not carry an inline keypoint
     /// for each observation, as a version 16 file whose `.sift` files could
     /// not supply them does not.
@@ -764,6 +779,15 @@ impl std::fmt::Display for MergePointsAndTracksError {
                 f,
                 "merge_points_and_tracks is not supported for embedded_patches \
                  reconstructions (reconstruction {recon_idx} is {feature_source})"
+            ),
+            Self::FeatureIndexCount {
+                recon_idx,
+                num_feature_indexes,
+                observation_count,
+            } => write!(
+                f,
+                "reconstruction {recon_idx} has {num_feature_indexes} feature indexes for \
+                 {observation_count} observations"
             ),
             Self::MissingKeypoints { recon_idx } => write!(
                 f,
