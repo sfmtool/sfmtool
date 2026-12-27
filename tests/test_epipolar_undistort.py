@@ -382,37 +382,58 @@ def test_sweep_undistort_draws_through_the_command(kerry_park_workspace, tmp_pat
     assert read_image_rgb(out).shape == (480, 480, 3)
 
 
+def _pinhole(focal: float) -> CameraIntrinsics:
+    """A 200 x 200 pinhole camera."""
+    parameters = {"focal_length_x": focal, "focal_length_y": focal}
+    parameters |= {"principal_point_x": 100.0, "principal_point_y": 100.0}
+    return CameraIntrinsics("PINHOLE", 200, 200, parameters)
+
+
+def _draw_pair(pinholes, quaternions_wxyz, translations, points):
+    """The two pictures `_draw_undistorted` makes of one feature pair on black
+    images, its marker and lines in red."""
+    recon = SimpleNamespace(
+        quaternions_wxyz=np.array(quaternions_wxyz),
+        translations=np.array(translations),
+    )
+    poses = display._PairPoses.from_recon(recon, 0, 1)
+    images = [np.zeros((200, 200, 3), dtype=np.uint8) for _ in pinholes]
+    display._draw_undistorted(
+        *images, *pinholes, poses, *points, [(255, 0, 0)], 1, 1, draw_lines=True
+    )
+    return images
+
+
 def test_a_line_passes_through_its_point_when_the_scales_differ():
     """The marker and the line are on the pixel that covers the point, also
     when one picture shows the scene at four times the scale of the other."""
-    pinholes = [
-        CameraIntrinsics(
-            "PINHOLE",
-            200,
-            200,
-            {
-                "focal_length_x": f,
-                "focal_length_y": f,
-                "principal_point_x": 100.0,
-                "principal_point_y": 100.0,
-            },
-        )
-        for f in (100.0, 400.0)
-    ]
-    # Image 2 is to the side of image 1, so the epipolar lines are rows.
-    poses = display._PairPoses.from_recon(
-        SimpleNamespace(
-            quaternions_wxyz=np.array([[1.0, 0.0, 0.0, 0.0]] * 2),
-            translations=np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]),
-        ),
-        0,
-        1,
-    )
-    images = [np.zeros((200, 200, 3), dtype=np.uint8) for _ in pinholes]
     points = [np.array([[120.5, 110.5]]), np.array([[60.5, 142.5]])]
-    color = (255, 0, 0)
-    display._draw_undistorted(
-        *images, *pinholes, poses, *points, [color], 1, 1, draw_lines=True
+    # Image 2 is to the side of image 1, so the epipolar lines are rows.
+    images = _draw_pair(
+        [_pinhole(100.0), _pinhole(400.0)],
+        [[1.0, 0.0, 0.0, 0.0]] * 2,
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        points,
     )
     for image, point in zip(images, points):
         assert np.flatnonzero(image[:, 5, 0]).tolist() == [int(point[0, 1])]
+
+
+def test_images_with_one_camera_centre_have_no_lines():
+    """The poses give a baseline of rounding error, whose lines would mean
+    nothing; the markers are drawn."""
+    centre = np.array([1.3, -2.7, 0.9])
+    rotations = [
+        RotQuaternion.from_wxyz_array(np.array(q) / np.linalg.norm(q))
+        for q in ([1.0, 0.1, 0.2, -0.1], [1.0, 0.1, 0.35, -0.05])
+    ]
+    images = _draw_pair(
+        [_pinhole(150.0)] * 2,
+        [q.to_wxyz_array() for q in rotations],
+        [-q.to_rotation_matrix() @ centre for q in rotations],
+        [np.array([[120.5, 110.5]]), np.array([[60.5, 90.5]])],
+    )
+    for image, (x, y) in zip(images, ((120, 110), (60, 90))):
+        assert image[y, x, 0] == 255
+        rows, columns = np.nonzero(image[:, :, 0])
+        assert np.abs(rows - y).max() <= 1 and np.abs(columns - x).max() <= 1

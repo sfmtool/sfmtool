@@ -28,6 +28,11 @@ from ._common import get_color_palette
 from ._rectification import compute_stereo_rectification
 
 
+# Camera centres closer than this have no epipolar geometry, as for the curves of
+# `epipolar_curves`.
+_MIN_BASELINE = 1e-9
+
+
 def _draw_epipolar_line(
     image: np.ndarray,
     line: np.ndarray,
@@ -48,7 +53,8 @@ def _draw_epipolar_line(
     else:
         ends = [(-(b * y + c) / a, y) for y in (0, h - 1)]
         across, size = [x for x, _ in ends], w
-    if max(across) < 0 or min(across) > size - 1:
+    # The outer halves of the border pixels are inside the image.
+    if max(across) < -0.5 or min(across) > size - 0.5:
         return
     start, end = [(int(round(x)), int(round(y))) for x, y in ends]
     cv2.line(image, start, end, color, thickness)
@@ -183,8 +189,8 @@ class _UndistortedView:
     """One image with its lens distortion removed, as `--undistort` draws it.
 
     `intrinsics` are the image's own, with its intrinsic adjustment applied.
-    `pinhole` is the camera of the undistorted picture, made from the camera
-    the image shares with others, as `sfm undistort` makes it.
+    `pinhole` is the camera of the undistorted picture, made by
+    `_undistorted_camera` from the camera the image shares with others.
     """
 
     intrinsics: CameraIntrinsics
@@ -562,8 +568,12 @@ def _draw_undistorted(
     """Draw features and straight epipolar lines on an undistorted pair.
 
     `pts1` and `pts2` are feature positions in the undistorted images, whose
-    cameras are `pinhole1` and `pinhole2`.
+    cameras are `pinhole1` and `pinhole2`. Two images with one camera centre,
+    such as tiles of a panorama, have no epipolar lines, so none is drawn.
     """
+    baseline = np.linalg.norm(poses.R1.T @ poses.t1 - poses.R2.T @ poses.t2)
+    draw_lines = draw_lines and baseline >= _MIN_BASELINE
+
     from ..feature_match._geometry import get_fundamental_matrix
 
     F_undist = get_fundamental_matrix(

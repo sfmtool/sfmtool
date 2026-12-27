@@ -128,7 +128,9 @@ drawn, since each needs a perspective image.
 
 `--undistort` warps each photograph to a pinhole camera of the same size,
 resampling bilinearly, and draws the features and the straight epipolar lines
-of the fundamental matrix of the two pinhole cameras.
+of the fundamental matrix of the two pinhole cameras. Two images with the same
+camera centre, such as tiles of one panorama, have no epipolar lines, so only
+their features are drawn, as in the default mode.
 
 | Camera | Pinhole of the picture |
 |--------|------------------------|
