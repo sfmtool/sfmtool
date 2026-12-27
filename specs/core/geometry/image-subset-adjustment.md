@@ -516,8 +516,8 @@ random one that happens to hold them. On the backyard capture, whose last eight
 images have 27 to 42 observations each, a spread subset of 16 images leaves 22.5
 of the 26 fitting against 25.9 with a random one, though none of its fitting
 images is badly placed. Those images end `Unconstrained` or `Stuck` and are
-[carried](#the-carried-poses), and their points are `Kept`, so the report names them. At very
-small sizes many fitting images are still badly placed, 6.2 per run at 2 frames
+[carried](#the-carried-poses), and their points are `Kept`, so the report names
+them. At very small sizes many fitting images are still badly placed, 6.2 per run at 2 frames
 of the rig capture, with either kind of subset
 ([measurements](image-subset-adjustment-measurements.md#the-spread-choice)).
 
@@ -656,7 +656,8 @@ state, `quaternions_wxyz`, `translations`, `points` and `point_at_infinity`;
 `consensus_start` and `inclusion` as `bundle_adjust_in_passes` returns them;
 `sigma_px` and `placement_sigma_px`; `refined`, as `refine_image_poses` returns
 it; `carried` (an index array), the images whose pose is
-[carried](#the-carried-poses) and not refined; the points `adjusted`, `triangulated` and `kept` as index arrays;
+[carried](#the-carried-poses) and not refined; the points `adjusted`,
+`triangulated` and `kept` as index arrays;
 `residual_norms`, `inliers` and `end` (`"placed"` or `"degenerate"`). No
 argument is changed. Every `ImageSubsetAdjustmentError` is a `ValueError`, and
 a cancelled `progress` raises `InterruptedError`.
@@ -726,11 +727,12 @@ left fitting, since the subset's adjustment fixes no gauge:
 - **An early solve's images, and a subset that cannot be adjusted.** With
   one subset image given no observation and one other image three, the first
   is classed unconstrained and keeps its pose, the second is reported
-  `Unconstrained` and is carried, and the rest are placed about as well as with the two whole;
+  `Unconstrained` and is carried, and the rest are placed about as well as with
+  the two whole;
   two images that share no point end `Degenerate` with every array as it
   was; a subset of one image, given or chosen, is refused.
-- **Carried images.** On seattle with one image outside the subset given its
-  keypoints in the reverse order and another three observations, the first ends
+- **Carried images.** On seattle with one image outside the subset given three
+  in four of its keypoints in the reverse order and another three observations, the first ends
   `Stuck` and the second `Unconstrained`; `carried` holds every image that did
   not end fitting; their poses are those the subset's fitting images carry them
   to, which a subset image that is not fitting would have changed; and they are

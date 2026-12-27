@@ -325,11 +325,11 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    refinement ends otherwise than fitting is **carried**
 ///    ([`ImageSubsetAdjustment::carried`]): it gets the pose it was given,
 ///    moved as the adjustment moved the subset's images nearest it, a rig
-///    frame's such images together. Then every other point is triangulated from its observations in the posed images, the
-///    subset's images the adjustment classed fitting and the other images
-///    whose refinement ended fitting, by the re-triangulation the
-///    reconstruction-level adjustment places its set-aside points with.
-///    A point with fewer than two usable observations there keeps its row.
+///    frame's such images together. Then every other point is triangulated
+///    from its observations in the posed images, the subset's images the
+///    adjustment classed fitting and the other images whose refinement ended
+///    fitting, by the re-triangulation the reconstruction-level adjustment
+///    places its set-aside points with. A point with fewer than two usable observations there keeps its row.
 ///
 /// The poses, the rows of `points` and the representations are written at
 /// the end of a call that returns `Ok`, whatever its end. Where the
@@ -589,8 +589,8 @@ pub fn bundle_adjust_image_subset(
         }
     }
 
-    // An image the refinement could not fit is left at no pose of its own: it
-    // is carried from where it was by the subset's images nearest it.
+    // An image the refinement could not fit is carried from where it was by
+    // the subset's images nearest it.
     let mut carried = Vec::new();
     if end == ImageSubsetAdjustmentEnd::Placed {
         let anchors: Vec<usize> = chosen
@@ -599,8 +599,8 @@ pub fn bundle_adjust_image_subset(
             .filter(|(_, &class)| class == ImageClass::Fitting)
             .map(|(&i, _)| i)
             .collect();
-        let (fits, not): (Vec<_>, Vec<_>) = refined.iter().partition(|r| r.fits());
-        let images: Vec<usize> = not.iter().map(|r| r.image).collect();
+        let (fits, others): (Vec<_>, Vec<_>) = refined.iter().partition(|r| r.fits());
+        let images: Vec<usize> = others.iter().map(|r| r.image).collect();
         let mut placed = anchors.clone();
         placed.extend(fits.iter().map(|r| r.image));
         placed.sort_unstable();
