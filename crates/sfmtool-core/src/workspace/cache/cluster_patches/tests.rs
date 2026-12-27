@@ -307,6 +307,12 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
     answer.unwrap().expect("built");
     assert_eq!(reported.phases, [find, patches]);
     assert_eq!(counts(), [4, 1, 1]);
+
+    // With no features there is no key to look by, and features to extract.
+    for image in 0..recon.image_set.images.len() {
+        std::fs::remove_file(recon.sift_path_for_image(image)).unwrap();
+    }
+    would(true);
 }
 
 /// A cache that may not build writes nothing, says why, and would not build.

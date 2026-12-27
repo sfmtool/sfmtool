@@ -415,14 +415,18 @@ fn a_run_that_builds_is_given_the_slow_queue_and_any_other_the_fast_one() {
     assert_eq!(phases, [&[find][..], &resection].concat());
     assert_eq!(unbuilt.versions(), 3);
 
-    // Behind a task of the fast queue when the file goes.
+    // Behind a task of the fast queue when the file goes. The rows see it go, and
+    // see what the run builds as it ends.
     let open = unbuilt.hold(Operation::BENCH_FIT);
     let (task, queue) = unbuilt.start();
     assert_eq!(queue, Queue::Fast);
     unbuilt.delete_cluster_patches();
+    unbuilt.state.look_for_index_files(id);
+    assert_eq!(unbuilt.state.cluster_patches(id), None);
     drop(open);
     let (queue, phases) = unbuilt.finish(task);
     assert_eq!(queue, Queue::Fast);
+    assert!(unbuilt.state.cluster_patches(id).is_some());
     assert_eq!(phases, [&[find, build][..], &resection].concat());
     assert_eq!(unbuilt.versions(), 4);
 

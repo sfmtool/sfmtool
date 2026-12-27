@@ -77,7 +77,7 @@ any image of the reconstruction, finds the files. A task that has something to b
 it is started is in the slow queue, and any other in the fast queue
 ([../background-tasks.md § "Two queues"](../background-tasks.md#two-queues)).
 
-A **cancel** pushes no version, whenever it comes. The files that were finished stay, so
+A **cancel** during a build or before the resection has run pushes no version. The files that were finished stay, so
 the next run builds only the rest.
 
 A run that gets no cluster patches **fails** and pushes no version. No image may have a
