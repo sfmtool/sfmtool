@@ -65,10 +65,13 @@ matches a number only as printf writes it with the field (`%04d` matches
 `0007` and `12345`, not `007`), and `*` / `**` respect path-segment
 boundaries. The set of matched files is the sensor's images; every match must
 be an image file, or the command fails and asks the caller to narrow the
-pattern. A pattern matches no [drawing](../image-feature/sift-command.md#drawings)
-that `sfm sift --draw` writes, here and when `sfm solve` applies it, and
-`create` prints how many it left out; a pattern that would match only drawings
-is an error. A pattern the format refuses, such as one with a space-padded frame
+pattern. `create` leaves out the
+[drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw`
+writes and prints how many; a pattern that would match only drawings is an
+error. When `sfm solve` or another command applies the stored pattern, it finds
+no drawing by itself either, but it covers every image of the run that it
+matches, also one named like a drawing, such as a file named directly on the
+command line or held by a `.matches` file. A pattern the format refuses, such as one with a space-padded frame
 field (`%4d`), stops the command before it reads any image, with the
 format's message.
 

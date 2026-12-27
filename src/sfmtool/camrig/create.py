@@ -15,6 +15,7 @@ then narrow the pattern and build separate `.camrig` files per subset.
 """
 
 from collections import Counter
+from collections.abc import Collection
 from pathlib import Path
 
 from ..camera.cameras import _CAMERA_PARAM_NAMES
@@ -68,9 +69,13 @@ def normalize_pattern(pattern: str) -> str:
         raise CamrigCreateError(str(e)) from None
 
 
-def find_images(rig_root: Path, pattern: str) -> tuple[list[str], int]:
+def find_images(
+    rig_root: Path, pattern: str, images: Collection[Path] = ()
+) -> tuple[list[str], int]:
     """Match `pattern` under `rig_root`, returning sorted POSIX-relative paths,
-    and how many drawings of `sfm sift --draw` were left out of them.
+    and how many drawings of `sfm sift --draw` were left out of them. A file
+    named as a drawing is matched when `images`, the resolved paths of files
+    already used as images, holds it.
 
     `pattern` is interpreted with the shared `.camrig` pattern semantics, so a
     frame field matches a number only as printf writes it with the field and
@@ -80,7 +85,7 @@ def find_images(rig_root: Path, pattern: str) -> tuple[list[str], int]:
     must identify exactly the sensor's images.
     """
     rig_root = Path(rig_root).resolve()
-    matches, drawings = match_pattern_and_drawings(rig_root, pattern)
+    matches, drawings = match_pattern_and_drawings(rig_root, pattern, images)
     if drawings and not matches:
         raise CamrigCreateError(
             all_drawings_message(

@@ -227,7 +227,7 @@ def _load_cameras(matches_path: Path, image_selection) -> list[tuple]:
         "matches_path": matches_path,
         "file_image_names": file_image_names,
         "selection_label": label,
-        "workspace_dir": None if kept is None else workspace_dir,
+        "workspace_dir": workspace_dir,
     }
     chosen = file_image_names if kept is None else kept
     groups = [] if workspace_dir is None else _camera_groups(chosen, workspace_dir)
@@ -513,6 +513,17 @@ def _covered_matches(
     return [by_path[k] for p in found if (k := key(root / p)) in by_path]
 
 
+def _resolved_images(names: list[str], workspace_dir: Path | None) -> set[Path]:
+    """The resolved paths of the workspace-relative image `names`, which a
+    pattern is matched against with `camrig.create.find_images`, so that it
+    finds the ones named as a drawing of `sfm sift --draw` too, as `sfm solve`
+    does for the images it is given; none when the `.matches` file resolves to
+    no workspace."""
+    if workspace_dir is None:
+        return set()
+    return {(Path(workspace_dir) / name).resolve() for name in names}
+
+
 def _left_out_matches(rig_root: Path, found: list[str], data: dict) -> list[str]:
     """The `.matches` file's images that `-r` left out of the estimate and
     `found`, paths relative to `rig_root`, holds, as the file names them."""
@@ -612,10 +623,11 @@ def _write_camrig(
         narrowed = _derive_pattern(data["image_names"], name_prefix=True)
         if narrowed != candidates[0]:
             candidates.append(narrowed)
+    images = _resolved_images(data["file_image_names"], data["workspace_dir"])
     for candidate in candidates:
         try:
             stored_pattern = normalize_pattern(candidate)
-            found, _drawings = find_images(rig_root, stored_pattern)
+            found, _drawings = find_images(rig_root, stored_pattern, images)
         except CamrigCreateError as e:
             raise click.ClickException(
                 f"{e}\nPass --pattern to name the images this rig describes, "
@@ -878,7 +890,7 @@ def _finish_sequence(
         run.reason = _unwritable(run.estimate)
     if run.reason is not None:
         return
-    own = {(workspace_dir / name).resolve() for name in run.names}
+    own = _resolved_images(run.names, workspace_dir)
     target = run.camrig_path.resolve()
     # A rig's `.camrig` counts too: its pattern can cover a frame that `-r`
     # left out of the rig's selection and that the name puts in this sequence.
@@ -896,7 +908,8 @@ def _finish_sequence(
     rig_root = run.camrig_path.parent
     try:
         stored_pattern = normalize_pattern(run.camrig_pattern)
-        found, _drawings = find_images(rig_root, stored_pattern)
+        images = _resolved_images(file_image_names, workspace_dir)
+        found, _drawings = find_images(rig_root, stored_pattern, images)
     except CamrigCreateError as e:
         run.reason = str(e)
         return
