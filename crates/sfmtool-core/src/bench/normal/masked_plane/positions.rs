@@ -208,14 +208,12 @@ impl MaskedPlaneCellPositions<'_> {
     /// read only `in` observations, or of the only one where none is `in`,
     /// and of none where several are there and none is `in`. The positions
     /// cannot be read where the rows are not one of every cell per image,
-    /// where two rows name one image, where two `in` observations of the
-    /// track are in one image a row names, since nothing says which of them
-    /// the row is of, and where the observation of the reference's image,
-    /// whose photograph names the place, is not `in` or is not there: the
-    /// bars or a person turned an `out` observation `out`, so the track
-    /// does not take its keypoint for a sighting of the patch. An `out`
-    /// observation of another row is still given its row, since what the
-    /// row says does not depend on that observation's keypoint. Neither the
+    /// where two rows name one image, and where two `in` observations of
+    /// the track are in one image a row names, since nothing says which of
+    /// them the row is of. An `out` observation is still given its row,
+    /// since what the row says does not depend on that observation's
+    /// keypoint; which row's observation names the place is the caller's
+    /// to choose, among the `in` ones (`translate_patch`). Neither the
     /// track's keypoints nor its patch frame are compared: a row holds
     /// places in its photograph, which stay where that photograph shows
     /// them however the track is moved, turned or fitted after the fit. The
@@ -251,11 +249,6 @@ impl MaskedPlaneCellPositions<'_> {
                 _ => None,
             };
             observations.push(observation);
-        }
-        let naming = (observations.first().copied().flatten())
-            .and_then(|observation| track.observations.get(observation));
-        if naming.is_none_or(|observation| observation.verdict != Verdict::In) {
-            return Err("no `in` observation of this track is in the image of the fit's reference");
         }
         Ok(observations)
     }

@@ -1253,10 +1253,38 @@ fn read_side(finest: f64, options: &MaskedPlaneNormalOptions) -> usize {
     .next_multiple_of(2)
 }
 
+/// The view the masked fit takes for its reference, of the views whose unit
+/// directions from the point are `directions` (`None` for a view with none):
+/// the one nearest `mean_view`, ties to the earlier view. `None` where no
+/// view has a direction.
+fn reference_view(directions: &[Option<Vector3<f64>>], mean_view: Vector3<f64>) -> Option<usize> {
+    let angle = |k: usize| directions[k].map(|d| angle_deg(d, mean_view));
+    (0..directions.len())
+        .filter_map(|k| Some((k, angle(k)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k)
+}
+
+/// The masked fit's choice of its reference, made among views a caller
+/// names by their unit `directions` from the patch's centre (`None` for a
+/// view with none): the mean viewing direction is that of these views,
+/// `fallback` where they cancel, and the view nearest it is chosen, ties to
+/// the earlier view. `None` where no view has a direction.
+///
+/// A translation of the patch chooses by it the view that names the place
+/// its cell positions are read at, where the fit's reference cannot
+/// (`translate_patch`), so that choice and the fit's are one rule.
+pub(in crate::bench) fn reference_among(
+    directions: &[Option<Vector3<f64>>],
+    fallback: Vector3<f64>,
+) -> Option<usize> {
+    reference_view(directions, mean_view_direction(directions, fallback))
+}
+
 /// Up to `count` of the views whose unit directions from the point are
-/// `directions` (`None` for a view with none): the one nearest `mean_view`
-/// first, then each the one farthest in angle from those chosen, ties to the
-/// earlier view.
+/// `directions` (`None` for a view with none): the masked fit's reference
+/// ([`reference_view`]) first, then each the one farthest in angle from
+/// those chosen, ties to the earlier view.
 fn choose_views(
     directions: &[Option<Vector3<f64>>],
     mean_view: Vector3<f64>,
@@ -1266,10 +1294,7 @@ fn choose_views(
         .filter(|&k| directions[k].is_some())
         .collect();
     let dir = |k: usize| directions[k].expect("a candidate has a direction");
-    let Some(&first) = candidates
-        .iter()
-        .min_by(|&&a, &&b| angle_deg(dir(a), mean_view).total_cmp(&angle_deg(dir(b), mean_view)))
-    else {
+    let Some(first) = reference_view(directions, mean_view) else {
         return Vec::new();
     };
     let mut chosen = vec![first];

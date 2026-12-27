@@ -178,10 +178,10 @@ pub use steps::{
     tilt_patch, track_of_point, translate_patch, translate_patch_to_pixel, unpin_verdicts,
     verdicts_if_unpinned, AddObservationReport, Axis, BarCheck, BarChecks, CellPositionsUse,
     ClusterSeed, CreateClusterError, CreateReport, CreateTrackError, CreateTrackOptions,
-    DuplicateError, DuplicateReport, Edge, ObservationSeed, PinReport, ReferenceReport,
-    ResizeReport, ShapeReport, SightReport, SpinReport, SplitError, SplitReport, ThresholdReport,
-    TiltReport, TiltStop, TrackEditError, TranslateReport, TranslateToPixelReport, UnpinReport,
-    VerdictReport, Viewpoint, CLAMP_INSET_PX, MAX_TILT_DEG,
+    DuplicateError, DuplicateReport, Edge, NamingObservation, ObservationSeed, PinReport,
+    ReferenceReport, ResizeReport, ShapeReport, SightReport, SpinReport, SplitError, SplitReport,
+    ThresholdReport, TiltReport, TiltStop, TrackEditError, TranslateReport, TranslateToPixelReport,
+    UnpinReport, VerdictReport, Viewpoint, CLAMP_INSET_PX, MAX_TILT_DEG,
 };
 pub use track::{
     ClusterMeasurement, ClusterPayload, ClusterTemplate, EditableTrack, Observation, Origin,

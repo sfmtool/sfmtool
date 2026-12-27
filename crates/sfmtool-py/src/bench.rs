@@ -37,9 +37,9 @@ use sfmtool_core::bench::{
     translate_patch_to_pixel as core_translate_patch_to_pixel,
     unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, CellPositionsUse, ClusterSeed,
     CreateTrackOptions, Edge, EditableTrack, EvaluateOptions, EvaluateReport, FitOptions,
-    FitReport, Found, GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed,
-    Provenance, ResizeReport, SearchError, SearchOptions, SearchPlacement, SearchReport,
-    SiftIndexRows, StageKind, TiltReport, TrackClassification, Verdict, Viewpoint,
+    FitReport, Found, GeometrySearchOptions, GeometrySearchReport, NamingObservation, Observation,
+    ObservationSeed, Provenance, ResizeReport, SearchError, SearchOptions, SearchPlacement,
+    SearchReport, SiftIndexRows, StageKind, TiltReport, TrackClassification, Verdict, Viewpoint,
     DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
@@ -1290,18 +1290,20 @@ fn set_reference(
 /// comes back as it was.
 ///
 /// ``masked_plane_fit`` is :func:`translate_patch`'s. Where ``observation``
-/// is ``in`` and in an image of that fit, the place the cell positions are
-/// read at is ``pixel`` in its photograph: that sighting still lands under
-/// ``pixel``, and the fit's other views, its reference among them, are
-/// placed from it. Through an ``out`` observation the place is the one
-/// :func:`translate_patch` reads, and that sighting is carried onto
-/// ``pixel``. Where the observation that names the place has no keypoint,
-/// the positions place nothing, as in :func:`translate_patch`.
+/// is ``in``, in an image of that fit and has a keypoint, the place the cell
+/// positions are read at is ``pixel`` in its photograph: that sighting still
+/// lands under ``pixel``, and the fit's other views, its reference among
+/// them, are placed from it. Through an ``out`` observation, one in no image
+/// of the fit and one with no keypoint, the place is named as
+/// :func:`translate_patch` names it, and that sighting is carried onto
+/// ``pixel``. Where no observation can name the place, the positions place
+/// nothing, as in :func:`translate_patch`.
 ///
 /// Returns ``(EditableTrack, report)`` carrying ``observation``, ``image``,
 /// ``pixel`` (where that observation's sighting now sits), ``center``, ``moved``,
 /// ``placed``, ``changed``, ``clamped``, ``clamped_from``, ``from_cells``,
-/// ``cell_positions`` and ``cell_positions_reason``.
+/// ``cell_positions``, ``cell_positions_reason`` and ``naming``, the last
+/// four as :func:`translate_patch` reports them.
 #[pyfunction]
 #[pyo3(signature = (track, edited, observation, pixel, *, masked_plane_fit = None))]
 fn translate_patch_to_pixel(
@@ -1334,7 +1336,13 @@ fn translate_patch_to_pixel(
     d.set_item("changed", report.changed)?;
     d.set_item("clamped", report.clamped_from.is_some())?;
     d.set_item("clamped_from", report.clamped_from)?;
-    set_cell_positions_use(&d, report.from_cells, report.cell_positions)?;
+    set_cell_positions_use(
+        py,
+        &d,
+        report.from_cells,
+        report.cell_positions,
+        report.naming,
+    )?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
@@ -1363,7 +1371,14 @@ fn translate_patch_to_pixel(
 /// of the ``in`` observation in the fit's reference's image is carried to,
 /// and every other observation in an image of the fit with an answer there
 /// takes it, so the placed keypoints are only as right as that carried
-/// keypoint. That naming observation, an observation in no image of the fit
+/// keypoint. Where the track has no ``in`` observation in the reference's
+/// image, or that observation has no keypoint or the move leaves it with
+/// none, another view of the fit names the place: of the ``in``
+/// observations in images of the fit with a keypoint the move carries, the
+/// one whose direction from the patch's centre to its camera is nearest the
+/// mean of theirs, ties to the earlier observation, which is the rule the
+/// fit picks its reference by. The report's ``naming`` says which
+/// observation named the place. That naming observation, an observation in no image of the fit
 /// and one with no answer (the place is outside the fit's read square, or
 /// too few of the view's cells about it are matched) are carried. Carrying
 /// is right where the surface is the patch's plane and the poses are right;
@@ -1373,14 +1388,19 @@ fn translate_patch_to_pixel(
 /// image (``cell_position_images``), so the track's observations may have
 /// been reordered, removed, added, moved or fitted since. Positions that
 /// cannot be read for the track (its rows are not one of every cell for
-/// each of its ``cell_position_images``, those name one image twice, the
-/// track has two ``in`` observations in one of them, or no ``in``
-/// observation in the reference's) place nothing, and the report says why.
-/// Only a keypoint names the place: where the naming observation has none,
-/// because it was never localized or because the move leaves it with none,
+/// each of its ``cell_position_images``, those name one image twice, or the
+/// track has two ``in`` observations in one of them) place nothing, and the
+/// report says why.
+/// Only an ``in`` observation's keypoint names the place: where the track
+/// has no ``in`` observation in an image of the fit, and where none of
+/// those it has there has a keypoint that names it, because it was never
+/// localized or because the move leaves it with none,
 /// the positions place nothing either, and the report says so. A sighting
 /// never localized has the moved centre's projection, which is only as
-/// right as its pose.
+/// right as its pose. Where the naming observation is not the reference's,
+/// the place can have no answer though it is inside the fit's read square,
+/// since that view's row has only the cells it matched: every keypoint is
+/// then carried and ``from_cells`` is ``0``.
 /// A dict with no ``cell_positions``, or one whose ``cell_positions``,
 /// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
 /// not what an estimate holds, raises ``ValueError``.
@@ -1388,8 +1408,12 @@ fn translate_patch_to_pixel(
 /// Returns ``(EditableTrack, report)`` carrying ``by``, ``center``, ``moved``,
 /// ``placed``, ``changed``, ``from_cells`` (how many keypoints were placed
 /// from the cell positions), ``cell_positions`` (``"not_given"``,
-/// ``"used"`` or ``"ignored"``) and ``cell_positions_reason`` (why they
-/// were ignored, else ``None``). Raises ``ValueError`` with the reason when
+/// ``"used"`` or ``"ignored"``), ``cell_positions_reason`` (why they
+/// were ignored, else ``None``) and ``naming`` (``None`` unless
+/// ``cell_positions`` is ``"used"``, else a dict of the ``observation``
+/// whose carried keypoint named the place, its ``image``, and
+/// ``reference``, ``True`` where that image is the fit's reference's and
+/// ``False`` for another view of the fit). Raises ``ValueError`` with the reason when
 /// the move is refused -- a cluster, a track with no patch, a ``by`` that is
 /// not finite, or a normal part on a bearing.
 #[pyfunction]
@@ -1421,7 +1445,13 @@ fn translate_patch(
     d.set_item("moved", report.moved)?;
     d.set_item("placed", report.placed)?;
     d.set_item("changed", report.changed)?;
-    set_cell_positions_use(&d, report.from_cells, report.cell_positions)?;
+    set_cell_positions_use(
+        py,
+        &d,
+        report.from_cells,
+        report.cell_positions,
+        report.naming,
+    )?;
     Ok((
         PyEditableTrack {
             inner: Arc::new(next),
@@ -1431,12 +1461,15 @@ fn translate_patch(
 }
 
 /// Write what a translation did with the cell positions it was given into
-/// its report: `from_cells`, `cell_positions` as a word and
-/// `cell_positions_reason`.
+/// its report: `from_cells`, `cell_positions` as a word,
+/// `cell_positions_reason`, and `naming`, the observation that named the
+/// place, as a dict or `None`.
 fn set_cell_positions_use(
+    py: Python<'_>,
     d: &Bound<'_, PyDict>,
     from_cells: usize,
     cell_positions: CellPositionsUse,
+    naming: Option<NamingObservation>,
 ) -> PyResult<()> {
     let (word, why) = match cell_positions {
         CellPositionsUse::NotGiven => ("not_given", None),
@@ -1445,7 +1478,17 @@ fn set_cell_positions_use(
     };
     d.set_item("from_cells", from_cells)?;
     d.set_item("cell_positions", word)?;
-    d.set_item("cell_positions_reason", why)
+    d.set_item("cell_positions_reason", why)?;
+    match naming {
+        Some(naming) => {
+            let n = PyDict::new(py);
+            n.set_item("observation", naming.observation)?;
+            n.set_item("image", naming.image)?;
+            n.set_item("reference", naming.reference)?;
+            d.set_item("naming", n)
+        }
+        None => d.set_item("naming", py.None()),
+    }
 }
 
 /// Turn the patch of a track-stage `track` about its centre, by the least
