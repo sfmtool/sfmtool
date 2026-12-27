@@ -100,6 +100,10 @@ def _setup_for_sfm(
 ) -> tuple[Path, Path, bool]:
     """Prepare a COLMAP database for running the mapper.
 
+    The database is the new file `database.db` in `colmap_dir`, which must hold
+    no file of that name; `prepare_solve_inputs` refuses a `colmap_dir` that
+    holds anything.
+
     Returns:
         tuple: (db_path, image_dir, rig_used) — `rig_used` is True when a
         multi-sensor `.camrig` was set up, so the caller runs the rig-aware
@@ -127,8 +131,6 @@ def _setup_for_sfm(
     colmap_dir = Path(colmap_dir)
     colmap_dir.mkdir(exist_ok=True, parents=True)
     db_path = colmap_dir / "database.db"
-    if db_path.exists():
-        db_path.unlink()
 
     image_dir = Path(workspace_dir)
 
@@ -319,6 +321,9 @@ def _setup_for_sfm_from_matches(
 ) -> tuple[Path, Path, list[Path], bool]:
     """Prepare a COLMAP database from a .matches file for running the mapper.
 
+    The database is the new file `database.db` in `colmap_dir`, as for
+    `_setup_for_sfm`.
+
     If `image_filter` is given, restrict the solve to the images it keeps;
     dropped images are excluded from the DB and any pairs that reference them
     are skipped.
@@ -423,8 +428,6 @@ def _setup_for_sfm_from_matches(
     # Set up COLMAP directory and database
     colmap_dir.mkdir(exist_ok=True, parents=True)
     db_path = colmap_dir / "database.db"
-    if db_path.exists():
-        db_path.unlink()
 
     image_dir = workspace_dir
 

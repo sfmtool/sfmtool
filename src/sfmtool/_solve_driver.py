@@ -46,6 +46,13 @@ def _run_sequential_overlap_sfm(
     except ValueError as e:
         raise click.ClickException(f"Invalid --seq-overlap format: {e}")
 
+    if colmap_dir:
+        # The whole directory, before the first window, so that no window is
+        # solved before the directory of a later one is refused.
+        from ._solve_setup import require_new_colmap_dir
+
+        require_new_colmap_dir(colmap_dir)
+
     sequences = _numbered_sequences(image_paths)
     # Each sequence gets its own windows: a window never mixes sequences, so
     # each window's images come from one directory.
@@ -95,7 +102,7 @@ def _run_sequential_overlap_sfm(
 
         if colmap_dir:
             solve_colmap_dir = colmap_dir / f"solve_{i:03d}"
-            solve_colmap_dir.mkdir(parents=True, exist_ok=True)
+            solve_colmap_dir.mkdir(parents=True)
             _run_sfm(
                 window_paths,
                 workspace_dir,

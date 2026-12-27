@@ -18,6 +18,7 @@ from .._workspace import require_version_2_workspace
 from .._sfmtool.analysis import build_covisibility_pairs
 from ..fileio import SiftFile
 from ..sift.extract import image_files_to_sift_files
+from .db_output import database_for_output, require_writable_database_path
 from .._sfmtool.geometry import RotQuaternion
 from .._sfmtool.fileio import write_colmap_db
 
@@ -118,6 +119,10 @@ def create_colmap_db_from_reconstruction(
     A pair with a full panorama (``EQUIRECTANGULAR``) in it gets no two-view
     geometry, since no fundamental matrix relates its pixels to another image's.
 
+    A database already at ``output_db_path`` is replaced once the new one is
+    complete. ``ValueError`` is raised before any work when no database can be
+    put there (:func:`~sfmtool.colmap.db_output.require_writable_database_path`).
+
     Args:
         recon: SfmrReconstruction containing camera parameters, poses, and tracks
         output_db_path: Path where the COLMAP database should be created
@@ -127,11 +132,12 @@ def create_colmap_db_from_reconstruction(
     Returns:
         Path to the created database file
     """
+    output_db_path = Path(output_db_path)
+    require_writable_database_path(output_db_path)
     workspace_dir = Path(recon.workspace_dir)
     # The export reads and extracts .sift files in the reconstruction's
     # workspace, which must be version 2.
     require_version_2_workspace(workspace_dir)
-    output_db_path = Path(output_db_path)
 
     print("Creating COLMAP database from reconstruction...")
 
@@ -283,7 +289,8 @@ def create_colmap_db_from_reconstruction(
         data["two_view_geometries"] = two_view_geometries
 
     print(f"\nWriting database: {output_db_path}")
-    write_colmap_db(str(output_db_path), data)
+    with database_for_output(output_db_path) as db_path:
+        write_colmap_db(str(db_path), data)
 
     pairs_count = len(two_view_geometries) if two_view_geometries else 0
 

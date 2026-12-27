@@ -47,6 +47,8 @@ def to_colmap_db(
 
     INPUT_PATH must be either a .sfmr reconstruction file or a .matches file.
     OUTPUT_DB_PATH is where the COLMAP database file is written (e.g. database.db).
+    A database already there is replaced once the new one is complete, and no
+    other file of its directory is changed.
 
     \b
     From a .sfmr file:
@@ -104,22 +106,18 @@ def _from_sfmr(input_path, output_db_path, max_features, no_guided_matching):
 
 def _from_matches(input_path, output_db_path, camera_model):
     """Create COLMAP DB from a .matches file."""
+    from ..colmap.db_output import database_for_output
     from ..colmap.db_setup import _setup_for_sfm_from_matches
 
     try:
-        colmap_dir = output_db_path.parent
-        db_path, _image_dir, _image_paths, _has_rig = _setup_for_sfm_from_matches(
-            input_path,
-            colmap_dir,
-            camera_model=camera_model,
-            images="images of the .matches file",
-        )
-        # Rename if the caller specified a different output path
-        if db_path.resolve() != output_db_path.resolve():
-            import shutil
-
-            shutil.move(str(db_path), str(output_db_path))
-            click.echo(f"Database: {output_db_path}")
+        with database_for_output(output_db_path) as db_path:
+            _setup_for_sfm_from_matches(
+                input_path,
+                db_path.parent,
+                camera_model=camera_model,
+                images="images of the .matches file",
+            )
+        click.echo(f"Database: {output_db_path}")
     except click.UsageError:
         raise
     except Exception as e:
