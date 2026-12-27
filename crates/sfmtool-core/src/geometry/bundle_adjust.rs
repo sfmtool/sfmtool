@@ -120,6 +120,13 @@ pub const KEPT_VALUE: &str = "kept observations";
 /// state it starts from.
 pub const NOISE_VALUE: &str = "noise";
 
+/// The name of the [`Progress::value`] an LM iteration of a round reports,
+/// before its cost, when a step it tried crossed a bound of an image's
+/// adjustment ([`ImagePriorOptions::bound`]): how many more times it factored
+/// the reduced system for that, over its whole damping ladder. An iteration
+/// that reports none factored it only as often as one without bounds.
+pub const BOUND_SOLVES_VALUE: &str = "solves added by bounds";
+
 /// How many rounds [`bundle_adjust_solve`] runs: one, or two where its
 /// per-image prior is derived (`derived_prior`: some camera releases a
 /// per-image parameter and the widths are not fixed), which runs the round a
@@ -489,6 +496,14 @@ pub enum BaInputError {
         /// The value given.
         guard_sigmas: f64,
     },
+    /// An entry of [`ImagePriorOptions::bound`] is not positive: zero, negative
+    /// or `NaN`. `f64::INFINITY` is no bound.
+    ImageBound {
+        /// The adjustment the entry bounds.
+        parameter: ImageAdjustmentParameter,
+        /// The value given.
+        bound: f64,
+    },
 }
 
 impl std::fmt::Display for BaInputError {
@@ -546,6 +561,11 @@ impl std::fmt::Display for BaInputError {
             Self::GuardSigmas { guard_sigmas } => write!(
                 f,
                 "guard_sigmas is {guard_sigmas}, not positive (infinity is no guard)"
+            ),
+            Self::ImageBound { parameter, bound } => write!(
+                f,
+                "the bound on each image's {} is {bound}, not positive (infinity is no bound)",
+                parameter.name()
             ),
         }
     }
@@ -904,16 +924,99 @@ impl ImagePriorWidths {
         radial_bspline: f64::NAN,
         rolling_shutter: f64::NAN,
     };
+
+    /// Every entry infinite: as [`ImagePriorOptions::bound`], no bound.
+    pub const INFINITE: ImagePriorWidths = ImagePriorWidths {
+        focal: f64::INFINITY,
+        principal_point: f64::INFINITY,
+        radial_bspline: f64::INFINITY,
+        rolling_shutter: f64::INFINITY,
+    };
+
+    /// The entry of one kind of adjustment.
+    pub fn of(&self, parameter: ImageAdjustmentParameter) -> f64 {
+        match parameter {
+            ImageAdjustmentParameter::Focal => self.focal,
+            ImageAdjustmentParameter::PrincipalPoint => self.principal_point,
+            ImageAdjustmentParameter::RadialBspline => self.radial_bspline,
+            ImageAdjustmentParameter::RollingShutter => self.rolling_shutter,
+        }
+    }
 }
 
-/// How the widths of the prior on a per-image release are chosen.
+/// One of the parameters an intrinsic adjustment holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageAdjustmentParameter {
+    /// The focal scale.
+    Focal,
+    /// The principal-point offset.
+    PrincipalPoint,
+    /// The radial correction.
+    RadialBspline,
+    /// The rolling-shutter rates.
+    RollingShutter,
+}
+
+impl ImageAdjustmentParameter {
+    /// Every parameter, in the order a camera's `per_image_adjustments` lists
+    /// them.
+    pub const ALL: [ImageAdjustmentParameter; 4] = [
+        ImageAdjustmentParameter::Focal,
+        ImageAdjustmentParameter::PrincipalPoint,
+        ImageAdjustmentParameter::RadialBspline,
+        ImageAdjustmentParameter::RollingShutter,
+    ];
+
+    /// The parameter [`Self::name`] calls `name`, or `None` for any other
+    /// word.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// The parameter's name on every surface: `"focal"`,
+    /// `"principal_point"`, `"radial_bspline"` or `"rolling_shutter"`, the
+    /// words a camera's `per_image_adjustments` list.
+    pub fn name(self) -> &'static str {
+        match self {
+            ImageAdjustmentParameter::Focal => "focal",
+            ImageAdjustmentParameter::PrincipalPoint => "principal_point",
+            ImageAdjustmentParameter::RadialBspline => "radial_bspline",
+            ImageAdjustmentParameter::RollingShutter => "rolling_shutter",
+        }
+    }
+}
+
+/// One component of an image's intrinsic adjustment that a solve ended at its
+/// bound ([`ImagePriorOptions::bound`]). The observations ask for more than a
+/// lens moves between two photographs, which more often says the image's pose
+/// is wrong than that its lens moved that far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageAtBound {
+    /// The image.
+    pub image: usize,
+    /// Which of its adjustments.
+    pub parameter: ImageAdjustmentParameter,
+    /// Which component of that adjustment: 0 for the focal scale, 0 or 1 for
+    /// the principal point's `x` or `y` and for the radial correction's `e_0`
+    /// or `e_1`, and 0, 1 or 2 for the rolling-shutter rates' `ωx`, `ωy` or
+    /// `ωz`.
+    pub component: usize,
+    /// Whether it ended at the upper end of its interval, `+bound`, rather than
+    /// at the lower, `−bound`.
+    pub upper: bool,
+}
+
+/// How the widths of the prior on a per-image release are chosen, and how far
+/// an image's adjustment may move.
 ///
 /// By default each camera's widths are derived from the solve itself: the first
 /// round runs under `loose`, and before every later round each width becomes
 /// the robust spread of the camera's images' deviations from their mean, with
 /// the prior's pull undone and the measurement noise subtracted, clamped to
 /// `[floor, loose]`. `fixed` sets every camera's widths for every round and
-/// derives nothing. See "The per-image release" in
+/// derives nothing. `bound` is a limit rather than a width: no released
+/// adjustment leaves its interval, whatever the observations ask for. See "The
+/// per-image release" and "The bounds on the per-image adjustments" in
 /// `specs/core/geometry/bundle-adjustment.md`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImagePriorOptions {
@@ -924,6 +1027,14 @@ pub struct ImagePriorOptions {
     /// When set, every camera's prior has these widths in every round, used as
     /// they are, and nothing is derived.
     pub fixed: Option<ImagePriorWidths>,
+    /// How far each component of a released adjustment may be from its camera's
+    /// shared value at the start of a round, on either side: the log focal
+    /// scale, each axis of the principal-point offset, each coefficient of the
+    /// radial correction and each rolling-shutter rate, in the widths' units.
+    /// Positive; `f64::INFINITY` is no bound. An adjustment outside its interval
+    /// at the start of a round is moved to the nearer end, and one the solve
+    /// holds is not read against it.
+    pub bound: ImagePriorWidths,
 }
 
 impl Default for ImagePriorOptions {
@@ -942,7 +1053,31 @@ impl Default for ImagePriorOptions {
                 rolling_shutter: 1e-4,
             },
             fixed: None,
+            bound: ImagePriorWidths {
+                focal: 0.1,
+                principal_point: 0.05,
+                radial_bspline: 0.05,
+                rolling_shutter: f64::INFINITY,
+            },
         }
+    }
+}
+
+impl ImagePriorOptions {
+    /// `Err` where an entry of [`Self::bound`] is not positive.
+    pub(crate) fn check(&self) -> Result<(), BaInputError> {
+        for parameter in ImageAdjustmentParameter::ALL {
+            let bound = self.bound.of(parameter);
+            if bound.is_nan() || bound <= 0.0 {
+                return Err(BaInputError::ImageBound { parameter, bound });
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::bound`] per component, in the order of [`IMG_PARAMS`].
+    fn component_bounds(&self) -> [f64; IMG_PARAMS] {
+        std::array::from_fn(|k| self.bound.of(param_kind(k).0))
     }
 }
 
@@ -1104,6 +1239,12 @@ pub struct BundleAdjustment {
     /// One entry per camera: the prior its per-image release ran under, or
     /// `None` for a camera with no per-image release.
     pub image_priors: Vec<Option<ImagePrior>>,
+    /// The components of the released adjustments that the last round that
+    /// moved its state ended at their bounds, in image order and the order of
+    /// the parameters: over the images with an observation in `obs_img`, given to
+    /// the solve or not. Read before that round's re-centring, which leaves
+    /// such an adjustment as far from its bound as the camera's mean moved.
+    pub images_at_bound: Vec<ImageAtBound>,
     /// One entry per camera: the radial correction `[e_0, e_1]` the solve
     /// moved from its images into its spline, summed over the rounds. Zero for
     /// a camera that releases no radial correction per image, or whose spline
@@ -3270,6 +3411,9 @@ struct ImageRound<'a> {
     /// a deviation `d` of width `σ` is `σ_n²·d²/σ²`, in the units of the data's
     /// `Σ r²`.
     sigma_n: f64,
+    /// How far each component of an image's adjustment may be from zero, in the
+    /// order of [`IMG_PARAMS`]; infinite for no bound.
+    bounds: [f64; IMG_PARAMS],
 }
 
 /// What one round's solve hands back besides how it ended: its costs, and what
@@ -3288,7 +3432,7 @@ struct ImageRoundResult {
     /// reduced system at the round's last linearisation (the points eliminated,
     /// no prior, no damping), over the adjustment slots its camera releases, in
     /// the order of [`IMG_PARAMS`], and zero in a slot its camera does not
-    /// release. Multiplied by `σ_n²` it is the adjustments' covariance with
+    /// release or that ended at its bound. Multiplied by `σ_n²` it is the adjustments' covariance with
     /// every other image and the shared camera held. `None` where the block is
     /// not positive definite, or the camera releases nothing per image.
     inv_info: Vec<Option<ImageParamsMatrix>>,
@@ -3314,6 +3458,124 @@ fn adj_component(a: &IntrinsicAdjustment, k: usize) -> f64 {
         2 => a.principal_point[1],
         3 | 4 => a.radial_bspline[k - 3],
         _ => a.rolling_shutter[k - 5],
+    }
+}
+
+/// Sets component `k` of an adjustment ([`adj_component`]) to `x`, storing the
+/// focal scale `s = exp(x) − 1` of a log focal scale.
+fn set_adj_component(a: &mut IntrinsicAdjustment, k: usize, x: f64) {
+    match k {
+        0 => a.focal = x.exp_m1(),
+        1 | 2 => a.principal_point[k - 1] = x,
+        3 | 4 => a.radial_bspline[k - 3] = x,
+        _ => a.rolling_shutter[k - 5] = x,
+    }
+}
+
+/// The adjustment component `k` of [`IMG_PARAMS`] belongs to, and which of that
+/// adjustment's components it is.
+fn param_kind(k: usize) -> (ImageAdjustmentParameter, usize) {
+    match k {
+        0 => (ImageAdjustmentParameter::Focal, 0),
+        1 | 2 => (ImageAdjustmentParameter::PrincipalPoint, k - 1),
+        3 | 4 => (ImageAdjustmentParameter::RadialBspline, k - 3),
+        _ => (ImageAdjustmentParameter::RollingShutter, k - 5),
+    }
+}
+
+/// How close to its bound, as a fraction of it, an adjustment counts as at it:
+/// far over the rounding of the focal scale's trip through its logarithm, and
+/// far under any step that matters.
+const AT_BOUND_TOLERANCE: f64 = 1e-9;
+
+/// Whether an adjustment component `x` is at its bound `±bound`: `Some(true)`
+/// at the upper end, `Some(false)` at the lower, `None` inside. A value past
+/// an end is at it.
+fn at_bound(x: f64, bound: f64) -> Option<bool> {
+    (x.abs() >= bound * (1.0 - AT_BOUND_TOLERANCE)).then_some(x > 0.0)
+}
+
+/// Moves each component of `a` that `released` marks and that lies outside its
+/// interval `±bounds[k]` to the nearer end. A component inside keeps its bits.
+fn project_into_bounds(
+    a: &mut IntrinsicAdjustment,
+    released: [bool; IMG_PARAMS],
+    bounds: &[f64; IMG_PARAMS],
+) {
+    for k in (0..IMG_PARAMS).filter(|&k| released[k]) {
+        let x = adj_component(a, k);
+        // One at its bound to rounding is left as it is, so that a value read
+        // through the logarithm does not change on every reading.
+        if x.abs() > bounds[k] * (1.0 + AT_BOUND_TOLERANCE) {
+            set_adj_component(a, k, bounds[k].copysign(x));
+        }
+    }
+}
+
+/// How far one free slot of the reduced system may step: an image's
+/// adjustment component inside its interval, from its value now to each end.
+#[derive(Clone, Copy, Debug)]
+struct StepLimit {
+    /// The slot.
+    slot: usize,
+    /// The step to the lower end, not positive but for rounding.
+    lo: f64,
+    /// The step to the upper end, not negative but for rounding.
+    hi: f64,
+}
+
+/// Solves the damped reduced system `S·δ = −g` with each step of `limits` kept
+/// within its limits, by an active set: where the solution takes a slot past
+/// a limit, the slot's step is fixed at the limit, its column times that step
+/// moves to the right-hand side, the slot is pinned, and the system is solved
+/// again, until no other slot crosses. The slots that remain therefore take the
+/// step of the system with those held at their bounds, rather than one computed
+/// as though they could move further.
+///
+/// Each solve fixes at least one more slot, so there are at most as many as
+/// limits plus one. A slot fixed here is not let go again within the call: the
+/// next iteration's gradient decides that. `s`, whose lower triangle alone is
+/// read, and `g` are left with the fixed slots pinned. Where no slot
+/// crosses, the solution is [`solve_reduced`]'s to the bit.
+///
+/// Returns the step and how many solves were added to the first; `Ok(None)`
+/// where a system is singular, and [`Cancelled`] when `progress` was cancelled.
+fn solve_reduced_in_bounds(
+    s: &mut DMatrix<f64>,
+    g: &mut DVector<f64>,
+    limits: &[StepLimit],
+    progress: &Progress<'_>,
+) -> Result<Option<(DVector<f64>, usize)>, Cancelled> {
+    let mut free: Vec<StepLimit> = limits.to_vec();
+    let mut fixed: Vec<(usize, f64)> = Vec::new();
+    let mut added = 0;
+    loop {
+        let Some(mut delta) = solve_reduced(s, g, progress)? else {
+            return Ok(None);
+        };
+        let before = fixed.len();
+        free.retain(|l| {
+            let step = delta[l.slot];
+            let limit = if step > l.hi {
+                l.hi
+            } else if step < l.lo {
+                l.lo
+            } else {
+                return true;
+            };
+            fixed.push((l.slot, limit));
+            false
+        });
+        if fixed.len() == before {
+            for &(slot, step) in &fixed {
+                delta[slot] = step;
+            }
+            return Ok(Some((delta, added)));
+        }
+        for &(slot, step) in &fixed[before..] {
+            fix_slot_step(s, g, slot, step);
+        }
+        added += 1;
     }
 }
 
@@ -3448,6 +3710,23 @@ fn pin_slot(s: &mut DMatrix<f64>, g: &mut DVector<f64>, slot: usize) {
     g[slot] = 0.0;
 }
 
+/// Fixes the step of `slot` at `step` in a reduced system `S·δ = −g` of which
+/// the lower triangle is valid: its column times the step moves to the
+/// right-hand side, and the slot is pinned. The system then solves for the
+/// other slots' steps given that one; its own solution at `slot` is zero, and
+/// the caller writes `step` there.
+fn fix_slot_step(s: &mut DMatrix<f64>, g: &mut DVector<f64>, slot: usize, step: f64) {
+    for r in 0..g.len() {
+        let entry = if r >= slot {
+            s[(r, slot)]
+        } else {
+            s[(slot, r)]
+        };
+        g[r] += entry * step;
+    }
+    pin_slot(s, g, slot);
+}
+
 /// The summed penalty of `penalties` with each camera's coefficients read
 /// through `spline_of`.
 fn penalty_cost<'a>(penalties: &[SplinePenalty], spline_of: impl Fn(usize) -> &'a [f64]) -> f64 {
@@ -3499,6 +3778,15 @@ fn penalty_cost<'a>(penalties: &[SplinePenalty], spline_of: impl Fn(usize) -> &'
 /// step that fails with the distortion held, whose focal or distortion is not
 /// finite, or whose principal point is not finite or lies off the image, is
 /// rejected whole and re-damped.
+///
+/// Each component of a released image adjustment stays within
+/// [`ImageRound::bounds`] of zero, by an active set. In each iteration a
+/// component at its bound whose gradient points out of the interval is pinned
+/// as a slot its camera does not release is, and a step that would take
+/// another across its bound is solved again with that one fixed at it
+/// ([`solve_reduced_in_bounds`]), so one image at its bound neither rejects nor
+/// shortens the others' steps. The adjustments are handed in within their
+/// bounds.
 ///
 /// Returns how the round ended: [`RoundEnd::Converged`],
 /// [`RoundEnd::SettledAtGuard`] (said on `progress`, naming the held
@@ -3712,6 +4000,7 @@ fn solve_lm<const CAM_COLS: usize>(
         Some(r) if correction_cols => r.sigma_n * r.sigma_n / (MEAN_HOLD_WIDTH * MEAN_HOLD_WIDTH),
         _ => 0.0,
     };
+    let bounds = image_round.map_or([f64::INFINITY; IMG_PARAMS], |r| r.bounds);
     let hold_start: Vec<[f64; IMG_PARAMS]> = cam_imgs
         .iter()
         .map(|imgs| {
@@ -4289,6 +4578,49 @@ fn solve_lm<const CAM_COLS: usize>(
             }
         }
 
+        // The released adjustments against their bounds: one at a bound whose
+        // gradient, the data's, the prior's and the holds' together, asks for
+        // more is pinned for the iteration, and every other one may step as
+        // far as its bound. One whose gradient points inward is free again, so
+        // an image leaves its bound as soon as its observations let it.
+        let mut bound_pins: Vec<usize> = Vec::new();
+        let mut step_limits: Vec<StepLimit> = Vec::new();
+        if image_cols && bounds.iter().any(|b| b.is_finite()) {
+            let mut g_full = g_c.clone();
+            for (slots, _, g) in &holds {
+                for &a in slots {
+                    g_full[a] += g;
+                }
+            }
+            for (c, &j) in ci_cam.iter().enumerate() {
+                let released = lenses[j].image_releases();
+                for k in (0..img_cols - POSE_COLS).filter(|&k| released[k]) {
+                    if !bounds[k].is_finite() {
+                        continue;
+                    }
+                    let slot = img_slot(c) + IMG_S_SLOT + k;
+                    let x = adj_component(&adj[c], k);
+                    // The step descends, so it goes against the gradient.
+                    let outward = match at_bound(x, bounds[k]) {
+                        Some(true) => g_full[slot] < 0.0,
+                        Some(false) => g_full[slot] > 0.0,
+                        None => false,
+                    };
+                    if outward {
+                        bound_pins.push(slot);
+                    } else {
+                        step_limits.push(StepLimit {
+                            slot,
+                            lo: -bounds[k] - x,
+                            hi: bounds[k] - x,
+                        });
+                    }
+                }
+            }
+        }
+        // The factorizations the bounds add to this iteration.
+        let mut bound_solves = 0usize;
+
         drop(equations);
 
         // ── Damping ladder: re-damp and re-solve from this linearization ──
@@ -4443,6 +4775,9 @@ fn solve_lm<const CAM_COLS: usize>(
                         }
                     }
                 }
+                for &slot in &bound_pins {
+                    pin_slot(&mut s, &mut g_red, slot);
+                }
             }
 
             // The reduced system before its factorization, kept for a retry
@@ -4450,14 +4785,16 @@ fn solve_lm<const CAM_COLS: usize>(
             // distortion can need one.
             let reduced = releases_distortion.then(|| (s.clone(), g_red.clone()));
             // The factorization polls for a cancel before each of its panels.
-            let Ok(solved) = solve_reduced(&s, &g_red, progress) else {
+            let Ok(solved) = solve_reduced_in_bounds(&mut s, &mut g_red, &step_limits, progress)
+            else {
                 cancelled = true;
                 break;
             };
-            let Some(mut delta) = solved else {
+            let Some((mut delta, added)) = solved else {
                 lambda *= 4.0;
                 continue;
             };
+            bound_solves += added;
 
             // Candidate lens state, camera by camera, each step checked against
             // that camera's own model and field. A camera no kept observation
@@ -4592,8 +4929,16 @@ fn solve_lm<const CAM_COLS: usize>(
                                 pin_slot(&mut s_held, &mut g_held, slot0[j] + BSPLINE_SLOT0 + i);
                             }
                         }
-                        match solve_reduced(&s_held, &g_held, progress) {
-                            Ok(Some(dh)) => delta = dh,
+                        match solve_reduced_in_bounds(
+                            &mut s_held,
+                            &mut g_held,
+                            &step_limits,
+                            progress,
+                        ) {
+                            Ok(Some((dh, added))) => {
+                                delta = dh;
+                                bound_solves += added;
+                            }
                             Ok(None) => break LensStep::Rejected,
                             Err(Cancelled) => {
                                 cancelled = true;
@@ -4617,6 +4962,17 @@ fn solve_lm<const CAM_COLS: usize>(
             // releases one and the image's is not the shared one, stays on the
             // image. A failure rejects the whole step. The step is in the log
             // focal scale `t`, and the stored scale is `s = exp(t) − 1`.
+            // A step that ends at a bound ends exactly at it: the sum of the
+            // value and the step to the bound can be a rounding past it.
+            let within = |x: f64, k: usize| {
+                if x > bounds[k] {
+                    bounds[k]
+                } else if x < -bounds[k] {
+                    -bounds[k]
+                } else {
+                    x
+                }
+            };
             let mut adj_cand = adj.clone();
             let mut image_ok = true;
             for (c, &j) in ci_cam.iter().enumerate() {
@@ -4624,7 +4980,7 @@ fn solve_lm<const CAM_COLS: usize>(
                 if image_cols {
                     let o = img_slot(c) + IMG_S_SLOT;
                     if lens.opt_image_f {
-                        let t = log_focal_scale(adj_cand[c].focal) + delta[o];
+                        let t = within(log_focal_scale(adj_cand[c].focal) + delta[o], 0);
                         if !image_focal_step_admissible(f_cand[j], t) {
                             image_ok = false;
                             break;
@@ -4632,8 +4988,9 @@ fn solve_lm<const CAM_COLS: usize>(
                         adj_cand[c].focal = t.exp_m1();
                     }
                     if lens.opt_image_pp {
-                        adj_cand[c].principal_point[0] += delta[o + 1];
-                        adj_cand[c].principal_point[1] += delta[o + 2];
+                        for (i, a) in adj_cand[c].principal_point.iter_mut().enumerate() {
+                            *a = within(*a + delta[o + 1 + i], 1 + i);
+                        }
                     }
                     // A radial correction stays finite, and the spline the
                     // image reads, `c + K·e` at its camera's candidate spline,
@@ -4641,7 +4998,7 @@ fn solve_lm<const CAM_COLS: usize>(
                     if lens.opt_image_radial_bspline {
                         let o = img_slot(c) + IMG_E_SLOT;
                         for (i, e) in adj_cand[c].radial_bspline.iter_mut().enumerate() {
-                            *e += delta[o + i];
+                            *e = within(*e + delta[o + i], 3 + i);
                         }
                         let e = adj_cand[c].radial_bspline;
                         let c_cand = bspline_cand[j].as_deref().unwrap_or(&bsplines[j]);
@@ -4666,7 +5023,7 @@ fn solve_lm<const CAM_COLS: usize>(
                     if lens.opt_image_rolling_shutter {
                         let o = img_slot(c) + IMG_RS_SLOT;
                         for (i, w) in adj_cand[c].rolling_shutter.iter_mut().enumerate() {
-                            *w += delta[o + i];
+                            *w = within(*w + delta[o + i], 5 + i);
                         }
                         if !adj_cand[c].rolling_shutter.iter().all(|w| w.is_finite()) {
                             image_ok = false;
@@ -4862,6 +5219,9 @@ fn solve_lm<const CAM_COLS: usize>(
         if cancelled {
             break;
         }
+        if bound_solves > 0 {
+            progress.value(BOUND_SOLVES_VALUE, bound_solves as f64);
+        }
         progress.value(COST_VALUE, prev_cost);
         // No rung found a downhill step. Where a rung had to hold a distortion,
         // the step that would lower the cost is the one the guard forbids.
@@ -4970,7 +5330,14 @@ fn solve_lm<const CAM_COLS: usize>(
                 if info.is_empty() || !lens.releases_image() {
                     return None;
                 }
-                image_adjustment_inv_info(&info[ci], info_translation[ci], lens.image_releases())
+                // A component the round ended at its bound did not move with the
+                // data there, so it is held in the image's block and gives the
+                // other components' variances with it held.
+                let released = lens.image_releases();
+                let free = std::array::from_fn(|k| {
+                    released[k] && at_bound(adj_component(&adj[ci], k), bounds[k]).is_none()
+                });
+                image_adjustment_inv_info(&info[ci], info_translation[ci], free)
             })
             .collect();
     }
@@ -5366,6 +5733,15 @@ fn solve_rounds(
         vec![image_prior.fixed.unwrap_or(image_prior.loose); cameras.len()];
     let mut spreads: Vec<ImagePriorWidths> = vec![ImagePriorWidths::NAN; cameras.len()];
     let mut round_widths: Vec<ImagePriorWidths> = widths.clone();
+    // The bounds of the released adjustments, and the images they are read on:
+    // those with an observation. The others are never in a solve, and keep
+    // their intrinsics.
+    let bounds = image_prior.component_bounds();
+    let mut observed = vec![false; n_img];
+    for &i in obs_img {
+        observed[i as usize] = true;
+    }
+    let mut images_at_bound: Vec<ImageAtBound> = Vec::new();
     // Under a derived prior the round runs a second time under widths derived
     // from the first, so that every derived prior is derived at least once.
     let n_rounds = rounds_run(derive);
@@ -5414,6 +5790,21 @@ fn solve_rounds(
         } else {
             guard_px.min(INVALID_RESIDUAL)
         };
+        // Each released adjustment starts the round inside its interval: a
+        // stored one outside it, or one the last round left at its bound and
+        // the re-centring moved past it, goes to the nearer end. A round that
+        // does not solve hands back the adjustments it was given.
+        let adj_given = adj_state.clone();
+        if image_cols {
+            for (i, a) in adj_state
+                .iter_mut()
+                .enumerate()
+                .filter(|&(i, _)| observed[i])
+            {
+                let released = lenses[image_camera[i] as usize].image_releases();
+                project_into_bounds(a, released, &bounds);
+            }
+        }
         let cams_now: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
         // The reach the trend regularization asks of each fisheye map.
         if lenses.iter().any(|l| l.trend.is_some()) {
@@ -5491,8 +5882,9 @@ fn solve_rounds(
                 residual_norms: vec![f64::INFINITY; n_obs],
                 point_at_infinity: is_dir.to_vec(),
                 free_point_decision: None,
-                image_adjustments: returned_adjustments(&adj_state, adjustments, n_img),
+                image_adjustments: returned_adjustments(&adj_given, adjustments, n_img),
                 image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
+                images_at_bound: Vec::new(),
                 moved_radial_bspline: moved_radial,
                 final_round: None,
                 rounds: round_reports,
@@ -5529,6 +5921,7 @@ fn solve_rounds(
         let image_round = ImageRound {
             widths: &round_widths,
             sigma_n,
+            bounds,
         };
         // One round at the observation-block width the releases need.
         macro_rules! round_at {
@@ -5575,6 +5968,12 @@ fn solve_rounds(
             cost: image_result.cost,
         });
         moved |= image_result.moved;
+        if !image_result.moved {
+            adj_state = adj_given;
+        } else if image_cols {
+            images_at_bound =
+                images_at_bounds(&lenses, image_camera, &adj_state, &observed, &bounds);
+        }
         // A round that moved nothing has no adjustments to derive widths from
         // or re-centre: re-centring moves the images' mean adjustment into the
         // camera, and each focal scale through its logarithm and back, which
@@ -5801,6 +6200,7 @@ fn solve_rounds(
         free_point_decision,
         image_adjustments: returned_adjustments(&adj_state, adjustments, n_img),
         image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
+        images_at_bound,
         moved_radial_bspline: moved_radial,
         final_round,
         rounds: round_reports,
@@ -5821,6 +6221,33 @@ fn returned_adjustments(
         || vec![IntrinsicAdjustment::default(); n_img],
         <[_]>::to_vec,
     )
+}
+
+/// The components of the adjustments `adj` that are at their bounds, over the
+/// parameters each camera releases per image and the images `observed` marks.
+fn images_at_bounds(
+    lenses: &[Lens<'_>],
+    image_camera: &[u32],
+    adj: &[IntrinsicAdjustment],
+    observed: &[bool],
+    bounds: &[f64; IMG_PARAMS],
+) -> Vec<ImageAtBound> {
+    let mut out = Vec::new();
+    for (image, a) in adj.iter().enumerate().filter(|&(i, _)| observed[i]) {
+        let released = lenses[image_camera[image] as usize].image_releases();
+        for k in (0..IMG_PARAMS).filter(|&k| released[k]) {
+            if let Some(upper) = at_bound(adj_component(a, k), bounds[k]) {
+                let (parameter, component) = param_kind(k);
+                out.push(ImageAtBound {
+                    image,
+                    parameter,
+                    component,
+                    upper,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Each camera's [`ImagePrior`] for the result: the widths its last round ran
@@ -6017,7 +6444,9 @@ fn robust_spread(dev: &[Vec<(f64, f64)>], slots: &[usize], start: f64, floor: f6
 /// is read at `σ_noise`, the level of the round's solved residuals. The spread is
 /// [`robust_spread`]'s; the principal point pools its two axes as two samples
 /// per image, the radial correction its two coefficients and the rates their
-/// three components. A parameter with fewer than two images of usable variance
+/// three components. An image with a component of a parameter at its bound
+/// ([`ImagePriorOptions::bound`]) gives no sample of that parameter,
+/// since the bound set the deviation and not the data. A parameter with fewer than two images of usable variance
 /// keeps the loose width and reports a `NaN` spread. Returns the next widths
 /// and the spreads.
 fn derive_image_prior_widths(
@@ -6061,6 +6490,7 @@ fn derive_image_prior_widths(
     // parameter kind how many images have one.
     let mut dev: [Vec<(f64, f64)>; IMG_PARAMS] = Default::default();
     let mut weighted_images = [0usize; 4];
+    let bounds = options.component_bounds();
     for (a, inv) in samples {
         let Some(inv) = inv else { continue };
         let v_mat = inv * (sigma_noise * sigma_noise);
@@ -6072,9 +6502,13 @@ fn derive_image_prior_widths(
             }
         });
         let d_hat = d + inv * prior_curvature.component_mul(&d);
+        let mut bounded = [false; 4];
+        for k in (0..IMG_PARAMS).filter(|&k| released[k]) {
+            bounded[kind_of(k)] |= at_bound(adj_component(a, k), bounds[k]).is_some();
+        }
         let mut counted = [false; 4];
         for k in 0..IMG_PARAMS {
-            if !released[k] {
+            if !released[k] || bounded[kind_of(k)] {
                 continue;
             }
             let v = v_mat[(k, k)];

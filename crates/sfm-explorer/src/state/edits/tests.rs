@@ -3500,6 +3500,7 @@ fn per_image(
                 widths: 3.0,
             },
         ],
+        at_bound: Vec::new(),
     });
     c
 }

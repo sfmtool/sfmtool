@@ -718,9 +718,13 @@ pub(crate) fn solve_to_py<'py>(
 ///         ``focal``, ``principal_point``, ``radial_bspline`` and
 ///         ``rolling_shutter``, defaults 0.1, 0.1, 0.01 and 0.01 loose and
 ///         0.001, 0.001, 1e-4 and 1e-4 floor; the focal's of
-///         ``log(1 + focal)``, read as a fraction), and ``fixed`` (such a
+///         ``log(1 + focal)``, read as a fraction), ``fixed`` (such a
 ///         dict, or ``None`` to derive the widths from the solve, the
-///         default).
+///         default), and ``bound`` (such a dict, defaults 0.1, 0.05, 0.05 and
+///         ``inf``): how far each component of a released adjustment may be
+///         from its camera's shared value at the start of a round, on either
+///         side, positive, or ``inf`` for no bound. An adjustment outside its
+///         interval when a round starts is moved to the nearer end.
 ///     guard_spared: Optional (n_obs,) bool; an included observation it marks
 ///         passes the guard, and is left out only where it cannot take part:
 ///         its residual is not valid, or its point is not finite, does not
@@ -740,7 +744,7 @@ pub(crate) fn solve_to_py<'py>(
 ///     A dict ``{"cameras", "quaternions_wxyz" (n_img, 4), "translations"
 ///     (n_img, 3), "points" (n_pt, 3), "residual_norms" (n_obs,),
 ///     "point_at_infinity" (n_pt,), "free_point_decision", "image_adjustments"
-///     (n_img, 3), "image_priors", "rounds", "kept"}``. ``cameras`` holds one
+///     (n_img, 3), "image_priors", "images_at_bound", "rounds", "kept"}``. ``cameras`` holds one
 ///     ``CameraIntrinsics`` per input camera, in order, with its released
 ///     parameters replaced by the solved ones. ``point_at_infinity`` is
 ///     ``True`` where the returned row is a direction and ``False`` where it
@@ -761,7 +765,13 @@ pub(crate) fn solve_to_py<'py>(
 ///     per image), ``derived`` and ``spread`` (the last derivation's spread
 ///     before it was clamped, ``NaN`` where nothing was derived), each widths
 ///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
-///     ``rolling_shutter``. ``rounds`` holds one dict per round that ran, in
+///     ``rolling_shutter``. ``images_at_bound`` lists the components of the
+///     released adjustments that the last round ended at their bounds, each a
+///     dict of ``image``, ``parameter`` (``"focal"``, ``"principal_point"``,
+///     ``"radial_bspline"`` or ``"rolling_shutter"``), ``component`` (which of
+///     the parameter's, 0 for the focal) and ``side`` (``"upper"`` or
+///     ``"lower"``); such an image's pose is more likely wrong than its lens to
+///     have moved that far. ``rounds`` holds one dict per round that ran, in
 ///     order (one, or two where a per-image prior is derived, which runs the
 ///     round a second time under the derived widths): ``end``, how it ended (``"converged"``,
 ///     ``"settled_at_guard"``, the poses and points settled with a camera's
@@ -789,7 +799,8 @@ pub(crate) fn solve_to_py<'py>(
 ///         other than ``"ROWS"``, ``"COLUMNS"`` or ``None``, an image
 ///         correction its camera cannot take (non-finite, on another model,
 ///         or rates on a camera with no scanlines setting), an ``image_prior`` with an
-///         unknown key or a width that is not positive and finite, a
+///         unknown key, a width that is not positive and finite or a bound
+///         that is not positive, a
 ///         ``protected_loss_scale`` that is not positive and finite, or
 ///         a point constraint the kernel refuses (held and ranged together, a
 ///         non-positive distance, a finite distance with no origin, an origin

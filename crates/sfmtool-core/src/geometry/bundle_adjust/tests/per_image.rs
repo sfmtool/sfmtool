@@ -7,6 +7,7 @@
 
 use super::*;
 
+mod bounds;
 mod corrections;
 
 /// A standard normal draw from two deterministic uniforms (Box–Muller).
@@ -876,7 +877,8 @@ fn an_image_principal_point_pulled_off_the_image_stays_on_it() {
     // Image 0's observations are made through a principal point 40 px left of
     // the image. Under a prior wide enough not to hold it, the solve pulls its
     // offset toward that point, rejects every step that would take it off the
-    // image, and ends with it on the image.
+    // image, and ends with it on the image. The bounds, which would stop it
+    // first, are off.
     let truth = wide_pinhole(320.0, 240.0);
     let mut planted = vec![IntrinsicAdjustment::default(); 8];
     planted[0].principal_point = [-360.0 / 480.0, 0.0];
@@ -892,6 +894,7 @@ fn an_image_principal_point_pulled_off_the_image_stays_on_it() {
             radial_bspline: 10.0,
             rolling_shutter: 10.0,
         }),
+        bound: ImagePriorWidths::INFINITE,
         ..ImagePriorOptions::default()
     };
     let out = run_image(
@@ -1035,7 +1038,10 @@ fn the_focal_width_is_derived_from_the_log_focal_scale() {
         radial_bspline: 0.1,
         rolling_shutter: 0.1,
     };
-    let options = ImagePriorOptions::default();
+    let options = ImagePriorOptions {
+        bound: ImagePriorWidths::INFINITE,
+        ..ImagePriorOptions::default()
+    };
     let (_, of_focal) = derive_image_prior_widths(
         &samples(true),
         releases(true, false),

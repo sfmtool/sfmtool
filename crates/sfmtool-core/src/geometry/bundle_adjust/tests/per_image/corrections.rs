@@ -643,7 +643,7 @@ fn a_radial_correction_that_would_fold_its_spline_is_kept_monotone() {
     // its spline before the domain's end. Under a prior wide enough not to hold
     // it, the solve pulls that image's correction toward it, rejects every step
     // that would break its spline's monotonicity, and ends with every image's
-    // spline monotone.
+    // spline monotone. The bounds, which would stop it first, are off.
     let truth = spline_pinhole();
     let (c, rho_max) = spline_of(&truth);
     let mut planted = vec![IntrinsicAdjustment::default(); 8];
@@ -661,6 +661,7 @@ fn a_radial_correction_that_would_fold_its_spline_is_kept_monotone() {
             radial_bspline: 10.0,
             rolling_shutter: 1.0,
         }),
+        bound: ImagePriorWidths::INFINITE,
         ..ImagePriorOptions::default()
     };
     let release = CameraRelease {
@@ -742,6 +743,7 @@ fn rates_far_from_the_identity_are_refused() {
             radial_bspline: 1.0,
             rolling_shutter: 10.0,
         }),
+        bound: ImagePriorWidths::INFINITE,
         ..ImagePriorOptions::default()
     };
     let release = CameraRelease {
@@ -983,4 +985,66 @@ fn each_round_reports_its_cost_once_per_iteration_and_listening_changes_nothing(
     let final_round = quiet_out.final_round.as_ref().expect("a final round");
     let cost = last.values.last().unwrap().1;
     assert!(cost > final_round.spline_penalty + final_round.prior * noise * noise);
+}
+
+#[test]
+fn a_radial_correction_at_its_bound_leaves_the_mean_held() {
+    // Image 0's observations are made through a radial correction past its
+    // bound. It ends at the bound, and the other images take up the mean it
+    // moves, so the mean correction the solve moved into the camera's spline
+    // is the zero it started from: clipping image 0's step alone would have
+    // moved it by a share of the bound.
+    let truth = spline_pinhole();
+    let mut planted = vec![IntrinsicAdjustment::default(); 8];
+    planted[0].radial_bspline = [0.0, -0.12];
+    let mut s = per_image_scene_on(&truth, None, 8, 300, &planted, 0.0, 21, |_| 80);
+    let release = CameraRelease {
+        image_radial_bspline: true,
+        ..CameraRelease::HELD
+    };
+    let options = ImagePriorOptions {
+        fixed: Some(ImagePriorWidths {
+            radial_bspline: 0.05,
+            ..ImagePriorOptions::default().loose
+        }),
+        ..ImagePriorOptions::default()
+    };
+    let added = std::sync::Mutex::new(0.0);
+    let sink = |event: crate::progress::Event<'_>| {
+        if let crate::progress::Event::Value { name, value } = event {
+            if name == BOUND_SOLVES_VALUE {
+                *added.lock().unwrap() += value;
+            }
+        }
+    };
+    let out = run_corrections_to(
+        &mut s,
+        &truth,
+        &[],
+        release,
+        None,
+        Some(&options),
+        &settings_at(10.0, f64::INFINITY),
+        None,
+        &Progress::to(&sink),
+    )
+    .unwrap();
+    assert!(
+        out.images_at_bound.contains(&ImageAtBound {
+            image: 0,
+            parameter: ImageAdjustmentParameter::RadialBspline,
+            component: 1,
+            upper: false,
+        }),
+        "{:?}",
+        out.images_at_bound
+    );
+    assert!(out.images_at_bound.iter().all(|a| a.image == 0));
+    assert!(
+        out.moved_radial_bspline[0].iter().all(|m| m.abs() < 1e-7),
+        "the mean moved: {:?}",
+        out.moved_radial_bspline
+    );
+    // The step that reached the bound was solved again.
+    assert!(*added.lock().unwrap() >= 1.0);
 }

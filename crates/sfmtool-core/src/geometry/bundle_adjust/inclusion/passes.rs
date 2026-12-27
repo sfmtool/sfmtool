@@ -526,8 +526,8 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 /// # Errors
 ///
 /// [`AdjustmentPassesError::Solve`] for the plain solve's refusals, a
-/// `guard_spared` not as long as the observations, and a loss scale or guard
-/// out of range, [`AdjustmentPassesError::Inclusion`] for an
+/// `guard_spared` not as long as the observations, and a loss scale, a guard
+/// or a bound of `image_prior` out of range, [`AdjustmentPassesError::Inclusion`] for an
 /// `inclusion` not as long as the observations, points and images and for a
 /// step's setting out of range, and [`AdjustmentPassesError::Setting`] for an
 /// empty `loss_scale_sigmas`, a `max_passes` of 0, and a `settled_fraction`
@@ -589,6 +589,9 @@ pub fn bundle_adjust_in_passes(
     check_len("inclusion.points", inclusion.points.len(), "points", n_pt)?;
     check_len("inclusion.images", inclusion.images.len(), "quats", n_img)?;
     options.check()?;
+    if let Some(prior) = image_prior {
+        prior.check()?;
+    }
     // An all-`false` protection mask is exactly no mask, as in the solve.
     let protected = protected.filter(|m| m.iter().any(|&b| b));
     // The points whose position or distance the caller owns, held or ranged:
