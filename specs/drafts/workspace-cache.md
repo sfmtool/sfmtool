@@ -372,7 +372,8 @@ caller that leaves out an image whose photograph cannot be read or is not its
 camera's size
 ([workspace-cache.md § "Who reads through it"](../core/workspace/workspace-cache.md#who-reads-through-it)).
 What is not on request is what comes before it: the surface that starts an op
-run works out which photographs the run reads and asks for them, not the op.
+run works out which photographs the run reads and asks for them, not the op. The two
+normal steps are the exception: they ask from inside their run.
 Core's functions that take a `&PhotographCache` share the code of
 `read_available_views` and take no workspace cache.
 
