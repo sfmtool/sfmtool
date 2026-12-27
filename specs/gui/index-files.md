@@ -63,10 +63,15 @@ The file records the same object, as `matching_options.cluster_patches_key`. One
 record does not give its own name, such as a renamed file, is taken as missing, with a
 warning.
 
-**What the key does not cover.** A photograph changed in place, with its `.sift` file
-left as it was, keeps the key, as it keeps the index's. A change of the build's code
-that changes no setting and no format version keeps it too; whoever makes one raises the
-format version or tells people to delete the directory.
+**What the key does not cover.** After each of these changes the file made before is
+still found, until somebody deletes it:
+
+- A photograph changed in place, with its `.sift` file left as it was, which keeps the
+  index's key too.
+- Other settings of the index's forest, which the index's key does not hold
+  ([sift-index.md](sift-index.md#the-key)). The neighbour search is approximate, so an
+  index with the same key and another forest can give slightly different clusters.
+- A change of the build's code that changes no setting and no format version.
 
 **Files beside the `.sfmr` are not read.** sfmtool up to 0.4.1 wrote
 `<stem>-cluster-patches.matches` beside the reconstruction. The viewer neither looks for
@@ -171,9 +176,9 @@ images have no `.sift` file gets them from *Build SIFT Files*, the entry above i
 entry, or why it cannot build them (§ "Naming the first missing step").
 
 **An index that is there is kept when only the cluster patches are missing.** When the
-workspace has the index of the node's images and not the cluster patches, the build skips the index and makes the
-cluster patches from the index that is there, and its Action Log row says the index
-was already there. Every other build writes both, so a node whose two files are
+workspace has the index of the node's images and not the cluster patches, the build
+skips the index and makes the cluster patches from the index that is there, and its
+Action Log row says the index was already there. Every other build writes both, so a node whose two files are
 current rebuilds both, each in its place, and a node with no index gets
 cluster patches made from the index the same build has just written. The entry
 reads *Build Index Files* when the node has neither file and *Rebuild Index
@@ -398,7 +403,7 @@ impl AppState {
     /// step missing, with `made` the words for what the build makes there.
     pub(crate) fn index_files_remedy(&self, id: ReconId, made: &str) -> String;
     pub(crate) fn index_files_build_label(&self, id: ReconId) -> &'static str;
-    pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
+    pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<Option<u64>, String>;
     /// The build's work, owning what it reads, for the starter and the tests.
     pub(crate) fn build_index_files_job(&self, id: ReconId) -> Result<Job, String>;
 

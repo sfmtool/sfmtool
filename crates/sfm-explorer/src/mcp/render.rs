@@ -148,8 +148,7 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // The workspace's SIFT index of this node's images and the cluster
         // patches of its images, in the shape `get_bench` reports them:
         // the files a bench search reads are a fact about the reconstruction,
-        // so the scene entry is where an agent finds out whether they are there
-        // and still good.
+        // so the scene entry is where an agent finds out whether they are there.
         "index_files": index_files,
     })
 }

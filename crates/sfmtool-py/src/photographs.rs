@@ -76,8 +76,8 @@ pub(crate) fn get_err(e: GetError) -> PyErr {
 /// [`get_err`]'s for a photograph that cannot be read, `InterruptedError` for a
 /// cancelled request, that of the file for a `.sift` file, a SIFT index or
 /// cluster patches that cannot be read or written, `RuntimeError` for a forest or
-/// cluster patches that cannot be built, and `ValueError` for the rest, a photograph that is not its camera's size
-/// among them.
+/// cluster patches that cannot be built, and `ValueError` for the rest, a
+/// photograph that is not its camera's size among them.
 pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
     match e {
         WorkspaceCacheError::Photograph { error, .. } => get_err(error),

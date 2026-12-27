@@ -234,9 +234,8 @@ impl AppState {
     /// runs the real work.
     ///
     /// **An index file that is missing is left out**, so the member that reads it
-    /// refuses and names what
-    /// it lacked, and the note saying which files those were is taken now, as
-    /// the run starts, for the refusal's sentence.
+    /// refuses and names what it lacked, and the note saying which files those
+    /// were is taken now, as the run starts, for the refusal's sentence.
     pub(crate) fn create_track_at_pixel_job(
         &mut self,
         image: ImageRef,
@@ -490,11 +489,11 @@ struct Plan {
     image_stem: String,
     label: Option<String>,
     index_note: Option<String>,
-    /// The SIFT index, when it is current.
+    /// The SIFT index, when the workspace has it.
     sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order, when there is an index.
     sift_files: Vec<PathBuf>,
-    /// The cluster-patches file, when it is current.
+    /// The cluster patches, when the workspace has them.
     cluster_patches: Option<ClusterPatchesHandle>,
     /// Every image's name, in the node's order, which the clusters are
     /// indexed onto.

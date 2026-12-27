@@ -770,7 +770,8 @@ pub(crate) struct AppState {
     /// One workspace cache for each workspace directory among the loaded nodes
     /// that something has been asked of, all over [`Self::photographs`]
     /// ([`Self::workspace_cache`]). It holds the open SIFT indexes and
-    /// the last cluster patches read. In a cell, since a job is made from a shared borrow of the state.
+    /// the last cluster patches read. In a cell, since a job is made from a
+    /// shared borrow of the state.
     pub(crate) workspace_caches:
         std::cell::RefCell<Vec<sfmtool_core::workspace::cache::WorkspaceCache>>,
 

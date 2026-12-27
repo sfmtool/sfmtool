@@ -1016,7 +1016,7 @@ fn resecting_an_unposed_camera_image_registers_it() {
     assert!(report.contains(" clusters), registered, "), "{report}");
 }
 
-/// Without a current cluster-patches file the state refuses in its own words,
+/// Without cluster patches the state refuses in its own words,
 /// which are the greyed menu entry's, and that refusal is the one row the log
 /// gets.
 #[test]
@@ -1035,7 +1035,7 @@ fn resecting_without_a_cluster_patches_file_is_refused_in_the_states_words() {
     );
     assert!(error.0.contains(&refusal), "{error}");
     assert!(
-        error.0.ends_with(&state.index_files_remedy(id, "it")),
+        error.0.ends_with(&state.index_files_remedy(id, "them")),
         "{error}"
     );
     assert_eq!(version_count(&state), 1);

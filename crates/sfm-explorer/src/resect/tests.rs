@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Resect Image`'s need of a current cluster-patches file: the sentence that
-//! says why a missing or stale one will not do, and the step that refuses with
+//! `Resect Image`'s need of the workspace's cluster patches: the sentence that
+//! says there are none, or why they do not read, and the step that refuses with
 //! it. Also the fixture the other resection tests give a node its file with.
 
 use std::cell::RefCell;

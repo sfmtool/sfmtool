@@ -68,8 +68,7 @@ pub(crate) struct ImageMenu {
     posed: Vec<bool>,
     /// How many images of the node are posed.
     posed_count: usize,
-    /// Why a resection has no cluster patches to read, or
-    /// `None` when it is current.
+    /// Why a resection has no cluster patches to read, or `None` when it has.
     cluster_patches: Option<String>,
     /// Why `Add Image to Tracks` cannot run on any image of the node, or
     /// `None`: an operation running on it, or the node's own reasons

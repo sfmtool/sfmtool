@@ -309,10 +309,9 @@ query* when the workspace has an index of the node's images
 ([`track-view.md`](track-view.md) § "Row gestures"). When it has none, the entry
 itself is the remedy:
 
-- The entry reads *Build Index Files*, or *Rebuild Index Files* when the cluster
-  patches are open without an index, and starts the build.
-- When the build cannot start -- a busy node, no `.sift` files, no path on disk
-  -- the entry is greyed with that refusal. The one for no `.sift` files ends
+- The entry reads *Build Index Files*, or *Rebuild Index Files* when the
+  workspace has the cluster patches and no index, and starts the build.
+- When the build cannot start -- a busy node, no `.sift` files -- the entry is greyed with that refusal. The one for no `.sift` files ends
   naming *Build SIFT Files*, the entry above it, or why those cannot be built
   ([index-files.md](index-files.md) § "Naming the first missing step").
 

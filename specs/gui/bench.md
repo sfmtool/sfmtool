@@ -394,7 +394,8 @@ impl AppState {
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn look_for_index_files(&mut self, id: ReconId);
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
-    pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
+    pub(crate) fn start_build_index_files(&mut self, id: ReconId)
+        -> Result<Option<u64>, String>;
 }
 ```
 

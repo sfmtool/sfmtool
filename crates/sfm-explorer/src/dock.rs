@@ -1085,7 +1085,7 @@ impl TabContext<'_> {
         self.cache_track_view_sift();
         // The node's index files, looked for in either mode: a `.kdf` opens
         // without decoding a tree or a descriptor block and the
-        // cluster-patches file is read for its image table alone, so a session
+        // cluster-patches file is read for its metadata alone, so a session
         // that finds the files the last one built is a session that can
         // search. What the look found is held, so a frame in which nothing
         // moved costs one stat.

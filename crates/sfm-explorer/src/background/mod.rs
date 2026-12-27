@@ -783,9 +783,8 @@ impl Operation {
     /// polls it in front of every query, the clustering every 65,536 rows, the
     /// decode between photographs, and the refinement between batches of
     /// clusters; the write is the last step and runs to its end. A file that was
-    /// there is left standing, because
-    /// both writes stream into a temporary sibling and rename over the target
-    /// only once they have a whole file.
+    /// there is left standing, because both writes stream into a temporary
+    /// sibling and rename over the target only once they have a whole file.
     pub(crate) const BUILD_INDEX_FILES: Operation = Operation {
         name: "Build index files",
         cancellable: true,
@@ -1218,9 +1217,9 @@ pub(crate) enum Finished {
     ///
     /// Not a version: both files are in the node's workspace, and nothing about
     /// the reconstruction or the bench moved. So the GUI thread looks for what
-    /// was written and writes the row, and Undo has nothing to take back. A build that wrote its index and then stopped
-    /// still hands the index back, so the node opens the file that is now on
-    /// disk.
+    /// was written and writes the row, and Undo has nothing to take back. A
+    /// build that wrote its index and then stopped still hands the index back, so
+    /// the node finds the file that is now on disk.
     IndexFiles {
         /// The SIFT index that was written.
         index: Option<std::path::PathBuf>,

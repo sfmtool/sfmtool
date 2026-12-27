@@ -1791,14 +1791,12 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
     // `create_track_at_pixel` and `find_nearby_tracks` are of the family
     // without the word: what they produce is points, and the bench is where
     // the tracks wait on them. So is `build_sift_files`, which makes the
-    // `.sift` files the index files are read from, and so are the tools that
-    // open and close the cluster patches.
+    // `.sift` files the index files are read from.
     let bench = catalog
         .iter()
         .filter(|spec| {
             spec.name.contains("bench")
                 || spec.name.contains("index_files")
-                || spec.name.contains("cluster_patches")
                 || spec.name == "build_sift_files"
                 || spec.name == "create_track_at_pixel"
                 || spec.name == "find_nearby_tracks"

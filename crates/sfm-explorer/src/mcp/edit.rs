@@ -420,8 +420,8 @@ pub(super) fn move_camera_image(
 
 /// `resect_camera_image`: the resection landed as the node's next version.
 ///
-/// The step the image menu's `Resect Image` takes, so a node without a current
-/// cluster-patches file is refused in the state's own words, which are the
+/// The step the image menu's `Resect Image` takes, so a node whose workspace
+/// has no cluster patches of its images is refused in the state's own words, which are the
 /// greyed entry's.
 pub(super) fn resect_camera_image(
     state: &mut AppState,

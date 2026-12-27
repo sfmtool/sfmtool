@@ -396,8 +396,8 @@ fn a_track_built_at_a_pixel_is_put_on_the_bench_and_committed() {
             state.last_finished_task().map(|t| &t.outcome)
         );
     };
-    // The workspace has no index files of this node, so the clusters member has nothing to
-    // read and the neighbours' transfer is what builds it.
+    // The workspace has no index files of this node, so the clusters member has
+    // nothing to read and the neighbours' transfer is what builds it.
     assert_eq!(member, "transfer");
     assert!(point.changed && point.replaced.is_none(), "{point:?}");
     // Labelled as a cluster started at the same pixel would be.
