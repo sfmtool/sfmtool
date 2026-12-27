@@ -568,10 +568,12 @@ fn an_unreadable_file_is_named_and_it_is_the_first_of_them() {
     }
     for _ in 0..8 {
         let error = build_sift_index(&recon, &Progress::none()).err();
-        let Some(BuildSiftIndexError::SiftFile { path, .. }) = error else {
+        let Some(error @ BuildSiftIndexError::SiftFile { .. }) = error else {
             panic!("a build over an unreadable file did not name it: {error:?}");
         };
-        assert_eq!(path, first);
+        assert!(matches!(&error, BuildSiftIndexError::SiftFile { path, .. } if *path == first));
+        let text = error.to_string();
+        assert_eq!(text.matches(&*first.to_string_lossy()).count(), 1, "{text}");
     }
     assert_eq!(index_files(dir.path()), Vec::<String>::new());
 }

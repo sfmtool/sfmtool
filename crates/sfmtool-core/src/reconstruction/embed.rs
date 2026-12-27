@@ -22,7 +22,7 @@
 
 use ndarray::Array2;
 
-use sfmtool_sift_format::{read_sift_metadata, read_sift_positions};
+use sfmtool_sift_format::{read_sift_metadata, read_sift_positions, SiftError};
 
 use super::data::ReconstructionError;
 use super::{ObservationSource, SfmrReconstruction};
@@ -172,25 +172,21 @@ impl SfmrReconstruction {
                 Some(_) => Vec::new(),
                 None => {
                     let count = self.point_set.max_track_feature_index[i] as usize + 1;
-                    read_sift_positions(&path, count).map_err(|e| {
-                        ReconstructionError::SiftRead {
-                            path: path.clone(),
-                            source: e.to_string(),
-                        }
-                    })?
+                    read_sift_positions(&path, count)
+                        .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?
                 }
             };
-            let (_, meta, _) =
-                read_sift_metadata(&path).map_err(|e| ReconstructionError::SiftRead {
-                    path: path.clone(),
-                    source: e.to_string(),
-                })?;
+            let (_, meta, _) = read_sift_metadata(&path)
+                .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?;
             let hash =
                 sfmtool_archive_io::parse_hash_bytes(&meta.image_file_xxh128).map_err(|e| {
-                    ReconstructionError::SiftRead {
-                        path: path.clone(),
-                        source: format!("image_file_xxh128 {:?} is {e}", meta.image_file_xxh128),
-                    }
+                    ReconstructionError::sift_read(
+                        path.clone(),
+                        SiftError::InvalidMetadata(format!(
+                            "image_file_xxh128 {:?} is {e}",
+                            meta.image_file_xxh128
+                        )),
+                    )
                 })?;
             positions_per_image.push(positions);
             image_file_hashes.push(hash);
@@ -219,14 +215,14 @@ impl SfmrReconstruction {
                     let img = obs.image_index as usize;
                     let fidx = feature_indexes[j] as usize;
                     let pos = positions_per_image[img].get(fidx).ok_or_else(|| {
-                        ReconstructionError::SiftRead {
-                            path: self.sift_path_for_image(img),
-                            source: format!(
+                        ReconstructionError::sift_read(
+                            self.sift_path_for_image(img),
+                            SiftError::InvalidFormat(format!(
                                 "observation {j} references feature {fidx} of image {img}, but \
                                  only {} features were read",
                                 positions_per_image[img].len()
-                            ),
-                        }
+                            )),
+                        )
                     })?;
                     keypoints_xy[[j, 0]] = pos[0];
                     keypoints_xy[[j, 1]] = pos[1];

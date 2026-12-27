@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from sfmtool._sfmtool.reconstruction import SfmrReconstruction
 
 __all__ = [
+    "checked_sift_path",
     "checked_sift_path_from_recon",
     "get_sift_path_for_image",
     "get_sift_path_from_recon",
@@ -182,6 +183,27 @@ def sift_file_has_content(sift_path: str | Path, content_xxh128: bytes) -> bool:
     return bytes.fromhex(found) == bytes(content_xxh128)
 
 
+def checked_sift_path(
+    recon: "SfmrReconstruction", image_name: str, content_xxh128: bytes
+) -> Path:
+    """:func:`checked_sift_path_from_recon` for a caller that has read the
+    image's name and its entry of ``recon.sift_content_hashes``. Both getters
+    build a new list on every read, so a loop over images reads them once."""
+    sift_path = get_sift_path_from_recon(recon, image_name)
+    if not sift_path.exists():
+        raise FileNotFoundError(
+            f"SIFT file not found for {image_name}. Expected at: {sift_path}."
+        )
+    if not sift_file_has_content(sift_path, content_xxh128):
+        raise ValueError(
+            f"The .sift file {sift_path} is not the one the reconstruction was "
+            "built from: its content hash is not the one the reconstruction "
+            "records, so the feature indexes of its tracks do not refer to this "
+            "file"
+        )
+    return sift_path
+
+
 def checked_sift_path_from_recon(recon: "SfmrReconstruction", image_index: int) -> Path:
     """:func:`get_sift_path_from_recon` for image ``image_index`` of a
     ``sift_files`` reconstruction, checked to be the file it was built from.
@@ -198,20 +220,7 @@ def checked_sift_path_from_recon(recon: "SfmrReconstruction", image_index: int) 
             f"A reconstruction whose features are {recon.feature_source} has no "
             ".sift files"
         )
-    image_name = recon.image_names[image_index]
-    sift_path = get_sift_path_from_recon(recon, image_name)
-    if not sift_path.exists():
-        raise FileNotFoundError(
-            f"SIFT file not found for {image_name}. Expected at: {sift_path}."
-        )
-    if not sift_file_has_content(sift_path, hashes[image_index]):
-        raise ValueError(
-            f"The .sift file {sift_path} is not the one the reconstruction was "
-            "built from: its content hash is not the one the reconstruction "
-            "records, so the feature indexes of its tracks do not refer to this "
-            "file"
-        )
-    return sift_path
+    return checked_sift_path(recon, recon.image_names[image_index], hashes[image_index])
 
 
 # ---------------------------------------------------------------------------

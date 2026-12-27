@@ -26,10 +26,7 @@ from ._range_options import (
     range_option,
     resolve_list_images,
 )
-from ..sift.file import (
-    checked_sift_path_from_recon,
-    get_used_features_from_reconstruction,
-)
+from ..sift.file import checked_sift_path
 from ..sift.extract import SiftExtractionError, image_files_to_sift_files
 from ..sift.draw import draw_sift_features
 
@@ -275,6 +272,12 @@ def sift(
 
             filter_recon = SfmrReconstruction.load(filter_sfm_path)
             require_sift_files(filter_recon, "--filter-sfm")
+            # Read once here: a list getter builds a new list on every read.
+            recon_image_names = filter_recon.image_names
+            recon_workspace_dir = filter_recon.workspace_dir
+            sift_hashes = filter_recon.sift_content_hashes
+            track_images = filter_recon.track_image_indexes
+            track_features = filter_recon.track_feature_indexes
 
         try:
             make_picture_directory(draw_output_dir)
@@ -289,13 +292,15 @@ def sift(
             sift_path = None
             if filter_recon:
                 index = image_index_at_path(
-                    filter_recon.image_names, filter_recon.workspace_dir, image_path
+                    recon_image_names, recon_workspace_dir, image_path
                 )
-                if index is not None:
-                    sift_path = checked_sift_path_from_recon(filter_recon, index)
-                feature_indices = get_used_features_from_reconstruction(
-                    filter_recon, image_path
-                )
+                if index is None:
+                    feature_indices = track_features[:0]
+                else:
+                    sift_path = checked_sift_path(
+                        filter_recon, recon_image_names[index], sift_hashes[index]
+                    )
+                    feature_indices = track_features[track_images == index]
                 if len(feature_indices) == 0:
                     click.echo(
                         f"Warning: {image_path} not found in reconstruction "

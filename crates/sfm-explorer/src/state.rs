@@ -2253,11 +2253,7 @@ pub(crate) fn ensure_sift_cached<'a>(
                 return None;
             }
             Err(e) => {
-                log::warn!(
-                    "Failed to read SIFT data from {}: {}",
-                    sift_path.display(),
-                    e
-                );
+                log::warn!("{e}");
                 // A read that produced nothing cached nothing, so the next frame
                 // asks again: a recorded row here would land in every entry of a
                 // session whose `.sift` companions are missing, saying the same

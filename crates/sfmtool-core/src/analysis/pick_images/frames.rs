@@ -238,13 +238,8 @@ impl<'a> Frames<'a> {
         .map_err(|source| sift_read_error(path, source))?;
         let n = count.min(positions_xy.len());
         if descriptors.len() < n * DESCRIPTOR_DIM {
-            return Err(PickImagesError::ReadSift {
-                path: path.clone(),
-                source: SiftError::InvalidFormat(format!(
-                    "{} descriptor bytes for {n} features",
-                    descriptors.len()
-                )),
-            });
+            let problem = format!("{} descriptor bytes for {n} features", descriptors.len());
+            return Err(sift_read_error(path, SiftError::InvalidFormat(problem)));
         }
         positions_xy.truncate(n);
         descriptors.truncate(n * DESCRIPTOR_DIM);
@@ -270,10 +265,7 @@ impl<'a> Frames<'a> {
         timed(&self.clock.building_forests, || {
             FrameFeatures::from_sift(features, &self.read[i].metadata, self.options.forest)
         })
-        .map_err(|e| PickImagesError::ReadSift {
-            path: path.clone(),
-            source: SiftError::InvalidFormat(e.to_string()),
-        })
+        .map_err(|e| sift_read_error(path, SiftError::InvalidFormat(e.to_string())))
     }
 
     /// The statistics of `a` against `b` when that pair has been matched.
@@ -422,14 +414,14 @@ impl<'a> Frames<'a> {
     }
 }
 
-/// The error for a read of the `.sift` file at `path` that failed with
+/// The error for the `.sift` file at `path`, whose read or whose contents gave
 /// `source`: [`PickImagesError::Cancelled`] for a read that was cancelled.
 fn sift_read_error(path: &std::path::Path, source: SiftError) -> PickImagesError {
     match source {
         SiftError::Cancelled(_) => PickImagesError::Cancelled,
         source => PickImagesError::ReadSift {
             path: path.to_path_buf(),
-            source,
+            source: source.in_file(path),
         },
     }
 }
@@ -437,10 +429,7 @@ fn sift_read_error(path: &std::path::Path, source: SiftError) -> PickImagesError
 /// The metadata of a `.sift` file and its readings, refusing readings that
 /// break the format's rules.
 fn read_readings(path: &std::path::Path) -> Result<(SiftMetadata, ImageReadings), PickImagesError> {
-    let read_error = |source| PickImagesError::ReadSift {
-        path: path.to_path_buf(),
-        source,
-    };
+    let read_error = |source| sift_read_error(path, source);
     let (_, metadata, _) = read_sift_metadata(path).map_err(read_error)?;
     let sharpness = metadata.sharpness;
     let [xx, yy, xy] = metadata.gradient_structure_tensor_xx_yy_xy;

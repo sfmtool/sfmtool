@@ -235,17 +235,20 @@ also when `--tool` or the workspace names another folder.
   content hash than the reconstruction records in
   [`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
   is not drawn. The error names the file.
-- An image in the workspace that the reconstruction does not contain, or that
-  none of its tracks uses, is drawn with no features, and a warning names it.
+- An image of the reconstruction that none of its tracks uses is drawn with no
+  features, and a warning names it. So is an image in the workspace that the
+  reconstruction does not contain, when it has a `.sift` file in the feature
+  folder that `--tool` or the workspace names. Without that file it is not
+  drawn.
 
 ### Images that are not drawn
 
 An image is reported on stderr as an error, and the command continues with the
 next one, when its `.sift` file is missing or damaged, when it cannot be read or
-its drawing written, when `--filter-sfm` refuses it as above, or when its drawing
-would replace one of the same run. The last happens to two images whose paths differ only in
-letter case, when `<DIR>` is on a file system that ignores letter case: the first
-is drawn and the second is not.
+its drawing written, when `--filter-sfm` refuses it as above, or when its
+drawing would replace one of the same run. The last happens to two images whose
+paths differ only in letter case, when `<DIR>` is on a file system that ignores
+letter case: the first is drawn and the second is not.
 
 After the images, the command prints `Drew <n> of <m> images in <DIR>`. It
 exits with status 1 when any image was not drawn, and with 0 otherwise.

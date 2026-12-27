@@ -141,7 +141,11 @@ impl SiftError {
     /// This error of reading the file at `path`, naming the file: an I/O error
     /// as [`Self::IoPath`] and any other as [`Self::InFile`]. An error that
     /// names its file already, and a cancel, are returned as they are.
-    pub(crate) fn in_file(self, path: &std::path::Path) -> Self {
+    ///
+    /// The readers of a path return their errors through this, so a caller
+    /// prints such an error without adding the path. A caller that finds a
+    /// problem of its own in a file it read passes it through this too.
+    pub fn in_file(self, path: &std::path::Path) -> Self {
         match self {
             Self::IoPath { .. }
             | Self::InFile { .. }

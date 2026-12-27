@@ -28,6 +28,13 @@ that change.
   and in the viewer `ensure_sift_cached` in
   [`state.rs`](../crates/sfm-explorer/src/state.rs) and
   [`camera_model_proposal/observations.rs`](../crates/sfm-explorer/src/camera_model_proposal/observations.rs).
+  Three more in `sfmtool-core` read the file only for a reconstruction without
+  inline keypoints (`keypoints_xy`): `tracked_sift_positions` in
+  [`reconstruction/data/recompute.rs`](../crates/sfmtool-core/src/reconstruction/data/recompute.rs)
+  (reprojection errors and the noise level), `read_sift_positions` in
+  [`geometry/resect_images.rs`](../crates/sfmtool-core/src/geometry/resect_images.rs)
+  and `observation_pixels` in
+  [`reconstruction/switch_camera_model.rs`](../crates/sfmtool-core/src/reconstruction/switch_camera_model.rs).
 - **Problem:** The tracks of a `sift_files` reconstruction hold indexes of
   features of the `.sift` files it was built from, whose content hashes it
   records in `sift_content_hashes`. After another extraction of a photograph,
@@ -39,7 +46,12 @@ that change.
   feature-size`, and `xform` with `--remove-large-features`,
   `--to-embedded-patches` or `--find-points-at-infinity` differs from that with
   the right file. `sfm compare --by-coordinate` reads the file unchecked too;
-  its output did not change in that run. The viewer was read, not run.
+  its output did not change in that run. The viewer was read, not run, and so
+  were the three readers for a reconstruction without inline keypoints. Such a
+  reconstruction is a version 16 file whose load did not fill the column, and
+  the load does not fill it when a `.sift` file has another content hash
+  (`fill_keypoints_from_sift`), so these readers then use the very file that the
+  load refused.
 - **Proposed fix:** In the Python functions, use `checked_sift_path_from_recon`
   of [`sift/file.py`](../src/sfmtool/sift/file.py) in place of
   `get_sift_path_from_recon`; the pose refinement of `sfm merge` runs in a

@@ -133,7 +133,8 @@ and writes nothing.
 
 A pair that cannot be drawn, such as one with no shared features, with a
 [`.sift` file](#where-the-features-come-from) that is missing or not the
-reconstruction's, with a [photograph of another size](#photographs-of-another-size) or, with `--rectify`,
+reconstruction's, with a
+[photograph of another size](#photographs-of-another-size) or, with `--rectify`,
 with [one camera centre](#images-with-one-camera-centre), is reported on
 stderr with its error, and the other pairs are still drawn. So with a photograph
 of another size, its own picture and those of the images drawn with it as their

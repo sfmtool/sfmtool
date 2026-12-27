@@ -730,7 +730,8 @@ fn a_look_logs_what_is_wrong_with_the_files() {
         text.starts_with("Cannot look for the SIFT index of demo: "),
         "{text}"
     );
-    assert!(text.contains(&sift.display().to_string()), "{text}");
+    let named = text.matches(&sift.display().to_string()).count();
+    assert_eq!(named, 1, "{text}");
     assert_eq!(state.sift_index_look_error(id), Some(text));
 
     let rows = state.action_log.entries().count();

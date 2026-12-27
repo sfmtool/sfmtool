@@ -1345,14 +1345,21 @@ fn a_worker_s_failure_on_a_frame_read_is_the_error_naming_the_frame() {
 }
 
 #[test]
-fn a_missing_sift_file_is_a_read_error() {
+fn a_missing_or_damaged_sift_file_is_a_read_error_that_names_it_once() {
     let synth = Synth::steady(23, 40, ONE_PERCENT);
-    let run = run_with(&[&synth], &options(), Fault::WriteNothing, None);
-    match error(&run) {
-        PickImagesError::ReadSift { path, .. } => {
-            assert_eq!(path, &run.sequences[0].frames[0].images[0].sift_path);
-        }
-        other => panic!("{other:?}"),
+    for fault in [Fault::WriteNothing, Fault::WriteDamaged] {
+        let run = run_with(&[&synth], &options(), fault, None);
+        let err = error(&run);
+        let PickImagesError::ReadSift { path, .. } = err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(path, &run.sequences[0].frames[0].images[0].sift_path);
+        let message = err.to_string();
+        let name = path.display().to_string();
+        assert_eq!(message.matches(&name).count(), 1, "{message}");
+        // The next error of the chain says something else.
+        let cause = std::error::Error::source(err).expect("a cause").to_string();
+        assert!(message.len() > cause.len(), "{message} / {cause}");
     }
 }
 
