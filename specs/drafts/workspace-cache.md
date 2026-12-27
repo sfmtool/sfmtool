@@ -1183,7 +1183,7 @@ viewer's descriptor search, *Find matches by SIFT query*, build what is missing 
 step may go to the slow queue when it has to build. The answer: "yes, in the slow queue".
 
 So they build without asking, show the build in the progress bars, and stop when
-cancelled. The descriptor search reads the index alone, so it builds no cluster patches.
+cancelled. The descriptor search reads no cluster patches, so it builds the index alone.
 Unlike *Resect Image*, *Create Track Here* and *Find Nearby Tracks* can run without the
 files. The draft proposes to keep that for the
 [reasons an index is absent](#the-missing-index) after a build was tried or was not

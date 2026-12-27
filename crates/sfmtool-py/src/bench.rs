@@ -2320,8 +2320,9 @@ fn commit(
 ///
 /// Raises:
 ///     ValueError: the search is refused, with the reason, one of ``edited``
-///         and ``images`` is given without the other, or ``k`` is above
-///         1024 or ``iterations`` above 100,000.
+///         and ``images`` is given without the other, ``image_names`` are not
+///         the names of the images of ``edited``, or ``k`` is above 1024 or
+///         ``iterations`` above 100,000.
 ///     RuntimeError: a photograph could not be read.
 ///     InterruptedError: ``progress`` was cancelled.
 #[pyfunction]
@@ -2364,6 +2365,12 @@ fn search_descriptors(
     let photographs = match (edited, images) {
         (None, None) => None,
         (Some(edited), Some(images)) => {
+            let held = &edited.inner.base.image_set.images;
+            if !held.iter().map(|image| &image.name).eq(&image_names) {
+                return Err(PyValueError::new_err(
+                    "image_names are not the names of the images of edited, in its order",
+                ));
+            }
             let posed = PosedViews::from_reconstruction(&edited.inner.base);
             let pyramids = resolve_pyramids(&posed, images)?;
             Some((&edited.inner, posed, pyramids))

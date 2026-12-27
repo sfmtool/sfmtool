@@ -1456,14 +1456,14 @@ class TestTheDescriptorSearch:
         track = bench.track(bench.labels[0])
         xy, affine = keypoints[track.observations[0]["image"]]
 
-        def search(**kwargs):
+        def search(names=embedded.image_names, **kwargs):
             return bench_module.search_descriptors(
                 track,
                 0,
                 xy,
                 affine,
                 forest,
-                embedded.image_names,
+                names,
                 radius_px=40.0,
                 min_inliers=6,
                 **kwargs,
@@ -1502,6 +1502,9 @@ class TestTheDescriptorSearch:
             search(edited=edited)
         with pytest.raises(ValueError, match="edited and images go together"):
             search(images=images)
+        other_order = list(reversed(embedded.image_names))
+        with pytest.raises(ValueError, match="image_names are not the names"):
+            search(other_order, edited=edited, images=images)
 
     def test_the_rows_are_matched_to_the_images_by_name(
         self, edited, embedded, sift_index, long_track_point
