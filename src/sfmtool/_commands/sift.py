@@ -11,11 +11,12 @@ from typing import Callable
 import click
 
 from .._cli_utils import timed_command
+from .._feature_source import require_sift_files
 from .._path_summary import summarize_path_list
 from .._filenames import group_by_directory, sift_drawing_name
 from .._output_directory import WrittenFiles, make_picture_directory
 from .._sfmtool.reconstruction import RangeExpr
-from .._workspace import load_workspace_config
+from .._workspace import image_index_at_path, load_workspace_config
 from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
 from ._output_path import PictureDirectory
 from ._range_options import (
@@ -25,7 +26,10 @@ from ._range_options import (
     range_option,
     resolve_list_images,
 )
-from ..sift.file import get_used_features_from_reconstruction
+from ..sift.file import (
+    checked_sift_path_from_recon,
+    get_used_features_from_reconstruction,
+)
 from ..sift.extract import SiftExtractionError, image_files_to_sift_files
 from ..sift.draw import draw_sift_features
 
@@ -98,7 +102,9 @@ def _draw_images(
     "--filter-sfm",
     "filter_sfm_path",
     type=click.Path(exists=True),
-    help="Only draw features used in this .sfmr reconstruction file (only with --draw).",
+    help="Only draw the features that this .sfmr reconstruction uses, from the .sift "
+    "files it was built from, whatever --tool says. It must be a sift_files "
+    "reconstruction with the images in its workspace (only with --draw).",
 )
 @range_option(
     "A range expression of file numbers to use from the input directories.",
@@ -262,6 +268,14 @@ def sift(
             raise click.ClickException(str(e))
 
     elif draw_output_dir:
+        # Load reconstruction once if --filter-sfm was specified
+        filter_recon = None
+        if filter_sfm_path:
+            from sfmtool._sfmtool.reconstruction import SfmrReconstruction
+
+            filter_recon = SfmrReconstruction.load(filter_sfm_path)
+            require_sift_files(filter_recon, "--filter-sfm")
+
         try:
             make_picture_directory(draw_output_dir)
         except (OSError, ValueError) as e:
@@ -270,16 +284,15 @@ def sift(
         click.echo(f"{given}, expanded to {len(filenames)} filename(s)")
         echo_left_out(left_out)
 
-        # Load reconstruction once if --filter-sfm was specified
-        filter_recon = None
-        if filter_sfm_path:
-            from sfmtool._sfmtool.reconstruction import SfmrReconstruction
-
-            filter_recon = SfmrReconstruction.load(filter_sfm_path)
-
         def draw(image_path, output_path):
             feature_indices = None
+            sift_path = None
             if filter_recon:
+                index = image_index_at_path(
+                    filter_recon.image_names, filter_recon.workspace_dir, image_path
+                )
+                if index is not None:
+                    sift_path = checked_sift_path_from_recon(filter_recon, index)
                 feature_indices = get_used_features_from_reconstruction(
                     filter_recon, image_path
                 )
@@ -297,6 +310,7 @@ def sift(
                 feature_tool=tool,
                 feature_options=feature_options,
                 ignore_workspace=tool_from_cli,
+                sift_path=sift_path,
             )
 
         failed = _draw_images(_drawing_paths(filenames, draw_output_dir), draw)

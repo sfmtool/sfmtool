@@ -69,7 +69,7 @@ Exactly one of these is required:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--filter-sfm` | path | | Only draw features used in a `.sfmr` reconstruction (with `--draw`) |
+| `--filter-sfm` | path | | Only draw the features used in a `sift_files` `.sfmr` reconstruction ([with `--draw`](#the-features-of-a-reconstruction)) |
 | `--range / -r` | string | | Range expression for file numbers (e.g., `1-100`, `1-100:2`, `5,10,15`), or the name of a named image list of the workspace, whose images are used in place of `PATHS`; one name with one range keeps the list's members whose frame number is in the range |
 | `--num-threads / -t` | int | -1 (all) | Thread count for extraction (`colmap` and `opencv` only) |
 | `--tool` | `colmap` \| `opencv` \| `sfmtool` | workspace | Use this feature tool instead of the workspace |
@@ -211,10 +211,39 @@ different Windows drives or network shares share no directory, so `<subdir>` is
 then the whole directory, starting with the drive letter, or with `UNC`, the
 server and the share.
 
-**Images that are not drawn.** An image is reported on stderr as an error, and
-the command continues with the next one, when its `.sift` file is missing, when
-it cannot be read or its drawing written, or when its drawing would replace one
-of the same run. The last happens to two images whose paths differ only in
+**What is drawn.** Each feature is its ellipse, in green, with a red disc at its
+centre. The disc is centred on the pixel that covers the feature's position, and
+the ellipse is drawn through the pixels that cover it: pixel (0, 0) covers
+[0, 1) x [0, 1), so a feature at (10.7, 4.2) has its disc at column 10, row 4.
+
+### The features of a reconstruction
+
+`--filter-sfm <FILE.sfmr>` draws, for each image, only the features that the
+tracks of the reconstruction use. The tracks refer to features by their index in
+the `.sift` files that the reconstruction was built from, so those are the files
+drawn, below each image in the feature folder that the reconstruction records,
+also when `--tool` or the workspace names another folder.
+
+- An `embedded_patches` reconstruction has no `.sift` files. It is refused, with
+  status 2, before `<DIR>` is made.
+- An image is found in the reconstruction as
+  [`sfm flow --reconstruction`](../image-processing/flow-command.md#comparison-mode---reconstruction)
+  finds it, by its path below the reconstruction's workspace, also through a
+  folder of the workspace that is a link to storage elsewhere. An image outside
+  that workspace is not drawn.
+- An image of the reconstruction whose `.sift` file is missing, or has another
+  content hash than the reconstruction records in
+  [`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+  is not drawn. The error names the file.
+- An image in the workspace that the reconstruction does not contain, or that
+  none of its tracks uses, is drawn with no features, and a warning names it.
+
+### Images that are not drawn
+
+An image is reported on stderr as an error, and the command continues with the
+next one, when its `.sift` file is missing or damaged, when it cannot be read or
+its drawing written, when `--filter-sfm` refuses it as above, or when its drawing
+would replace one of the same run. The last happens to two images whose paths differ only in
 letter case, when `<DIR>` is on a file system that ignores letter case: the first
 is drawn and the second is not.
 

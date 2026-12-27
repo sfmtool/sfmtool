@@ -9,7 +9,6 @@ two images, optionally comparing flow-based keypoint advection against
 correspondences from an SfM reconstruction.
 """
 
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,11 +24,13 @@ from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from .._histogram_utils import print_histogram
 from .._image_load import flow_gray
 from .._workspace import (
-    image_names_like,
+    absolute_forms,
+    image_index_at_path,
+    is_same_file,
     load_workspace_config,
     require_version_2_workspace,
 )
-from ..sift.file import get_sift_path_from_recon, sift_file_has_content
+from ..sift.file import checked_sift_path_from_recon
 from ..fileio import SiftFile
 from ..workspace import find_workspace_for_path
 from ._common import get_color_palette
@@ -90,61 +91,18 @@ def _flow_to_color(flow_u: np.ndarray, flow_v: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
 
 
-def _absolute_forms(path: str | Path) -> list[Path]:
-    """`path` made absolute as typed, then with its links followed.
-
-    The form as typed is left out where it is not the same file: a `..` after a
-    link leads up from the link's target on Linux and macOS, and making the path
-    absolute removes it with the link before it.
-    """
-    typed, followed = Path(os.path.abspath(path)), Path(os.path.realpath(path))
-    return [typed, followed] if _is_same(typed, path) else [followed]
-
-
-def _is_same(a: str | Path, b: str | Path) -> bool:
-    """Whether both paths exist and lead to one file or directory."""
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return False
-
-
 def _resolve_recon_image_index(
     image_names: list[str], workspace_dir: str | Path, image_path: Path
 ) -> int:
-    """Index of the reconstruction image that is the file `image_path`.
-
-    The image is looked up by its path below the reconstruction's workspace,
-    however the path leads there, so `fisheye_left/frame_01.jpg` never resolves
-    to `fisheye_right/frame_01.jpg`. Raises `ValueError` when the file is
-    outside the workspace or is no image of the reconstruction.
-    """
-    in_workspace = False
-    for path in _absolute_forms(image_path):
-        for directory in reversed(path.parents):
-            if not _is_same(directory, workspace_dir):
-                continue
-            in_workspace = True
-            name = path.relative_to(directory).as_posix()
-            names = image_names_like(name, image_names)
-            if len(names) > 1:
-                raise ValueError(
-                    f"Image '{image_path}' matches {len(names)} reconstruction "
-                    f"images that differ only in letter case ({', '.join(names)}); "
-                    "spell it as one of them"
-                )
-            if names:
-                return image_names.index(names[0])
-    if in_workspace:
+    """Index of the reconstruction image that is the file `image_path`, as
+    `image_index_at_path` finds it. Raises `ValueError` when there is none."""
+    index = image_index_at_path(image_names, workspace_dir, image_path)
+    if index is None:
         raise ValueError(
             f"Image '{image_path}' is in the reconstruction's workspace "
             f"({workspace_dir}) but not in the reconstruction"
         )
-    raise ValueError(
-        f"Image '{image_path}' is outside the reconstruction's workspace "
-        f"({workspace_dir}). With --reconstruction, both images must be "
-        "image files in that workspace"
-    )
+    return index
 
 
 def _sift_paths_in_workspace(image_paths: list[Path]) -> list[Path]:
@@ -163,7 +121,7 @@ def _sift_paths_in_workspace(image_paths: list[Path]) -> list[Path]:
     )
     paths, workspaces = [], []
     for image_path in image_paths:
-        for path in _absolute_forms(image_path):
+        for path in absolute_forms(image_path):
             workspace = find_workspace_for_path(path)
             if workspace is not None:
                 break
@@ -171,7 +129,7 @@ def _sift_paths_in_workspace(image_paths: list[Path]) -> list[Path]:
             raise ValueError(f"Image '{image_path}' is in no workspace. {advice}")
         paths.append(path)
         workspaces.append(workspace)
-    if not all(_is_same(workspaces[0], w) for w in workspaces[1:]):
+    if not all(is_same_file(workspaces[0], w) for w in workspaces[1:]):
         listed = " and ".join(
             f"image '{p}' is in the workspace {w}"
             for p, w in zip(image_paths, workspaces)
@@ -258,10 +216,10 @@ def draw_flow_visualization(
         - YELLOW dots: flow advection hits (keypoints that land near a
           keypoint in image2) that are NOT sfmr correspondences
 
-    Both images must be in one workspace: `recon`'s when it is given, whose
-    recorded features are read, and otherwise any one, whose settings name the
-    `.sift` files. Raises `ValueError` for images that are not, before a
-    photograph is read.
+    Both images must be in one workspace: `recon`'s when it is given, a
+    `sift_files` reconstruction, whose recorded features are read, and otherwise
+    any one, whose settings name the `.sift` files. Raises `ValueError` for
+    images that are not, before a photograph is read.
     """
     image1_path = Path(image1_path)
     image2_path = Path(image2_path)
@@ -281,26 +239,13 @@ def draw_flow_visualization(
         # is nested in the reconstruction's.
         require_version_2_workspace(recon.workspace_dir)
         sift1_path, sift2_path = (
-            get_sift_path_from_recon(recon, image_names[i])
-            for i in (image1_idx, image2_idx)
+            checked_sift_path_from_recon(recon, i) for i in (image1_idx, image2_idx)
         )
     else:
         sift1_path, sift2_path = _sift_paths_in_workspace([image1_path, image2_path])
-    for sift_path in (sift1_path, sift2_path):
-        if not sift_path.exists():
-            raise FileNotFoundError(f"SIFT file not found: {sift_path}")
-
-    # Only a sift_files reconstruction records the hashes.
-    if recon is not None and recon.sift_content_hashes is not None:
-        hashes = recon.sift_content_hashes
-        for i, sift_path in ((image1_idx, sift1_path), (image2_idx, sift2_path)):
-            if not sift_file_has_content(sift_path, hashes[i]):
-                raise ValueError(
-                    f"The .sift file {sift_path} is not the one the "
-                    "reconstruction was built from: its content hash is not the "
-                    "one the reconstruction records, so the feature indexes of "
-                    "its tracks do not refer to this file"
-                )
+        for sift_path in (sift1_path, sift2_path):
+            if not sift_path.exists():
+                raise FileNotFoundError(f"SIFT file not found: {sift_path}")
 
     sfmr_pairs: list[tuple[int, int]] = []
     if recon is not None:

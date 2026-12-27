@@ -58,10 +58,13 @@ the choice of 250).
   ([workspace.md](../../workspace/workspace.md#feature-storage-convention)), in the
   `feature_prefix_dir` of the workspace, or with `--reconstruction` in the one the
   reconstruction records, whose features its tracks index. A missing file is an
-  error that names the path looked for, and so, with a `sift_files`
-  reconstruction, is a file whose content hash is not the one the reconstruction
-  records in
+  error that names the path looked for, and so, with `--reconstruction`, is a
+  file whose content hash is not the one the reconstruction records in
   [`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
+- **A `sift_files` reconstruction** for `--reconstruction`. The tracks of an
+  `embedded_patches` one refer to no `.sift` features, so it is refused, with
+  status 2 and an error that names the feature source, before the images or any
+  `.sift` file is read.
 - **Images of identical dimensions.** The flow is computed only between images
   of the same width and height; otherwise the command fails with
   `img_a and img_b must have the same shape`.
@@ -80,7 +83,7 @@ sfm flow <IMAGE1> <IMAGE2> [OPTIONS...]
 |--------|------|---------|-------------|
 | `--draw / -d` | path | | Save visualization (omit for statistics only). Writes derived files next to the path: `<stem>_flow<ext>` for the flow field, plus `<stem>_A<ext>` and `<stem>_B<ext>` for the annotated images, or the path itself with `--side-by-side`. Missing directories are made |
 | `--preset` | `fast` \| `default` \| `high_quality` | `default` | Flow quality preset |
-| `--reconstruction / -r` | path | | `.sfmr` file to compare against; any other extension is a usage error |
+| `--reconstruction / -r` | path | | `sift_files` `.sfmr` file to compare against; any other extension, and an `embedded_patches` one, is a usage error |
 | `--max-features` | int ≥ 1 | all | Maximum number of hits or correspondences drawn. Affects the drawing only; the printed statistics always cover every keypoint. See the drawing modes for how it is applied |
 | `--tolerance` | float ≥ 0.1 | 3.0 | Pixel distance within which an advected position counts as landing on an IMAGE2 keypoint, and within which a reconstruction correspondence counts as agreeing with the flow |
 | `--descriptor-threshold` | float ≥ 0 | 100.0 | L2 descriptor distance at or below which a hit is counted as descriptor-filtered. Changes the printed statistics only, never which hits are drawn |

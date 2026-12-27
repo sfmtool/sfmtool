@@ -5,6 +5,18 @@ use crate::*;
 use ndarray::{Array2, Array3};
 use sfmtool_progress::Progress;
 
+/// What `err`, an error of reading the file at `path`, says is wrong with it,
+/// checking that it names the file.
+fn problem_in(err: SiftError, path: &std::path::Path) -> SiftError {
+    match err {
+        SiftError::InFile {
+            path: named,
+            source,
+        } if named == path => *source,
+        other => panic!("{other:?} does not name {}", path.display()),
+    }
+}
+
 /// Create minimal valid version 2 SiftData for testing.
 fn make_test_data() -> SiftData {
     let feature_count: u32 = 4;
@@ -245,7 +257,6 @@ fn test_corrupt_feature_entries_are_errors() {
     let truncated = dir.join("truncated.sift");
     replace_entry(&path, &truncated, &descriptors, &stored[..stored.len() - 3]);
     let err = read_sift_positions_descriptors(&truncated, &Progress::none()).unwrap_err();
-    assert!(matches!(err, SiftError::InvalidFormat(_)), "{err}");
     assert!(err.to_string().contains(&descriptors), "{err}");
     assert_eq!(
         err.to_string(),
@@ -254,6 +265,8 @@ fn test_corrupt_feature_entries_are_errors() {
             .unwrap()
             .to_string()
     );
+    let err = problem_in(err, &truncated);
+    assert!(matches!(err, SiftError::InvalidFormat(_)), "{err}");
 
     // A descriptors entry holding one feature too few is the length check's
     // error.
@@ -265,7 +278,6 @@ fn test_corrupt_feature_entries_are_errors() {
     .unwrap();
     replace_entry(&path, &short, &descriptors, &one_fewer);
     let err = read_sift_positions_descriptors(&short, &Progress::none()).unwrap_err();
-    assert!(matches!(err, SiftError::ShapeMismatch(_)), "{err}");
     assert_eq!(
         err.to_string(),
         read_sift_features(&short, &Progress::none())
@@ -273,6 +285,8 @@ fn test_corrupt_feature_entries_are_errors() {
             .unwrap()
             .to_string()
     );
+    let err = problem_in(err, &short);
+    assert!(matches!(err, SiftError::ShapeMismatch(_)), "{err}");
 
     // A corrupt affine shapes entry fails the reader that reads it, and not
     // the one that skips it.
@@ -414,6 +428,7 @@ fn test_read_rejects_unsupported_versions() {
             read_sift_metadata(&path).err(),
         ] {
             let err = result.unwrap_or_else(|| panic!("version {version} must be rejected"));
+            let err = problem_in(err, &path);
             assert!(matches!(err, SiftError::InvalidFormat(_)), "{err:?}");
             assert_eq!(err.to_string(), expected);
         }
@@ -567,6 +582,57 @@ fn test_read_nonexistent_file() {
             );
         }
         Ok(_) => panic!("Expected error for nonexistent file"),
+    }
+}
+
+/// Every reader, and `verify_sift`, names a file that is no archive, one cut
+/// short, one with an entry missing and one whose metadata is not JSON.
+#[test]
+fn test_every_reader_names_a_damaged_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let good = tmp.path().join("good.sift");
+    write_sift(&good, &make_test_data(), 3, &Progress::none()).unwrap();
+    let bytes = std::fs::read(&good).unwrap();
+    let empty_archive = {
+        let zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.finish().unwrap().into_inner()
+    };
+    let cases: [(&str, &[u8]); 4] = [
+        ("empty", b""),
+        ("text", b"not a zip archive"),
+        ("cut_short", &bytes[..bytes.len() / 2]),
+        ("no_entries", &empty_archive),
+    ];
+    let mut paths = Vec::new();
+    for (name, content) in cases {
+        let path = tmp.path().join(format!("{name}.sift"));
+        std::fs::write(&path, content).unwrap();
+        paths.push(path);
+    }
+    let not_json = tmp.path().join("not_json.sift");
+    let text = sfmtool_archive_io::zstd_compress(b"{not json", 3).unwrap();
+    replace_entry(&good, &not_json, "metadata.json.zst", &text);
+    paths.push(not_json);
+
+    let none = Progress::none();
+    for path in &paths {
+        for err in [
+            read_sift(path, &none).err(),
+            read_sift_partial(path, 2, &none).err(),
+            read_sift_positions(path, 2).err(),
+            read_sift_keypoints(path, 2).err(),
+            read_sift_features(path, &none).err(),
+            read_sift_positions_descriptors(path, &none).err(),
+            read_sift_thumbnail(path).err(),
+            read_sift_metadata(path).err(),
+            verify_sift(path, &none).err(),
+        ] {
+            let err = err.unwrap_or_else(|| panic!("{} must be refused", path.display()));
+            let message = err.to_string();
+            let problem = problem_in(err, path);
+            assert!(message.contains(&path.display().to_string()), "{message}");
+            assert!(message.contains(&problem.to_string()), "{message}");
+        }
     }
 }
 
@@ -891,6 +957,7 @@ fn test_readers_refuse_content_that_breaks_the_rules() {
             read_sift_metadata(&path).err(),
         ] {
             let err = result.unwrap_or_else(|| panic!("{name}: the file must be refused"));
+            let err = problem_in(err, &path);
             assert!(matches!(err, SiftError::InvalidMetadata(_)), "{err:?}");
             assert!(err.to_string().contains(problem), "{name}: {err}");
         }

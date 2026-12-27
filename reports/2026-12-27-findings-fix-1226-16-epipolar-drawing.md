@@ -92,3 +92,11 @@ refuses, on branch `fix-1226-16-epipolar-drawing`, outside that change.
   `_covering_pixel` in `_epipolar_display.py` does.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — the centre and the ring are drawn at the
+> pixels that cover them, by `covering_pixels` of
+> `src/sfmtool/visualization/_common.py`, which `sfm epipolar` uses too. Over 78
+> features of bull image 1 on a black photograph, the mean offset of the centre
+> was (+0.52, +0.45) px and is (+0.02, 0.00) px, and that of the ring was
+> (+0.53, +0.50) px and is (+0.01, +0.02) px, branch
+> `fix-1226-18-sift-files-checked`._

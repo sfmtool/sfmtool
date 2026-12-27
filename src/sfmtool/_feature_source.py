@@ -13,7 +13,7 @@ Enforcement lives here (a command/transform-layer check); the low-level
 ``PatchCloud.from_reconstruction`` stays dual-mode.
 
 ``require_sift_files`` is the opposite gate, for an option that reads the
-descriptors of ``.sift`` files, which only a ``sift_files`` reconstruction has.
+features of ``.sift`` files, which only a ``sift_files`` reconstruction has.
 """
 
 from __future__ import annotations
@@ -52,5 +52,5 @@ def require_sift_files(recon: SfmrReconstruction, op: str) -> None:
     if fs != "sift_files":
         raise click.UsageError(
             f"{op} requires a sift_files reconstruction, since it reads the "
-            f"descriptors of .sift files (this one is {fs}, which has none)."
+            f"features of .sift files (this one is {fs}, which has none)."
         )

@@ -43,6 +43,14 @@ own keypoints (`keypoints_xy`). For a `sift_files` one they are read from the
 `.sift` files of its workspace, which must be a version 2 workspace. Points at
 infinity are drawn as finite ones are.
 
+A `.sift` file that is missing, or that is not the one the reconstruction was
+built from, is an error that names the file, in every mode, before a drawing is
+written. The second is found by comparing the file's content hash with the one
+the reconstruction records in
+[`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only):
+the tracks hold indexes of features, which are other features in another
+extraction of the photograph.
+
 `--sweep-with-max-features` matches the descriptors of `.sift` files instead of
 using the tracks. With an `embedded_patches` reconstruction it is refused
 before anything is written, in both modes below, by an error that names the
@@ -124,7 +132,8 @@ and the first five names. When no image has a neighbour, it stops with an error
 and writes nothing.
 
 A pair that cannot be drawn, such as one with no shared features, with a
-[photograph of another size](#photographs-of-another-size) or, with `--rectify`,
+[`.sift` file](#where-the-features-come-from) that is missing or not the
+reconstruction's, with a [photograph of another size](#photographs-of-another-size) or, with `--rectify`,
 with [one camera centre](#images-with-one-camera-centre), is reported on
 stderr with its error, and the other pairs are still drawn. So with a photograph
 of another size, its own picture and those of the images drawn with it as their

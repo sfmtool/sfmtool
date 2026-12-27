@@ -25,7 +25,7 @@ from sfmtool.colmap.convention import pose_canonical_to_colmap
 from sfmtool.colmap.io import save_colmap_binary
 from sfmtool.fileio import SiftFile, read_colmap_binary, read_matches
 from sfmtool.reconstruction import SfmrReconstruction
-from sfmtool.visualization._epipolar_display import _require_sift_path
+from sfmtool.sift.file import checked_sift_path_from_recon
 
 from .conftest import SEOUL_BULL_DIR, SEOUL_BULL_GROUND_TRUTH
 
@@ -278,7 +278,7 @@ def test_solve_reads_the_feature_folder_the_matches_file_was_matched_on(
 
     # `sfm epipolar` reads the same folder.
     name = recon.image_names[0]
-    assert _require_sift_path(recon, 0, name) == workspace / old_folder / (
+    assert checked_sift_path_from_recon(recon, 0) == workspace / old_folder / (
         f"{name}.sift"
     )
 

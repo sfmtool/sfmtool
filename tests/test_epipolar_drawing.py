@@ -4,6 +4,7 @@
 """Where `sfm epipolar` draws its marks, which pairs it refuses, and what it
 draws from an `embedded_patches` reconstruction."""
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ from sfmtool.cli import main
 from sfmtool.fileio import read_image_rgb, write_image_rgb
 from sfmtool.geometry import CameraIntrinsics, RotQuaternion
 from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.sift.file import get_sift_path_from_recon
 from sfmtool.visualization import _epipolar_display as display
 from sfmtool.visualization._common import get_color_palette
 from sfmtool.visualization._rectification import compute_stereo_rectification
@@ -208,6 +210,46 @@ def test_a_photograph_of_another_size_is_refused(embedded_pairs, tmp_path):
             assert not out.exists()
 
     result = _epipolar(embedded_pairs, "--pairs-dir", str(out))
+    assert result.exit_code == 1
+    assert result.output.count(message) == 2
+    assert "Drew 2 of 4 images" in result.output
+    assert sorted(path.name for path in out.iterdir()) == [
+        NOT_PHOTOGRAPHS_MARKER,
+        "seoul_bull_sculpture_03.png",
+        "seoul_bull_sculpture_04.png",
+    ]
+
+
+def test_a_sift_file_of_another_extraction_is_refused(seoul_bull_workspace, tmp_path):
+    """In every mode, before anything is written, whichever image of the pair it
+    is of. `--pairs-dir` still draws the pairs that the image is not in."""
+    recon = SfmrReconstruction.load(seoul_bull_workspace)
+    recon = recon.subset_by_image_indices(np.arange(4, dtype=np.uint32))
+    recon = recon.filter_points_by_mask(np.asarray(recon.observation_counts) >= 2)
+    recon.save(seoul_bull_workspace)
+    changed = get_sift_path_from_recon(recon, recon.image_names[1])
+    # With more features, so that no index of a track is out of its range.
+    shutil.copy(get_sift_path_from_recon(recon, recon.image_names[0]), changed)
+    message = f"{changed} is not the one the reconstruction was built from"
+    out = tmp_path / "out"
+    sweep = ("--sweep-with-max-features", "50")
+    for pair, mode in (
+        (("1", "2"), ("--no-rectify",)),
+        (("2", "3"), ("--no-rectify",)),
+        (("1", "2"), ("--undistort",)),
+        (("1", "2"), ("--rectify",)),
+        (("1", "2"), sweep),
+        (("2", "3"), sweep),
+    ):
+        result = _epipolar(
+            seoul_bull_workspace, *pair, *mode, "--draw", str(out / "e.png")
+        )
+        assert result.exit_code == 1, (pair, mode)
+        assert message in result.output
+        assert not out.exists()
+
+    options = ("--pairs-dir", str(out), "--max-features", "5")
+    result = _epipolar(seoul_bull_workspace, *options)
     assert result.exit_code == 1
     assert result.output.count(message) == 2
     assert "Drew 2 of 4 images" in result.output

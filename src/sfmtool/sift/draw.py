@@ -22,8 +22,12 @@ def draw_sift_features(
     feature_options: dict | None = None,
     *,
     ignore_workspace: bool = False,
+    sift_path: str | Path | None = None,
 ) -> None:
     """Draw SIFT features with affine shape ellipses on an image.
+
+    The centre and the ellipse are drawn at the pixels that cover them: pixel
+    (0, 0) covers [0, 1) x [0, 1).
 
     Args:
         image_path: Path to the input image file
@@ -35,6 +39,8 @@ def draw_sift_features(
         ignore_workspace: Find the ``.sift`` file from ``feature_tool`` and
             ``feature_options`` even inside a workspace, rather than from the
             workspace's feature directory.
+        sift_path: The ``.sift`` file to draw, in place of the one the three
+            options above find.
 
     Raises:
         FileNotFoundError: If image or SIFT file doesn't exist
@@ -42,6 +48,7 @@ def draw_sift_features(
     import cv2
 
     from ..fileio import SiftFile, read_image_rgb, write_image_rgb
+    from ..visualization._common import covering_pixel, covering_pixels
     from .file import get_sift_path_for_image
 
     image_path = Path(image_path)
@@ -55,12 +62,13 @@ def draw_sift_features(
     except OSError as e:
         raise ValueError(f"Failed to load image: {image_path}") from e
 
-    sift_path = get_sift_path_for_image(
-        image_path,
-        feature_tool=feature_tool,
-        feature_options=feature_options,
-        ignore_workspace=ignore_workspace,
-    )
+    if sift_path is None:
+        sift_path = get_sift_path_for_image(
+            image_path,
+            feature_tool=feature_tool,
+            feature_options=feature_options,
+            ignore_workspace=ignore_workspace,
+        )
     try:
         with SiftFile(sift_path) as reader:
             positions, affine_shapes = reader.read_positions_and_shapes(
@@ -78,9 +86,6 @@ def draw_sift_features(
         affine_shapes = affine_shapes[feature_indices]
 
     for pos, affine_matrix in zip(positions, affine_shapes):
-        center_x, center_y = float(pos[0]), float(pos[1])
-        center = (int(round(center_x)), int(round(center_y)))
-
         # The affine applied to the unit circle, drawn as it is. Axis lengths
         # plus one angle would misplace the major axis of a sheared or
         # anisotropic shape: it lies along the left singular vector, which is
@@ -88,10 +93,10 @@ def draw_sift_features(
         t = np.linspace(0.0, 2.0 * np.pi, 65)
         circle = np.stack([np.cos(t), np.sin(t)])
         ring = np.asarray(affine_matrix, dtype=float) @ circle
-        pts = np.rint(ring.T + [center_x, center_y]).astype(np.int32).reshape(-1, 1, 2)
+        pts = covering_pixels(ring.T + pos).reshape(-1, 1, 2)
         # OpenCV draws a colour tuple in the image's channel order, here RGB.
         cv2.polylines(image, [pts], True, (0, 255, 0), 1)  # green
-        cv2.circle(image, center, 2, (255, 0, 0), -1)  # red centre
+        cv2.circle(image, covering_pixel(pos), 2, (255, 0, 0), -1)  # red centre
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     write_image_rgb(output_path, image)

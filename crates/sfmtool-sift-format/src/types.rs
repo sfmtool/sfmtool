@@ -73,6 +73,19 @@ pub enum SiftError {
         source: std::io::Error,
     },
 
+    /// What is wrong with the file at `path`, as `source` says. The readers
+    /// and [`crate::verify_sift`] return a [`Self::Zip`], [`Self::Json`],
+    /// [`Self::InvalidFormat`], [`Self::ShapeMismatch`] or
+    /// [`Self::InvalidMetadata`] error inside this one, since none of those
+    /// names the file.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<SiftError>,
+    },
+
     #[error("ZIP error: {0}")]
     Zip(#[from] zip::result::ZipError),
 
@@ -123,6 +136,33 @@ pub enum SiftError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(SiftError);
+
+impl SiftError {
+    /// This error of reading the file at `path`, naming the file: an I/O error
+    /// as [`Self::IoPath`] and any other as [`Self::InFile`]. An error that
+    /// names its file already, and a cancel, are returned as they are.
+    pub(crate) fn in_file(self, path: &std::path::Path) -> Self {
+        match self {
+            Self::IoPath { .. }
+            | Self::InFile { .. }
+            | Self::VersionNoLongerRead { .. }
+            | Self::Cancelled(_) => self,
+            Self::Io(source) => Self::IoPath {
+                operation: "Failed to read file",
+                path: path.to_path_buf(),
+                source,
+            },
+            Self::Zip(_)
+            | Self::Json(_)
+            | Self::InvalidFormat(_)
+            | Self::ShapeMismatch(_)
+            | Self::InvalidMetadata(_) => Self::InFile {
+                path: path.to_path_buf(),
+                source: Box::new(self),
+            },
+        }
+    }
+}
 
 /// Feature tool metadata from `feature_tool_metadata.json.zst`.
 ///
