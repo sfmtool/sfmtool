@@ -77,7 +77,11 @@ their inputs identically. The cluster matcher appends `-clusters` to the stem.
 
 Each directory that holds images is its own sequence, named by its path
 relative to the deepest directory that holds all the images, with the parts of
-that path joined by `_` (`day1/shopA` becomes `day1_shopA`). This keeps the
+that path joined by `_` (`day1/shopA` becomes `day1_shopA`). Images on several
+Windows drives or network shares have no such directory, so each directory is
+then named by its whole path, starting with the drive letter (`C_day1_shopA`)
+or with `UNC`, the server and the share (`UNC_nas_data_day1_shopA` for
+`\\nas\data\day1\shopA`). This keeps the
 frames of different videos apart: `sfm extract-frames` and `sfm pick-images
 --new-workspace` write each video's frames into its own directory with the
 same names (`frame_000001.jpg`, …), so the file names alone would merge them.

@@ -4,6 +4,7 @@
 import ntpath
 import os
 import posixpath
+import re
 from pathlib import Path
 from typing import Iterable
 
@@ -127,26 +128,58 @@ def expand_paths(
 def group_by_directory(
     paths: Iterable[str | Path],
 ) -> dict[tuple[str, ...], list[Path]]:
-    """Group file paths by the directory that holds them, in input order.
+    r"""Group file paths by the directory that holds them, in input order.
 
     Each key is the parts of the directory's path relative to the deepest
     directory holding every file; the files in that deepest directory itself
-    have the key `()`. Files on different drives share no directory, so each
-    key is then the directory's path below its drive.
+    have the key `()`. Files on different Windows drives or network shares
+    share no directory, so each key is then the directory's whole path: its
+    first part is the drive letter, `("C", "photos")`, or its first three are
+    `UNC`, the server and the share, `("UNC", "nas", "data", "photos")`. Every
+    part of a key can be a directory name.
+
+    On Windows two spellings of a directory that differ in letter case, or in
+    a leading `\\?\` or `\\.\`, are one directory, keyed by the first.
     """
     paths = [Path(p) for p in paths]
     # `abspath` also folds `..`, so `a/../b` and `b` are one directory.
-    parents = [Path(os.path.abspath(p)).parent for p in paths]
+    parents = [Path(_without_device_prefix(os.path.abspath(p))).parent for p in paths]
     try:
         common = Path(os.path.commonpath(parents)) if parents else None
     except ValueError:
         # Files on different drives share no directory.
         common = None
     groups: dict[tuple[str, ...], list[Path]] = {}
+    keys: dict[str, tuple[str, ...]] = {}
     for path, parent in zip(paths, parents):
-        rel = parent.relative_to(common if common is not None else parent.anchor)
-        groups.setdefault(rel.parts, []).append(path)
+        if common is not None:
+            parts = parent.relative_to(common).parts
+        else:
+            below = parent.relative_to(parent.anchor).parts
+            parts = (*_drive_parts(parent.drive), *below)
+        key = keys.setdefault(os.path.normcase(parent), parts)
+        groups.setdefault(key, []).append(path)
     return groups
+
+
+def _without_device_prefix(path: str) -> str:
+    r"""An absolute Windows path on a drive letter or a share without the
+    `\\?\` or `\\.\` it may start with, and any other path as it is."""
+    if match := re.match(r"\\\\[?.]\\UNC\\", path, re.IGNORECASE):
+        return "\\\\" + path[match.end() :]
+    return re.sub(r"^\\\\[?.]\\(?=[A-Za-z]:\\)", "", path)
+
+
+def _drive_parts(drive: str) -> tuple[str, ...]:
+    r"""The parts that stand for a Windows drive in a key of `group_by_directory`.
+
+    `C:` gives `C`, the share `\\nas\data` gives `UNC`, `nas` and `data`, and a
+    volume named by its GUID, `\\?\Volume{…}`, gives `Volume{…}`.
+    """
+    names = [part for part in drive.split("\\") if part not in ("", "?", ".")]
+    if len(names) == 1:
+        return (names[0].rstrip(":"),)
+    return ("UNC", *names)
 
 
 def normalize_workspace_path(relative_path: str | Path) -> str:

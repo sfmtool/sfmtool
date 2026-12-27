@@ -3,15 +3,13 @@
 
 """Structure from motion solver orchestration."""
 
-import re
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
 
-from ._filenames import group_by_directory
-from ._path_summary import summarize_paths_by_sequence
+from ._sequences import list_images, sequences_of_files
 from ._sfmtool.reconstruction import RangeExpr
 
 if TYPE_CHECKING:
@@ -134,52 +132,17 @@ def _run_sequential_overlap_sfm(
     click.echo(f"Completed all {len(windows)} sequential solves")
 
 
-# How many images an error message lists before it says how many more there are.
-_MAX_LISTED_IMAGES = 5
-
-
 def _numbered_sequences(image_paths: list[Path]) -> list[tuple[str, dict[int, Path]]]:
-    """Split the images into numbered sequences, in sorted order.
+    """Split the images into numbered sequences, as `sequences_of_files` does.
 
-    A sequence is the images of one directory whose file names follow one
-    numbered pattern, as `summarize_paths_by_sequence` finds it, so frames
-    with the same number in two directories belong to two sequences. Each
-    sequence is returned as its label, the directory relative to the deepest
-    directory holding every image followed by the pattern (such as
+    Each sequence is returned as its pattern, with its directory (such as
     `walk1/frame_%06d.jpg`), and a map from frame number to image path.
 
     Raises `click.ClickException` when no image is in a numbered sequence, or
-    when some images are in none, naming them in sorted order of directory
-    and then file name, so that no image is left out without a word.
+    when some images are in none, naming them, so that no image is left out
+    without a word.
     """
-    sequences: list[tuple[str, dict[int, Path]]] = []
-    outside: list[str] = []
-    for dir_parts, paths in sorted(group_by_directory(image_paths).items()):
-        name_to_path = {path.name: path for path in paths}
-        used: set[str] = set()
-        # Sorting here, rather than relying on the input order, which for a
-        # directory is the platform's listing order, fixes the order of the
-        # sequences and of the images named in the refusal below.
-        summaries = sorted(
-            summarize_paths_by_sequence(sorted(name_to_path)), key=lambda s: s.path
-        )
-        for summary in summaries:
-            if not summary.index_set:
-                continue
-            prefix, padding, suffix = _split_pattern(summary.path)
-            number_to_path = {}
-            for number in summary.index_set:
-                name = f"{prefix}{number:0{padding}d}{suffix}"
-                number_to_path[number] = name_to_path[name]
-                used.add(name)
-            label = "/".join((*dir_parts, summary.path))
-            sequences.append((label, number_to_path))
-        outside.extend(
-            "/".join((*dir_parts, name))
-            for name in sorted(name_to_path)
-            if name not in used
-        )
-
+    sequences, outside = sequences_of_files(image_paths)
     if not sequences:
         raise click.ClickException(
             "No numbered sequence detected in the provided images. "
@@ -187,28 +150,13 @@ def _numbered_sequences(image_paths: list[Path]) -> list[tuple[str, dict[int, Pa
             "three images in one directory."
         )
     if outside:
-        listed = ", ".join(outside[:_MAX_LISTED_IMAGES])
-        if len(outside) > _MAX_LISTED_IMAGES:
-            listed += f" and {len(outside) - _MAX_LISTED_IMAGES} more"
         raise click.ClickException(
             f"Sequential overlap mode solves numbered sequences of at least three "
             f"images, and {len(outside)} of the provided images "
             f"{'is' if len(outside) == 1 else 'are'} in none: "
-            f"{listed}. Leave them out, for example with -r."
+            f"{list_images(outside)}. Leave them out, for example with -r."
         )
-    return sequences
-
-
-def _split_pattern(pattern: str) -> tuple[str, int, str]:
-    """Split a printf pattern from `summarize_paths_by_sequence`, such as
-    `frame_%06d.jpg`, into its prefix, zero padding (0 for `%d`) and suffix.
-
-    The number is the last `%d` or `%0Nd` in the pattern; a `%` earlier in it
-    is part of the file name.
-    """
-    match = list(re.finditer(r"%(?:0(\d+))?d", pattern))[-1]
-    padding = int(match.group(1)) if match.group(1) else 0
-    return pattern[: match.start()], padding, pattern[match.end() :]
+    return [(seq.pattern, seq.images) for seq in sequences]
 
 
 def _overlapping_windows(

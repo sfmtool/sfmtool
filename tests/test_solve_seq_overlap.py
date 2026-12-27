@@ -123,6 +123,20 @@ def test_images_in_no_sequence_are_named_and_nothing_is_solved(
     )
 
 
+def test_too_few_images_of_one_padding_are_refused(workspace, recorded_solves):
+    """Numbers padded to different widths make different sequences, and a
+    width with fewer than three images makes none."""
+    images = workspace / "images"
+    images.mkdir()
+    for number in ("1", "2", "3", "04", "05"):
+        (images / f"f_{number}.jpg").write_bytes(b"")
+    result = _solve("3,1", str(images))
+    assert result.exit_code != 0
+    assert recorded_solves == []
+    message = " ".join(result.output.split())
+    assert "2 of the provided images are in none: f_04.jpg, f_05.jpg." in message
+
+
 def test_no_numbered_sequence_is_refused(workspace, recorded_solves):
     images = workspace / "images"
     images.mkdir()

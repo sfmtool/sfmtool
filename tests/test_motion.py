@@ -3,6 +3,7 @@
 
 """Tests for the `sfm motion` CLI command."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -195,6 +196,192 @@ def test_save_flow_dir(runner, tmp_path):
         assert jpg.stat().st_size > 1000, f"{jpg.name} is suspiciously small"
 
 
+# --- Sequences of several directories ---
+
+
+def _small_frames(directory, names):
+    """Write a small photograph of a texture under each name, the texture
+    moved by one more pixel each time."""
+    from sfmtool.fileio import write_image_rgb
+
+    directory.mkdir(parents=True, exist_ok=True)
+    coarse = np.random.default_rng(0).integers(0, 256, (12, 16, 3), dtype=np.uint8)
+    texture = coarse.repeat(8, axis=0).repeat(8, axis=1)
+    for shift, name in enumerate(names):
+        write_image_rgb(
+            directory / name, np.ascontiguousarray(texture[:64, shift : shift + 96])
+        )
+
+
+def _empty_files(directory, names):
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (directory / name).write_bytes(b"")
+
+
+@pytest.fixture
+def recorded_sequences(monkeypatch):
+    """Replace the flow analysis by a record of each sequence it is handed."""
+    calls = []
+
+    def record(paths, *, frame_numbers, sequence_name, **kwargs):
+        calls.append((sequence_name, frame_numbers, list(paths)))
+        return []
+
+    monkeypatch.setattr("sfmtool.motion.image_sequence.analyze_image_sequence", record)
+    return calls
+
+
+def test_same_file_names_in_two_directories_are_two_sequences(runner, tmp_path):
+    """Both directories' frames are analyzed, each sequence is named by its
+    directory in the output and the report, and each has its own flow images."""
+    names = [f"frame_{n:02d}.png" for n in (1, 2, 3)]
+    _small_frames(tmp_path / "in" / "x", names)
+    _small_frames(tmp_path / "in" / "y", names)
+    flows, report_path = tmp_path / "flows", tmp_path / "report.json"
+    result = runner.invoke(
+        main,
+        ["motion", str(tmp_path / "in"), "--no-adaptive"]
+        + ["--save-flow-dir", str(flows), "--json", str(report_path)],
+    )
+    assert result.exit_code == 0, result.output
+
+    lines = result.output.splitlines()
+    assert "Found 6 images in 2 sequence(s)" in lines
+    assert [line for line in lines if line.startswith("Analyzing")] == [
+        "Analyzing sequence: x/frame_%02d.png (3 frames)",
+        "Analyzing sequence: y/frame_%02d.png (3 frames)",
+    ]
+    assert "Skipping" not in result.output
+
+    sequences = json.loads(report_path.read_text(encoding="utf-8"))["sequences"]
+    assert [(s["pattern"], s["name"], s["sample_count"]) for s in sequences] == [
+        ("x/frame_%02d.png", "x/frame", 2),
+        ("y/frame_%02d.png", "y/frame", 2),
+    ]
+
+    written = sorted(
+        p.relative_to(flows).as_posix() for p in flows.rglob("*") if p.is_file()
+    )
+    assert written == [
+        f"{d}/frame_from_{pair}.jpg"
+        for d in ("x", "y")
+        for pair in ("1_to_2", "1_to_3", "2_to_3")
+    ]
+
+
+def test_sequences_of_one_directory_do_not_share_flow_images(runner, tmp_path):
+    """Two sequences whose names agree up to the number are named by their
+    whole patterns, so neither replaces the other's flow images."""
+    images = tmp_path / "in"
+    _small_frames(images, [f"frame_{n:02d}.png" for n in (1, 2, 3)])
+    _small_frames(images, [f"frame_{n:02d}.jpg" for n in (1, 2, 3)])
+    flows = tmp_path / "flows"
+    result = runner.invoke(
+        main, ["motion", str(images), "--no-adaptive", "--save-flow-dir", str(flows)]
+    )
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in flows.iterdir()) == [
+        f"frame_%02d.{ext}_from_{pair}.jpg"
+        for ext in ("jpg", "png")
+        for pair in ("1_to_2", "1_to_3", "2_to_3")
+    ]
+
+
+def test_a_file_name_with_a_pattern_in_it_keeps_the_names_distinct(
+    runner, tmp_path, recorded_sequences
+):
+    """A sequence whose name up to the number is the pattern that another
+    sequence has as its name is named by its own pattern."""
+    for name in ("f_{:02d}.jpg", "F_{:02d}.png", "f_%02d.jpg_{:02d}.jpg"):
+        _empty_files(tmp_path, [name.format(n) for n in (1, 2, 3)])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert sorted(name for name, _, _ in recorded_sequences) == [
+        "F_%02d.png",
+        "f_%02d.jpg",
+        "f_%02d.jpg_%02d.jpg",
+    ]
+
+
+@pytest.mark.parametrize(
+    "numbers, sequence, skipped",
+    [
+        (["1", "2", "03", "004", "005", "006"], ["004", "005", "006"], "1 2 03"),
+        (["1", "2", "3", "04", "05"], ["1", "2", "3"], "04 05"),
+    ],
+)
+def test_too_few_images_of_one_padding_are_named(
+    runner, tmp_path, recorded_sequences, numbers, sequence, skipped
+):
+    """Numbers padded to different widths make different sequences, and a
+    width with fewer than three images makes none."""
+    _empty_files(tmp_path, [f"f_{n}.png" for n in numbers])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert f"Found {len(sequence)} images in 1 sequence(s)" in result.output
+    names = ", ".join(sorted(f"f_{n}.png" for n in skipped.split()))
+    assert f"at least three images: {names}\n" in result.output
+    assert [[p.name for p in paths] for _, _, paths in recorded_sequences] == [
+        [f"f_{n}.png" for n in sequence]
+    ]
+
+
+def test_three_images_of_two_paddings_are_no_sequence(runner, tmp_path):
+    """Three images do not make a sequence when no padding covers them all."""
+    _empty_files(tmp_path, ["f_1.png", "f_2.png", "f_03.png"])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code != 0
+    assert "No numbered sequences" in result.output
+
+
+def test_directories_with_different_frame_numbers_are_not_joined(
+    runner, tmp_path, recorded_sequences, monkeypatch
+):
+    """One directory's frames never continue another's, whether the paths are
+    relative, absolute or nested."""
+    _empty_files(tmp_path / "x", [f"frame_{n:02d}.jpg" for n in (1, 2, 10)])
+    _empty_files(tmp_path / "x" / "sub", [f"frame_{n:02d}.jpg" for n in (4, 5, 6)])
+    _empty_files(tmp_path / "y", [f"frame_{n:02d}.jpg" for n in (7, 8, 9)])
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(main, ["motion", "x", str(tmp_path / "y")])
+    assert result.exit_code == 0, result.output
+    assert [
+        (name, numbers, {p.resolve().parent for p in paths})
+        for name, numbers, paths in recorded_sequences
+    ] == [
+        ("x/frame", [1, 2, 10], {(tmp_path / "x").resolve()}),
+        ("x/sub/frame", [4, 5, 6], {(tmp_path / "x" / "sub").resolve()}),
+        ("y/frame", [7, 8, 9], {(tmp_path / "y").resolve()}),
+    ]
+
+
+def test_images_in_no_sequence_are_named(runner, tmp_path, recorded_sequences):
+    """Images the command does not analyze are counted and named, and are not
+    in the count of images found."""
+    _empty_files(tmp_path / "x", [f"frame_{n:02d}.jpg" for n in (1, 2, 3)])
+    _empty_files(tmp_path / "x", ["cover.jpg"])
+    _empty_files(tmp_path / "y", ["frame_04.jpg", "frame_05.jpg"])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "Found 3 images in 1 sequence(s)" in result.output
+    assert (
+        "Skipping 3 images in no numbered sequence of at least three images: "
+        "x/cover.jpg, y/frame_04.jpg, y/frame_05.jpg\n" in result.output
+    )
+    assert [name for name, _, _ in recorded_sequences] == ["x/frame"]
+
+
+def test_one_directory_is_named_by_its_file_names(runner, tmp_path, recorded_sequences):
+    """Images of one directory give the pattern and name without a directory,
+    and a `%` in a file name is part of the name."""
+    _empty_files(tmp_path / "x", [f"50%_frame_{n:02d}.jpg" for n in (1, 2, 3)])
+    result = runner.invoke(main, ["motion", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "Analyzing sequence: 50%_frame_%02d.jpg (3 frames)" in result.output
+    assert [name for name, _, _ in recorded_sequences] == ["50%_frame"]
+
+
 # --- Reconstruction analysis ---
 
 
@@ -338,6 +525,29 @@ def test_recon_skips_unposed_images(seoul_bull_ground_truth_sfmr, capsys):
     assert len(results) == 1
     expected = [n for n in range(1, 18) if n not in (5, 12)]
     assert results[0]["seq_frame_numbers"] == expected
+
+
+def test_recon_names_images_in_no_sequence(seoul_bull_ground_truth_sfmr, capsys):
+    """Posed images whose names are in no numbered sequence of their directory
+    are named, and a `%` in an image name does not hide its sequence."""
+    from sfmtool.motion.recon_discontinuity import analyze_reconstruction
+    from sfmtool.reconstruction import SfmrReconstruction
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    names = [f"50%/frame_{n:02d}.jpg" for n in range(1, 16)]
+    names += ["other/frame_16.jpg", "other/frame_17.jpg"]
+    recon = recon.clone_with_changes(image_names=names)
+
+    results = analyze_reconstruction(recon)
+
+    assert (
+        "Skipping 2 images in no numbered sequence of at least three images: "
+        "other/frame_16.jpg, other/frame_17.jpg\n" in capsys.readouterr().out
+    )
+    assert [(r["sequence"], r["sequence_name"]) for r in results] == [
+        ("50%/frame_%02d.jpg", "50%/frame")
+    ]
+    assert results[0]["seq_image_names"] == names[:15]
 
 
 def test_recon_cli_with_sfmr(runner, seoul_bull_workspace):
