@@ -937,7 +937,8 @@ fn record_json(value: &Bound<'_, PyAny>, path: &str, depth: usize) -> PyResult<s
 /// `frame_01.sift.jpg`.
 ///
 /// Such a file is a picture of features and not a photograph, whatever
-/// directory it is in, so no search and no pattern takes it. A `.sift` feature
+/// directory it is in, so a search or a pattern does not find it by itself; a
+/// command still uses one it was given by name. A `.sift` feature
 /// file, `frame_01.jpg.sift`, is not one. Only the name is read, and the file
 /// need not exist.
 #[pyfunction]

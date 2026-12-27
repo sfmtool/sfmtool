@@ -62,7 +62,8 @@ pub fn has_photograph_extension(file_name: &str) -> bool {
 /// drawing of `frame_01.jpg` is `frame_01.sift.jpg`.
 ///
 /// Such a file is a picture of features and not a photograph, whatever
-/// directory it is in, so no search and no pattern takes it. A `.sift` feature
+/// directory it is in, so a search or a pattern does not find it by itself; a
+/// command still uses one it was given by name. A `.sift` feature
 /// file, `frame_01.jpg.sift`, is not one. `file_name` is a file's own name,
 /// without its directory.
 pub fn is_sift_drawing_file_name(file_name: &str) -> bool {
