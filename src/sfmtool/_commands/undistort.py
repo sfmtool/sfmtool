@@ -66,7 +66,10 @@ def _echo_images(log):
     "output_dir",
     type=click.Path(),
     default=None,
-    help="Output directory. Defaults to <sfmr_stem>_undistorted/ next to the .sfmr file.",
+    help=(
+        "Output directory, which must be new or empty. Defaults to "
+        "<sfmr_stem>_undistorted/ next to the .sfmr file."
+    ),
 )
 def undistort(
     reconstruction_path,
@@ -86,6 +89,10 @@ def undistort(
 
     The output workspace contains:
         .sfm-workspace.json, undistorted images, .sift files, sfmr/undistorted.sfmr
+
+    An output directory that already holds anything is refused before anything
+    is written, so no existing file is replaced. To undistort into the directory
+    of an earlier run again, delete it first.
 
     RECONSTRUCTION_PATH must be a sift_files .sfmr file.
 

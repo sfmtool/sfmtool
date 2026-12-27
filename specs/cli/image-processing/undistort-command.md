@@ -38,7 +38,7 @@ feature source, before it reads any image or writes anything (see
 |--------|------|---------|-------------|
 | `--fit` | `inside` \| `outside` | `inside` | Pinhole fit mode. See below. |
 | `--filter` | `aniso` \| `bilinear` | `aniso` | Image resampling filter. |
-| `-o`, `--output` | path | `<stem>_undistorted/` next to the input | Output workspace directory. |
+| `-o`, `--output` | path | `<stem>_undistorted/` next to the input | Output workspace directory, [new or empty](#the-output-directory-is-new-or-empty). |
 
 ### `--fit`
 
@@ -61,6 +61,36 @@ less for mild distortion.
 - `bilinear` — plain bilinear; faster but can alias near image edges.
 
 ## Output Layout
+
+### The output directory is new or empty
+
+The command writes only to a directory that does not exist yet or holds
+nothing, the default one included. Any other is refused with a `ValueError`
+before anything is written. The message gives the first three names in the
+directory, a subdirectory with a `/` after it, and says to choose another
+directory or, for the output of an earlier or interrupted run, to delete it:
+
+```
+Error: The output directory pin is not empty: it holds .sfm-workspace.json, images/, sfmr/. Nothing was written. sfm undistort writes only to a new or empty directory, so that it replaces no file. Give another directory with -o or, if this one is the output of an earlier or interrupted run and holds nothing you need, delete it first.
+```
+
+An `-o` that names a file is refused too. Each image is written at its name in
+the source workspace, so a directory that holds photographs of the same names,
+the source workspace above all, would lose them. An empty directory has
+nothing to lose, by whatever path it is reached: a link, another letter case or
+a `..` in the path leads to the same listing. An image name has no `..`
+component and is not absolute
+([sfmr-file-format.md](../../formats/sfmr-file-format.md)), so no file is
+written outside the directory.
+
+The output of an earlier run is refused like any other directory. Nothing in
+it shows reliably that it can be replaced: `.sfm-workspace.json` is written
+last, so an interrupted run leaves none, and in a finished output it does not
+show which files were added or changed since. The output is a workspace that
+other commands work in, so it can hold later solves, an edited
+`undistorted.sfmr` or added photographs.
+
+### Files
 
 ```
 {output_dir}/
@@ -123,8 +153,7 @@ kept as the source recorded them, a version 1 `gray_formula` included.
 the source's own top-level object, else its `gray_formula` as
 `{"formula": …}`, else the source tool's conversion, and for a version 1
 `sfmtool-undistort` source, the same reading of its own nested record. The
-folder is named over the whole `feature_options`, so undistorting again writes a
-new folder beside any older output.
+folder is named over the whole `feature_options`.
 
 `mipmap_options` holds the source workspace's two qualities and gamma, those
 of its object when the source's `.sfm-workspace.json` has one, with `"sRGB"`
@@ -354,14 +383,17 @@ fields as the workspace config.
 Any exception raised while the command runs is reported as a
 `ClickException` carrying the exception's message, and the command exits with
 status 1. The failures it can meet include an `embedded_patches` input (see
-[Command Syntax](#command-syntax)), refused before any output is written, a
-missing source image (a
+[Command Syntax](#command-syntax)) and an output directory that is not empty
+(see [The output directory is new or empty](#the-output-directory-is-new-or-empty)),
+both refused before any output is written, a missing source image (a
 `FileNotFoundError`, reported as "`Error: Image not found: …`"), a missing or
 unreadable source `.sift` file, a source image that cannot be decoded, an
 undistorted image that cannot be written (`write_image_rgb` /
 `write_image_rgba`), and a camera model that cannot be fitted with a pinhole
 (see [Cameras](#cameras)). Images are processed in order and nothing is
-cleaned up, so the partially written output workspace is left on disk.
+cleaned up, so the partially written output workspace is left on disk, as it is
+after Ctrl+C. If the run wrote anything there, the next run into that directory
+is refused until it is deleted.
 
 ### Stdout
 

@@ -88,24 +88,25 @@ class TestWriteSparsePly:
             )
 
 
-def _undistort_to_pinhole(sfmr_path: Path) -> Path:
-    """Run `sfm undistort` and return the path to the pinhole .sfmr it writes."""
+def _undistort_to_pinhole(sfmr_path: Path, output_dir: Path) -> Path:
+    """Run `sfm undistort` into the empty `output_dir` and return the path to
+    the pinhole .sfmr it writes."""
     runner = CliRunner()
-    result = runner.invoke(main, ["undistort", str(sfmr_path)])
+    result = runner.invoke(main, ["undistort", str(sfmr_path), "-o", str(output_dir)])
     assert result.exit_code == 0, f"undistort failed: {result.output}"
-    pinhole = (
-        sfmr_path.parent / f"{sfmr_path.stem}_undistorted" / "sfmr" / "undistorted.sfmr"
-    )
+    pinhole = output_dir / "sfmr" / "undistorted.sfmr"
     assert pinhole.exists(), f"undistort did not produce {pinhole}"
     return pinhole
 
 
 @pytest.fixture(scope="session")
-def pinhole_sfmr_17_images_once(
-    seoul_bull_workspace_once,
-) -> Path:
-    """Session-scoped pinhole .sfmr (undistort runs once for the whole suite)."""
-    return _undistort_to_pinhole(seoul_bull_workspace_once)
+def pinhole_sfmr_17_images_once(seoul_bull_workspace_once, tmp_path_factory) -> Path:
+    """Session-scoped pinhole .sfmr (undistort runs once for the whole suite), in
+    a directory of its own, so the session's source workspace, which other tests
+    copy, stays as it was built."""
+    return _undistort_to_pinhole(
+        seoul_bull_workspace_once, tmp_path_factory.mktemp("pinhole_workspace_once")
+    )
 
 
 @pytest.fixture

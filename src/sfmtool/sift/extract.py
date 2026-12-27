@@ -76,7 +76,8 @@ def _check_extraction_settings(feature_tool: str, feature_options: dict) -> None
         raise SiftExtractionError(
             "The feature tool is 'sfmtool-undistort': the .sift files of an "
             "undistorted workspace are made by 'sfm undistort' from its source's, "
-            "and cannot be extracted. Run 'sfm undistort' again to write them."
+            "and cannot be extracted. Run 'sfm undistort' again, into a new or "
+            "empty directory, to write them."
         )
     if "image_to_gray" not in feature_options:
         raise SiftExtractionError(_NO_IMAGE_TO_GRAY)

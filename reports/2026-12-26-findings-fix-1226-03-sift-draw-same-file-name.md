@@ -28,6 +28,12 @@ file's name. `sfm epipolar --pairs-dir` has the same problem and is in
 - **Effort:** Small.
 - **Risk:** Low. Only a run that destroys its input is refused.
 
+> _Status (2026-12-26): **Done** — `sfm undistort` writes only to an output
+> directory that is new or empty and refuses any other before writing, so it
+> also keeps files that are not images of the reconstruction. The output of an
+> earlier or interrupted run is refused too, until it is deleted. Branch
+> `fix-1226-04-undistort-keeps-photographs`._
+
 **`sfm heatmap` writes two images whose names flatten to one name over each other**
 
 - **Location:** [`src/sfmtool/_commands/heatmap.py`](../src/sfmtool/_commands/heatmap.py),

@@ -6,6 +6,7 @@
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -224,6 +225,124 @@ def undistorted_outside(seoul_bull_workspace_once, tmp_path_factory) -> _Undisto
     return _undistort_a_private_copy(
         seoul_bull_workspace_once, tmp_path_factory, "outside"
     )
+
+
+# =============================================================================
+# The output directory is new or empty
+# =============================================================================
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    """The bytes of every file below ``root``, by its path relative to it."""
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def _link_dir(target: Path, link: Path) -> None:
+    """A directory link at ``link``: a junction on Windows, which needs no
+    privilege, and a symlink elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+class TestOutputDirectoryIsNewOrEmpty:
+    @pytest.mark.parametrize(
+        "spelling", ["workspace", "link", "letter case", "parent reference", "images"]
+    )
+    def test_the_source_workspace_is_refused(
+        self, seoul_bull_workspace, tmp_path, spelling
+    ):
+        """No spelling of the source workspace, nor its image directory, is
+        written to: every file in the workspace keeps its bytes."""
+        workspace = seoul_bull_workspace.parent
+        if spelling == "workspace":
+            output_dir = workspace
+        elif spelling == "link":
+            output_dir = tmp_path / "link"
+            _link_dir(workspace, output_dir)
+        elif spelling == "letter case":
+            output_dir = workspace.with_name(workspace.name.upper())
+            if not output_dir.exists():
+                pytest.skip("the file system tells letter case apart")
+        elif spelling == "parent reference":
+            output_dir = workspace / "test_17_image" / ".."
+        else:
+            output_dir = workspace / "test_17_image"
+        before = _files(workspace)
+
+        result = CliRunner().invoke(
+            main, ["undistort", str(seoul_bull_workspace), "-o", str(output_dir)]
+        )
+
+        assert _files(workspace) == before
+        assert result.exit_code == 1
+        assert f"The output directory {output_dir} is not empty" in result.output
+        held = "seoul_bull_sculpture_01.jpg" if spelling == "images" else "matches/"
+        assert held in result.output
+        assert "Nothing was written" in result.output
+
+    def test_unrelated_photographs_of_the_same_names_are_refused(
+        self, seoul_bull_workspace, tmp_path
+    ):
+        """A directory outside the workspace whose one file has the name of an
+        output image is refused, and the file kept."""
+        recon = SfmrReconstruction.load(seoul_bull_workspace)
+        recon = recon.subset_by_image_indices(np.array([0], dtype=np.uint32))
+        name = recon.image_names[0]
+        photograph = tmp_path / "other" / name
+        photograph.parent.mkdir(parents=True)
+        photograph.write_bytes(b"another photograph")
+
+        with pytest.raises(ValueError, match="is not empty: it holds test_17_image/"):
+            undistort_reconstruction_images(recon, tmp_path / "other")
+
+        assert _files(tmp_path / "other") == {name: b"another photograph"}
+
+    def test_a_file_is_refused(self, seoul_bull_workspace, tmp_path):
+        (tmp_path / "undistorted").write_bytes(b"a file")
+        with pytest.raises(ValueError, match="undistorted is a file"):
+            _run_undistort(seoul_bull_workspace, tmp_path, images=[0])
+        assert _files(tmp_path) == {"undistorted": b"a file"}
+
+    def test_an_interrupted_and_a_finished_output_are_refused_until_deleted(
+        self, seoul_bull_workspace, tmp_path
+    ):
+        """An existing empty directory is written to. What a run leaves there,
+        interrupted after its first image or finished, is refused by the next
+        run, which writes again once the directory is deleted."""
+        recon = SfmrReconstruction.load(seoul_bull_workspace)
+        recon = recon.subset_by_image_indices(np.array([0, 1], dtype=np.uint32))
+        output_dir = tmp_path / "undistorted"
+        output_dir.mkdir()
+
+        def cancel_after_one(event):
+            if isinstance(event, Event.Count):
+                progress.cancel()
+
+        progress = Progress(on_event=cancel_after_one)
+        with pytest.raises(InterruptedError):
+            undistort_reconstruction_images(recon, output_dir, progress=progress)
+        interrupted = _files(output_dir)
+        assert recon.image_names[0] in interrupted
+        assert recon.image_names[1] not in interrupted
+        with pytest.raises(ValueError, match="earlier or interrupted run"):
+            undistort_reconstruction_images(recon, output_dir)
+        assert _files(output_dir) == interrupted
+
+        shutil.rmtree(output_dir)
+        undistort_reconstruction_images(recon, output_dir)
+        finished = _files(output_dir)
+        assert {*recon.image_names, ".sfm-workspace.json"} <= finished.keys()
+        with pytest.raises(ValueError, match="holds .sfm-workspace.json, sfmr/, "):
+            undistort_reconstruction_images(recon, output_dir, fit="outside")
+        assert _files(output_dir) == finished
 
 
 # =============================================================================
