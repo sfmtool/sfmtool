@@ -1338,7 +1338,9 @@ normals`, `Fill surface gaps` and `Expand all track views` give it 1 part in 10 
 points or the sites the other 9, since that is most of the run; the
 bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
-[state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs)), because a
+[state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
+`READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
+bench's normal steps, whose ops read their own photographs), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` and `Create
 track at pixel` split the half the decode leaves again (`READS_AND_STEP` in

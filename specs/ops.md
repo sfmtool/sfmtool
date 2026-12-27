@@ -937,7 +937,8 @@ fit, reads by colour where asked, and measures a surface where the value holds
 surfaces.
 [`tests/normal_ops.rs`](../crates/sfmtool-ops/tests/normal_ops.rs) runs on the
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
-first point that has eight observations evaluated on the bench. It checks that the registry lists every op and the family's
+first point that has eight observations evaluated on the bench and its last
+observation then set `out`. It checks that the registry lists every op and the family's
 members in order, with consistent ports and params schemas, and that the normal steps declare no
 photographs; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it

@@ -16,7 +16,7 @@ use sfmtool_core::bench::{
     create_track, evaluate, grown_plane_normal, masked_plane_normal, refine_normals, Bench,
     CreateTrackOptions, EditableTrack, EvaluateError, EvaluateOptions, FitOptions,
     GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport, NormalTurned,
-    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
@@ -35,7 +35,8 @@ use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
 use sfmtool_progress::{Event, Progress};
 
 /// The seoul_bull ground truth, its photographs and poses, and the first
-/// point with at least eight observations on the bench, evaluated.
+/// point with at least eight observations on the bench, evaluated, and its last
+/// observation then `out`, whose photograph a normal step reads too.
 struct GroundTruth {
     recon: Arc<SfmrReconstruction>,
     sources: Vec<Arc<TiledPhotograph>>,
@@ -92,8 +93,10 @@ impl GroundTruth {
             .find(|&p| offsets[p + 1] - offsets[p] >= 8)
             .expect("the ground truth has a long track") as u32;
         let views = views_of(&recon, &poses, &sources);
-        let track = evaluated(&edited, point, &views);
+        let mut track = evaluated(&edited, point, &views);
         drop(views);
+        let last = track.observations.last_mut().expect("eight observations");
+        last.verdict = Verdict::Out;
         let given = sources.iter().map(|s| TiledPhotograph::clone(s)).collect();
         let cache = WorkspaceCache::with_photographs(&recon.workspace_dir, given);
         Self {
