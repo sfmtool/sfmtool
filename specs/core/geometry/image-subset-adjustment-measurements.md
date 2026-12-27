@@ -295,69 +295,134 @@ A subset of [the spread choice](image-subset-adjustment.md#the-spread-choice)
 beside a random one, on the four test-data captures, with the reference, the
 sizes and the size of the perturbations of [the setup](#the-setup), from twelve
 perturbed starts of another random draw. The random subset is of seeds 0, 1 and
-2, so 36 runs per row. The spread one is the same for every seed up to
-saturation, so 12 runs, and 36 with those seeds past it. Each figure is the
-mean over the starts of the mean over the seeds, the random subset's first and
-the spread one's second. *Badly placed* are the fitting images further than 40
-of the reference's σ from the reference, as in [The placement noise
-level](#the-placement-noise-level). *Median rotation* is the median, over the
-runs that ended `Placed`, of the rotation error of the run's median image.
+2, so 36 runs per row; the spread one has no seed, so 12. Each figure is the
+mean over the runs, the random subset's first and the spread one's second.
+*Badly placed* are the fitting images further than 40 of the reference's σ from
+the reference, as in [The placement noise level](#the-placement-noise-level).
+*Median rotation* is the median, over the runs, of the rotation error of the
+run's median image. *Shared points* are those two or more images of the subset
+see, and *parts* the groups its images, or frames, fall into when two of them
+are joined by 20 shared points or more. Every run of the table ended `Placed`.
 
-| Capture | Subset | Fitting | Stuck | Badly placed | Median rotation | Kept points |
-|---|---|---|---|---|---|---|
-| seoul bull `_v02` | 3 | 6.8, 4.8 of 17 | 1.1, 0.0 | 2.1, 0.7 | 0.24°, 0.26° | 156, 224 |
-| seoul bull `_v02` | 6 | 13.3, 12.2 of 17 | 2.6, 4.2 | 8.4, 10.8 | 0.46°, 3.6° | 30, 50 |
-| seoul bull `_v02` | 10 | 16.5, 15.9 of 17 | 0.5, 1.0 | 2.6, 3.9 | 0.13°, 0.16° | 3, 5 |
-| seoul bull `_v02` | 16 | 17.0, 17.0 of 17 | 0.0, 0.0 | 0.0, 0.0 | 0.024°, 0.029° | 0, 0 |
-| dino | 3 | 53.6, 70.8 of 85 | 19.0, 10.1 | 22.0, 1.8 | 0.065°, 0.02° | 175, 20 |
-| dino | 6 | 72.9, 81.5 of 85 | 9.6, 3.5 | 5.6, 2.0 | 0.017°, 0.011° | 27, 2 |
-| dino | 10 | 82.3, 83.6 of 85 | 1.7, 1.4 | 0.6, 0.8 | 0.012°, 0.0071° | 1, 0 |
-| dino | 16 | 84.3, 84.8 of 85 | 0.7, 0.2 | 0.6, 0.0 | 0.0082°, 0.005° | 0, 0 |
-| seattle | 3 | 11.7, 14.5 of 26 | 7.2, 5.8 | 4.3, 2.6 | 0.19°, 0.059° | 113, 44 |
-| seattle | 6 | 22.1, 24.5 of 26 | 1.5, 1.0 | 2.7, 3.8 | 0.034°, 0.064° | 17, 4 |
-| seattle | 10 | 23.9, 25.9 of 26 | 0.8, 0.0 | 0.1, 2.5 | 0.023°, 0.025° | 10, 0 |
-| seattle | 16 | 25.9, 26.0 of 26 | 0.1, 0.0 | 0.0, 0.6 | 0.012°, 0.017° | 0, 0 |
-| Kerry Park `_v02` | 2 frames | 20.6, 22.4 of 48 | 26.8, 24.5 | 6.9, 3.2 | 0.31°, 0.16° | 120, 74 |
-| Kerry Park `_v02` | 3 frames | 27.3, 46.0 of 48 | 20.7, 2.0 | 1.6, 1.3 | 0.15°, 0.068° | 101, 3 |
-| Kerry Park `_v02` | 6 frames | 47.4, 46.2 of 48 | 0.6, 1.8 | 0.0, 0.0 | 0.044°, 0.037° | 1, 3 |
-| Kerry Park `_v02` | 10 frames | 46.4, 47.2 of 48 | 1.6, 0.8 | 0.0, 0.0 | 0.024°, 0.03° | 1, 1 |
+| Capture | Subset | Fitting | Stuck | Unconstrained | Badly placed | Median rotation | Kept points | Shared points | Parts |
+|---|---|---|---|---|---|---|---|---|---|
+| seoul bull `_v02` | 3 | 6.8, 8.0 of 17 | 1.1, 0.0 | 8.7, 9.0 | 2.06, 0.75 | 0.24°, 0.17° | 156, 125 | 54, 96 | 1.7, 1.0 |
+| seoul bull `_v02` | 6 | 13.3, 12.1 of 17 | 2.6, 0.1 | 1.1, 4.8 | 8.36, 0.92 | 0.46°, 0.15° | 30, 64 | 140, 148 | 2.3, 1.0 |
+| seoul bull `_v02` | 10 | 16.5, 16.5 of 17 | 0.5, 0.4 | 0.0, 0.0 | 2.56, 1.50 | 0.13°, 0.12° | 3, 3 | 218, 233 | 1.3, 1.0 |
+| seoul bull `_v02` | 16 | 17.0, 17.0 of 17 | 0.0, 0.0 | 0.0, 0.0 | 0.00, 0.00 | 0.024°, 0.022° | 0, 0 | 275, 275 | 1.0, 1.0 |
+| dino | 3 | 53.6, 76.6 of 85 | 19.0, 4.4 | 12.3, 4.0 | 21.97, 4.67 | 0.065°, 0.015° | 175, 6 | 207, 502 | 1.0, 1.0 |
+| dino | 6 | 72.9, 79.5 of 85 | 9.6, 1.5 | 2.1, 4.0 | 5.61, 1.33 | 0.017°, 0.012° | 27, 1 | 498, 652 | 1.3, 1.0 |
+| dino | 10 | 82.3, 83.2 of 85 | 1.7, 1.8 | 1.0, 0.0 | 0.58, 0.67 | 0.012°, 0.0066° | 1, 1 | 650, 973 | 1.0, 1.0 |
+| dino | 16 | 84.3, 84.3 of 85 | 0.7, 0.7 | 0.0, 0.0 | 0.56, 0.08 | 0.0082°, 0.0057° | 0, 0 | 775, 1110 | 1.0, 1.0 |
+| seattle | 3 | 11.7, 13.6 of 26 | 7.2, 7.4 | 7.0, 5.0 | 4.25, 0.00 | 0.19°, 0.057° | 113, 48 | 85, 184 | 1.7, 1.0 |
+| seattle | 6 | 22.1, 20.2 of 26 | 1.5, 1.5 | 2.4, 4.2 | 2.67, 0.42 | 0.034°, 0.024° | 17, 28 | 137, 210 | 2.0, 1.0 |
+| seattle | 10 | 23.9, 21.8 of 26 | 0.8, 1.2 | 1.0, 3.0 | 0.06, 0.00 | 0.023°, 0.011° | 10, 26 | 200, 238 | 2.3, 1.0 |
+| seattle | 16 | 25.9, 22.5 of 26 | 0.1, 1.0 | 0.0, 2.5 | 0.03, 0.00 | 0.012°, 0.0069° | 0, 21 | 248, 250 | 2.7, 1.0 |
+| Kerry Park `_v02` | 2 frames | 20.6, 25.3 of 48 | 26.8, 21.5 | 0.6, 1.2 | 6.86, 6.17 | 0.31°, 0.19° | 120, 69 | 96, 135 | 1.0, 1.0 |
+| Kerry Park `_v02` | 3 frames | 27.3, 44.8 of 48 | 20.7, 3.2 | 0.0, 0.1 | 1.61, 0.08 | 0.15°, 0.09° | 101, 5 | 132, 169 | 1.0, 1.0 |
+| Kerry Park `_v02` | 6 frames | 47.4, 47.2 of 48 | 0.6, 0.8 | 0.0, 0.0 | 0.00, 0.00 | 0.044°, 0.038° | 1, 1 | 231, 253 | 1.0, 1.0 |
+| Kerry Park `_v02` | 10 frames | 46.4, 47.2 of 48 | 1.6, 0.8 | 0.0, 0.0 | 0.00, 0.08 | 0.024°, 0.027° | 1, 3 | 301, 326 | 1.0, 1.0 |
 
-**Where it helps.** On the dino a spread subset of 3 images leaves 1.8 fitting
-images badly placed where a random one leaves 22.0, with 71 images fitting
-against 54, and at 6 images 2.0 against 5.6; at 10 images the two leave about
-as many, 0.8 and 0.6. Its median image is closer at every size. On Kerry Park a
-spread subset of 3 frames places 46 of the 48 images against 27, and at 2
-frames fewer of the fitting images are badly placed. At 6 and 10 frames
-neither kind leaves a badly placed fitting image, and the two are alike.
+**Badly placed images.** A spread subset leaves fewer than a random one at 12 of
+the 16 sizes and as many at two, where neither leaves any. At the other two it
+leaves 0.08 of an image per run more. On the dino at 10 images those are image
+68 in 7 of 12 runs and image 84 in one, 43 to 51 of the reference's σ off where
+the bound is 40; with a random subset fewer runs have one, and the worst is 395
+σ off. On Kerry Park at 10 frames it is one image in one of 12 runs, 42 σ off.
+The median image is closer with a spread subset in every row but that one.
 
-**Where it does not.** On seattle more of the fitting images are badly placed
-with a spread subset at 6, 10 and 16 images: at 10, 2.5 per run in all twelve
-runs, against two images in 1 of 36 runs of a random one. The capture's last
-eight images have 27 to 42 observations each, where its first seven have over
-150. The spread subset takes images 21 and 25 from every start, among its first
-six. At 10 images the random subset leaves images 24 and 25 stuck or
-unconstrained in 24 of its 36 runs, where the spread one leaves both fitting in
-all 12 runs but one, 38 to 146 of the reference's σ off. On the seoul bull at 6
-and 10 images a spread subset is also worse, its median image 3.6° off at 6
-against 0.46°, and at 3 images 7 of its 12 runs end `Degenerate`, where no
-random run did: the three images of each of those 7, which look at different
-parts from different sides, share 3 points. Every other spread run of the table
-ended `Placed`. At 16 images of 17 the two are the same but for the image left
-out.
+**Images it leaves unplaced.** On the seoul bull at 6 images and on seattle at
+6, 10 and 16, fewer images are fitting with a spread subset, and more are
+unconstrained. They are the images that share few points with the rest: on
+seattle its last eight, with 27 to 42 observations each where the first seven
+have over 150. A random subset of 16 of the 26 images holds about five of them
+and a spread one one or two. The spread choice takes images with larger links
+first, so those images then see too few adjusted points to be placed.
 
-**Saturation.** The seoul bull saturates at 11 to 13 of its 17 images, the dino
-at 71 to 76 of 85, seattle at 11 to 14 of 26 and Kerry Park at 22 or 23 of its
-24 frames, over these starts; from the stored poses, 12, 75, 12 and 22. Only
-the seoul bull's and seattle's rows at 16 images are past it. Captures of tens
-of images do not say how a spread subset compares at the sizes of a large one.
-The 12,310-image video capture of
-[image-subset-adjustment.md](image-subset-adjustment.md#the-spread-choice)
-saturates at 3% to 4% of its images, measured with a prototype of the method.
+**Shared points and parts.** At the small sizes a random subset in several
+parts leaves more badly placed images than one in a single part: 3.1 against
+0.0 per run on the seoul bull at 3 images, 10.0 against 5.2 at 6, and 3.9
+against 0.2 on seattle at 6. It is not so at every size: a random subset of 10
+images of seattle was never in one part and left 0.06 per run. Every spread
+subset of the table is in one part, and none of its units is weakly linked.
+Choosing every unit, from the stored poses, gives none that is weakly linked on
+the seoul bull, the dino and Kerry Park and three on seattle, the first of them
+the 22nd of its 26 images.
 
-**The cost.** On the dino, the largest of the four with 23,432 observations,
-choosing every image takes 1.4 to 1.8 ms, the best of seven calls from each
-start, and computes 509 to 548 gains, where a scan of every image at each step
-would compute about 3,600. On a synthetic scene of 12,310 images and 13.0
-million observations of 1.5 million points it takes 0.45 s, the best of three,
-through the Python binding, and computes 82,435 gains to saturation at 855
-images, where a scan would compute about 10 million.
+### The link and the gains
+
+The same 12 starts and 16 sizes with other values of the link a unit needs, the
+gains as they are, measured with a prototype whose row at 48 is the table
+above. *Badly placed* is the sum over the 16 rows of the mean per
+run, 57.2 for a random subset. *Worse than random* lists the rows with more than
+the random subset by over 0.05.
+
+| Link needed | Badly placed | Worse than random |
+|---|---|---|
+| 1 | 35.3 | seoul bull 6 and 10, dino 10, seattle 10, Kerry Park 10 |
+| 12 | 31.3 | seoul bull 10, dino 10, seattle 10, Kerry Park 10 |
+| 24 | 23.5 | dino 10, seattle 10, Kerry Park 10 |
+| 36 | 17.7 | dino 10, seattle 10, Kerry Park 10 |
+| 48 | 16.7 | dino 10, Kerry Park 10 |
+| 60 | 26.7 | seoul bull 10, dino 10, Kerry Park 10 |
+| 96 | 26.3 | seoul bull 10, dino 10, Kerry Park 10 |
+
+The link changes the seoul bull and seattle, whose images share few points, and
+hardly the other two. A smaller one leaves badly placed images on seattle at 10
+images: 2.3 per run at 1 and 12, 1.8 at 24, 1.1 at 36 and none at 48. It also
+leaves more images fitting there, 25.8 against 21.8. A larger one is worse on
+the seoul bull at 10 images, 12.3 per run at 60 and 96 against 1.5 at 48:
+before the tenth image no unit left has so large a link, and the rule for a
+weakly linked unit then takes the neighbours of those already chosen, images 0
+to 9 of the 17 from every start. 48 is the value derived from the solve's
+defaults; the rows of these two small captures change on both sides of it.
+
+With the link at 48, eight sets of weights, a first view worth 1/2,
+3/4 or 1 of a second, a view from the same direction 1/10, 1/4 or 1/2 of
+another, and a fall of 2/`v` or 4/`v²` past the third view, sum to between 15.9
+and 20.3, and every one of them is worse than random at one or both of the dino
+at 10 images and Kerry Park at 10 frames, by 0.1 or a little more. Differences
+of that size between the weights are not evidence for one of them.
+
+### A 12,310-image capture
+
+One run of each kind on a 12,310-image video capture, with a slow drift added to
+its poses, from the same start with a median rotation error of 1.41°. The subset
+of 1,000 images is adjusted by one plain solve of 160 iterations with a loss
+scale of 20 px, and then `bundle_adjust_image_subset` runs with the same images
+and three passes of 20 iterations. The errors are of all 12,310 images, against
+the poses before the drift was added.
+
+| Subset of 1,000 | Rotation: median, 90%, 99% | Observations within 2 px | Other images fitting, stuck, unconstrained | Points two of its images see |
+|---|---|---|---|---|
+| random, seed 0 | 0.28°, 1.48°, 8.2° | 83.3% | 11,058, 238, 1 | 229,684 |
+| random, seed 1 | 0.24°, 0.99°, 4.7° | 83.6% | 11,081, 199, 27 | 219,737 |
+| spread | 0.30°, 1.25°, 5.8° | 81.7% | 10,667, 415, 226 | 341,490 |
+
+The spread subset is no better than a random one here at the median, though its
+images share half as many points again. 305 of the images outside it have under
+20 observations of the points it placed, against 18 and 72 for the random
+subsets, and 40 of the 305 are fitting: the choice takes images with many shared
+points and leaves some of the parts few images see without any. Two of the
+12,310 units are weakly linked when every one is chosen, the first after 12,307
+others, so the link does not mark those parts.
+
+### The cost
+
+Choosing every unit takes 0.8 ms on the seoul bull, 1.0 ms on seattle and Kerry
+Park and 3.4 ms on the dino, the largest of the four with 23,432 observations,
+where the steps change about 127,000 terms of the gains and 46,864 of the
+links, the observations twice over. On a synthetic scene of 12,310 images and
+13.0 million observations of 1.5 million points, the best of three calls
+through the Python binding, on a machine loaded by other work:
+
+| Units chosen | Time | Gain terms changed | Link terms changed |
+|---|---|---|---|
+| 300 | 0.89 s | 8.3 million | 1.2 million |
+| 1,000 | 0.84 s | 26.6 million | 2.5 million |
+| 2,000 | 0.97 s | 51.9 million | 4.5 million |
+| 12,310 | 1.91 s | 322.7 million | 26.1 million |
+
+At the sizes a subset has, most of the time is the pass over the observations
+that finds what each unit sees and the points it shares, which does not depend
+on the size.

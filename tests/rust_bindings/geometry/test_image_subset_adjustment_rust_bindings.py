@@ -59,7 +59,7 @@ def test_a_run_places_the_images_and_reports_each_step(seoul_bull):
     out = bundle_adjust_image_subset(*start, subset_size=16, seed=3, **keywords)
     assert out["end"] == "placed"
     subset = out["subset"]
-    assert out["spread_units"] is None
+    assert out["weakly_linked"] is None
     assert len(subset) == 16 and list(subset) == sorted(subset)
     assert out["subset_classes"] == ["fitting"] * 16
     refined = out["refined"]
@@ -101,9 +101,7 @@ def test_a_spread_subset_is_the_one_adjusted(seoul_bull):
     n_img = len(positional[2])
     every = _spread(positional, keywords, n_img)
     assert sorted(every["units"]) == list(range(n_img))
-    saturation = every["spread_units"]
-    # The rest of this test needs a fill of more than one image.
-    assert 2 < saturation < n_img - 1
+    assert every["units"].dtype == every["weakly_linked"].dtype == np.int64
 
     chosen = _spread(positional, keywords, 8)
     assert list(chosen["units"]) == list(every["units"][:8])
@@ -111,15 +109,16 @@ def test_a_spread_subset_is_the_one_adjusted(seoul_bull):
     out = bundle_adjust_image_subset(*positional, spread_subset_size=8, **keywords)
     assert out["end"] == "placed"
     assert list(out["subset"]) == list(chosen["images"])
-    assert out["spread_units"] == chosen["spread_units"] == min(8, saturation)
+    assert list(out["weakly_linked"]) == list(chosen["weakly_linked"]) == []
 
-    # The seed orders the fill and nothing before it.
-    fills = set()
-    for seed in range(4):
-        units = _spread(positional, keywords, n_img, seed=seed)["units"]
-        assert list(units[:saturation]) == list(every["units"][:saturation])
-        fills.add(tuple(units[saturation:]))
-    assert len(fills) > 1
+    # With no observation in its first image, that image is linked to none and
+    # is taken last, and the run's report says so.
+    kept = positional[6] != 0
+    blind = (*positional[:5], *(a[kept] for a in positional[5:8]))
+    weak = _spread(blind, keywords, n_img)["weakly_linked"]
+    assert list(weak)[-1] == 0
+    out = bundle_adjust_image_subset(*blind, spread_subset_size=n_img, **keywords)
+    assert list(out["weakly_linked"]) == list(weak)
 
     # Frames are chosen whole, under the indexes given.
     frames = np.arange(n_img, dtype=np.uint32) // 2 + 10
