@@ -165,6 +165,9 @@ fn a_large_population_is_binned_between_its_percentiles() {
             );
         }
     }
+    // An end bin runs to the step past its farthest value.
+    let outer = [histogram.edges[0], *histogram.edges.last().unwrap()];
+    assert!(outer[0] <= -5.0 && outer[1] > 90.0 + 1e-6, "{outer:?}");
     // An end bin is drawn as wide as the others.
     let drawn = histogram.drawn_edges();
     assert_eq!(drawn.len(), histogram.edges.len());

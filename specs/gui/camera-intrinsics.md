@@ -1014,9 +1014,11 @@ field and at some readable off-axis angle, which is the point of composing them.
 
 The panel is
 [`intrinsics_detail/`](../../crates/sfm-explorer/src/intrinsics_detail.rs),
-split the way `track_view/body/` is: `mod.rs` owns the state and the one
-frame, with `derived`, `header`, `parameters`, `histogram`, `extrinsics`,
-`format`, `plot`, `projection_plot` and `proposal` under it.
+split the way `track_view/body/` is: `intrinsics_detail.rs` owns the state and
+the one frame, with `derived`, `header`, `parameters`, `extrinsics`, `format`,
+`projection_plot` and `proposal` under it. The histograms and what the plots
+share are the crate's `histogram` and `plot` modules, since the Colour Model
+panel draws the same histograms.
 
 A sixth dock tab, `Tab::IntrinsicsDetail`, title **"Camera Intrinsics"**,
 defaulting into the same top-right tab group as Track View, as the non-active
@@ -1312,7 +1314,8 @@ wide from −6 to 6 px:
   centred on the value, as wide as the smallest ladder step of at least a
   fifth of it, or one unit wide for zero. Over 400 images the bins leave out
   the farthest values at each end, which are counted in one end bin
-  ([colour-model-panel.md](colour-model-panel.md#the-histograms)). A bar's height is its count over the fullest bin's.
+  ([colour-model-panel.md](colour-model-panel.md#the-histograms)). A bar's
+  height is its count over the fullest bin's.
 - **The marks.** The mean is a solid line and the bounds two standard
   deviations either side of it dashed lines, in the colour of the projection
   plot's ideal map, so the images past the dashed lines are the ones the row
@@ -1874,8 +1877,9 @@ Two caveats remain, both named in the tests rather than left implicit:
   [`image_adjustment_statistics/tests.rs`](../../crates/sfmtool-core/src/reconstruction/image_adjustment_statistics/tests.rs),
   the focal's mean against what `drop_image_adjustments` folds.
 - The per-image histograms, in the same file and, for the bins themselves, in
-  [`histogram/tests.rs`](../../crates/sfm-explorer/src/histogram/tests.rs): the bins' edges are multiples
-  of the nearest ladder step and run past both two-standard-deviation bounds,
+  [`histogram/tests.rs`](../../crates/sfm-explorer/src/histogram/tests.rs):
+  the bins' edges are multiples of the nearest ladder step and run past both
+  two-standard-deviation bounds,
   a value on an edge is in the bin above it, two images bin apart, values all
   equal (zeros among them) make one bin centred on them, a value that is not
   a number is in no bin, and an outlier sits alone in its bin; repeated clicks

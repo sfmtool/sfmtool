@@ -29,13 +29,13 @@ and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
 SfM Explorer shows the images' part of this in the Colour Model panel. A person
-cannot see what a camera's curves look like, which points
-carry a large view-direction term, or how one view of a point compares with
-what the model predicts for it.
+cannot see what a camera's curves look like, which points carry a large
+view-direction term, or how one view of a point compares with what the model
+predicts for it.
 
-This draft proposes three more sections for that panel, three additions to Track View for the point it shows, and a display
-setting of the 3D view that brightens or darkens each patch by its
-view-direction term as the user orbits.
+This draft proposes three more sections for that panel, three additions to
+Track View for the point it shows, and a display setting of the 3D view that
+brightens or darkens each patch by its view-direction term as the user orbits.
 
 ## What is stored and what has to be computed
 
@@ -527,9 +527,9 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 | `find_points` | The three columns. A query that names the residual column while the cache has none is refused with a sentence naming `get_colour_residuals` |
 | `get_viewer_3d_display`, `set_viewer_3d_display` | `patch_view_direction`, a boolean: the 3D view's *View Direction* box |
 
-`get_colour_model` gains the histogram of the terms' sizes. Each bin, mark and box is a named widget, so `get_widgets`
-lists it and `click` presses it. The two Track View settings are read and set
-that way, as *Colour Correction* is.
+`get_colour_model` gains the histogram of the terms' sizes. Each bin, mark and
+box is a named widget, so `get_widgets` lists it and `click` presses it. The two
+Track View settings are read and set that way, as *Colour Correction* is.
 
 ## Decisions
 

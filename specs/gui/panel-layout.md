@@ -84,7 +84,8 @@ panel's open state. Clicking a **ticked** entry closes that panel, exactly as
 its tab's close button does. Clicking an **unticked** entry opens it, at its
 home position (§ "Home positions"), and makes it the active tab of its node so
 the click has something to show for itself. There is no "raise" entry: a ticked
-panel is one the user can see the tab of.
+panel has a tab to click already, which its tab bar may have to be scrolled to
+where the node is too narrow for all of its tabs.
 
 **Reset Layout** replaces the whole panel arrangement — main surface and any
 floating windows — with `Layout::default()`, the twelve-panel grid

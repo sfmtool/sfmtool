@@ -1126,6 +1126,9 @@ bins, ascending, in the stored unit like the rest of the block. The edges are
 chosen round in the display unit, so `edges` times `display_scale` reads as
 multiples of a 1, 2 or 5 step, up to rounding. A bin holds the values from its
 lower edge up to, and not including, its upper one; the focal is binned as `s`.
+Over 400 images the first or last bin can be an end bin, wider than the others,
+as in `get_colour_model`'s histograms
+([below](#get_colour_model--get_colour_records)).
 
 `get_intrinsic_adjustments` returns every camera image of one intrinsics
 record, in index order, with its `intrinsic_adjustment` as `get_camera_image`
@@ -1246,8 +1249,8 @@ read only what the reconstruction stores, no photograph.
 exposure of one set relative to another is unknown. `edges` is one longer than
 `counts`. Over 400 images the first or last bin can be an end bin, which holds
 every value past that end and runs to the step past the farthest one, so it can
-be wider than the others, though the panel draws it as wide as they are. With the identity model `calibration` is
-`null` and `connected_sets` is empty. A camera whose vignetting was not kept has
+be wider than the others, though the panel draws it as wide as they are. With
+the identity model `calibration` is `null` and `connected_sets` is empty. A camera whose vignetting was not kept has
 `kept` false and coefficients of zero.
 
 `get_colour_records` pages as `list_camera_images` does: 50 rows by default, 500

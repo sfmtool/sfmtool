@@ -253,7 +253,7 @@ one from [`panel-layout.md`](panel-layout.md) § "Validation", prefixed with the
 path to the leaf and listing the twelve names that exist: `unknown panel
 "point_track"; the panels are scene, background_tasks, viewer_3d, image_browser,
 image_detail, track_view, measurement_view, camera_intrinsics, action_log, edit_history,
-track_table`. The
+track_table, colour_model`. The
 reader carries no alias for either, and the at-most-once rule applies to
 `track_view` as to every other name. Reset Layout is the way back, and saving the
 layout afterwards writes a file the viewer reads.
