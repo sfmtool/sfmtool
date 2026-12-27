@@ -9,6 +9,7 @@ from pathlib import Path
 import click
 
 from .core import estimate_pairwise_alignment
+from .._output_directory import require_files_absent
 from .._sfmtool.analysis import pair_images
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
@@ -338,36 +339,38 @@ def align_command(
     method: str = "points",
     confidence: float = 0.7,
 ) -> None:
-    """CLI command for aligning reconstructions with file I/O."""
+    """CLI command for aligning reconstructions with file I/O.
+
+    Writes each input to ``output_dir`` under its own file name. Raises before
+    any work when two of those would be one file (``click.ClickException``) or
+    when one of them exists (``ValueError``).
+    """
     import shutil
 
     output_dir = output_dir.resolve()
-    all_input_paths = [reference_path.resolve()] + [p.resolve() for p in align_paths]
+    all_paths = [reference_path, *align_paths]
 
-    for input_path in all_input_paths:
-        try:
-            input_path.relative_to(output_dir)
-            raise click.ClickException(
-                f"Input file {input_path.name} is inside output directory {output_dir}. "
-                "Output directory must be different from input locations."
-            )
-        except ValueError:
-            pass
-
-    # Every input is written into output_dir under its basename, so two inputs
-    # that share a basename (e.g. same-named files from different directories, or
-    # the same file passed twice) would silently overwrite each other and the
-    # user would get fewer outputs than inputs. Reject the collision up front.
+    # Every input is written into output_dir under the file name it was given
+    # by, so two inputs of one name, or of names that are one file on a file
+    # system that ignores letter case, would overwrite each other.
     seen_names: dict[str, Path] = {}
-    for input_path in all_input_paths:
-        existing = seen_names.get(input_path.name)
-        if existing is not None:
+    for input_path in all_paths:
+        existing = seen_names.setdefault(input_path.name.casefold(), input_path)
+        if existing is not input_path:
             raise click.ClickException(
-                f"Inputs '{existing}' and '{input_path}' share the basename "
-                f"'{input_path.name}' and would overwrite each other in the "
-                "output directory. Give the inputs distinct file names."
+                f"The file names of the inputs '{existing}' and '{input_path}' are "
+                "the same or differ only in letter case, so they would overwrite "
+                "each other in the output directory. Nothing was written. Give the "
+                "inputs distinct file names."
             )
-        seen_names[input_path.name] = input_path
+
+    require_files_absent(
+        output_dir,
+        [path.name for path in all_paths],
+        command="sfm align",
+        argument="with -o",
+        inputs=all_paths,
+    )
 
     click.echo(f"Reference reconstruction: {reference_path.name}")
     click.echo(f"Aligning {len(align_paths)} reconstruction(s) to reference...")
@@ -392,7 +395,6 @@ def align_command(
 
     click.echo("\nAnalyzing connectivity...")
     all_recons = [reference, *to_align]
-    all_paths = [reference_path, *align_paths]
     file_hashes = [r.find_image_file_hashes() for r in all_recons]
     graph = _build_connectivity_graph(all_recons, file_hashes)
     for i, path in enumerate(all_paths):

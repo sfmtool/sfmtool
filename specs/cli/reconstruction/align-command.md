@@ -117,11 +117,20 @@ paired.
 
 The reference and every aligned reconstruction are written into `--output-dir` under their
 **input basename** (the reference is copied verbatim; each aligned result is saved alongside it).
-Because the output name is just the basename, the command rejects up front any set of inputs in
-which two paths share a basename — same-named files from different directories, or the same file
-passed twice — since they would otherwise silently overwrite each other and yield fewer outputs
-than inputs. Give such inputs distinct file names. Inputs located inside the output directory are
-likewise rejected.
+The command replaces no file. Before it reads an input, it stops with an error and writes
+nothing when:
+
+- **Two inputs have one name.** Same-named files from different directories, the same file passed
+  twice, or names that differ only in letter case, which are one file on Windows and usually on
+  macOS. The error names both inputs; give them distinct file names.
+- **An output exists.** The output directory holds an entry of one of the names to be written: the
+  output of an earlier run, one that ended with [failed alignments](#failed-alignments-and-the-exit-code)
+  included, an unrelated file, or an input that is itself in the output directory. The error lists
+  every such name and marks the inputs. Give another directory, or delete an earlier output that
+  is no longer needed. Other files in the output directory do not matter and are kept.
+
+The check is `require_files_absent` in
+[`_output_directory.py`](../../../src/sfmtool/_output_directory.py).
 
 ## Failed Alignments and the Exit Code
 

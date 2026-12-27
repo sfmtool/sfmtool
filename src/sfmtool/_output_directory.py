@@ -125,3 +125,51 @@ def require_no_rig_output(
             "if what is listed is the output of an earlier or interrupted run and "
             "holds nothing you need, delete it first."
         )
+
+
+def require_files_absent(
+    output_dir: Path,
+    names: Sequence[str],
+    *,
+    command: str,
+    argument: str,
+    inputs: Sequence[Path] = (),
+) -> None:
+    """Raise ``ValueError`` when ``output_dir`` holds an entry of one of ``names``.
+
+    For a command that writes files of names a person can work out into a
+    directory that may hold other files. The message lists every name in the
+    way. ``inputs`` are the files the command reads: one of them that is in the
+    way is marked as an input, and the message then does not say to delete what
+    it lists. ``command`` and ``argument`` are as for
+    ``require_new_or_empty_directory``.
+    """
+    # A `..` after a directory that is missing: the path does not exist until
+    # the command makes that directory, and then names one that may hold files.
+    directory = Path(output_dir).resolve()
+    if is_below_a_file(directory / "x"):
+        raise ValueError(
+            f"The output directory {output_dir} {_A_FILE}. Nothing was written. "
+            f"Give another directory {argument}."
+        )
+    # `lexists`, so that a link whose target is missing counts too.
+    held = [name for name in names if os.path.lexists(directory / name)]
+    if not held:
+        return
+    held_inputs = {
+        name
+        for name in held
+        if os.path.exists(directory / name)
+        and any(os.path.samefile(directory / name, path) for path in inputs)
+    }
+    listed = ", ".join(f"{n} (an input)" if n in held_inputs else n for n in held)
+    message = (
+        f"The output directory {output_dir} already holds {listed}. Nothing was "
+        f"written. {command} replaces no file. Give another directory {argument}"
+    )
+    if held_inputs:
+        raise ValueError(message + ".")
+    raise ValueError(
+        message + " or, if what is listed is the output of an earlier or "
+        "interrupted run and holds nothing you need, delete it first."
+    )

@@ -93,6 +93,11 @@ file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
 - **Effort:** Small.
 - **Risk:** Low, as for `sfm to-nerfstudio`.
 
+> _Status (2026-12-26): **Done** — `sfm align` compares the names without
+> regard to letter case, as the command line gives them rather than as a link's
+> target is named, and refuses two that would be one file before it reads
+> either. Branch `fix-1226-09-outputs-not-replaced`._
+
 **`image_files_to_sift_files` with `feature_path` writes one `.sift` file for images of the same name**
 
 - **Location:** [`src/sfmtool/sift/extract.py`](../src/sfmtool/sift/extract.py),

@@ -312,6 +312,47 @@ class TestToColmapBinE2E:
         assert (output_dir / "images.bin").exists()
         assert (output_dir / "points3D.bin").exists()
 
+    def test_a_model_in_the_output_directory_is_kept(
+        self, tmp_path, seoul_bull_ground_truth_sfmr
+    ):
+        """A second export into a directory is refused with the first unchanged;
+        files that are of no COLMAP model do not matter."""
+        output_dir = tmp_path / "colmap_output"
+        output_dir.mkdir()
+        (output_dir / "database.db").write_bytes(b"a database")
+        command = ["to-colmap-bin", str(seoul_bull_ground_truth_sfmr), str(output_dir)]
+
+        def files():
+            return {p.name: p.read_bytes() for p in output_dir.iterdir()}
+
+        result = CliRunner().invoke(main, command)
+        assert result.exit_code == 0, result.output
+        first = files()
+        assert len(first) == 6
+        assert first["database.db"] == b"a database"
+
+        result = CliRunner().invoke(main, [*command, "-r", "1-5"])
+        assert result.exit_code == 1, result.output
+        assert (
+            "already holds cameras.bin, images.bin, points3D.bin, rigs.bin, "
+            "frames.bin. Nothing was written."
+        ) in result.output
+        assert files() == first
+
+    @pytest.mark.parametrize("name", ["rigs.bin", "points3D.txt", "frames.txt"])
+    def test_one_file_of_a_model_is_in_the_way(self, tmp_path, name):
+        """Refused before the input is read, which here is no reconstruction."""
+        (tmp_path / "in.sfmr").touch()
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out" / name).write_bytes(b"kept")
+        result = CliRunner().invoke(
+            main, ["to-colmap-bin", str(tmp_path / "in.sfmr"), str(tmp_path / "out")]
+        )
+        assert result.exit_code == 1
+        assert f"already holds {name}. Nothing was written" in result.output
+        assert [p.name for p in (tmp_path / "out").iterdir()] == [name]
+        assert (tmp_path / "out" / name).read_bytes() == b"kept"
+
     def test_points_at_infinity_materialized(self, tmp_path, seoul_bull_workspace):
         """COLMAP binary export materialises w=0 points to finite landmarks."""
         from sfmtool.colmap.io import save_colmap_binary

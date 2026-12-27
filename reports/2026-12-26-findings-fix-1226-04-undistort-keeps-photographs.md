@@ -150,6 +150,12 @@ already refuse an output directory that is not empty, the second unless
 - **Risk:** Medium. A script that exports again to one directory would have to
   delete it first, so a maintainer may prefer an `--overwrite` flag.
 
+> _Status (2026-12-26): **Done** — `sfm align` refuses an output directory that
+> holds a file of any name it would write, and `sfm to-colmap-bin` one that holds
+> a `.bin` or `.txt` file of a COLMAP model, each before it reads its input and
+> with a list of what is in the way. There is no `--overwrite` flag. Branch
+> `fix-1226-09-outputs-not-replaced`._
+
 **An undistorted workspace inside its source workspace is searched for photographs**
 
 - **Location:** `expand_paths` in

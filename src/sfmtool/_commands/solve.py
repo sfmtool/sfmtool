@@ -87,7 +87,9 @@ _FLOW_OPTIONS = (
     "-o",
     "output_sfm_file",
     type=click.Path(),
-    help="Output .sfmr file path.",
+    help="Output .sfmr file path. A file there is replaced. When the solve gives "
+    "several models, the largest goes there and the others to the same name with "
+    "-1, -2, ... added, passing over names that exist.",
 )
 @click.option(
     "--seq-overlap",

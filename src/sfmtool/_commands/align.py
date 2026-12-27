@@ -50,7 +50,9 @@ def align(
     """Align multiple .sfmr reconstructions.
 
     This command aligns ALIGN_SFMR files to the REFERENCE_SFMR coordinate frame.
-    The reference file and all aligned files are saved to OUTPUT_DIR.
+    The reference file and all aligned files are saved to OUTPUT_DIR, each under
+    its own file name. No file there is replaced: when one of those names exists,
+    or two inputs have the same name, the command stops before it aligns anything.
 
     Two alignment methods are available:
     - points (default): Aligns using corresponding 3D points: each reconstruction's
