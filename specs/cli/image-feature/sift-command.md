@@ -33,7 +33,8 @@ used. Directories are expanded recursively, keeping only files ending in
 `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` or `.bmp` (in any letter case), the
 photographs of
 [workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs);
-a file named directly is used whatever its extension. An image that `PATHS`
+a file named directly is used whatever its extension. The drawings that `--draw`
+writes are [left out](#drawings). An image that `PATHS`
 names more than once, such as by its directory and by its own path, is used
 once, at its first place, and the printed counts and `--range` count it once;
 nothing is printed about the repeat. It is spelled as the first directory in
@@ -50,7 +51,8 @@ a value with a letter in it is a name, one name with one range narrows the
 list, and a slice after the name (`'walk1[:30]'`) takes part of the list by
 position. A list replaces `PATHS`, and giving both is an error; the workspace
 is the one found from the current directory, and only the list's members that
-are image files are used, in the list's order or the slice's. The rules and errors are in [the
+are image files, without the drawings that `--draw` writes, are used, in the
+list's order or the slice's. The rules and errors are in [the
 shared `-r/--range` option](../README.md#the-shared--r--range-option).
 
 ## Action Modes
@@ -60,7 +62,7 @@ Exactly one of these is required:
 | Mode | Description |
 |------|-------------|
 | `--extract / -e` | Extract SIFT features from images, writing `.sift` files |
-| `--draw / -d <DIR>` | Draw SIFT features as ellipses on copies of the images, saved in `<DIR>` ([where each goes](#drawings)) |
+| `--draw / -d <DIR>` | Draw SIFT features as ellipses on copies of the images, saved in `<DIR>` as `<stem>.sift<extension>` ([Drawings](#drawings)) |
 
 ## Options
 
@@ -189,34 +191,51 @@ mode outside a workspace, the tool's version 2 defaults name a new folder.
 
 ## Drawings
 
-`--draw <DIR>` writes one drawing per image, under the image's own file name.
-The images of one directory are drawn at `<DIR>/<name>`. Images of several
-directories are drawn at `<DIR>/<subdir>/<name>`, where `<subdir>` is the
-image's directory relative to the deepest directory that holds all the images,
-so `images/walk1/frame_01.jpg` and `images/walk2/frame_01.jpg` give
-`<DIR>/walk1/frame_01.jpg` and `<DIR>/walk2/frame_01.jpg`, and an image in that
-deepest directory itself is drawn at `<DIR>/<name>`. Images on different Windows
-drives or network shares share no directory, so `<subdir>` is then the whole
-directory, starting with the drive letter, or with `UNC`, the server and the
-share.
+`--draw <DIR>` writes one drawing per image, named as the image with `.sift`
+before the extension: `frame_01.jpg` is drawn at `<DIR>/frame_01.sift.jpg`. The
+extension is spelled as the image spells it. `<DIR>` is created when it does not
+exist; a file in its place is an error.
 
-- **No drawing replaces an image.** When a drawing's path is that of one of the
-  images, as when `<DIR>` is the images' own directory, the command errors
-  before it draws anything.
-- **No drawing replaces another of the same run.** Two images whose paths
-  differ only in letter case can share a drawing's path when `<DIR>` is on a
-  file system that ignores letter case. The first is drawn, and the other is
-  reported as an error.
-- **Drawings of an earlier run are left out.** When `<DIR>` is inside a
-  directory of `PATHS`, as with `sfm sift --draw ./sift_viz` in a workspace,
-  the search for images also finds the files in `<DIR>`. Those with no `.sift`
-  file are taken to be drawings of an earlier run: they are not used, a drawing
-  can replace them, and the command prints how many there were. So a second run
-  writes the same paths as the first. This does not apply when `PATHS`
-  names `<DIR>` or something in it, or when no other image is found.
+Images of several directories are drawn at `<DIR>/<subdir>/<drawing>`, where
+`<subdir>` is the image's directory relative to the deepest directory that holds
+all the images, so `images/walk1/frame_01.jpg` and `images/walk2/frame_01.jpg`
+give `<DIR>/walk1/frame_01.sift.jpg` and `<DIR>/walk2/frame_01.sift.jpg`. An
+image in that deepest directory itself is drawn at `<DIR>/<drawing>`. Images on
+different Windows drives or network shares share no directory, so `<subdir>` is
+then the whole directory, starting with the drive letter, or with `UNC`, the
+server and the share.
 
-An image whose `.sift` file is missing is reported as an error and the command
-continues with the next image.
+**Drawings are left out of the images.** A file whose name has `.sift` before
+its extension, in any letter case, is a drawing, whatever directory it is in and
+whether or not it has a `.sift` file (`is_sift_drawing` in
+[`_filenames.py`](../../../src/sfmtool/_filenames.py)):
+
+- The search of a directory and a named image list leave drawings out, for
+  `--draw` and for `--extract`, and the command prints how many. When they leave
+  no image, the command errors. A slice of a list counts the images without
+  the drawings.
+- A drawing named directly in `PATHS` is an error with `--draw`. `--extract`
+  uses it, as it does any file named directly.
+
+So a drawing replaces only a file that is itself named as a drawing, whatever
+`<DIR>` is, the images' own directory included, and the drawings already in a
+workspace do not change where a later run writes.
+
+**Images that are not drawn.** An image is reported on stderr as an error, and
+the command continues with the next one, when its `.sift` file is missing, when
+it cannot be read or its drawing written, or when its drawing would replace one
+of the same run. The last happens to two images whose paths differ only in
+letter case, when `<DIR>` is on a file system that ignores letter case: the first
+is drawn and the second is not.
+
+The last line is `Drew <n> of <m> images in <DIR>`. The command exits with
+status 1 when any image was not drawn, and with 0 otherwise.
+
+sfmtool 0.4.1 and earlier gave a drawing its image's own name. Such a file is not
+recognized as a drawing: it is used as an image like any other and never
+overwritten. It normally has no `.sift` file, so it is reported as an image that
+was not drawn. When images in `<DIR>` were not drawn, the command also says that
+they may be such drawings and to move them out of the searched directories.
 
 ## Extraction-orchestration pipelining
 

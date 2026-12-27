@@ -138,7 +138,9 @@ first by a range when one is given, and reduced to what the command uses:
   `sfm solve`, the members that are image files, after the extension test
   those commands apply ([the commands](#the-commands)), so `walk1[:30]` is 30
   images whenever the list has 30, even when its patterns also match files
-  that are not images. `sfm solve` with a `.matches` file, and
+  that are not images. `sfm sift` also leaves out the
+  [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings),
+  before the slice. `sfm solve` with a `.matches` file, and
   `sfm estimate-intrinsics`, take the same array, resolved in the file's
   workspace, and then keep the images the slice selects that the file holds, so `walk1[:30]` means the same 30 images
   with or without the file and is fewer when the file lacks some of them.
@@ -382,7 +384,9 @@ leaves it untouched.
 resolve a list with `resolve`, in the workspace the upward search from the
 current directory finds, and use the list's members in place of image paths.
 They use only the members that are image files, by the same extension test
-their directory expansion applies, and skip the rest. `sfm analyze --metrics`,
+their directory expansion applies, and skip the rest; `sfm sift` skips the
+[drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings)
+too. `sfm analyze --metrics`,
 `sfm panorama`, `sfm to-colmap-bin` and `sfm to-nerfstudio` resolve a list with
 `resolve_in_names` against the reconstruction's image names, in the
 reconstruction's workspace. A name given with a range is resolved with the

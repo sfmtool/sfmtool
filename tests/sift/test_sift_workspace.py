@@ -105,7 +105,7 @@ def test_sift_draw_with_tool_override_in_workspace(
     )
     assert result.exit_code == 0, result.output
     assert "Error" not in result.output
-    assert (draw_dir / isolated_seoul_bull_image.name).exists()
+    assert (draw_dir / "test_image.sift.jpg").exists()
 
 
 def test_sift_no_workspace_error(isolated_seoul_bull_image: Path):

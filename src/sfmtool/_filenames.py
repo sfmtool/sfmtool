@@ -13,6 +13,8 @@ from .workspace import number_from_filename
 __all__ = [
     "expand_paths",
     "group_by_directory",
+    "is_sift_drawing",
+    "sift_drawing_name",
     "normalize_workspace_path",
     "MIPMAP_DIR_NAME",
     "under_mipmap_directory",
@@ -47,6 +49,25 @@ def has_extension(path: Path, extensions: tuple[str, ...]) -> bool:
     the same image files.
     """
     return path.suffix.lower() in extensions or path.name.lower().endswith(extensions)
+
+
+def sift_drawing_name(image_name: str) -> str:
+    """The file name `sfm sift --draw` gives the drawing of the image file
+    `image_name`: `.sift` before the extension, `frame_01.sift.jpg` for
+    `frame_01.jpg`. Two different names give two different names."""
+    path = Path(image_name)
+    return f"{path.stem}.sift{path.suffix}"
+
+
+def is_sift_drawing(path: str | Path) -> bool:
+    """Whether `path`'s file name is one `sift_drawing_name` gives, `.sift`
+    before an extension, compared without regard to case.
+
+    Such a file is a drawing of features and not a photograph, whatever
+    directory it is in. A `.sift` feature file, `frame_01.jpg.sift`, is not one.
+    """
+    path = Path(path)
+    return bool(path.suffix) and path.stem.lower().endswith(".sift")
 
 
 def expand_paths(

@@ -6,71 +6,72 @@
 import os
 import textwrap
 from pathlib import Path
+from typing import Callable
 
 import click
 
 from .._cli_utils import timed_command
 from .._path_summary import summarize_path_list
-from .._filenames import expand_paths, group_by_directory
+from .._filenames import (
+    expand_paths,
+    group_by_directory,
+    is_sift_drawing,
+    sift_drawing_name,
+)
 from .._sfmtool.reconstruction import RangeExpr
 from .._workspace import load_workspace_config
 from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
 from ._range_options import parse_image_selection, range_option, resolve_list_images
-from ..sift.file import (
-    get_sift_path_for_image,
-    get_used_features_from_reconstruction,
-)
+from ..sift.file import get_used_features_from_reconstruction
 from ..sift.extract import SiftExtractionError, image_files_to_sift_files
 from ..sift.draw import draw_sift_features
-
-
-def _file_key(path: Path) -> str:
-    """The real path of `path` without regard to letter case, which every name
-    of one file shares, and which two files can share too."""
-    return os.path.realpath(path).casefold()
-
-
-def _same_file_among(path: Path, files: dict[str, list[Path]]) -> Path | None:
-    """The file of `files`, which are grouped by `_file_key`, that writing
-    `path` would replace, or None.
-
-    The file system decides whether two names that differ only in letter case
-    are one file, since that depends on the directory and not only on the
-    platform.
-    """
-    if not path.exists():
-        return None
-    for other in files.get(_file_key(path), []):
-        if other.exists() and path.samefile(other):
-            return other
-    return None
 
 
 def _drawing_paths(
     filenames: list[Path], draw_output_dir: Path
 ) -> list[tuple[Path, Path]]:
-    """Each image with the path its drawing is written to: its own name, under
-    its directory relative to the deepest directory that holds every image.
-
-    Raises a `click.UsageError` when a drawing would replace one of the images.
-    """
-    drawings = [
-        (image_path, draw_output_dir.joinpath(*parts, image_path.name))
+    """Each image with the path its drawing is written to: the name
+    `sift_drawing_name` gives, under the image's directory relative to the
+    deepest directory that holds every image."""
+    return [
+        (
+            image_path,
+            draw_output_dir.joinpath(*parts, sift_drawing_name(image_path.name)),
+        )
         for parts, image_paths in group_by_directory(filenames).items()
         for image_path in image_paths
     ]
-    images: dict[str, list[Path]] = {}
-    for image_path in filenames:
-        images.setdefault(_file_key(image_path), []).append(image_path)
+
+
+def _draw_images(
+    drawings: list[tuple[Path, Path]], draw: Callable[[Path, Path], None]
+) -> list[Path]:
+    """Call `draw` with each image and its drawing's path, report each image
+    that fails on stderr, and return the images that did.
+
+    An image whose drawing would replace one drawn before it is not drawn. The
+    file system decides whether two names that differ only in letter case are
+    one file, since that depends on the directory and not only on the platform.
+    """
+    failed: list[Path] = []
+    drawn: dict[str, list[Path]] = {}
     for image_path, output_path in drawings:
-        replaced = _same_file_among(output_path, images)
-        if replaced is not None:
-            raise click.UsageError(
-                f"The drawing of {image_path} would replace the image {replaced}. "
-                "Nothing was drawn; give --draw a directory that does not hold "
-                "the images."
-            )
-    return drawings
+        same_name = drawn.setdefault(os.path.realpath(output_path).casefold(), [])
+        try:
+            if output_path.exists() and any(map(output_path.samefile, same_name)):
+                raise ValueError(
+                    f"its drawing would replace {output_path}, drawn from an "
+                    "image whose path differs only in letter case"
+                )
+            draw(image_path, output_path)
+            same_name.append(output_path)
+        except FileNotFoundError as e:
+            click.echo(f"Error: {e}", err=True)
+            failed.append(image_path)
+        except Exception as e:
+            click.echo(f"Error processing {image_path}: {e}", err=True)
+            failed.append(image_path)
+    return failed
 
 
 @click.command("sift")
@@ -88,10 +89,11 @@ def _drawing_paths(
     "--draw",
     "-d",
     "draw_output_dir",
-    type=click.Path(),
+    type=click.Path(file_okay=False),
     help="Draw SIFT features with ellipses on copies of the images, in this "
-    "directory. Images of several directories are drawn in subdirectories named "
-    "as theirs are below the deepest directory that holds them all.",
+    "directory. The drawing of frame_01.jpg is frame_01.sift.jpg. Images of "
+    "several directories are drawn in subdirectories named as theirs are below "
+    "the deepest directory that holds them all.",
 )
 @click.option(
     "--filter-sfm",
@@ -161,7 +163,11 @@ def sift(
 
     extensions = PHOTOGRAPH_EXTENSIONS
     if selection.list_name is not None:
-        filenames = resolve_list_images(selection, extensions=extensions).paths
+        listed = resolve_list_images(
+            selection, extensions=extensions, leave_out_drawings=True
+        )
+        filenames = listed.paths
+        left_out = listed.drawings_left_out
         given = f"Given {selection.describe_list()}"
     else:
         # Default to the current directory when no paths are given
@@ -169,12 +175,37 @@ def sift(
             paths = (".",)
         paths = [Path(p) for p in paths]
 
+        # A drawing named directly may be a photograph that only looks like one,
+        # so it is never left out without a message.
+        named_files = [p for p in paths if not p.is_dir()]
+        if draw_output_dir:
+            for path in named_files:
+                if is_sift_drawing(path):
+                    raise click.UsageError(
+                        f"{path} is named as a drawing of `sfm sift --draw`, with "
+                        ".sift before the extension, and drawings are not drawn "
+                        "again. Give the image it was drawn from."
+                    )
+
         numbers = None
         if range_expr:
             numbers = RangeExpr(range_expr)
 
         # Convert any directories into lists of image paths for processing
-        filenames = expand_paths(paths, extensions=extensions, numbers=numbers)
+        found = expand_paths(paths, extensions=extensions, numbers=numbers)
+        named = {os.path.normcase(os.path.abspath(p)) for p in named_files}
+        filenames = [
+            f
+            for f in found
+            if not is_sift_drawing(f) or os.path.normcase(os.path.abspath(f)) in named
+        ]
+        left_out = len(found) - len(filenames)
+        if found and not filenames:
+            raise click.UsageError(
+                f"The {len(found)} image file(s) in the provided directories are "
+                "all drawings of `sfm sift --draw`, named with .sift before the "
+                "extension. Give the images they were drawn from."
+            )
         given = f"Given {len(paths)} path(s) to process"
 
     # Validate we have files to process
@@ -182,6 +213,11 @@ def sift(
         raise click.UsageError(
             "There were no image files to process in the provided directories."
         )
+
+    left_out_line = (
+        f"Left out {left_out} drawing(s) of `sfm sift --draw`, named with .sift "
+        "before the extension"
+    )
 
     # Validate CLI arguments before mode branching
     if domain_size_pooling is not None and tool is None:
@@ -243,6 +279,8 @@ def sift(
     if extract_flag:
         click.echo(f"{given}, expanded to {len(filenames)} filename(s):")
         click.echo(textwrap.indent(summarize_path_list(filenames), "  "))
+        if left_out:
+            click.echo(left_out_line)
 
         try:
             image_files_to_sift_files(
@@ -256,14 +294,14 @@ def sift(
             raise click.ClickException(str(e))
 
     elif draw_output_dir:
-        draw_output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            draw_output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise click.ClickException(f"Could not create {draw_output_dir}: {e}")
 
         click.echo(f"{given}, expanded to {len(filenames)} filename(s)")
-
-        if not filenames:
-            raise click.UsageError(
-                "There were no image files to process in the provided directories."
-            )
+        if left_out:
+            click.echo(left_out_line)
 
         # Load reconstruction once if --filter-sfm was specified
         filter_recon = None
@@ -272,71 +310,45 @@ def sift(
 
             filter_recon = SfmrReconstruction.load(filter_sfm_path)
 
-        # A search of a directory that holds the output directory also finds the
-        # drawings of an earlier run, which have no `.sift` file. Keeping them
-        # would change the deepest directory that holds the images, and with it
-        # where the drawings go.
-        output_root = Path(os.path.realpath(draw_output_dir))
-
-        def in_output_dir(path):
-            return Path(os.path.realpath(path)).is_relative_to(output_root)
-
-        if paths and not any(in_output_dir(p) for p in paths):
-            kept = [
-                f
-                for f in filenames
-                if not in_output_dir(f)
-                or get_sift_path_for_image(
-                    f,
-                    feature_tool=tool,
-                    feature_options=feature_options,
-                    ignore_workspace=tool_from_cli,
-                ).exists()
-            ]
-            if kept and len(kept) < len(filenames):
-                click.echo(
-                    f"Left out {len(filenames) - len(kept)} image(s) in "
-                    f"{draw_output_dir} that have no .sift file"
+        def draw(image_path, output_path):
+            feature_indices = None
+            if filter_recon:
+                feature_indices = get_used_features_from_reconstruction(
+                    filter_recon, image_path
                 )
-                filenames = kept
-
-        drawn: dict[str, list[Path]] = {}
-        for image_path, output_path in _drawing_paths(filenames, draw_output_dir):
-            try:
-                earlier = _same_file_among(output_path, drawn)
-                if earlier is not None:
+                if len(feature_indices) == 0:
                     click.echo(
-                        f"Error: {image_path} was not drawn: its drawing would "
-                        f"replace {earlier}, drawn from another image whose path "
-                        "differs only in letter case",
+                        f"Warning: {image_path} not found in reconstruction "
+                        f"or has no features used",
                         err=True,
                     )
-                    continue
 
-                feature_indices = None
-                if filter_recon:
-                    feature_indices = get_used_features_from_reconstruction(
-                        filter_recon, image_path
-                    )
-                    if len(feature_indices) == 0:
-                        click.echo(
-                            f"Warning: {image_path} not found in reconstruction "
-                            f"or has no features used",
-                            err=True,
-                        )
+            draw_sift_features(
+                image_path,
+                output_path,
+                feature_indices=feature_indices,
+                feature_tool=tool,
+                feature_options=feature_options,
+                ignore_workspace=tool_from_cli,
+            )
 
-                draw_sift_features(
-                    image_path,
-                    output_path,
-                    feature_indices=feature_indices,
-                    feature_tool=tool,
-                    feature_options=feature_options,
-                    ignore_workspace=tool_from_cli,
+        failed = _draw_images(_drawing_paths(filenames, draw_output_dir), draw)
+
+        click.echo(
+            f"\nDrew {len(filenames) - len(failed)} of {len(filenames)} images "
+            f"in {draw_output_dir}"
+        )
+        if failed:
+            output_root = Path(os.path.realpath(draw_output_dir))
+            inside = sum(
+                Path(os.path.realpath(f)).is_relative_to(output_root) for f in failed
+            )
+            if inside:
+                click.echo(
+                    f"{inside} of the images that were not drawn are in "
+                    f"{draw_output_dir} itself. sfmtool 0.4.1 and earlier gave a "
+                    "drawing its photograph's own name; if these are such "
+                    "drawings, move them out of the searched directories.",
+                    err=True,
                 )
-                drawn.setdefault(_file_key(output_path), []).append(output_path)
-            except FileNotFoundError as e:
-                click.echo(f"Error: {e}", err=True)
-            except Exception as e:
-                click.echo(f"Error processing {image_path}: {e}", err=True)
-
-        click.echo(f"\nAll visualizations saved to: {draw_output_dir}")
+            raise click.exceptions.Exit(1)

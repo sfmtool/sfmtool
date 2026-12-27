@@ -155,7 +155,9 @@ to case, the rule of
 so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
 file. The others are skipped without a message, as a directory listing
 skips them, and a list none of whose members is an image file is an error
-naming the list. A slice indexes the image files that test leaves, and the
+naming the list. `sift` also leaves out the
+[drawings that `sfm sift --draw` writes](image-feature/sift-command.md#drawings),
+and prints how many. A slice indexes the image files that are left, and the
 command takes them in the slice's order. `match`, `pick-images` and `solve` use
 the list's workspace as theirs.
 

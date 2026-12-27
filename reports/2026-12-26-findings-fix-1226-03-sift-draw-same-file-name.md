@@ -100,3 +100,34 @@ file's name. `sfm epipolar --pairs-dir` has the same problem and is in
   images give one path.
 - **Effort:** Small.
 - **Risk:** Low.
+
+**The other commands and the viewer take the drawings of `sfm sift --draw` for photographs**
+
+- **Location:** the callers of `expand_paths` in
+  [`match.py`](../src/sfmtool/_commands/match.py),
+  [`solve.py`](../src/sfmtool/_commands/solve.py),
+  [`motion.py`](../src/sfmtool/_commands/motion.py),
+  [`pick_images.py`](../src/sfmtool/_commands/pick_images.py) and
+  [`ws.py`](../src/sfmtool/_commands/ws.py), the callers of
+  `resolve_list_images` and `matches_image_filter` in
+  [`_range_options.py`](../src/sfmtool/_commands/_range_options.py) that do not
+  leave drawings out, and the folder search of *Add Images...* in
+  [`add_images.rs`](../crates/sfm-explorer/src/add_images.rs).
+- **Problem:** `sfm sift` leaves out files named with `.sift` before the
+  extension, by `is_sift_drawing`. The others do not, so a search of a
+  directory that holds drawings matches or solves them as images beside their
+  photographs. Confirmed by running `sfm match --exhaustive y viz` with the
+  drawings of three images in `viz`: it extracts features from the drawings and
+  writes a file of 6 images. `sfm ws mipmaps` counted them as images too; the
+  rest was read from the code. A slice such as `walk1[:30]` of a named list
+  whose patterns match drawings also takes different images in `sfm sift` and
+  in `sfm solve`, since only `sfm sift` leaves the drawings out before it counts.
+- **Proposed fix:** Leave drawings out of every search and list, with the
+  printed count, and add the rule to
+  [workspace.md § Which files are photographs](../specs/workspace/workspace.md#which-files-are-photographs)
+  and to the Rust rule in
+  [`photograph_files.rs`](../crates/sfmtool-core/src/workspace/photograph_files.rs),
+  bound to Python in place of `is_sift_drawing`.
+- **Effort:** Medium.
+- **Risk:** Low. A photograph that happens to be named so must then be named
+  directly.
