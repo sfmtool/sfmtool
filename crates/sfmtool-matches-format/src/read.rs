@@ -17,7 +17,10 @@ use crate::validate::{
     check_backbone_counts, config_type_errors, content_errors, entry_name_errors,
     image_name_count_errors, image_name_errors, section_count_errors,
 };
-use sfmtool_archive_io::{read_json_entry, DecodedEntries};
+use sfmtool_archive_io::{
+    check_read_version, read_json_entry, unsupported_version_message, DecodedEntries,
+    VersionRefusal,
+};
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, MatchesError> {
     let file = std::fs::File::open(path).map_err(|e| MatchesError::IoPath {
@@ -34,20 +37,23 @@ fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, MatchesEr
 /// release that reads it; and one of 0, which no writer has ever produced, or
 /// newer than [`MATCHES_FORMAT_VERSION`], whose layout is unknown so reading it
 /// with current-version assumptions would misparse silently.
-fn check_version(version: u32, path: &Path) -> Result<(), MatchesError> {
-    if (1..MATCHES_OLDEST_READ_VERSION).contains(&version) {
-        return Err(MatchesError::VersionNoLongerRead {
-            path: path.to_path_buf(),
-            version,
-        });
-    }
-    if !(MATCHES_OLDEST_READ_VERSION..=MATCHES_FORMAT_VERSION).contains(&version) {
-        return Err(MatchesError::InvalidFormat(format!(
-            "unsupported .matches format version {version} (this build reads versions \
-             {MATCHES_OLDEST_READ_VERSION} to {MATCHES_FORMAT_VERSION})"
-        )));
-    }
-    Ok(())
+fn check_version(version: u64, path: &Path) -> Result<(), MatchesError> {
+    check_read_version::<MATCHES_OLDEST_READ_VERSION, MATCHES_FORMAT_VERSION>(version).map_err(
+        |refusal| match refusal {
+            VersionRefusal::NoLongerRead { version } => MatchesError::VersionNoLongerRead {
+                path: path.to_path_buf(),
+                version,
+            },
+            VersionRefusal::Unsupported => {
+                MatchesError::InvalidFormat(unsupported_version_message(
+                    ".matches",
+                    version,
+                    MATCHES_OLDEST_READ_VERSION,
+                    MATCHES_FORMAT_VERSION,
+                ))
+            }
+        },
+    )
 }
 
 /// Refuse a file with the first of `errors`, the findings of a shared check
@@ -72,7 +78,7 @@ pub(crate) fn parse_metadata(
     path: &Path,
 ) -> Result<MatchesMetadata, MatchesError> {
     if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
-        check_version(u32::try_from(version).unwrap_or(u32::MAX), path)?;
+        check_version(version, path)?;
     }
     if let Some(key) = REQUIRED_DEFAULTED_KEYS
         .iter()

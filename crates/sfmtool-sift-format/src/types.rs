@@ -5,6 +5,7 @@
 
 use ndarray::{Array2, Array3};
 use serde::{Deserialize, Serialize};
+use sfmtool_archive_io::version_no_longer_read_message;
 use thiserror::Error;
 
 /// Edge length, in pixels, of the square RGB thumbnail every `.sift` carries.
@@ -95,12 +96,14 @@ pub enum SiftError {
     /// that reads it, [`SIFT_LAST_RELEASE_READING_OLDER_VERSIONS`], so the
     /// user can upgrade the workspace with that release.
     #[error(
-        "{} is a version {version} .sift file, and this sfmtool reads .sift files of \
-         version {SIFT_OLDEST_READ_VERSION} or later. sfmtool \
-         {SIFT_LAST_RELEASE_READING_OLDER_VERSIONS} is the last release that reads version \
-         {version}: install it, run `sfm ws upgrade` on the workspace, then use the file with \
-         this release.",
-        path.display()
+        "{}",
+        version_no_longer_read_message(
+            path,
+            ".sift",
+            *version,
+            SIFT_OLDEST_READ_VERSION,
+            SIFT_LAST_RELEASE_READING_OLDER_VERSIONS
+        )
     )]
     VersionNoLongerRead {
         /// The file.

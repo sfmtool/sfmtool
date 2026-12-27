@@ -10,6 +10,7 @@
 
 use ndarray::{Array2, Array3};
 use serde::Deserialize;
+use sfmtool_archive_io::check_read_version;
 use sfmtool_sfmr_format::PatchSurfaceStatus;
 
 use crate::types::*;
@@ -85,7 +86,7 @@ struct ObservationJson {
 #[derive(Deserialize)]
 struct Header {
     format: Option<String>,
-    version: Option<u32>,
+    version: Option<u64>,
 }
 
 /// Parse the text of a file, refusing one that breaks a rule of the format.
@@ -102,22 +103,22 @@ pub(crate) fn parse(text: &str) -> Result<SfmrPatchData, SfmrPatchError> {
 }
 
 /// Refuse a file that is not this format, or not a version this build reads.
-fn check_header(format: Option<&str>, version: Option<u32>) -> Result<(), SfmrPatchError> {
+fn check_header(format: Option<&str>, version: Option<u64>) -> Result<(), SfmrPatchError> {
     if format != Some(SFMR_PATCH_FORMAT_NAME) {
         return Err(SfmrPatchError::InvalidFormat(format!(
             "the file's format is {format:?}, not \"{SFMR_PATCH_FORMAT_NAME}\""
         )));
     }
-    match version {
-        Some(SFMR_PATCH_FORMAT_VERSION) => Ok(()),
-        Some(v) => Err(SfmrPatchError::InvalidFormat(format!(
-            "unsupported .sfmr-patch.json format version {v} (this build reads version \
-             {SFMR_PATCH_FORMAT_VERSION})"
-        ))),
-        None => Err(SfmrPatchError::InvalidFormat(
-            "the file has no version".to_string(),
-        )),
-    }
+    let version = version
+        .ok_or_else(|| SfmrPatchError::InvalidFormat("the file has no version".to_string()))?;
+    check_read_version::<SFMR_PATCH_FORMAT_VERSION, SFMR_PATCH_FORMAT_VERSION>(version).map_err(
+        |_| {
+            SfmrPatchError::InvalidFormat(format!(
+                "unsupported .sfmr-patch.json format version {version} (this build reads version \
+                 {SFMR_PATCH_FORMAT_VERSION})"
+            ))
+        },
+    )
 }
 
 /// The value a parsed file holds, with every grid checked for its shape.

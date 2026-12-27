@@ -893,6 +893,45 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
     }
 }
 
+/// The largest `u32` version, and versions too large for a `u32`, are refused
+/// as unsupported, naming the version the file gives.
+#[test]
+fn a_version_at_or_beyond_the_largest_u32_is_refused_by_its_own_number() {
+    for version in [u64::from(u32::MAX), 1 << 32, u64::MAX] {
+        let metadata = serde_json::json!({ "version": version });
+        match crate::read::parse_metadata(metadata, std::path::Path::new("far.camrig")) {
+            Err(CamRigError::InvalidFormat(message)) => assert_eq!(
+                message,
+                format!(
+                    "unsupported .camrig format version {version} (this build reads versions 2 to 3)"
+                )
+            ),
+            other => panic!("version {version} gave {other:?}"),
+        }
+    }
+}
+
+/// `validate` checks the version of a value in memory, which has no file to
+/// name, so it refuses a version no longer read as unsupported.
+#[test]
+fn validate_refuses_each_version_outside_those_read_as_unsupported() {
+    let mut metadata = insv2_rig().metadata;
+    for version in [CAMRIG_OLDEST_READ_VERSION, CAMRIG_FORMAT_VERSION] {
+        metadata.version = version;
+        metadata.validate().unwrap();
+    }
+    for version in [0, 1, 4] {
+        metadata.version = version;
+        assert_eq!(
+            metadata.validate().unwrap_err().to_string(),
+            format!(
+                "Invalid format: unsupported .camrig format version {version} (this build reads \
+                 versions 2 to 3)"
+            )
+        );
+    }
+}
+
 /// The same rig at the current version reads and verifies, so the refusals
 /// above are the version's alone.
 #[test]

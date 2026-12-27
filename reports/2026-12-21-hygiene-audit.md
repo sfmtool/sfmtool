@@ -285,6 +285,8 @@ Each finding here comes from a kept hit of a mechanical check, confirmed by read
 - Effort: low.
 - Risk: low — the message text is pinned by tests.
 
+> _Status (2026-12-26): **Done** — `sfmtool_archive_io::check_read_version` makes the comparison for all six formats: the four `check_version` functions, the fifth copy in `CamRigMetadata::validate`, and the `.kdf` and `.sfmr-patch.json` readers. The two bounds are const parameters, so an oldest version of 0 or above the current one does not compile. The two messages that `.sfmr`, `.matches`, `.sift` and `.camrig` share are written once beside it, with their text unchanged. A version of 2^32 or more is now named as the file gives it by those four, which said 4294967295, and `.sfmr-patch.json` refuses it as unsupported, not as a JSON error; its JSON error for a `version` that is not an unsigned integer now says "expected u64", not "expected u32". Branch `fix-1220-39-format-version-window`._
+
 **Decide one layout for a module's extra test files**
 - Location (check 5): 26 `<topic>_tests.rs` files (8 on 2026-11-13), for example the five declared at `crates/sfmtool-core/src/patch.rs:30-40` and at `camera/photograph_cache.rs:2282-2294`, against 16 modules with a `tests/<topic>.rs` directory (93 files, for example `bench/tests/`); 343 plain `tests.rs` files.
 - Problem: two forms for one thing, both growing, and the `_tests.rs` form holds every such file added since 2026-11-11, so the newer files hold the minority. The bench mixes both (`bench/nearby/region_read_tests.rs` beside `bench/tests/region_reads.rs`). Neither the glossary nor STANDARDS.md has ruled.
