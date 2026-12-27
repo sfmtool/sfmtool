@@ -348,8 +348,9 @@ tool's row, a version 1 `sfmtool-undistort` source being read from its own
 nested record the same way. Its `.sift` files are version 2 with that object, and their readings are
 computed by decoding the undistorted image files it wrote, so they describe
 those images. Its folder, `features/sift-sfmtool-undistort-{hash}`, is named over
-its whole `feature_options` when it creates it, so undistorting again under
-version 2 writes a new folder beside any older output.
+its whole `feature_options`. It writes only to a new or empty directory, so
+undistorting again needs another output directory or the earlier one deleted
+([undistort-command.md](../cli/image-processing/undistort-command.md#the-output-directory-is-new-or-empty)).
 
 #### A command that uses a workspace requires version 2
 
