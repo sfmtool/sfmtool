@@ -543,7 +543,11 @@ pub(crate) fn show_histogram(
         // stays the count's.
         let mark = Rect::from_x_y_ranges(bar.x_range(), bars.y_range());
         let fill = if under_pointer || hovered_bin == Some(k) {
-            shapes.push(Shape::rect_filled(mark, 0.0, palette.band));
+            shapes.push(Shape::rect_filled(
+                mark,
+                0.0,
+                palette.model.gamma_multiply(0.3),
+            ));
             palette.model
         } else {
             palette.model.gamma_multiply(0.6)

@@ -30,7 +30,6 @@ pub(crate) struct Palette {
     /// The ideal map; a histogram's mean and its two-standard-deviation
     /// bounds.
     pub(crate) ideal: Color32,
-    /// The band around the camera's curve; the one behind a hovered bin's bar.
     pub(crate) band: Color32,
     pub(crate) extrapolated_wash: Color32,
     pub(crate) extrapolated_rule: Color32,
