@@ -51,3 +51,24 @@ measurements and keypoints, on the branch
   each point's observations in a fixed order.
 - **Effort:** Small.
 - **Risk:** Low.
+
+**`merge_points_and_tracks` panics on a Rust caller's reconstruction whose offsets or normal confidences do not match its points**
+
+- **Location:** `merge_points_and_tracks` and `NormalSource::of_point` in
+  [`crates/sfmtool-core/src/reconstruction/point_correspondence.rs`](../crates/sfmtool-core/src/reconstruction/point_correspondence.rs).
+- **Problem:** The function checks each input's feature indexes and keypoints
+  against its observations, but not `observation_offsets`,
+  `observation_counts` or `normal_confidence`, which are public fields. Offsets
+  that are too short, or that point past the tracks, panic where they are
+  indexed or at the `expect` on `observations_for_point`, and a short
+  `normal_confidence` panics where it is indexed.
+  [`STANDARDS.md`](../specs/STANDARDS.md) says input to a library crate's
+  public API never panics. Found by reading the code, not by running it.
+  `clone_with_changes` checks the length of `normal_confidence`, so `sfm merge`
+  is not known to reach this.
+- **Proposed fix:** In the loop that checks each input, call
+  `PointSet::validate_observation_offsets` and compare the lengths of
+  `observation_counts` and `normal_confidence` with the point count, returning
+  an error.
+- **Effort:** Small.
+- **Risk:** Low.

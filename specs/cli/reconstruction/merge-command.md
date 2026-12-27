@@ -187,6 +187,10 @@ when they join the same two pixels of the same images, in either order:
 - a row with an absent endpoint is left out only when an earlier input holds
   an equal row.
 
+Rows of one input are never compared with each other, so an input that states
+two lengths between the same two pixels keeps both, also where the first of
+them gave its length to an earlier row.
+
 When the merged file has a measurement, the command prints, in its last step,
 how many it holds and what it left out, naming each measurement left out for
 stating another length:
