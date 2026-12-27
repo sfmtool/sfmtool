@@ -79,8 +79,9 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
   Confirmed with and without `--undistort`, with the second image of a pair
   moved to the first one's centre and the matches judged by the true poses: of
   800 features, bull images 1 and 2 keep 149 matches within 2 px of the
-  epipolar line at a baseline of 8e-16 and 46 at exactly 0, against 290 at the
-  true poses. Nothing says that the matches are unreliable.
+  epipolar plane, as angle times focal length, at a baseline of 8e-16 and 46 at
+  exactly 0, against 290 at the true poses. Nothing says that the matches are
+  unreliable.
 - **Proposed fix:** Refuse such a pair in `match_image_pair`, or match it by
   the rotation between the images instead.
 - **Effort:** Small to refuse, medium to match.
