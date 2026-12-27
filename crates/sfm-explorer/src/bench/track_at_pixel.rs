@@ -260,10 +260,9 @@ impl AppState {
                 pixel[0], pixel[1], camera.width, camera.height
             ));
         }
-        // The files are opened on sight when they are there and nothing has
-        // looked yet, and re-judged when a version has moved the image set,
-        // so the states read below are the node's as it stands.
-        self.refresh_index_files(id);
+        // Looked for again as they are on disk now, so the states read below
+        // are the node's as it stands.
+        self.look_for_index_files(id);
         let index_note = self.index_files_note(id);
         let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
             .then(|| self.sift_index(id).map(SiftIndex::handle))
@@ -340,27 +339,29 @@ impl AppState {
     /// patches. It ends on what makes them, the first step missing
     /// ([`AppState::index_files_remedy`]).
     pub(crate) fn index_files_note(&self, id: ReconId) -> Option<String> {
-        let describe = |state: IndexFileState, file: &str, member: &str| match state {
-            IndexFileState::Current => None,
-            IndexFileState::None => Some(format!(
-                "No {file} is open, so the {member} member had nothing to read."
+        let index = match (self.sift_index(id), self.sift_index_look_error(id)) {
+            (Some(_), _) => None,
+            (None, Some(why)) => Some(format!(
+                "{why}. The constellation member had no SIFT index to read."
             )),
-            // Only the cluster patches can be.
-            IndexFileState::Stale => Some(format!(
-                "The {file} is out of date, so the {member} member did not read it."
-            )),
-        };
-        let mut sentences: Vec<String> = [
-            describe(self.sift_index_state(id), "SIFT index", "constellation"),
-            describe(
-                self.cluster_patches_state(id),
-                "cluster patches file",
-                "clusters",
+            (None, None) => Some(
+                "The workspace had no SIFT index of these images when the run started, so the \
+                 constellation member had nothing to read."
+                    .to_string(),
             ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        };
+        let patches = match self.cluster_patches_state(id) {
+            IndexFileState::Current => None,
+            IndexFileState::None => Some(
+                "No cluster patches file is open, so the clusters member had nothing to read."
+                    .to_string(),
+            ),
+            IndexFileState::Stale => Some(
+                "The cluster patches file is out of date, so the clusters member did not read it."
+                    .to_string(),
+            ),
+        };
+        let mut sentences: Vec<String> = [index, patches].into_iter().flatten().collect();
         if sentences.is_empty() {
             return None;
         }

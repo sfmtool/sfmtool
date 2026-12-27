@@ -246,7 +246,7 @@ impl AppState {
                 pixel[0], pixel[1], camera.width, camera.height
             ));
         }
-        self.refresh_index_files(id);
+        self.look_for_index_files(id);
         let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
             .then(|| self.sift_index(id).map(SiftIndex::handle))
             .flatten();

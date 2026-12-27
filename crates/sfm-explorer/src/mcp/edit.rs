@@ -1071,6 +1071,19 @@ fn passes_json(passes: &crate::state::edits::AdjustedPasses) -> serde_json::Valu
     })
 }
 
+/// Look for the index files that the answer to `pending` is about to report,
+/// where it is an open that has landed: no frame need have shown its node yet.
+pub(super) fn look_before_reply(state: &mut AppState, pending: &BackgroundReply) {
+    if !matches!(pending.answer, super::Answer::Opened { .. }) {
+        return;
+    }
+    if let Some(TaskState::Finished(outcome)) = state.task(pending.operation_id) {
+        if let Some(id) = outcome.opened {
+            state.look_for_index_files(id);
+        }
+    }
+}
+
 /// Whether a deferred `bundle_adjust` can be answered yet, and with what.
 ///
 /// `None` means "ask again next frame", which is the only thing this waits by:

@@ -624,8 +624,8 @@ images span several image directories still has one index.
 
 It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
 `sfm ws upgrade` does not enter it. The files are optional and nothing creates one
-as part of `sfm ws init` or `sfm sift`. The SfM Explorer opens the one of a loaded
-`.sfmr`'s images when it is there, says on the node's Scene tree row whether there
+as part of `sfm ws init` or `sfm sift`. The SfM Explorer finds the one of a loaded
+`.sfmr`'s images whenever it needs it, says on the node's Scene tree row whether there
 is one, and offers to build one where a person finds they need it
 ([`../gui/sift-index.md`](../gui/sift-index.md)). A run of an op from Python or
 `sfm xform` that reads the index looks for it in the same place

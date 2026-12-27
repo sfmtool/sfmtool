@@ -710,9 +710,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           finds the patch near the pixel the warp gives, or at that pixel \
                           where it finds nothing; \
                           a camera image both propose has a candidate at each place. On a node \
-                          with no SIFT index open the index is not asked, the \
-                          geometry alone is, and the report says why; no index is built or \
-                          opened here (build_index_files and open_index_files do that). The \
+                          whose workspace has no SIFT index of its images the \
+                          geometry alone is asked, and the report says why; no index is built \
+                          here (build_index_files does that). The \
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \

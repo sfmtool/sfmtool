@@ -1234,7 +1234,7 @@ fn a_search_candidate_draws_its_tile_where_the_seed_put_it() {
     cache_photographs(&mut state, id);
     state
         .start_bench_descriptor_search(id, &label, 0, None, None)
-        .expect("an index is open and the image has keypoints");
+        .expect("there is an index and the image has keypoints");
     state.finish_background_tasks();
 
     let track = state
@@ -2719,7 +2719,7 @@ fn a_row_s_menu_offers_the_rebuild_when_only_the_index_is_missing_and_starts_it(
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    state.open_index_files(id, None, None).expect("it opens");
+    state.look_for_index_files(id);
     assert_eq!(
         state.sift_index_state(id),
         crate::index_files::IndexFileState::None
@@ -7151,7 +7151,7 @@ fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    state.open_index_files(id, None, None).expect("it opens");
+    state.look_for_index_files(id);
 
     let (mut panel, ctx) = settled(&state);
     let texts = row_menu(&mut panel, &ctx, &state);

@@ -109,7 +109,7 @@ the order, the bench, the selection and camera view back; a pending point deleti
 folded in first; the entry drawn under `Add Images...`, reporting the node its
 menu was opened on, and dead on a node in order; and, over the SIFT index's
 workspace fixture with its images reversed and its index files built over that
-order, the same index open after the sort with its rows matched to the new order,
+order, the same index held after the sort with its rows matched to the new order,
 the cluster patches stale, and both current again after an undo.
 `mcp/tests/edit.rs` checks the tool's version, `images_moved` and camera view, and
 its refusal on images in order.

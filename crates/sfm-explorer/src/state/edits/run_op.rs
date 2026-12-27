@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{read_sift_index_keypoints, SiftIndexAbsent};
+use sfmtool_core::bench::read_sift_index_keypoints;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_ops::{
     edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
@@ -23,7 +23,7 @@ use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
 use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
-use crate::sift_index::SiftIndexHandle;
+use crate::sift_index::look;
 use crate::state::{AppState, NOT_LOADED};
 
 mod refusals;
@@ -97,7 +97,7 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
 /// refusals ([`DynOp::check`]) asked before the gesture. Whether each
 /// photograph can be read is not asked here, since it reads files and the menu
 /// asks this every frame it is open; the job refuses it on the worker. A node
-/// with no SIFT index open is no refusal either: the op is told, and decides
+/// with no SIFT index is no refusal either: the op is told, and decides
 /// what a run without one does.
 ///
 /// The op checks once for a reconstruction and settings, and the node keeps
@@ -169,6 +169,11 @@ impl AppState {
     ///
     /// The refusal, in the words that grey the menu entry.
     pub(crate) fn start_op(&mut self, id: ReconId, op: &ConfiguredOp) -> Result<u64, String> {
+        // So that the node's row says what the run is about to find.
+        let reads = op.op.run_reads(&op.params);
+        if reads.is_ok_and(|reads| reads.sift_index) {
+            self.look_for_index_files(id);
+        }
         let started = self
             .op_job(id, op)
             .and_then(|(operation, job)| self.start_background_task(operation, id, job));
@@ -183,10 +188,14 @@ impl AppState {
     /// The job owns what it reads: a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, the settings, where the
     /// photographs the run reads are to come from
-    /// ([`ViewSources`](super::ViewSources)), and the SIFT index the node holds
-    /// open or why it has none to ask. It prepares on the worker what the op
-    /// says a run at these settings reads ([`DynOp::run_reads`]): the decoded
-    /// photographs, and every image's `.sift` keypoints for a current index.
+    /// ([`ViewSources`](super::ViewSources)), and what is held of the node's
+    /// SIFT index. It prepares on the worker what the op says a run at these
+    /// settings reads ([`DynOp::run_reads`]): the decoded photographs, and the
+    /// SIFT index with every image's `.sift` keypoints, or why there is none.
+    ///
+    /// The index is looked for on the worker, as the run starts, and not only
+    /// here: a run can wait in its queue behind a build of the very index, for
+    /// another node of the workspace with the same images.
     pub(crate) fn op_job(
         &self,
         id: ReconId,
@@ -209,7 +218,7 @@ impl AppState {
         let photographs = photographs
             .transpose()
             .map_err(|why| refused(&label, why))?;
-        let sift_index = reads.sift_index.then(|| self.current_sift_index(id));
+        let sift_index = reads.sift_index.then(|| self.held_sift_index(id));
         let base = Arc::clone(&node.history.current().base);
         let input = input_of(node);
         let op = op.clone();
@@ -218,7 +227,7 @@ impl AppState {
             // handed, so it gets a share of the bar and the run the rest,
             // which is where the time of a run over every point goes.
             let share = if photographs.is_some() { 1.0 } else { 0.0 };
-            let [p_decode, p_run] = progress.split([share, 9.0]);
+            let [p_decode, p_index, p_run] = progress.split([share, 0.0, 9.0]);
             let decoded = match photographs.map(|sources| sources.decode(&p_decode)) {
                 Some(Err(_)) if progress.is_cancelled() => return Finished::Cancelled,
                 Some(Err(why)) => return Finished::Failed(refused(&label, why)),
@@ -228,6 +237,17 @@ impl AppState {
             if progress.is_cancelled() {
                 return Finished::Cancelled;
             }
+            let found = sift_index.map(|held| {
+                let phase = p_index.phase("find the SIFT index");
+                look(&base, held.as_ref(), &phase).into_found()
+            });
+            if progress.is_cancelled() {
+                return Finished::Cancelled;
+            }
+            let sift_index = match found.transpose() {
+                Ok(found) => found.map(|found| found.map(|index| index.handle())),
+                Err(why) => return Finished::Failed(refused(&label, why)),
+            };
             let keypoints = match &sift_index {
                 Some(Ok(_)) => match read_sift_index_keypoints(&base) {
                     Ok(keypoints) => keypoints,
@@ -261,16 +281,5 @@ impl AppState {
             }
         });
         Ok((operation, job))
-    }
-
-    /// The SIFT index `id` holds open, with its rows, for a run that reads it,
-    /// or why it has none to ask. It opens no file, so a node whose index was
-    /// closed has none.
-    fn current_sift_index(&self, id: ReconId) -> Result<SiftIndexHandle, SiftIndexAbsent> {
-        match self.sift_index(id) {
-            Some(index) => Ok(index.handle()),
-            None if self.has_sift_sources(id) => Err(SiftIndexAbsent::NotBuilt),
-            None => Err(SiftIndexAbsent::NoFeatures),
-        }
     }
 }

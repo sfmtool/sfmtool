@@ -889,12 +889,9 @@ pub(crate) enum Command {
         /// position in `get_bench_track`'s list.
         observation: usize,
     },
-    /// Open the node's index files, or files of the caller's naming.
-    OpenIndexFiles {
+    /// Open the node's cluster patches, or a file of the caller's naming.
+    OpenClusterPatches {
         reconstruction_label: String,
-        /// The `.kdf`, or `None` for the index the node's workspace has of its
-        /// images.
-        sift_index_path: Option<String>,
         /// The `.matches`, or `None` for the node's own cluster-patches path.
         cluster_patches_path: Option<String>,
     },
@@ -908,8 +905,8 @@ pub(crate) enum Command {
     BuildIndexFiles {
         reconstruction_label: String,
     },
-    /// Let go of the node's open index files.
-    CloseIndexFiles {
+    /// Let go of the node's open cluster patches.
+    CloseClusterPatches {
         reconstruction_label: String,
     },
     /// The settings of one alternative of a tool's setting that is a choice.
@@ -1620,7 +1617,10 @@ pub(crate) fn apply_with_window(
     command: Command,
 ) -> Outcome {
     match command {
-        Command::GetScene => done(Ok(render::scene(state, viewer))),
+        Command::GetScene => {
+            bench::look_for_every_index(state);
+            done(Ok(render::scene(state, viewer)))
+        }
         Command::ListCameraImages {
             reconstruction_label,
             offset,
@@ -2470,14 +2470,12 @@ pub(crate) fn apply_with_window(
             track.as_deref(),
             observation,
         ),
-        Command::OpenIndexFiles {
+        Command::OpenClusterPatches {
             reconstruction_label,
-            sift_index_path,
             cluster_patches_path,
-        } => done(bench::open_index_files(
+        } => done(bench::open_cluster_patches(
             state,
             &reconstruction_label,
-            sift_index_path.as_deref(),
             cluster_patches_path.as_deref(),
         )),
         Command::BuildSiftFiles {
@@ -2486,9 +2484,9 @@ pub(crate) fn apply_with_window(
         Command::BuildIndexFiles {
             reconstruction_label,
         } => bench::build_index_files(state, &reconstruction_label),
-        Command::CloseIndexFiles {
+        Command::CloseClusterPatches {
             reconstruction_label,
-        } => done(bench::close_index_files(state, &reconstruction_label)),
+        } => done(bench::close_cluster_patches(state, &reconstruction_label)),
         Command::GetChoiceSettings {
             tool,
             setting,

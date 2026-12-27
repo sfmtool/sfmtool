@@ -4933,7 +4933,7 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    state.open_index_files(id, None, None).expect("it opens");
+    state.look_for_index_files(id);
 
     let (mut panel, ctx) = settled(&mut state);
     let texts = index_row_texts(&mut panel, &ctx, &mut state);
@@ -4943,18 +4943,43 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
     }
 }
 
-/// The SIFT Index row's menu carries the build, the open and the close, and
-/// the build reads *Rebuild* once there are files.
+/// The SIFT Index row's and the group row's menus carry the builds, reading
+/// *Rebuild* once there are files, and nothing that opens or closes a file:
+/// the index is found, and the cluster patches have a row of their own.
 #[test]
-fn the_sift_index_row_s_menu_offers_the_build_the_open_and_the_close() {
+fn the_sift_index_and_group_rows_offer_the_builds_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = indexed(dir.path());
+    for row in ["sift_index", "index_files_row"] {
+        // A panel of its own, so that no menu is open over the row.
+        let (mut panel, ctx) = settled(&mut state);
+        open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
+        let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
+        let has = |entry: &str| texts.iter().any(|t| t == entry);
+        assert!(
+            has(crate::index_files::REBUILD_INDEX_FILES),
+            "{row}: {texts:?}"
+        );
+        assert!(!has("Open..."), "{row}: {texts:?}");
+        assert!(
+            !texts.iter().any(|t| t.starts_with("Close")),
+            "{row}: {texts:?}"
+        );
+    }
+}
+
+/// The Cluster Patches row's menu offers the build, the open and the close,
+/// and each is reported to the dock.
+#[test]
+fn the_cluster_patches_row_offers_the_build_the_open_and_the_close() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
     let (mut panel, ctx) = settled(&mut state);
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "sift_index"));
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
     let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
     for entry in [
-        super::menus::CLOSE_INDEX_FILES,
+        super::menus::CLOSE_CLUSTER_PATCHES,
         "Open...",
         crate::index_files::REBUILD_INDEX_FILES,
     ] {
@@ -4963,47 +4988,17 @@ fn the_sift_index_row_s_menu_offers_the_build_the_open_and_the_close() {
             "{entry} is not in the row's menu: {texts:?}"
         );
     }
-
     // Drawn once more at the width the click runs at: the long `.sift`
     // build entry widens the menu, which moves with the panel's width.
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "close_index_files"),
-    );
-    assert_eq!(response.close_index_files, Some(id));
-}
-
-/// The Cluster Patches row's menu offers its own open, and the group row's
-/// menu the build and the close.
-#[test]
-fn the_cluster_patches_and_group_rows_offer_their_entries() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = indexed(dir.path());
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "open_cluster_patches"),
-    );
+    let open = row_id(id, "open_cluster_patches");
+    let response = click(&mut panel, &ctx, &mut state, open);
     assert_eq!(response.open_cluster_patches, Some(id));
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "index_files_row"));
-    let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-    for entry in [
-        super::menus::CLOSE_INDEX_FILES,
-        crate::index_files::REBUILD_INDEX_FILES,
-    ] {
-        assert!(
-            texts.iter().any(|t| t == entry),
-            "{entry} is not in the group row's menu: {texts:?}"
-        );
-    }
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
+    let close = row_id(id, "close_cluster_patches");
+    let response = click(&mut panel, &ctx, &mut state, close);
+    assert_eq!(response.close_cluster_patches, Some(id));
 }
 
 /// On a node with neither file the same entry reads *Build*, and choosing it
@@ -5091,7 +5086,7 @@ fn the_sift_index_row_s_menu_opens_on_its_name() {
     );
 }
 
-/// Hovering the name says which `.kdf` is open and how much is in it, over
+/// Hovering the name says which `.kdf` it is and how much is in it, over
 /// the name rather than over the status text the label used to leave it to.
 #[test]
 fn hovering_the_sift_index_row_names_the_file_and_counts_it() {

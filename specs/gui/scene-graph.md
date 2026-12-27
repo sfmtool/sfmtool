@@ -531,16 +531,16 @@ fixed-height for virtualization.
   [edits/expand-all-track-views.md](edits/expand-all-track-views.md)). It
   removes and moves no observation and moves no point and no camera, and
   reads the photograph of every image and, where that source is switched on,
-  the SIFT index the node holds. The entry opens a dialog of the run's
-  settings, the property sheet of the params of the op Expand All Track Views
-  ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly
-  under `Fill Surface Gaps`, which adds points where this adds observations.
-  It is the entry `show_op_entry` draws for an op, as the next one is, so its
-  name and hover text are the op's. It is greyed for the refit's reasons in the
-  refit's order, in the op's sentences; the gate is `state::edits::op_refusal`,
-  which the dialog, the wire's `expand_all_track_views` and the start of the run
-  also ask. A run that adds no observation makes a version that holds the same
-  reconstruction, labelled with what the run found.
+  the SIFT index the workspace has of the node's images. The entry opens a dialog of
+  the run's settings, the property sheet of the params of the op Expand All Track
+  Views ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly under
+  `Fill Surface Gaps`, which adds points where this adds observations. It is the entry
+  `show_op_entry` draws for an op, as the next one is, so its name and hover text are
+  the op's. It is greyed for the refit's reasons in the refit's order, in the op's
+  sentences; the gate is `state::edits::op_refusal`, which the dialog, the wire's
+  `expand_all_track_views` and the start of the run also ask. A run that adds no
+  observation makes a version that holds the same reconstruction, labelled with what
+  the run found.
 - **`Prune Covered Observations...`** retires every observation of the node a
   finer tracked one covers in the same photograph, and drops the points left
   with too few, as the node's next version and on a worker thread
@@ -603,15 +603,14 @@ fixed-height for virtualization.
   (`AppState::build_sift_files_refusal`). It sits directly above `Build Index
   Files` in every menu that offers that entry, Track View's row menu included
   ([track-view.md](track-view.md)).
-- **`Build Index Files`** builds the node's two index files and opens them, on a
+- **`Build Index Files`** builds the node's two index files, on a
   worker thread: the SIFT index over every `.sift` file of the node, in the
   workspace, then the cluster patches made from that index, beside the `.sfmr`
   ([background-tasks.md](background-tasks.md),
   [index-files.md](index-files.md)). It reads *`Rebuild Index Files`* when
-  either file is open. It sits above `Convert to Embedded Patches` because it
+  the node has either file. It sits above `Convert to Embedded Patches` because it
   is where a person looks first when they find a bench search greyed; the
-  Index Files rows below offer the same entry, with the *Open...* and *Close
-  Index Files* that go with it. It is **live only on a node that has been
+  Index Files rows below offer the same entry. It is **live only on a node that has been
   saved, whose images have at least one `.sift` companion, and that nothing is
   running on**, and greyed with the reason otherwise; the reason for want of
   `.sift` files ends naming `Build SIFT Files` above it, or why that cannot
@@ -1021,11 +1020,11 @@ target spanning the row** with its texts drawn non-interactive on top, exactly a
 the reconstruction row is, so the menu and the hover come up over the name and not
 only over the status text. A child's hover carries the file, its counts, and for
 the cluster patches the sentence naming the first discrepancy when they are stale;
-with no file open it says so and names where a build would write one. The menus:
-the group row carries `Build Index Files` (reading `Rebuild Index Files` when
-either file is open) and `Close Index Files`; each child carries the same two with
-an `Open...` for its own kind of file between them, and every one of these menus
-carries `Build SIFT Files` directly above the build. Each entry is greyed with its
+with no file it says so and names where a build would write one. The menus:
+all three carry `Build SIFT Files` and directly under it `Build Index Files` (reading
+`Rebuild Index Files` when the node has either file), and the Cluster Patches row has
+`Open...` and `Close Cluster Patches` under those. The SIFT index has no such pair,
+because it is found in the workspace and not opened. Each entry is greyed with its
 own sentence while the node is busy. `Open...` reports the gesture and nothing
 else, and `dock.rs` puts up the file chooser: that is what keeps the panel a pure
 egui function a headless frame can run. The rows and everything behind them are
@@ -1064,9 +1063,8 @@ pub struct SceneGraphResponse {
     /// The Index Files rows' menus, and the two build entries on the node's own.
     pub build_sift_files: Option<ReconId>,
     pub build_index_files: Option<ReconId>,
-    pub open_sift_index: Option<ReconId>,
     pub open_cluster_patches: Option<ReconId>,
-    pub close_index_files: Option<ReconId>,
+    pub close_cluster_patches: Option<ReconId>,
 }
 ```
 

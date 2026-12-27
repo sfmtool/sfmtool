@@ -30,7 +30,9 @@ use sfmtool_params::serde_json::{json, Value};
 use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
 use crate::scene::{PointRef, ReconId, SceneNode};
-use crate::sift_index::tests::{hold_reversed_index, searchable, write_sift};
+use crate::sift_index::tests::{
+    hold_reversed_index, index_of, searchable, state_in, with_sift_files, write_sift,
+};
 use crate::state::AppState;
 
 /// How many points the fixture keeps.
@@ -257,9 +259,9 @@ fn the_setting_reaches_the_run() {
 
 /// A node with a SIFT index gives the run that index. The fixture is
 /// the SIFT index's own: a node in a temporary directory with a `.sift` file
-/// per image, one patch planted in three of them, and built, open index
+/// per image, one patch planted in three of them, and built index
 /// files. With the index the one source switched on, the run has candidates,
-/// which it can have only from the node's forest and the `.sift` keypoints
+/// which it can have only from the workspace's index and the `.sift` keypoints
 /// the worker reads. Once a `.sift` file is extracted again there is no index
 /// of the node's images: the run is given that reason, asks no source and
 /// changes nothing.
@@ -285,7 +287,7 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
         entry.text
     );
 
-    // Image 2's features extracted again, and the index looked for again.
+    // Image 2's features extracted again, with no look before the run.
     {
         let recon = state.node(id).expect("loaded").recon();
         write_sift(
@@ -295,8 +297,6 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
         );
     }
-    state.look_for_sift_index(id);
-    assert!(state.sift_index(id).is_none());
     let before = versions(&state);
     let base = Arc::clone(&state.scene[0].edited().base);
     state
@@ -318,6 +318,41 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
         Arc::ptr_eq(&base, &state.scene[0].edited().base),
         "a run that asked nothing made another reconstruction"
     );
+    assert!(
+        state.sift_index(id).is_none(),
+        "the row names an index the run did not find"
+    );
+}
+
+/// A run finds the index that is in the workspace when it runs, with no step in
+/// between that opens it: one that waited behind a build of the index for
+/// another node with the same images asks it, and once the file is deleted a
+/// run says there is none.
+#[test]
+fn a_run_finds_the_index_that_is_there_when_it_runs() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, built) = state_in(dir.path());
+    with_sift_files(&state, built, [900.0, 500.0]);
+    let recon = state.node(built).expect("loaded").recon().clone();
+    let id = state.append_node(SceneNode::demo(recon));
+    let index_alone = expand(json!({ "geometry": { "enabled": false } }));
+    let no_index = "the workspace has no index of these images";
+    let run = |state: &mut AppState| {
+        state.start_op(id, &index_alone).expect("it can run");
+        state.finish_background_tasks();
+        let entry = newest(state);
+        assert!(!entry.failed, "{}", entry.text);
+        entry.text.clone()
+    };
+
+    state.start_build_index_files(built).expect("it can build");
+    let text = run(&mut state);
+    assert!(!text.contains(no_index), "{text}");
+
+    std::fs::remove_file(index_of(dir.path())).expect("the build wrote it");
+    let text = run(&mut state);
+    assert!(text.contains(no_index), "{text}");
+    assert!(state.sift_index(id).is_none());
 }
 
 /// A run reads the index's rows as the node's images of the same names. The

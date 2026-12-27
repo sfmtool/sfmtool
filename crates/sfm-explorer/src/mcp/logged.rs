@@ -150,10 +150,10 @@ impl Command {
             Command::SetBenchTrackStage { .. } => "set_bench_track_stage",
             Command::SearchBenchTrackDescriptors { .. } => "search_bench_track_descriptors",
             Command::SearchBenchTrackGeometry { .. } => "search_bench_track_geometry",
-            Command::OpenIndexFiles { .. } => "open_index_files",
+            Command::OpenClusterPatches { .. } => "open_cluster_patches",
             Command::BuildSiftFiles { .. } => "build_sift_files",
             Command::BuildIndexFiles { .. } => "build_index_files",
-            Command::CloseIndexFiles { .. } => "close_index_files",
+            Command::CloseClusterPatches { .. } => "close_cluster_patches",
             Command::GetChoiceSettings { .. } => "get_choice_settings",
             Command::GetBackgroundTasks { .. } => "get_background_tasks",
             Command::CancelBackgroundTasks { .. } => "cancel_background_tasks",
@@ -558,10 +558,10 @@ impl Command {
             // are read from rather than about a track: nothing on the bench
             // moves, and the row belongs beside the search that will use them.
             // A .sift build that pushes its switch writes its row as an `Edit`.
-            | Command::OpenIndexFiles { .. }
+            | Command::OpenClusterPatches { .. }
             | Command::BuildSiftFiles { .. }
             | Command::BuildIndexFiles { .. }
-            | Command::CloseIndexFiles { .. } => Kind::Bench,
+            | Command::CloseClusterPatches { .. } => Kind::Bench,
             Command::SelectReconstruction { .. }
             | Command::SelectCameraImage { .. }
             | Command::SelectCameraIntrinsics { .. }

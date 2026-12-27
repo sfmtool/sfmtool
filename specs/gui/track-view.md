@@ -2754,7 +2754,7 @@ In Edited mode only:
   "Searching the SIFT index") and adds what it finds, unpinned and `out`, at
   the track stage where a search of each photograph finds the patch,
   with `search (N)` in *From*; it is a row gesture because what a search searches
-  from is one sighting's patch. With no index open
+  from is one sighting's patch. With no index of the node's images in the workspace
   the entry is the remedy instead, *Build Index Files* or *Rebuild Index
   Files*, which starts the build of the node's index files and runs no search
   ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above it

@@ -13,8 +13,8 @@ use sfmtool_archive_io::{canonical_json_bytes, compare_image_names, format_hash,
 use xxhash_rust::xxh3::xxh3_128;
 
 use super::build::{settle, Tally};
-use super::{naming, SIFT_INDEX_DIR_NAME};
-use crate::features::kdforest::{KdfError, LazyKdForestU8, KDF_FORMAT_VERSION};
+use super::{naming, FoundSiftIndex, SiftIndexAbsent, SIFT_INDEX_DIR_NAME};
+use crate::features::kdforest::{KdfError, KdfOpenOptions, LazyKdForestU8, KDF_FORMAT_VERSION};
 use crate::progress::Progress;
 use crate::reconstruction::data::SfmrReconstruction;
 
@@ -88,6 +88,65 @@ impl SiftIndexKey {
             images,
             KDF_FORMAT_VERSION,
         )))
+    }
+
+    /// The key to look for an index of `recon` by, or why there is none to look
+    /// for: no image has a `.sift` file, or the workspace has no
+    /// [`SIFT_INDEX_DIR_NAME`] directory. Where there is none it reads no
+    /// `.sift` file and costs a stat per image at most.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::of`].
+    pub fn to_look_for(
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> Result<Result<Self, SiftIndexAbsent>, KdfError> {
+        let images = recon.image_set.images.len();
+        if !(0..images).any(|image| recon.sift_path_for_image(image).is_file()) {
+            return Ok(Err(SiftIndexAbsent::NoFeatures));
+        }
+        if !recon.workspace_dir.join(SIFT_INDEX_DIR_NAME).is_dir() {
+            return Ok(Err(SiftIndexAbsent::NotBuilt));
+        }
+        Ok(Self::of(recon, progress)?.ok_or(SiftIndexAbsent::NoFeatures))
+    }
+
+    /// The index with this key in the workspace at `workspace_dir`, or `None`
+    /// where it has none.
+    ///
+    /// The file is the one [`Self::index_path`] names. It is opened without
+    /// decoding a tree or a descriptor block. A file whose own contents give
+    /// another key than its name ([`Self::of_index`]), such as a renamed one, is
+    /// taken as missing, with a warning through `progress`.
+    ///
+    /// # Errors
+    ///
+    /// A file with this key's name that is damaged, by name.
+    pub fn open_index(
+        &self,
+        workspace_dir: &Path,
+        progress: &Progress<'_>,
+    ) -> Result<Option<FoundSiftIndex>, KdfError> {
+        let path = self.index_path(workspace_dir);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let forest =
+            LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| naming(&path, e))?;
+        if Self::of_index(&forest) != Some(*self) {
+            crate::progress_warn!(
+                progress,
+                "{} is not the SIFT index its name says, so it is not used. A build replaces it.",
+                path.display()
+            );
+            return Ok(None);
+        }
+        Ok(Some(FoundSiftIndex {
+            path,
+            key: *self,
+            forest,
+        }))
     }
 
     /// The key an open index has by its own contents: the `feature_prefix_dir`,

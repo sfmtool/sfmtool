@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The SIFT index of a node: where it goes, how the node finds it and lets go
-//! of it, what opening one refuses, and what a build makes. Core's own tests
+//! The SIFT index of a node: where it goes, how the node finds it and when it
+//! looks again, and what a build makes. Core's own tests
 //! (`bench::sift_index`) assert the key and the build itself.
 //!
 //! The fixture is a node saved as `demo.sfmr` in a temporary directory that is
@@ -266,7 +266,7 @@ pub(crate) fn write_sift(
         .unwrap();
 }
 
-/// A state whose node has `.sift` files and built, open index files, with
+/// A state whose node has `.sift` files and built index files, with
 /// [`POINT`] on the bench under the label it took.
 ///
 /// The centre the patch is planted around is observation 0's own keypoint, read
@@ -364,18 +364,22 @@ pub(crate) fn index_with_rows(
             &Progress::none(),
         )
         .expect("the index is written");
-    LazyKdForestU8::open(path, KdfOpenOptions::default()).expect("it opens")
+    LazyKdForestU8::open(path, Default::default()).expect("it opens")
 }
 
 /// The index the node holds.
 fn held(state: &AppState, id: ReconId) -> &SiftIndex {
-    state.sift_index(id).expect("an index is open")
+    state.sift_index(id).expect("there is an index")
 }
 
 fn held_mut(state: &mut AppState, id: ReconId) -> &mut SiftIndex {
-    let slot = state.sift_indexes.get_mut(&id);
-    slot.and_then(|slot| slot.index.as_mut())
-        .expect("an index is open")
+    match state.sift_indexes.get_mut(&id) {
+        Some(SiftIndexSlot {
+            found: Ok(Ok(index)),
+            ..
+        }) => index,
+        _ => panic!("there is no index"),
+    }
 }
 
 /// The node's images in reverse, without the one that has no `.sift` file: the
@@ -389,7 +393,7 @@ pub(crate) fn reversed_rows(state: &AppState, id: ReconId) -> Vec<u32> {
 }
 
 /// Put [`reversed_rows`]' index, written in `dir`, in the place of the one the
-/// node holds, matched to the node by name as an open matches it.
+/// node holds, matched to the node by name as a look matches it.
 pub(crate) fn hold_reversed_index(state: &mut AppState, id: ReconId, dir: &Path) {
     let row_images = reversed_rows(state, id);
     let forest = index_with_rows(state, id, &dir.join("reversed.kdf"), &row_images);
@@ -486,7 +490,6 @@ fn a_build_indexes_every_sift_file_and_opens_what_it_wrote() {
     let index = state.sift_index(id).expect("the build opened it");
     let recon = state.node(id).expect("loaded").recon();
     let key = SiftIndexKey::of(recon, &Progress::none()).unwrap().unwrap();
-    assert_eq!(index.key, key);
     assert_eq!(index.path, key.index_path(dir.path()));
     assert_eq!(indexes_in(dir.path()), std::slice::from_ref(&index.path));
     // Every image but the one with no `.sift` file contributed: the two planted
@@ -548,51 +551,12 @@ fn the_index_the_viewer_builds_is_the_one_a_loaded_sfmr_finds() {
     let found = find_sift_index(&loaded, &Progress::none()).expect("every file reads");
     let found = found.expect("the workspace has it");
     let held = held(&state, id);
-    assert_eq!(found.key, held.key);
+    assert_eq!(found.path, held.path);
     let hash = held.forest.content_xxh128();
     assert_eq!(found.forest.content_xxh128(), hash);
 }
 
 // ── Which index is the node's ───────────────────────────────────────────
-
-/// An index of other photographs is refused, by the file and by the node, and
-/// what was open stays open.
-#[test]
-fn opening_an_index_of_other_images_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = searchable(dir.path());
-    let own = held(&state, id).path.clone();
-    // Another node's file, of the same images but one.
-    let outside = tempfile::tempdir().unwrap();
-    let fewer = outside.path().join("fewer.kdf");
-    index_with_rows(&state, id, &fewer, &[0, 1, 2]);
-
-    let why = state
-        .open_sift_index(id, fewer.clone())
-        .expect_err("it is not the node's");
-    assert_eq!(
-        why,
-        format!(
-            "{} is not a SIFT index of the images of demo as their .sift files are now.",
-            fewer.display()
-        )
-    );
-    assert_eq!(held(&state, id).path, own);
-
-    // A copy of the node's own index opens from anywhere, in whatever order its
-    // rows are.
-    let copy = outside.path().join("copy.kdf");
-    let row_images = reversed_rows(&state, id);
-    index_with_rows(&state, id, &copy, &row_images);
-    state.open_sift_index(id, copy.clone()).expect("it is");
-    assert_eq!(held(&state, id).path, copy);
-    assert_eq!(held(&state, id).rows.image(0), Some(row_images[0]));
-
-    let missing = outside.path().join("missing.kdf");
-    let why = state.open_sift_index(id, missing.clone()).unwrap_err();
-    let cannot = format!("Cannot open {}", missing.display());
-    assert!(why.starts_with(&cannot), "{why}");
-}
 
 /// Removing an image gives the node another key, which has no index, and undoing
 /// it finds the first index again, with no build.
@@ -609,7 +573,6 @@ fn removing_an_image_lets_go_of_the_index_and_undo_finds_it_again() {
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert!(state.sift_index_search_refusal(id).is_some());
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
-    assert!(state.open_sift_index(id, path.clone()).is_err());
 
     state.undo(id).expect("the removal is undone");
     let rows = state.action_log.entries().count();
@@ -621,16 +584,16 @@ fn removing_an_image_lets_go_of_the_index_and_undo_finds_it_again() {
         .action_log
         .entries()
         .nth(rows)
-        .expect("the open is a row");
+        .expect("the look is a row");
     assert!(
-        row.text.starts_with("Opened the SIFT index of demo"),
+        row.text.starts_with("Found the SIFT index of demo"),
         "{row:?}"
     );
     assert_eq!(row.actor, Actor::Viewer);
 }
 
 /// Features extracted again, a `.sift` file that has appeared and one that has
-/// gone each give the node another key, so opening again finds none.
+/// gone each give the node another key, so the next look finds none.
 #[test]
 fn sift_files_that_changed_on_disk_have_another_index() {
     let dir = tempfile::tempdir().unwrap();
@@ -647,31 +610,25 @@ fn sift_files_that_changed_on_disk_have_another_index() {
             &positions,
         );
     };
-    let reopened = |state: &mut AppState| {
-        state
-            .open_index_files(id, None, None)
-            .expect("the cluster patches are there");
+    let looked = |state: &mut AppState| {
+        state.look_for_sift_index(id);
         state.sift_index_state(id)
     };
-    assert_eq!(reopened(&mut state), IndexFileState::Current);
+    assert_eq!(looked(&mut state), IndexFileState::Current);
 
     let kept = std::fs::read(sift(2)).unwrap();
     write(2);
-    assert_eq!(
-        reopened(&mut state),
-        IndexFileState::None,
-        "extracted again"
-    );
+    assert_eq!(looked(&mut state), IndexFileState::None, "extracted again");
     std::fs::write(sift(2), &kept).unwrap();
-    assert_eq!(reopened(&mut state), IndexFileState::Current);
+    assert_eq!(looked(&mut state), IndexFileState::Current);
 
     write(UNINDEXED_IMAGE);
-    assert_eq!(reopened(&mut state), IndexFileState::None, "appeared");
+    assert_eq!(looked(&mut state), IndexFileState::None, "appeared");
     std::fs::remove_file(sift(UNINDEXED_IMAGE)).unwrap();
-    assert_eq!(reopened(&mut state), IndexFileState::Current);
+    assert_eq!(looked(&mut state), IndexFileState::Current);
 
     std::fs::remove_file(sift(0)).unwrap();
-    assert_eq!(reopened(&mut state), IndexFileState::None, "gone");
+    assert_eq!(looked(&mut state), IndexFileState::None, "gone");
 }
 
 /// The node is asked again when a version moves its image set, and left alone
@@ -681,9 +638,9 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, label) = searchable(dir.path());
 
-    // A `.sift` file rewritten underneath: a look would find no index for it,
-    // so what the node holds after a version that leaves the image set alone
-    // says whether there was one.
+    // A `.sift` file rewritten underneath: a look finds no index for it, so
+    // what the node holds after a version that leaves the image set alone says
+    // whether there was one.
     let recon = Arc::clone(&state.node(id).expect("loaded").history.current().base);
     write_sift(
         &recon.sift_path_for_image(2),
@@ -697,7 +654,7 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     state.refresh_sift_index(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 
-    // The images in another order are the same images: the forest stays open,
+    // The images in another order are the same images: the forest is kept,
     // and its rows are matched to them again.
     let forest = Arc::clone(&held(&state, id).forest);
     let row_of_0 = |state: &AppState| held(state, id).rows.image(0);
@@ -754,7 +711,6 @@ fn an_index_file_beside_the_sfmr_is_ignored() {
     std::fs::rename(&path, &beside).unwrap();
     let bytes = std::fs::read(&beside).unwrap();
 
-    state.forget_index_files(id);
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     state
@@ -766,7 +722,8 @@ fn an_index_file_beside_the_sfmr_is_ignored() {
 }
 
 /// A look says what it met that a person has to know of: an index under
-/// another's name, and a `.sift` file that does not read.
+/// another's name, and a `.sift` file that does not read, which it says once
+/// for as long as that is so and in place of there being no index.
 #[test]
 fn a_look_logs_what_is_wrong_with_the_files() {
     let dir = tempfile::tempdir().unwrap();
@@ -778,8 +735,7 @@ fn a_look_logs_what_is_wrong_with_the_files() {
 
     let failed = |state: &mut AppState| {
         let rows = state.action_log.entries().count();
-        state.forget_sift_index(id);
-        state.refresh_sift_index(id);
+        state.look_for_sift_index(id);
         assert_eq!(state.sift_index_state(id), IndexFileState::None);
         let row = state.action_log.entries().nth(rows).expect("a row says so");
         assert_eq!(row.actor, Actor::Viewer);
@@ -793,13 +749,18 @@ fn a_look_logs_what_is_wrong_with_the_files() {
     std::fs::write(&sift, b"not a .sift file").unwrap();
     let text = failed(&mut state);
     assert!(
-        text.starts_with("Cannot open the SIFT index of demo: "),
+        text.starts_with("Cannot look for the SIFT index of demo: "),
         "{text}"
     );
     assert!(text.contains(&sift.display().to_string()), "{text}");
+    assert_eq!(state.sift_index_search_refusal(id), Some(text));
+
+    let rows = state.action_log.entries().count();
+    state.look_for_sift_index(id);
+    assert_eq!(state.action_log.entries().count(), rows);
 }
 
-// ── Opening on sight, and letting go ────────────────────────────────────
+// ── When it is looked for again ────────────────────────────────────
 
 #[test]
 fn looking_for_an_index_that_is_not_there_is_silent_and_remembered() {
@@ -822,49 +783,81 @@ fn looking_for_an_index_that_is_not_there_is_silent_and_remembered() {
     assert_eq!(found.err(), Some(SiftIndexAbsent::NoFeatures));
 }
 
-/// Closing lets go of the forest, leaves the file, and greys the search.
+/// The next frame sees that the index file is gone, that it is back, and that
+/// one written by something else has appeared, with no step in between.
 #[test]
-fn closing_lets_go_of_the_index_and_leaves_the_file() {
+fn a_frame_sees_the_index_file_go_and_appear() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
-    let path = state.sift_index(id).expect("built above").path.clone();
+    let path = held(&state, id).path.clone();
+    let bytes = std::fs::read(&path).unwrap();
 
-    state.close_index_files(id).expect("one is open");
+    std::fs::remove_file(&path).unwrap();
+    state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    assert!(path.is_file(), "the file stays where it is");
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
+    let why = state.sift_index_search_refusal(id).expect("none is there");
     assert!(
-        state
-            .action_log
-            .entries()
-            .any(|entry| entry.text.starts_with("Closed the index files")),
-        "closing is a row of its own"
+        why.starts_with("The workspace has no SIFT index of the images of demo. Rebuild Index"),
+        "{why}"
     );
-    let why = state
-        .sift_index_search_refusal(id)
-        .expect("nothing to search");
-    assert!(why.contains("No SIFT index is open"), "{why}");
 
-    // A second close has nothing to do and says so, and the look is remembered
-    // rather than re-opening the file the next frame.
-    let refused = state.close_index_files(id).expect_err("none is open");
-    assert!(refused.contains("No index file is open"), "{refused}");
+    std::fs::write(&path, &bytes).unwrap();
     state.refresh_index_files(id);
-    assert_eq!(state.sift_index_state(id), IndexFileState::None);
-
-    // Neither an edit of the images nor a build of `.sift` files opens it. A
-    // person does, by opening.
-    state
-        .delete_image(ImageRef::new(id, 5))
-        .expect("an image the node can lose");
-    state.refresh_index_files(id);
-    state.undo(id).expect("the removal is undone");
-    state.refresh_index_files(id);
-    state.sift_files_built(id);
-    assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    state
-        .open_index_files(id, None, None)
-        .expect("both are there");
     assert_eq!(held(&state, id).path, path);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
+
+    // A workspace with no index directory yet, and the index then built there
+    // by a program other than this one.
+    let other = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(other.path());
+    with_sift_files(&state, id, [900.0, 500.0]);
+    state.refresh_index_files(id);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
+    let recon = state.node(id).expect("loaded").recon();
+    sfmtool_core::bench::build_sift_index(recon, &Progress::none()).expect("it builds");
+    state.refresh_index_files(id);
+    assert_eq!(held(&state, id).path, index_of(other.path()));
+}
+
+/// A look reads nothing again that has not changed: the forest is the one that
+/// was held, also after a `.sift` file is written again with what it had, and
+/// the log gains no row.
+#[test]
+fn a_look_that_finds_the_same_index_keeps_the_forest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id, _) = searchable(dir.path());
+    let forest = Arc::clone(&held(&state, id).forest);
+    let rows = state.action_log.entries().count();
+    let recon = Arc::clone(&state.node(id).expect("loaded").history.current().base);
+
+    state.look_for_sift_index(id);
+    assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
+
+    let sift = recon.sift_path_for_image(2);
+    let before = sift_files_digest(&recon);
+    let bytes = std::fs::read(&sift).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&sift, bytes).unwrap();
+    assert_ne!(sift_files_digest(&recon), before, "test setup");
+    state.look_for_sift_index(id);
+    assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
+    assert_eq!(state.action_log.entries().count(), rows);
+}
+
+/// A search asks about the `.sift` files as they are when it starts, with no
+/// frame and no look before it.
+#[test]
+fn a_search_looks_at_the_sift_files_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id, label) = searchable(dir.path());
+    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
+    std::fs::remove_file(&sift).unwrap();
+    assert_eq!(state.sift_index_search_refusal(id), None, "test setup");
+    let why = state
+        .start_bench_descriptor_search(id, &label, 0, None, None)
+        .expect_err("there is no index of the files that are left");
+    assert!(why.contains("The workspace has no SIFT index"), "{why}");
 }
 
 // ── What the build reports, and what a cancel leaves ────────────────────
@@ -926,7 +919,7 @@ fn a_cancelled_rebuild_leaves_the_index_that_is_there() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 
-    // The node still has its index open, and it is still the good one.
+    // The node still has its index, and it is still the good one.
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 }

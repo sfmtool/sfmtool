@@ -1058,12 +1058,12 @@ impl TabContext<'_> {
         // this tab leaves none (`crate::bench::viewed`).
         self.state.refresh_viewed_track();
         self.cache_track_view_sift();
-        // The node's index files, opened on sight in either mode: a `.kdf`
-        // opens without decoding a tree or a descriptor block and the
+        // The node's index files, looked for in either mode: a `.kdf` opens
+        // without decoding a tree or a descriptor block and the
         // cluster-patches file is read for its image table alone, so a session
         // that finds the files the last one built is a session that can
-        // search. The look is remembered, so a reconstruction with neither is
-        // not stat-ed once a frame.
+        // search. What the look found is held, so a frame in which nothing
+        // moved costs one stat.
         if let Some(id) = self.state.selected_recon {
             self.state.refresh_index_files(id);
         }
@@ -1640,33 +1640,22 @@ impl TabContext<'_> {
             // gate uses.
             let _ = self.state.start_build_index_files(id);
         }
-        // The choosers live here rather than in the panel, so the panel stays
+        // The chooser lives here rather than in the panel, so the panel stays
         // a pure egui function a headless frame can run: it reports the
         // *gesture*, and the file it needs is found out here.
-        if let Some(id) = response.open_sift_index {
-            let mut dialog = rfd::FileDialog::new().add_filter("SIFT index", &["kdf"]);
-            if let Some(directory) = self.state.sift_index_dialog_directory(id) {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(path) = dialog.pick_file() {
-                if let Err(why) = self.state.open_index_files(id, Some(path), None) {
-                    self.state.action_log.fail(Kind::Bench, why);
-                }
-            }
-        }
         if let Some(id) = response.open_cluster_patches {
             let mut dialog = rfd::FileDialog::new().add_filter("Cluster patches", &["matches"]);
             if let Some(directory) = self.state.cluster_patches_dialog_directory(id) {
                 dialog = dialog.set_directory(directory);
             }
             if let Some(path) = dialog.pick_file() {
-                if let Err(why) = self.state.open_index_files(id, None, Some(path)) {
+                if let Err(why) = self.state.open_cluster_patches(id, Some(path)) {
                     self.state.action_log.fail(Kind::Bench, why);
                 }
             }
         }
-        if let Some(id) = response.close_index_files {
-            if let Err(why) = self.state.close_index_files(id) {
+        if let Some(id) = response.close_cluster_patches {
+            if let Err(why) = self.state.close_cluster_patches(id) {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }

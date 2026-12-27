@@ -81,7 +81,7 @@ mod widgets;
 use cameras::{show_camera_images_group, show_camera_intrinsics_group};
 use measurements::show_measurements_group;
 pub(crate) use menus::SWITCH_CAMERA_MODEL;
-use menus::{cluster_patches_menu, index_files_menu, node_context_menu, sift_index_menu};
+use menus::{cluster_patches_menu, index_files_menu, node_context_menu};
 use widgets::{counts_text, eye_toggle, glyph_toggle, point_style_selector, with_thousands};
 
 /// Height of one tree row. Fixed so the image list can be virtualized, and so
@@ -312,15 +312,12 @@ pub(crate) struct SceneGraphResponse {
     /// file and photograph of the node, so `AppState::start_build_index_files`
     /// sends it to a worker after the frame.
     pub(crate) build_index_files: Option<ReconId>,
-    /// `Open...` chosen on the SIFT Index row, which asks the dock for a `.kdf`
-    /// chooser. The panel names no path: a chooser is not an egui widget, so it
-    /// lives where the other file questions do.
-    pub(crate) open_sift_index: Option<ReconId>,
     /// `Open...` chosen on the Cluster Patches row, which asks the dock for a
-    /// `.matches` chooser.
+    /// `.matches` chooser. The panel names no path: a chooser is not an egui
+    /// widget, so it lives where the other file questions do.
     pub(crate) open_cluster_patches: Option<ReconId>,
-    /// `Close Index Files` chosen on a Index Files row.
-    pub(crate) close_index_files: Option<ReconId>,
+    /// `Close Cluster Patches` chosen on the Cluster Patches row.
+    pub(crate) close_cluster_patches: Option<ReconId>,
     /// `Close` chosen from a reconstruction's context menu.
     pub(crate) close_node: Option<ReconId>,
     /// A Bench row was double-clicked: focus that item, select its node,
@@ -463,9 +460,9 @@ impl SceneGraphPanel {
             .as_ref()
             .map(|proposal| proposal.camera_ref());
         // The Index Files rows are truthful on a node whose bench is empty, so
-        // the look that Track View and the bench do happens here too -- once
-        // per node per frame, and remembered, so a reconstruction with no files
-        // beside it is not stat-ed again (`specs/gui/index-files.md`).
+        // the look that Track View and the bench do happens here too, once per
+        // node per frame. What it found is held, so a frame in which nothing
+        // moved costs one stat a node (`specs/gui/sift-index.md`).
         let ids: Vec<ReconId> = state.scene.iter().map(|node| node.id).collect();
         for id in ids {
             state.refresh_index_files(id);
@@ -767,7 +764,8 @@ pub(super) struct IndexFilesRows {
     pub(super) sift_record_change: crate::sift_files::RecordChange,
     /// Why the `.sift` build cannot start, or `None` when it can.
     pub(super) sift_build_refusal: Option<String>,
-    /// Why closing would do nothing, or `None` when there is a file to close.
+    /// Why closing the cluster patches would do nothing, or `None` when they
+    /// are open.
     pub(super) close_refusal: Option<String>,
     /// Whether the build is the operation running right now.
     pub(super) building: bool,
@@ -781,14 +779,16 @@ pub(super) struct IndexFileRow {
     noun: &'static str,
     /// Which state the file is in.
     state: IndexFileState,
-    /// The file that is open.
+    /// The file, when there is one.
     path: Option<String>,
+    /// Why nothing could tell whether there is one.
+    look_error: Option<String>,
     /// Where a build would put one, as the words after "A build writes".
     build_writes: String,
     /// What the status text reads when the file is current: its size in the
     /// units that say what it holds.
     current: Option<String>,
-    /// The counts line of the hover, when a file is open.
+    /// The counts line of the hover, when there is a file.
     counts: Option<String>,
     /// The sentence naming the first discrepancy, when it is stale.
     stale_reason: Option<String>,
@@ -807,6 +807,7 @@ impl IndexFilesRows {
             noun: "SIFT index",
             state: state.sift_index_state(id),
             path: index.map(|index| index.path.display().to_string()),
+            look_error: state.sift_index_look_error(id),
             // Its name is not said, since it depends on what the `.sift` files
             // hold when the build reads them.
             build_writes: state.node(id).map_or_else(String::new, |node| {
@@ -833,6 +834,7 @@ impl IndexFilesRows {
             noun: "cluster-patches",
             state: state.cluster_patches_state(id),
             path: patches.map(|file| file.path.display().to_string()),
+            look_error: None,
             build_writes: state
                 .cluster_patches_path(id)
                 .map_or_else(String::new, |path| path.display().to_string()),
@@ -848,7 +850,9 @@ impl IndexFilesRows {
             stale_reason: patches.and_then(|file| file.stale_reason().map(str::to_string)),
             save_first,
         };
-        let open = index.is_some() || patches.is_some();
+        let close_refusal = patches
+            .is_none()
+            .then(|| "No cluster patches file is open beside this reconstruction.".to_string());
         Self {
             index: index_row,
             patches: patches_row,
@@ -857,8 +861,7 @@ impl IndexFilesRows {
             sift_build_label: state.sift_files_build_label(id),
             sift_record_change: state.sift_record_change(id),
             sift_build_refusal: state.build_sift_files_refusal(id),
-            close_refusal: (!open)
-                .then(|| "No index file is open beside this reconstruction.".to_string()),
+            close_refusal,
             building: state.building_index_files(id),
         }
     }
@@ -918,14 +921,15 @@ impl IndexFileRow {
     /// The whole of what hovering the row says.
     ///
     /// The path first, because the one question a row of three words cannot
-    /// answer is *which file*. It is the file that is open, or, when none is,
+    /// answer is *which file*. It is the file there is, or, when there is none,
     /// where a build would put one, said in words that do not read as a file
-    /// that is there. A node a build is refused on gets the sentence its menu
-    /// entries are greyed with.
+    /// that is there. A look that failed says why instead, and a node a build is
+    /// refused on gets the sentence its menu entries are greyed with.
     fn hover(&self) -> String {
-        let mut text = match (&self.path, &self.save_first) {
+        let instead = self.look_error.as_ref().or(self.save_first.as_ref());
+        let mut text = match (&self.path, instead) {
             (Some(path), _) => path.clone(),
-            (None, Some(save_first)) => save_first.clone(),
+            (None, Some(instead)) => instead.clone(),
             (None, None) => format!(
                 "No {} file is there.\nA build writes {}",
                 self.noun, self.build_writes
@@ -1034,7 +1038,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
                     row.hover(),
                     out,
                     |ui, out| match key {
-                        "sift_index" => sift_index_menu(ui, id, rows, out),
+                        "sift_index" => index_files_menu(ui, id, rows, out),
                         _ => cluster_patches_menu(ui, id, rows, out),
                     },
                 );

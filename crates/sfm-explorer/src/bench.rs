@@ -2560,7 +2560,7 @@ impl AppState {
     /// and put where the patch is found.
     ///
     /// **What the track, the index and the `.sift` file decide is decided
-    /// here**, in the caller's own hand: no index open, an observation with no
+    /// here**, in the caller's own hand: no index, an observation with no
     /// place in its photograph, an image whose keypoints cannot be read. The
     /// worker is left with the forest reads, and the decode and the searches of
     /// the photographs they find, which are the parts that can take a while.
@@ -2765,6 +2765,8 @@ impl AppState {
         radius_px: Option<f64>,
         min_inliers: Option<usize>,
     ) -> Result<Job, String> {
+        // As it is on disk now, not as a panel's last frame had it.
+        self.look_for_sift_index(id);
         if let Some(why) = self.bench_search_refusal(id, label, observation) {
             return Err(why);
         }
@@ -2776,7 +2778,7 @@ impl AppState {
         let image = ImageRef::new(id, row.image as usize);
         let index = self
             .sift_index(id)
-            .ok_or_else(|| "No SIFT index is open.".to_string())?
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?
             .handle();
         let keypoints = self.image_keypoints(image)?;
         let radius_px = match radius_px {

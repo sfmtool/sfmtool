@@ -423,6 +423,7 @@ impl App {
                 // pass, and waits for the next.
                 pending @ Deferred::Widgets { .. } => waiting.push((pending, reply)),
                 Deferred::Background(pending) => {
+                    super::edit::look_before_reply(&mut self.state, &pending);
                     match super::edit::background_reply(&self.state, &pending) {
                         Some(answer) => {
                             let _ = reply.send(answer);

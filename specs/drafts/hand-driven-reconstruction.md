@@ -122,11 +122,11 @@ A reconstruction node can hold one cluster-patches `.matches` file, its
 **clusters file**, loaded as a child of the node in the Scene tree. It takes the
 place of today's cluster-patches index file
 ([../gui/index-files.md](../gui/index-files.md)), which lives at the fixed path
-`<stem>-cluster-patches.matches` beside the `.sfmr`, opens on sight, and is
-current only when its image table is the node's row for row and it records the
-content hash of the SIFT index open beside the node. A node still holds at
-most one clusters file; what changes is that the person chooses the file, that
-several nodes can hold the same file, and that its state is judged from the
+`<stem>-cluster-patches.matches` beside the `.sfmr`, opens when the viewer first looks
+for it, and is current only when its image table is the node's row for row and it
+records the content hash of the workspace's SIFT index of the node's images. A node
+still holds at most one clusters file; what changes is that the person chooses the
+file, that several nodes can hold the same file, and that its state is judged from the
 `.sift` files.
 
 The viewer reads a clusters file and never writes one, other than by building
@@ -232,8 +232,9 @@ Files* is removed once every step that reads the files can build them.
   which it does not have today. Matches are mapped from the index's image table to
   the reconstruction's by name.
 - **Nothing lives beside the `.sfmr` by default any more.** An index at the
-  old `<stem>-sift-index.kdf` path is not looked for. *Open...* on the index
-  row still adopts a file from any path, for the session.
+  old `<stem>-sift-index.kdf` path is not looked for, and no person opens an index
+  from another path
+  ([workspace-cache.md](workspace-cache.md#menu-entries-to-remove)).
 
 ### The cluster table
 
