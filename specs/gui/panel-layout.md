@@ -713,7 +713,7 @@ pub(crate) enum Home { Root, Edge { edge: egui_dock::Split, share: f32 } }
 /// `serde`-derived: the file never passes through a `Deserialize`, and these
 /// two functions are also what the MCP tools spell panels with.
 impl Tab {
-    pub(crate) const ALL: [Tab; 11];          // the menu's order, the Track Table last
+    pub(crate) const ALL: [Tab; 12];          // the menu's order, the Colour Model last
     pub(crate) fn wire_name(self) -> &'static str;
     pub(crate) fn from_wire_name(name: &str) -> Option<Tab>;
     /// All of them, comma-joined, as the unknown-panel message lists them.
@@ -1156,7 +1156,7 @@ cannot make its panel assertions fail.
   from the one that was saved is a support question.
 - **Serializing collapse, scroll, or tab-bar visibility.** `egui_dock` has
   them; the file does not. They are transient, and a layout is an arrangement.
-- **Naming, duplicating, or parameterizing panels.** Seven singletons, one
+- **Naming, duplicating, or parameterizing panels.** Twelve singletons, one
   struct each. A second Image Detail panel is a different design.
 - **Logging drag rearrangements** (§ "In the Action Log").
 - **The MCP tools.** `get_window_layout`, `set_window_layout`, `show_panel` and
