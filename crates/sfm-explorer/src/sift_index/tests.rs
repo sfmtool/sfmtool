@@ -551,7 +551,13 @@ fn the_index_the_viewer_builds_is_the_one_a_loaded_sfmr_finds() {
     let found = find_sift_index(&loaded, &Progress::none()).expect("every file reads");
     let found = found.expect("the workspace has it");
     let held = held(&state, id);
-    assert_eq!(found.path, held.path);
+    // The two name one file. The viewer spells the workspace as the test gave
+    // it and the loaded file as the system resolves it, which differ where the
+    // temporary directory is reached through a link or a short name.
+    assert_eq!(
+        std::fs::canonicalize(&found.path).unwrap(),
+        std::fs::canonicalize(&held.path).unwrap()
+    );
     let hash = held.forest.content_xxh128();
     assert_eq!(found.forest.content_xxh128(), hash);
 }
