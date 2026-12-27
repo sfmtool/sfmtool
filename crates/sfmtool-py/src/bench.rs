@@ -1378,7 +1378,8 @@ fn translate_patch_to_pixel(
 /// one whose direction from the patch's centre to its camera is nearest the
 /// mean of theirs, ties to the earlier observation, which is the rule the
 /// fit picks its reference by. The report's ``naming`` says which
-/// observation named the place. That naming observation, an observation in no image of the fit
+/// observation named the place. That naming observation, an observation in
+/// no image of the fit
 /// and one with no answer (the place is outside the fit's read square, or
 /// too few of the view's cells about it are matched) are carried. Carrying
 /// is right where the surface is the patch's plane and the poses are right;
@@ -1413,9 +1414,9 @@ fn translate_patch_to_pixel(
 /// ``cell_positions`` is ``"used"``, else a dict of the ``observation``
 /// whose carried keypoint named the place, its ``image``, and
 /// ``reference``, ``True`` where that image is the fit's reference's and
-/// ``False`` for another view of the fit). Raises ``ValueError`` with the reason when
-/// the move is refused -- a cluster, a track with no patch, a ``by`` that is
-/// not finite, or a normal part on a bearing.
+/// ``False`` for another view of the fit). Raises ``ValueError`` with the
+/// reason when the move is refused -- a cluster, a track with no patch, a
+/// ``by`` that is not finite, or a normal part on a bearing.
 #[pyfunction]
 #[pyo3(signature = (track, edited, by, *, masked_plane_fit = None))]
 fn translate_patch(

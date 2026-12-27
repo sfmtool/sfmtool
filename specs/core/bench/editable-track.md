@@ -4254,8 +4254,8 @@ shows.
 own `[u, v, n]` axes, and `tilt_patch` the outward normal as three numbers of
 any non-zero length; both take the reconstruction. `translate_patch`'s report
 carries `by`, `center`, `moved`, `placed`, `changed`, `from_cells`,
-`cell_positions`, `cell_positions_reason` and `naming`. It and `translate_patch_to_pixel`
-take the keyword `masked_plane_fit`, `None` by default: the `estimate` dict
+`cell_positions`, `cell_positions_reason` and `naming`. It and
+`translate_patch_to_pixel` take the keyword `masked_plane_fit`, `None` by default: the `estimate` dict
 of a `masked_plane_normal` call that was given
 `report_cell_positions=True`, which the binding reads the cell positions
 from, as `masked_plane_normal` reads a `warm_start` from a `state` dict.

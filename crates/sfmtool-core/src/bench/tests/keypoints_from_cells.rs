@@ -668,10 +668,10 @@ fn opposite_view_last(fold: &Fitted) -> EditableTrack {
 /// half a pixel of where its photograph shows the place the naming view's
 /// shows at its carried keypoint (the worst is 0.07 px where this was
 /// written), where the worst of the carried ones is over 0.8 px from it
-/// (0.91 for the two other views). Those are the two other views, and with them the observation in
-/// the reference's image where the track has one: an `out` one and one
-/// never localized are placed from the reference's row as any other row's
-/// observation is.
+/// (0.91 for the two other views). Those are the two other views, and with
+/// them the observation in the reference's image where the track has one:
+/// an `out` one and one never localized are placed from the reference's row
+/// as any other row's observation is.
 ///
 /// The choice is by that rule and not by the order of the rows or of the
 /// observations: it is the same observation with the rows after the first
