@@ -721,10 +721,11 @@ pub(crate) fn solve_to_py<'py>(
 ///         ``log(1 + focal)``, read as a fraction), ``fixed`` (such a
 ///         dict, or ``None`` to derive the widths from the solve, the
 ///         default), and ``bound`` (such a dict, defaults 0.1, 0.05, 0.05 and
-///         ``inf``): how far each component of a released adjustment may be
+///         0.1): how far each component of a released adjustment may be
 ///         from its camera's shared value at the start of a round, on either
 ///         side, positive, or ``inf`` for no bound. An adjustment outside its
-///         interval when a round starts is moved to the nearer end.
+///         interval when a round starts is moved to the nearer end, and the
+///         image's pose with it so that its points project where they did.
 ///     guard_spared: Optional (n_obs,) bool; an included observation it marks
 ///         passes the guard, and is left out only where it cannot take part:
 ///         its residual is not valid, or its point is not finite, does not

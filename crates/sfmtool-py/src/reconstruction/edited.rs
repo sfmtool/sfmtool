@@ -836,7 +836,7 @@ impl PyEditedReconstruction {
     ///         and the rates' in radians per short side of readout) and
     ///         ``fixed`` (such a dict, or ``None``, the default, to derive each
     ///         camera's widths from the solve), and of ``bound`` (such a dict,
-    ///         defaults 0.1, 0.05, 0.05 and ``inf``, positive or ``inf`` for no
+    ///         defaults 0.1, 0.05, 0.05 and 0.1, positive or ``inf`` for no
     ///         bound): how far each component of a released adjustment may be
     ///         from its camera's shared value, on either side. The focal scale is held and
     ///         re-centred as its log, so the camera's focal takes the geometric

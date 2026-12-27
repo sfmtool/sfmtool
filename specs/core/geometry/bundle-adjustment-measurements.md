@@ -1185,7 +1185,7 @@ adjustments](bundle-adjustment.md#the-bounds-on-the-per-image-adjustments)):
 axis, ±0.05 on each radial coefficient and ±0.10 on each rolling-shutter rate.
 "Off" is the same build with the four bounds infinite.
 
-**On the checked-in reconstructions nothing changes.** The default passes with
+**On the ground truths nothing changes.** The default passes with
 every per-image release the camera takes, bounds on against off. On the ground
 truths every adjustment and camera is equal bit for bit, no solve is added and
 no image is at a bound:

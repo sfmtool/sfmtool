@@ -1033,8 +1033,9 @@ pub struct ImagePriorOptions {
     /// scale, each axis of the principal-point offset, each coefficient of the
     /// radial correction and each rolling-shutter rate, in the widths' units.
     /// Positive; `f64::INFINITY` is no bound. An adjustment outside its interval
-    /// at the start of a round is moved to the nearer end, and one the solve
-    /// holds is not read against it.
+    /// at the start of a round is moved to the nearer end, and its image's pose
+    /// with it so that its points project where they did as nearly as they can.
+    /// One the solve holds is not read against it.
     pub bound: ImagePriorWidths,
 }
 
@@ -3548,7 +3549,7 @@ fn pose_keeping_projections(
         }
     };
     // The points that project at the start, with their pixels there.
-    let rows: Vec<(&(Vector3<f64>, bool), [f64; 2])> = points
+    let rows: Vec<_> = points
         .iter()
         .filter_map(|p| {
             let c = camera_point(p, &pose);
