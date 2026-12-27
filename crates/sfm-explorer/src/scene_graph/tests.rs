@@ -4946,7 +4946,7 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
 
 /// The menus and the tooltips that go by a node's index files look for them as
 /// they open: a `.sift` file put back is not seen by a frame, and is seen by
-/// each of these.
+/// each of these. A frame that goes on showing one does not look again.
 #[test]
 fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
     let dir = tempfile::tempdir().unwrap();
@@ -4982,6 +4982,32 @@ fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
         }
         let now = state.sift_index_state(id);
         assert_eq!(now, IndexFileState::Current, "{row}, tooltip {tooltip}");
+
+        // The frames that go on showing it do not look again, also while the
+        // pointer moves on the row.
+        std::fs::rename(&sift, &aside).unwrap();
+        for step in 0..3 {
+            let events = match tooltip {
+                true => {
+                    let at = on_the_index_label(&panel, id) + egui::vec2(step as f32, 0.0);
+                    vec![egui::Event::PointerMoved(at)]
+                }
+                false => Vec::new(),
+            };
+            run_frame(&mut panel, &ctx, &mut state, events);
+            let up = match tooltip {
+                true => panel.index_tooltip == Some(id),
+                false => egui::Popup::is_any_open(&ctx),
+            };
+            assert!(up, "{row}, tooltip {tooltip}: it closed");
+        }
+        std::fs::rename(&aside, &sift).unwrap();
+        let now = state.sift_index_state(id);
+        assert_eq!(
+            now,
+            IndexFileState::Current,
+            "{row}, tooltip {tooltip}: a second look"
+        );
     }
 }
 

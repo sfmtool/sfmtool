@@ -133,11 +133,11 @@ changed:
 | The `.sift` files as they were, and the index file appeared, gone or written again | the index file, by the key it has |
 | A `.sift` file appeared, gone, or with another modification time or length; or another set of images; or another `feature_prefix_dir` | the metadata of every `.sift` file, for the key, and then the index file, unless the key is still that of the forest it holds |
 
-A look that failed is repeated in full by the next step, menu or reply that asks. The states on
-disk are read before what they are the states of, so a file that changes during a
-look is seen by the next one. A file whose length and modification time are both as they
-were is taken as unchanged, so a `.sift` file written again with the same length within
-one tick of the file system's clock is not seen to have changed.
+A look that failed is repeated in full by the next step, menu, tooltip or reply that
+asks. The states on disk are read before what they are the states of, so a file that
+changes during a look is seen by the next one. A file whose length and modification time
+are both as they were is taken as unchanged, so a `.sift` file written again with the
+same length within one tick of the file system's clock is not seen to have changed.
 
 There are three moments to ask, by what each can afford:
 
@@ -528,9 +528,9 @@ impl AppState {
 The build and its refusal are the pair's and are in
 [index-files.md](index-files.md) § "The interface".
 
-`refresh_index_files` is what a panel calls each frame, and `look_for_index_files` what a
-step calls as it starts and the dock or the Scene tree as a menu opens (§ "When it is looked for again"). Each asks about both files, the
-index first.
+`refresh_index_files` is what a panel calls each frame, and `look_for_index_files` what
+a step calls as it starts and the dock or the Scene tree as a menu or a tooltip opens
+(§ "When it is looked for again"). Each asks about both files, the index first.
 
 `sift_index_search_refusal` is the single gate a search passes: the greyed
 entry, the step and the wire refusal are one sentence, so a caller that asks
