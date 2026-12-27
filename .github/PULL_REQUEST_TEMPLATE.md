@@ -5,6 +5,11 @@ Thanks for contributing to sfmtool! A few notes before you fill this out:
   updated in the same PR (or a follow-up tracked in this PR description).
 - If you touched anything in crates/ that is re-exported through sfmtool-py,
   rerun `pixi run maturin develop --release` before running Python tests.
+- If this branch holds the commits of another open pull request, open it as a
+  draft (`gh pr create --draft`) and write "**Merge after #N**" in the Summary.
+  CI does not test drafts, and its required check `ci-ok` fails on them. Once
+  #N has merged, rebase onto `main`, push, remove that line and mark the pull
+  request ready for review, which starts CI.
 -->
 
 ## Summary
