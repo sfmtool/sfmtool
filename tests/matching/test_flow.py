@@ -303,6 +303,19 @@ class TestSiftPathsInWorkspace:
         found = _sift_paths_in_workspace([paths[0], tmp_path / "short" / "b.jpg"])
         assert found == [expected[0], images.resolve() / prefix / "b.jpg.sift"]
 
+    def test_a_link_into_another_workspace_belongs_to_the_one_around_it(
+        self, tmp_path, prefix
+    ):
+        images = tmp_path / "ws" / "images"
+        around = tmp_path / "around"
+        around.mkdir()
+        shutil.copy(tmp_path / "ws" / ".sfm-workspace.json", around)
+        link_directory(images, around / "linked")
+        for name in ("a.jpg", "b.jpg"):
+            (images / name).touch()
+        with pytest.raises(ValueError, match="in different workspaces"):
+            _sift_paths_in_workspace([around / "linked" / "a.jpg", images / "b.jpg"])
+
     def test_a_link_from_outside_into_the_workspace_is_followed(self, tmp_path, prefix):
         images = tmp_path / "ws" / "images"
         link_directory(images, tmp_path / "short")

@@ -62,6 +62,18 @@ change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+**A damaged `.sift` file gives an error that does not name the file**
+
+- **Location:** `read_sift_metadata` in
+  [`crates/sfmtool-sift-format/src/read.rs`](../crates/sfmtool-sift-format/src/read.rs).
+- **Problem:** `sfm flow` with a truncated, empty or non-ZIP `.sift` file ends
+  with only "ZIP error: invalid Zip archive: Could not find EOCD". Confirmed by
+  runs with each. The other readers of that file were not run.
+- **Proposed fix:** Name the path in the error where the archive is opened, in
+  that crate, for each of its readers.
+- **Effort:** Small.
+- **Risk:** Low.
+
 ## Spec
 
 **An `embedded_patches` file without `feature_prefix_dir` is not read, though the format spec calls the field optional**

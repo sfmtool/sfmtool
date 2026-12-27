@@ -40,15 +40,18 @@ the choice of 250).
 
 - **Both images in one workspace.** With `--reconstruction` it is the
   reconstruction's workspace. Without it, each image is in the nearest workspace
-  above it ([workspace.md](../../workspace/workspace.md#workspace-discovery)), so
-  an image of a [nested workspace](../../workspace/workspace.md#nested-workspaces)
-  and one of the workspace around it are in different ones. A path is taken as
-  typed first, so an image in a folder of the workspace that is a link to
-  storage elsewhere is in the workspace, and then with its links followed. The
-  workspace may itself be reached through a link or another drive letter. An
-  image in no workspace, images in different workspaces, and with
-  `--reconstruction` an image outside the reconstruction's workspace are each an
-  error that names the image and exits with status 1.
+  above it ([workspace.md](../../workspace/workspace.md#workspace-discovery)),
+  so an image of a [nested
+  workspace](../../workspace/workspace.md#directories-a-search-leaves-out) and one of the
+  workspace around it are in different ones. An image in a folder of the
+  workspace that is a link to storage elsewhere is in the workspace. Without
+  `--reconstruction`, the links of a path are followed only when the path as
+  typed is in no workspace, so an image reached through a link from one
+  workspace into another is in the first. The workspace may itself be reached
+  through a link or another drive letter. An image in no workspace, images in
+  different workspaces, and with `--reconstruction` an image outside the
+  reconstruction's workspace are each an error that names the image and exits
+  with status 1.
 - **A `.sift` file for each image**, as written by
   [`sfm sift --extract`](../image-feature/sift-command.md). It is looked up below
   the image's own directory
