@@ -106,11 +106,9 @@ and writes back only the answer.
 
 **Why every subset is random.** The call takes a size and not an
 `ImageSubset`, because its runs have to come from different subsets. The
-units of a [spread subset](image-subset-adjustment.md#the-spread-choice)
-before its random fill are the same for every seed, so up to the capture's
-saturation point the runs would be one run repeated, agreeing on every image
-with nothing checked, and past it they would share those units and their
-errors.
+[spread subset](image-subset-adjustment.md#the-spread-choice) of a size is a
+function of the start alone and takes no seed, so with it the runs would be
+one run repeated, agreeing on every image with nothing checked.
 
 **Why each run's report is kept.** A caller deciding what to do with a flagged
 image, or a measurement comparing the consensus with one run, needs what each

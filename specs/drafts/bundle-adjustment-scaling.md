@@ -586,8 +586,9 @@ it, and it has not been shown to remove large-scale drift.
    choose a small random subset of the images. On a rig capture the subset
    is of rig frames, each frame's images chosen together. A single run can
    take a spread subset in place of a random one, images that together see
-   every part of the scene from several directions; the seeds' subsets are
-   random, since a spread one hardly changes with the seed.
+   every part of the scene from several directions and share enough points to
+   be adjusted together; the seeds' subsets are random, since a spread one
+   takes no seed.
 2. **Adjust each subset alone**, over the observations among its images,
    by the passes over the direct solve, which measure σ and set the subset's
    mismatches aside. The seeds' subsets are independent of one another.
@@ -690,14 +691,12 @@ object capture at 17 images, and 8° to 13° off on the tabletop.
 The spread choice of `bundle_adjust_image_subset` ([image-subset-adjustment.md
 § The spread
 choice](../core/geometry/image-subset-adjustment.md#the-spread-choice)) takes
-under a second on 13 million observations. On a 12,310-image video capture it
-saturates, no other image adding a part of the scene or a direction of one, at
-about 430 to 510 images; it was better than random at 300 images and equal at
-500, and when the rest was filled with the images of the most observations it
-was worse at 1,000 and 2,000, so the rest is filled at random. The figures of
-that capture were measured with a prototype of the method. On the four
-test-data captures it is better than random at the smallest sizes of two and
-leaves more badly placed images on the other two at 6 and 10 images
+about a second on 13 million observations. It takes images that share
+enough points with those already taken, while any is left. On the four test-data
+captures it leaves fewer badly placed images than a random subset at 12 of the 16 sizes
+measured, as many at 2 and at most 0.1 of an image per run more at 2. On a
+12,310-image video capture, one run at 1,000 images ends with a median rotation
+error of 0.30° against 0.24° to 0.28° for random subsets
 ([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#the-spread-choice)).
 
 #### The consensus of three seeds
@@ -801,10 +800,10 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   to the kernel's interface that the direct solve does not need.
 - **Choosing the subset beyond random.** The distribution selection did no
   better than random and cost minutes. Answered in part: the spread choice
-  picks images that see every part of the scene from several directions, and is
-  better than random at sizes under its saturation point on the largest capture
-  measured and on two of the four test-data captures ([Choosing the
-  subset](#choosing-the-subset)). Not measured: a check that every image
+  picks images that see every part of the scene from several directions and
+  share points with each other. It is better than random at small sizes of the
+  four test-data captures, and not at 1,000 images of a 12,310-image one
+  ([Choosing the subset](#choosing-the-subset)). Not measured: a check that every image
   outside the subset can be resected against the subset's points, or a
   covisibility thinning such as `ClusterCovisibility::thin_to`, which is built
   only up to 4096 images.
@@ -835,9 +834,8 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md#the-σ-the-runs-refine-at)).
 - **How the subset's size scales to 10,000 images.** The smallest useful
   subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
-  images, and did not follow the image count. The spread choice's saturation
-  point is a size read from the capture; whether it is the right one is not
-  measured beyond one 12,310-image capture.
+  images, and did not follow the image count. The spread choice orders the
+  images and says which are weakly linked, and gives no size.
 - **The parallel pose-only refinement.** Answered by step 7: it is
   `refine_image_poses`, a new function on the bundle adjuster's arrays beside
   `resect_stuck_images`, and neither a batch form of `refine_absolute_pose`,

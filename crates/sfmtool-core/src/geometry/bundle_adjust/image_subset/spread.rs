@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The spread choice of an image subset: images, or rig frames, that together
-//! see every part of the scene, and each part from several directions, read
-//! from the poses, points and observations alone. The method is
-//! `specs/core/geometry/image-subset-adjustment.md` § "The spread choice".
+//! see every part of the scene from several directions and are linked by the
+//! points they share, read from the poses, points and observations alone. The
+//! method is `specs/core/geometry/image-subset-adjustment.md` § "The spread
+//! choice".
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 use nalgebra::{UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
-use super::{image_units, random_order, ImageUnits};
+use super::{image_units, AdjustmentPassesOptions, ImageUnits};
 use crate::geometry::bundle_adjust::{check_length, check_observation_indexes, BaInputError};
 use crate::numeric::quantile_in_place;
 use crate::progress::{Cancelled, Progress};
@@ -31,10 +31,14 @@ const DIRECTION_BINS: usize = 6 * FACE_DIVISIONS * FACE_DIVISIONS;
 /// The observations a unit needs in a cell and direction bin to see it, so
 /// that one stray observation does not count as seeing a part of the scene.
 const MIN_OBSERVATIONS: u32 = 3;
-/// The gain of a pair in a cell with no bin marked. Gains are whole numbers
-/// so that their sums do not depend on the order of the terms and equal gains
-/// compare equal; this one divides exactly by every count up to 16.
+/// The gain of a sighting that earns the most. Gains are whole numbers so that
+/// their sums do not depend on the order of the terms and equal gains compare
+/// equal; this one divides exactly by every count up to 16.
 const FULL_GAIN: u64 = 720_720 << 20;
+/// The views of a cell that earn the full gain, or three quarters of it for the
+/// first: two views place a point, and the third is the first that checks the
+/// depth they give it.
+const FULL_VIEWS: u32 = 3;
 
 /// What [`choose_spread_image_subset`] chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,11 +46,11 @@ pub struct SpreadImageSubset {
     /// The units chosen, in the order they were chosen: image indexes, or the
     /// frame indexes of the call's `image_frame`.
     pub units: Vec<u32>,
-    /// How many of `units`, from the front, were chosen for the part of the
-    /// scene they add; the rest are the random fill. Below `units.len()`, it
-    /// is the capture's saturation point: with these units chosen, no other
-    /// unit sees a part of the scene from a direction they do not.
-    pub spread_units: usize,
+    /// Those of `units`, in that order, that were taken though they share too
+    /// few points with the units chosen before them for the solve to hold them
+    /// to those, no unit left sharing enough. Empty where the whole choice is
+    /// linked. The first unit, which has none before it, is not listed.
+    pub weakly_linked: Vec<u32>,
     /// The images of `units`, ascending.
     pub images: Vec<usize>,
 }
@@ -105,10 +109,10 @@ impl From<Cancelled> for SpreadImageSubsetError {
 }
 
 /// Chooses `size` units, images or, with `image_frame`, whole rig frames,
-/// that together see every part of the scene, and each part from several
-/// directions: the choice
+/// that together see every part of the scene from several directions and are
+/// linked by the points they share: the choice
 /// [`ImageSubset::Spread`](super::ImageSubset::Spread) makes, for a caller
-/// that wants the units in order or the capture's saturation point.
+/// that wants the units in order.
 ///
 /// 1. The finite points with an observation are cut into up to 256 **cells**
 ///    by repeated median cuts, each along the axis the cell is widest on.
@@ -117,26 +121,32 @@ impl From<Cancelled> for SpreadImageSubsetError {
 ///    across. A point at infinity has a direction and no position, so its
 ///    cell is its direction's bin, apart from the finite points' cells.
 /// 2. A unit **sees** a cell from a direction where it has three
-///    observations there or more. Each step takes the unit with the largest
-///    sum, over what it sees that no chosen unit does, of `1/(1 + n)`, `n` the
-///    directions the chosen units see that cell from; the one with more
-///    observations and then the smaller index on a tie.
-/// 3. Where no unit has anything to add, the capture is **saturated**, and
-///    the rest of `size` is filled at random from `seed`, in the order
-///    [`ImageSubset::Random`](super::ImageSubset::Random) takes units.
+///    observations there or more. Its **gain** is a sum over what it sees:
+///    most for a cell one or two chosen units see from other directions, three
+///    quarters of that for a cell none does, and less with each view past
+///    the third and with each chosen unit that sees the cell from the same
+///    direction. A gain does not run out, so a large `size` gives every cell
+///    more views by the same rule.
+/// 3. A unit's **link** counts the equations its finite points give between
+///    its pose and those of the chosen units: one for a point one chosen unit
+///    sees, two for a point two or more do. After the first unit, each step
+///    takes the unit with the largest gain of those whose link is 48 or more;
+///    the one with more observations and then the smaller index on a tie.
+/// 4. Where no unit's link is enough, the step takes the unit with the largest
+///    link, by its gain on a tie, and lists it in
+///    [`SpreadImageSubset::weakly_linked`]. Where every link is 0 that starts
+///    a component of its own from the unit with the largest gain.
 ///
-/// A `size` at or over the number of units chooses every one, so a call with
-/// `size` the image count gives the saturation point in
-/// [`SpreadImageSubset::spread_units`]. An observation whose point's row is
-/// not finite, or lies on its image's centre, has no direction and is seen
-/// from none.
+/// A `size` at or over the number of units chooses every one, and a smaller
+/// `size` chooses the front of what a larger one does. An observation whose
+/// point's row is not finite is not read, and one whose point lies on its
+/// image's centre is seen from no direction.
 ///
-/// The spread units do not depend on `seed`, and nothing depends on the
-/// thread count.
+/// Nothing depends on the thread count.
 ///
 /// `progress` receives the count of units chosen and, once the choice is
-/// made, the value `gain_evaluations`, how many times a unit's gain was
-/// computed.
+/// made, the values `gain_updates` and `link_updates`, how many terms of the
+/// units' gains and links the steps changed.
 ///
 /// # Errors
 ///
@@ -157,7 +167,6 @@ pub fn choose_spread_image_subset(
     point_at_infinity: Option<&[bool]>,
     image_frame: Option<&[u32]>,
     size: usize,
-    seed: u64,
     progress: &Progress<'_>,
 ) -> Result<SpreadImageSubset, SpreadImageSubsetError> {
     let (n_img, n_pt) = (quats.len(), points.len());
@@ -193,7 +202,6 @@ pub fn choose_spread_image_subset(
         is_dir,
         image_frame,
         size,
-        seed,
         progress,
     )?)
 }
@@ -209,7 +217,6 @@ pub(super) fn spread_choice(
     is_dir: &[bool],
     image_frame: Option<&[u32]>,
     size: usize,
-    seed: u64,
     progress: &Progress<'_>,
 ) -> Result<SpreadImageSubset, Cancelled> {
     let units = image_units(quats.len(), image_frame);
@@ -245,25 +252,42 @@ pub(super) fn spread_choice(
     let (seen, observations) = seen_pairs(&units, obs_img, &pairs, n_cells * DIRECTION_BINS);
     drop(pairs);
 
-    let (mut chosen, evaluations) = greedy(&seen, &observations, n_cells, size, progress)?;
-    let spread_units = chosen.len();
-    let mut taken = vec![false; units.ids.len()];
-    for &u in &chosen {
-        taken[u] = true;
-    }
-    chosen.extend(
-        random_order(&units.ids, seed)
-            .into_iter()
-            .filter(|&u| !taken[u])
-            .take(size - spread_units),
-    );
-    progress.count(size as u64, Some(size as u64), "units");
-    progress.value("gain_evaluations", evaluations as f64);
+    let shared = SharedPoints::new(&units, obs_img, obs_pt, |p| {
+        !is_dir[p] && points[p].iter().all(|c| c.is_finite())
+    });
+    progress.check_cancel()?;
+
+    let (chosen, weakly_linked) = greedy(&seen, &shared, &observations, n_cells, size, progress)?;
+    let ids = |positions: &[usize]| positions.iter().map(|&u| units.ids[u]).collect();
     Ok(SpreadImageSubset {
-        units: chosen.iter().map(|&u| units.ids[u]).collect(),
-        spread_units,
+        units: ids(&chosen),
+        weakly_linked: ids(&weakly_linked),
         images: units.images_of(&chosen),
     })
+}
+
+/// The link a unit needs to be taken for its gain: enough equations that, with
+/// as many of the unit's observations wrong as an image classed fitting may
+/// have, the rest are worth the fewest observations a solve is run on, two
+/// equations each. 48 at the passes' defaults, which is 24 points two chosen
+/// units see, or 48 that one does.
+fn min_link() -> u32 {
+    let passes = AdjustmentPassesOptions::default();
+    (2.0 * passes.min_obs as f64 / (1.0 - passes.classes.stuck_fraction)).ceil() as u32
+}
+
+/// The gain of one sighting of a cell that `views` chosen units see, `same` of
+/// them from the sighting's direction.
+fn sighting_gain(views: u32, same: u32) -> u64 {
+    let full = match views {
+        0 => FULL_GAIN / 4 * 3,
+        v if v < FULL_VIEWS => FULL_GAIN,
+        v => FULL_GAIN * u64::from(FULL_VIEWS - 1) / u64::from(v),
+    };
+    match same {
+        0 => full,
+        n => full / (4 * u64::from(n)),
+    }
 }
 
 /// Each finite, observed point's cell, `None` for every other point, and how
@@ -409,65 +433,185 @@ fn seen_pairs(
     (seen, observations)
 }
 
-/// The units chosen for what they add, in order, until `size` of them or
-/// until none adds anything, and how many gains were computed.
+/// Lists of `u32` side by side, list `k` being
+/// `items[starts[k]..starts[k + 1]]`.
+struct Lists {
+    starts: Vec<usize>,
+    items: Vec<u32>,
+}
+
+impl Lists {
+    /// `n` lists of the `(list, item)` entries `each` hands to its argument,
+    /// each list in the order of its entries. `each` is run twice and gives
+    /// the same entries both times.
+    fn new(n: usize, each: impl Fn(&mut dyn FnMut(usize, u32))) -> Self {
+        let mut starts = vec![0usize; n + 1];
+        each(&mut |list, _| starts[list + 1] += 1);
+        for k in 0..n {
+            starts[k + 1] += starts[k];
+        }
+        let mut next = starts.clone();
+        let mut items = vec![0u32; starts[n]];
+        each(&mut |list, item| {
+            items[next[list]] = item;
+            next[list] += 1;
+        });
+        Self { starts, items }
+    }
+
+    fn of(&self, list: usize) -> &[u32] {
+        &self.items[self.starts[list]..self.starts[list + 1]]
+    }
+}
+
+/// Which units see which of the points a link counts, each pair once.
+struct SharedPoints {
+    of_unit: Lists,
+    units_of: Lists,
+}
+
+impl SharedPoints {
+    fn new(
+        units: &ImageUnits,
+        obs_img: &[u32],
+        obs_pt: &[u32],
+        counts: impl Fn(usize) -> bool,
+    ) -> Self {
+        let n_units = units.ids.len();
+        let n_pt = obs_pt.iter().map(|&p| p as usize + 1).max().unwrap_or(0);
+        let counted: Vec<bool> = (0..n_pt).map(counts).collect();
+        let with_repeats = Lists::new(n_units, |entry| {
+            for (&i, &p) in obs_img.iter().zip(obs_pt) {
+                if counted[p as usize] {
+                    entry(units.of_image[i as usize] as usize, p);
+                }
+            }
+        });
+        // A frame's images can see one point, and an image can see one twice.
+        let mut last = vec![u32::MAX; n_pt];
+        let mut starts = vec![0usize; n_units + 1];
+        let mut items = Vec::with_capacity(with_repeats.items.len());
+        for u in 0..n_units {
+            for &p in with_repeats.of(u) {
+                if std::mem::replace(&mut last[p as usize], u as u32) != u as u32 {
+                    items.push(p);
+                }
+            }
+            starts[u + 1] = items.len();
+        }
+        let of_unit = Lists { starts, items };
+        let units_of = Lists::new(n_pt, |entry| {
+            for u in 0..n_units {
+                for &p in of_unit.of(u) {
+                    entry(p as usize, u as u32);
+                }
+            }
+        });
+        Self { of_unit, units_of }
+    }
+}
+
+/// The units chosen, `size` of them, in order, and those of them taken with a
+/// link under [`min_link`].
 ///
-/// A unit's gain only falls as pairs are marked, so the gain the heap holds
-/// is a bound on it, and a unit whose gain was computed since the last mark
-/// and is still at the top is the best: the others are not computed again.
+/// Every unit's gain and link are kept exact: taking a unit changes the views
+/// of the cells it sees and of its points, and through the lists of the units
+/// that see each of those, exactly the gains and links those views enter. A
+/// point changes links twice at most, so all the links together cost two
+/// passes over the observations however many units are taken.
 fn greedy(
     seen: &[Vec<u32>],
+    shared: &SharedPoints,
     observations: &[usize],
     n_cells: usize,
     size: usize,
     progress: &Progress<'_>,
-) -> Result<(Vec<usize>, usize), Cancelled> {
-    let mut marked = vec![false; n_cells * DIRECTION_BINS];
-    let mut bins_marked = vec![0u64; n_cells];
-    let gain = |unit: usize, marked: &[bool], bins_marked: &[u64]| -> u64 {
-        seen[unit]
-            .iter()
-            .filter(|&&pair| !marked[pair as usize])
-            .map(|&pair| FULL_GAIN / (1 + bins_marked[pair as usize / DIRECTION_BINS]))
-            .sum()
-    };
-    // (gain, observations, the smaller index first, units chosen when the
-    // gain was computed).
-    let mut heap: BinaryHeap<(u64, usize, Reverse<usize>, usize)> = (0..seen.len())
-        .map(|u| {
-            (
-                gain(u, &marked, &bins_marked),
-                observations[u],
-                Reverse(u),
-                0,
-            )
-        })
+) -> Result<(Vec<usize>, Vec<usize>), Cancelled> {
+    let n_units = seen.len();
+    // Each cell's sightings, as (unit, direction bin).
+    let mut sightings: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n_cells];
+    for (u, pairs) in seen.iter().enumerate() {
+        for &pair in pairs {
+            let pair = pair as usize;
+            sightings[pair / DIRECTION_BINS].push((u as u32, (pair % DIRECTION_BINS) as u32));
+        }
+    }
+    let mut views = vec![0u32; n_cells];
+    let mut bin_views = vec![0u32; n_cells * DIRECTION_BINS];
+    let mut gain: Vec<u64> = seen
+        .iter()
+        .map(|pairs| pairs.len() as u64 * sighting_gain(0, 0))
         .collect();
-    let mut evaluations = heap.len();
-    let mut chosen = Vec::new();
+    let mut point_views = vec![0u8; shared.units_of.starts.len() - 1];
+    let mut link = vec![0u32; n_units];
+    let mut taken = vec![false; n_units];
+    let (mut chosen, mut weakly_linked) = (Vec::new(), Vec::new());
+    let (mut gain_updates, mut link_updates) = (0usize, 0usize);
+    let enough = min_link();
     while chosen.len() < size {
-        let Some((bound, count, Reverse(unit), computed_at)) = heap.pop() else {
-            break;
-        };
-        if bound == 0 {
-            break;
-        }
-        if computed_at < chosen.len() {
-            let now = gain(unit, &marked, &bins_marked);
-            evaluations += 1;
-            heap.push((now, count, Reverse(unit), chosen.len()));
-            continue;
-        }
         progress.check_cancel()?;
+        let left = || (0..n_units).filter(|&u| !taken[u]);
+        let by_gain = |u: usize| (gain[u], observations[u], Reverse(u));
+        let linked = left()
+            .filter(|&u| chosen.is_empty() || link[u] >= enough)
+            .max_by_key(|&u| by_gain(u));
+        let unit = match linked {
+            Some(unit) => unit,
+            None => {
+                let Some(unit) = left().max_by_key(|&u| (link[u], by_gain(u))) else {
+                    break;
+                };
+                weakly_linked.push(unit);
+                unit
+            }
+        };
+        taken[unit] = true;
+        chosen.push(unit);
+
+        let mut cells: Vec<usize> = seen[unit]
+            .iter()
+            .map(|&pair| pair as usize / DIRECTION_BINS)
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let before: Vec<[u64; DIRECTION_BINS]> = cells
+            .iter()
+            .map(|&cell| cell_gains(cell, &views, &bin_views))
+            .collect();
         for &pair in &seen[unit] {
-            if !std::mem::replace(&mut marked[pair as usize], true) {
-                bins_marked[pair as usize / DIRECTION_BINS] += 1;
+            bin_views[pair as usize] += 1;
+        }
+        for (&cell, before) in cells.iter().zip(&before) {
+            views[cell] += 1;
+            let after = cell_gains(cell, &views, &bin_views);
+            for &(u, bin) in &sightings[cell] {
+                let (u, bin) = (u as usize, bin as usize);
+                gain[u] = gain[u] - before[bin] + after[bin];
+            }
+            gain_updates += sightings[cell].len();
+        }
+        for &p in shared.of_unit.of(unit) {
+            // A first view gives every other unit of the point one equation,
+            // a second the other, and a later one none.
+            if point_views[p as usize] < 2 {
+                point_views[p as usize] += 1;
+                let units = shared.units_of.of(p as usize);
+                for &u in units {
+                    link[u as usize] += 1;
+                }
+                link_updates += units.len();
             }
         }
-        chosen.push(unit);
         progress.count(chosen.len() as u64, Some(size as u64), "units");
     }
-    Ok((chosen, evaluations))
+    progress.value("gain_updates", gain_updates as f64);
+    progress.value("link_updates", link_updates as f64);
+    Ok((chosen, weakly_linked))
+}
+
+/// The gain of a sighting of `cell` from each direction bin.
+fn cell_gains(cell: usize, views: &[u32], bin_views: &[u32]) -> [u64; DIRECTION_BINS] {
+    std::array::from_fn(|bin| sighting_gain(views[cell], bin_views[cell * DIRECTION_BINS + bin]))
 }
 
 #[cfg(test)]

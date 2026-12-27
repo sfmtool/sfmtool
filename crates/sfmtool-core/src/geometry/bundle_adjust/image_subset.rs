@@ -44,20 +44,14 @@ pub enum ImageSubset {
         seed: u64,
     },
     /// `size` units, images or rig frames as for [`ImageSubset::Random`],
-    /// that together see every part of the scene, and each part from several
-    /// directions, read from the call's start: the choice
-    /// [`choose_spread_image_subset`] makes. Once no unit has a part or a
-    /// direction to add, the rest of `size` is filled at random from `seed`;
-    /// [`ImageSubsetAdjustment::spread_units`] says how many units came
-    /// before the fill. The units are not chosen to share points, so a very
-    /// small subset can end [`ImageSubsetAdjustmentEnd::Degenerate`] where a
-    /// random one of the same size does not.
+    /// that together see every part of the scene from several directions and
+    /// are linked by the points they share, read from the call's start: the
+    /// choice [`choose_spread_image_subset`] makes.
+    /// [`ImageSubsetAdjustment::weakly_linked`] lists the units taken with too
+    /// few shared points because no unit left had enough.
     Spread {
         /// How many units, images or rig frames.
         size: usize,
-        /// The seed of the random fill. The units before it do not depend on
-        /// it.
-        seed: u64,
     },
     /// These images, each once, in any order. The `image_frame` column is not
     /// read: a caller that wants whole frames names their images.
@@ -132,12 +126,12 @@ pub enum ImageSubsetPoint {
 pub struct ImageSubsetAdjustment {
     /// The images adjusted together, ascending.
     pub subset: Vec<usize>,
-    /// The units, images or rig frames, that an [`ImageSubset::Spread`]
-    /// chose for the part of the scene each adds, the rest of its size being
-    /// the random fill ([`SpreadImageSubset::spread_units`]); `None` for
-    /// another choice, and where the call was cancelled during this one, whose
-    /// `subset` is then empty.
-    pub spread_units: Option<usize>,
+    /// The units, images or rig frames, that an [`ImageSubset::Spread`] took
+    /// though they share too few points with those chosen before them
+    /// ([`SpreadImageSubset::weakly_linked`]); `None` for another choice, and
+    /// where the call was cancelled during this one, whose `subset` is then
+    /// empty.
+    pub weakly_linked: Option<Vec<u32>>,
     /// Parallel to `subset`: each image's class at the end of the subset's
     /// adjustment, `Fitting` where the adjustment did not run.
     pub subset_classes: Vec<ImageClass>,
@@ -302,8 +296,8 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    from `seed`: images, or, with `image_frame`, rig frames, each frame's
 ///    images taken together; a size at or over the units there are takes
 ///    every one. [`ImageSubset::Spread`] chooses `size` units that together
-///    see every part of the scene from several directions, as
-///    [`choose_spread_image_subset`] does. [`ImageSubset::Images`] names the
+///    see every part of the scene from several directions and are linked by
+///    the points they share, as [`choose_spread_image_subset`] does. [`ImageSubset::Images`] names the
 ///    images.
 /// 2. **The subset's adjustment.** [`bundle_adjust_in_passes`], with
 ///    `options.passes`, over the observations in the subset's images of the
@@ -330,8 +324,8 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 /// [`ImageSubsetAdjustmentEnd::Degenerate`] after it.
 ///
 /// **Order and threads.** A random choice is a function of `seed` and the
-/// image or frame indexes alone, a spread one of those and the poses, points
-/// and observations given, and each step's result does not depend on the
+/// image or frame indexes alone, a spread one of the poses, points,
+/// observations and frame indexes given, and each step's result does not depend on the
 /// thread count, so neither does the call's.
 ///
 /// `progress` carries a phase per step, "adjust the image subset", "place
@@ -409,11 +403,11 @@ pub fn bundle_adjust_image_subset(
     };
     let [p_choose, p_adjust, p_place, p_triangulate] =
         progress.split([choice_share, 0.6, 0.3, 0.1]);
-    let mut spread_units = None;
+    let mut weakly_linked = None;
     let mut choice_cancelled = false;
     let chosen = match subset {
         ImageSubset::Random { size, seed } => random_subset(n_img, image_frame, *size, *seed),
-        ImageSubset::Spread { size, seed } => {
+        ImageSubset::Spread { size } => {
             let phase = p_choose.phase("choose the image subset");
             match spread::spread_choice(
                 quats,
@@ -424,11 +418,10 @@ pub fn bundle_adjust_image_subset(
                 &is_dir_in,
                 image_frame,
                 *size,
-                *seed,
                 &phase,
             ) {
                 Ok(choice) => {
-                    spread_units = Some(choice.spread_units);
+                    weakly_linked = Some(choice.weakly_linked);
                     choice.images
                 }
                 Err(Cancelled) => {
@@ -663,7 +656,7 @@ pub fn bundle_adjust_image_subset(
     points.copy_from_slice(&rows);
     Ok(ImageSubsetAdjustment {
         subset: chosen,
-        spread_units,
+        weakly_linked,
         subset_classes,
         subset_observations: sub_obs,
         passes,
