@@ -24,3 +24,32 @@ insv2rig` replace no existing file, on branch
   both.
 - **Effort:** Small.
 - **Risk:** Low. Only a path with a `%` changes.
+
+**`sfm insv2rig` stops on some paths outside ASCII on Windows**
+
+- **Location:** [`src/sfmtool/rig/insv2rig.py`](../src/sfmtool/rig/insv2rig.py),
+  the ffprobe call and `_run_ffmpeg`.
+- **Problem:** Both calls read the program's output as text with no encoding
+  given. ffmpeg prints paths in UTF-8, so when Python is not in UTF-8 mode the
+  output is decoded as the system's code page. Confirmed with `PYTHONUTF8=0`: a
+  video named `日本Á.insv` stops with `'charmap' codec can't decode byte 0x81`.
+  No file is replaced; empty sensor directories are left.
+- **Proposed fix:** Pass `encoding="utf-8", errors="replace"` to both calls, as
+  `src/sfmtool/_video_frames.py` does.
+- **Effort:** Small.
+- **Risk:** Low.
+
+**An output directory below a file gives a traceback or a bare system error on Windows**
+
+- **Location:** [`src/sfmtool/_output_directory.py`](../src/sfmtool/_output_directory.py),
+  `_held_names`, and the commands that call it.
+- **Problem:** For an output `file.txt/out`, Windows reports the path as missing,
+  so the check accepts it and creating the directory fails. `sfm to-nerfstudio`,
+  `sfm web-export`, `sfm extract-frames` and `sfm pick-images --new-workspace`
+  then end in a traceback, and `sfm pano2rig` prints `[WinError 183]`. Nothing
+  is written. Confirmed by runs on Windows.
+- **Proposed fix:** In `_held_names`, when the path is missing, look for its
+  nearest parent that exists and raise `NotADirectoryError` when that is not a
+  directory.
+- **Effort:** Small.
+- **Risk:** Low.
