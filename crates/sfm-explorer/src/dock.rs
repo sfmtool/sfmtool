@@ -278,15 +278,10 @@ impl TabContext<'_> {
         self.viewer_3d.measurement_start = self.state.measurement_start();
         // The image menu a right-click on a frustum opens, for the node of the
         // frustum it stands on or is about to open on, and only then.
-        // Its entries go by the index files as they are when it opens.
-        let opening = self.viewer_3d.image_menu_opening();
-        self.viewer_3d.image_menu = self.viewer_3d.image_menu_node().and_then(|id| {
-            match opening == Some(id) {
-                true => self.state.look_for_index_files(id),
-                false => self.state.refresh_index_files(id),
-            }
-            self.state.image_menu(id)
-        });
+        self.viewer_3d.image_menu = self
+            .viewer_3d
+            .image_menu_node()
+            .and_then(|id| self.state.image_menu(id));
         // The size surfels are drawn at, which the point menu reads the
         // texel under the pointer against; none at zero opacity, where every
         // node draws dots (`NodeDisplay::of`).
@@ -721,12 +716,6 @@ impl TabContext<'_> {
             }
             if let Some((img_idx, action)) = response.menu_action {
                 self.apply_image_menu_action(ImageRef::new(id, img_idx), action);
-            }
-            // The menu's entries go by the index files as they are when it
-            // opens. It is laid out from this look on the next frame.
-            if response.menu_opened {
-                self.state.look_for_index_files(id);
-                ui.ctx().request_repaint();
             }
         } else {
             ui.centered_and_justified(|ui| {
@@ -1554,13 +1543,6 @@ impl TabContext<'_> {
         if let Some((index, action)) = response.menu_action {
             self.apply_image_menu_action(image(index), action);
         }
-        // As the Image Browser's menu does: its entries go by the index files
-        // as they are when it opens, and are laid out from this look on the
-        // next frame.
-        if response.menu_opened {
-            self.state.look_for_index_files(id);
-            ui.ctx().request_repaint();
-        }
     }
 
     /// Frame the images that share the lens `camera` in the 3D view, as a
@@ -1811,20 +1793,12 @@ impl TabContext<'_> {
     /// Colour Model row: the one path all four take.
     fn apply_image_menu_action(&mut self, image: ImageRef, action: ImageMenuAction) {
         match action {
+            // Nothing is logged here for these two: each step logs its own
+            // refusal to begin, and the frame the answer lands on logs the
+            // outcome and drops the panels' caches for the node.
             ImageMenuAction::Resect => {
-                // A version's poses and points are new, so what the panels
-                // cached *about* them -- the rendered patches, the prepared
-                // track rows, the per-camera derived quantities -- describes a
-                // geometry the node no longer holds. The image set did not
-                // move, so the decoded pixels keyed by an image index did not
-                // become statements about a different image, and they stay.
-                if self.state.resect_image(image.recon, image.index()).is_ok() {
-                    self.forget_recon(image.recon);
-                }
+                let _ = self.state.start_resect_image(image);
             }
-            // Nothing is logged here: the step logs its own refusal to begin,
-            // and the frame the answer lands on logs the outcome and drops the
-            // panels' caches for the node.
             ImageMenuAction::AddToTracks => {
                 let _ = self.state.start_add_image_to_tracks(image);
             }

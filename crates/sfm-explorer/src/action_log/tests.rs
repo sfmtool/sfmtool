@@ -1360,8 +1360,7 @@ fn every_operation_names_at_least_one_stage() {
         ("resect image", |_| {
             let (mut state, id) = crate::state::edits::tests::adjustable_state();
             crate::resect::tests::give_cluster_patches(&mut state, id);
-            state
-                .resect_image(id, 1)
+            crate::resect::tests::resect(&mut state, id, 1)
                 .expect("the fixture's image 1 resects from its own observations");
             state
         }),

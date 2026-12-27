@@ -16,6 +16,7 @@
 mod build;
 mod key;
 
+pub(crate) use build::make_and_write_cluster_patches;
 pub use build::{build_cluster_patches, BuildClusterPatchesError, BuiltClusterPatches};
 pub use key::{ClusterPatchesKey, FoundClusterPatches, CLUSTER_PATCHES_KEY_OPTION};
 

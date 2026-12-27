@@ -923,17 +923,11 @@ impl Viewer3D {
     pub(crate) fn image_menu_node(&self) -> Option<ReconId> {
         match self.menu_target {
             Some(MenuTarget::Image(image)) => Some(image.recon),
-            _ => self.image_menu_opening(),
+            _ => self.menu_pick.and_then(|waiting| match waiting.read {
+                Some(Some(crate::scene_renderer::PickTarget::Image(image))) => Some(image.recon),
+                _ => None,
+            }),
         }
-    }
-
-    /// The node whose image menu opens on this frame, on the frustum the pick
-    /// at a secondary click's pixel has just named.
-    pub(crate) fn image_menu_opening(&self) -> Option<ReconId> {
-        self.menu_pick.and_then(|waiting| match waiting.read {
-            Some(Some(crate::scene_renderer::PickTarget::Image(image))) => Some(image.recon),
-            _ => None,
-        })
     }
 
     /// The image menu on `image`, laid out by [`crate::image_menu::show`], the

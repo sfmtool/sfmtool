@@ -92,6 +92,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 pub use classify::{classify_track_rays, ClassificationReason, TrackClassification, TrackRays};
+pub(crate) use cluster_patches::make_and_write_cluster_patches;
 pub use cluster_patches::{
     build_cluster_patches, BuildClusterPatchesError, BuiltClusterPatches, ClusterPatchesKey,
     FoundClusterPatches, CLUSTER_PATCHES_DIR_NAME, CLUSTER_PATCHES_KEY_OPTION,

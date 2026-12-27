@@ -17,7 +17,7 @@
 
 use serde_json::{json, Map, Value};
 use sfmtool_core::bench::{check_label, BenchError};
-use sfmtool_ops::DynOp;
+use sfmtool_ops::{DynOp, Op, ResectImage};
 
 use super::input::{InputCommand, ModifierKeys, PointerTarget, ScrollDelta, MAX_DRAG_POINTS};
 use super::{
@@ -1059,8 +1059,12 @@ pub(crate) fn parse(
                 widget: args.widget("widget")?,
             })
         }
-        // A tool with no arm of its own is an op's, named by the op's id.
-        other => match sfmtool_ops::registry::op(other).filter(|op| operation_of(*op).is_ok()) {
+        // A tool with no arm of its own is an op's, named by the op's id. Resect
+        // Image has one, resect_camera_image, which names the image as the other
+        // tools do.
+        other => match sfmtool_ops::registry::op(other)
+            .filter(|op| operation_of(*op).is_ok() && op.id() != ResectImage::ID)
+        {
             Some(op) => Command::RunOp {
                 reconstruction_label: args.required_string("reconstruction_label")?,
                 op: args.configured_op(op)?,

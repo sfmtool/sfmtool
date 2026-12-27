@@ -249,11 +249,11 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views` or `prune_covered_observations` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or `resect_camera_image` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
-| `resect_camera_image` | write | Re-estimate one image's pose as the node's next version |
+| `resect_camera_image` | write | Re-estimate one image's pose as the node's next version, on a worker thread, building the cluster patches it reads where the workspace has none |
 | `add_camera_image_to_tracks` | write | Add one image's observations of the points it sees, as the node's next version, on a worker thread |
 | `add_camera_images` | write | Append photographs of the workspace to one reconstruction as images without poses, as the node's next version, on a worker thread |
 | `sort_camera_images_by_name` | write | Put one reconstruction's images in the image name order, as the node's next version, every image index renumbered |
@@ -4448,7 +4448,7 @@ that lists the versions and the two that write a file of the node,
 stated once here rather than under each tool.
 
 **Each one is a single `AppState` call**, for example `delete_point`,
-`delete_image`, `resect_image`, `start_bundle_adjust`, `retriangulate_point`,
+`delete_image`, `start_resect_image`, `start_bundle_adjust`, `retriangulate_point`,
 `undo` and `save_node_as`.
 It is the
 same call the menu, the panel or the keyboard makes. So an agent's edit is a
@@ -4471,13 +4471,14 @@ human's. Neither is special-cased anywhere.
 ```
 
 **`changed` is whether the call moved the history**, except for a run of
-`refine_all_normals`, `expand_all_track_views` or `prune_covered_observations`. It is read off the cursor
+`refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or
+`resect_camera_image`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those three tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those four tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -4499,7 +4500,7 @@ is that sentence without the `(v6 → v7)` the entry appends.
 words, and leaves the Action Log one failed row. Which of the two writes that
 row depends on who worded the refusal: most `AppState` edits return theirs, and
 the drain records `{tool} failed: {message}`; the resection, the
-adjustment and the camera move record their own (`Resect IMG_0042 in seoul_bull
+adjustment and the camera move record their own (`Resect image of seoul_bull
 refused: …`, `Bundle adjust of seoul_bull refused: …`, `Cannot move IMG_0004
 (seoul_bull): …`), because the vocabulary of that refusal belongs to the
 operation and not to the tool that asked for it. The
@@ -4885,19 +4886,24 @@ not move, so image indexes and the selections keyed by them still mean what they
 meant; the points the image observes are re-triangulated, so point indexes do
 not. A refused *estimate* pushes no version.
 
+**It runs on a worker thread**, as the op `resect_image` at its defaults
+([../ops.md](../ops.md)), and replies as the tools of the other ops do: with the version,
+`changed`, the report and `values`, the op's `ResectImageReport`, when the run finishes
+within 200 ms, and with a `running: true` handle otherwise, which names the task's queue
+and has `waiting: true` while the task waits in it. `get_op_values` reads the values
+of a run that was still going. `cancel_background_tasks` stops it.
+
 **It reads the workspace's cluster patches.** The correspondences are the
 reconstruction's tracks and the clusters of the cluster patches of its images
 ([index-files.md](index-files.md)), as they are for the image menu's
-`Resect Image`, and the tool is that entry's step. With none
-the state refuses in the greyed entry's own words -- *"…refused: Resect
-Image reads the cluster patches, and the workspace has none of the images of
-‹label›. Build Index Files (the Index Files row in the Scene tree) makes them."* -- and
-`build_index_files` is the call that makes them. On a node none of whose images
-has a `.sift` file the sentence names the step before it, *"…No .sift file of
-‹label› could be found to index: Build SIFT Files and then Build Index Files
-(the Index Files row in the Scene tree) make them."*, and `build_sift_files`
-comes first ([index-files.md](index-files.md) § "Naming the first missing
-step"). The image menu itself is not on
+`Resect Image`, and the tool is that entry's step. With none, the run builds them, after
+the `.sift` files and the SIFT index where those are missing, which writes files in the
+workspace and can take minutes. `get_background_tasks` shows which it is building as the
+task's phase. A run that has something to build when it is started is in the slow queue,
+and any other in the fast one ([background-tasks.md](background-tasks.md) § "Two
+queues"). A cancelled run pushes no version and keeps the files it finished. A run that
+cannot get the cluster patches fails with the reason, such as that no image has a `.sift`
+file and none could be built. The image menu itself is not on
 the wire: its four entries are the tools `resect_camera_image`,
 `add_camera_image_to_tracks`, `move_camera_image` and `delete_camera_image`.
 
@@ -5165,6 +5171,7 @@ got.
 
 **The tools that run on a worker** are the rows of § "The tool surface"'s
 table that say so: this one, `open_reconstruction`,
+`resect_camera_image`,
 `add_camera_image_to_tracks`, `add_camera_images`, `prune_covered_observations`,
 `retriangulate_all_points`, `refit_all_points`, `refine_all_normals`,
 `fill_surface_gaps`, `expand_all_track_views`,
@@ -7514,7 +7521,7 @@ command (a `Query` entry, which never reaches the status line — an agent polli
 same words the agent receives.
 
 **A refusal the state already recorded is not recorded twice.** Some `AppState`
-methods word their own — `resect_image`, `start_bundle_adjust` and
+methods word their own — `start_op`, `start_bundle_adjust` and
 `move_camera` among them, with several other edits and bench steps —
 because their refusals belong to the operation's vocabulary rather than
 to the tool that asked for it. A bench step of that kind leads a sentence it
@@ -8217,8 +8224,8 @@ where a test hands no host over.
   that displaced it. The tool of an op commits it before its run starts, so the
   run reads the pose the hand left.
 - **A refused edit pushes no version and is logged once**: an out-of-range
-  camera image leaves one failed row, and a resection of a node with no
-  cluster patches leaves one failed row that is the **state's** sentence
+  camera image leaves one failed row, and a resection of a node with too few posed
+  images leaves one failed row that is the **state's** sentence
   rather than the drain's `{tool} failed: …` wrapper.
 - **The cursor moves answer with the version now showing**, undo then redo then
   a jump by serial, with no `report` on any of them; the ends refuse in the

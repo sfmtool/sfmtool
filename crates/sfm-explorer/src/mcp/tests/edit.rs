@@ -983,7 +983,7 @@ fn resecting_pushes_a_version_and_reports_the_estimate() {
     let id = state.scene[0].id;
     crate::resect::tests::give_cluster_patches(&mut state, id);
     perturb(&mut state, 0.30);
-    let reply = call(
+    let reply = worked(
         &mut state,
         &mut viewer,
         "resect_camera_image",
@@ -993,6 +993,8 @@ fn resecting_pushes_a_version_and_reports_the_estimate() {
     let report = reply["report"].as_str().expect("a report");
     assert!(report.starts_with("Resected "), "{report}");
     assert!(report.contains("inliers"), "{report}");
+    assert_eq!(reply["values"]["image_name"], "image_001.jpg");
+    assert!(reply["values"]["translation"].as_f64().unwrap() > 0.1);
     assert!(report.contains(" clusters)"), "{report}");
 }
 
@@ -1004,7 +1006,7 @@ fn resecting_an_unposed_camera_image_registers_it() {
     crate::resect::tests::give_cluster_patches(&mut state, id);
     state.scene[0].recon_mut().image_set.images[1].translation_xyz =
         nalgebra::Vector3::from_element(f64::NAN);
-    let reply = call(
+    let reply = worked(
         &mut state,
         &mut viewer,
         "resect_camera_image",
@@ -1016,39 +1018,81 @@ fn resecting_an_unposed_camera_image_registers_it() {
     assert!(report.contains(" clusters), registered, "), "{report}");
 }
 
-/// Without cluster patches the state refuses in its own words,
-/// which are the greyed menu entry's, and that refusal is the one row the log
-/// gets.
+/// A refusal to begin is the greyed menu entry's reason, answered at once, and is
+/// the one row the log gets.
 #[test]
-fn resecting_without_a_cluster_patches_file_is_refused_in_the_states_words() {
+fn a_resection_with_too_few_posed_images_is_refused_in_the_states_words() {
     let (mut state, mut viewer) = editable();
     let id = state.scene[0].id;
+    for image in &mut state.scene[0].recon_mut().image_set.images[3..] {
+        image.translation_xyz.x = f64::NAN;
+    }
     let refusal = state
         .resect_image_refusal(crate::scene::ImageRef::new(id, 1))
-        .expect("no file is open");
+        .expect("two others are posed");
     state.action_log.clear();
-    let error = refused_call(
-        &mut state,
-        &mut viewer,
-        "resect_camera_image",
-        json!({ "reconstruction_label": "run_a", "camera_image": 1 }),
-    );
-    assert!(error.0.contains(&refusal), "{error}");
-    assert!(
-        error.0.ends_with(&state.index_files_remedy(id, "them")),
-        "{error}"
-    );
+    let arguments = json!({ "reconstruction_label": "run_a", "camera_image": 1 });
+    let error = refused_call(&mut state, &mut viewer, "resect_camera_image", arguments);
+    assert!(error.0.ends_with(&refusal), "{error}");
     assert_eq!(version_count(&state), 1);
 
     let failed = failures(&state);
     assert_eq!(failed.len(), 1, "one refusal is one entry");
     // The state's own sentence, not the drain's `{tool} failed: …` wrapper.
-    assert!(
-        !failed[0].2.starts_with("resect_camera_image failed"),
-        "{:?}",
-        failed[0]
-    );
+    assert_eq!(failed[0].2, error.0);
     assert_eq!(failed[0].0, Actor::Mcp);
+}
+
+/// A resection with files to build is in the slow queue and one with none in the
+/// fast queue, on the running task, on the finished one and on the handle; a run
+/// that cannot build pushes no version.
+#[test]
+fn a_resection_is_in_the_queue_its_missing_files_choose() {
+    use crate::resect::tests::{give_cluster_patches, take_cluster_patches};
+    let (mut state, mut viewer) = editable();
+    let id = state.scene[0].id;
+    let path = give_cluster_patches(&mut state, id);
+    take_cluster_patches(&mut state, id, &path);
+    for (queue, versions) in [("slow", 1), ("fast", 2)] {
+        let task = state
+            .start_resect_image(crate::scene::ImageRef::new(id, 1))
+            .expect("three others are posed");
+        let pending = super::super::edit::started_or(
+            &state,
+            Some(task),
+            super::super::Answer::Version(id),
+            |_| panic!("a task runs"),
+        );
+        let super::super::Outcome::Deferred(super::super::Deferred::Background(mut pending)) =
+            pending
+        else {
+            panic!("the call waits for the task");
+        };
+        pending.queued -= super::super::REPLY_DIRECTLY_WITHIN;
+        let handle = super::super::edit::background_reply(&state, &pending)
+            .expect("past the window")
+            .expect("a handle");
+        let super::super::ToolOutput::Json(handle) = handle else {
+            panic!("a handle is JSON");
+        };
+        assert_eq!(handle["queue"], queue);
+        for finished in [false, true] {
+            if finished {
+                state.finish_background_task(task);
+            }
+            let read = call(
+                &mut state,
+                &mut viewer,
+                "get_background_tasks",
+                json!({ "operation_id": task }),
+            );
+            assert_eq!(read["queue"], queue, "{read}");
+            assert_eq!(read["running"], !finished, "{read}");
+        }
+        // The slow run has no photograph to build from.
+        assert_eq!(version_count(&state), versions);
+        give_cluster_patches(&mut state, id);
+    }
 }
 
 /// Start a `bundle_adjust` the way the frame does, let the operation finish,
@@ -1966,7 +2010,7 @@ fn a_slow_adjustment_answers_with_a_handle_naming_it() {
     let pending = super::super::BackgroundReply {
         operation_id: task.id,
         operation_name: task.operation.name,
-        queue: task.operation.queue,
+        queue: task.queue,
         answer: super::super::Answer::Version(id),
         label: task.label.clone(),
         queued: std::time::Instant::now() - super::super::REPLY_DIRECTLY_WITHIN,
@@ -2024,7 +2068,7 @@ fn a_background_edit_that_changes_nothing_answers_changed_false() {
     let pending = super::super::BackgroundReply {
         operation_id: task.id,
         operation_name: task.operation.name,
-        queue: task.operation.queue,
+        queue: task.queue,
         answer: super::super::Answer::Version(id),
         label: task.label.clone(),
         queued: std::time::Instant::now(),
@@ -2582,7 +2626,7 @@ fn a_deferred_reply_finds_its_task_after_another_has_landed() {
     let pending = super::super::BackgroundReply {
         operation_id: slow,
         operation_name: task.operation.name,
-        queue: task.operation.queue,
+        queue: task.queue,
         answer: super::super::Answer::Version(first),
         label: task.label.clone(),
         queued: task.started,

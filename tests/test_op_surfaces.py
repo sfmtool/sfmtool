@@ -49,6 +49,7 @@ ONE_TRACK = (
 NOT_IN_XFORM = {
     "grown_plane_normal": ONE_TRACK,
     "masked_plane_normal": ONE_TRACK,
+    "resect_image": "it takes one image, and no `sfm xform` option edits one image",
 }
 
 
@@ -78,7 +79,9 @@ def test_every_op_runs_from_xform_or_says_why_not():
         assert type(step) is OpTransform
         assert step.op_id == op_id
     # The reason given for a normal op is that `--refine-normals` takes it.
-    for op_id in NOT_IN_XFORM:
+    for op_id, reason in NOT_IN_XFORM.items():
+        if reason is not ONE_TRACK:
+            continue
         (step,) = parse_transform_args(["--refine-normals", op_id])
         assert step.params["normal"]["op"] == op_id
 

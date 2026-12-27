@@ -20,11 +20,12 @@ run reads, and the surface that started the run loaded them first and passed the
 The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
-the index of its images, which it builds where it is missing, and for the cluster patches
-of its images, which it finds and does not build unless told to. Every op's run receives
-the cache in its context ([ops.md](../ops.md)), every op that reads photographs or the
-index loads them through it, and the declarations are gone. This draft
-proposes the rest, that a step which reads the cluster patches builds them.
+the index and the cluster patches of its images, which it builds where they are missing.
+Every op's run receives
+the cache in its context ([ops.md](../ops.md)), every op that reads photographs, the
+index or the cluster patches loads them through it, and the declarations are gone.
+*Resect Image* is such an op. This draft
+proposes the rest, that the viewer's other steps which read these files build them too.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -35,15 +36,12 @@ The draft would change these specs when built:
 - [operations.md](operations.md): [Images as a port](operations.md#images-as-a-port)
   and the context a pipeline shares.
 - [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md): the
-  request for one photograph, and that a request for the cluster patches builds them.
+  request for one photograph.
 - [gui/sift-index.md](../gui/sift-index.md),
   [gui/index-files.md](../gui/index-files.md) and [workspace.md § "The SIFT
   Index"](../workspace/workspace.md#the-sift-index): who builds the index and the
   cluster patches.
-- [gui/edits/resect-image.md](../gui/edits/resect-image.md): *Resect Image* would
-  run on a worker and build the cluster-patches file where it is missing.
-- [gui/background-tasks.md](../gui/background-tasks.md): the phases that a run
-  reports for what it builds, what its queue's line shows meanwhile, and that a step
+- [gui/background-tasks.md](../gui/background-tasks.md): that each of the bench's steps
   which has to build runs from the slow queue
   ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
 - [gui/bench.md](../gui/bench.md), [gui/track-view.md](../gui/track-view.md),
@@ -71,8 +69,9 @@ What is built differs from the listing below in this: `is_of`, `look_for_sift_in
 `build_sift_index` are there for the viewer; `sift_index_and_rest` also answers what is
 left of the caller's progress bar; an index that cannot be built has an error of its own,
 `BuildSiftIndex`, and cluster patches have `BuildClusterPatches`, `ClusterPatches` with the
-file's path, and `MipmapOptions`; `cluster_patches` builds nothing yet, and
-`look_for_cluster_patches` and `build_cluster_patches` are there beside it. The listing
+file's path, and `MipmapOptions`; and beside `cluster_patches` there are
+`cluster_patches_and_rest`, `read_cluster_patches`, which builds nothing,
+`would_build_cluster_patches`, `look_for_cluster_patches` and `build_cluster_patches`. The listing
 is the whole that this draft proposed:
 
 ```rust
@@ -420,14 +419,14 @@ from the index.
 **How it is found.** By its [key](../gui/index-files.md#the-key-of-the-cluster-patches), so
 it is there or it is not, and never out of date.
 
-**Who reads it.** Three steps of the viewer, each through the workspace cache, which
-keeps the last file read. None builds one:
+**Who reads it.** Three steps of the viewer, each on a worker and through the workspace
+cache, which keeps the last file read. *Resect Image* builds it:
 
-| Step | Thread | Without the file |
-|------|--------|------------------------|
-| *Resect Image* (`resect_camera_image` in MCP), `resect_image_inner` in [`edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) | the GUI thread | the entry is greyed and the step refused |
-| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | a worker | runs without this source |
-| *Find Nearby Tracks*, [`nearby_tracks.rs`](../../crates/sfm-explorer/src/bench/nearby_tracks.rs) | a worker | runs without this source |
+| Step | Without the file |
+|------|------------------------|
+| *Resect Image* (`resect_camera_image` in MCP), the op in [`resect.rs`](../../crates/sfmtool-ops/src/resect.rs) | builds it |
+| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | runs without this source |
+| *Find Nearby Tracks*, [`nearby_tracks.rs`](../../crates/sfm-explorer/src/bench/nearby_tracks.rs) | runs without this source |
 
 All three map the file's images to the reconstruction's by name and skip a member
 in an image that the reconstruction does not have
@@ -1076,34 +1075,28 @@ person can cancel the build, and the progress bars show that caches are being bu
 show, and [When it stops](#when-it-stops-and-when-two-want-the-same) says what a
 cancel leaves.
 
-*Resect Image* reads the file and computes its answer on the GUI thread today.
-[resect-image.md § "Performance"](../gui/edits/resect-image.md#performance) gives
-tens of milliseconds for it, and
-[background-tasks.md](../gui/background-tasks.md#why-the-work-moves-off-the-frame)
-838 ms. A build cannot run there. The whole step would run on a worker, with these
-consequences:
+This is built, as [resect-image.md](../gui/edits/resect-image.md) and
+[background-tasks.md](../gui/background-tasks.md#two-queues) describe. *Resect Image* read
+the file and computed its answer on the GUI thread before, where a build cannot run. The
+whole step runs on a worker, with these consequences:
 
-- **As an op.** [operations.md § "Scope"](operations.md#scope) counts the edits of
-  the viewer among the first operations to become ops. No step of its migration plan
-  names *Resect Image*, and its table of the background operations leaves it
-  out because it is not one. The draft proposes to make it an op, with
-  the image as a param, run through `start_op`. Its run would ask
-  `ctx.cache.cluster_patches`, then resect. The alternative is a background task of
+- **As an op**, with the image as a param, run through `start_op`. Its run asks
+  the cache for the cluster patches, then resects. The alternative was a background task of
   its own, as *Create Track Here* is, which needs no `OpContext`.
 - **Progress and cancel.** The builds report their phases and can be cancelled. The
   kernel, `resect_images`, takes no `Progress`. It is short, so a cancel would be
   checked before it. A run that is cancelled does not resect: it pushes no version,
   and the image keeps the pose it had, or none.
 - **The node is locked while it runs**, as for every task that pushes a version, and
-  the version is pushed when the task ends. Today it is there at once. Over MCP,
-  `resect_camera_image` would answer as the tools of the other background tasks do.
+  the version is pushed when the task ends. Over MCP,
+  `resect_camera_image` answers as the tools of the other background tasks do.
 - **Which queue.** The slow one where something has to be built, as the maintainer
   decided for a step that has to build, and the fast one where the file is present
   ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
 - **When it refuses.** A missing file no longer greys the entry. Too few posed images
   still does. A run that gets no file, for one of the
   [reasons an index is absent](#the-missing-index), fails with that reason, where
-  `NotBuilt` means that there is no cluster-patches file with the key. As today, it
+  `NotBuilt` means that there is no cluster-patches file with the key. As before, it
   does not go on with the tracks alone
   ([resect-image.md § "Invocation"](../gui/edits/resect-image.md#invocation)).
   [hand-driven-reconstruction.md](hand-driven-reconstruction.md#resect-images-options)
@@ -1282,11 +1275,11 @@ them. The name says which cache:
 
 The viewer has a slow queue, for operations whose cost grows with the whole
 reconstruction, and a fast one, for opening files, the bench's steps and the quiet
-tasks. Each runs one task at a time, an operation's queue is fixed and not estimated,
+tasks. Each runs one task at a time, the queue of every operation but *Resect Image* is fixed,
 and moving a task between queues is a non-goal
 ([background-tasks.md § "Two queues"](../gui/background-tasks.md#two-queues)). *Build
 SIFT files* and *Build index files* are in the slow queue. The bench's quick steps are in
-the fast one, and *Resect Image* is in neither, since it is not a background task.
+the fast one. *Resect Image* is given its queue when it is started, by the rule below.
 
 **Decided by the maintainer:** a step that has to build runs in the slow queue ("yes, in
 the slow queue"). For a quick step neither fixed queue is good:
@@ -1299,7 +1292,7 @@ the slow queue"). For a quick step neither fixed queue is good:
   waits behind a bundle adjustment of another node, and its own node is locked while
   it waits.
 
-**How the queue is chosen** is the draft's proposal. It is chosen once, when the step is
+**How the queue is chosen** is the draft's proposal, built for *Resect Image*. It is chosen once, when the step is
 started: the slow queue where a file the step reads is missing or an image that could
 have a `.sift` file has none, and the fast queue otherwise. With the kept key of the
 node's images, which its rows in the Scene tree need too, that costs one stat per image
@@ -1322,25 +1315,14 @@ because an entry is there and the cache takes it as missing when it opens it
   the person to start the step again, which gives them nothing but a second click. The case
   is rare, the build is shown like any other, and it can be cancelled.
 
-This changes the rule that an operation's queue is fixed, for *Resect Image*, *Create
-Track Here*, *Find Nearby Tracks* and the descriptor search. What would change:
+*Resect Image* has this already: `Operation::queue` in
+[`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) is a `QueueRule`,
+and the waiting, running and finished task each hold the queue it was given. For *Create
+Track Here*, *Find Nearby Tracks* and the descriptor search it would change:
 
-- **In `background-tasks.md`**: the sentences in § "Two queues" that the queue is fixed
-  rather than estimated and that the same operation always waits behind the same work; the
-  rows of these steps in the table there; and the comment on `Operation::queue`. The
-  non-goal "Moving a task between queues" stands, since no task moves, but its reason, "A
-  queue is fixed per operation", would say that a task's queue is fixed when it is
-  started. *Resect Image* gets a row, and leaves the bulk edits said to run on the GUI
-  thread.
-- **In the code**: `queue` is a field of `Operation`, a constant for each operation, and
-  the queue of a task is read from it, in
-  [`background/mod.rs`](../../crates/sfm-explorer/src/background/mod.rs) (`start_task`,
-  `give_way_to`, `run_task`, `last_finished_in`) and in the MCP replies
-  ([`mcp/edit.rs`](../../crates/sfm-explorer/src/mcp/edit.rs),
-  [`mcp/read.rs`](../../crates/sfm-explorer/src/mcp/read.rs)). The operation would say
-  that its queue is slow, fast, or chosen by what is missing, and the waiting, running and
-  finished task would each hold the queue it was given. The test that compares each
-  operation's queue with the spec's table would compare this.
+- **In `background-tasks.md`**: the rows of these steps in the table of § "Two queues".
+- **In the code**: the rule of these operations. The descriptor search needs a rule that
+  asks for the index alone.
 - **In [operations.md](operations.md)**, which plans to replace the field with a fixed
   cost class of each op: these steps would need a class that depends on the files.
 
@@ -1440,7 +1422,7 @@ every step that reads the files can build them.
 
 Track View's row menu offers the two builds in place of *Find matches by SIFT
 query* where the node has no index. It would always offer the search. The
-sentences that send a person to the entries, such as *Resect Image*'s refusal, go
+sentences that send a person to the entries, such as the descriptor search's refusal, go
 with them
 ([gui/index-files.md](../gui/index-files.md#naming-the-first-missing-step)).
 
@@ -1471,17 +1453,13 @@ two are [open questions](#open-questions):
   first, `sfm sift --extract` remains, and for the second, deleting the file.
 
 **The steps behind the entries.** The viewer's descriptor search, *Create Track
-Here*, *Find Nearby Tracks* and *Resect Image* read these files and are not ops
+Here* and *Find Nearby Tracks* read these files and are not ops
 yet. Each has to build on a miss before the entries go, or nothing would make the
-files for it. The first three run on the fast queue today, and would run on the slow one
+files for it. They run on the fast queue today, and would run on the slow one
 when they have to build
 ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)).
-*Resect Image* runs on the GUI thread, which must not wait for a build, so it has to
-[move to a worker](#resect-image-builds-on-a-miss) first.
 
-*Build Index Files* is the only thing that makes the cluster patches today. By the
-ruling on [the cluster patches](#the-cluster-patches-per-workspace) a run would
-make them, which has to be built before the entry can go.
+The cluster patches are made by *Build Index Files* and by a run of *Resect Image*.
 
 **The command line keeps its commands.** The ruling names only the viewer's menu.
 `sfm sift --extract` stays, for preparing a workspace, for COLMAP's and OpenCV's
@@ -1698,10 +1676,19 @@ Each step is one PR and leaves every surface working.
    `.sfm-cluster-patches/`, and `.gitignore` lists it.
 9. ***Resect Image* on a worker**, as an op that takes the cluster patches from the
    cache and so builds them on a miss, without a prompt, with the phase `build cluster
-   patches`. In the same PR a task gets a queue of its own beside its operation's, chosen
-   when it is started
-   ([Which queue a run that builds uses](#which-queue-a-run-that-builds-uses)). This
-   needs steps 7 and 8, or only step 8 as a background task of its own.
+   patches`. This is built, as [resect-image.md](../gui/edits/resect-image.md),
+   [workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches) and
+   [ops.md](../ops.md) describe, and a task has a queue of its own, chosen
+   when it is started, as
+   [background-tasks.md](../gui/background-tasks.md#two-queues) describes. What was built
+   adds these points to the sketches here. `WorkspaceCache::cluster_patches` builds, and
+   `read_cluster_patches` is the request of the steps that do not build yet.
+   Cluster patches that cannot be written are used by the run that made them, with a
+   warning, where an index that cannot be written ends it. The entry
+   is greyed while the node is busy, as the other entries of a locking task are. A refusal
+   in the Action Log begins *"Resect image of ‹label› refused"*, as every op's does, and
+   the image's name is in the reason. `sfm xform` has no option for the op, which Python
+   runs as `sfmtool.ops.resect_image`.
 10. **The viewer's other steps build on demand**: the descriptor search, *Create
     Track Here* and *Find Nearby Tracks* take the index and the cluster patches from
     the cache, and run in the slow queue when they have to build. This needs steps 4, 8
@@ -1753,17 +1740,7 @@ What tests cover of the key, the directory and the look for a file is in
 - A request for a reconstruction that records `colmap` and has no `.sift` files
   answers `NoFeatures` and does not change the record.
 - Opening a reconstruction in the viewer writes no `.sift` file and no index.
-- A request for cluster patches in a workspace with no `.sift` files writes these, the
-  index and the cluster patches. A second request writes nothing. With only the index
-  deleted, a request answers the file that is there and builds no index.
-- A request cancelled while it refines the cluster patches leaves the index, no
-  cluster-patches file and no temporary file.
-- *Resect Image* on a node with nothing built reports the phases `build SIFT features`,
-  `build SIFT index` and `build cluster patches`, in that order, and with everything
-  built none of them. While each is open the queue's line names that cache, also when
-  the phase list is another task's. Cancelled in each of the three, it pushes no version, and the
-  Action Log row says it was cancelled.
-- *Resect Image*, *Create Track Here*, *Find Nearby Tracks* and the descriptor search
+- *Create Track Here*, *Find Nearby Tracks* and the descriptor search
   each go to the fast queue with the files they read present, and to the slow one with an
   entry or a `.sift` file missing. The task keeps its queue in the panel, on the wire and
   in the record of finished tasks.
@@ -1785,8 +1762,6 @@ What tests cover of the key, the directory and the look for a file is in
   file is deleted, and the run warns.
 - *Resect Image* gives the same version from the file in the cache directory as from
   one with the same clusters whose image table is in the reconstruction's order.
-- *Resect Image* with `build_missing` off and no file fails with the reason and
-  pushes no version.
 - Each op that loads its photographs at the start fails on missing ones before
   it reports a phase of its own.
 - An op that loads while it works fails on a photograph that is missing when it
@@ -1838,7 +1813,6 @@ What tests cover of the key, the directory and the look for a file is in
   proposal is `sfm ws clean [PATH] [--dry-run]`, which deletes the indexes and cluster
   patches that no `.sfmr` file of the workspace uses and the orphan mip level files
   ([Growth and cleanup](#growth-and-cleanup)).
-- **Is *Resect Image* an op or a background task of its own?** The proposal is an op.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
   by `sfm cluster-patches` with other settings, now that *Open...* is gone
   ([The command line's cluster-patches files](#the-command-lines-cluster-patches-files))?

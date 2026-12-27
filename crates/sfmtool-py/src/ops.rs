@@ -24,7 +24,7 @@ use sfmtool_ops::{
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
 
-use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
+use crate::helpers::{kernel_err, os_err, py_to_json, serde_to_py, value_err};
 use crate::photographs::workspace_cache_err;
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
@@ -46,11 +46,13 @@ create_exception!(
 /// An op's error as Python raises it: a refusal ([`OpError::is_refusal`]) is an
 /// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:"; what the
 /// workspace's cache could not answer is raised as [`workspace_cache_err`] raises
-/// it; and any other error is raised as [`kernel_err`] raises a kernel's.
+/// it; what a resection could not read is an `OSError`, as from `resect_images`;
+/// and any other error is raised as [`kernel_err`] raises a kernel's.
 fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
         OpError::WorkspaceCache(e) => workspace_cache_err(e),
+        e @ OpError::ResectionFailed { .. } => os_err(e),
         e if e.is_refusal() => OpRefusedError::new_err(e.to_string()),
         e => kernel_err(e),
     }
@@ -170,18 +172,23 @@ impl PyOpRun {
 /// builds what is missing: the ``.sift`` file of each image that has none, with
 /// the ``sfmtool`` settings the reconstruction records, and then the index. The
 /// first run in a workspace can take minutes for it, and later ones find the
-/// files. A ``.sift`` file that is there is not written again. Nothing is
+/// files. An op that reads the cluster patches, as Resect Image does, builds them
+/// too, after the index, as a file of ``.sfm-cluster-patches/``.
+/// A ``.sift`` file that is there is not written again. Nothing is
 /// extracted for a reconstruction that records another feature tool, and
 /// nothing is built where ``images`` is given or the ``build_missing`` of
 /// ``cache`` is ``False``. Where there is no index then, or the workspace cannot
 /// be written, the op is told so and decides: Expand All Track Views runs on its
-/// other source and its ``values`` and ``outcome`` say why. A run that does not
+/// other source and its ``values`` and ``outcome`` say why, and Resect Image fails
+/// with the reason, a plain ``ValueError``. A run that does not
 /// read the index opens no file of it and builds none.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives what the run
 /// reports, and cancelling it stops the run. Where the run reads the index it
 /// has the phase ``find the SIFT index``, then ``build SIFT features`` and
-/// ``build SIFT index`` for what it builds; where it reads photographs,
+/// ``build SIFT index`` for what it builds; where it reads the cluster patches,
+/// ``find the cluster patches`` and ``build cluster patches`` in the same way;
+/// where it reads photographs,
 /// ``decode images`` with its count of ``images``, whose note says how many were
 /// read from disk; and then the op's own. A run cancelled
 /// while it builds keeps the ``.sift`` files it has written, and leaves no

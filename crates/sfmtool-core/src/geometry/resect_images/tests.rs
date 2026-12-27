@@ -400,8 +400,8 @@ fn a_perturbed_pose_is_recovered_from_held_out_structure() {
     );
     // The report describes the move away from the *stored* pose, which is the
     // corrupted one.
-    assert!(out.report.rotation_deg > 15.0);
-    assert!(out.report.translation > 0.5);
+    assert!(out.report.rotation_deg.unwrap() > 15.0);
+    assert!(out.report.translation.unwrap() > 0.5);
     assert!(out.report.translation_scene.is_some());
     assert!(out.report.retriangulated > 0);
     assert_eq!(out.report.source, "tracks");
@@ -553,7 +553,7 @@ fn two_targets_held_out_together_both_recover() {
             (fitted.camera_center() - truth_pose.camera_center()).norm()
         );
         assert!(
-            report.rotation_deg > 10.0,
+            report.rotation_deg.unwrap() > 10.0,
             "the report is off the stored pose"
         );
     }
@@ -875,7 +875,7 @@ fn an_unposed_target_is_registered_from_the_clusters() {
     assert_eq!(r.track_correspondences, 0);
     assert!(r.cluster_correspondences >= 100, "{r:?}");
     // There is no stored pose to measure a move from.
-    assert!(r.rotation_deg.is_nan() && r.translation.is_nan());
+    assert_eq!((r.rotation_deg, r.translation), (None, None));
     assert_eq!(r.translation_scene, None);
     assert!(r.scene_scale.is_some());
     // It observes nothing, so nothing is held out and nothing re-triangulated.
@@ -2381,8 +2381,8 @@ fn report_of(path: &str, image: &str) -> super::ResectImageReport {
         r.inliers,
         r.correspondences,
         r.inlier_fraction,
-        r.rotation_deg,
-        r.translation,
+        r.rotation_deg.unwrap(),
+        r.translation.unwrap(),
         r.translation_scene,
         r.retriangulated,
         r.held_out_points,
@@ -2402,7 +2402,11 @@ fn resects_the_adjudicated_far_frame() {
     assert!(report.accepted, "refused: {:?}", report.refusal);
     // The frame a human called wrong: held out from the structure it helped
     // build, it lands tens of degrees and better than a scene-scale away.
-    assert!(report.rotation_deg > 10.0, "{}", report.rotation_deg);
+    assert!(
+        report.rotation_deg.unwrap() > 10.0,
+        "{:?}",
+        report.rotation_deg
+    );
     assert!(report.translation_scene.unwrap() > 0.5);
 }
 

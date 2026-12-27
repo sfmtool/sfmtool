@@ -305,10 +305,6 @@ pub(crate) struct ColourModelResponse {
     pub(crate) has_pointer: bool,
     /// The entry chosen in the image menu, and the image it was opened on.
     pub(crate) menu_action: Option<(usize, ImageMenuAction)>,
-    /// Whether the image menu opened on this frame, by a right click on a row.
-    /// Its *Resect Image* goes by the node's index files, so the dock looks for
-    /// them.
-    pub(crate) menu_opened: bool,
 }
 
 /// The Colour Model panel's state.
@@ -634,7 +630,6 @@ impl ColourModelPanel {
             if row.double_clicked() && !Click::now(ui).toggles() {
                 response.request_camera_view = Some(image);
             }
-            response.menu_opened |= row.clicked_by(egui::PointerButton::Secondary);
             // Closing is left to `ui.close()` on the entries that act, so a
             // greyed entry clicked to read its reason keeps the menu up.
             crate::context_menu::on_secondary_click(&row)

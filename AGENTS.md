@@ -228,11 +228,12 @@ empty-handed". Name the thing and say what it does.
   - `sfmtool-ops` — operations defined once: each op's params, ports and
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the two bench normal steps, Refine All
-    Normals, Expand All Track Views and Prune Covered Observations. Above
-    core. Refine All Normals, Expand All Track Views and Prune Covered
-    Observations run from Python and `sfm xform` through code that names no
-    op: `sfmtool.ops.run`, which gives the op the workspace's cache, and
-    `sfm xform`'s `OpTransform`. In the viewer and MCP the three run through
+    Normals, Expand All Track Views, Prune Covered Observations and Resect
+    Image. Above
+    core. The last four run from Python through code that names no
+    op, `sfmtool.ops.run`, which gives the op the workspace's cache, and all of
+    them but Resect Image from `sfm xform` through
+    `OpTransform`. In the viewer and MCP the four run through
     `start_op`, which names no op either, and the normal steps through code of
     their own. Each op that `sfmtool.ops.run` runs is also a function of
     `sfmtool.ops` named by its id, made from the registry when the extension
@@ -396,13 +397,14 @@ empty-handed". Name the thing and say what it does.
   `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
   abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, the
   viewer's *Build SIFT Files* or *Build Index Files*, or an op that
-  reads the SIFT index (Expand All Track Views, from the viewer, `sfm xform` or
-  Python) in any of these four directories: the marker would put their output in
+  reads the SIFT index or the cluster patches (Expand All Track Views, from the
+  viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python) in any of these four directories: the marker would put their output in
   `test-data`. *Build Index Files* (`build_index_files` over MCP) writes the SIFT
   index and the cluster patches there, and such an op extracts the features and
-  builds the index that are missing. Run it on a copy of the directory, or with `sift_index.enabled` off; a
+  builds the index that are missing, and Resect Image the cluster patches too. Run it on a
+  copy of the directory, or Expand All Track Views with `sift_index.enabled` off; a
   test can also pass the photographs (`images=`) or a `WorkspaceCache` whose
-  `build_missing` is off.
+  `build_missing` is off, with which Resect Image fails unless the files are there.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,
   `audit-specs`, `gui-bug-bash`, `suggest-next-steps`), and findings files
   that changes write for what they find outside their scope. See "Quality

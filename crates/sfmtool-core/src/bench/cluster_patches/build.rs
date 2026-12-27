@@ -180,6 +180,28 @@ pub fn build_cluster_patches(
     photographs: &PhotographCache,
     progress: &Progress<'_>,
 ) -> Result<BuiltClusterPatches, BuildClusterPatchesError> {
+    let (built, _, written) = make_and_write_cluster_patches(recon, index, photographs, progress)?;
+    written?;
+    Ok(built)
+}
+
+/// [`build_cluster_patches`], with the cluster patches themselves and what came of
+/// writing them, for a caller that uses them also where their file cannot be
+/// written. Their content hashes are empty: the writer computes those of the file.
+#[allow(clippy::type_complexity)]
+pub(crate) fn make_and_write_cluster_patches(
+    recon: &SfmrReconstruction,
+    index: &FoundSiftIndex,
+    photographs: &PhotographCache,
+    progress: &Progress<'_>,
+) -> Result<
+    (
+        BuiltClusterPatches,
+        MatchesData,
+        Result<(), BuildClusterPatchesError>,
+    ),
+    BuildClusterPatchesError,
+> {
     // On the 17-image seoul_bull capture the self-join and clustering are
     // 0.58 s of the 0.96 s, the refinement 0.36 s, and the metadata reads,
     // the decode and the write a few hundredths between them. The shares are
@@ -231,12 +253,13 @@ pub fn build_cluster_patches(
         members: data.metadata.cluster_member_count.unwrap_or(0) as usize,
     };
     progress.check_cancel()?;
-    write(&file.path, &data, &writing)?;
-    Ok(BuiltClusterPatches {
+    let written = write(&file.path, &data, &writing);
+    let built = BuiltClusterPatches {
         file,
         not_evaluated,
         elongated,
-    })
+    };
+    Ok((built, data, written))
 }
 
 /// Write `data` at `path`, making the cache directory it is in where there is

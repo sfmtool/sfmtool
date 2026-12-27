@@ -1,113 +1,39 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The image menu's `Resect Image` action: what the viewer adds on top of the
-//! shared estimate.
+//! The image menu's *Resect Image*: the op of that name started on one image.
 //!
-//! The estimate itself — the hold-out, the pose fit, the re-triangulation at the
-//! new pose and the report that describes them — lives in
-//! [`mod@sfmtool_core::geometry::resect_images`], which holds a whole set of
-//! images out together; the viewer's action is that primitive on a one-element
-//! set, so the GUI and any offline caller resect an image exactly the same way.
-//! See `specs/gui/edits/resect-image.md`.
-//!
-//! The viewer always resects from the tracks and the workspace's cluster patches
-//! of the node's images together, so the action needs that file to be there. What
-//! stays here is the viewer's own share: the sentence that says there is none,
-//! and the status-line text the outcome is reported in. Landing the answer
-//! (reading the file, materialising the current value, pushing the version,
-//! following the selection) is [`crate::state::AppState::resect_image`]'s job.
+//! The run is [`sfmtool_ops::ResectImage`], which takes the cluster patches from the
+//! workspace's cache, building what is missing, and estimates the pose; how it is
+//! queued, installed and logged is every op's ([`AppState::start_op`]). See
+//! `specs/gui/edits/resect-image.md`.
 
-pub(crate) use sfmtool_core::geometry::{
-    resect_image_in_place, ResectImageOptions, ResectImageReport, ResectSource,
-};
+use sfmtool_ops::{Op, ResectImage};
+use sfmtool_params::serde_json::json;
 
-use crate::scene::ReconId;
+use crate::scene::ImageRef;
+use crate::state::edits::ConfiguredOp;
 use crate::state::AppState;
 
-/// What the estimate did, with nothing about where the answer went: `214 pts
-/// (147 finite tracks, 3 tracks at infinity, 64 clusters), inliers 198/214
-/// (0.93; 137 finite tracks, 3 tracks at infinity, 58 clusters), rotation
-/// 12.40°, translation 0.081 (scene-scale), 190 re-triangulated; clusters 80
-/// considered, 12 skipped, 2 untracked, 4 failed to triangulate, 6
-/// inconsistent`.
-///
-/// The translation is reported in scene-scale units when the reconstruction has
-/// a camera-to-structure distance to divide by, and in its own units when it
-/// does not (a rotation-only reconstruction has no such distance). An image
-/// that had no pose has no stored one to measure the move from, so in place
-/// of the rotation and the translation the summary says it was `registered`.
-pub(crate) fn outcome_summary(report: &ResectImageReport) -> String {
-    let moved = if report.registered {
-        "registered".to_string()
-    } else {
-        let translation = match report.translation_scene {
-            Some(scaled) => format!("{scaled:.3} (scene-scale)"),
-            None => format!("{:.3}", report.translation),
-        };
-        format!(
-            "rotation {:.2}°, translation {translation}",
-            report.rotation_deg
-        )
-    };
-    format!(
-        "{} pts ({} finite tracks, {} tracks at infinity, {} clusters), inliers {}/{} ({:.2}; \
-         {} finite tracks, {} tracks at infinity, {} clusters), {moved}, {} re-triangulated; \
-         clusters {} considered, {} skipped, {} untracked, {} failed to triangulate, {} \
-         inconsistent",
-        report.correspondences,
-        report.track_correspondences - report.bearing_correspondences,
-        report.bearing_correspondences,
-        report.cluster_correspondences,
-        report.inliers,
-        report.correspondences,
-        report.inlier_fraction,
-        report.track_inliers - report.bearing_inliers,
-        report.bearing_inliers,
-        report.cluster_inliers,
-        report.retriangulated,
-        report.clusters_considered,
-        report.clusters_skipped,
-        report.clusters_untracked,
-        report.clusters_failed,
-        report.clusters_inconsistent,
-    )
-}
-
-/// `Resect IMG_0007.jpg in run_a refused: <reason>`.
-///
-/// Covers every refusal: an estimate that missed its acceptance gate, one that
-/// could not be attempted at all, and a node whose workspace has no cluster
-/// patches of its images. None pushes a version.
-pub(crate) fn failure_message(image: &str, node: &str, reason: &str) -> String {
-    format!("Resect {image} in {node} refused: {reason}")
-}
-
-/// The last component of a workspace-relative image name — what the version's
-/// label is written with and what the status line says.
+/// The last component of a workspace-relative image name, as labels and status
+/// lines write an image.
 pub(crate) fn basename(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
 impl AppState {
-    /// Why `Resect Image` cannot read `id`'s cluster patches, or `None` when the
-    /// workspace has them.
+    /// Start *Resect Image* on `image`, at the op's defaults, on a worker thread,
+    /// and answer with the task's id.
     ///
-    /// Goes by the last look; the caller looks first where a version or a file
-    /// may have moved since. The sentence ends with what makes them, the first
-    /// step missing ([`AppState::index_files_remedy`]).
-    pub(crate) fn resect_cluster_patches_refusal(&self, id: ReconId) -> Option<String> {
-        if self.cluster_patches(id).is_some() {
-            return None;
-        }
-        Some(self.cluster_patches_look_error(id).unwrap_or_else(|| {
-            let label = self.node(id).map_or("", |node| node.label.as_str());
-            let remedy = self.index_files_remedy(id, "them");
-            format!(
-                "Resect Image reads the cluster patches, and the workspace has none of the images \
-                 of {label}. {remedy}"
-            )
-        }))
+    /// # Errors
+    ///
+    /// The refusal, which is logged: [`Self::start_op`]'s, whose reason is the one
+    /// that greys the entry.
+    pub(crate) fn start_resect_image(&mut self, image: ImageRef) -> Result<u64, String> {
+        let params = json!({ "image_index": image.index() });
+        let op = ConfiguredOp::new(&ResectImage, params)
+            .map_err(|error| format!("{} refused: {error}", ResectImage::meta().title))?;
+        self.start_op(image.recon, &op)
     }
 }
 

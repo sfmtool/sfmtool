@@ -13,9 +13,11 @@
 //! what needs it looks for it in the workspace.
 //!
 //! A look reads what the file says of itself and none of its clusters. A step
-//! that reads the clusters gets them from the workspace cache
-//! ([`WorkspaceCache::cluster_patches`]), which keeps the last file in memory.
-//! Neither builds one; the index-files build does ([`crate::index_files`]).
+//! that reads the clusters gets them from the workspace cache, which keeps the last
+//! file in memory: *Create Track Here* and *Find Nearby Tracks* by
+//! [`WorkspaceCache::read_cluster_patches`], which builds none, and *Resect Image*
+//! by [`WorkspaceCache::cluster_patches`], which builds what is missing first. The
+//! index-files build makes the file too ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -100,7 +102,7 @@ impl ClusterPatchesHandle {
     /// The clusters, or why they cannot be read, which includes that the file
     /// has gone since the job was made.
     pub(crate) fn read(&self, progress: &Progress<'_>) -> Result<Arc<MatchesData>, String> {
-        match self.cache.cluster_patches(&self.recon, progress) {
+        match self.cache.read_cluster_patches(&self.recon, progress) {
             Ok(Ok(data)) => Ok(data),
             Ok(Err(_)) => Err("the workspace has none of these images any more".to_string()),
             Err(WorkspaceCacheError::Cancelled) => Err("cancelled".to_string()),
@@ -218,16 +220,6 @@ impl AppState {
         self.cluster_patches.insert(id, slot);
         let failed = self.cluster_patches_look_error(id).filter(|_| failed_anew);
         self.log_look(warned, found, failed);
-    }
-
-    /// Read `id`'s cluster patches whole, on the calling thread's behalf, or say
-    /// why they cannot be read. For *Resect Image*, which runs on the GUI thread:
-    /// the parallel part, the look, runs on the threads of [`on_look_threads`].
-    pub(crate) fn read_cluster_patches(&self, id: ReconId) -> Result<Arc<MatchesData>, String> {
-        let handle = self
-            .cluster_patches_handle(id)
-            .ok_or("the workspace has none of these images")?;
-        on_look_threads(|| handle.read(&Progress::none()))
     }
 
     /// Forget the cluster patches of a node that has left the scene.

@@ -216,6 +216,7 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "refine_all_normals",
             "expand_all_track_views",
             "prune_covered_observations",
+            "resect_image",
         ]
     );
     for id in &ids {

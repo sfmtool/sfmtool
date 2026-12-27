@@ -16,8 +16,7 @@ use crate::image_browser::{menu_entry_id, thumbnail_id, ImageBrowser, ImageBrows
 use crate::scene::ImageRef;
 use crate::scene_graph::row_id;
 use crate::scene_graph::tests::{
-    click, hover_texts_after_a_click, open_context_menu, resectable_shoot, shared_shoot,
-    with_image_list,
+    click, hover_texts_after_a_click, open_context_menu, shared_shoot, with_image_list,
 };
 use crate::state::AppState;
 
@@ -174,7 +173,7 @@ fn an_entry_chosen_in_the_strip_is_the_action_the_tree_reports() {
         (super::MOVE_CAMERA, ImageMenuAction::MoveCamera),
         (super::DELETE_IMAGE, ImageMenuAction::Delete),
     ] {
-        let mut state = resectable_shoot();
+        let mut state = shared_shoot(1);
         let (mut panel, ctx, id) = with_image_list(&mut state);
         open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_2"));
         let tree = click(
@@ -203,7 +202,7 @@ fn an_entry_chosen_in_the_strip_is_the_action_the_tree_reports() {
 fn add_to_tracks_sits_below_resect_and_is_greyed_with_the_step_s_reason() {
     // The shoot's points carry no patch frame, so the entry is greyed, in the
     // step's own words, and choosing it chooses nothing in either place.
-    let mut state = resectable_shoot();
+    let mut state = shared_shoot(1);
     let (mut panel, ctx, id) = with_image_list(&mut state);
     let refusal = state
         .add_image_to_tracks_refusal(ImageRef::new(id, 2))
@@ -233,12 +232,15 @@ fn add_to_tracks_sits_below_resect_and_is_greyed_with_the_step_s_reason() {
 
 #[test]
 fn the_strip_greys_resect_with_the_tree_s_reason() {
-    // No cluster-patches file: Resect Image is greyed in both, with one reason.
+    // Two others posed: Resect Image is greyed in both, with one reason.
     let mut state = shared_shoot(1);
+    for image in &mut state.scene[0].recon_mut().image_set.images[3..] {
+        image.translation_xyz.x = f64::NAN;
+    }
     let (mut panel, ctx, id) = with_image_list(&mut state);
     let refusal = state
         .resect_image_refusal(ImageRef::new(id, 2))
-        .expect("no file is open");
+        .expect("two others are posed");
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_2"));
     let pos = panel
@@ -310,7 +312,7 @@ fn the_strip_greys_resect_with_the_tree_s_reason() {
 
 #[test]
 fn a_right_click_on_a_thumbnail_selects_nothing() {
-    let mut state = resectable_shoot();
+    let mut state = shared_shoot(1);
     let (mut browser, ctx) = settled_strip(&mut state);
     let before = state.selected_image;
     let response = open_strip_menu(&mut browser, &ctx, &mut state, 3);
@@ -332,7 +334,7 @@ fn a_right_click_on_a_thumbnail_selects_nothing() {
 
 #[test]
 fn a_right_click_off_the_thumbnails_opens_no_menu() {
-    let mut state = resectable_shoot();
+    let mut state = shared_shoot(1);
     let (mut browser, ctx) = settled_strip(&mut state);
     // The minibar, along the strip's bottom edge.
     let pos = egui::pos2(STRIP.x / 2.0, STRIP.y - 12.0);

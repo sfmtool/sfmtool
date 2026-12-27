@@ -13,17 +13,17 @@
 //! The ops so far are the bench's two normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
-//! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
-//! options of `sfm xform` that run an op take each of the last three through
-//! code that names no op. In the
-//! viewer `AppState::start_op` does so, for the menu entries, the settings
-//! dialogs and the MCP tools of the three, and the normal steps, which turn one
+//! Views, Prune Covered Observations and Resect Image. `sfmtool.ops.run` in
+//! Python takes each of the last four through code that names no op, and the
+//! options of `sfm xform` that run an op take all of these but Resect Image. In
+//! the viewer `AppState::start_op` does so, for the menu entries, the settings
+//! dialogs and the MCP tools of the four, and the normal steps, which turn one
 //! track, have code of their own.
 //!
 //! What a run reads besides its ports comes through an [`OpContext`], which holds
 //! the workspace's cache ([`OpContext::cache`]). Each op's run receives it, and
-//! every registered op that reads photographs or the SIFT index loads them from
-//! the cache as it starts.
+//! every registered op that reads photographs, the SIFT index or the cluster
+//! patches loads them from the cache as it starts.
 //!
 //! `specs/ops.md` describes the crate.
 //!
@@ -63,6 +63,7 @@ mod prune_covered;
 mod reconstruction;
 mod refine;
 pub mod registry;
+mod resect;
 mod text;
 
 pub use context::{OpContext, PhotographScope};
@@ -79,8 +80,10 @@ pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;
 pub use reconstruction::{edits_one_reconstruction, ReconstructionInput, ReconstructionOutput};
 pub use refine::{RefineAllNormals, RefineAllNormalsOptions};
-/// Why a workspace has no SIFT index to give, which the report of
-/// [`ExpandAllTrackViews`] states and [`WorkspaceCache::sift_index`] answers.
+pub use resect::{ResectImage, ResectOneImageOptions};
+/// Why a workspace has no SIFT index or cluster patches to give, which the report
+/// of [`ExpandAllTrackViews`] and the failure of [`ResectImage`] state, and
+/// [`WorkspaceCache::sift_index`] answers.
 ///
 /// [`WorkspaceCache::sift_index`]: sfmtool_core::workspace::cache::WorkspaceCache::sift_index
 pub use sfmtool_core::bench::SiftIndexAbsent;

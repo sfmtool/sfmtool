@@ -2040,11 +2040,7 @@ pub(crate) fn apply_with_window(
         Command::ResectCameraImage {
             reconstruction_label,
             camera_image,
-        } => done(edit::resect_camera_image(
-            state,
-            &reconstruction_label,
-            &camera_image,
-        )),
+        } => edit::resect_camera_image(state, &reconstruction_label, &camera_image),
         Command::AddCameraImageToTracks {
             reconstruction_label,
             camera_image,

@@ -85,7 +85,8 @@ The phases it draws come from the one `Progress` parameter every long
 
 One operation dominates. A bundle adjustment of `dino_dog_toy-embedded` (85
 images, 21 009 points, 392 489 observations) is **95 seconds** of solving, and
-that is a small real reconstruction; a resection is 838 ms. Run inside
+that is a small real reconstruction; a resection is 838 ms, and minutes where its
+cluster patches have to be built first. Run inside
 the frame that asks for it, an operation of that length means a window that for
 its whole duration does not redraw, does not orbit, does not answer a keystroke
 and does not answer an agent's call. The person at the window cannot tell a
@@ -144,19 +145,23 @@ is answerable before anybody writes code for it.
 
 ## Two queues
 
-Each operation declares the queue it runs from and whether it locks its node,
+Each operation declares how its tasks are given a queue and whether it locks its node,
 as fields of `background::Operation` beside `name`, `cancellable` and `kind`:
 
 ```rust
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Queue { Slow, Fast }
 
+/// How a task of an operation is given its queue.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum QueueRule { Slow, Fast, SlowToBuildClusterPatches }
+
 pub(crate) struct Operation {
     pub(crate) name: &'static str,
     pub(crate) cancellable: bool,
     pub(crate) kind: Kind,
-    /// The queue it runs from. Fixed per operation.
-    pub(crate) queue: Queue,
+    /// Which queue a task of it runs from, chosen once, when the task is started.
+    pub(crate) queue: QueueRule,
     /// Whether it locks its node from the moment it is queued until it
     /// lands. Every operation that pushes a version locks.
     pub(crate) locks: bool,
@@ -188,6 +193,7 @@ pub(crate) struct Operation {
 | Add images | slow | yes | no |
 | Build SIFT files | slow | yes | no |
 | Build index files | slow | yes | no |
+| Resect image | slow where the run would build cluster patches, fast otherwise | yes | no |
 | Open | fast | no (it makes a new node) | no |
 | Load demo data | fast | no (it makes a new node) | no |
 | Fit track, Set track stage, Grown plane normal, Masked plane normal, Search descriptors, Geometry search, Create track at pixel, Find nearby tracks | fast | yes | no |
@@ -200,16 +206,26 @@ pub(crate) struct Operation {
 
 An op that `AppState::start_op` runs ([../ops.md](../ops.md) § "The surfaces")
 finds its operation by the op's id, through `Operation::of_op`. These are Refine
-all normals, Expand all track views and Prune covered observations.
+all normals, Expand all track views, Prune covered observations and Resect image.
 
 The **slow queue** holds the operations whose cost grows with the whole
 reconstruction and that use every core, Build SIFT files and Build index files
 among them; the
 **fast queue** holds opening files, the other bench steps and the quiet
-tasks. The queue is fixed rather than estimated from the
-reconstruction's size, so the same operation always waits behind the same work,
-a test can name the queue, and nothing has to be measured before the queue is
+tasks. The queue is never estimated from the
+reconstruction's size, so nothing has to be measured before the queue is
 known. A test holds each operation's declared values to the table above.
+
+**A task has a queue of its own**, given to it when it is started and kept until it lands.
+For every operation but one it is the operation's. A resection takes tens of milliseconds
+where its files are there and minutes where it has to build them, so a run that has
+something to build is in the slow queue with the builds, and any other in the fast one.
+`WorkspaceCache::would_build_cluster_patches` tells which, by a stat of each `.sift` file
+and of the cluster patches, for the version at the node's cursor, on the threads that look
+for the index files. The answer goes by the files at the start, and a task is not moved
+when they change while it waits. A run whose cluster patches are deleted meanwhile builds
+them in the fast queue, and one whose files another node's build has written meanwhile
+finds them, and is quick in the slow queue.
 
 **Each queue runs one task at a time.** The slow queue's operations saturate the
 machine, so two at once would finish no sooner than one after the other; a fit
@@ -519,7 +535,7 @@ first, down to what leaves the node its whole name or 40 % of that room
 middle. The node is what says which reconstruction is busy, and the operation
 is named again on the title line when it is the chosen task. **While a run builds a
 cache of the workspace that it reads, its line names that in the operation's place**,
-`SIFT features` or `SIFT index`, for as long as the phase of that build is open
+`SIFT features`, `SIFT index` or `cluster patches`, for as long as the phase of that build is open
 (`panel::cache_being_built`, by the names of the phases that
 [`workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index) gives them);
 the hover then reads *"Expand all track views, building its SIFT index: show its phases
@@ -968,8 +984,8 @@ neither today, in exchange for nothing. So:
   `sift_files` -> `embedded_patches` conversion takes it too: it reads a `.sift`
   file per image, twice over under the default sizing policy, so its cost grows
   with the image count rather than with anything the frame can absorb. The
-  resection, at 838 ms, is the other bulk edit over the threshold that matters;
-  it runs on the GUI thread, and the mechanism here is what it would use.
+  resection takes it as well, at 838 ms with its files there and minutes when it builds
+  them.
 
 **Opening a file goes to the background** for the fill-in rather than for the
 read. Measured, an open of the 45 MB dino set spends **141 ms** on the read and
@@ -1922,7 +1938,7 @@ Panel, through `test_support::run_frame_headless`:
   text colour the line's dim texts are drawn in at least 3 : 1, the leading
   edge at least 2 : 1 to the running fill, and the stopping fill is grey where
   the running fill has the selection's blue.
-- While a task has the phase `build SIFT features` or `build SIFT index` open its line
+- While a task has the phase `build SIFT features`, `build SIFT index` or `build cluster patches` open its line
   names the cache and not the operation, the title line names the operation all the
   while, and the line names the operation again in the next phase.
 - With a task in each queue, each line shows its own, and the phase list is
@@ -1989,7 +2005,7 @@ Panel, through `test_support::run_frame_headless`:
   node. A declaration nothing checks is a declaration that rots. Each is
   started over a fixture that can really run it: the open over a saved
   `embedded_patches` file with patch frames and a photograph per image, the
-  adjustment over the resection node, the conversion over a `sift_files` node
+  adjustment and the resection over the resection node, the conversion over a `sift_files` node
   with a `.sift` companion per image, the bench steps including geometry search
   over a node with a point on its bench and a photograph per image, the
   descriptor search over a workspace with `.sift` files and a built `.kdf`, and
@@ -2093,7 +2109,7 @@ covered with every other panel's ([panel-layout.md](panel-layout.md) §
   simpler to reason about than scheduling several at once.
 - **Two locking tasks on one node.** A node has one cursor, and two tasks
   computed from it would make two versions with the same parent.
-- **Moving a task between queues.** A queue is fixed per operation.
+- **Moving a task between queues.** A task's queue is chosen when it is started.
 - **Backgrounding point edits.** They cost microseconds, and a frame of latency
   is a worse deal than the freeze it avoids.
 - **Moving GPU uploads off the frame.** They run against the device and the

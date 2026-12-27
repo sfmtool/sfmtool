@@ -19,13 +19,15 @@ The ops are the bench's two normal steps (Grown Plane and Masked Plane Normal),
 which make up the `track_normal` family, Refine All Normals, whose params
 choose one of them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, found by the geometry and by
-the workspace's SIFT index, and Prune Covered
-Observations, which retires the observations that finer ones cover. The
-three that edit a whole reconstruction (Refine All Normals, Expand All Track
-Views and Prune Covered Observations) run from Python and from `sfm xform`
-through code that names no op: `sfmtool.ops.run`, with a Python function per op
-that calls the same code, and `OpTransform`. In the
-viewer and its MCP endpoint they run through such code too, `start_op`, and the
+the workspace's SIFT index, Prune Covered
+Observations, which retires the observations that finer ones cover, and Resect
+Image, which estimates the pose of one image again. The
+four whose input is a reconstruction (Refine All Normals, Expand All Track
+Views, Prune Covered Observations and Resect Image) run from Python
+through code that names no op, `sfmtool.ops.run`, with a Python function per op
+that calls the same code, and the first three from `sfm xform` through
+`OpTransform`. In the
+viewer and its MCP endpoint the four run through such code too, `start_op`, and the
 normal steps, which turn one track, through code of their own
 ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
@@ -290,6 +292,8 @@ pub struct SiftIndexViewSourceOptions {
   | `OpError` | A refusal | Not a refusal |
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
+  | `NoImageGiven`, `NoSuchImage`, `TooFewPosedImages`, `ResectionRefused` | all | |
+  | `NoClusterPatches`, `ResectionFailed` | | all: the workspace has no cluster patches and the run could not build them, or the core function could not read what it was given |
   | `Cancelled` | | all |
   | `WorkspaceCache` | | all: a file that is not there or cannot be read, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
@@ -299,7 +303,7 @@ pub struct SiftIndexViewSourceOptions {
 - **A run is given the workspace's cache.** Every surface passes in
   `OpContext::cache` the
   [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
-  op's port, from which a run can ask for photographs or the SIFT index as it works. A
+  op's port, from which a run can ask for photographs, the SIFT index or the cluster patches as it works. A
   caller with photographs in memory makes one with
   `WorkspaceCache::with_photographs`. Every op's `run` receives the context, and the ops
   that read files read them through the cache. Nothing outside an op says which files it
@@ -339,7 +343,9 @@ pub struct SiftIndexViewSourceOptions {
   The crate opens no file and checks no index. An absent index is an answer and not an
   error, because an op with another source switched on can run without the index, and
   reports or refuses as its own contract says. Expand All Track Views is the op that
-  reads the SIFT index, and it reports the reason in its values.
+  reads the SIFT index, and it reports the reason in its values. The cache answers a
+  request for the cluster patches in the same way. Resect Image reads them and has no other
+  source of the clusters, so with none it fails with `OpError::NoClusterPatches`.
 - **The photographs are not on a port.** The
   kernels borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the op loads them inside
@@ -550,6 +556,21 @@ retires nothing says that its input is unchanged. Its values name no point. The
 map to a next version leads from the input's points to the kept ones, and from a
 dropped point to nothing.
 
+**Resect Image.** It reads a reconstruction and writes the next version of it, in which
+one image has a pose estimated again from the tracks and the workspace's cluster patches,
+and the points that image observes are triangulated again
+([gui/edits/resect-image.md](gui/edits/resect-image.md)). Its params are
+`ResectOneImageOptions`: `image_index`, which has no default and is refused with
+`OpError::NoImageGiven` when it is left out, and the settings of core's
+`ResectImageOptions`. Its values are core's `ResectImageReport`, whose `rotation_deg` and
+`translation` are null for an image that had no pose. Its check refuses an image the
+reconstruction does not have and one with fewer than three other posed images. The run
+asks the cache for the cluster patches with `cluster_patches_and_rest`, before anything
+else, which builds the `.sift` files, the index and the cluster patches that are missing.
+It reads no photograph itself; a build does. A refused estimate is a refusal of the run
+(`OpError::ResectionRefused`), with no output. An accepted one is always a `Next`. The map
+leads from the input's points to the kept ones, and from a dropped one to nothing.
+
 ## The surfaces
 
 Four surfaces take a value of the `track_normal` op choice from their caller,
@@ -740,8 +761,8 @@ taken. Every surface of the viewer goes through it:
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
   this path does not take, by its ports, then the op's own `check` on the value
   at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
-  itself ask it. That the node has no SIFT index is not among the reasons,
-  since the run builds it, and the op decides what a run without one does.
+  itself ask it. That the node has no SIFT index or no cluster patches is not among the
+  reasons, since the run builds them, and the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
   cost a pass over the observations, so the node keeps the check's answers
   (`OpRefusals`,
@@ -755,9 +776,11 @@ taken. Every surface of the viewer goes through it:
   when it closes. The busy sentence and the refusal by the ports are not kept.
 - **What the run reads** comes from the node's workspace cache, which the context of
   every run holds. The op loads inside its run, on the worker, and has the whole bar
-  and all the phases to itself. Whether it has to build the SIFT index is not known when
-  the run is queued, and need not be: the one op that can build, Expand All Track Views,
-  is always in the slow queue.
+  and all the phases to itself. Expand All Track Views is always in the slow queue,
+  whether it has to build the SIFT index or not. Resect Image is quick where the cluster
+  patches are there, so its operation's `QueueRule` asks the cache when the run is
+  started, and the run is in the slow queue where it has something to build
+  ([gui/background-tasks.md](gui/background-tasks.md#two-queues)).
   A photograph that cannot be read fails the run in the sentence that the viewer's other
   photometric steps give it, which names the image. The node's workspace
   cache (`AppState::workspace_cache`) is the one that a look for the index and *Build Index
@@ -766,11 +789,12 @@ taken. Every surface of the viewer goes through it:
   images, which the op asks that cache for on the worker, before the
   photographs, and which that builds where it is missing
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
+  The cluster patches are found and built in the same way.
   That is the answer `sfmtool.ops.run` gets for the same reconstruction. The start
-  itself looks for nothing. A `.sift` file or an index file that cannot be read fails the
+  itself reads no file. A `.sift` file or an index file that cannot be read fails the
   run. When the run ends, however it ended, the node's rows look for what it built, and
   the panels read the node's `.sift` files again where it extracted any. A run that does
-  not read the index neither looks for one nor reads a keypoint.
+  not read the index or the cluster patches neither looks for one nor reads a keypoint.
 - **The run** is a background task of the `background::Operation` that
   `Operation::of_op` gives for the op's id
   ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
@@ -810,7 +834,9 @@ taken. Every surface of the viewer goes through it:
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
   camera held in hand on the node before `Run` starts the op, as the family's
-  dialog does and as MCP does before the tool of an op.
+  dialog does and as MCP does before the tool of an op. Resect Image is the exception to
+  the rule: it takes one image, so its entry is in the image menu, and choosing it runs it
+  on that image at the defaults, with no dialog.
 
 **MCP** has a tool per such op, named by the op's id, with the JSON Schema of its
 params and the op's doc or a description written for the tool. It parses to
@@ -819,7 +845,9 @@ params and the op's doc or a description written for the tool. It parses to
 tool of Refine All Normals takes the normal step alone, as the bench's tool does,
 and `point_indexes` is not among its arguments. The reply has the version, whether
 the reconstruction changed, the sentence, and the values of the whole run, with
-only the count of entries of a value per point. `get_op_values` reads the entries
+only the count of entries of a value per point. The tool of Resect Image is
+`resect_camera_image`, which names the image as the other tools of one image do
+(`camera_image`) and takes no setting; its reply is the same. `get_op_values` reads the entries
 of the points a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
@@ -963,6 +991,8 @@ each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
+[`tests/resect_ops.rs`](../crates/sfmtool-ops/tests/resect_ops.rs) runs Resect Image in a
+workspace of its own ([gui/edits/resect-image.md](gui/edits/resect-image.md#testing)).
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, that exactly the ops `run` takes have a

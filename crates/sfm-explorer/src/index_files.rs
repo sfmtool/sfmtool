@@ -108,8 +108,8 @@ impl AppState {
     }
 
     /// What makes `id`'s index files, as the sentence ending a refusal that
-    /// wants them, with `made` the words for what the build makes there (`them`,
-    /// `both`, `one`).
+    /// wants them, with `made` the words for what the build makes there (`both`,
+    /// `one`).
     ///
     /// Every refusal that names the build as its remedy ends on this, so they
     /// agree. It names the **first** step missing: when no image has a `.sift`

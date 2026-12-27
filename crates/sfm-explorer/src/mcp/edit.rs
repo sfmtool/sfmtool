@@ -418,19 +418,29 @@ pub(super) fn move_camera_image(
     edited(state, id, |state| state.move_camera(image, &pose))
 }
 
-/// `resect_camera_image`: the resection landed as the node's next version.
-///
-/// The step the image menu's `Resect Image` takes, so a node whose workspace
-/// has no cluster patches of its images is refused in the state's own words, which are the
-/// greyed entry's.
+/// `resect_camera_image`: start the resection of the image, the step the image
+/// menu's `Resect Image` takes, and answer as [`run_op`] does.
 pub(super) fn resect_camera_image(
     state: &mut AppState,
     label: &str,
     selector: &CameraImageSel,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(label))?;
-    let image = resolve_camera_image(state, id, selector)?;
-    edited(state, id, |state| state.resect_image(id, image.index()))
+) -> super::Outcome {
+    let resolved = resolve_reconstruction(state, Some(label))
+        .and_then(|id| resolve_camera_image(state, id, selector));
+    let image = match resolved {
+        Ok(image) => image,
+        Err(error) => return super::Outcome::Done(Err(error)),
+    };
+    let since = state.action_log.revision();
+    match state.start_resect_image(image) {
+        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
+        Ok(task) => started_or(
+            state,
+            Some(task),
+            super::Answer::Version(image.recon),
+            |state| unchanged_reply(state, image.recon, since),
+        ),
+    }
 }
 
 /// `add_camera_image_to_tracks`: start adding the image to the tracks it
@@ -896,15 +906,15 @@ pub(super) fn started_or(
     answer: super::Answer,
     fallback: impl FnOnce(&AppState) -> JsonReply,
 ) -> super::Outcome {
-    let (operation, label, queued) = match started.and_then(|id| state.task(id)) {
-        Some(TaskState::Running(task)) => (task.operation, &task.label, task.started),
-        Some(TaskState::Waiting(task)) => (task.operation, &task.label, task.queued),
+    let (operation, queue, label, queued) = match started.and_then(|id| state.task(id)) {
+        Some(TaskState::Running(task)) => (task.operation, task.queue, &task.label, task.started),
+        Some(TaskState::Waiting(task)) => (task.operation, task.queue, &task.label, task.queued),
         Some(TaskState::Finished(_)) | None => return super::done(fallback(state)),
     };
     super::Outcome::Deferred(Deferred::Background(BackgroundReply {
         operation_id: started.expect("a task was found"),
         operation_name: operation.name,
-        queue: operation.queue,
+        queue,
         answer,
         label: label.clone(),
         queued,

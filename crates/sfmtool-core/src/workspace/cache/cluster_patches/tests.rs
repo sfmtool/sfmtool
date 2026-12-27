@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The cluster patches a workspace cache finds, loads and builds: which
-//! reconstructions and which changes of the workspace find a file, and what is
-//! read again.
+//! reconstructions and which changes of the workspace find a file, what is read
+//! again, and what a request builds and leaves.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use super::super::{WorkspaceCacheOptions, WorkspaceCacheStats};
+use super::super::{
+    WorkspaceCacheOptions, WorkspaceCacheStats, BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE,
+};
 use super::*;
 use crate::bench::cluster_patches::tests::{index_of, scene};
+use crate::bench::SIFT_INDEX_DIR_NAME;
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
-use crate::progress::Event;
+use crate::progress::{Event, Level};
 use crate::workspace::WORKSPACE_FILE_NAME;
 
 const SIZE: (u32, u32) = (120, 90);
@@ -37,7 +41,7 @@ fn look(cache: &WorkspaceCache, recon: &SfmrReconstruction) -> Found {
 
 #[track_caller]
 fn load(cache: &WorkspaceCache, recon: &SfmrReconstruction) -> Arc<MatchesData> {
-    match cache.cluster_patches(recon, &Progress::none()) {
+    match cache.read_cluster_patches(recon, &Progress::none()) {
         Ok(Ok(data)) => data,
         Ok(Err(absent)) => panic!("no cluster patches: {absent:?}"),
         Err(error) => panic!("{error}"),
@@ -153,25 +157,267 @@ fn a_loaded_file_is_shared_until_the_file_changes() {
     assert!(!Arc::ptr_eq(&again, &load(&cache, &recon)));
 
     std::fs::write(&built.path, b"not an archive").unwrap();
-    match cache.cluster_patches(&recon, &Progress::none()) {
+    match cache.read_cluster_patches(&recon, &Progress::none()) {
         Err(WorkspaceCacheError::ClusterPatches { path, .. }) => assert_eq!(path, built.path),
         _ => panic!("a damaged file is an error"),
     }
     std::fs::remove_file(&built.path).unwrap();
-    let gone = cache.cluster_patches(&recon, &Progress::none()).unwrap();
+    let gone = cache
+        .read_cluster_patches(&recon, &Progress::none())
+        .unwrap();
     assert_eq!(gone.err(), Some(SiftIndexAbsent::NotBuilt));
 }
 
-/// A request builds nothing where the file is missing, though the cache builds
-/// a missing index.
+/// A read builds nothing where the file is missing, though the cache builds what
+/// its requests miss.
 #[test]
-fn a_request_for_missing_cluster_patches_writes_nothing() {
+fn a_read_of_missing_cluster_patches_writes_nothing() {
     let (dir, recon) = scene(SIZE);
     let cache = cache_of(&recon);
     index_of(&recon);
-    let answer = cache.cluster_patches(&recon, &Progress::none()).unwrap();
-    assert_eq!(answer.err(), Some(SiftIndexAbsent::NotBuilt));
+    let answer = cache.read_cluster_patches(&recon, &Progress::none());
+    assert_eq!(answer.unwrap().err(), Some(SiftIndexAbsent::NotBuilt));
     assert!(!dir.path().join(CLUSTER_PATCHES_DIR_NAME).exists());
+}
+
+/// What a request reported: the phases at its top, the statuses and the warnings.
+#[derive(Debug, Default)]
+struct Reported {
+    phases: Vec<String>,
+    statuses: Vec<String>,
+    warnings: Vec<String>,
+}
+
+type Answer = Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError>;
+
+/// Ask for the cluster patches, cancelling as the phase `cancel_at` opens, at any
+/// depth.
+fn request_cancelled_at(
+    cache: &WorkspaceCache,
+    recon: &SfmrReconstruction,
+    cancel_at: Option<&str>,
+) -> (Answer, Reported) {
+    let (reported, flag) = (Mutex::new(Reported::default()), AtomicBool::new(false));
+    let sink = |event: Event<'_>| {
+        let mut reported = lock(&reported);
+        match event {
+            Event::Enter { phase, depth } => {
+                if Some(phase) == cancel_at {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                if depth == 0 {
+                    reported.phases.push(phase.to_owned());
+                }
+            }
+            Event::Status { text } => reported.statuses.push(text.to_owned()),
+            Event::Message {
+                level: Level::Warn,
+                text,
+                ..
+            } => reported.warnings.push(text.to_owned()),
+            _ => {}
+        }
+    };
+    let answer = cache.cluster_patches(recon, &Progress::to(&sink).cancelled_by(&flag));
+    (answer, reported.into_inner().unwrap())
+}
+
+fn request(cache: &WorkspaceCache, recon: &SfmrReconstruction) -> (Answer, Reported) {
+    request_cancelled_at(cache, recon, None)
+}
+
+/// The files of the workspace that a cache builds, each with its state: the
+/// `.sift` files, the indexes and the cluster patches.
+fn cached_files(recon: &SfmrReconstruction) -> [Vec<Stamp>; 3] {
+    let in_directory = |name: &str, extension: &str| {
+        let entries = std::fs::read_dir(recon.workspace_dir.join(name));
+        (entries.into_iter().flatten())
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == extension))
+            .map(|path| stamp(&path))
+            .collect()
+    };
+    let sift = (0..recon.image_set.images.len())
+        .map(|image| stamp(&recon.sift_path_for_image(image)))
+        .filter(Option::is_some);
+    [
+        sift.collect(),
+        in_directory(SIFT_INDEX_DIR_NAME, "kdf"),
+        in_directory(CLUSTER_PATCHES_DIR_NAME, "matches"),
+    ]
+}
+
+fn remove_files(recon: &SfmrReconstruction, directory: &str) {
+    std::fs::remove_dir_all(recon.workspace_dir.join(directory)).unwrap();
+}
+
+/// A request builds the features, the index and the cluster patches that are
+/// missing, in that order, and nothing that is there. Where the cluster patches are
+/// there, a missing index is not built.
+#[test]
+fn a_request_builds_what_is_missing_and_nothing_else() {
+    let (_dir, recon) = scene(SIZE);
+    let cache = cache_of(&recon);
+    let would = |expected: bool| {
+        let builds = cache.would_build_cluster_patches(&recon, &Progress::none());
+        assert_eq!(builds, expected);
+    };
+    let counts = || cached_files(&recon).map(|files| files.len());
+
+    // The fixture has the features of three of its four images.
+    assert_eq!(counts(), [3, 0, 0]);
+    would(true);
+    let (answer, reported) = request(&cache, &recon);
+    let data = answer.unwrap().expect("built");
+    assert_eq!(data.image_names.len(), 4);
+    let find = FIND_CLUSTER_PATCHES_PHASE;
+    let (index, patches) = (BUILD_SIFT_INDEX_PHASE, BUILD_CLUSTER_PATCHES_PHASE);
+    assert_eq!(
+        reported.phases,
+        [find, BUILD_SIFT_FEATURES_PHASE, index, patches]
+    );
+    let building = "Building the cluster patches of 4 images".to_owned();
+    assert!(reported.statuses.contains(&building), "{reported:?}");
+    assert_eq!(reported.statuses.last().unwrap(), "");
+    assert_eq!(reported.warnings, [""; 0]);
+    assert_eq!(counts(), [4, 1, 1]);
+
+    would(false);
+    let before = cached_files(&recon);
+    let (answer, reported) = request(&cache, &recon);
+    assert!(Arc::ptr_eq(&data, &answer.unwrap().unwrap()));
+    assert_eq!(reported.phases, [find]);
+    assert_eq!(reported.statuses, [""; 0]);
+    assert_eq!(cached_files(&recon), before);
+
+    remove_files(&recon, SIFT_INDEX_DIR_NAME);
+    would(false);
+    let (answer, reported) = request(&cache, &recon);
+    assert!(Arc::ptr_eq(&data, &answer.unwrap().unwrap()));
+    assert_eq!((reported.phases, counts()), (vec![find.into()], [4, 0, 1]));
+
+    remove_files(&recon, CLUSTER_PATCHES_DIR_NAME);
+    would(true);
+    let (answer, reported) = request(&cache, &recon);
+    answer.unwrap().expect("built");
+    assert_eq!(reported.phases, [find, index, patches]);
+
+    remove_files(&recon, CLUSTER_PATCHES_DIR_NAME);
+    let (answer, reported) = request(&cache, &recon);
+    answer.unwrap().expect("built");
+    assert_eq!(reported.phases, [find, patches]);
+    assert_eq!(counts(), [4, 1, 1]);
+}
+
+/// A cache that may not build writes nothing, says why, and would not build.
+#[test]
+fn a_request_of_a_cache_that_may_not_build_writes_nothing() {
+    let (_dir, recon) = scene(SIZE);
+    let options = WorkspaceCacheOptions {
+        build_missing: false,
+        ..WorkspaceCacheOptions::default()
+    };
+    let photographs = Arc::new(PhotographCache::new(PhotographCacheOptions::default()));
+    let cache = WorkspaceCache::new(&recon.workspace_dir, photographs, options);
+    let (answer, reported) = request(&cache, &recon);
+    assert_eq!(answer.unwrap().err(), Some(SiftIndexAbsent::NotBuilt));
+    assert_eq!(reported.phases, [FIND_CLUSTER_PATCHES_PHASE]);
+    assert!(!cache.would_build_cluster_patches(&recon, &Progress::none()));
+    assert_eq!(cached_files(&recon).map(|files| files.len()), [3, 0, 0]);
+}
+
+/// A cancelled request keeps the files that were finished and leaves no partial
+/// one, and the next builds the rest alone.
+#[test]
+fn a_cancelled_request_keeps_the_files_it_finished() {
+    let (_dir, recon) = scene(SIZE);
+    let cache = cache_of(&recon);
+    let every_file = |directory: &str| {
+        let entries = std::fs::read_dir(recon.workspace_dir.join(directory));
+        entries.map_or(0, Iterator::count)
+    };
+    for (cancel_at, kept) in [
+        (BUILD_SIFT_FEATURES_PHASE, [3, 0, 0]),
+        ("build forest", [4, 0, 0]),
+        ("cluster features", [4, 1, 0]),
+        ("refine patches", [4, 1, 0]),
+    ] {
+        let (answer, _) = request_cancelled_at(&cache, &recon, Some(cancel_at));
+        let error = answer.expect_err(cancel_at);
+        assert_eq!(error, WorkspaceCacheError::Cancelled, "{cancel_at}");
+        let files = cached_files(&recon).map(|files| files.len());
+        assert_eq!(files, kept, "{cancel_at}");
+        assert_eq!(every_file(CLUSTER_PATCHES_DIR_NAME), 0, "{cancel_at}");
+    }
+    let (answer, reported) = request(&cache, &recon);
+    answer.unwrap().expect("built");
+    let phases = [FIND_CLUSTER_PATCHES_PHASE, BUILD_CLUSTER_PATCHES_PHASE];
+    assert_eq!(reported.phases, phases);
+}
+
+/// Where only the file of the cluster patches cannot be written, a request answers
+/// those it made; where the index cannot be, there are none. Each is warned of. A
+/// file in the place of a directory stands for a workspace that cannot be written.
+#[test]
+fn a_request_in_a_workspace_that_cannot_be_written_warns() {
+    let (dir, recon) = scene(SIZE);
+    let cache = cache_of(&recon);
+    let in_the_way = |name: &str| std::fs::write(dir.path().join(name), b"").unwrap();
+    let one_warning = |reported: &Reported, says: &str| {
+        let [warning] = &reported.warnings[..] else {
+            panic!("{reported:?}");
+        };
+        assert!(warning.contains(says), "{warning}");
+    };
+    in_the_way(SIFT_INDEX_DIR_NAME);
+    let (answer, reported) = request(&cache, &recon);
+    assert_eq!(answer.unwrap().err(), Some(SiftIndexAbsent::NotWritable));
+    one_warning(&reported, SIFT_INDEX_DIR_NAME);
+
+    std::fs::remove_file(dir.path().join(SIFT_INDEX_DIR_NAME)).unwrap();
+    in_the_way(CLUSTER_PATCHES_DIR_NAME);
+    let (answer, reported) = request(&cache, &recon);
+    let made = answer.unwrap().expect("made");
+    one_warning(&reported, CLUSTER_PATCHES_DIR_NAME);
+    assert_eq!(cache.stats().loaded_cluster_patches, 0);
+
+    std::fs::remove_file(dir.path().join(CLUSTER_PATCHES_DIR_NAME)).unwrap();
+    let read = request(&cache, &recon).0.unwrap().expect("built");
+    let status = |data: &MatchesData| data.cluster_patches.as_ref().unwrap().member_status.clone();
+    let positions = |data: &MatchesData| data.clusters.as_ref().unwrap().member_positions.clone();
+    assert!(!status(&made).is_empty());
+    assert_eq!(status(&made), status(&read));
+    assert_eq!(positions(&made), positions(&read));
+}
+
+/// The range a caller is left with, and that a bar that reaches its end is whole,
+/// whichever builds the request makes.
+#[test]
+fn a_build_of_cluster_patches_takes_most_of_the_bar_and_a_find_none() {
+    let (_dir, recon) = scene(SIZE);
+    let cache = cache_of(&recon);
+    let left_at = || {
+        let fraction = Mutex::new(0.0);
+        let sink = |event: Event<'_>| {
+            if let Event::Fraction { of_whole } = event {
+                *lock(&fraction) = of_whole;
+            }
+        };
+        let progress = Progress::to(&sink);
+        let answer = cache.cluster_patches_and_rest(&recon, &progress);
+        let (answer, rest) = answer.unwrap();
+        assert!(answer.is_ok());
+        let built_to = *lock(&fraction);
+        rest.set_fraction(0.0);
+        let start = *lock(&fraction);
+        rest.set_fraction(1.0);
+        assert_eq!(*lock(&fraction), 1.0);
+        (built_to, start)
+    };
+    assert_eq!(left_at(), (BUILD_SHARE, BUILD_SHARE));
+    assert_eq!(left_at(), (0.0, 0.0));
+    remove_files(&recon, CLUSTER_PATCHES_DIR_NAME);
+    assert_eq!(left_at(), (BUILD_SHARE, BUILD_SHARE));
 }
 
 /// A file with a name that is not its own is warned of by the first look, and

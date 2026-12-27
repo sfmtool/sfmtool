@@ -213,9 +213,7 @@ By the [interaction rules](interaction-rules.md):
 - **Click a row or a bin**: G1 for an image, through `AppState::click_image`. A
   bin selects its first image by value, and further clicks step through the bin.
 - **Double-click a row**: G2, camera view through the image.
-- **Right-click a row**: G3 and G8, the image menu (`image_menu::show`). As it
-  opens, the viewer looks for the node's index files, which *Resect Image* goes
-  by ([sift-index.md](sift-index.md#when-it-is-looked-for-again)).
+- **Right-click a row**: G3 and G8, the image menu (`image_menu::show`).
 - **Hover a row or a bin**: G6. It sets the hovered image, for a bin the one a
   click would select, and clears the hovered point. The row of an image selected
   or hovered elsewhere is drawn so here.
@@ -255,8 +253,7 @@ the figures of images with and without a record and a known error, and the
 connected sets' order; the identity model's two lines and no row; the header and
 the cells; the order for each kind of heading, with the uncalibrated image last;
 one connected set at a time and the dropdown; a row's click, double-click and
-Ctrl double-click, and a right click, which reports the menu opening on that
-frame alone; a click on a greyed entry of that menu, which leaves it up, and on
+Ctrl double-click, and a right click, which selects nothing; a click on a greyed entry of that menu, which leaves it up, and on
 a live one, which closes it; a click on a bin that leaves the scroll alone, and a selection
 made elsewhere that moves it once; a sideways scroll in a narrow panel, which
 moves the numbers' columns and nothing else, and one in a panel that pins *Img*

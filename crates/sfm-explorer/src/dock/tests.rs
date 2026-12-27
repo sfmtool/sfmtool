@@ -425,13 +425,11 @@ fn a_row_menu_that_opens_asks_again_for_sift_files_to_index() {
     state.finish_background_tasks();
 }
 
-/// Track View's row menu offers the search or the builds, and the image menu of
-/// the Image Browser and of a frustum greys *Resect Image*, by the index files.
-/// A `.sift` file put back while the panels are up is not seen by a frame. The
-/// menu that opens then sees it, and a frame that goes on showing the menu does
-/// not look again.
+/// Track View's row menu offers the search or the builds by the index files. A
+/// `.sift` file put back while the panel is up is not seen by a frame. The menu that
+/// opens then sees it, and a frame that goes on showing the menu does not look again.
 #[test]
-fn a_menu_that_opens_looks_for_the_index_files() {
+fn a_row_menu_that_opens_looks_for_the_index_files() {
     use crate::index_files::IndexFileState::{Current, None as Absent};
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
@@ -441,78 +439,33 @@ fn a_menu_that_opens_looks_for_the_index_files() {
     let states = |state: &AppState| (state.sift_index_state(id), state.cluster_patches_state(id));
     assert_eq!(states(&state), (Current, Current), "test setup");
 
-    type Show = fn(&mut TabContext<'_>, &mut egui::Ui);
-    let panels: [(&str, Show); 3] = [
-        ("Track View", |tabs, ui| tabs.show_track_view(ui)),
-        ("Image Browser", |tabs, ui| tabs.show_image_browser(ui)),
-        ("3D Viewer", |tabs, ui| tabs.show_viewer_3d(ui)),
-    ];
-    for (name, show) in panels {
-        let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
-        std::fs::rename(&sift, &aside).unwrap();
-        state.look_for_index_files(id);
-        std::fs::rename(&aside, &sift).unwrap();
-        let mut texts = Vec::new();
-        for _ in 0..3 {
-            texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
-        }
-        assert_eq!(state.sift_index_state(id), Absent, "{name}: a frame looked");
-
-        let at = match name {
-            // A row of the table, by the name of the image it is of.
-            "Track View" => {
-                let row = texts.iter().find(|t| t.text == "image_000.jpg");
-                row.expect("a row is drawn").rect.center()
-            }
-            "Image Browser" => {
-                let first = crate::image_browser::thumbnail_id(0);
-                let rect = panels.image_browser.hit_rect(first);
-                rect.expect("a thumbnail is drawn").center()
-            }
-            _ => frame_input().screen_rect.unwrap().center(),
-        };
-        let input = right_click_at(at);
-        panels.frame(&mut state, &mut track_view, input, show);
-        if name == "3D Viewer" {
-            // What the GPU's read at the click's pixel says is there.
-            let pixel = panels.viewer_3d.readback_pixel().expect("a click waits");
-            let frustum = crate::scene_renderer::PickTarget::Image(ImageRef::new(id, 0));
-            panels.viewer_3d.pick_read(pixel, Some(frustum));
-            panels.frame(&mut state, &mut track_view, frame_input(), show);
-        }
-        assert_eq!(states(&state), (Current, Current), "{name}: no look");
-
-        std::fs::rename(&sift, &aside).unwrap();
-        let mut texts = Vec::new();
-        for _ in 0..2 {
-            texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
-        }
-        std::fs::rename(&aside, &sift).unwrap();
-        assert_eq!(states(&state), (Current, Current), "{name}: a second look");
-        let entry = match name {
-            "Track View" => "Find matches by SIFT query",
-            _ => crate::image_menu::ENTRIES[0].1,
-        };
-        let drawn = texts.iter().any(|t| t.text == entry);
-        assert!(drawn, "{name}: the menu does not offer {entry}");
-    }
-
-    // The Colour Model panel's rows open the image menu too. This node's model
-    // is the identity, which has no row to click, so what a click reports is
-    // applied here; `colour_model_panel/tests.rs` clicks one.
+    let show = |tabs: &mut TabContext<'_>, ui: &mut egui::Ui| tabs.show_track_view(ui);
+    let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
     std::fs::rename(&sift, &aside).unwrap();
     state.look_for_index_files(id);
     std::fs::rename(&aside, &sift).unwrap();
-    for (menu_opened, index) in [(false, Absent), (true, Current)] {
-        let response = ColourModelResponse {
-            menu_opened,
-            ..Default::default()
-        };
-        with_tabs(&mut state, &mut TrackView::new(), |tabs, ui| {
-            tabs.apply_colour_model_response(ui, id, response)
-        });
-        assert_eq!(state.sift_index_state(id), index, "opened: {menu_opened}");
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
     }
+    assert_eq!(state.sift_index_state(id), Absent, "a frame looked");
+
+    // A row of the table, by the name of the image it is of.
+    let row = texts.iter().find(|t| t.text == "image_000.jpg");
+    let input = right_click_at(row.expect("a row is drawn").rect.center());
+    panels.frame(&mut state, &mut track_view, input, show);
+    assert_eq!(states(&state), (Current, Current), "no look");
+
+    std::fs::rename(&sift, &aside).unwrap();
+    let mut texts = Vec::new();
+    for _ in 0..2 {
+        texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
+    }
+    std::fs::rename(&aside, &sift).unwrap();
+    assert_eq!(states(&state), (Current, Current), "a second look");
+    let entry = "Find matches by SIFT query";
+    let drawn = texts.iter().any(|t| t.text == entry);
+    assert!(drawn, "the menu does not offer {entry}");
 }
 
 /// The toolbar's *Normal With Settings...* opens the settings dialog on the

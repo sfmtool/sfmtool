@@ -208,7 +208,7 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Edit | — | User / MCP | `Added observation of point {index} in {image} ({label}): ZNCC {z}, {d} px from the click ({from} → {to})` |
 | Edit | — | User / MCP | `Created point in {image} ({label}), radius {r} px ({from} → {to})` |
 | Edit | — | User / MCP | `Removed observation of point {index} in {image} ({label}): {n} observations left ({from} → {to})` — or `one observation left, so the point is a bearing at infinity`, or `the point had no other observation and is deleted` |
-| Edit | — | User / MCP | `Resected {image} ({label}): {n} pts, inliers {k}/{n} ({f}), rotation {deg}°, translation {d} (scene-scale), {m} re-triangulated ({from} → {to})`, or `Resect {image} in {label} refused: {reason}` — **failed** |
+| Edit | — | User / MCP | `Resected {image} ({label}): {n} pts, inliers {k}/{n} ({f}), rotation {deg}°, translation {d} (scene-scale), {m} re-triangulated ({from} → {to})`, or `Resect image of {label} refused: {reason}` — **failed** — or `Resect image of {label} cancelled` |
 | Edit | — | User / MCP | `Bundle adjusted {label}: {i} images, {p} points, {o} observations, median residual {before} → {after} px ({from} → {to})`, then the passes' clause, `, settled after {k} passes at a noise level of {σ} px` and the counts of what they set aside and the stuck and unconstrained images, after the residuals, and `, focal {f0} → {f1}` when the focal was released; the breakdown lists the set-aside observations and points and the stuck and unconstrained images ([edits/bundle-adjust.md](edits/bundle-adjust.md) § "The Action Log") |
 | Edit | — | User / MCP | `Moved camera {image} ({label}): {deg} deg, {translation}`, the translation in scene units where the value has a scale for them, with `, {n} points re-solved` when any were and `, residual {before} → {after} px` when the value carries keypoints, then ` ({from} → {to})` |
 | Edit | — | User / MCP | `Undo: {what the version was labelled} ({from} → {to})` |
@@ -751,8 +751,8 @@ coalescing, with the exceptions named above (a multi-field
   scrape of the status field to recover a load error. The catalogue's
   `Failed to load` row is the GUI caller's text;
   the `Align … failed` row is logged by the method itself because no MCP tool
-  calls it, and the `Resect … refused` row because the resection owns the
-  vocabulary of what it refused, which is why the drain writes no second row
+  calls it, and the `Resect image of … refused` row because the state words the
+  refusal of every op, which is why the drain writes no second row
   over it.
 
 `get_scene` reports `status_message` from `AppState::status_message()`. Its
@@ -777,7 +777,7 @@ same buffer the panel draws, on the same thread.
   seams are these. `AppState` mutating methods: the open's `append_opened`,
   `close_node`, `close_all`, `select_recon`, `select_camera`, `select_image`,
   `select_point`, `clear_selection`, `deselect_point`, `set_solo`, `align_node`,
-  `resect_image`, `reset_node_transform`, plus the demo load's landing. `Viewer3D`'s
+  `start_op`, `reset_node_transform`, plus the demo load's landing. `Viewer3D`'s
   two camera-view *entries*, `enter_camera_view` and
   `animated_switch_camera_view`, which take the log as an argument — the node
   and the scene are borrowed out of the same `AppState` for the whole call, so
