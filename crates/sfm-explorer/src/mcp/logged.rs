@@ -347,9 +347,9 @@ impl Command {
     /// node no longer holds. It is here for that, which is the same drop the
     /// lock's own commit makes in the window.
     ///
-    /// The bundle adjustment is **not** here, though it renumbers as hard as
-    /// anything does: it runs in the background, so the node it renumbers has
-    /// not been renumbered yet when this is read. The frame drops those caches
+    /// The bundle adjustment and the resection are **not** here, though they
+    /// renumber as hard as anything does: they run in the background, so the node
+    /// has not been renumbered yet when this is read. The frame drops those caches
     /// when the version actually lands, off `Polled::installed`.
     pub(super) fn renumbers(&self) -> Option<&str> {
         match self {
@@ -372,10 +372,6 @@ impl Command {
                 ..
             }
             | Command::MoveCameraImage {
-                reconstruction_label,
-                ..
-            }
-            | Command::ResectCameraImage {
                 reconstruction_label,
                 ..
             }

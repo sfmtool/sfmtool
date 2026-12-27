@@ -414,13 +414,13 @@ impl WorkspaceCache {
             self.look_for_sift_index(recon, &phase).found?
         };
         let mut rest = *progress;
-        if self.shared.options.build_missing {
-            if needs_extraction(recon, progress) || matches!(found, Err(SiftIndexAbsent::NotBuilt))
-            {
-                let [building, left] = progress.split([share, 1.0 - share]);
-                found = self.build_missing(recon, &building)?;
-                rest = left;
-            }
+        let builds = self.shared.options.build_missing
+            && (needs_extraction(recon, progress)
+                || matches!(found, Err(SiftIndexAbsent::NotBuilt)));
+        if builds {
+            let [building, left] = progress.split([share, 1.0 - share]);
+            found = self.build_missing(recon, &building)?;
+            rest = left;
         }
         let index = match found {
             Ok(index) => index,
