@@ -37,7 +37,8 @@ _FLOW_OPTIONS = (
     "--colmap-dir",
     "colmap_dir",
     type=click.Path(file_okay=False),
-    help="Directory for the COLMAP database and intermediate files.",
+    help="Directory to keep the COLMAP database and intermediate files in. "
+    "It must be new or empty. Default: a temporary directory.",
 )
 @click.option(
     "--max-features",

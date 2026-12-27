@@ -7,6 +7,7 @@ import textwrap
 from pathlib import Path
 from typing import NamedTuple
 
+from ._output_directory import require_new_or_empty_directory
 from ._path_summary import summarize_path_list
 from ._sfmtool.fileio import read_matches_metadata
 from ._workspace import load_workspace_config
@@ -25,6 +26,13 @@ class SolveInputs(NamedTuple):
     has_rig: bool
     workspace_dir: Path
     features: dict
+
+
+def require_new_colmap_dir(colmap_dir: Path) -> None:
+    """Raise `ValueError` when `colmap_dir` exists and holds anything."""
+    require_new_or_empty_directory(
+        colmap_dir, command="sfm solve --colmap-dir", argument="with --colmap-dir"
+    )
 
 
 def prepare_solve_inputs(
@@ -49,7 +57,11 @@ def prepare_solve_inputs(
     workspace's current one after `sfm ws init --force`, and the workspace's
     otherwise. The reconstruction records it, and reads its `.sift` files
     from its folder.
+
+    Raises `ValueError`, before any other work, when `colmap_dir` holds
+    anything: the solve writes its database and the mapper's models there.
     """
+    require_new_colmap_dir(Path(colmap_dir))
     if matches_file is not None:
         db_path, image_dir, image_paths, has_rig = _setup_for_sfm_from_matches(
             matches_file,

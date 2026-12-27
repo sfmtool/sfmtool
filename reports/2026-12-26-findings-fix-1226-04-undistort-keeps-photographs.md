@@ -126,6 +126,14 @@ already refuse an output directory that is not empty, the second unless
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-26): **Done** — `sfm to-colmap-db` builds the database in a
+> temporary directory beside its output and moves it there when it is complete,
+> from a `.sfmr` as from a `.matches` file, so it changes no other file and a
+> failure leaves an existing output as it was. It refuses an output beside which
+> SQLite's `-wal`, `-shm` or `-journal` file of that name exists. `sfm solve
+> --colmap-dir` writes only to a directory that is new or empty and refuses any
+> other before any work. Branch `fix-1226-08-colmap-database-kept`._
+
 **`sfm align` and `sfm to-colmap-bin` replace files already in their output directory**
 
 - **Location:** [`src/sfmtool/align/multi.py`](../src/sfmtool/align/multi.py),

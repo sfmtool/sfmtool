@@ -34,6 +34,30 @@ sfm to-colmap-db <INPUT_PATH> <DATABASE.db> [OPTIONS...]
 required positional argument (matching the positional `OUTPUT` convention of
 `to-colmap-bin` and `to-nerfstudio`).
 
+## The Output Database
+
+The command writes the database at the output path and changes no other file
+beside it. Its only other output is the `.sift` files and mipmaps that a
+`.sfmr` input can need ([From `.sfmr`](#from-sfmr)). Directories of the path
+that do not exist are made. A database already at the path is replaced.
+
+The database is built in a temporary directory beside the output path and moved
+there once it is complete, so a command that fails or is interrupted leaves an
+existing database as it was, and removes the temporary directory and any
+directories it made. When the move is refused, as on Windows while another
+program has the existing database open, the command fails and says so.
+
+SQLite keeps files of its own beside a database that is open, named after it
+with `-wal`, `-shm` or `-journal` added, and they stay when a program ends
+without closing it, or only read it. SQLite would apply the old changes in a
+`-wal` or `-journal` file left beside a new database of the same name, and
+would delete a `-shm` file. So the command stops before it builds anything when
+such a file of the output path exists, naming it, and does not delete it. It
+also stops when the output path is a directory or is below a file.
+
+The code is `database_for_output` in
+[`colmap/db_output.py`](../../../src/sfmtool/colmap/db_output.py).
+
 ## Options
 
 | Option | Type | Default | Description |

@@ -68,7 +68,7 @@ Exactly one is required:
 |--------|------|---------|-------------|
 | `--seed / -s` | int | | Random seed for reproducibility |
 | `--output / -o` | path | auto | Output `.sfmr` file path of the largest model; without it each model gets a generated name, of the date and a counter, in the `--sfmr-dir` directory (see [Outputs and Multiple Models](#outputs-and-multiple-models)) |
-| `--colmap-dir` | path | temporary | Directory for the COLMAP database and intermediates. Without it they go in a temporary directory that is deleted when the command ends. With `--seq-overlap`, each window uses a `solve_NNN/` subdirectory of it (`solve_001/`, …), or a temporary directory of its own when it is not given |
+| `--colmap-dir` | path | temporary | Directory to keep the COLMAP database and intermediates in, [new or empty](#the---colmap-dir-directory-is-new-or-empty). Without it they go in a temporary directory that is deleted when the command ends. With `--seq-overlap`, each window uses a `solve_NNN/` subdirectory of it (`solve_001/`, …), or a temporary directory of its own when it is not given |
 | `--sfmr-dir` | path | `<workspace>/sfmr` | Directory for generated `.sfmr` names, `sfmr/` in the workspace's directory when not given; unused with `--output` |
 | `--seq-overlap` | string | | Sequential overlap mode: `WINDOW,OVERLAP` (e.g., `100,20`) |
 | `--refine-rig / --no-refine-rig` | bool | `true` | Refine sensor-from-rig poses in bundle adjustment |
@@ -86,6 +86,22 @@ it, either is a `UsageError`, as in `sfm match`. `--flow-match` itself cannot
 be combined with a `.matches` input
 ([From a `.matches` file](#from-a-matches-file)) or with `--seq-overlap`
 ([Sequential overlap mode](#sequential-overlap-mode)).
+
+### The `--colmap-dir` directory is new or empty
+
+A solve writes `database.db`, the mapper's models in `reconstruction/0/`,
+`reconstruction/1/` and so on, and, for some matching modes, a list of image
+pairs into the directory, and leaves them there. No other command needs them:
+they are for a person to look at or to use with COLMAP. So that a solve replaces
+no file, the directory must be missing or empty. One that holds anything stops
+the command before it extracts or matches any feature, with a message that names
+what the directory holds. With `--seq-overlap` the rule is for the whole
+directory, checked before the first window.
+
+A second solve into the same directory is therefore refused, also when the
+first one failed after it wrote something there: give each solve a directory of
+its own, or delete the old one first. Without the option, each solve has a new
+temporary directory, so a solve can be repeated.
 
 ## Input Modes
 
