@@ -66,13 +66,14 @@ link to nothing, a name the system refuses (too long or, on Windows, with a
 character such as `*`) and, on Windows, a read-only file. A link to a directory
 is refused too, by choice: a writer that moves its finished file into place
 could replace the link, but who names one means the directory. Any other link
-at the path itself is accepted, whatever it names. For a directory, they are a
-file or a link to nothing, a path below one, and a refused name.
+at the path itself is accepted, whatever it names. For a directory, the
+paths refused are a file or a link to nothing, a path below one, and a name the
+system refuses.
 
 A path that may still fail is accepted, such as one in a directory the user may
-not write in. So is a name within 28 characters of the longest the system
-takes, though the `.sfmr`, `.matches` and `.camrig` writers then fail, since
-they add that many characters for a temporary file.
+not write in. So is a name fewer than 28 characters shorter than the longest
+the system takes, though the `.sfmr`, `.matches` and `.camrig` writers then
+fail, since they add that many characters for a temporary file.
 
 `OutputFile` is the type of the output path of `sfm cluster-patches`,
 `densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `panorama`,

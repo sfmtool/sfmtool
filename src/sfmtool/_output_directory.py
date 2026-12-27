@@ -12,8 +12,8 @@ holds. ``require_files_absent`` compares files only to mark an input in its
 message.
 
 Each check resolves the path first: on Linux ``new/../out`` is missing while
-``new`` is, until the command makes ``new``, and then names ``out``. Messages
-show the path as it was given.
+``new`` is, until the command makes ``new``, and then names ``out``. A link at an
+output file's own path is not followed. Messages show the path as it was given.
 
 No check looks for the mark of an earlier output, to replace that alone: an
 interrupted run may not have written the mark, and a finished output does not
@@ -38,7 +38,8 @@ def _nearest_parent(path: Path) -> Path | None:
 
 def _resolved(path: Path) -> Path:
     """``path`` with its parent resolved. A link at ``path`` itself stays, since a
-    file written there replaces the link and leaves what it names alone."""
+    writer that moves a finished file into place replaces the link and leaves what
+    it names alone."""
     path = Path(path)
     if path.name == "..":
         return path.resolve()
