@@ -368,7 +368,8 @@ smaller index first at equal distances. A subset with fewer fitting images gives
 all it has. An image of the subset that is not classed fitting carries no other,
 since its own motion is not to be trusted, and an image outside the subset does
 not either: at a pose the refinement calls fitting it can still be wrong, and
-near an image that could not be placed it often is
+on a large capture carrying by such images too leaves some over 5° off that the
+subset's own do not
 ([measurements](image-subset-adjustment-measurements.md#the-carried-poses)).
 
 **The motion.** For a neighbour `j` with rotation `R₀`, centre `c₀` before and
@@ -399,19 +400,27 @@ fitting image, `s` is 1. Where no image of the subset ended fitting there is no
 motion: the images have the pose they were given, and `carried` is empty. A
 cancelled call carries nothing.
 
-**Why these choices.** Leaving the given pose untouched is simpler and has the
-shortest tail on a large capture, but is about twice as far off at the median
-there and worse than carrying on the four small captures. The count of
-neighbours changes little from 5 to 15. Keeping a stuck pose that lies near the
-carried one improves the median and brings back part of the tail
-([measurements](image-subset-adjustment-measurements.md#the-carried-poses)).
+**Why these choices.** Leaving the given pose untouched is simpler and leaves as
+few images far off, but the median image is then 1.2 and 1.4 times as far off on
+two draws of a drift over a 12,310-image capture, and 1.4 times on the four
+test-data captures. The count of neighbours changes little from 5 to 15. Keeping
+a stuck pose that lies near the carried one is nearer at the median on the
+test-data captures, where it leaves more images far off, and hardly nearer on
+the large one
+([measurements](image-subset-adjustment-measurements.md#the-rules-compared)).
 
 **What it gives up.** A stuck pose is often near its place, and there a carried
 one can be further off: it is no better than the start was relative to its
-neighbours. From a start whose images are each off by about 2°, independently
-or by a drift, the median stuck image is further off carried than as its
-refinement left it, while far fewer are badly off. A carried pose is a start for a
-later adjustment and not a placement, which is why `carried` names those images.
+neighbours. On the test-data captures from starts about 2° off, independently
+from image to image or by a drift, the median image that did not end fitting is
+about 0.45° further off carried than as its refinement left it, while 22 in place
+of 269 are over 5° off. A carried pose is a start for a later adjustment and not a
+placement, which is why `carried` names those images.
+
+**The motion is the call's own.** It is read from the poses the subset's images
+are given and the ones they end at. A caller that has already adjusted the
+subset and gives the call those poses beside the other images' old ones leaves
+no motion to carry by, and the images then stay about where they were given.
 
 ## The spread choice
 
