@@ -64,7 +64,7 @@ reconstruction of `images/left/frame_01.jpg` and `images/right/frame_01.jpg`.
 | 1 | The whole image name. It always means that image, also when it is the file name or the number of others. | `images/left/frame_01.jpg` |
 | 2 | An integer: the file number. No later form is tried for an integer. | `1`, which both images have, so it is an error |
 | 3 | A path with a directory in it, relative to the current directory or absolute, that leads to the image's place in the workspace, as tab completion gives it. The photograph itself may be missing. When a file is there that the reconstruction does not hold, that is an error, and no later form is tried. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
-| 4 | The end of an image name, down to the file name alone. | `right/frame_01.jpg` |
+| 4 | The end of an image name, down to the file name alone. Not tried for a path with a `.` or `..` in it, which only means a place on disk. | `right/frame_01.jpg` |
 | 5 | A path that leads out of the workspace and ends with a whole image name that has a directory, such as a path from before the workspace was moved. The longest such name is taken. | `D:/old/place/images/right/frame_01.jpg` |
 
 When the form that decides matches several images, the command stops with an

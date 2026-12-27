@@ -36,7 +36,8 @@ def resolve_image_name(image_input: str, recon) -> str:
     3. For a path with a directory, the image whose place in the workspace it
        leads to from the current directory. A file that is there and is no
        image of `recon` is an error.
-    4. The image names that end with `image_input`.
+    4. The image names that end with `image_input`, unless it has a `.` or `..`
+       component, which makes it a path from the current directory.
     5. For a path that leads out of the workspace, the longest image name with
        a directory that it ends with.
 
@@ -67,18 +68,19 @@ def resolve_image_name(image_input: str, recon) -> str:
     names = []
     if "/" in given:
         names = _workspace_relative_names(given, recon.workspace_dir)
-        by_case = {os.path.normcase(name): name for name in image_names}
         for name in names:
             if name in image_names:
                 return name
-            if os.path.normcase(name) in by_case:
-                return by_case[os.path.normcase(name)]
+            cased = os.path.normcase(name)
+            matches = [n for n in image_names if os.path.normcase(n) == cased]
+            if matches:
+                return _only_match(f"Image '{image_input}'", matches)
         if names and os.path.isfile(given):
             raise click.ClickException(get_image_hint_message(recon, image_input))
 
     end = "/" + posixpath.normpath(given)
     matches = [name for name in image_names if f"/{name}".endswith(end)]
-    if matches:
+    if matches and not {".", ".."} & set(given.split("/")):
         return _only_match(f"Image '{image_input}'", matches)
     if not names:
         matches = [n for n in image_names if "/" in n and end.endswith(f"/{n}")]

@@ -446,7 +446,7 @@ class TestResolveImageName:
     def test_forms_that_give_one_image(self, given, expected):
         assert self.resolve(given, self.WALKS) == expected
 
-    @pytest.mark.parametrize("given", ["frame_01.jpg", "./frame_01.jpg", "1"])
+    @pytest.mark.parametrize("given", ["frame_01.jpg", "1"])
     def test_several_matches_are_an_error_that_lists_them(self, given):
         with pytest.raises(click.ClickException, match="ambiguous") as error:
             self.resolve(given, self.WALKS)
@@ -485,6 +485,9 @@ class TestResolveImageName:
             "D:/old/walk2/frame_02.jpg",
             "1/frame_02.jpg",
             "old_walk1/frame_02.jpg",
+            # Paths from the current directory, where there is no such image.
+            "./frame_02.jpg",
+            "x/../frame_02.jpg",
         ],
     )
     def test_no_match(self, given):
@@ -555,6 +558,8 @@ class TestResolveImageName:
     def test_the_letter_case_of_a_path_on_windows(self, tmp_path):
         given = str(tmp_path / "A" / "F_1.JPG")
         assert self.resolve(given, ["a/f_1.jpg"], tmp_path) == "a/f_1.jpg"
+        with pytest.raises(click.ClickException, match="ambiguous"):
+            self.resolve(given, ["a/f_1.jpg", "a/F_1.jpg"], tmp_path)
 
     def test_an_empty_argument_is_named_in_the_error(self):
         with pytest.raises(click.ClickException, match="Image '' not found"):
