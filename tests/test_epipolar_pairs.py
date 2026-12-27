@@ -84,23 +84,23 @@ def test_each_directory_is_paired_and_drawn_on_its_own(pairs_run):
 
 
 def test_images_that_share_a_stem_are_all_drawn(pairs_run):
-    """Every picture of their directory keeps the extension, so `a_1.jpg.jpg`,
-    whose stem is another image's whole name, has a picture of its own too."""
+    """When two images of a directory share a stem, compared without regard to
+    letter case, every picture of that directory keeps the extension."""
     result = pairs_run(
         "out",
-        *("x/a_1.jpg", "x/a_2.jpg", "x/a_1.png", "x/a_2.png", "x/a_1.jpg.jpg"),
+        *("x/a_1.jpg", "x/a_2.jpg", "x/a_3.jpg", "x/A_1.png", "x/A_2.png"),
         *("y/a_1.jpg", "y/a_2.jpg"),
     )
     assert result.exit_code == 0, result.output
     assert pictures(Path("out")) == {
         "x/a_1.jpg.png": "x/a_1.jpg x/a_2.jpg",
-        "x/a_2.jpg.png": "x/a_2.jpg x/a_1.jpg",
-        "x/a_1.png.png": "x/a_1.png x/a_2.png",
-        "x/a_2.png.png": "x/a_2.png x/a_1.png",
+        "x/a_2.jpg.png": "x/a_2.jpg x/a_3.jpg",
+        "x/a_3.jpg.png": "x/a_3.jpg x/a_2.jpg",
+        "x/A_1.png.png": "x/A_1.png x/A_2.png",
+        "x/A_2.png.png": "x/A_2.png x/A_1.png",
         "y/a_1.png": "y/a_1.jpg y/a_2.jpg",
         "y/a_2.png": "y/a_2.jpg y/a_1.jpg",
     }
-    assert "Skipping 1 image(s)" in result.output
 
 
 def test_images_without_a_neighbour_are_reported(pairs_run):
@@ -108,7 +108,7 @@ def test_images_without_a_neighbour_are_reported(pairs_run):
     assert result.exit_code == 0, result.output
     assert set(pictures(Path("out"))) == {"f_1.png", "f_2.png"}
     assert (
-        "Skipping 2 image(s) with no neighbour in a numbered sequence: "
+        "Skipping 2 image(s) with no neighbour in a sequence: "
         "cover.jpg, g_3.jpg" in result.output
     )
 

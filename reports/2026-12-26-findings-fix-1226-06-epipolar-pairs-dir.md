@@ -39,3 +39,19 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
   `resolve_image_name` does for a number, and print the whole image names.
 - **Effort:** Small.
 - **Risk:** Low.
+
+**`sfm epipolar --undistort` fails on every pair**
+
+- **Location:** `_draw_undistorted` in
+  [`src/sfmtool/visualization/_epipolar_display.py`](../src/sfmtool/visualization/_epipolar_display.py).
+- **Problem:** The points that pycolmap's `cam_from_img` returns have two
+  components and are passed to `img_from_cam`, which takes three, so it raises
+  `TypeError` (pycolmap 4.2.1). Confirmed on the 17-image bull workspace, for a
+  single pair and with `--pairs-dir`, which draws 0 of 17. The one test that
+  names the option checks only that it excludes `--rectify`. The spec, and the
+  error that `--rectify` gives for a fisheye camera, both recommend
+  `--undistort`.
+- **Proposed fix:** Append 1 to each point before `img_from_cam`, and test a
+  real `--undistort` drawing.
+- **Effort:** Small.
+- **Risk:** Low.

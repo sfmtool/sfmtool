@@ -210,7 +210,7 @@ def _picture_paths(image_names: list[str], pairs_dir: Path) -> dict[str, Path]:
     "--pairs-dir",
     "pairs_dir",
     type=click.Path(),
-    help="Draw every image with its neighbour in its numbered sequence and save "
+    help="Draw every image with its neighbour in its sequence and save "
     "the pictures to this directory, which must be new or empty.",
 )
 def epipolar(
@@ -337,7 +337,7 @@ def epipolar(
         click.echo(f"Output directory: {pairs_dir}")
         if alone:
             click.echo(
-                f"Skipping {len(alone)} image(s) with no neighbour in a numbered "
+                f"Skipping {len(alone)} image(s) with no neighbour in a "
                 f"sequence: {list_images(alone)}"
             )
 
