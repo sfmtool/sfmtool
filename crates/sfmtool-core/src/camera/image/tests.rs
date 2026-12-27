@@ -403,7 +403,7 @@ fn the_extension_check_agrees_with_what_write_does() {
     // Every extension `ImageFormat::from_extension` knows, with those that
     // `extensions_str` leaves out, and three that no format has.
     let known = ::image::ImageFormat::all().flat_map(|f| f.extensions_str());
-    for extension in known.chain(&["jfif", "apng", "JPG", "Png", "xyz", "sfmr", ""]) {
+    for extension in known.chain(&["jfif", "JPG", "apng", "Png", "xyz", "sfmr", ""]) {
         let path = dir.path().join("a").with_extension(extension);
         let result = image.write(&path, &ImageEncodeOptions::default());
         let problem = image_extension_problem(&path);

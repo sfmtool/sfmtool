@@ -307,7 +307,7 @@ def epipolar(
     reconstruction_path = check_sfmr_path(reconstruction_path, "Reconstruction path")
 
     pairs_mode = pairs_dir is not None
-    single_mode = image1 is not None or image2 is not None or output_path is not None
+    single_mode = image1 is not None or image2 is not None or bool(output_path)
 
     if pairs_mode and single_mode:
         raise click.UsageError(

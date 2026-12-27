@@ -12,6 +12,7 @@ while it reads its command line.
 import os
 import stat
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import click
 import pytest
@@ -28,6 +29,7 @@ from sfmtool._output_directory import (
 )
 from sfmtool.colmap.db_output import require_writable_database_path
 
+from sfmtool._commands import compare, pick_images
 from sfmtool._commands.flow import flow
 from sfmtool.cli import main
 from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
@@ -297,6 +299,32 @@ def test_an_empty_image_path_draws_nothing(empty_inputs):
     ctx = click.Context(flow, info_name="flow")
     flow.parse_args(ctx, ["image.jpg", "image.jpg", "--draw", ""])
     assert ctx.params["output_path"] is None
+
+
+def test_an_empty_path_of_an_extra_output_means_no_output(empty_inputs, monkeypatch):
+    given = {}
+    monkeypatch.setattr(compare, "SfmrReconstruction", MagicMock())
+    monkeypatch.setattr(
+        compare, "compare_reconstructions", lambda *_, **kwargs: given.update(kwargs)
+    )
+    monkeypatch.setattr(pick_images, "_run", lambda **kwargs: given.update(kwargs))
+    Path(".sfm-workspace.json").write_text("{}")
+    for name, option in (
+        ("compare --strips", "strips_out"),
+        ("pick-images --json", "json_path"),
+    ):
+        result = CliRunner().invoke(main, [*OUTPUT_FILES[name], ""])
+        assert result.exit_code == 0, result.output
+        assert given[option] is None
+
+
+def test_epipolar_takes_an_empty_draw_path_as_none_given(empty_inputs):
+    args = ["epipolar", "in.sfmr", "--draw", ""]
+    assert "Must specify either" in _refusal(args, empty_inputs)
+    result = CliRunner().invoke(main, [*args, "--pairs-dir", "pairs"])
+    # It fails on the empty reconstruction, not for having two modes.
+    assert result.exit_code == 1, result.output
+    assert "mutually exclusive" not in result.output
 
 
 @pytest.mark.parametrize("args", OUTPUT_DIRECTORIES.values(), ids=OUTPUT_DIRECTORIES)

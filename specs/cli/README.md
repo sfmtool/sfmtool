@@ -62,6 +62,11 @@ before the command does anything, and the message ends with "Nothing was
 written." An empty value is not checked: each command says what it means, which
 for most is that no path is given.
 
+An empty value means no output for `compare --strips`, `flow --draw`,
+`motion --json` and `pick-images --json`, and the default name for
+`inspect --output`. `panorama --output` and `epipolar --draw` need a path, so an
+empty one is a usage error.
+
 For a file, the paths refused are a directory, a path below a file or below a
 link to nothing, a name the system refuses (too long or, on Windows, with a
 character such as `*`) and, on Windows, a read-only file. A link to a directory
@@ -72,9 +77,10 @@ paths refused are a file or a link to nothing, a path below one, and a name the
 system refuses.
 
 A path that may still fail is accepted, such as one in a directory the user may
-not write in. So is a name fewer than 28 characters shorter than the longest
-the system takes, though the `.sfmr`, `.matches` and `.camrig` writers then
-fail, since they add that many characters for a temporary file.
+not write in. So is a name a few characters shorter than the longest the system
+takes, though the write then fails, since it goes to a temporary file with a
+longer name: the `.sfmr`, `.matches` and `.camrig` writers add 28 characters,
+and the image writer adds fewer.
 
 `OutputFile` is the type of the output path of `sfm cluster-patches`,
 `densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `solve` and

@@ -284,7 +284,7 @@ def test_a_colmap_database_leaves_out_its_two_view_geometries(
 def test_commands_that_need_lens_images_refuse_a_panorama(panorama_sfmr, tmp_path):
     first, second = "seoul_bull_sculpture_01.jpg", "seoul_bull_sculpture_02.jpg"
     epipolar = ["epipolar", str(panorama_sfmr), first, second]
-    out = tmp_path / "out"
+    out = tmp_path / "out.png"
     for command in (
         ["to-nerfstudio", str(panorama_sfmr), str(out)],
         [*epipolar, "--undistort", "-d", str(out)],
