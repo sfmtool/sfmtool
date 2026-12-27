@@ -1057,7 +1057,7 @@ impl Default for ImagePriorOptions {
                 focal: 0.1,
                 principal_point: 0.05,
                 radial_bspline: 0.05,
-                rolling_shutter: f64::INFINITY,
+                rolling_shutter: 0.1,
             },
         }
     }
@@ -1239,11 +1239,13 @@ pub struct BundleAdjustment {
     /// One entry per camera: the prior its per-image release ran under, or
     /// `None` for a camera with no per-image release.
     pub image_priors: Vec<Option<ImagePrior>>,
-    /// The components of the released adjustments that the last round that
-    /// moved its state ended at their bounds, in image order and the order of
-    /// the parameters: over the images with an observation in `obs_img`, given to
-    /// the solve or not. Read before that round's re-centring, which leaves
-    /// such an adjustment as far from its bound as the camera's mean moved.
+    /// The components of the released adjustments that ended at their bounds,
+    /// to within a thousandth of the bound, in image order and the order of the parameters: over the images with an
+    /// observation in `obs_img`, given to the solve or not. Read at the end of
+    /// the last round that solved the image, before that round's re-centring,
+    /// which leaves such an adjustment as far from its bound as the camera's
+    /// mean moved. An image no round solved is read as the solve started it,
+    /// moved into its interval.
     pub images_at_bound: Vec<ImageAtBound>,
     /// One entry per camera: the radial correction `[e_0, e_1]` the solve
     /// moved from its images into its spline, summed over the rounds. Zero for
@@ -5884,7 +5886,7 @@ fn solve_rounds(
                 free_point_decision: None,
                 image_adjustments: returned_adjustments(&adj_given, adjustments, n_img),
                 image_priors: image_priors_of(&lenses, &round_widths, derive, &spreads),
-                images_at_bound: Vec::new(),
+                images_at_bound,
                 moved_radial_bspline: moved_radial,
                 final_round: None,
                 rounds: round_reports,
@@ -5971,8 +5973,8 @@ fn solve_rounds(
         if !image_result.moved {
             adj_state = adj_given;
         } else if image_cols {
-            images_at_bound =
-                images_at_bounds(&lenses, image_camera, &adj_state, &observed, &bounds);
+            let now = images_at_bounds(&lenses, image_camera, &adj_state, &observed, &bounds);
+            images_at_bound = carry_images_at_bound(images_at_bound, now, &image_result.images);
         }
         // A round that moved nothing has no adjustments to derive widths from
         // or re-centre: re-centring moves the images' mean adjustment into the
@@ -6223,6 +6225,11 @@ fn returned_adjustments(
     )
 }
 
+/// How close to its bound an adjustment is reported as at it, as a fraction of
+/// the bound: far under what a bound means, and wide enough that a held mean's
+/// drift or a last short step off the bound does not hide the image.
+const REPORTED_AT_BOUND_TOLERANCE: f64 = 1e-3;
+
 /// The components of the adjustments `adj` that are at their bounds, over the
 /// parameters each camera releases per image and the images `observed` marks.
 fn images_at_bounds(
@@ -6236,17 +6243,39 @@ fn images_at_bounds(
     for (image, a) in adj.iter().enumerate().filter(|&(i, _)| observed[i]) {
         let released = lenses[image_camera[image] as usize].image_releases();
         for k in (0..IMG_PARAMS).filter(|&k| released[k]) {
-            if let Some(upper) = at_bound(adj_component(a, k), bounds[k]) {
+            let x = adj_component(a, k);
+            if x.abs() >= bounds[k] * (1.0 - REPORTED_AT_BOUND_TOLERANCE) {
                 let (parameter, component) = param_kind(k);
                 out.push(ImageAtBound {
                     image,
                     parameter,
                     component,
-                    upper,
+                    upper: x > 0.0,
                 });
             }
         }
     }
+    out
+}
+
+/// The report after a round: the components `now` at their bounds, and those
+/// `before` it that belong to images the round did not solve. The re-centring
+/// after the round that brought such an image to its bound moves it off the
+/// bound by the camera's mean, however little, and no later round takes it back.
+fn carry_images_at_bound(
+    before: Vec<ImageAtBound>,
+    now: Vec<ImageAtBound>,
+    solved: &[usize],
+) -> Vec<ImageAtBound> {
+    let mut out = now;
+    for a in before {
+        if !solved.contains(&a.image) && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    let column =
+        |a: &ImageAtBound| (0..IMG_PARAMS).find(|&k| param_kind(k) == (a.parameter, a.component));
+    out.sort_by_key(|a| (a.image, column(a)));
     out
 }
 

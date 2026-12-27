@@ -547,3 +547,105 @@ fn an_image_that_sees_only_points_at_infinity_is_held_at_its_bound() {
         out.image_adjustments
     );
 }
+
+#[test]
+fn the_report_keeps_an_image_the_last_round_did_not_solve() {
+    let at = |image, component| ImageAtBound {
+        image,
+        parameter: ImageAdjustmentParameter::RadialBspline,
+        component,
+        upper: true,
+    };
+    // Images 2 and 5 ended the first round at a bound; the second solved
+    // image 5, which came off its bound, and image 3, which reached one.
+    let out = carry_images_at_bound(vec![at(2, 1), at(5, 0)], vec![at(3, 0)], &[0, 1, 3, 5]);
+    assert_eq!(out, vec![at(2, 1), at(3, 0)]);
+    // One that is still read at its bound is listed once.
+    let out = carry_images_at_bound(vec![at(2, 1)], vec![at(2, 0), at(2, 1)], &[0]);
+    assert_eq!(out, vec![at(2, 0), at(2, 1)]);
+}
+
+#[test]
+fn a_runaway_rate_ends_at_its_bound() {
+    let truth = CameraIntrinsics {
+        model: CameraModel::SfmtoolPinhole {
+            focal_length: 554.0,
+            principal_point_x: 320.0,
+            principal_point_y: 240.0,
+            bspline_rho_max: 0.8,
+            bspline: vec![0.0; 4],
+        },
+        ..wide_pinhole(320.0, 240.0)
+    };
+    let scanlines = [Some(RollingShutterScanlines::Rows)];
+    let mut planted = vec![IntrinsicAdjustment::default(); 8];
+    planted[0].rolling_shutter = [0.3, 0.0, 0.0];
+    // Image 0's observations are made through a rate of 0.3 per short side,
+    // which the solve, under a prior wide enough not to hold it, takes up until
+    // its bound stops it.
+    let run = |bound: ImagePriorWidths| {
+        let mut s = per_image_scene_on(
+            &truth,
+            Some(RollingShutterScanlines::Rows),
+            8,
+            300,
+            &planted,
+            0.0,
+            21,
+            |_| 80,
+        );
+        let releases = [CameraRelease {
+            image_rolling_shutter: true,
+            ..CameraRelease::HELD
+        }];
+        solve_every(
+            &BaCameras {
+                releases: Some(&releases),
+                rolling_shutter_scanlines: Some(&scanlines),
+                ..BaCameras::shared(&truth, 8)
+            },
+            &mut s.quats,
+            &mut s.trans,
+            &mut s.points,
+            &s.uv,
+            &s.obs_img,
+            &s.obs_pt,
+            None,
+            None,
+            FreePointPolicy::default(),
+            None,
+            DEFAULT_PROTECTED_LOSS_SCALE,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+            Some(&ImagePriorOptions {
+                fixed: Some(ImagePriorWidths {
+                    rolling_shutter: 1.0,
+                    ..ImagePriorOptions::default().loose
+                }),
+                bound,
+                ..ImagePriorOptions::default()
+            }),
+            &settings_at(10.0, f64::INFINITY),
+            &Progress::none(),
+        )
+        .unwrap()
+    };
+    let free = run(ImagePriorWidths::INFINITE).image_adjustments[0].rolling_shutter[0];
+    assert!(free > 0.15, "image 0's rate {free} does not run away");
+    let out = run(ImagePriorOptions::default().bound);
+    let held = out.image_adjustments[0].rolling_shutter[0];
+    // The mean is held, so no re-centring moves image 0 off its bound.
+    assert!((held - 0.1).abs() < 1e-6, "{held}");
+    assert!(out.images_at_bound.contains(&ImageAtBound {
+        image: 0,
+        parameter: ImageAdjustmentParameter::RollingShutter,
+        component: 0,
+        upper: true,
+    }));
+}

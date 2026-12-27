@@ -766,7 +766,7 @@ pub(crate) fn solve_to_py<'py>(
 ///     before it was clamped, ``NaN`` where nothing was derived), each widths
 ///     dict holding ``focal``, ``principal_point``, ``radial_bspline`` and
 ///     ``rolling_shutter``. ``images_at_bound`` lists the components of the
-///     released adjustments that the last round ended at their bounds, each a
+///     released adjustments that the solve ended at their bounds, each a
 ///     dict of ``image``, ``parameter`` (``"focal"``, ``"principal_point"``,
 ///     ``"radial_bspline"`` or ``"rolling_shutter"``), ``component`` (which of
 ///     the parameter's, 0 for the focal) and ``side`` (``"upper"`` or
