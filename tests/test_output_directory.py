@@ -18,7 +18,7 @@ from click.testing import CliRunner
 
 from sfmtool._output_directory import (
     output_directory_path_problem,
-    output_directory_problem,
+    new_directory_problem,
     output_file_problem,
     require_files_absent,
     require_new_or_empty_directory,
@@ -42,7 +42,7 @@ def test_a_path_at_or_below_a_file_is_refused(tmp_path, monkeypatch, path):
     Path("held.txt").write_text("kept")
     path = Path(path)
 
-    assert output_directory_problem(path) == A_FILE
+    assert new_directory_problem(path) == A_FILE
     assert output_directory_path_problem(path) == A_FILE
     assert output_file_problem(path / "x") == "is below a file or a broken link"
     with pytest.raises(ValueError, match=f"{A_FILE}. Nothing was"):
@@ -60,7 +60,7 @@ def test_a_directory_that_can_be_made_is_accepted(tmp_path, monkeypatch, path):
     monkeypatch.chdir(tmp_path)
     Path("empty").mkdir()
 
-    assert output_directory_problem(Path(path)) is None
+    assert new_directory_problem(Path(path)) is None
     assert output_directory_path_problem(Path(path)) is None
     assert output_file_problem(Path(path) / "x") is None
     require_no_rig_output(Path(path), ["front"], "x.camrig", command="sfm x")
@@ -89,7 +89,7 @@ def test_a_path_at_or_below_a_link_to_nothing_is_refused(tmp_path, below):
         path.mkdir(parents=True, exist_ok=True)
     assert output_file_problem(path / "x") == "is below a file or a broken link"
     assert output_directory_path_problem(path) == A_FILE
-    assert output_directory_problem(path) == A_FILE
+    assert new_directory_problem(path) == A_FILE
 
 
 @pytest.mark.parametrize("path", ["d", "link", "new/../d"])
@@ -131,6 +131,29 @@ def test_a_file_that_can_be_replaced_is_an_output_file(tmp_path):
         path.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
+@pytest.mark.parametrize("target", ["read-only", "missing", "read-only/below"])
+def test_a_link_to_no_directory_is_an_output_file(tmp_path, monkeypatch, target):
+    """A file moved to the path replaces the link, whatever the link names."""
+    monkeypatch.chdir(tmp_path)
+    read_only = Path("read-only")
+    read_only.write_text("kept")
+    try:
+        os.symlink(target, "link")
+    except OSError as e:
+        pytest.skip(f"this system makes no link here: {e}")
+
+    read_only.chmod(stat.S_IREAD)
+    try:
+        assert output_file_problem(Path("link")) is None
+        # What the check foretells.
+        Path("new").write_text("new")
+        os.replace("new", "link")
+        assert Path("link").read_text() == "new"
+        assert read_only.read_text() == "kept"
+    finally:
+        read_only.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
 @pytest.mark.parametrize("path", ["out", "link", "OUT", "out/../out", "new/../out"])
 def test_files_in_the_way_are_found_by_any_path(tmp_path, monkeypatch, path):
     monkeypatch.chdir(tmp_path)
@@ -144,12 +167,12 @@ def test_files_in_the_way_are_found_by_any_path(tmp_path, monkeypatch, path):
         require_files_absent(
             Path(path), ["a.txt", "b.txt", "C.txt"], command="x", argument="with -o"
         )
-    assert "holds C.txt, b.txt/" in output_directory_problem(Path(path))
+    assert "holds C.txt, b.txt/" in new_directory_problem(Path(path))
     with pytest.raises(ValueError, match="delete it first") as refused:
         require_new_or_empty_directory(Path(path), command="x", argument="with -o")
     assert f"directory {Path(path)} is not empty" in str(refused.value)
+    Path("out/b.txt/x").touch()
     with pytest.raises(ValueError, match=r"already holds b.txt/ \(with x\), C.txt"):
-        Path("out/b.txt/x").touch()
         require_no_rig_output(Path(path), ["b.txt"], "C.txt", command="x")
     Path("out/x.db-wal").touch()
     with pytest.raises(ValueError, match="holds x.db-wal, which SQLite keeps"):
@@ -226,6 +249,24 @@ def test_a_command_refuses_its_output_directory_before_any_work(empty_inputs, ar
     for path in ("held.txt", str(Path("held.txt/new"))):
         output = _refusal([*args, path], empty_inputs)
         assert f"{path} {A_FILE}. Nothing was written." in output
+
+
+@pytest.mark.parametrize("args", OUTPUT_FILES.values(), ids=OUTPUT_FILES)
+def test_an_empty_output_path_is_left_to_the_command(empty_inputs, args):
+    result = CliRunner().invoke(main, [*args, ""])
+    # Each fails, since its inputs hold nothing, but not for the path's sake.
+    assert result.exit_code != 0
+    assert "Nothing was written" not in result.output
+
+
+def test_solve_does_not_check_an_sfmr_dir_it_leaves_unused(empty_inputs):
+    args = ["solve", "-i", "in.matches", "--sfmr-dir", "held.txt", "-o"]
+    result = CliRunner().invoke(main, [*args, "x.sfmr"])
+    assert result.exit_code == 1, result.output
+    assert "Nothing was written" not in result.output
+    # An empty path is no output path, so the directory is used.
+    output = _refusal([*args, ""], empty_inputs)
+    assert f"held.txt {A_FILE}. Nothing was written." in output
 
 
 def test_xform_refuses_its_report_path_before_any_work(empty_inputs):

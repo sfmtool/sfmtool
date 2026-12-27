@@ -11,6 +11,7 @@ import click
 
 from .._cli_utils import timed_command
 from .._filenames import expand_paths
+from .._output_directory import output_directory_path_problem
 from .._sfmtool.reconstruction import RangeExpr
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import (
@@ -20,7 +21,7 @@ from ._range_options import (
     resolve_list_images,
 )
 from ..workspace import PHOTOGRAPH_EXTENSIONS
-from ._output_path import OutputDirectory, OutputFile
+from ._output_path import OutputFile
 
 # Options that only have an effect with --flow-match; without it the command
 # refuses them rather than ignoring them.
@@ -72,8 +73,8 @@ _FLOW_OPTIONS = (
 @click.option(
     "--sfmr-dir",
     "sfmr_dir",
-    type=OutputDirectory(),
-    help="Directory for .sfmr files. Default: workspace/sfmr.",
+    type=click.Path(),
+    help="Directory for .sfmr files. Default: workspace/sfmr. Unused with --output.",
 )
 @click.option(
     "--seed",
@@ -230,6 +231,16 @@ def solve(
         if stray:
             verb = "only applies" if len(stray) == 1 else "only apply"
             raise click.UsageError(f"{', '.join(stray)} {verb} to --flow-match.")
+
+    # Not by the option's type, since a directory --output leaves unused is not
+    # refused.
+    if sfmr_dir and not output_sfm_file:
+        problem = output_directory_path_problem(Path(sfmr_dir))
+        if problem is not None:
+            raise click.BadParameter(
+                f"{sfmr_dir} {problem}. Nothing was written.",
+                param_hint="'--sfmr-dir'",
+            )
 
     if colmap_dir:
         colmap_dir = Path(colmap_dir)

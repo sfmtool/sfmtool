@@ -621,9 +621,9 @@ def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
 
     An empty string takes the binding's defaults and writes no report. A
     negative ``min_views`` or ``max_fits``, which the binding's unsigned
-    counts could not take, and a ``report`` with no path or one that cannot
-    be written are usage errors here; any other value reaches the operation, which refuses one outside
-    its range.
+    counts could not take, and a ``report`` with no path or one that cannot be
+    written are usage errors here; any other value reaches the operation, which
+    refuses one outside its range.
     """
     option = "--fill-surface-gaps"
     kwargs = _parse_kv_params(param, option, _FILL_SURFACE_GAPS_KEYS)

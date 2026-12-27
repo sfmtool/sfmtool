@@ -21,7 +21,7 @@ import tempfile
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from .._output_directory import output_directory_problem
+from .._output_directory import new_directory_problem
 
 #: The viewer files copied into every export, from this package's directory.
 STATIC_FILES = ("index.html", "web-export.js")
@@ -58,7 +58,7 @@ def _static(name: str) -> Path:
 def _check_output(out_dir: Path, overwrite: bool) -> None:
     """Raise ``WebExportError`` when ``out_dir`` is not a directory an export
     may write into: one that is missing or empty or, with ``overwrite``, any."""
-    problem = output_directory_problem(out_dir)
+    problem = new_directory_problem(out_dir)
     if problem is None:
         return
     if not out_dir.is_dir():

@@ -239,8 +239,7 @@ it cannot register every image into a single one). `sfm solve` writes one
   the requested output name.
   - With `--output`, the largest model takes that exact path and replaces a
     file there. A path that no file can be written at, such as a directory or a
-    path below a file, is a usage error before any other work, and so is an
-    `--sfmr-dir` that no directory can be made at
+    path below a file, is a usage error before any other work
     ([README.md](../README.md#output-paths-that-cannot-be-written)).
     The others take `{stem}-1{suffix}`, `{stem}-2{suffix}`, … in
     the same directory, in order of size, where `{suffix}` is the path's
@@ -255,6 +254,8 @@ it cannot register every image into a single one). `sfm solve` writes one
     refusal after it would lose the result.
   - Without it, each model is named from the images it contains, as
     `<YYYYMMDD>-<NN>-solve-<descriptor>.sfmr` in the `--sfmr-dir` directory.
+    A `--sfmr-dir` that no directory can be made at is a usage error before any
+    other work.
     `YYYYMMDD` is the local date, and `NN` is one more than the largest
     counter of that date's `.sfmr` names in the directory, starting at `00`
     and written with at least two digits. `descriptor` is the length-bounded

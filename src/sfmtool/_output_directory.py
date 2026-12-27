@@ -36,19 +36,28 @@ def _nearest_parent(path: Path) -> Path | None:
     return next((p for p in path.parents if os.path.lexists(p)), None)
 
 
-def is_below_a_file(path: Path) -> bool:
+def _resolved(path: Path) -> Path:
+    """``path`` with its parent resolved. A link at ``path`` itself stays, since a
+    file written there replaces the link and leaves what it names alone."""
+    path = Path(path)
+    if path.name == "..":
+        return path.resolve()
+    return path.parent.resolve() / path.name
+
+
+def _is_below_a_file(path: Path) -> bool:
     """Whether the nearest parent of ``path`` that exists is a file or a link to
     nothing, so that nothing can be made at ``path``."""
     # The path as given too: on Linux nothing can be made at `file/../x`, nor
     # below a link to nothing, and resolving removes both.
-    parents = map(_nearest_parent, (Path(path).absolute(), Path(path).resolve()))
+    parents = map(_nearest_parent, (Path(path).absolute(), _resolved(path)))
     return any(p is not None and not p.is_dir() for p in parents)
 
 
 def _refused_name(path: Path) -> str | None:
     """The first name in ``path`` that the system refuses to look up, and so to
     make: one that is too long or, on Windows, has a character such as ``*``."""
-    path = Path(path).resolve()
+    path = _resolved(path)
     nearest = _nearest_parent(path)
     if nearest is None:
         return None
@@ -71,18 +80,23 @@ def output_file_problem(path: Path) -> str | None:
     ``None``.
 
     For a command that makes the missing parents of ``path`` and replaces a file
-    there. Only what is certain to fail is a problem, so ``None`` is no promise:
-    a directory the user may not write in is not looked for. A link to a
-    directory counts as a directory.
+    there. Only what is certain to fail is a problem, with the exception below, so
+    ``None`` is no promise: a directory the user may not write in is not looked
+    for.
+
+    A link to a directory is a problem by choice. A writer that moves a finished
+    file to ``path`` could replace such a link, but who names one means the
+    directory, and would lose the link.
     """
-    if is_below_a_file(path):
+    if _is_below_a_file(path):
         return "is below a file or a broken link"
     if name := _refused_name(path):
         return f"cannot be made: the system refuses the name {name}"
-    resolved = Path(path).resolve()
+    resolved = _resolved(path)
     if resolved.is_dir():
         return "is a directory"
-    # Elsewhere the directory's permissions decide whether a file is replaced.
+    # Elsewhere the directory's permissions decide whether a file is replaced. For
+    # a link, Windows reads the attribute of the link, not of the file it names.
     if os.name == "nt" and resolved.is_file() and not os.access(resolved, os.W_OK):
         return "is a read-only file"
     return None
@@ -96,7 +110,7 @@ def output_directory_path_problem(path: Path) -> str | None:
     one that holds files. What :func:`output_file_problem` says of ``None``
     holds here.
     """
-    if is_below_a_file(Path(path) / "x"):
+    if _is_below_a_file(Path(path) / "x"):
         return _A_FILE
     if name := _refused_name(path):
         return f"cannot be made: the system refuses the name {name}"
@@ -108,7 +122,7 @@ def _held_names(directory: Path, limit: int) -> str:
     ``/`` after it, and how many more there are; empty when the directory is
     missing or empty. Raises ``NotADirectoryError`` when it is a file or a link
     to nothing, or below one."""
-    if is_below_a_file(directory / "x"):
+    if _is_below_a_file(directory / "x"):
         raise NotADirectoryError(f"{directory} {_A_FILE}")
     directory = Path(directory).resolve()
     try:
@@ -128,7 +142,7 @@ def _held_names(directory: Path, limit: int) -> str:
     return held
 
 
-def output_directory_problem(directory: Path) -> str | None:
+def new_directory_problem(directory: Path) -> str | None:
     """Why ``directory`` is not a new or empty directory, to follow its path in
     a message, or ``None`` when it is missing or an empty directory."""
     try:
@@ -147,7 +161,7 @@ def require_new_or_empty_directory(
     it in the message, and ``argument`` says how another directory is given to
     it, such as ``with -o``.
     """
-    problem = output_directory_problem(output_dir)
+    problem = new_directory_problem(output_dir)
     if problem is None:
         return
     message = f"The output directory {output_dir} {problem}. Nothing was written. "
@@ -174,7 +188,7 @@ def require_no_rig_output(
     exist. The message lists everything in the way, so that deleting what it
     lists is enough.
     """
-    if output_directory_problem(output_dir) == _A_FILE:
+    if new_directory_problem(output_dir) == _A_FILE:
         raise ValueError(
             f"The output directory {output_dir} {_A_FILE}. Nothing was written. "
             "Give another directory with -o."
@@ -219,7 +233,7 @@ def require_files_absent(
     it lists. ``command`` and ``argument`` are as for
     ``require_new_or_empty_directory``.
     """
-    if is_below_a_file(Path(output_dir) / "x"):
+    if _is_below_a_file(Path(output_dir) / "x"):
         raise ValueError(
             f"The output directory {output_dir} {_A_FILE}. Nothing was written. "
             f"Give another directory {argument}."

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import click
 
-from ._output_directory import output_directory_problem
+from ._output_directory import new_directory_problem
 from .workspace import PHOTOGRAPH_EXTENSIONS
 
 # The file name pattern of the frames in each video's directory.
@@ -584,7 +584,7 @@ def plan_extraction(
             and video.stem.casefold() not in checked_dirs
         ):
             checked_dirs.add(video.stem.casefold())
-            problem = output_directory_problem(frame_dir)
+            problem = new_directory_problem(frame_dir)
             if problem is not None:
                 problems.append(f"{video}: its frame directory {frame_dir} {problem}")
         if probe is not None:
