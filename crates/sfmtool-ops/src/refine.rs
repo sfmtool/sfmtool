@@ -6,14 +6,16 @@
 //! each finite point of a reconstruction and committed.
 
 use sfmtool_core::bench::{refine_normals_by, refine_normals_preconditions, RefineNormalsReport};
+use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_params::{OpChoice, ParamPath, Params};
 use sfmtool_progress::Progress;
 
-use crate::context::{ObservedPhotographs, OpContext, Photographs};
+use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
 use crate::op::{Op, OpMeta};
+use crate::photographs::{note_region_reads, read_views};
 use crate::port::Inputs;
 use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
 use crate::text::{OpText, VersionLabel};
@@ -51,6 +53,12 @@ pub struct RefineAllNormalsOptions {
 /// from the stored one, and also where the step discarded the measured patch
 /// surface the point held, so a run that turned no normal and discarded a
 /// surface writes a next version.
+///
+/// The run loads the photographs of the images that some point of the input
+/// observes, from the cache of its context and before the first point's step, so
+/// one that cannot be read fails the run with none of that work done. The images
+/// do not depend on `point_indexes`: the masked-plane normal's colour test needs
+/// the photograph of every image a point observes.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RefineAllNormals;
 
@@ -60,7 +68,7 @@ impl Op for RefineAllNormals {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = RefineNormalsReport;
-    type Resources<'a> = ObservedPhotographs<'a>;
+    type Resources<'a> = ();
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -89,14 +97,19 @@ impl Op for RefineAllNormals {
     fn run(
         inputs: ReconstructionInput,
         params: &RefineAllNormalsOptions,
-        ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
-        _ctx: &OpContext<'_>,
+        _: (),
+        ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, RefineNormalsReport), OpError> {
+        <Self as Op>::check(&inputs, params)?;
         let step = TrackNormalFamily::build(&params.normal)?;
-        check_point_indexes(&inputs.reconstruction, params)?;
         progress.check_cancel()?;
-        let (recon, map) = inputs.merged(progress);
+        let [p_read, p_refine] = progress.split(READ_AND_REFINE);
+        let edited = &inputs.reconstruction;
+        let images = PhotographScope::Observed.images(edited);
+        let read = read_views(ctx, &edited.base, &images, &p_read)?;
+        progress.check_cancel()?;
+        let (recon, map) = inputs.merged(&p_refine);
         // Every index names a live point, and each of those has a row.
         let point_indexes: Option<Vec<u32>> = (params.point_indexes.as_ref())
             .map(|indexes| {
@@ -105,14 +118,17 @@ impl Op for RefineAllNormals {
                     .collect()
             })
             .transpose()?;
-        let (next, mut report) = refine_normals_by(
+        let pool = RegionPool::for_kernel_call();
+        let refined = refine_normals_by(
             &recon,
-            images,
-            pool,
+            &read.views(),
+            &pool,
             &*step,
             point_indexes.as_deref(),
-            progress,
-        )?;
+            &p_refine,
+        );
+        note_region_reads(&pool, &p_refine);
+        let (next, mut report) = refined?;
         // A run that wrote no point has no version to make: a normal that a
         // step turned back to what the point stores counts as none.
         let output = if report.changed() {
@@ -136,6 +152,11 @@ impl Op for RefineAllNormals {
         }
     }
 }
+
+/// How a run's progress is divided between reading the photographs and the
+/// refinement, as weights for [`Progress::split`]. The refinement runs a step on
+/// every point, which is where most of the time goes.
+const READ_AND_REFINE: [f32; 2] = [1.0, 9.0];
 
 /// Refuses a `point_indexes` entry that names no live point of `edited`.
 fn check_point_indexes(

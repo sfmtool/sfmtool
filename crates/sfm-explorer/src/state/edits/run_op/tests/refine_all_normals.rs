@@ -4,7 +4,8 @@
 //! Refine All Normals through [`AppState::start_op`]: one version per run of
 //! each step, that of a run that turns nothing holding the reconstruction it
 //! was given, Undo back out of it, the overlay folded in with the selection
-//! following it, the failed entries of a cancel and of an unreadable
+//! following it, the phases of a run and that it gives what core gives on
+//! photographs decoded beforehand, the failed entries of a cancel and of an unreadable
 //! photograph, and the refusal in the menu's words. The Action Log's sentence
 //! is the op's, and is tested with it
 //! (`crates/sfmtool-ops/tests/run_contract.rs`).
@@ -15,16 +16,24 @@
 //! than views of one surface, so which outcome each point gets is not
 //! asserted here.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use sfmtool_core::bench::{refine_normals, RefineNormalsOptions, RefineNormalsStep};
 use sfmtool_core::camera::image::ImageU8;
+use sfmtool_core::camera::sampler::RegionPool;
+use sfmtool_core::progress::Progress;
 use sfmtool_core::SfmrReconstruction;
+use sfmtool_ops::{Op, RefineAllNormals};
 
 use super::{newest, versions};
+use crate::background::Finished;
 use crate::normal_step::NormalStep;
+use crate::progress::Collector;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::refit_all_points::tests::refit_state;
 use crate::state::AppState;
+use crate::test_support::{phase_note, phase_rows};
 
 /// Starts Refine All Normals of `id` by `step`.
 fn start(state: &mut AppState, id: ReconId, step: NormalStep) -> Result<u64, String> {
@@ -106,6 +115,72 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     assert_eq!(node.edited().base.point_count(), count - 1);
     assert_eq!(state.selected_point, Some(PointRef::new(id, 4)));
     assert!(!newest(&state).failed, "{}", newest(&state).text);
+}
+
+/// The job asks for the photographs inside the op's run: its phases are the
+/// decode, the merge of the pending edits, core's two stages and what the reads
+/// cost. What it gives is what core's refinement gives on the merged value with
+/// the photographs decoded beforehand.
+#[test]
+fn a_refinement_loads_its_photographs_and_gives_what_core_gives_on_decoded_ones() {
+    let (mut state, id) = refit_state(None);
+    state
+        .delete_point(PointRef::new(id, 1))
+        .expect("a live point");
+    let (merged, _) = state.scene[0].edited().materialize();
+    let every: Vec<usize> = (0..merged.image_count()).collect();
+    let tracks = merged.point_set.tracks.iter();
+    let observed: BTreeSet<u32> = tracks.map(|t| t.image_index).collect();
+    let decoded = (state.view_sources_for(id, &every))
+        .and_then(|sources| sources.decode(&Progress::none()))
+        .expect("every photograph is cached");
+    let (expected, report) = refine_normals(
+        &merged,
+        &decoded.views(),
+        &RegionPool::for_kernel_call(),
+        &RefineNormalsOptions {
+            step: RefineNormalsStep::GrownPlane(Default::default()),
+            point_indexes: None,
+        },
+        &Progress::none(),
+    )
+    .expect("the fixture carries keypoints, frames and poses");
+
+    let refine = NormalStep::grown_plane().refine_all();
+    let (_, job) = state
+        .op_job(id, &refine.expect("the defaults are taken"))
+        .expect("the gate reads no photograph");
+    let collector = Collector::new(false);
+    let Finished::RanOp(ran) = job(&collector.progress()) else {
+        panic!("the run finished");
+    };
+    let detail = collector.take();
+    let phases: Vec<&str> = (phase_rows(&detail).iter())
+        .filter(|(_, depth, _)| *depth == 0)
+        .map(|(name, _, _)| *name)
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            "decode images",
+            "materialise",
+            "refine normals",
+            "write back",
+            "read regions"
+        ]
+    );
+    let note = phase_note(&detail, "decode images").expect("a note");
+    let found = format!(
+        "0 read from disk, {} reused from the cache, cache ",
+        observed.len()
+    );
+    assert!(note.starts_with(&found), "{note}");
+
+    let (next, _) = ran.next.expect("a point turned");
+    let content = |recon: &SfmrReconstruction| recon.content_xxh128().unwrap().content_xxh128;
+    assert_eq!(content(&next), content(&expected));
+    let said = RefineAllNormals::text(&Default::default(), &report).outcome;
+    assert!(ran.text.ends_with(&said), "{} / {said}", ran.text);
 }
 
 /// [`refit_state`] with the points that two or more images observe deleted, as
@@ -201,10 +276,9 @@ fn a_photograph_that_cannot_be_read_fails_the_run_and_names_the_image() {
     assert_eq!(versions(&state), 1);
     let entry = newest(&state);
     assert!(entry.failed, "{}", entry.text);
-    assert!(
-        entry.text.contains(&format!("Cannot read {name}.")),
-        "{}",
-        entry.text
+    assert_eq!(
+        entry.text,
+        format!("Refine all normals of demo refused: Cannot read {name}.")
     );
 }
 

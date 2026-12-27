@@ -184,12 +184,12 @@ impl PyOpRun {
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives what the run
 /// reports, and cancelling it stops the run. Where the run reads the index it
 /// has the phase ``find the SIFT index``, then ``build SIFT features`` and
-/// ``build SIFT index`` for what it builds; where it reads photographs from
-/// their files, ``decode images`` with its count of ``images``; and then the
-/// op's own. A run cancelled while it builds keeps the ``.sift`` files it has
-/// written, and leaves no index. The run
-/// goes with the GIL released, while the calling thread takes the GIL every
-/// 50 ms to run Python's signal handlers and deliver the events; a handler
+/// ``build SIFT index`` for what it builds; where it reads photographs,
+/// ``decode images`` with its count of ``images``, which Expand All Track Views
+/// leaves out where ``images`` is given; and then the op's own. A run cancelled
+/// while it builds keeps the ``.sift`` files it has written, and leaves no
+/// index. The run goes with the GIL released, while the calling thread takes the
+/// GIL every 50 ms to run Python's signal handlers and deliver the events; a handler
 /// that raises (``KeyboardInterrupt`` for Ctrl+C), or an ``on_event`` that
 /// raises, stops the run, and its exception is raised.
 ///

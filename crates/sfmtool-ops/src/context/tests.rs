@@ -377,6 +377,21 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
     );
 }
 
+/// The photographs of the images that points observe, a scope no registered op
+/// declares.
+struct ObservedPhotographs;
+
+impl<'a> Resources<'a> for ObservedPhotographs {
+    const READS: OpReads = OpReads {
+        photographs: Some(PhotographScope::Observed),
+        sift_index: false,
+    };
+
+    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
+        photographs(ctx).map(|_| Self)
+    }
+}
+
 /// What a run says it reads chooses only among the resources its type holds
 /// in an `Option`: it cannot name a resource the type does not declare, and
 /// it cannot leave out one the type holds in every run.
@@ -422,7 +437,7 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
 
     // A scope is the type's: a run that names the photographs at another
     // scope reads them at the declared one.
-    type Observed<'a> = Option<ObservedPhotographs<'a>>;
+    type Observed = Option<ObservedPhotographs>;
     assert_eq!(
         Observed::narrow(ALL_PHOTOGRAPHS).photographs,
         Some(PhotographScope::Observed)
@@ -431,10 +446,10 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
 
     // A pair declares what either member declares, with the wider scope of
     // photographs.
-    type Pair<'a> = (ObservedPhotographs<'a>, Option<AllPhotographs<'a>>);
+    type Pair<'a> = (ObservedPhotographs, Option<AllPhotographs<'a>>);
     assert_eq!(Pair::READS, ALL_PHOTOGRAPHS);
     assert_eq!(
-        <(SiftIndex<'_>, ObservedPhotographs<'_>)>::READS,
+        <(SiftIndex<'_>, ObservedPhotographs)>::READS,
         OpReads {
             photographs: Some(PhotographScope::Observed),
             sift_index: true,

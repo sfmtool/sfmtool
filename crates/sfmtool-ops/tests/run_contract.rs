@@ -8,8 +8,10 @@
 //! told from a failure, and the texts.
 //!
 //! The reconstruction is seoul_bull's checked-in solve file, 623 points. No
-//! test here reads a photograph: the views are placeholders of one pixel, and
-//! every run that would read one is refused or cancelled first.
+//! test here reads a photograph's file: the photographs are blank ones of the
+//! camera's size in the run's cache, and one-pixel placeholders in the views
+//! that a surface prepares, and every run that would sample one is refused or
+//! cancelled first.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -68,13 +70,31 @@ fn changed(change: impl FnOnce(&mut SfmrReconstruction)) -> EditedReconstruction
 static NO_PHOTOGRAPHS: LazyLock<WorkspaceCache> =
     LazyLock::new(|| WorkspaceCache::with_photographs(&SOLVE.workspace_dir, Vec::new()));
 
+/// A blank photograph of the solve file's camera with one, three or four
+/// channels. A clone copies no pixel.
+fn blank(channels: u32) -> TiledPhotograph {
+    static BLANK: LazyLock<[TiledPhotograph; 3]> = LazyLock::new(|| {
+        let camera = &SOLVE.image_set.cameras[0];
+        [1, 3, 4].map(|n| {
+            let (w, h) = (camera.width, camera.height);
+            let image = ImageU8::new(w, h, n, vec![0; (w * h * n) as usize]);
+            TiledPhotograph::from_image(image.expect("a blank image"), Gamma::SRGB)
+        })
+    });
+    BLANK[[1, 3, 4]
+        .iter()
+        .position(|&n| n == channels)
+        .expect("1, 3 or 4")]
+    .clone()
+}
+
 /// Calls `f` with one placeholder view per image of the solve file.
 fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     with_channels(&[3; IMAGES], f)
 }
 
-/// Calls `f` with a placeholder view per image, of these channel counts, and
-/// no SIFT index.
+/// Calls `f` with a placeholder view per image, of these channel counts, with a
+/// cache of blank photographs of the same channels, and no SIFT index.
 fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     let sources = channels.map(|n| {
         let pixel = ImageU8::new(1, 1, n, vec![0; n as usize]).expect("one pixel");
@@ -89,7 +109,8 @@ fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> 
         })
         .collect();
     let pool = RegionPool::for_kernel_call();
-    let cache = WorkspaceCache::with_photographs(&SOLVE.workspace_dir, sources.to_vec());
+    let photographs = channels.map(blank).to_vec();
+    let cache = WorkspaceCache::with_photographs(&SOLVE.workspace_dir, photographs);
     f(&OpContext::new(&cache)
         .with_photographs(Photographs {
             images: &views,
@@ -306,13 +327,13 @@ fn the_check_refuses_each_input_the_run_refuses() {
 }
 
 /// Whether a point's memory fits is judged by the channels of the photographs
-/// a run is given, and by the check, which has none, at one channel. A run
-/// that is not refused is cancelled at its first stage, which comes after.
+/// a run loads, and by the check, which has none, at one channel. A run that is
+/// not refused is cancelled as it starts to refine, which comes after.
 #[test]
 fn a_run_is_refused_for_memory_by_the_channels_of_its_photographs() {
     let refine = registry::op("refine_all_normals").unwrap();
     let input = changed(|recon| recon.point_set.drop_patch_bitmaps());
-    // Image 0 observed by no point, so its photograph can be a placeholder.
+    // Image 0 observed by no point, so the run does not load its photograph.
     let unobserved = changed(|recon| {
         recon.point_set.drop_patch_bitmaps();
         for observation in &mut recon.point_set.tracks {
@@ -324,7 +345,7 @@ fn a_run_is_refused_for_memory_by_the_channels_of_its_photographs() {
     let refused = |input: &EditedReconstruction, params: &Value, channels: &[u32; IMAGES]| {
         let flag = AtomicBool::new(false);
         let cancel = |event: Event<'_>| {
-            if matches!(event, Event::Enter { .. }) {
+            if matches!(event, Event::Enter { phase, .. } if phase == "refine normals") {
                 flag.store(true, Ordering::Relaxed);
             }
         };
@@ -355,8 +376,8 @@ fn a_run_is_refused_for_memory_by_the_channels_of_its_photographs() {
     }
 }
 
-/// A run whose context lacks what the op reads is refused by name before it
-/// reports anything; an op that reads nothing runs with an empty context.
+/// A run whose context lacks what the op declares is refused by name before it
+/// reports anything; an op that declares nothing starts with an empty context.
 #[test]
 fn a_run_without_a_resource_the_op_reads_is_refused() {
     for op in reconstruction_ops() {
@@ -371,11 +392,17 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
             &Progress::to(&count),
         );
         if op.reads().photographs.is_none() {
-            run.expect("the op reads only its input");
+            // It starts: the prune runs, and the refinement asks the cache, which
+            // has no photograph.
+            match run.map(|_| ()) {
+                Ok(()) => assert_eq!(op.id(), PruneCoveredObservations::ID),
+                Err(OpError::WorkspaceCache(_)) => assert_eq!(op.id(), RefineAllNormals::ID),
+                Err(other) => panic!("{}: {other:?}", op.id()),
+            }
             assert!(events.into_inner() > 0);
             continue;
         }
-        let refused = run.expect_err("the op reads photographs");
+        let refused = run.expect_err("the op declares photographs");
         assert_eq!(
             refused,
             OpError::MissingResource {
@@ -417,8 +444,6 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
     });
 }
 
-/// A cancel is [`OpError::Cancelled`] from every op, whether it comes before
-/// the run or during it.
 #[test]
 fn a_scope_names_the_images_of_the_input_as_it_stands() {
     let mut edited = solve();
@@ -443,6 +468,8 @@ fn a_scope_names_the_images_of_the_input_as_it_stands() {
     assert_eq!(PhotographScope::All.images(&edited), every);
 }
 
+/// A cancel is [`OpError::Cancelled`] from every op, whether it comes before
+/// the run or during it.
 #[test]
 fn a_cancelled_run_is_told_from_a_failed_one() {
     let mut pending = solve();
@@ -464,11 +491,11 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
             let before = run(&Progress::none().cancelled_by(&flag));
             assert_eq!(before, Err(OpError::Cancelled), "{}", op.id());
 
-            // Cancelled as the run enters its first stage, so it is core's
-            // own cancelled error that converts.
+            // Cancelled as the run enters its first stage after a load of its
+            // own, so it is core's own cancelled error that converts.
             flag.store(false, Ordering::Relaxed);
             let cancel = |event: Event<'_>| {
-                if matches!(event, Event::Enter { .. }) {
+                if matches!(event, Event::Enter { phase, .. } if phase != "decode images") {
                     flag.store(true, Ordering::Relaxed);
                 }
             };

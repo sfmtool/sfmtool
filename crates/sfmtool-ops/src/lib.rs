@@ -15,18 +15,19 @@
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
 //! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
 //! options of `sfm xform` that run an op take each of the last three through
-//! code that names no op, which reads the photographs the op declares. In the
+//! code that names no op, which prepares what the op declares. In the
 //! viewer `AppState::start_op` does so, for the menu entries, the settings
 //! dialogs and the MCP tools of the three, and the normal steps, which turn one
 //! track, have code of their own.
 //!
 //! What a run reads besides its ports comes in an [`OpContext`], in one of two
 //! ways. The context holds the workspace's cache ([`OpContext::cache`]), which
-//! each op's run receives and from which the normal steps load their
-//! photographs as they start. Or it is a resource, which the caller prepares:
-//! the decoded [`Photographs`], and a workspace's [`SiftIndex`]. An op's type
-//! declares the resources it reads ([`Op::Resources`], [`DynOp::reads`]), and
-//! [`DynOp::run_reads`] gives those that a run at particular params reads.
+//! each op's run receives and from which the normal steps and Refine All
+//! Normals load their photographs as they start. Or it is a resource, which
+//! the caller prepares: the decoded [`Photographs`], and a workspace's
+//! [`SiftIndex`]. An op's type declares the resources it reads
+//! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives those
+//! that a run at particular params reads.
 //!
 //! `specs/ops.md` describes the crate.
 //!
@@ -69,8 +70,8 @@ pub mod registry;
 mod text;
 
 pub use context::{
-    AllPhotographs, ObservedPhotographs, OpContext, OpReads, PhotographScope, Photographs,
-    Resource, Resources, SiftIndex, SiftIndexAbsent,
+    AllPhotographs, OpContext, OpReads, PhotographScope, Photographs, Resource, Resources,
+    SiftIndex, SiftIndexAbsent,
 };
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;

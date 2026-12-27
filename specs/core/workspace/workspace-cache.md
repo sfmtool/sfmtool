@@ -347,7 +347,7 @@ what was given. The class has no method: an op's run asks the requests. It has n
 
 | Reader | Read | Phase |
 |--------|------|-------|
-| The bench's normal steps, inside the run of their ops, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
+| The bench's normal steps and Refine All Normals, inside the run of their ops, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
 | The viewer's other photometric steps and its op runs, `ViewSources::decode` in [edits.rs](../../../crates/sfm-explorer/src/state/edits.rs) | `read_views` | `decode images` |
 | *Add Image to Tracks*, `ViewSources::decode_available` | `read_available_views`, then, where the added image was left out, `read_views` of it for the reason | `decode images` |
 | The Track Table's reference picks, `pick_reference` in [picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs) | `read_available_views` of one point's images | none |
@@ -369,8 +369,9 @@ Index Files*, with `build_sift_index`.
 - **An `sfm xform` run has one** for all its steps. A step that runs an op is given it, and
   another step that reads photographs its photograph cache.
 - **An op's run is handed it** in its context (`OpContext::cache`,
-  [ops.md](../../ops.md)) on every surface. The normal steps load through it, and the
-  other ops that read photographs read what the surface prepared from it.
+  [ops.md](../../ops.md)) on every surface. The normal steps and Refine
+  All Normals load through it, and Expand All Track Views reads what the surface prepared
+  from it.
 - **`ImagePyramidSet.read` makes one for the call**, from the reconstruction's own
   `workspace_dir` and the caller's photograph cache, and so do the Track Table's picks,
   which read photographs alone.
@@ -432,8 +433,8 @@ on one to three generated photographs of 96 x 72 pixels:
 
 - **The cluster patches** are not read through the cache, a single photograph cannot be
   asked for from inside a parallel loop, and of the registered ops only the normal steps
-  ask it for anything: for the others the surface that starts a run asks it for what the
-  op declares.
+  and Refine All Normals ask it for anything: for Expand All Track Views the surface that
+  starts a run asks it for what the op declares.
   [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes these.
 - **Nothing is shared between processes.** Each has its own cache in memory;
   they share the files.

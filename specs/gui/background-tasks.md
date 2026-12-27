@@ -1274,7 +1274,8 @@ that cannot be read fails it in its `decode images` phase. It lands as
 where the run wrote a fill-in and records as no change where it wrote none,
 keeping the run's report with the version in the first case.
 
-`Refine all normals` reports the same `decode images` and `materialise`, then
+`Refine all normals` reports the same `decode images` and `materialise`, all from
+inside its op's run, then
 the core refinement's `refine normals` (which counts the points and sets its
 fraction), `write back` and the same `read regions`
 ([edits/refine-all-normals.md](edits/refine-all-normals.md)), with the core
@@ -1340,7 +1341,8 @@ bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
 `READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
-bench's normal steps, whose ops read their own photographs), because a
+bench's normal steps, whose ops read their own photographs, as that of `Refine all
+normals` does), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` and `Create
 track at pixel` split the half the decode leaves again (`READS_AND_STEP` in

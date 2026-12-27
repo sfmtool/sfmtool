@@ -82,8 +82,8 @@ pub struct OpContext<'a> {
     /// caller that holds the photographs decoded and has no files to read makes
     /// one with [`WorkspaceCache::with_photographs`].
     ///
-    /// The normal steps read their photographs through it. Every other
-    /// registered op reads the resources that the caller prepared.
+    /// The normal steps and Refine All Normals read their photographs through
+    /// it. Expand All Track Views reads the resources that the caller prepared.
     pub cache: &'a WorkspaceCache,
     photographs: Option<Photographs<'a>>,
     sift_index: Option<SiftIndex<'a>>,
@@ -274,11 +274,6 @@ impl<'a> Resources<'a> for () {
 }
 
 /// The resources of an op that reads the photographs of
-/// [`PhotographScope::Observed`].
-#[derive(Clone, Copy)]
-pub struct ObservedPhotographs<'a>(pub Photographs<'a>);
-
-/// The resources of an op that reads the photographs of
 /// [`PhotographScope::All`].
 #[derive(Clone, Copy)]
 pub struct AllPhotographs<'a>(pub Photographs<'a>);
@@ -287,17 +282,6 @@ fn photographs<'a>(ctx: &OpContext<'a>) -> Result<Photographs<'a>, OpError> {
     ctx.photographs.ok_or(OpError::MissingResource {
         resource: Resource::Photographs,
     })
-}
-
-impl<'a> Resources<'a> for ObservedPhotographs<'a> {
-    const READS: OpReads = OpReads {
-        photographs: Some(PhotographScope::Observed),
-        sift_index: false,
-    };
-
-    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError> {
-        photographs(ctx).map(Self)
-    }
 }
 
 impl<'a> Resources<'a> for AllPhotographs<'a> {

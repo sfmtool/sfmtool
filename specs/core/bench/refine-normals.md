@@ -1066,13 +1066,14 @@ holds a measured patch surface, and none when run again. On all of its points:
 the refusals; a refused point's `error` and `reason`; the
 progress counter; that a detailed masked-plane run over twenty points of the
 value with patch surfaces, its photographs read through a cache, collects
-`refine normals`, `write back`, `photograph reads` and `photograph cache` at the
+`decode images`, `refine normals`, `write back`, `read regions`, `photograph
+reads` and `photograph cache` at the
 top and no render there, with the renders of the written points as `render …`
 rows under `write back` whose runs add up to at least twenty, the reads' rows
 adding up to the row above them, every tile read answered from the tiles the
 read of the photographs kept (which reported the whole decodes, one for each
 image) and one message saying what the sums are, while a run without detail
-collects its two stages alone and saves a value with the same content hash; that
+collects `decode images`, its two stages and `read regions` alone and saves a value with the same content hash; that
 a SIGINT raised from another thread 0.3 s into a masked-plane run over every
 point stops it within seconds, before every point is counted, and raises what
 the test's own handler raised; no op, the default masked-plane normal, on point

@@ -21,8 +21,8 @@ The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
 the index of its images, which it builds where it is missing. Every op's run receives
-the cache in its context ([ops.md](../ops.md)), and the two normal steps load their
-photographs through it. This draft
+the cache in its context ([ops.md](../ops.md)), and the two normal steps and Refine All
+Normals load their photographs through it. This draft
 proposes the rest, that every op loads through the cache in place of its declarations, and
 that the cluster patches join it.
 
@@ -331,8 +331,8 @@ four things:
   [open question](#open-questions).
 
 **Which form each op would use.** Of the five registered ops, the four that read
-photographs know which before they work. The normal steps load them so, and the other two
-get them all before `run` today:
+photographs know which before they work. The normal steps and Refine All Normals
+load them so, and Expand All Track Views gets them all before `run` today:
 
 | Op | Photographs | Form |
 |----|-------------|------|
@@ -373,7 +373,7 @@ camera's size
 ([workspace-cache.md § "Who reads through it"](../core/workspace/workspace-cache.md#who-reads-through-it)).
 What is not on request is what comes before it: the surface that starts an op
 run works out which photographs the run reads and asks for them, not the op. The two
-normal steps are the exception: they ask from inside their run.
+normal steps and Refine All Normals are the exception: they ask from inside their run.
 Core's functions that take a `&PhotographCache` share the code of
 `read_available_views` and take no workspace cache.
 
@@ -1715,15 +1715,21 @@ Each step is one PR and leaves every surface working.
    ignored them.
 6. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`, at its
-   start. A test checks that the results equal the ones before. The normal steps are
-   built, as [ops.md](../ops.md) describes; the other two are not. What was built for them
+   start. A test checks that the results equal the ones before. The normal steps and
+   Refine All Normals are built, as [ops.md](../ops.md) describes; Expand All Track Views
+   is not. What was built for the normal steps
    differs from the sketches here in three points. Their `run` asks the op's check itself
    before it reads, since the viewer calls a typed `run` with the masked plane's
    `warm_start`, and no check has come first there. `TrackNormalMember::run` was added,
    because the viewer keeps the fit's per-cell state, which a `DynRun`'s values leave out.
    And the viewer words a failed read with its own sentence for every step, in place of
    the `OpError`'s. Refine All Normals calls the core step of each point and not the op, so
-   it still reads the photographs that its surface prepared, once for the run.
+   it loads once for the run. Its `run` asks its check first too. What was built for it
+   adds two points to the sketches here. It writes the phases `decode images` and
+   `read regions` on every surface, so a run from Python has the second, and has the
+   first also where the caller gives `images=`, and the read has a tenth of the bar there
+   as in the viewer, in place of half. And the resources type `ObservedPhotographs`, which
+   no other op named, is gone.
 7. **Remove the declarations**: `Op::Resources`, `Op::run_reads`, `Resources`,
    `OpReads`, `Resource`, `DynOp::reads`, `DynOp::run_reads`,
    `OpContext::with_photographs`, `OpContext::with_sift_index` and

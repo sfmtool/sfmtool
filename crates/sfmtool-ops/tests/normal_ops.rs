@@ -26,9 +26,9 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
-    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, ObservedPhotographs, Op, OpContext, OpError,
-    OutputValue, PhotographScope, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
-    RefineAllNormals, RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
+    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
+    PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, RefineAllNormals,
+    RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
@@ -239,10 +239,10 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         assert_eq!(op.check_params(&json!({})), Ok(()));
     }
     let scopes: Vec<_> = OPS.iter().map(|op| op.reads().photographs).collect();
-    let observed = Some(PhotographScope::Observed);
     let all = Some(PhotographScope::All);
-    // The normal steps load for themselves, so they declare nothing.
-    assert_eq!(scopes, [None, None, observed, all, None]);
+    // The normal steps and Refine All Normals load for themselves, so they
+    // declare nothing.
+    assert_eq!(scopes, [None, None, None, all, None]);
     let normal = registry::op("grown_plane_normal").unwrap();
     let types: Vec<ObjectType> = normal.inputs().iter().map(|p| p.object_type).collect();
     assert_eq!(types, [ObjectType::Track, ObjectType::Reconstruction]);
@@ -448,6 +448,50 @@ fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
     assert!(refine.check(&recon, &json!({})).is_ok());
 }
 
+/// The error of the workspace's cache that ends a run of `op` at its defaults on
+/// `inputs` with `cache`: no refusal of the request, and raised by the load,
+/// before the run enters another phase.
+fn cache_failure(
+    op: &dyn DynOp,
+    inputs: &[ObjectValue],
+    cache: &WorkspaceCache,
+) -> WorkspaceCacheError {
+    let (run, phases) = recorded(|progress| {
+        op.run(inputs, &json!({}), &OpContext::new(cache), progress)
+            .map(|_| ())
+    });
+    assert_eq!(phases.entered, ["decode images"]);
+    let error = run.unwrap_err();
+    assert!(!error.is_refusal(), "{error}");
+    match error {
+        OpError::WorkspaceCache(error) => error,
+        other => panic!("an error of the cache, not {other:?}"),
+    }
+}
+
+/// A run of `op` at its defaults is [`OpError::Cancelled`] where it is cancelled
+/// before it starts and where it is cancelled as its load ends, which enters no
+/// other phase.
+fn assert_cancels_around_its_load(op: &dyn DynOp, inputs: &[ObjectValue], cache: &WorkspaceCache) {
+    let cancelled = AtomicBool::new(true);
+    let run = |progress: &Progress<'_>| {
+        op.run(inputs, &json!({}), &OpContext::new(cache), progress)
+            .map(|_| ())
+    };
+    let before = run(&Progress::none().cancelled_by(&cancelled));
+    assert_eq!(before, Err(OpError::Cancelled));
+    cancelled.store(false, Ordering::Relaxed);
+    let entered = Mutex::new(Vec::new());
+    let cancel = |event: Event<'_>| match event {
+        Event::Enter { phase, .. } => entered.lock().unwrap().push(phase.to_owned()),
+        Event::Leave { .. } => cancelled.store(true, Ordering::Relaxed),
+        _ => {}
+    };
+    let during = run(&Progress::to(&cancel).cancelled_by(&cancelled));
+    assert_eq!(during, Err(OpError::Cancelled));
+    assert_eq!(entered.into_inner().unwrap(), ["decode images"]);
+}
+
 /// A normal op refuses in its check, and in its run before it asks for a
 /// photograph, a track that names an image the reconstruction does not hold.
 /// What the cache cannot answer fails the run, is no refusal of the request and
@@ -485,22 +529,7 @@ fn a_normal_op_that_cannot_run_says_why() {
     let too_few = WorkspaceCache::with_photographs(dir.path(), Vec::new());
     for member in TRACK_NORMAL {
         assert_eq!(member.op.check(&lost, &json!({})), Err(refused.clone()));
-        let failed = |cache: &WorkspaceCache| {
-            let (run, phases) = recorded(|progress| {
-                let ctx = OpContext::new(cache);
-                member
-                    .op
-                    .run(&objects(&inputs), &json!({}), &ctx, progress)
-                    .map(|_| ())
-            });
-            assert_eq!(phases.entered, ["decode images"]);
-            let error = run.unwrap_err();
-            assert!(!error.is_refusal(), "{error}");
-            match error {
-                OpError::WorkspaceCache(error) => error,
-                other => panic!("an error of the cache, not {other:?}"),
-            }
-        };
+        let failed = |cache: &WorkspaceCache| cache_failure(member.op, &objects(&inputs), cache);
         let missing = failed(&cache);
         let WorkspaceCacheError::Photograph { image, .. } = &missing else {
             panic!("a photograph that is not there, not {missing:?}");
@@ -520,27 +549,7 @@ fn a_normal_op_that_cannot_run_says_why() {
             "{elsewhere:?}"
         );
 
-        let cancelled = AtomicBool::new(true);
-        let run = |progress: &Progress<'_>| {
-            let ctx = OpContext::new(&truth.cache);
-            (member
-                .op
-                .run(&truth.track_inputs(), &json!({}), &ctx, progress))
-            .map(|_| ())
-        };
-        let before = run(&Progress::none().cancelled_by(&cancelled));
-        assert_eq!(before, Err(OpError::Cancelled));
-        // Cancelled as the load ends: the step never starts.
-        cancelled.store(false, Ordering::Relaxed);
-        let entered = Mutex::new(Vec::new());
-        let cancel = |event: Event<'_>| match event {
-            Event::Enter { phase, .. } => entered.lock().unwrap().push(phase.to_owned()),
-            Event::Leave { .. } => cancelled.store(true, Ordering::Relaxed),
-            _ => {}
-        };
-        let during = run(&Progress::to(&cancel).cancelled_by(&cancelled));
-        assert_eq!(during, Err(OpError::Cancelled));
-        assert_eq!(entered.into_inner().unwrap(), ["decode images"]);
+        assert_cancels_around_its_load(member.op, &truth.track_inputs(), &truth.cache);
     }
 }
 
@@ -712,49 +721,87 @@ fn no_settings_text_holds_rust_syntax() {
 
 /// Refines `points` of the ground truth with Refine All Normals' op at
 /// `normal`, and returns the reconstruction, the report and the values.
+///
+/// The op loads for itself, and does so twice here: from the files of a
+/// workspace, through the typed op, each photograph decoded once whichever
+/// points are asked for; and from photographs the cache was given, through
+/// `DynOp`. Both runs give the same.
 fn refine_through_op(
     normal: Value,
     points: &[u32],
 ) -> (Arc<EditedReconstruction>, RefineNormalsReport, Value) {
     let truth = GroundTruth::get();
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
-        images: &views,
-        pool: &pool,
-    });
     let params = json!({ "normal": normal, "point_indexes": points });
     let typed = RefineAllNormalsOptions::from_value(&params).unwrap();
-    let (output, report) = <RefineAllNormals as Op>::run(
-        ReconstructionInput {
-            reconstruction: Arc::new(truth.edited.clone()),
-        },
-        &typed,
-        ObservedPhotographs(Photographs {
-            images: &views,
-            pool: &pool,
-        }),
-        &ctx,
-        &Progress::none(),
-    )
-    .unwrap();
+    let images: Vec<usize> = (0..truth.recon.image_count()).collect();
+    assert_eq!(PhotographScope::Observed.images(&truth.edited), images);
+    let dir = tempfile::TempDir::new().unwrap();
+    let (inputs, cache) = truth.in_workspace(dir.path(), &images);
+    let ((output, report), phases) = recorded(|progress| {
+        let reconstruction = inputs.reconstruction;
+        let input = ReconstructionInput { reconstruction };
+        <RefineAllNormals as Op>::run(input, &typed, (), &OpContext::new(&cache), progress).unwrap()
+    });
     let ReconstructionOutput::Next { reconstruction, .. } = output else {
         panic!("a refinement that turned a normal writes a next version");
     };
+    let read = cache.stats().photographs;
+    assert_eq!(read.decodes, images.len() as u64);
+    assert_eq!(read.photographs_decoded, images.len() as u64);
+    assert_eq!(
+        phases.entered,
+        [
+            "decode images",
+            "refine normals",
+            "write back",
+            "read regions"
+        ]
+    );
+    let note = |phase: &str| {
+        let mut notes = phases.notes.iter();
+        let found = notes.find(|(noted, _)| noted == phase);
+        found
+            .unwrap_or_else(|| panic!("{phase} has a note"))
+            .1
+            .as_str()
+    };
+    let found = format!(
+        "{} read from disk, 0 reused from the cache, cache ",
+        images.len()
+    );
+    assert!(note("decode images").starts_with(&found), "{found}");
+    // The pool the note is about is the one the kernel read through.
+    let none_read = RegionPool::for_kernel_call().stats().to_string();
+    assert_ne!(note("read regions"), none_read);
+
     let dynamic = registry::op("refine_all_normals")
         .unwrap()
         .run(
             &[ObjectValue::new(truth.edited.clone())],
             &params,
-            &ctx,
+            &OpContext::new(&truth.cache),
             &Progress::none(),
         )
         .unwrap();
     assert_eq!(dynamic.values, report.to_value());
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
+        reconstruction: given,
+        ..
+    })] = &dynamic.outputs[..]
+    else {
+        panic!("one next reconstruction, not {:?}", dynamic.outputs);
+    };
+    assert_eq!(content(&given.base), content(&reconstruction.base));
     RefineNormalsReport::schema()
         .check_values(&dynamic.values)
         .unwrap();
     (reconstruction, report, dynamic.values)
+}
+
+/// The hash of all that a file of `recon` would hold of the reconstruction: its
+/// cameras, images, points, observations and patches.
+fn content(recon: &SfmrReconstruction) -> String {
+    recon.content_xxh128().expect("it hashes").content_xxh128
 }
 
 /// Each point's normal and patch axes, as stored.
@@ -774,10 +821,7 @@ fn assert_refined_alike(
 ) {
     assert_eq!(*report, direct_report);
     assert_eq!(normals(&by_op.base), normals(&direct));
-    assert_eq!(
-        by_op.base.point_set.patch_u_halfvec_xyz,
-        direct.point_set.patch_u_halfvec_xyz
-    );
+    assert_eq!(content(&by_op.base), content(&direct));
     assert_eq!(report.read, 3);
 }
 
@@ -900,13 +944,109 @@ fn edited_with_pending_points() -> (EditedReconstruction, u32, u32) {
     (edited, replacement, added)
 }
 
+/// The ground truth with every point deleted but the first of [`SHORT_TRACKS`],
+/// the deletions pending, moved to a workspace in `dir` that holds the
+/// photographs of `images`; with a cache of that workspace.
+fn one_point_left(dir: &Path, images: &[usize]) -> (EditedReconstruction, WorkspaceCache) {
+    let (inputs, cache) = GroundTruth::get().in_workspace(dir, images);
+    let mut edited = EditedReconstruction::clone(&inputs.reconstruction);
+    let kept = SHORT_TRACKS[0];
+    let deleted: Vec<u32> = edited.live_indexes().filter(|&i| i != kept).collect();
+    edited.delete_points(&deleted).unwrap();
+    (edited, cache)
+}
+
+/// The images point `point` of the ground truth is observed in.
+fn images_of(point: u32) -> Vec<usize> {
+    let edited = &GroundTruth::get().edited;
+    let point = edited.point(point).unwrap();
+    let images = point.observations().iter();
+    images.map(|o| o.image_index as usize).collect()
+}
+
+/// A run loads the photographs of the images that a point left in the input
+/// observes and no other file, after which it merges the pending edits; and it
+/// gives what `refine_normals` gives on the merged reconstruction with every
+/// photograph decoded beforehand.
+#[test]
+fn refine_all_normals_loads_only_what_the_live_points_observe() {
+    let truth = GroundTruth::get();
+    let images = images_of(SHORT_TRACKS[0]);
+    let dir = tempfile::TempDir::new().unwrap();
+    let (edited, cache) = one_point_left(dir.path(), &images);
+    let params = json!({ "normal": { "op": "grown_plane_normal" } });
+    let (run, phases) = recorded(|progress| {
+        let op = registry::op("refine_all_normals").unwrap();
+        let inputs = [ObjectValue::new(edited.clone())];
+        op.run(&inputs, &params, &OpContext::new(&cache), progress)
+            .unwrap()
+    });
+    assert_eq!(cache.stats().photographs.decodes, images.len() as u64);
+    assert_eq!(phases.entered[..2], ["decode images", "materialise"]);
+
+    let (merged, _) = edited.materialize();
+    let (direct, report) = refine_normals(
+        &merged,
+        &truth.views(),
+        &RegionPool::for_kernel_call(),
+        &RefineNormalsOptions {
+            step: RefineNormalsStep::GrownPlane(GrownPlaneNormalOptions::default()),
+            point_indexes: None,
+        },
+        &Progress::none(),
+    )
+    .unwrap();
+    assert_eq!(run.values, report.to_value());
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next { reconstruction, .. })] =
+        &run.outputs[..]
+    else {
+        panic!("one next reconstruction, not {:?}", run.outputs);
+    };
+    assert_eq!(content(&reconstruction.base), content(&direct));
+}
+
+/// What the cache cannot answer fails the run before it merges the pending edits
+/// or refines a point, and is no refusal of the request; and a cancel before the
+/// run or as its load ends is [`OpError::Cancelled`].
+#[test]
+fn refine_all_normals_that_cannot_load_says_why() {
+    let truth = GroundTruth::get();
+    let op = registry::op("refine_all_normals").unwrap();
+    let mut there = images_of(SHORT_TRACKS[0]);
+    let gone = there.pop().unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    let (edited, cache) = one_point_left(dir.path(), &there);
+    let inputs = [ObjectValue::new(edited)];
+
+    let missing = cache_failure(op, &inputs, &cache);
+    let WorkspaceCacheError::Photograph { image, .. } = &missing else {
+        panic!("a photograph that is not there, not {missing:?}");
+    };
+    assert_eq!(*image, truth.recon.image_set.images[gone].name);
+    assert_eq!(cache.stats().photographs.misses, 0);
+    let too_few = WorkspaceCache::with_photographs(dir.path(), Vec::new());
+    assert_eq!(
+        cache_failure(op, &inputs, &too_few),
+        WorkspaceCacheError::SuppliedPhotographs {
+            photographs: 0,
+            images: truth.recon.image_count(),
+        }
+    );
+    let elsewhere = cache_failure(op, &inputs, &truth.cache);
+    assert!(
+        matches!(elsewhere, WorkspaceCacheError::OtherWorkspace { .. }),
+        "{elsewhere:?}"
+    );
+
+    let (edited, _, _) = edited_with_pending_points();
+    assert_cancels_around_its_load(op, &[ObjectValue::new(edited)], &truth.cache);
+}
+
 #[test]
 fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
     let truth = GroundTruth::get();
     let (edited, replacement, added) = edited_with_pending_points();
     let asked = [5, replacement, added];
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
     let run = registry::op("refine_all_normals")
         .unwrap()
         .run(
@@ -915,10 +1055,7 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
                 "normal": { "op": "grown_plane_normal" },
                 "point_indexes": asked,
             }),
-            &OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
-                images: &views,
-                pool: &pool,
-            }),
+            &OpContext::new(&truth.cache),
             &Progress::none(),
         )
         .unwrap();
@@ -981,17 +1118,12 @@ fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
     let record = edited.point(far[0]).unwrap().to_record();
     let replacement = edited.replace_point(far[0], record).unwrap();
     let asked = [far[1], replacement];
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
     let run = registry::op("refine_all_normals")
         .unwrap()
         .run(
             &[ObjectValue::new(edited.clone())],
             &json!({ "normal": { "op": "grown_plane_normal" }, "point_indexes": asked }),
-            &OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
-                images: &views,
-                pool: &pool,
-            }),
+            &OpContext::new(&truth.cache),
             &Progress::none(),
         )
         .unwrap();
@@ -1047,12 +1179,6 @@ fn a_refinement_changed_something_where_it_wrote_a_point() {
 fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
     let truth = GroundTruth::get();
     let (edited, _, added) = edited_with_pending_points();
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
-    let photographs = ObservedPhotographs(Photographs {
-        images: &views,
-        pool: &pool,
-    });
     let op = registry::op("refine_all_normals").unwrap();
     // A deleted point, the index a replacement retired, and one past the
     // last index, which materialising would have made another point's or
@@ -1073,17 +1199,21 @@ fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
             point: bad,
         };
         assert_eq!(op.check(&inputs, &params), Err(refusal.clone()));
-        // The typed op, which a caller can run without a check first.
-        let run = <RefineAllNormals as Op>::run(
-            ReconstructionInput {
-                reconstruction: Arc::new(input.clone()),
-            },
-            &RefineAllNormalsOptions::from_value(&params).unwrap(),
-            photographs,
-            &OpContext::new(&truth.cache),
-            &Progress::none(),
-        );
+        // The typed op, which a caller can run without a check first, refuses
+        // it before it asks for a photograph.
+        let (run, phases) = recorded(|progress| {
+            <RefineAllNormals as Op>::run(
+                ReconstructionInput {
+                    reconstruction: Arc::new(input.clone()),
+                },
+                &RefineAllNormalsOptions::from_value(&params).unwrap(),
+                (),
+                &OpContext::new(&truth.cache),
+                progress,
+            )
+        });
         assert_eq!(run.map(|_| ()), Err(refusal.clone()));
+        assert!(phases.entered.is_empty(), "{:?}", phases.entered);
         assert_eq!(
             refusal.to_string(),
             format!("`point_indexes[1]`: the reconstruction on port `reconstruction` has no point {bad}")
