@@ -174,7 +174,7 @@ on a block's title selects the camera.
   `Vignetting: not kept`, `Response: calibrated, to stored level 236` or
   `Response: not calibrated`. A curve that is not kept is drawn as its zero
   line. The panel does not say why it was not kept, or give the curve's error,
-  since the file holds neither ([open question 4](#open-questions)).
+  since the file holds neither ([decision 4](#decisions)).
 
 ## Points
 
@@ -412,37 +412,36 @@ name `colour_model`. Each bin, mark and box is a named widget, so `get_widgets`
 lists it and `click` presses it. The two Track View settings are read and set
 that way, as *Colour Correction* is.
 
-## Open questions
+## Decisions
 
-1. **One panel with sections, or a panel each for images, cameras and
-   points?** *Recommended: one panel.* The sections are read together, and the
+The maintainer has decided these.
+
+1. **One panel with sections holds the images, the cameras and the points**,
+   rather than a panel for each. The sections are read together, and the
    right-hand group has three tabs already.
-2. **Are the residuals computed on demand, or by Calibrate Colour Model and
-   stored?** *Recommended: on demand.* A stored value would be out of date
-   after an edit of a keypoint, an observation or a normal, would change the
-   file format, and would be one more thing for every edit to carry.
-3. **What is the size of a term: the length of the coefficients, or the range
-   over the point's views?** *Recommended: the length for the histogram, with
-   the range beside it as a column.* The length needs only stored values. If
-   most large terms turn out to lie along directions with no view, the range
-   should take its place.
-4. **Should the file store why a camera's curve was not kept, and the curves'
-   standard errors?** *Recommended: not for this panel.* The Action Log row of
-   the calibration gives the reasons. If a person needs them on a file opened
-   later, it is a change to the format, to be decided there.
-5. **How are large populations binned?** *Recommended: the existing bin rule
-   over the 1st to 99th percentile, with counted end bins.* The alternative is
-   the full range, where one far value puts nearly every point in one bin.
-6. **Does the picture of the term belong in Track View or in the Colour Model
-   panel?** *Recommended: Track View.* It is about one point, its marks are
-   that panel's rows, and hovering between the two is the use of it.
-7. **What does the shade's zero stand for: the mean over the views, or the
-   reference view?** *Recommended: the mean.* It exists for every point with
-   views. The reference would match the *View Direction* box, which is read
-   against the reference's patch.
-8. **Should a double-click on the Scene tree's row raise the panel?**
-   *Recommended: yes,* with the new row in G2's table. The alternative is a
-   row with no double-click, and the Panels menu to raise it.
+2. **The residuals are computed on demand**, not by Calibrate Colour Model and
+   stored. A stored value would be out of date after an edit of a keypoint, an
+   observation or a normal, would change the file format, and would be one more
+   thing for every edit to carry.
+3. **The size of a term is the length of its coefficients**, which the
+   histogram shows, with the range over the point's views beside it as a Track
+   Table column. The length needs only stored values. This is to be revisited
+   if most large terms turn out to lie along directions with no view: the range
+   should then take the length's place.
+4. **The file does not store why a camera's curve was not kept, or the curves'
+   standard errors, for this panel.** The Action Log row of the calibration
+   gives the reasons. If a person needs them on a file opened later, that is a
+   change to the format, to be decided there.
+5. **Large populations are binned by the existing bin rule over the 1st to 99th
+   percentile, with counted end bins.** Over the full range, one far value puts
+   nearly every point in one bin.
+6. **The picture of the term is in Track View**, not in the Colour Model panel.
+   It is about one point, its marks are that panel's rows, and hovering between
+   the two is the use of it.
+7. **The shade's zero is the mean over the views**, not the reference view. The
+   mean exists for every point with views.
+8. **A double-click on the Scene tree's row raises the panel**, with the new
+   row in G2's table. Without it, only the Panels menu would raise the panel.
 
 ## Build order
 
