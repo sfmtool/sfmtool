@@ -731,8 +731,8 @@ fn found_counts(read: &ReadViews) -> String {
     )
 }
 
-/// Why a step's photographs could not be read, as the sentence its refusal
-/// ends in.
+/// Why a step's photographs, or the SIFT index it reads, could not be had, as
+/// the sentence its refusal ends in.
 fn refusal_sentence(error: WorkspaceCacheError) -> String {
     match error {
         WorkspaceCacheError::Photograph { image, .. } => format!("Cannot read {image}."),
@@ -743,6 +743,9 @@ fn refusal_sentence(error: WorkspaceCacheError) -> String {
             ..
         } => format!("{image} is {w} x {h} px, but its camera is {cw} x {ch} px."),
         WorkspaceCacheError::Cancelled => "Cancelled.".to_string(),
+        WorkspaceCacheError::SiftIndex(_)
+        | WorkspaceCacheError::SiftFiles(_)
+        | WorkspaceCacheError::BuildSiftIndex(_) => error.to_string(),
         error => format!("Cannot read the photographs: {error}."),
     }
 }
@@ -2254,7 +2257,7 @@ impl AppState {
         images.sort_unstable();
         images.dedup();
         Ok(ViewSources {
-            cache: WorkspaceCache::new(&recon.workspace_dir, Arc::clone(&self.photographs)),
+            cache: self.workspace_cache(&recon.workspace_dir),
             recon,
             images,
         })

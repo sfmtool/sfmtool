@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -115,8 +116,8 @@ impl SiftIndexKey {
     /// The index with this key in the workspace at `workspace_dir`, or `None`
     /// where it has none.
     ///
-    /// The file is the one [`Self::index_path`] names. It is opened without
-    /// decoding a tree or a descriptor block. A file whose own contents give
+    /// The file is the one [`Self::index_path`] names. It is opened with
+    /// `options`, without decoding a tree or a descriptor block. A file whose own contents give
     /// another key than its name ([`Self::of_index`]), such as a renamed one, is
     /// taken as missing, with a warning through `progress`.
     ///
@@ -126,14 +127,14 @@ impl SiftIndexKey {
     pub fn open_index(
         &self,
         workspace_dir: &Path,
+        options: KdfOpenOptions,
         progress: &Progress<'_>,
     ) -> Result<Option<FoundSiftIndex>, KdfError> {
         let path = self.index_path(workspace_dir);
         if !path.is_file() {
             return Ok(None);
         }
-        let forest =
-            LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| naming(&path, e))?;
+        let forest = LazyKdForestU8::open(&path, options).map_err(|e| naming(&path, e))?;
         if Self::of_index(&forest) != Some(*self) {
             crate::progress_warn!(
                 progress,
@@ -145,7 +146,7 @@ impl SiftIndexKey {
         Ok(Some(FoundSiftIndex {
             path,
             key: *self,
-            forest,
+            forest: Arc::new(forest),
         }))
     }
 

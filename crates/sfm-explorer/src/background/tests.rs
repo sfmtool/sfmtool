@@ -1666,6 +1666,40 @@ const NOT_CANCELLABLE: Operation = Operation {
     quiet: false,
 };
 
+/// While a run builds a cache that it reads, its queue's line names that in place
+/// of the operation, and the operation again once the build is over.
+#[test]
+fn a_running_line_names_the_cache_that_is_being_built() {
+    use sfmtool_core::workspace::cache::{BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE};
+    let (mut state, id) = adjustable();
+    let (go, gate) = mpsc::channel::<()>();
+    let (said, heard) = mpsc::channel();
+    let job: Job = Box::new(move |progress| {
+        for phase in [BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE, "run"] {
+            let _open = progress.phase(phase);
+            said.send(()).expect("the test is listening");
+            let _ = gate.recv();
+        }
+        Finished::Cancelled
+    });
+    state
+        .start_background_task(Operation::BUNDLE_ADJUST, id, job)
+        .expect("nothing else is running");
+    for line in ["SIFT features", "SIFT index", "Bundle adjust"] {
+        heard.recv().expect("the worker reported");
+        state.poll_background_tasks();
+        let texts = painted(&mut state);
+        for name in ["SIFT features", "SIFT index", "Bundle adjust"] {
+            assert_eq!(texts.iter().any(|t| t == name), name == line, "{texts:?}");
+        }
+        // The title of the phase list is the operation's all the while.
+        let title = "Bundle adjust on run_a";
+        assert!(texts.iter().any(|t| t == title), "{texts:?}");
+        go.send(()).expect("the job is still waiting");
+    }
+    state.finish_background_tasks();
+}
+
 /// A session that has run nothing says so for each queue and says nothing
 /// else: one greyed line a queue is a panel a reader can skip, where a blank
 /// one is a panel that looks broken.

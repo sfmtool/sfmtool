@@ -44,6 +44,11 @@ use crate::spatial::kdforest::PyKdForest;
 /// `verify_sift_sources` and `constellation_at_pixel` can stop, is an
 /// `InterruptedError`.
 pub(crate) fn to_py_err(err: KdfError) -> PyErr {
+    kdf_err_to_py(&err, Direction::Read)
+}
+
+/// [`to_py_err`] for an error that is shared.
+pub(crate) fn shared_to_py_err(err: &KdfError) -> PyErr {
     kdf_err_to_py(err, Direction::Read)
 }
 
@@ -51,10 +56,10 @@ pub(crate) fn to_py_err(err: KdfError) -> PyErr {
 /// building a value from it: a structural or shape error there is the
 /// caller's, so it is a `ValueError` rather than an `OSError`.
 pub(crate) fn write_to_py_err(err: KdfError) -> PyErr {
-    kdf_err_to_py(err, Direction::Write)
+    kdf_err_to_py(&err, Direction::Write)
 }
 
-fn kdf_err_to_py(err: KdfError, direction: Direction) -> PyErr {
+fn kdf_err_to_py(err: &KdfError, direction: Direction) -> PyErr {
     let message = err.to_string();
     let fault = match err {
         KdfError::Cancelled(_) => {

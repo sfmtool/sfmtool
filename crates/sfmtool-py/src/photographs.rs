@@ -20,6 +20,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use sfmtool_core::bench::BuildSiftIndexError;
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::mipmap::{
     check_mipmaps, prune_mipmaps, PruneMipmapsOptions, PHOTOGRAPH_TILE_SIZE,
@@ -33,9 +34,11 @@ use sfmtool_core::camera::{
 use sfmtool_core::progress::{Cancelled, Progress};
 use sfmtool_core::workspace::cache::WorkspaceCacheError;
 
+use crate::fileio::kdf::shared_to_py_err;
 use crate::helpers::read_only;
 use crate::patches::views::image_size_err;
 use crate::progress::{cancelled_err, run, PyProgress, Watch};
+use crate::sift::files::build_sift_files_err;
 
 /// A budget given in bytes: the default when `None`, refused when negative.
 fn budget(name: &str, value: Option<i64>, default: fn() -> u64) -> PyResult<u64> {
@@ -71,8 +74,10 @@ pub(crate) fn get_err(e: GetError) -> PyErr {
 
 /// The Python exception for a workspace cache's answer that is no photographs:
 /// [`get_err`]'s for a photograph that cannot be read, `InterruptedError` for a
-/// cancelled read, and `ValueError` for the rest, a photograph that is not its
-/// camera's size among them.
+/// cancelled request, that of the file for a `.sift` file or a SIFT index that
+/// cannot be read or written, `RuntimeError` for a forest that cannot be built,
+/// and `ValueError` for the rest, a photograph that is not its camera's size
+/// among them.
 pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
     match e {
         WorkspaceCacheError::Photograph { error, .. } => get_err(error),
@@ -83,6 +88,14 @@ pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
             ..
         } => image_size_err(index, photograph, camera),
         WorkspaceCacheError::Cancelled => cancelled_err(Cancelled),
+        WorkspaceCacheError::SiftIndex(e) => shared_to_py_err(e.error()),
+        WorkspaceCacheError::SiftFiles(e) => build_sift_files_err(e),
+        WorkspaceCacheError::BuildSiftIndex(
+            BuildSiftIndexError::SiftFile { .. }
+            | BuildSiftIndexError::Write { .. }
+            | BuildSiftIndexError::Reopen { .. },
+        ) => PyIOError::new_err(e.to_string()),
+        WorkspaceCacheError::BuildSiftIndex(_) => PyRuntimeError::new_err(e.to_string()),
         WorkspaceCacheError::NoSuchImage { .. }
         | WorkspaceCacheError::Cameras(_)
         | WorkspaceCacheError::OtherWorkspace { .. } => PyValueError::new_err(e.to_string()),

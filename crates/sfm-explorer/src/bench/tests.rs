@@ -1676,10 +1676,9 @@ fn a_descriptor_search_seeds_a_candidate_at_the_warped_pixel_and_shape() {
 }
 
 /// The search names the node's images, whatever rows the index has them in.
-/// With the index the build writes, matching its rows by name gives what taking
-/// each row for the image of its number gives; and an index of the same
-/// features with its rows in another order finds the same image at the same
-/// place and says the same sentence.
+/// An index of the same features with its rows in another order than the build
+/// writes them in finds the same image at the same place and says the same
+/// sentence.
 #[test]
 fn a_descriptor_search_reads_the_index_s_rows_by_image_name() {
     use crate::sift_index::tests as fixture;
@@ -1699,10 +1698,7 @@ fn a_descriptor_search_reads_the_index_s_rows_by_image_name() {
     let (by_name, said) = search(&mut state);
     assert_eq!(by_name.observations.len(), 4);
 
-    fixture::hold_rows_in_order(&mut state, id);
-    assert_eq!(search(&mut state), (by_name.clone(), said.clone()));
-
-    fixture::hold_reversed_index(&mut state, id, dir.path());
+    fixture::hold_reversed_index(&mut state, id);
     let (reversed, said_reversed) = search(&mut state);
     assert_eq!(said_reversed, said);
     assert_eq!(reversed.observations[..3], by_name.observations[..3]);

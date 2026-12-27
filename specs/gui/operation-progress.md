@@ -575,6 +575,9 @@ from a message, which appends and is kept:
 - `count` gives the panel the numbers, `42 of 85`; the status gives it the name.
   Neither is derivable from the other.
 
+An empty text takes the last status back, for a call whose status would not hold for what
+the operation does next.
+
 A status is live state, so it is **not** kept in the Action Log entry: by the
 time the entry exists the answer is "finished". Its reader is a panel drawing an
 operation while it runs, which is why the collector keeps the newest one and no

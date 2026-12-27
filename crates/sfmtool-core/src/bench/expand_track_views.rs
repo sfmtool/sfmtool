@@ -154,11 +154,15 @@ pub struct ExpandTrackViewsOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum SiftIndexAbsent {
     /// The workspace has no index of the features the reconstruction's images
-    /// have now.
+    /// have now, and the run does not build one.
     NotBuilt,
-    /// No image of the reconstruction has a `.sift` file, so there is nothing
-    /// to index.
+    /// No image of the reconstruction has a `.sift` file, or none of the files
+    /// holds a feature, and the run extracts none, so there is nothing to
+    /// index.
     NoFeatures,
+    /// The `.sift` files or the index cannot be written, as in a read-only
+    /// workspace.
+    NotWritable,
 }
 
 impl ExpandTrackViewsOptions {

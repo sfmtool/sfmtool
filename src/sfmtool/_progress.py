@@ -95,7 +95,7 @@ def _poll_count(
 
 
 @contextmanager
-def _poll_counts(log: Any, *, interval: float = 5.0):
+def _poll_counts(log: Any, *, interval: float = 5.0, on_event: Any = None):
     """Yield a :class:`sfmtool.progress.Progress` and, while the body runs,
     echo the newest count it has collected from a background thread every
     ``interval`` seconds, against the total and in the unit it was reported
@@ -103,10 +103,11 @@ def _poll_counts(log: Any, *, interval: float = 5.0):
 
     For a call that is usually quick and counts more than one unit, such as
     the ``images`` whose ``.sift`` files it reads and then the ``points`` it
-    scores: a body that ends within ``interval`` prints nothing."""
+    scores: a body that ends within ``interval`` prints nothing. ``on_event`` is
+    the ``Progress``'s own, for a caller that prints more than the counts."""
     from sfmtool.progress import Progress
 
-    progress = Progress()
+    progress = Progress(on_event=on_event)
     stop = threading.Event()
 
     def poll() -> None:

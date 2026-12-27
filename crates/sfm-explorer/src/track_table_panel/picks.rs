@@ -46,7 +46,7 @@ use sfmtool_core::patch::keypoint_subpixel::KeypointSubpixelParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::stored_bitmap::{render_reference, BitmapSurface};
 use sfmtool_core::progress::Progress;
-use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError};
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, WorkspaceCacheOptions};
 use sfmtool_core::EditedReconstruction;
 
 use crate::background::{Operation, QuietJob, QuietRank, QuietSource};
@@ -198,7 +198,9 @@ pub(super) fn pick_reference(
         })
         .collect();
     let images: Vec<usize> = placed.iter().map(|&(_, image, _)| image).collect();
-    let cache = WorkspaceCache::new(&recon.workspace_dir, Arc::clone(photographs));
+    // Only photographs are read through it, which it does not keep itself.
+    let options = WorkspaceCacheOptions::default();
+    let cache = WorkspaceCache::new(&recon.workspace_dir, Arc::clone(photographs), options);
     let read = match cache.read_available_views(recon, &images, &decode) {
         Ok(read) => read,
         Err(WorkspaceCacheError::Cancelled) => return None,

@@ -63,6 +63,7 @@ use std::time::{Duration, Instant};
 
 use sfmtool_core::bench::BenchItem;
 use sfmtool_core::progress::Progress;
+use sfmtool_core::workspace::cache::{BUILD_SIFT_FEATURES_PHASE, FIND_SIFT_INDEX_PHASE};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
 use crate::action_log::{version_step_text, Actor, Kind};
@@ -1222,7 +1223,7 @@ pub(crate) enum Finished {
     /// disk.
     IndexFiles {
         /// The SIFT index that was written.
-        index: Option<crate::index_files::WrittenIndex>,
+        index: Option<std::path::PathBuf>,
         /// The `.matches` that was written.
         cluster_patches: Option<std::path::PathBuf>,
         /// How the build ended.
@@ -2533,7 +2534,7 @@ impl AppState {
                     operation.name
                 )),
                 Some(node) => {
-                    let wrote_index = index.as_ref().map(|index| index.path.display().to_string());
+                    let wrote_index = index.as_ref().map(|index| index.display().to_string());
                     self.install_index_files(node, index, cluster_patches);
                     match end {
                         IndexFilesEnd::Built(text) => Ok(text),
@@ -2684,18 +2685,29 @@ impl AppState {
             }
             _ => None,
         };
-        // A `.sift` build wrote files the node's caches read, however it
+        // A task that wrote `.sift` files, *Build SIFT Files* or a run that
+        // built what it read, changed what the node's caches read, however it
         // ended, so those caches are asked again and the frame drops the
-        // panels' as it does after a version. A run that pushed its switch
-        // writes its row as the edit that version made.
+        // panels' as it does after a version. A run that asked for the SIFT
+        // index and extracted nothing may have built the index, or found
+        // another than the node's row shows, so the row looks too. A *Build
+        // SIFT Files* that pushed its switch writes its row as the edit that
+        // version made.
         let mut sift_files_built = None;
-        if operation.name == Operation::BUILD_SIFT_FILES.name {
-            if installed.is_some() {
-                kind = Kind::Edit;
-            }
-            if let Some(node) = locked.filter(|&node| self.scene.iter().any(|n| n.id == node)) {
-                self.sift_files_built(node);
+        let entered = |wanted: &str| {
+            (collector.live().rows.iter())
+                .any(|row| matches!(row, Detail::Phase { name, .. } if name == wanted))
+        };
+        let build_sift_files = operation.name == Operation::BUILD_SIFT_FILES.name;
+        if build_sift_files && installed.is_some() {
+            kind = Kind::Edit;
+        }
+        if let Some(node) = locked.filter(|&node| self.scene.iter().any(|n| n.id == node)) {
+            if build_sift_files || entered(BUILD_SIFT_FEATURES_PHASE) {
+                self.look_for_index_files(node);
                 sift_files_built = Some(node);
+            } else if entered(FIND_SIFT_INDEX_PHASE) {
+                self.look_for_index_files(node);
             }
         }
         // Timed from `started` whichever way it went. A cancelled solve spent

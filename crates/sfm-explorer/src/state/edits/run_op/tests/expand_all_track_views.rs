@@ -15,14 +15,18 @@
 //! (`crates/sfmtool-core/src/bench/tests/expand_track_views.rs`). The fixture
 //! is the op's tests' (`crates/sfmtool-ops/tests/expand_ops.rs`): six points
 //! of the seoul_bull ground truth with one observation taken out of three of
-//! the tracks, read in place with its photographs and never written. The
-//! tests of a node with a SIFT index use the SIFT index's fixture
-//! (`crate::sift_index::tests`), which is written in a temporary directory.
+//! the tracks, read in place with its photographs and never written: its
+//! workspace's cache builds nothing. The tests of a node with a SIFT index use the
+//! SIFT index's fixture (`crate::sift_index::tests`), which is written in a
+//! temporary directory. Its features are of no tool that the viewer extracts, so a
+//! run there builds the index and no `.sift` file; the test of a run that extracts
+//! them is beside the `.sift` build's (`crate::sift_files::tests`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use sfmtool_core::progress::Progress;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::ExpandAllTrackViews;
 use sfmtool_params::serde_json::{json, Value};
@@ -31,7 +35,7 @@ use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::sift_index::tests::{
-    hold_reversed_index, index_of, searchable, state_in, with_sift_files, write_sift,
+    hold_reversed_index, index_of, indexes_in, searchable, state_in, with_sift_files, write_sift,
 };
 use crate::state::AppState;
 
@@ -98,8 +102,17 @@ pub(crate) fn expand_state() -> (AppState, ReconId, &'static [u32]) {
     (state, id, removed)
 }
 
+/// A state holding one node of `recon`, whose workspace is the checked-in one,
+/// so its cache is one that builds nothing there.
 fn state_of(recon: SfmrReconstruction) -> (AppState, ReconId) {
     let mut state = AppState::new();
+    let options = WorkspaceCacheOptions {
+        build_missing: false,
+        ..Default::default()
+    };
+    let photographs = Arc::clone(&state.photographs);
+    let cache = WorkspaceCache::new(&recon.workspace_dir, photographs, options);
+    state.workspace_caches.get_mut().push(cache);
     state.append_node(SceneNode::demo(recon));
     let id = state.selected_recon.expect("a selected reconstruction");
     (state, id)
@@ -263,8 +276,9 @@ fn the_setting_reaches_the_run() {
 /// files. With the index the one source switched on, the run has candidates,
 /// which it can have only from the workspace's index and the `.sift` keypoints
 /// the worker reads. Once a `.sift` file is extracted again there is no index
-/// of the node's images: the run is given that reason, asks no source and
-/// changes nothing.
+/// of the node's images, so the run builds it, and the node's row has it with no
+/// step in between. With no `.sift` file left there is nothing to build one of: the
+/// run is given that reason, asks no source and changes nothing.
 #[test]
 fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -287,6 +301,8 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
         entry.text
     );
 
+    let first = index_of(dir.path());
+
     // Image 2's features extracted again, with no look before the run.
     {
         let recon = state.node(id).expect("loaded").recon();
@@ -297,6 +313,17 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
         );
     }
+    state.start_op(id, &index_alone).expect("it can run");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(!entry.failed, "{}", entry.text);
+    let asked = ", all from the SIFT index";
+    assert!(entry.text.contains(asked), "{}", entry.text);
+    let second = state.sift_index(id).expect("the row has it").path.clone();
+    assert_ne!(second, first);
+    assert_eq!(indexes_in(dir.path()).len(), 2);
+
+    std::fs::remove_dir_all(dir.path().join("features")).expect("the .sift files are there");
     let before = versions(&state);
     let base = Arc::clone(&state.scene[0].edited().base);
     state
@@ -308,7 +335,7 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     assert!(
         entry.text.contains(
             "(0 candidates); no source was asked: the geometry is switched off, and the SIFT \
-             index was not asked: the workspace has no index of these images"
+             index was not asked: no image has a .sift file"
         ),
         "{}",
         entry.text
@@ -326,8 +353,8 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
 
 /// A run finds the index that is in the workspace when it runs, with no step in
 /// between that opens it: one that waited behind a build of the index for
-/// another node with the same images asks it, and once the file is deleted a
-/// run says there is none.
+/// another node with the same images asks it, both nodes holding the one open
+/// forest, and once the file is deleted a run builds it again.
 #[test]
 fn a_run_finds_the_index_that_is_there_when_it_runs() {
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -336,7 +363,7 @@ fn a_run_finds_the_index_that_is_there_when_it_runs() {
     let recon = state.node(built).expect("loaded").recon().clone();
     let id = state.append_node(SceneNode::demo(recon));
     let index_alone = expand(json!({ "geometry": { "enabled": false } }));
-    let no_index = "the workspace has no index of these images";
+    let asked = ", all from the SIFT index";
     let run = |state: &mut AppState| {
         state.start_op(id, &index_alone).expect("it can run");
         state.finish_background_tasks();
@@ -347,12 +374,18 @@ fn a_run_finds_the_index_that_is_there_when_it_runs() {
 
     state.start_build_index_files(built).expect("it can build");
     let text = run(&mut state);
-    assert!(!text.contains(no_index), "{text}");
+    assert!(text.contains(asked), "{text}");
+    let forest = |id| &state.sift_index(id).expect("there is one").forest;
+    assert!(Arc::ptr_eq(forest(id), forest(built)));
 
-    std::fs::remove_file(index_of(dir.path())).expect("the build wrote it");
+    let path = index_of(dir.path());
+    std::fs::remove_file(&path).expect("the build wrote it");
+    state.refresh_index_files(id);
+    assert!(state.sift_index(id).is_none(), "test setup");
     let text = run(&mut state);
-    assert!(text.contains(no_index), "{text}");
-    assert!(state.sift_index(id).is_none());
+    assert!(text.contains(asked), "{text}");
+    assert_eq!(index_of(dir.path()), path);
+    assert_eq!(state.sift_index(id).expect("the row has it").path, path);
 }
 
 /// A run reads the index's rows as the node's images of the same names. The
@@ -387,7 +420,7 @@ fn a_run_reads_the_index_s_rows_by_image_name() {
 
     let row_of_0 = |state: &AppState| state.sift_index(id).expect("open").rows.row(0);
     assert_eq!(row_of_0(&state), Some(0));
-    hold_reversed_index(&mut state, id, dir.path());
+    hold_reversed_index(&mut state, id);
     assert_ne!(row_of_0(&state), Some(0));
     assert_eq!(report(&mut state), by_name);
 }
@@ -395,8 +428,9 @@ fn a_run_reads_the_index_s_rows_by_image_name() {
 /// Only a run whose settings switch the SIFT index on reads anything of it.
 /// With a `.sift` file that cannot be read, under an index the node still
 /// holds, such a run fails and names the file, and a run with the
-/// source switched off finishes on the geometry. A cancel that arrives as the
-/// photographs' decode ends is answered before any keypoints are read.
+/// source switched off finishes on the geometry. The index is asked for before the
+/// photographs, so a cancel that arrives as the look starts is answered with none
+/// of them decoded.
 #[test]
 fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -438,15 +472,16 @@ fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
 
     let flag = AtomicBool::new(false);
     let cancel = |event: Event<'_>| {
-        if matches!(event, Event::Leave { phase, .. } if phase == "decode images") {
-            flag.store(true, Ordering::Relaxed);
+        if let Event::Enter { phase, .. } = event {
+            assert_ne!(phase, "decode images");
+            flag.fetch_or(phase == "find the SIFT index", Ordering::Relaxed);
         }
     };
     let finished = job(json!({}))(&Progress::to(&cancel).cancelled_by(&flag));
-    assert!(flag.load(Ordering::Relaxed), "no photograph was decoded");
+    assert!(flag.load(Ordering::Relaxed), "no index was looked for");
     assert!(
         matches!(finished, Finished::Cancelled),
-        "the keypoints were read after the cancel"
+        "the look read on after the cancel"
     );
 }
 

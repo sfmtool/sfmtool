@@ -8,8 +8,8 @@ The action adds to every point an observation in each image that sees the point'
 patch and that the track's thresholds take in, as Track View's *Geometry Search*
 and descriptor search followed by *Commit* do for one track with every observation
 kept. The images come from two sources, each with a switch: the reconstruction's
-geometry, and its SIFT index ([../sift-index.md](../sift-index.md)) where the node
-has one open. No observation a point has is removed or moved, and no point, patch
+geometry, and its SIFT index ([../sift-index.md](../sift-index.md)), which the run
+builds where the workspace has none. No observation a point has is removed or moved, and no point, patch
 or camera moves. It opens a dialog of the run's settings, runs on a worker thread,
 can be cancelled, and installs the answer as the node's next **version**, which an
 undo steps back out of.
@@ -160,10 +160,12 @@ naming **every image** of the node, since a point's search renders its patch
 in each image that could see it, not only in the images its track observes;
 on the worker it
 
-1. **decodes the photographs** in a `decode images` phase, and a photograph
+1. **asks for the SIFT index** where the params switch it on, in a `find the SIFT
+   index` phase, and builds what is missing of it;
+2. **decodes the photographs** in a `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*,
    pushing no version;
-2. runs the op, `ExpandAllTrackViews::run`
+3. runs the op, `ExpandAllTrackViews::run`
    ([../../ops.md](../../ops.md)), on the value at the cursor with the params
    and with the op's resources: every photograph (`AllPhotographs`) and,
    where the params switch the SIFT index on, the index. The op
@@ -174,21 +176,27 @@ on the worker it
    reads reached their pixels ([../bench.md](../bench.md) § "The two steps
    that read photographs").
 
-**The SIFT index is the one the workspace has of the node's images**, looked for on the
-worker as the run runs, after the decode
+**The SIFT index is the one the workspace has of the node's images**, asked for on the
+worker as the run runs
 ([../sift-index.md](../sift-index.md#when-it-is-looked-for-again)), so a run that waited
-behind a build of that index asks it. Where there is one the worker reads every image's
-`.sift` keypoints for it (`read_sift_index_keypoints`). A `.sift` file or an index file
-that cannot be read fails the run. Where there is none the run is given the reason
-(`SiftIndex::Absent`): `NoFeatures` where no image has a `.sift` file, else
-`NotBuilt`. This is not a
+behind a build of that index asks it. The images that have no `.sift` file are extracted
+first, in the phase `build SIFT features`, and an index that is not there is built, in the
+phase `build SIFT index`
+([../../core/workspace/workspace-cache.md](../../core/workspace/workspace-cache.md#the-sift-index)).
+While one of the two is open the queue's line names it in place of the operation
+([../background-tasks.md](../background-tasks.md#running)). Both write files in the
+workspace and no version, so an undo of the run leaves them. A `.sift` file or an index
+file that cannot be read, or a photograph missing for an extraction, fails the run. Where
+there is still no index the run is given the reason (`SiftIndex::Absent`): `NoFeatures`
+where no image has a `.sift` file, as on a node whose features another tool extracts, or
+`NotWritable`. This is not a
 refusal, the run asks the geometry alone, and the sentence says the index was not
 asked and why. With the geometry switched off as well, such a run asks no source
-and changes nothing. The job builds no index; with the
-index's source switched off it does not look for one and reads no
-keypoints.
+and changes nothing. With the index's source switched off the job does not look for
+one, builds nothing and reads no keypoints.
 
-The bar splits 1 : 9 between the decode and the rest. The job answers with
+A build has the first three quarters of the bar. What is left, all of it where nothing
+is built, splits 1 : 9 between the decode and the rest. The job answers with
 `Finished::RanOp`, which holds the op's output (`ReconstructionOutput`): `Next`,
 with the value and the fold's map, since the run itself moves no index, or
 `Unchanged`, which the op gives for a run that added no observation. The op's
@@ -245,8 +253,8 @@ observations added in images only the geometry proposed or the two placed
 apart, in images only the index proposed and in images the two agreed on,
 and the images the two placed apart, with one is
 `, all from the geometry` or `, all from the SIFT index`, and for an index
-that is switched on and absent ends `; the SIFT index was not asked: the
-workspace has no index of these images` or `no image has a .sift file`; what the geometry search's
+that is switched on and absent ends `; the SIFT index was not asked: no image has a
+.sift file` or `it cannot be written in the workspace`; what the geometry search's
 placement of the candidates did (`added_moved`, `largest_move_px` and
 `refused_at_edge`), in the words of *Geometry Search*'s own sentence, left out
 where nothing moved and nothing was refused; how many of the index's added
@@ -287,7 +295,7 @@ tested here is the wrapping, in
 [`run_op/tests/expand_all_track_views.rs`](../../../crates/sfm-explorer/src/state/edits/run_op/tests/expand_all_track_views.rs),
 over the op's tests' input: six points of the seoul_bull ground truth with
 one observation taken out of three of the tracks, read in place with its
-photographs and never written.
+photographs and never written: the test gives the workspace a cache that builds nothing.
 
 - **The run pushes one version with a new base**, an empty overlay, the same
   point count, the label `Expanded the track views of <node>`, a selection
@@ -314,13 +322,17 @@ photographs and never written.
   index was not asked because no image has a `.sift` file.
 - **A node with a SIFT index**, the SIFT index's own fixture in a temporary
   directory, gives the run its index: with the index the one source on, the run
-  has candidates. After a `.sift` file is extracted again the workspace has no
-  index of the node's images, and the run says so, asks no source and makes a
-  version that holds the same reconstruction. With a `.sift` file that cannot be
-  read, a run that asks the index fails and names the file, a run with that source
-  switched off reads no keypoints and finishes, and a cancel at the end of the
-  photographs' decode ends the run before a keypoint is read. What the op does
+  has candidates. After a `.sift` file is extracted again, and after the index file is
+  deleted, the run builds the index and the node's row has it. With no `.sift` file left,
+  the run says so, asks no source and makes a version that holds the same
+  reconstruction. With a `.sift` file that cannot be read, a run that asks the index fails
+  and names the file, a run with that source switched off reads no keypoints and
+  finishes, and a cancel as the look starts ends the run before a photograph is decoded.
+  What the op does
   with each is tested with the op ([../../ops.md](../../ops.md) § "Testing").
+- **A node with photographs and no features** has its `.sift` files and its index once a
+  run has ended, here a run that failed, and the panels read its files again
+  ([`sift_files/tests.rs`](../../../crates/sfm-explorer/src/sift_files/tests.rs)).
 - **The label and the sentence** are tested with the op, in
   [`run_contract.rs`](../../../crates/sfmtool-ops/tests/run_contract.rs)
   ([../../ops.md](../../ops.md) § "Testing").
@@ -362,8 +374,10 @@ photographs and never written.
 
 ## Non-goals
 
-- **Building or opening an index for the run.** The run asks the index the
-  node holds, and says so where there is none. *Build Index Files* builds one
+- **Building the cluster patches.** The run reads none. *Build Index Files* makes them
+  ([../index-files.md](../index-files.md)).
+- **Extracting features of another tool than `sfmtool`.** The run says what is left out,
+  and *Build SIFT Files* offers the switch
   ([../index-files.md](../index-files.md)).
 - **Fitting the added keypoints.** An added observation's keypoint is the
   projection of the patch centre or the pixel the index's match gives, and the

@@ -977,6 +977,8 @@ fn live_state_drops_the_count_of_an_abandoned_stage() {
     assert_eq!(live.lock().unwrap().fraction(), Some(0.5));
     progress_status!(progress, "{}", "reading");
     assert_eq!(live.lock().unwrap().status(), Some("reading"));
+    progress_status!(progress, "");
+    assert_eq!(live.lock().unwrap().status(), None);
 }
 
 // ---------------------------------------------------------------------------

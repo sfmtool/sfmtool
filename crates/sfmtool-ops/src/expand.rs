@@ -138,6 +138,7 @@ fn outcome(params: &ExpandTrackViewsOptions, report: &ExpandTrackViewsReport) ->
                 let why = match why {
                     SiftIndexAbsent::NotBuilt => "the workspace has no index of these images",
                     SiftIndexAbsent::NoFeatures => "no image has a .sift file",
+                    SiftIndexAbsent::NotWritable => "it cannot be written in the workspace",
                 };
                 text.push_str(if geometry {
                     ", all from the geometry; the SIFT index was not asked: "

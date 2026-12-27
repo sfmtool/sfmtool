@@ -610,6 +610,11 @@ fn the_sift_index_of_the_context_reaches_the_run() {
             "no_features",
             "no image has a .sift file",
         ),
+        (
+            SiftIndexAbsent::NotWritable,
+            "not_writable",
+            "it cannot be written in the workspace",
+        ),
     ] {
         let absent = run(
             &with_photographs.with_sift_index(SiftIndex::Absent(why)),

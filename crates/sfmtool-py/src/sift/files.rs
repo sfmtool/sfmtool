@@ -77,14 +77,20 @@ pub fn build_sift_files(
     };
     let report = py
         .detach(|| core_build_sift_files(&image_paths, &options, &Progress::none()))
-        .map_err(|e| match e {
-            BuildSiftFilesError::FeatureOptions(e) => feature_options_error(e),
-            e @ BuildSiftFilesError::Version1Settings => {
-                pyo3::exceptions::PyValueError::new_err(e.to_string())
-            }
-            other => pyo3::exceptions::PyOSError::new_err(other.to_string()),
-        })?;
+        .map_err(build_sift_files_err)?;
     Ok((report.sift_paths, report.extracted, report.skipped))
+}
+
+/// The Python exception for `.sift` files that could not be built:
+/// `ValueError` for the settings, and `OSError` for an image or a file.
+pub(crate) fn build_sift_files_err(e: BuildSiftFilesError) -> PyErr {
+    match e {
+        BuildSiftFilesError::FeatureOptions(e) => feature_options_error(e),
+        e @ BuildSiftFilesError::Version1Settings => {
+            pyo3::exceptions::PyValueError::new_err(e.to_string())
+        }
+        other => pyo3::exceptions::PyOSError::new_err(other.to_string()),
+    }
 }
 
 /// How many images of `width` x `height` pixels to decode and extract at once.

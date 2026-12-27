@@ -12,15 +12,17 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::expand_track_views::SiftIndexAbsent;
-use crate::features::kdforest::{ImageKeypoints, KdfError, LazyKdForestU8};
+use crate::features::kdforest::{ImageKeypoints, KdfError, KdfOpenOptions, LazyKdForestU8};
 use crate::progress::Progress;
 use crate::reconstruction::data::SfmrReconstruction;
 
 mod build;
 mod key;
 
+pub(crate) use build::build_sift_index_with;
 pub use build::{build_sift_index, BuildSiftIndexError, BuiltSiftIndex};
 pub use key::SiftIndexKey;
 
@@ -29,22 +31,24 @@ pub use key::SiftIndexKey;
 /// in it, costs a build.
 pub const SIFT_INDEX_DIR_NAME: &str = ".sfm-sift-indexes";
 
-/// A SIFT index [`find_sift_index`] opened.
+/// A SIFT index that was looked for and is open. A clone shares the forest.
+#[derive(Clone)]
 pub struct FoundSiftIndex {
     /// The file.
     pub path: PathBuf,
     /// The key it was found by.
     pub key: SiftIndexKey,
     /// The file, open.
-    pub forest: LazyKdForestU8,
+    pub forest: Arc<LazyKdForestU8>,
 }
 
 /// The SIFT index of the images of `recon` that have a `.sift` file, or why
 /// its workspace has none.
 ///
-/// It is [`SiftIndexKey::to_look_for`] and then [`SiftIndexKey::open_index`],
-/// and a caller that looks again and still has the key calls the second alone.
-/// In a workspace that has no index this costs a stat per image at most;
+/// It is [`SiftIndexKey::to_look_for`] and then [`SiftIndexKey::open_index`].
+/// It keeps nothing and builds nothing: a run asks
+/// [`WorkspaceCache::sift_index`](crate::workspace::cache::WorkspaceCache::sift_index),
+/// which does both. In a workspace that has no index this costs a stat per image at most;
 /// otherwise it reads the metadata of each `.sift` file, which `progress`
 /// counts.
 ///
@@ -58,7 +62,7 @@ pub struct FoundSiftIndex {
 /// match find_sift_index(&recon, &Progress::none())? {
 ///     Ok(index) => println!("{} descriptors", index.forest.len()),
 ///     Err(SiftIndexAbsent::NotBuilt) => println!("not built yet"),
-///     Err(SiftIndexAbsent::NoFeatures) => println!("nothing to build it from"),
+///     Err(_) => println!("nothing to build it from"),
 /// }
 /// # Ok(())
 /// # }
@@ -77,7 +81,8 @@ pub fn find_sift_index(
         Ok(key) => key,
         Err(absent) => return Ok(Err(absent)),
     };
-    let found = key.open_index(&recon.workspace_dir, progress)?;
+    let options = KdfOpenOptions::default();
+    let found = key.open_index(&recon.workspace_dir, options, progress)?;
     Ok(found.ok_or(SiftIndexAbsent::NotBuilt))
 }
 
@@ -206,19 +211,22 @@ impl SiftIndexRows {
 /// The `.sift` keypoints of every image of `recon`, in its order, as a
 /// search of its SIFT index queries them
 /// ([`SiftIndexSource::keypoints`](super::SiftIndexSource)). An image with no
-/// `.sift` file has none, and no row in the index.
+/// `.sift` file has none, and no row in the index. `progress` is polled for
+/// cancellation before each file.
 ///
 /// It reads no descriptor. On the 85 images of `dino_dog_toy` the reads take
 /// about 20 ms of files the system has cached.
 ///
 /// # Errors
 ///
-/// A `.sift` file that is there and cannot be read.
+/// A `.sift` file that is there and cannot be read, and a cancelled `progress`.
 pub fn read_sift_index_keypoints(
     recon: &SfmrReconstruction,
+    progress: &Progress<'_>,
 ) -> Result<Vec<ImageKeypoints>, KdfError> {
     (0..recon.image_set.images.len())
         .map(|image| {
+            progress.check_cancel()?;
             let path = recon.sift_path_for_image(image);
             if path.is_file() {
                 ImageKeypoints::read(&path)

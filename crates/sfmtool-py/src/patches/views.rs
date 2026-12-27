@@ -19,7 +19,7 @@ use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, Tiled
 use sfmtool_core::geometry::RigidTransform;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::patch::PatchCloud;
-use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{CameraIntrinsics, SfmrReconstruction};
 
 use crate::flow::warp::extract_image_u8;
@@ -109,7 +109,8 @@ fn read_reconstruction(
     cache: Arc<PhotographCache>,
     progress: Option<&PyProgress>,
 ) -> PyResult<Vec<TiledPhotograph>> {
-    let cache = WorkspaceCache::new(&recon.workspace_dir, cache);
+    let options = WorkspaceCacheOptions::default();
+    let cache = WorkspaceCache::new(&recon.workspace_dir, cache, options);
     let every: Vec<usize> = (0..recon.image_count()).collect();
     let read = run(py, progress, Watch::Polled, |progress| {
         cache.read_views(recon, &every, progress)

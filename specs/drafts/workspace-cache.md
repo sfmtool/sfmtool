@@ -17,11 +17,11 @@ photograph's mipmap is today. So would the cluster-patches file, which holds the
 index's features grouped into candidate tracks and which the viewer's *Resect
 Image* reads. The declarations would then go away.
 
-The cache exists for photographs, and
+The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
-describes it: a surface asks it for a set of a reconstruction's images as views.
-This draft proposes the rest, that ops receive the cache, and that the index and
-the cluster patches join it.
+describes it: a surface asks it for a set of a reconstruction's images as views, and for
+the index of its images, which it builds where it is missing. This draft proposes the
+rest, that ops receive the cache, and that the cluster patches join it.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -70,8 +70,12 @@ are given beside each choice, and
 The module is `sfmtool_core::workspace::cache`. Its
 [standing spec](../core/workspace/workspace-cache.md#rust-api) gives what it has:
 `new`, `photographs`, `read_views`, `read_available_views`, `check_photographs`,
-`stats`, `ReadViews` and the errors about photographs. What this draft would add,
-`options` as a third argument of `new` among it:
+`stats`, `ReadViews`, the options, `sift_index` with `OpenSiftIndex`, and their errors.
+What is built differs from the listing below in this: `is_of`, `look_for_sift_index` and
+`build_sift_index` are there for the viewer; `sift_index_and_rest` also answers what is
+left of the caller's progress bar; an index that cannot be built has an error of its own,
+`BuildSiftIndex`; and `loaded_cluster_patches` comes with the cluster patches. The listing
+is the whole that this draft proposed:
 
 ```rust
 #[derive(Clone, Debug)]
@@ -391,25 +395,25 @@ feature settings and `feature_prefix_dir` that the reconstruction records
 ([kdf-file-format.md](../formats/kdf-file-format.md#sift-references-and-descriptor-origins)).
 It does not record the reconstruction.
 
-**When it is looked for.** Each run from Python computes the key from the `.sift` files
-on disk. The viewer holds what its last look came to, with the lengths and modification
-times it saw, and reads again only what has changed. It looks at every `.sift` file when
+**When it is looked for.** Each run asks the workspace cache for it, which reads again
+only what has changed since its last look. The viewer looks at every `.sift` file when
 a step that reads the index starts, and at the index file alone in each frame
 ([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)).
 
-**Who builds it, and when.** Only the viewer's *Build Index Files* builds it, when
-a person or an MCP client asks. No `sfm` command builds one, and no run of an op
-does. A Python script can write a `.kdf` at any path with `write_kdf`.
+**Who builds it, and when.** A run of an op that reads it, where it is missing, and the
+viewer's *Build Index Files*, when a person or an MCP client asks. The viewer's other
+steps that read it build none. A Python script can write a `.kdf` at any path with
+`write_kdf`.
 
 **Who opens it.**
 
-- **The viewer** opens the file when it first looks for the node's index, and holds a
-  `LazyKdForestU8` per node in `AppState::sift_indexes`, as a cache of the look and not
-  as a state that a person sets. Two nodes with one index
-  file open it twice. The keypoints are read again for each run.
-- **Python** looks for the file, opens it and reads the keypoints on every run
-  ([`ops/sift_index.rs`](../../crates/sfmtool-py/src/ops/sift_index.rs)), so a
-  chain of `sfm xform` with two steps that read the index does all of this twice.
+- **The viewer** has one workspace cache for each workspace of its nodes, which opens
+  the file and keeps it with its keypoints. What a node holds in
+  `AppState::sift_indexes` is the outcome of its last look, which shares the open forest.
+- **Python** makes a workspace cache for each run
+  ([`ops/photographs.rs`](../../crates/sfmtool-py/src/ops/photographs.rs)), so a
+  chain of `sfm xform` with two steps that read the index opens it and reads the
+  keypoints twice.
 
 An open forest already reads its tree and descriptor blocks on request, through a
 block cache of its own in the
@@ -540,22 +544,22 @@ longer goes without one because nobody built it. What a run does without an inde
 would stay as it is: Expand All Track Views puts the reason in its values and its
 outcome sentence, and asks its other source alone.
 
-The reasons are `SiftIndexAbsent`'s, which has the first two today:
+The reasons are `SiftIndexAbsent`'s:
 
 | Reason | When |
 |--------|------|
 | `NotBuilt`, "the workspace has no index of these images" | the cache may not build, and there is no index with the key of these images |
 | `NoFeatures`, "no image has a .sift file" | no image has a `.sift` file, and the run extracts none: the cache may not build, or the reconstruction records another feature tool than `sfmtool`, or version 1 settings |
-| `NotWritable` | the files cannot be written, as in a read-only workspace. It comes with the first run that builds |
+| `NotWritable` | the files cannot be written, as in a read-only workspace |
 
 A `.sift` file extracted again is not a reason: the run finds or builds
 the index of the files as they are now. A `.sift` file that is there and cannot be
 read fails the run, since the key cannot be computed without it.
 
-In the viewer, a run looks for the index in the workspace as it runs, as a run from
+In the viewer, a run asks for the index in the workspace as it runs, as a run from
 Python does, so the two agree
-([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)). The cache would
-make that look for both.
+([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)). The cache makes
+that look for both.
 
 ### Progress
 
@@ -577,7 +581,9 @@ misses. That is an improvement for later and nothing here depends on it.
 A share fixed in advance is worst where the index is built, since that can take
 minutes and usually takes no time. Whether `.sift` files are missing costs one
 stat per image, so an op could ask that first and give the request most of the
-bar when they are. The draft proposes to do this with the first op that builds.
+bar when they are. The cache does this for its caller, in `sift_index_and_rest`: a build
+has three quarters of the range, a share that no measurement gives, and a run that builds
+nothing keeps all of it.
 [A build in the progress bars](#a-build-in-the-progress-bars) says which phases a
 build reports.
 
@@ -1244,13 +1250,13 @@ and [mipmaps.md § "How a mipmap is made"](../core/camera/mipmaps.md#how-a-mipma
 
 ### What a request does
 
-`sift_index` would do this, with `build_missing` set:
+`sift_index` does this, with `build_missing` set
+([workspace-cache.md § "The SIFT index"](../core/workspace/workspace-cache.md#the-sift-index)):
 
 1. **Extract** each image of the reconstruction that has no `.sift` file, with
    `build_sift_files` and the settings the reconstruction records.
 2. **Compute the [key](#the-key)** from the files as they are now.
-3. **Open** the index with that key, or build it and open it. The build would move
-   from the viewer to core.
+3. **Open** the index with that key, or build it and open it.
 4. **Read the keypoints.**
 
 - **Only missing files are extracted.** One that is older than its photograph
@@ -1298,8 +1304,9 @@ building caches in the progress bars". What the viewer's progress bars show toda
   Action Log row. A mipmap that a run needs is made inside the run's own phase that
   reads the photographs, whose note counts it.
 
-The draft proposes that a cache build is a named phase of the run that asked for it,
-and not a task or a quiet task of its own. The name says which cache:
+A cache build is a named phase of the run that asked for it, and not a task or a quiet
+task of its own. The first two of these are built, with what the points below say of
+them. The name says which cache:
 
 | Phase | Phases inside it, which the builds report today | Counts | Fraction |
 |-------|--------------------------------------------------|--------|----------|
@@ -1307,14 +1314,14 @@ and not a task or a quiet task of its own. The name says which cache:
 | `build SIFT index` | `read descriptors`, `build forest`, `write index` | images, while it reads | in all three |
 | `build cluster patches` | `count features`, `cluster features`, `read photographs`, `refine patches`, `write cluster patches` | images, descriptors, images, clusters | in all but the last, which reports nothing until the file is written |
 
-- **The queue's line names the cache while it is built.** The line would show
+- **The queue's line names the cache while it is built.** The line shows
   `SIFT features`, `SIFT index` or `cluster patches` in place of the operation's name,
   which stays on hover, and the operation's name again when the build is done. The
   phase list can be another task's, so without this the maintainer's requirement would
   not be met: the bar would move and not say that a cache is being built.
 - **The status names the cache too**, since the newest phases are what the panel
-  keeps in view and the outer phase's row can scroll out of it. The index's and the
-  cluster patches' builds would set one, such as `Building the SIFT index of 85
+  keeps in view and the outer phase's row can scroll out of it. The index's build sets
+  one, as the cluster patches' would, such as `Building the SIFT index of 85
   images`. The extraction already sets one that names the image it starts on.
 - **A phase appears only for what is built.** A run that finds its files reports none
   of the three.
@@ -1416,8 +1423,8 @@ itself:
   No spec times this build on a capture of thousands of images.
 
 Expand All Track Views asks the index by default, so on a workspace with no
-features `sfm xform --expand-track-views` would extract and index every image where
-today it asks the geometry alone, and it can add other observations for it.
+features `sfm xform --expand-track-views` extracts and indexes every image, and it can
+add other observations than the geometry alone gives.
 `sift_index.enabled=off` avoids both.
 
 ### When it stops, and when two want the same
@@ -1457,15 +1464,15 @@ cluster-patches file, and answers `NotBuilt` or `NoFeatures`. It would not chang
 It matters first for this repository. The datasets under `test-data/` are
 workspaces that the viewer opens in place, and they hold no `.sift` files.
 [AGENTS.md](../../AGENTS.md) says not to run `sfm sift` or a solve there, since
-the output would land in `test-data`. With building on demand, Expand All Track
-Views on one of those files would write it there too, from the viewer or from
-`sfm xform`. Mipmaps already do this: `dino_dog_toy`'s photographs are over 1536
-px, and `.gitignore` lists `.sfm-mipmaps/`. The proposal:
+the output would land in `test-data`. Expand All Track Views on one of those files
+writes it there too, from the viewer or from `sfm xform`, as mipmaps are written:
+`dino_dog_toy`'s photographs are over 1536 px. So:
 
 - **Tests** that run an op which asks the index work on a copy of the dataset in a
-  temporary directory, or pass a cache with `build_missing` off.
-- **`.gitignore`** lists `.sfm-sift-indexes/` and `.sfm-cluster-patches/`, and the
-  `features/` folders under `test-data/`.
+  temporary directory, switch that source off, give the photographs themselves, or use a
+  cache with `build_missing` off.
+- **`.gitignore`** lists `.sfm-mipmaps/`, `.sfm-sift-indexes/` and the `features/` folders
+  under `test-data/`. It would list `.sfm-cluster-patches/` with the cluster patches.
 - **The rule in AGENTS.md** names these runs too.
 
 Whether a workspace can say for itself that nothing is to be built in it is an
@@ -1534,8 +1541,8 @@ make them. What is left before the entry can go is to build it.
 
 **The command line keeps its commands.** The ruling names only the viewer's menu.
 `sfm sift --extract` stays, for preparing a workspace, for COLMAP's and OpenCV's
-features and for extracting again. No `sfm` command builds an index today, and the
-draft adds none.
+features and for extracting again. `sfm xform` builds the index for a step that reads it;
+no `sfm` command is for building one alone, and the draft adds none.
 
 [operations.md](operations.md) plans to make *Build SIFT Files* and *Build Index
 Files* ops of the workspace. With the entries gone nothing would start those, so
@@ -1621,10 +1628,10 @@ learn of reconstructions.
 
 | Surface | Today | Proposed |
 |---------|-------|----------|
-| Viewer | one `PhotographCache` for the application, and per node what the last look for its index came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
+| Viewer | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`, and per node what the last look for its index came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
 | MCP | the viewer's | the viewer's |
-| `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own; each run looks for the index | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
-| `sfm xform` | one `PhotographCache`, made for the first step that reads photographs; each step looks for the index | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
+| `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own; each run makes a `WorkspaceCache` over it, which finds or builds the index | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
+| `sfm xform` | one `PhotographCache`, made for the first step that reads photographs; each step makes a `WorkspaceCache` over it | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
 | A pipeline runner | not built | one `WorkspaceCache` for all steps, in the shared context that [Pipelines](operations.md#pipelines) describes |
 
 **One cache per workspace.** Decided by the maintainer. Not chosen: one cache
@@ -1635,12 +1642,10 @@ says how the two are matched.
 
 **Viewer.** Two workspaces open at once must not each have a quarter of physical
 memory for photographs, which is why `new` takes the photograph cache as an `Arc`.
-Today each step makes a `WorkspaceCache` of its node's workspace over the
-application's photograph cache, which is the same as keeping one, since it holds
-nothing else. Once it holds an index, the application has to keep one per
-workspace. A node would keep the key of its images and the state that its row
-shows, `none` or `current`, and `SiftIndex::forest` would move into the cache.
-No node holds an index that a person chose
+The application keeps one `WorkspaceCache` per workspace over its photograph cache, made
+when something first asks for it and dropped with the workspace's last node. A node keeps
+the outcome of its last look, which its row shows, `none` or `current`, and the open
+forest is the cache's. No node holds an index that a person chose
 ([decided](#menu-entries-to-remove)). `none` then means that no run has needed
 an index yet. The *Cluster Patches* row would show `none` or `current` in the same
 way, from the [key](#the-key-of-the-cluster-patches) of the node's cluster
@@ -1690,15 +1695,12 @@ Each step is one PR and leaves every surface working.
    [gui/sift-index.md](../gui/sift-index.md#rows-and-images) describes.
 3. **The index moves to the workspace.** This is built, as
    [gui/sift-index.md](../gui/sift-index.md) describes.
-4. **The index in the cache, built on demand.** Add `sift_index` with the open
-   file, the kept key and the keypoints, and with `build_missing`. An op run that
-   reads the index gets it from the cache, in the viewer and in Python, where the
-   `WorkspaceCache` is made for the call around the caller's photographs. So a
-   miss is built from here on, though ops still receive prepared resources. The
-   phases `build SIFT features` and `build SIFT index`, and the queue's line that
-   names the cache, come with it. Tests
-   on checked-in workspaces and the rule in AGENTS.md change here. The menu entries
-   stay.
+4. **The index in the cache, built on demand.** This is built, as
+   [workspace-cache.md](../core/workspace/workspace-cache.md#the-sift-index) describes:
+   an op run that reads the index gets it from the cache on every surface, and what is
+   missing is built, though ops still receive prepared resources. The one op that reads
+   the index, Expand All Track Views, is in the viewer's slow queue whether it builds or
+   not, so no queue changed. The menu entries stay.
 5. **The cache in the context.** Every surface passes a `WorkspaceCache` in
    `OpContext` beside the resources it prepares, and
    `Op::run` receives the context beside its resources. `sfm xform` passes the
@@ -1858,10 +1860,9 @@ What tests cover of the key, the directory and the look for a file is in
   cache has a second method for the callers that do so, `read_available_views`.
   Whether an op may call it, and how its outcome names the images left out, is
   open.
-- **How many open indexes does a workspace keep**, and what closes one? Today
-  closing a node closes its index, unless a run still holds it. An index that
-  several nodes share could close with the last of them, or stay until the bound
-  drops it.
+- **How many open indexes does a workspace keep**, and what closes one? It keeps the two
+  asked for last, and any that a node's row or a run holds. An index closes when it is
+  none of these, and all of a workspace's with its last node.
 - **Is a shared budget wanted from the start?** The proposal is separate
   budgets, reported together.
 - **Does `images=` stay on `sfmtool.ops`?**

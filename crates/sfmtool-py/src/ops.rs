@@ -5,8 +5,8 @@
 //! a caller asks about one: the registry's ids, an op's description, its help
 //! and its settings in the text form. Everything goes through
 //! [`DynOp`], so no op is named here and an op added to the registry needs no
-//! code in this file. What a run reads ([`DynOp::run_reads`]) is prepared in
-//! [`photographs`] and [`sift_index`], and [`functions`] makes a Python function of each op that
+//! code in this file. What a run reads ([`DynOp::run_reads`]) comes from the
+//! workspace cache that [`photographs`] makes for it, and [`functions`] makes a Python function of each op that
 //! [`run_op`] runs. See `specs/ops.md`.
 
 use std::sync::Arc;
@@ -19,20 +19,19 @@ use pyo3::types::{PyDict, PyTuple};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpText,
-    OutputValue, PhotographScope, Photographs, ReconstructionOutput,
+    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpReads, OpText,
+    OutputValue, PhotographScope, Photographs, ReconstructionOutput, SiftIndex,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
 
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
-use crate::photographs::PyPhotographCache;
+use crate::photographs::{workspace_cache_err, PyPhotographCache};
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 
 mod functions;
 mod photographs;
-mod sift_index;
 
 create_exception!(
     sfmtool.ops,
@@ -165,16 +164,24 @@ impl PyOpRun {
 ///
 /// Where the op reads the SIFT index and the settings do not switch that off,
 /// the run looks in the reconstruction's workspace for the index of its images,
-/// as their ``.sift`` files are now: a file of ``.sfm-sift-indexes/``, which
-/// SfM Explorer's *Build Index Files* writes. The run builds none. Where there
-/// is none the op is told so and decides: Expand All Track Views runs on its
-/// other source and its ``values`` and ``outcome`` say why. A run that does not
-/// read the index opens no file of it.
+/// as their ``.sift`` files are now, a file of ``.sfm-sift-indexes/``, and
+/// builds what is missing: the ``.sift`` file of each image that has none, with
+/// the ``sfmtool`` settings the reconstruction records, and then the index. The
+/// first run in a workspace can take minutes for it, and later ones find the
+/// files. A ``.sift`` file that is there is not written again. Nothing is
+/// extracted for a reconstruction that records another feature tool, and
+/// nothing is built where ``images`` is given. Where there is no index then,
+/// or the workspace cannot be written, the op is told so and decides: Expand All
+/// Track Views runs on its other source and its ``values`` and ``outcome`` say
+/// why. A run that does not read the index opens no file of it and builds none.
 ///
-/// ``progress``, a :class:`sfmtool.progress.Progress`,
-/// receives what the run reports, the phase ``decode images`` with its count of
-/// ``images`` where it reads files and then the op's own, and cancelling it
-/// stops the run. The run
+/// ``progress``, a :class:`sfmtool.progress.Progress`, receives what the run
+/// reports, and cancelling it stops the run. Where the run reads the index it
+/// has the phase ``find the SIFT index``, then ``build SIFT features`` and
+/// ``build SIFT index`` for what it builds; where it reads photographs from
+/// their files, ``decode images`` with its count of ``images``; and then the
+/// op's own. A run cancelled while it builds keeps the ``.sift`` files it has
+/// written, and leaves no index. The run
 /// goes with the GIL released, while the calling thread takes the GIL every
 /// 50 ms to run Python's signal handlers and deliver the events; a handler
 /// that raises (``KeyboardInterrupt`` for Ctrl+C), or an ``on_event`` that
@@ -257,57 +264,48 @@ fn run_checked<'py>(
     // What this run reads, which is no more than the op declares and can be
     // less: a resource the settings switch off is not prepared.
     let reads = op.run_reads(params).map_err(op_failed)?;
-    let prepare_sift_index = |progress: &sfmtool_core::progress::Progress<'_>| {
-        reads
-            .sift_index
-            .then(|| sift_index::prepare(&input.base, progress))
-            .transpose()
-    };
-    let done = match reads.photographs {
-        None if !reads.sift_index => run(py, progress.as_deref(), Watch::Polled, |progress| {
+    let done = if reads == OpReads::NONE {
+        run(py, progress.as_deref(), Watch::Polled, |progress| {
             op.run(&inputs, params, &OpContext::new(), progress)
                 .map_err(op_failed)
-        })?,
-        None => {
-            // Refuse the reconstruction before a file is read.
-            op.check(&inputs, params).map_err(op_failed)?;
-            run(py, progress.as_deref(), Watch::Polled, |progress| {
-                let index = prepare_sift_index(progress)?;
-                let mut ctx = OpContext::new();
-                if let Some(index) = &index {
-                    ctx = ctx.with_sift_index(index.resource());
+        })?
+    } else {
+        // Refuse the reconstruction before a file is read.
+        op.check(&inputs, params).map_err(op_failed)?;
+        let images = images.filter(|_| reads.photographs.is_some());
+        let source = photographs::source(&input.base, images, cache.as_deref())?;
+        run(py, progress.as_deref(), Watch::Polled, |progress| {
+            // The index first: it can take minutes, and a photograph that is not
+            // there fails the request as it fails the decode.
+            let (index, progress) = if reads.sift_index {
+                let (index, rest) = (source.cache)
+                    .sift_index_and_rest(&input.base, progress)
+                    .map_err(workspace_cache_err)?;
+                (Some(index), rest)
+            } else {
+                (None, *progress)
+            };
+            let read;
+            let (views, progress) = match (reads.photographs, &source.given) {
+                (None, _) => (None, progress),
+                (Some(_), Some((posed, given))) => (Some(posed.views(given.as_slice())), progress),
+                (Some(scope), None) => {
+                    let [reading, running] = progress.split(photographs::READ_AND_RUN);
+                    read = photographs::read(&input, scope, &source.cache, &reading)?;
+                    (Some(read.views()), running)
                 }
-                op.run(&inputs, params, &ctx, progress).map_err(op_failed)
-            })?
-        }
-        Some(scope) => {
-            // Refuse the reconstruction before a photograph is read.
-            op.check(&inputs, params).map_err(op_failed)?;
-            let source = photographs::source(&input.base, images, cache.as_deref())?;
-            run(py, progress.as_deref(), Watch::Polled, |progress| {
-                let index = prepare_sift_index(progress)?;
-                let read;
-                let (views, progress) = match &source {
-                    photographs::Source::Given(posed, given) => {
-                        (posed.views(given.as_slice()), *progress)
-                    }
-                    photographs::Source::Files(cache) => {
-                        let [reading, running] = progress.split(photographs::READ_AND_RUN);
-                        read = photographs::read(&input, scope, cache, &reading)?;
-                        (read.views(), running)
-                    }
-                };
-                let pool = RegionPool::for_kernel_call();
-                let mut ctx = OpContext::new().with_photographs(Photographs {
-                    images: &views,
-                    pool: &pool,
-                });
-                if let Some(index) = &index {
-                    ctx = ctx.with_sift_index(index.resource());
-                }
-                op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
-            })?
-        }
+            };
+            let pool = RegionPool::for_kernel_call();
+            let mut ctx = OpContext::new();
+            if let Some(images) = &views {
+                let pool = &pool;
+                ctx = ctx.with_photographs(Photographs { images, pool });
+            }
+            if let Some(index) = &index {
+                ctx = ctx.with_sift_index(SiftIndex::from(index));
+            }
+            op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
+        })?
     }?;
     let Some(OutputValue::Reconstruction(output)) = done.outputs.into_iter().next() else {
         return Err(PyRuntimeError::new_err(format!(

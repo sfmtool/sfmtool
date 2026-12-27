@@ -517,7 +517,14 @@ under the elapsed. Where the two do not fit whole, the operation's name is cut
 first, down to what leaves the node its whole name or 40 % of that room
 (`NODE_SHARE`), whichever is less, and the node takes the rest, cut out of the
 middle. The node is what says which reconstruction is busy, and the operation
-is named again on the title line when it is the chosen task: at the default
+is named again on the title line when it is the chosen task. **While a run builds a
+cache of the workspace that it reads, its line names that in the operation's place**,
+`SIFT features` or `SIFT index`, for as long as the phase of that build is open
+(`panel::cache_being_built`, by the names of the phases that
+[`workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index) gives them);
+the hover then reads *"Expand all track views, building its SIFT index: show its phases
+below."* The phase list can be another task's, so without this only a moving bar would
+show. At the default
 227 px a running line once read `Slow Bundle adjust`, a 28 px bar, the elapsed
 and Cancel, with no room left for `dino`; the bar has since moved behind the
 line, and its 28 px are the names'. The operation's name is never cut below
@@ -1501,7 +1508,7 @@ pub(crate) enum Finished {
     /// cluster patches still hands the index back
     /// ([index-files.md](index-files.md)).
     IndexFiles {
-        index: Option<WrittenIndex>, // its path, and the index as a look finds it
+        index: Option<PathBuf>, // the file written, which the node then looks for
         cluster_patches: Option<PathBuf>,
         end: IndexFilesEnd, // Built(text), Cancelled, Failed(message)
     },
@@ -1910,6 +1917,9 @@ Panel, through `test_support::run_frame_headless`:
   text colour the line's dim texts are drawn in at least 3 : 1, the leading
   edge at least 2 : 1 to the running fill, and the stopping fill is grey where
   the running fill has the selection's blue.
+- While a task has the phase `build SIFT features` or `build SIFT index` open its line
+  names the cache and not the operation, the title line names the operation all the
+  while, and the line names the operation again in the next phase.
 - With a task in each queue, each line shows its own, and the phase list is
   the slow task's until the fast one is chosen, and stays the fast one's once it
   has finished.

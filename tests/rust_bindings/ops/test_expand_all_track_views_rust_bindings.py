@@ -8,7 +8,8 @@ thresholds take in.
 
 They run on six points of the seoul_bull ground truth and its photographs,
 with one observation taken out of three of the tracks. The ground truth is
-read in place and never written.
+read in place and never written: a run on it is given the photographs, and such
+a run builds no SIFT index.
 """
 
 import numpy as np
@@ -279,7 +280,7 @@ def test_the_progress_receives_the_stages_and_the_points(shortened, images):
     progress = Progress(on_event=events.append)
     expand_track_views(recon, images, progress=progress)
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["expand track views", "write back"]
+    assert entered == ["find the SIFT index", "expand track views", "write back"]
     counts = [e for e in events if isinstance(e, Event.Count)]
     assert {(c.total, c.unit) for c in counts} == {(POINTS, "points")}
     done = [c.done for c in counts]
@@ -485,19 +486,22 @@ def test_the_index_is_a_second_source_of_views(indexed):
     assert 0.5 <= alone.values["largest_sift_index_move_px"] <= 12.0
 
 
-def test_a_run_without_an_index_asks_the_geometry_and_says_why(indexed, shortened):
-    """A workspace with no index of the images and images with no ``.sift`` file
-    are each reported, and the run is the geometry's; with the geometry off it
-    changes nothing. An index file beside the ``.sfmr`` is not looked at."""
+def test_a_run_given_photographs_builds_no_index_and_says_why(
+    indexed, shortened, images
+):
+    """A run given its photographs reads no file of them, so it builds nothing. A
+    workspace with no index of the images and images with no ``.sift`` file are
+    each reported, and the run is the geometry's; with the geometry off it changes
+    nothing. An index file beside the ``.sfmr`` is not looked at."""
     recon, index = indexed
     absent = "the SIFT index was not asked: "
     edited = EditedReconstruction(recon)
     beside = index.parent.parent / "seoul_bull-sift-index.kdf"
     index.rename(beside)
     try:
-        geometry = run(OP, edited, {"sift_index": {"enabled": False}})
-        done = run(OP, edited)
-        alone = run(OP, edited, {"geometry": {"enabled": False}})
+        geometry = run(OP, edited, {"sift_index": {"enabled": False}}, images=images)
+        done = run(OP, edited, images=images)
+        alone = run(OP, edited, {"geometry": {"enabled": False}}, images=images)
     finally:
         beside.rename(index)
     assert done.values["sift_index_skipped"] == "not_built"
@@ -511,10 +515,42 @@ def test_a_run_without_an_index_asks_the_geometry_and_says_why(indexed, shortene
     assert list(index.parent.iterdir()) == [index]
 
     featureless, _ = shortened
-    done = run(OP, EditedReconstruction(featureless))
+    done = run(OP, EditedReconstruction(featureless), images=images)
     assert done.values["sift_index_skipped"] == "no_features"
     says = "no image has a .sift file"
     assert f"; {absent}{says}; geometry search: " in done.outcome
+
+
+def test_a_run_builds_the_features_and_the_index_it_reads(
+    seoul_bull_ground_truth_sfmr,
+):
+    """In a workspace with neither, the first run extracts the features and builds
+    the index before it decodes a photograph, each in a phase of its own, and the
+    second finds both and gives the same."""
+    loaded = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    recon, _ = with_shortened_tracks(loaded, POINTS)
+
+    def expand():
+        entered = []
+
+        def note(event):
+            if isinstance(event, Event.Enter) and event.depth == 0:
+                entered.append(event.phase)
+
+        done = run(OP, EditedReconstruction(recon), progress=Progress(on_event=note))
+        return entered, done.values
+
+    finds = ["find the SIFT index"]
+    builds = ["build SIFT features", "build SIFT index"]
+    runs = ["decode images", "expand track views", "write back"]
+    entered, first = expand()
+    assert entered == finds + builds + runs
+    assert first["sift_index_skipped"] is None
+    index = sift_index_path(recon)
+    assert list(index.parent.glob("*.kdf")) == [index]
+    entered, second = expand()
+    assert entered == finds + runs
+    assert second == first
 
 
 def test_a_run_with_the_index_off_opens_no_index_file(indexed):

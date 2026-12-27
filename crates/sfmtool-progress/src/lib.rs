@@ -585,7 +585,9 @@ impl<'a> Progress<'a> {
     ///
     /// A status is live state, so it is worth setting where a loop would
     /// otherwise emit one message per item: a name that changes, not a line
-    /// that accumulates. Prefer [`crate::progress_status!`].
+    /// that accumulates. An empty text takes the last one back, for a stage whose
+    /// status says nothing of the stages after it. Prefer
+    /// [`crate::progress_status!`].
     pub fn set_status_message(&self, text: fmt::Arguments<'_>) {
         let Some(sink) = self.sink else { return };
         match text.as_str() {

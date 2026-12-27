@@ -6186,6 +6186,11 @@ sentence alone, *"Apply or cancel the camera model proposal first."*, as for
 every other edit of the node. A photograph that cannot be read fails the run
 on the worker.
 
+A run that reads the SIFT index builds it in the node's workspace where it is missing,
+and first the `.sift` files of the images that have none
+([sift-index.md](sift-index.md)). `get_background_tasks` shows that as the phases `build
+SIFT features` and `build SIFT index`.
+
 ### `prune_covered_observations`
 
 Every observation another one covers in the same photograph is retired, and the
@@ -6247,7 +6252,7 @@ of the op's values schema:
               "source_disagreements": 0,
               "added_moved": 9, "largest_move_px": 2.4, "refused_at_edge": 12,
               "added_sift_index_moved": 1, "largest_sift_index_move_px": 3.1,
-              "sift_index_skipped": "not_built",   // the workspace has no index of its images
+              "sift_index_skipped": "no_features",   // no image has a .sift file
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 

@@ -5,32 +5,32 @@
 //! search queries, how the viewer finds it, and what it holds of it per node.
 //!
 //! See `specs/gui/sift-index.md`. The index is named by a key of the node's
-//! images and their `.sift` files ([`SiftIndexKey`]), so the file of a node is
+//! images and their `.sift` files ([`SiftIndexKey`](sfmtool_core::bench::SiftIndexKey)), so the file of a node is
 //! there or it is not, and one that is there is an index of the node as it
 //! stands. Nobody opens or closes one: whatever needs the index looks for it in
 //! the workspace, as a run of an op from Python or `sfm xform` does, and finds
 //! the same file they do.
 //!
-//! What is held here per loaded node is the outcome of the last look
-//! ([`SiftIndexSlot`]), with the open forest, so that the next look reads
-//! nothing again that has not changed. The rule for when it is looked for again
-//! is on [`AppState::refresh_sift_index`] and [`AppState::look_for_sift_index`].
+//! The open index is the workspace cache's ([`AppState::workspace_cache`]), one
+//! for every node and run that has the same images. What is held here per loaded
+//! node is the outcome of the last look ([`SiftIndexSlot`]), for the panels to
+//! show. The rule for when it is looked for again is on
+//! [`AppState::refresh_sift_index`] and [`AppState::look_for_sift_index`].
 //!
-//! The viewer never builds one behind the person's back. A look is cheap beside
-//! a build, which reads every `.sift` of the capture and is the first half of
+//! A look builds nothing. An index that is missing is built by a run of an op
+//! that reads it, through the same cache (`crate::state::edits::run_op`), and by
 //! the background task that builds the node's index files
 //! ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::SystemTime;
 
-use rayon::prelude::*;
 use sfmtool_core::bench::{
-    SiftIndexAbsent, SiftIndexKey, SiftIndexRows, SiftIndexSource, SIFT_INDEX_DIR_NAME,
+    FoundSiftIndex, SiftIndexAbsent, SiftIndexRows, SiftIndexSource, SIFT_INDEX_DIR_NAME,
 };
 use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 use sfmtool_core::progress::{Event, Level, Progress};
+use sfmtool_core::workspace::cache::{SiftIndexLook, WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::{Actor, Kind};
@@ -46,12 +46,10 @@ pub(crate) mod tests;
 pub(crate) struct SiftIndex {
     /// The `.kdf` it was read from, as the tree and the wire name it.
     pub(crate) path: PathBuf,
-    /// The forest itself.
-    ///
-    /// Behind an [`Arc`] because a search runs on a **worker**: the forest owns
-    /// a query thread pool and a bounded decoded-block cache, so a task takes a
-    /// clone of the handle rather than opening the file a second time and
-    /// paying for a second cache.
+    /// The forest itself, shared with the workspace cache, the other nodes with
+    /// the same images and the runs that query it: it owns a query thread pool
+    /// and a bounded decoded-block cache, so nothing opens the file a second
+    /// time.
     pub(crate) forest: Arc<LazyKdForestU8>,
     /// Which of the forest's rows is which of the node's images, by name. Made
     /// when the file is found or built, and again when a version lands whose
@@ -62,9 +60,10 @@ pub(crate) struct SiftIndex {
 }
 
 impl SiftIndex {
-    fn new(path: &Path, forest: Arc<LazyKdForestU8>, recon: &SfmrReconstruction) -> Self {
+    fn new(found: &FoundSiftIndex, recon: &SfmrReconstruction) -> Self {
+        let forest = Arc::clone(&found.forest);
         Self {
-            path: normalized(path),
+            path: normalized(&found.path),
             rows: index_rows(&forest, recon),
             images: forest.image_count().unwrap_or(0),
             forest,
@@ -89,20 +88,17 @@ impl SiftIndex {
 /// telling, such as a `.sift` file that cannot be read.
 type Found = Result<Result<SiftIndex, SiftIndexAbsent>, String>;
 
-/// What the last look for one node's index came to, and what it saw on disk,
-/// which says whether another look would come to something else.
-#[derive(Clone)]
+/// What the last look for one node's index came to, and what says whether
+/// another look would come to something else.
+///
+/// The workspace cache keeps what makes the next look cheap, the key of the
+/// `.sift` files as they were and the open forest
+/// ([`WorkspaceCache::look_for_sift_index`]); this is what a panel shows between
+/// two looks.
 pub(crate) struct SiftIndexSlot {
     found: Found,
-    /// The key it looked by. `None` where there was none to look by: no image
-    /// had a `.sift` file, the workspace had no index directory, or a `.sift`
-    /// file could not be read.
-    key: Option<SiftIndexKey>,
-    /// Every image's `.sift` file as it was ([`sift_files_digest`]).
-    sift_files: u64,
-    /// The file the key names, whether or not it is there, or without a key the
-    /// workspace's index directory.
-    watched: Watched,
+    /// The look, which knows the file it went by.
+    look: SiftIndexLook,
     /// The node's images and where their `.sift` files are, in any order, as
     /// the look had them ([`image_set_digest`]).
     image_set: u64,
@@ -115,13 +111,23 @@ pub(crate) struct SiftIndexSlot {
 }
 
 impl SiftIndexSlot {
-    fn index(&self) -> Option<&SiftIndex> {
-        self.found.as_ref().ok()?.as_ref().ok()
+    fn new(recon: &SfmrReconstruction, look: SiftIndexLook) -> Self {
+        let found = match &look.found {
+            Ok(Ok(found)) => Ok(Ok(SiftIndex::new(found, recon))),
+            Ok(Err(absent)) => Ok(Err(*absent)),
+            Err(error) => Err(error.to_string()),
+        };
+        Self {
+            found,
+            look,
+            image_set: image_set_digest(recon),
+            node_images: image_fingerprint(recon),
+            checked_at: None,
+        }
     }
 
-    /// The outcome of the look, as a run that queries the index takes it.
-    pub(crate) fn into_found(self) -> Found {
-        self.found
+    fn index(&self) -> Option<&SiftIndex> {
+        self.found.as_ref().ok()?.as_ref().ok()
     }
 
     /// The same outcome for `recon`, whose images are the ones that were looked
@@ -136,55 +142,6 @@ impl SiftIndexSlot {
             }
         }
         self
-    }
-
-    /// An index a build has just written of the images of `recon`, whose
-    /// `.sift` files were as `sift_files` says when the build began to read
-    /// them.
-    pub(crate) fn built(
-        recon: &SfmrReconstruction,
-        sift_files: u64,
-        path: &Path,
-        key: SiftIndexKey,
-        forest: Arc<LazyKdForestU8>,
-    ) -> Self {
-        Self {
-            found: Ok(Ok(SiftIndex::new(path, forest, recon))),
-            key: Some(key),
-            sift_files,
-            watched: Watched::at(path.to_path_buf()),
-            image_set: image_set_digest(recon),
-            node_images: image_fingerprint(recon),
-            checked_at: None,
-        }
-    }
-}
-
-/// What the file system says of a path without opening it: when it was last
-/// written and its length, or `None` where nothing is there.
-type Stamp = Option<(Option<SystemTime>, u64)>;
-
-fn stamp(path: &Path) -> Stamp {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok(), metadata.len()))
-}
-
-/// A path and what was there at a look.
-#[derive(Clone, PartialEq, Eq)]
-struct Watched {
-    path: PathBuf,
-    seen: Stamp,
-}
-
-impl Watched {
-    fn at(path: PathBuf) -> Self {
-        let seen = stamp(&path);
-        Self { path, seen }
-    }
-
-    /// Whether what is there now is something else.
-    fn moved(&self) -> bool {
-        stamp(&self.path) != self.seen
     }
 }
 
@@ -213,104 +170,19 @@ fn on_look_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     }
 }
 
-/// A digest of where every `.sift` file of `recon` is, when each was last
-/// written and its length, whatever the order of the images.
-///
-/// It opens no file. A file written again with the same length within one tick
-/// of the file system's clock is the change it does not see. It runs on the
-/// threads of [`on_look_threads`].
-pub(crate) fn sift_files_digest(recon: &SfmrReconstruction) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let of_image = |image| {
-        let path = recon.sift_path_for_image(image);
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        stamp(&path).hash(&mut hasher);
-        path.hash(&mut hasher);
-        hasher.finish()
-    };
-    on_look_threads(|| {
-        (0..recon.image_set.images.len())
-            .into_par_iter()
-            .map(of_image)
-            .reduce(|| 0, u64::wrapping_add)
-    })
-}
-
-/// Look in its workspace for the SIFT index of the images of `recon`, as
-/// [`sfmtool_core::bench::find_sift_index`] does, reading again only what has
-/// changed since `last`, what an earlier look for a node's index came to.
-///
-/// It always stats every `.sift` file and the file the key names. With both as
-/// they were it reads nothing. With the `.sift` files as they were, the key is
-/// the one `last` had and only the index file is opened. Otherwise the key is
-/// computed again, from the metadata of every `.sift` file, which `progress`
-/// counts; an index of the same key stays open. A look that failed is repeated
-/// in full.
-///
-/// The states are read before what they are the states of, so a file that
-/// changes during the look is seen by the next one.
-///
-/// A cancelled `progress` can come out as a failed look.
+/// Look in its workspace for the SIFT index of the images of `recon` through
+/// `cache`, which reads again only what has changed since its last look and
+/// builds nothing ([`WorkspaceCache::look_for_sift_index`]).
 ///
 /// All of it runs on the threads of [`on_look_threads`], core's read of the
 /// `.sift` files for the key included, so the GUI thread can call it while a
 /// task keeps the global rayon pool busy.
-pub(crate) fn look(
+fn look(
+    cache: &WorkspaceCache,
     recon: &SfmrReconstruction,
-    last: Option<&SiftIndexSlot>,
     progress: &Progress<'_>,
-) -> SiftIndexSlot {
-    on_look_threads(|| look_here(recon, last, progress))
-}
-
-/// [`look`], on the calling thread and its pool.
-fn look_here(
-    recon: &SfmrReconstruction,
-    last: Option<&SiftIndexSlot>,
-    progress: &Progress<'_>,
-) -> SiftIndexSlot {
-    let sift_files = sift_files_digest(recon);
-    let last = last.filter(|last| last.found.is_ok());
-    let unchanged = last.filter(|last| last.sift_files == sift_files);
-    if let Some(last) = unchanged.filter(|last| !last.watched.moved()) {
-        return last.clone().matched_to(recon);
-    }
-    let directory = Watched::at(recon.workspace_dir.join(SIFT_INDEX_DIR_NAME));
-    let key = match unchanged.and_then(|last| last.key) {
-        Some(key) => Ok(Ok(key)),
-        None => SiftIndexKey::to_look_for(recon, progress),
-    };
-    let slot = |found, key, watched| SiftIndexSlot {
-        found,
-        key,
-        sift_files,
-        watched,
-        image_set: image_set_digest(recon),
-        node_images: image_fingerprint(recon),
-        checked_at: None,
-    };
-    let key = match key {
-        Ok(Ok(key)) => key,
-        Ok(Err(absent)) => return slot(Ok(Err(absent)), None, directory),
-        Err(e) => return slot(Err(e.to_string()), None, directory),
-    };
-    let watched = Watched::at(key.index_path(&recon.workspace_dir));
-    let held = last.filter(|last| last.key == Some(key) && last.watched == watched);
-    let found = match held.and_then(SiftIndexSlot::index) {
-        Some(index) => Ok(Ok(SiftIndex {
-            rows: index_rows(&index.forest, recon),
-            ..index.clone()
-        })),
-        None => match key.open_index(&recon.workspace_dir, progress) {
-            Ok(Some(found)) => {
-                let forest = Arc::new(found.forest);
-                Ok(Ok(SiftIndex::new(&found.path, forest, recon)))
-            }
-            Ok(None) => Ok(Err(SiftIndexAbsent::NotBuilt)),
-            Err(e) => Err(e.to_string()),
-        },
-    };
-    slot(found, Some(key), watched)
+) -> SiftIndexLook {
+    on_look_threads(|| cache.look_for_sift_index(recon, progress))
 }
 
 /// An open SIFT index and which of its rows is which of the node's images, as
@@ -410,7 +282,7 @@ impl AppState {
         let serial = Some(node.history.current_version().serial.as_u64());
         let look = match self.sift_indexes.get(&id) {
             None => true,
-            Some(slot) if slot.watched.moved() => true,
+            Some(slot) if slot.look.index_moved() => true,
             Some(slot) if slot.checked_at == serial => return,
             Some(slot) => {
                 let recon = node.recon();
@@ -438,6 +310,16 @@ impl AppState {
     /// **builds nothing** and says nothing when there is no file: an index that
     /// is not there is the normal state of a workspace, not a refusal.
     pub(crate) fn look_for_sift_index(&mut self, id: ReconId) {
+        self.look_and_hold(id, None);
+    }
+
+    /// [`Self::look_for_sift_index`] after a task whose own row says that it
+    /// wrote the index at `written`: that one gets no row that says it was found.
+    pub(crate) fn look_for_written_sift_index(&mut self, id: ReconId, written: &Path) {
+        self.look_and_hold(id, Some(written));
+    }
+
+    fn look_and_hold(&mut self, id: ReconId, written: Option<&Path>) {
         let Some(node) = self.node(id) else {
             return;
         };
@@ -453,22 +335,30 @@ impl AppState {
                 warnings.push(text.to_string());
             }
         };
-        let last = self.sift_indexes.get(&id);
-        let slot = look(node.recon(), last, &Progress::to(&sink));
+        let recon = node.recon();
+        let cache = self.workspace_cache(&recon.workspace_dir);
+        let slot = SiftIndexSlot::new(recon, look(&cache, recon, &Progress::to(&sink)));
         let warnings = warnings
             .into_inner()
             .unwrap_or_else(PoisonError::into_inner);
-        self.hold_looked(id, slot, warnings);
+        self.hold_looked(id, slot, warnings, written);
     }
 
     /// Hold what a look came to, and say in the Action Log what is new in it:
-    /// an index that was not held, what the look `warned` of and why it failed.
+    /// an index that was not held and is not the one at `written`, what the look
+    /// `warned` of and why it failed.
     ///
     /// **The rows this writes are the viewer's.** Nobody asked for the look: it
     /// happens in the middle of a step or a frame. Attributed to whoever was
     /// acting, it would be the last row that step wrote, and a wire reply that
     /// reports the step's own sentence would report this one instead.
-    fn hold_looked(&mut self, id: ReconId, slot: SiftIndexSlot, warned: Vec<String>) {
+    fn hold_looked(
+        &mut self,
+        id: ReconId,
+        slot: SiftIndexSlot,
+        warned: Vec<String>,
+        written: Option<&Path>,
+    ) {
         let Some(node) = self.node(id) else {
             return;
         };
@@ -476,6 +366,7 @@ impl AppState {
         let new_index = slot.index().filter(|index| {
             let held = last.and_then(SiftIndexSlot::index);
             !held.is_some_and(|held| Arc::ptr_eq(&held.forest, &index.forest))
+                && written != Some(index.path.as_path())
         });
         let found = new_index.map(|index| {
             format!(
@@ -511,12 +402,6 @@ impl AppState {
         slot.checked_at = Some(node.history.current_version().serial.as_u64());
         self.sift_indexes.insert(id, slot);
         self.recheck_cluster_patches(id);
-    }
-
-    /// What a run on a worker looks for `id`'s index with ([`look`]): a clone
-    /// of what is held, for [`look`]'s `last`.
-    pub(crate) fn held_sift_index(&self, id: ReconId) -> Option<SiftIndexSlot> {
-        self.sift_indexes.get(&id).cloned()
     }
 
     /// Why there is nothing to index beside `id`, or `None` when there is.
@@ -566,27 +451,34 @@ impl AppState {
         }))
     }
 
-    /// Hold the index a background build wrote for `id`, or look for the one
-    /// the node has now where its images or their `.sift` files are no longer
-    /// the ones the build read.
-    ///
-    /// The other nodes of the workspace find it by looking, on the next frame
-    /// that shows them or the next step that reads it.
-    pub(crate) fn install_sift_index(&mut self, id: ReconId, built: SiftIndexSlot) {
-        let Some(node) = self.node(id) else {
-            return;
-        };
-        if sift_files_digest(node.recon()) == built.sift_files {
-            let slot = built.matched_to(node.recon());
-            self.hold_sift_index(id, slot);
-        } else {
-            self.look_for_sift_index(id);
-        }
-    }
-
-    /// Forget the index of a node that has left the scene.
+    /// Forget the index of a node that has left the scene, and the workspace
+    /// caches that no other node of the scene uses, with the files they hold
+    /// open.
     pub(crate) fn forget_sift_index(&mut self, id: ReconId) {
         self.sift_indexes.remove(&id);
+        let others = self.scene.iter().filter(|node| node.id != id);
+        let used: Vec<&Path> = others
+            .map(|node| node.recon().workspace_dir.as_path())
+            .collect();
+        (self.workspace_caches.get_mut()).retain(|cache| used.iter().any(|dir| cache.is_of(dir)));
+    }
+
+    /// The cache of the workspace at `workspace_dir`, one for all the nodes of
+    /// it, so that they share an open SIFT index. Its photographs are
+    /// [`AppState::photographs`].
+    pub(crate) fn workspace_cache(&self, workspace_dir: &Path) -> WorkspaceCache {
+        let mut caches = self.workspace_caches.borrow_mut();
+        let of_it = |cache: &&WorkspaceCache| {
+            Arc::ptr_eq(cache.photographs(), &self.photographs) && cache.is_of(workspace_dir)
+        };
+        if let Some(cache) = caches.iter().find(of_it) {
+            return cache.clone();
+        }
+        let photographs = Arc::clone(&self.photographs);
+        let options = WorkspaceCacheOptions::default();
+        let cache = WorkspaceCache::new(workspace_dir, photographs, options);
+        caches.push(cache.clone());
+        cache
     }
 }
 

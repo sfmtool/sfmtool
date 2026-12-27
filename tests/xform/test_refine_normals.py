@@ -370,8 +370,8 @@ def test_the_run_counts_every_point_on_its_progress():
     poll = _op._poll_counts
 
     @contextmanager
-    def _recording(log):
-        with poll(log) as progress:
+    def _recording(log, **options):
+        with poll(log, **options) as progress:
             progresses.append(progress)
             yield progress
 
@@ -442,8 +442,8 @@ def test_cli_ctrl_c_stops_a_masked_plane_run_and_writes_nothing(tmp_path, pytest
     progresses = []
 
     @contextmanager
-    def _interrupting(log):
-        with poll(log) as progress:
+    def _interrupting(log, **options):
+        with poll(log, **options) as progress:
             progresses.append(progress)
             thread = threading.Thread(target=_interrupt_once_counting, args=(progress,))
             threads.append(thread)
