@@ -423,12 +423,14 @@ bitmap alike and is in no direction.
 **How far the gain can go.** `b · d` is linear in a unit direction, so without
 the clamp its change from the reference is at most the length of `d_eye −
 d_ref` times the size of the term, and so at most twice the size. That can be
-large: on `seattle_backyard` one coefficient has a standard deviation of 0.99
+large: on `seattle_backyard` one coefficient has a standard deviation of 0.98
 stops between points
 ([colour-model.md § The view-direction terms in the fit](../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit)),
-and a term of size 1.7 (0.99 on each of three axes) could change a patch by 3.4 stops, a factor of ten, at a
-direction no photograph was taken from. The term says nothing of such
-directions. The clamp therefore holds the term within the values it takes over
+so a term of 0.98 on each of the three axes has a size of 1.7. It could change
+a patch surface seen from behind by 3.4 stops, a factor of ten, and a flat
+square, which is seen only from in front, by 3.1, at a direction no photograph
+was taken from. The term says nothing of such directions. The clamp therefore
+holds the term within the values it takes over
 the point's own views, whose width is the term's *range over the views*
 ([§ Points](#points)), as the vignetting curve is held past its covered radius.
 It is read from each point's data and has no constant to choose. It limits the
@@ -450,8 +452,9 @@ An eye exactly at the patch centre takes the normal as its direction.
 
 **The projection.** The 3D camera has a perspective projection and no
 orthographic one, so the direction is always the one to the eye. A change of
-the field of view changes no gain. Looking through a photograph's camera, each
-patch has the brightness its term predicts for that photograph's direction.
+the field of view changes no gain. Looking through a calibrated photograph's
+camera, each patch that photograph observes has the brightness its term
+predicts for that photograph's direction.
 
 **The control.** A check box *View Direction* after *Colour Correction* in the
 [HUD's Patches section](../gui/viewport-hud.md#sections), with the name of
@@ -533,7 +536,9 @@ changed by the gain. Elsewhere it differs from that by the change of `log2 w_k
 = b_k q²` between the two levels. (`b_k` is the camera's response coefficient,
 not the point's term.) That difference is never more than `|log2 w_k|` at the
 covered level and, for a `b_k` below zero, always less than the gain. At the
-worst level, for the fitted responses of two ground truths:
+worst level, for the responses a calibration fits on copies of two ground
+truths, which hold none as checked in
+([colour-model.md § The held-out leftover](../core/reconstruction/colour-model.md#the-held-out-leftover)):
 
 | Camera | `b_k`, covered level | Gain ±0.3 stops | Gain ±1 stop | Limit for any gain |
 |---|---|---|---|---|
