@@ -18,6 +18,7 @@ use super::*;
 use crate::geometry::bundle_adjust::image_subset::tests::{
     retain_by, scene, summary, with_directions, Scene, State, DINO, KERRY, SEATTLE, SEOUL_BULL,
 };
+use crate::geometry::rotation::rotation_angle;
 use crate::progress::Event;
 
 /// One consensus from `state`, written in place.
@@ -328,6 +329,7 @@ fn whole_run(
             sigma_px: Some(1.0),
             placement_sigma_px: Some(1.0),
             refined: Vec::new(),
+            carried: Vec::new(),
             points: vec![ImageSubsetPoint::Adjusted; points.len()],
             point_at_infinity: s.at_infinity.clone(),
             residual_norms: Vec::new(),
@@ -346,9 +348,7 @@ fn a_run_in_a_frame_seven_times_the_size_is_aligned_by_its_orientations() {
     // frame turned, moved and seven times the size.
     let s = scene(SEATTLE);
     let n = s.n_img();
-    let centres: Vec<Vector3<f64>> = (0..n)
-        .map(|i| centre_of(&s.quats[i], &s.trans[i]))
-        .collect();
+    let centres: Vec<Vector3<f64>> = (0..n).map(|i| s.centre(i)).collect();
     let reference = whole_run(s, s.quats.clone(), &centres, s.points.clone());
     let turn = UnitQuaternion::from_euler_angles(0.4, 1.1, -0.7);
     let shift = Vector3::new(3.0, -20.0, 11.0);
@@ -391,7 +391,7 @@ fn a_run_in_a_frame_seven_times_the_size_is_aligned_by_its_orientations() {
     // images turned by 20° are trimmed from its rotation.
     let noisy = s.perturbed(3, 0.0, 0.1);
     let noisy_centres: Vec<_> = (0..n)
-        .map(|i| moved(&centre_of(&noisy.quats[i], &noisy.trans[i])))
+        .map(|i| moved(&-(noisy.quats[i].inverse() * noisy.trans[i])))
         .collect();
     let mut some_turned = quats;
     for q in &mut some_turned[..4] {

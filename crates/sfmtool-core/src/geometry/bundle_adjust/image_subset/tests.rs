@@ -4,8 +4,9 @@
 //! The adjustment of an image subset on the four test-data ground truths:
 //! perturbed poses come back from one run, a rig's frames are chosen
 //! together, an explicit subset is the one adjusted, the result is a function
-//! of the seed alone, a subset that cannot be adjusted and images with too few
-//! observations are reported, cancellation and the phases, and refusals.
+//! of the seed alone, images that cannot be refined are carried by the subset, a
+//! subset that cannot be adjusted and images with too few observations are
+//! reported, cancellation and the phases, and refusals.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +122,7 @@ impl Scene {
         }
     }
 
-    fn centre(&self, i: usize) -> Vector3<f64> {
+    pub(crate) fn centre(&self, i: usize) -> Vector3<f64> {
         -(self.quats[i].inverse() * self.trans[i])
     }
 
@@ -406,8 +407,14 @@ fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
             continue;
         }
         // The placement test reads the placement noise level.
-        assert_eq!(r.fits(), wide >= 0.5, "image {}: {wide}", r.image);
-        if r.fits() && narrow < 0.5 {
+        if !r.fits() {
+            // The image is carried, so the residuals at the end are not those
+            // the test read.
+            assert!(2 * r.inliers_after < r.observations_of_finite_points);
+            continue;
+        }
+        assert!(wide >= 0.5, "image {}: {wide}", r.image);
+        if narrow < 0.5 {
             admitted += 1;
             worst = worst.max(errors[r.image].0);
         }
@@ -853,6 +860,90 @@ fn a_run_is_the_same_on_any_thread_count_and_another_seed_is_another_run() {
 }
 
 #[test]
+fn an_image_that_cannot_be_refined_is_carried_by_the_subsets_fitting_images() {
+    // Seattle's images are in the order of a walk. Image 2 has no observation,
+    // so the subset's adjustment classes it unconstrained; image 20 has
+    // three; and three in four of image 3's keypoints are given in the reverse
+    // order, so it ends stuck.
+    let mut s = scene(SEATTLE).clone();
+    let mut left_20 = 3;
+    let keep: Vec<bool> = s
+        .obs_img
+        .iter()
+        .map(|&i| {
+            left_20 -= i32::from(i == 20);
+            i != 2 && (i != 20 || left_20 >= 0)
+        })
+        .collect();
+    retain_by(&mut s.obs_img, &keep);
+    retain_by(&mut s.obs_pt, &keep);
+    retain_by(&mut s.uv, &keep);
+    let of_3: Vec<usize> = (0..s.uv.len()).filter(|&o| s.obs_img[o] == 3).collect();
+    let wrong = &of_3[..3 * of_3.len() / 4];
+    for (&a, &b) in wrong.iter().zip(wrong.iter().rev()).take(wrong.len() / 2) {
+        s.uv.swap(a, b);
+    }
+    let start = s.perturbed(11, 0.2, 0.005);
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(vec![2, 4, 8, 10, 14, 15, 21, 23, 24, 25]),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    let end = |i: usize| out.refined.iter().find(|r| r.image == i).unwrap().end;
+    assert_eq!(end(3), ImagePoseRefinementEnd::Stuck);
+    assert_eq!(end(20), ImagePoseRefinementEnd::Unconstrained);
+    let not_fitting: Vec<usize> = out
+        .refined
+        .iter()
+        .filter(|r| !r.fits())
+        .map(|r| r.image)
+        .collect();
+    assert_eq!(out.carried, not_fitting);
+
+    // Their poses are the ones the subset's fitting images carry them to.
+    let placed = fitting(&out);
+    let anchors: Vec<usize> = out
+        .subset
+        .iter()
+        .copied()
+        .filter(|i| placed.contains(i))
+        .collect();
+    assert!(!anchors.contains(&2) && anchors.len() >= 7);
+    let carried_by = |anchors: &[usize]| {
+        let mut to = state.clone();
+        assert!(carry::carry_poses(
+            &Poses {
+                quats: &start.quats,
+                trans: &start.trans,
+            },
+            &mut to.quats,
+            &mut to.trans,
+            &out.carried,
+            anchors,
+            &placed,
+            &image_units(s.n_img(), None),
+        ));
+        to
+    };
+    assert_eq!(state, carried_by(&anchors));
+    // Image 2 is near image 3, and would have carried it elsewhere.
+    let with_2: Vec<usize> = [&[2], &anchors[..]].concat();
+    assert_ne!(state.trans[3], carried_by(&with_2).trans[3]);
+
+    // They are about as far off as the start was, where the pose image 3's
+    // refinement reached is not.
+    let errors = s.errors(&state, &placed);
+    for i in [3, 20] {
+        let (rot, ctr) = errors[i];
+        assert!(rot < 0.5 && ctr < 0.015, "image {i}: {rot}°, {ctr}");
+    }
+}
+
+#[test]
 fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_reported() {
     // As in an early solve: seattle with image 2 left no observation and image
     // 20 three, both posed.
@@ -886,8 +977,8 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
         .unwrap();
 
     // Image 2 in the subset is not fitted by its adjustment and keeps its
-    // pose; image 20 outside it is unconstrained and keeps its pose; the
-    // run places the rest.
+    // pose; image 20 outside it is unconstrained and is carried; the run
+    // places the rest.
     let mut state = start.clone();
     let out = s
         .run(
@@ -902,12 +993,11 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     assert_eq!(out.subset_classes[0], ImageClass::Unconstrained);
     let r20 = out.refined.iter().find(|r| r.image == 20).unwrap();
     assert_eq!(r20.end, ImagePoseRefinementEnd::Unconstrained);
-    for i in [2, 20] {
-        assert_eq!(
-            (state.quats[i], state.trans[i]),
-            (start.quats[i], start.trans[i])
-        );
-    }
+    assert!(out.carried.contains(&20) && !out.carried.contains(&2));
+    assert_eq!(
+        (state.quats[2], state.trans[2]),
+        (start.quats[2], start.trans[2])
+    );
     // The other images are placed about as well as with images 2 and 20
     // whole.
     let (with, without) = (fitting(&out).len(), fitting(&before).len());
@@ -944,7 +1034,7 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     assert_eq!(out.end, ImageSubsetAdjustmentEnd::Degenerate);
     assert!(out.subset_observations.is_empty());
     assert!(out.sigma_px.is_none() && out.placement_sigma_px.is_none());
-    assert!(out.refined.is_empty());
+    assert!(out.refined.is_empty() && out.carried.is_empty());
     assert_eq!(out.kept(), s.points.len());
     assert_eq!(state, start);
 

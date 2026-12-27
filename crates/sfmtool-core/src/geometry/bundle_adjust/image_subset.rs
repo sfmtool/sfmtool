@@ -12,8 +12,8 @@
 //! [`refine_image_poses`](super::refine_image_poses), the placement of the points
 //! [`retriangulate_points_at`] and the final residuals [`residual_norms_at`].
 //! What this module adds is the choice of the subset, the arrays each step is
-//! given, the noise level the other images are judged at and the report that
-//! says how each ended.
+//! given, the noise level the other images are judged at, the pose of an image
+//! the refinement could not fit and the report that says how each ended.
 
 use nalgebra::{UnitQuaternion, Vector3};
 
@@ -28,6 +28,9 @@ use super::{
 use crate::numeric::{median_in_place, splitmix64};
 use crate::progress::{Cancelled, Progress};
 
+mod carry;
+pub(super) mod pose_sets;
+use pose_sets::Poses;
 mod spread;
 pub use spread::{choose_spread_image_subset, SpreadImageSubset, SpreadImageSubsetError};
 
@@ -54,7 +57,7 @@ pub enum ImageSubset {
         size: usize,
     },
     /// These images, each once, in any order. The `image_frame` column is not
-    /// read: a caller that wants whole frames names their images.
+    /// read for the choice: a caller that wants whole frames names their images.
     Images(Vec<u32>),
 }
 
@@ -156,8 +159,17 @@ pub struct ImageSubsetAdjustment {
     /// One entry per image outside the subset, ascending by image, as
     /// [`refine_image_poses`](super::refine_image_poses) reports it, its
     /// inlier counts and its end read at `placement_sigma_px`; empty where
-    /// the refinement did not run.
+    /// the refinement did not run. An entry describes the pose the refinement
+    /// reached, which is not the pose returned for an image in `carried`.
     pub refined: Vec<ImagePoseRefinement>,
+    /// The images, ascending, whose pose is **carried** and not refined: those
+    /// outside the subset whose refinement did not end fitting. Each has the
+    /// pose it was given, moved as the subset's adjustment moved the subset's
+    /// images nearest it. Empty where the call did not end
+    /// [`ImageSubsetAdjustmentEnd::Placed`], and where the adjustment left no
+    /// image of the subset fitting, so that there is no motion to carry by and
+    /// those images have the pose they were given.
+    pub carried: Vec<usize>,
     /// One entry per point: how it came out.
     pub points: Vec<ImageSubsetPoint>,
     /// One entry per point: `true` where its returned row is a direction, the
@@ -309,17 +321,18 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    ([`ImageSubsetPoint::Adjusted`]), which do not move, at the noise level
 ///    σ the adjustment's last pass measured, and judged fitting or stuck at
 ///    σ corrected for the subset's short tracks
-///    ([`ImageSubsetAdjustment::placement_sigma_px`]). Then every other
-///    point is triangulated from its observations in the posed images, the
+///    ([`ImageSubsetAdjustment::placement_sigma_px`]). An image whose
+///    refinement ends otherwise than fitting is **carried**
+///    ([`ImageSubsetAdjustment::carried`]): it gets the pose it was given,
+///    moved as the adjustment moved the subset's images nearest it, a rig
+///    frame's such images together. Then every other point is triangulated from its observations in the posed images, the
 ///    subset's images the adjustment classed fitting and the other images
 ///    whose refinement ended fitting, by the re-triangulation the
 ///    reconstruction-level adjustment places its set-aside points with.
 ///    A point with fewer than two usable observations there keeps its row.
 ///
 /// The poses, the rows of `points` and the representations are written at
-/// the end of a call that returns `Ok`, whatever its end; an image the
-/// refinement did not refine, such as one with too few observations of
-/// placed points, keeps its pose, and the report says which. Where the
+/// the end of a call that returns `Ok`, whatever its end. Where the
 /// subset's adjustment measured no σ, the call ends
 /// [`ImageSubsetAdjustmentEnd::Degenerate`] after it.
 ///
@@ -576,6 +589,31 @@ pub fn bundle_adjust_image_subset(
         }
     }
 
+    // An image the refinement could not fit is left at no pose of its own: it
+    // is carried from where it was by the subset's images nearest it.
+    let mut carried = Vec::new();
+    if end == ImageSubsetAdjustmentEnd::Placed {
+        let anchors: Vec<usize> = chosen
+            .iter()
+            .zip(&subset_classes)
+            .filter(|(_, &class)| class == ImageClass::Fitting)
+            .map(|(&i, _)| i)
+            .collect();
+        let (fits, not): (Vec<_>, Vec<_>) = refined.iter().partition(|r| r.fits());
+        let images: Vec<usize> = not.iter().map(|r| r.image).collect();
+        let mut placed = anchors.clone();
+        placed.extend(fits.iter().map(|r| r.image));
+        placed.sort_unstable();
+        let before = Poses {
+            quats: &*quats,
+            trans: &*trans,
+        };
+        let units = image_units(n_img, image_frame);
+        if carry::carry_poses(&before, &mut q, &mut t, &images, &anchors, &placed, &units) {
+            carried = images;
+        }
+    }
+
     // 3b. Every point the subset did not place, triangulated from the posed
     // images.
     if end == ImageSubsetAdjustmentEnd::Placed {
@@ -663,6 +701,7 @@ pub fn bundle_adjust_image_subset(
         sigma_px,
         placement_sigma_px,
         refined,
+        carried,
         points: points_out,
         point_at_infinity: is_dir,
         residual_norms,
@@ -775,7 +814,8 @@ fn random_subset(n_img: usize, image_frame: Option<&[u32]>, size: usize, seed: u
     units.images_of(&order)
 }
 
-/// The units a subset is chosen in: the images, or the rig frames.
+/// The units a subset is chosen in and an image is carried in: the images, or
+/// the rig frames.
 struct ImageUnits {
     /// Each unit's image or frame index, ascending.
     ids: Vec<u32>,

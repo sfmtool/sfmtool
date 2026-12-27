@@ -104,7 +104,9 @@ pub(crate) fn refinement_options_from_py(
 /// image is then refined (``refine_image_poses``) against the points that
 /// adjustment placed, held, at the noise level it ended at, and judged
 /// fitting or stuck at that level corrected for the subset's short tracks.
-/// Every other point is then triangulated from its observations in the posed
+/// An image that does not end fitting is carried instead: it gets the pose it
+/// was given, moved as the subset's adjustment moved the subset's images
+/// nearest it. Every other point is then triangulated from its observations in the posed
 /// images: the subset's images the adjustment classed fitting and the other
 /// images whose refinement ended fitting.
 ///
@@ -120,8 +122,9 @@ pub(crate) fn refinement_options_from_py(
 ///     seed: The seed of the random choice (default 0). The spread choice
 ///         does not read it.
 ///     subset: (n,) uint32 indexes of the images to adjust together, each
-///         once. ``image_frame`` is not read for it.
+///         once. ``image_frame`` is not read for the choice.
 ///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
+///         A frame's images that are carried are moved together.
 ///     point_at_infinity, image_adjustments,
 ///         image_radial_bspline_adjustments, image_rolling_shutter_rates,
 ///         rolling_shutter_scanlines: As ``bundle_adjust_solve``.
@@ -159,7 +162,10 @@ pub(crate) fn refinement_options_from_py(
 ///     part of the noise, never under ``sigma_px``; ``refined``, one dict per
 ///     image outside the subset, as ``refine_image_poses`` reports them, with
 ///     the inlier counts and the end, fitting or stuck, read at
-///     ``placement_sigma_px``;
+///     ``placement_sigma_px``; ``carried`` (int64), the images outside the
+///     subset, ascending, whose refinement did not end fitting and whose pose
+///     is carried and not refined, empty where no image of the subset ended
+///     fitting to carry them by, and those images then have the pose given;
 ///     ``adjusted``, ``triangulated`` and ``kept`` (int64), the points the
 ///     subset's adjustment placed, those triangulated after it, and those
 ///     placed by neither, which keep their rows; ``residual_norms`` (n_obs,),
@@ -377,6 +383,7 @@ pub(crate) fn report_into<'py>(
     d.set_item("sigma_px", out.sigma_px)?;
     d.set_item("placement_sigma_px", out.placement_sigma_px)?;
     d.set_item("refined", report_to_py(py, &out.refined)?)?;
+    d.set_item("carried", indexes_to_py(py, &out.carried))?;
     let of = |kind: ImageSubsetPoint| -> Vec<usize> {
         (0..out.points.len())
             .filter(|&p| out.points[p] == kind)
