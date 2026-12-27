@@ -48,6 +48,7 @@ pub use grown_plane::{
 };
 #[cfg(test)]
 pub(in crate::bench) use grown_plane::{grown_plane_turning, Tuning as GrownPlaneTuning};
+pub(in crate::bench) use masked_plane::reference_among;
 pub use masked_plane::{
     masked_plane_normal, MaskedPlaneCellClass, MaskedPlaneCellPositions, MaskedPlaneColourTest,
     MaskedPlaneFit, MaskedPlaneNormalOptions, MaskedPlaneOutcome, MaskedPlaneReading,
@@ -508,11 +509,19 @@ fn in_views_once(track: &EditableTrack) -> Vec<(usize, u32)> {
 fn view_directions(point: Point3<f64>, views: &[ProjectedImage<'_>]) -> Vec<Option<Vector3<f64>>> {
     views
         .iter()
-        .map(|view| {
-            let d = view.cam_from_world.inverse_translation_origin().coords - point.coords;
-            (d.norm().is_finite() && d.norm() > 0.0).then(|| d.normalize())
-        })
+        .map(|view| view_direction(point, view.cam_from_world))
         .collect()
+}
+
+/// The unit direction from `point` to the centre of the camera whose pose is
+/// `cam_from_world`, `None` where it has none (the camera at the point, or a
+/// centre that is not finite).
+pub(in crate::bench) fn view_direction(
+    point: Point3<f64>,
+    cam_from_world: &crate::geometry::RigidTransform,
+) -> Option<Vector3<f64>> {
+    let d = cam_from_world.inverse_translation_origin().coords - point.coords;
+    (d.norm().is_finite() && d.norm() > 0.0).then(|| d.normalize())
 }
 
 /// The mean of the unit `directions`, normalised: the mean viewing

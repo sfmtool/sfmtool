@@ -7,7 +7,8 @@
 //! surface, through poses that are wrong, where the fit has no answer, with
 //! a cell matched in the wrong place, with positions that cannot be read for
 //! the track, on a track whose observations were reordered or removed, with
-//! no keypoint to name the place by, and with none.
+//! the place named by another view of the fit than its reference, with no
+//! observation that can name the place, and with none.
 
 use std::sync::LazyLock;
 
@@ -19,7 +20,8 @@ use super::scene::{Scene, WORLD};
 use super::textured_scene::{basis, edited_of, four_views, tilted, track_facing, truth, DISTANCE};
 use super::*;
 use crate::bench::{
-    resize_patch, CellPositionsUse, MaskedPlaneCellPositions, MaskedPlaneFit, TranslateReport,
+    resize_patch, CellPositionsUse, MaskedPlaneCellPositions, MaskedPlaneFit, NamingObservation,
+    TranslateReport,
 };
 
 /// A scene, the track of its point as the masked-plane normal left it, and
@@ -334,9 +336,7 @@ fn a_cell_matched_in_the_wrong_place_does_not_move_the_keypoint() {
 /// is the carried one, to the bit, and the report says why they were
 /// ignored. Each case here changes one thing: a row is missing; two rows
 /// are of one image; two `in` observations of the track are in one image of
-/// the fit; the track has no observation in the image of the fit's
-/// reference; that observation is `out`, its keypoint 3 px from where the
-/// fit read it.
+/// the fit.
 /// A fit that reported no positions has none to give.
 ///
 /// The positions hold places in the photographs, so they are used on the
@@ -400,27 +400,6 @@ fn cell_positions_that_cannot_be_read_for_the_track_are_ignored_and_the_report_s
         &two_in_one,
         &cells,
         "two `in` observations of this track are in one image of the fit",
-    );
-    let mut elsewhere = cells.images.to_vec();
-    elsewhere[0] = 99;
-    let no_reference = MaskedPlaneCellPositions {
-        images: &elsewhere,
-        ..cells
-    };
-    ignored(
-        &fold.track,
-        &no_reference,
-        "no `in` observation of this track is in the image of the fit's reference",
-    );
-    // The observation in the reference's image turned `out`, its keypoint
-    // 3 px from where the fit read it.
-    let mut stale = with_keypoint_moved(reference, 3.0);
-    stale.observations[reference].verdict = Verdict::Out;
-    stale.observations[reference].pinned = false;
-    ignored(
-        &stale,
-        &cells,
-        "no `in` observation of this track is in the image of the fit's reference",
     );
 
     let frame = patch_frame_of(&fold.track);
@@ -579,10 +558,16 @@ fn a_place_beside_the_crease_is_read_less_well_than_it_is_carried() {
     assert!(worst(&with) > 0.15 && worst(&with) < 0.4, "{with:?} px");
 }
 
-/// The reason a translation gives for ignoring cell positions whose place
-/// no keypoint names.
+/// The reason a translation gives for ignoring cell positions where no row
+/// of them is of an `in` observation of the track.
+const NO_IN_OBSERVATION: &str =
+    "no `in` observation of this track is in the image of the fit's reference";
+
+/// The reason a translation gives for ignoring cell positions where rows of
+/// them are of `in` observations and none has a keypoint that names the
+/// place.
 const NO_NAMING_KEYPOINT: &str =
-    "the observation of this track that names the place has no keypoint";
+    "no `in` observation of this track in an image of the fit has a keypoint that names the place";
 
 /// `track` with the keypoint of `observation` removed, as a sighting never
 /// localized is.
@@ -593,73 +578,393 @@ fn never_localized(track: &EditableTrack, observation: usize) -> EditableTrack {
     track
 }
 
-/// Only a keypoint names the place. A naming observation that was never
-/// localized has none: the move gives it the projection of the moved
-/// centre, a pixel from its pose and not from its photograph, and the
-/// positions are not read at it. They are ignored with the reason, and the
-/// move is the one with no positions, to the bit: the three other views
-/// keep their carried keypoints, over 0.9 px from the ones the positions
-/// place on the track that has the reference's keypoint. A move too small
-/// to change the track reports the same.
+/// `track` with `observation` turned `out` and unpinned.
+fn turned_out(track: &EditableTrack, observation: usize) -> EditableTrack {
+    let mut track = track.clone();
+    track.observations[observation].verdict = Verdict::Out;
+    track.observations[observation].pinned = false;
+    track
+}
+
+/// The observations of `track` that can name a place of `cells` besides the
+/// one in the image of the fit's reference: `in`, with a keypoint, in an
+/// image of another row.
+fn other_namers(track: &EditableTrack, cells: &MaskedPlaneCellPositions<'_>) -> Vec<usize> {
+    (0..track.observations.len())
+        .filter(|&k| {
+            let observation = &track.observations[k];
+            observation.verdict == Verdict::In
+                && keypoint_of(track, k).is_some()
+                && cells.images[1..].contains(&observation.image)
+        })
+        .collect()
+}
+
+/// The one of `candidates`, observations of `track`, that the masked fit's
+/// rule for its reference picks among them, worked out here from the
+/// cameras the scene's photographs were taken with: the one whose direction
+/// from the patch's centre to its camera is nearest the mean of the
+/// candidates' directions. With it, how much farther from that mean the
+/// next nearest candidate is, degrees.
+fn nearest_the_mean(scene: &Scene, track: &EditableTrack, candidates: &[usize]) -> (usize, f64) {
+    let centre = patch_frame_of(track).center.coords;
+    let direction = |k: usize| {
+        let (camera, _) = scene.ray(track.observations[k].image as usize, [0.0, 0.0]);
+        (camera - centre).normalize()
+    };
+    let mean = (candidates.iter())
+        .fold(Vector3::zeros(), |sum, &k| sum + direction(k))
+        .normalize();
+    let mut off: Vec<(f64, usize)> = (candidates.iter())
+        .map(|&k| {
+            (
+                direction(k).dot(&mean).clamp(-1.0, 1.0).acos().to_degrees(),
+                k,
+            )
+        })
+        .collect();
+    off.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (off[0].1, off[1].0 - off[0].0)
+}
+
+/// `cells` with the rows after the first, and their images, in `order`.
+fn rows_in_order(
+    cells: &MaskedPlaneCellPositions<'_>,
+    order: &[usize],
+) -> (Vec<u32>, Vec<Vec<[f32; 2]>>) {
+    let rows = std::iter::once(0).chain(order.iter().copied());
+    (
+        rows.clone().map(|row| cells.images[row]).collect(),
+        rows.map(|row| cells.rows[row].clone()).collect(),
+    )
+}
+
+/// The fold's track with the observation of the view opposite the fit's
+/// reference exchanged with the last of the fit's other views in the
+/// track's list, so that the view the fit's rule picks with the reference
+/// away is after the two others. A row is read by its image, so the
+/// positions are read for this track as for the one the fit read.
+fn opposite_view_last(fold: &Fitted) -> EditableTrack {
+    let (opposite, _) = nearest_the_mean(&fold.scene, &fold.track, &fold.fit.views);
+    let last = (fold.fit.views.iter().copied()).max().expect("a view");
+    let mut track = fold.track.clone();
+    track.observations.swap(opposite, last);
+    track
+}
+
+/// Where the observation in the image of the fit's reference cannot name
+/// the place, another view of the fit does, and it is the one the fit's
+/// rule for its reference picks among the views that can: the one whose
+/// direction from the patch's centre is nearest the mean of theirs. The
+/// fold's four views stand evenly about the patch's normal, so with the
+/// reference's away that is the view opposite it, 16 degrees from the mean
+/// of the three where the two others are 26.
+///
+/// Three tracks, each moved one patch width across the fold: the
+/// reference's observation dropped; turned `out`, its keypoint 3 px from
+/// where the fit read it; and never localized. On each the report names
+/// that view and says it is not the reference, the view keeps its carried
+/// keypoint, and every other observation in an image of the fit is within
+/// half a pixel of where its photograph shows the place the naming view's
+/// shows at its carried keypoint (the worst is 0.07 px where this was
+/// written), where the worst of the carried ones is over 0.8 px from it
+/// (0.91 for the two other views). Those are the two other views, and with
+/// them the observation in the reference's image where the track has one:
+/// an `out` one and one never localized are placed from the reference's row
+/// as any other row's observation is.
+///
+/// The choice is by that rule and not by the order of the rows or of the
+/// observations: it is the same observation with the rows after the first
+/// in each of their six orders, in four of which another view's row comes
+/// first, and the tracks have that view's observation after the two others
+/// ([`opposite_view_last`]), so it is not the earliest of the observations
+/// that can name the place.
+///
+/// With the reference able to name the place it does, and the report says
+/// so; with no positions the report names no observation.
 #[test]
-fn cell_positions_are_ignored_where_the_naming_observation_has_no_keypoint() {
+fn another_view_names_the_place_where_the_reference_cannot() {
+    let fold = &*FOLD;
+    let by = past_the_fold(fold);
+    let cells = fold.cells();
+    let reference = fold.fit.reference.expect("a reference");
+    let reference_image = fold.track.observations[reference].image;
+
+    let [(_, used), (_, plain)] = fold.moved(by, &cells);
+    let by_reference = NamingObservation {
+        observation: reference,
+        image: reference_image,
+        reference: true,
+    };
+    assert_eq!(used.naming, Some(by_reference));
+    assert_eq!(plain.naming, None);
+
+    let base = opposite_view_last(fold);
+    let mut dropped = base.clone();
+    dropped.observations.remove(reference);
+    let mut out = turned_out(&base, reference);
+    let stale = out.observations[reference].track.as_mut();
+    stale.and_then(|m| m.keypoint.as_mut()).expect("one")[0] += 3.0;
+    let unlocalized = never_localized(&base, reference);
+
+    let orders = [
+        [1, 2, 3],
+        [1, 3, 2],
+        [2, 1, 3],
+        [2, 3, 1],
+        [3, 1, 2],
+        [3, 2, 1],
+    ];
+    for (track, count) in [(&dropped, 2), (&out, 3), (&unlocalized, 3)] {
+        let candidates = other_namers(track, &cells);
+        assert_eq!(candidates.len(), 3);
+        let (chosen, gap) = nearest_the_mean(&fold.scene, track, &candidates);
+        assert!(gap > 5.0, "the next nearest is {gap} degrees farther");
+        assert_ne!(chosen, candidates[0]);
+        let naming = NamingObservation {
+            observation: chosen,
+            image: track.observations[chosen].image,
+            reference: false,
+        };
+        let (carried, _) = translate_patch(track, &fold.edited, by, None).expect("a move");
+        let mut another_row_first = 0;
+        for order in orders {
+            let (images, rows) = rows_in_order(&cells, &order);
+            let reordered = MaskedPlaneCellPositions {
+                images: &images,
+                rows: &rows,
+                ..cells
+            };
+            another_row_first += usize::from(images[1] != naming.image);
+            let (placed, report) =
+                translate_patch(track, &fold.edited, by, Some(&reordered)).expect("a move");
+            assert_eq!(report.cell_positions, CellPositionsUse::Used);
+            assert_eq!(report.naming, Some(naming), "rows in order {order:?}");
+            assert_eq!(report.from_cells, count);
+            assert_eq!(keypoint_of(&placed, chosen), keypoint_of(&carried, chosen));
+            let with = errors_px(&fold.fit, &placed, chosen, &fold.scene, on_the_fold);
+            let without = errors_px(&fold.fit, &carried, chosen, &fold.scene, on_the_fold);
+            assert_eq!(with.len(), count);
+            assert!(worst(&with) < PLACED_BAR_PX, "{with:?} px");
+            assert!(worst(&without) > 0.8, "{without:?} px");
+        }
+        assert_eq!(another_row_first, 4);
+
+        // A move too small to change the track names the same observation.
+        let (still, report) =
+            translate_patch(track, &fold.edited, Vector3::zeros(), Some(&cells)).expect("a move");
+        assert!(!report.changed);
+        assert_eq!(report.cell_positions, CellPositionsUse::Used);
+        assert_eq!(report.naming, Some(naming));
+        assert_eq!(format!("{still:?}"), format!("{track:?}"));
+    }
+}
+
+/// A patch at infinity has every camera along the reverse of its bearing,
+/// so the views that can name the place are all as near the mean of their
+/// directions as one another, and the tie goes to the earliest observation.
+/// The fold's track, with the view opposite the reference after the two
+/// others and the reference's observation dropped, is made a bearing: the
+/// earliest of the three observations names the place. As the finite point
+/// it was, the same track has the last of them name it.
+#[test]
+fn the_earliest_view_that_can_names_the_place_of_a_patch_at_infinity() {
+    let fold = &*FOLD;
+    let cells = fold.cells();
+    let reference = fold.fit.reference.expect("a reference");
+    let mut finite = opposite_view_last(fold);
+    finite.observations.remove(reference);
+    let mut bearing = as_bearing(&opposite_view_last(fold), &fold.edited);
+    bearing.observations.remove(reference);
+    assert_eq!(patch_frame_of(&bearing).w, 0.0);
+    let candidates = other_namers(&bearing, &cells);
+    assert_eq!(candidates.len(), 3);
+
+    let named_by = |track: &EditableTrack| {
+        let by = Vector3::new(0.5 * patch_frame_of(track).half_extent[0], 0.0, 0.0);
+        let (_, report) = translate_patch(track, &fold.edited, by, Some(&cells)).expect("a move");
+        assert!(report.changed);
+        assert_eq!(report.cell_positions, CellPositionsUse::Used);
+        let naming = report.naming.expect("a naming observation");
+        assert!(!naming.reference);
+        assert_eq!(naming.image, track.observations[naming.observation].image);
+        naming.observation
+    };
+    assert_eq!(named_by(&bearing), candidates[0]);
+    assert_eq!(named_by(&finite), candidates[2]);
+}
+
+/// A view other than the reference has a row with gaps, so the place can
+/// have no answer through it where the reference's row has one. With the
+/// reference's observation dropped and the row of the view that then names
+/// the place given no match within 4 cell steps of it, the positions are
+/// used, the report names that view, no keypoint is placed and the track is
+/// the carried one, to the bit: the place is not tried through another
+/// view, though the two other rows hold it. With the reference's
+/// observation there, the same rows place the two other views through the
+/// reference's row.
+#[test]
+fn a_place_the_naming_views_row_does_not_hold_has_no_answer() {
+    let fold = &*FOLD;
+    let by = past_the_fold(fold);
+    let cells = fold.cells();
+    let reference = fold.fit.reference.expect("a reference");
+    let mut dropped = fold.track.clone();
+    dropped.observations.remove(reference);
+    let (chosen, _) = nearest_the_mean(&fold.scene, &dropped, &other_namers(&dropped, &cells));
+    let image = dropped.observations[chosen].image;
+    let row = (cells.images.iter())
+        .position(|&of| of == image)
+        .expect("a row");
+    assert_ne!(row, 0);
+
+    let (carried, _) = translate_patch(&dropped, &fold.edited, by, None).expect("a move");
+    let place = keypoint_of(&carried, chosen).expect("a keypoint");
+    let mut rows = fold.fit.cell_positions.clone().expect("the positions");
+    let per_side = fold.fit.cells_per_side as usize;
+    let off = |cell: [f32; 2]| distance_px(cell.map(f64::from), place);
+    let nearest = (0..rows[row].len())
+        .filter(|&k| off(rows[row][k]).is_finite())
+        .min_by(|&a, &b| off(rows[row][a]).total_cmp(&off(rows[row][b])))
+        .expect("a matched cell");
+    let mut cleared = 0;
+    for k in 0..rows[row].len() {
+        let apart = |a: usize, b: usize| a.abs_diff(b) <= 4;
+        if apart(k % per_side, nearest % per_side) && apart(k / per_side, nearest / per_side) {
+            rows[row][k] = [f32::NAN; 2];
+            cleared += 1;
+        }
+    }
+    assert!(cleared > 40, "{cleared} cells");
+    let unmatched = MaskedPlaneCellPositions {
+        rows: &rows,
+        ..cells
+    };
+
+    let (placed, report) =
+        translate_patch(&dropped, &fold.edited, by, Some(&unmatched)).expect("a move");
+    assert_eq!(report.cell_positions, CellPositionsUse::Used);
+    let naming = report.naming.expect("a naming observation");
+    assert_eq!((naming.observation, naming.reference), (chosen, false));
+    assert_eq!(report.from_cells, 0);
+    assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
+    // The whole rows have the answer through that view.
+    let (_, whole) = translate_patch(&dropped, &fold.edited, by, Some(&cells)).expect("a move");
+    assert_eq!(whole.from_cells, 2);
+    // And these rows have it through the reference's.
+    let [(_, through_reference), _] = fold.moved(by, &unmatched);
+    assert!(through_reference.naming.expect("one").reference);
+    assert_eq!(through_reference.from_cells, 2);
+}
+
+/// Only an `in` observation's keypoint names the place. Where no
+/// observation can name it the positions are ignored with the reason, the
+/// report names no observation, and the move is the one with no positions,
+/// to the bit; a move too small to change the track reports the same.
+///
+/// No row is of an `in` observation: every view of the fit is turned
+/// `out`, or the positions are of images the track does not observe.
+///
+/// Rows are of `in` observations and none has a keypoint: every view of
+/// the fit was never localized; the reference's observation is `out` and
+/// the three others were never localized; the reference's was never
+/// localized and the three others are `out`. An observation never localized
+/// is given the projection of the moved centre, a pixel from its pose and
+/// not from its photograph, and the positions are not read at it: on the
+/// first of these tracks every view has that projection, over 0.9 px from
+/// the keypoint the positions place on the track the fit read.
+#[test]
+fn cell_positions_are_ignored_where_no_observation_can_name_the_place() {
     let fold = &*FOLD;
     let reference = fold.fit.reference.expect("a reference");
     let by = past_the_fold(fold);
     let cells = fold.cells();
-    let track = never_localized(&fold.track, reference);
-    let step = |by, cells| translate_patch(&track, &fold.edited, by, cells).expect("a move");
-    let (placed, report) = step(by, Some(&cells));
-    let (carried, plain) = step(by, None);
-    assert_eq!(
-        report.cell_positions,
-        CellPositionsUse::Ignored(NO_NAMING_KEYPOINT)
-    );
-    assert_eq!(report.from_cells, 0);
-    assert_eq!(plain.cell_positions, CellPositionsUse::NotGiven);
-    assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
-    for observation in 0..track.observations.len() {
-        let bits = |track: &EditableTrack| {
-            let measurement = track.observations[observation].track.as_ref();
-            let keypoint = measurement.and_then(|m| m.keypoint).expect("a keypoint");
-            keypoint.map(f32::to_bits)
-        };
-        assert_eq!(bits(&placed), bits(&carried), "observation {observation}");
+    let views = &fold.fit.views;
+    let every = |change: fn(&EditableTrack, usize) -> EditableTrack, of: &[usize]| {
+        (of.iter()).fold(fold.track.clone(), |track, &k| change(&track, k))
+    };
+    let all: Vec<usize> = std::iter::once(reference)
+        .chain(views.iter().copied())
+        .collect();
+
+    let all_out = every(turned_out, &all);
+    let elsewhere: Vec<u32> = cells.images.iter().map(|image| image + 100).collect();
+    let unobserved = MaskedPlaneCellPositions {
+        images: &elsewhere,
+        ..cells
+    };
+    let none_localized = every(never_localized, &all);
+    let reference_out = turned_out(&every(never_localized, views), reference);
+    let others_out = never_localized(&every(turned_out, views), reference);
+
+    for (track, cells, why) in [
+        (&all_out, &cells, NO_IN_OBSERVATION),
+        (&fold.track, &unobserved, NO_IN_OBSERVATION),
+        (&none_localized, &cells, NO_NAMING_KEYPOINT),
+        (&reference_out, &cells, NO_NAMING_KEYPOINT),
+        (&others_out, &cells, NO_NAMING_KEYPOINT),
+    ] {
+        let step = |by, cells| translate_patch(track, &fold.edited, by, cells).expect("a move");
+        let (placed, report) = step(by, Some(cells));
+        let (carried, plain) = step(by, None);
+        assert!(report.changed);
+        assert_eq!(report.cell_positions, CellPositionsUse::Ignored(why));
+        assert_eq!(report.naming, None);
+        assert_eq!(report.from_cells, 0);
+        assert_eq!(plain.cell_positions, CellPositionsUse::NotGiven);
+        assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
+        for observation in 0..track.observations.len() {
+            let bits = |track: &EditableTrack| {
+                let measurement = track.observations[observation].track.as_ref();
+                let keypoint = measurement.and_then(|m| m.keypoint).expect("a keypoint");
+                keypoint.map(f32::to_bits)
+            };
+            assert_eq!(bits(&placed), bits(&carried), "observation {observation}");
+        }
+
+        let (still, report) = step(Vector3::zeros(), Some(cells));
+        assert!(!report.changed);
+        assert_eq!(report.cell_positions, CellPositionsUse::Ignored(why));
+        assert_eq!(report.naming, None);
+        assert_eq!(format!("{still:?}"), format!("{track:?}"));
     }
-    // The reference has the projection of the moved centre, and no view is
-    // placed from the cells, as each is on the track with the keypoint.
-    let named = keypoint_of(&placed, reference).expect("a keypoint");
-    let image = track.observations[reference].image as usize;
-    assert!(distance_px(named, fold.scene.project(image, report.center)) < 1e-3);
-    let [(with_keypoint, used), _] = fold.moved(by, &cells);
+
+    // Each view never localized has the projection of the moved centre, and
+    // none is placed from the cells, as each is on the track the fit read.
+    let (placed, report) =
+        translate_patch(&none_localized, &fold.edited, by, Some(&cells)).expect("a move");
+    let [(with_keypoints, used), _] = fold.moved(by, &cells);
     assert_eq!(used.cell_positions, CellPositionsUse::Used);
-    for &view in &fold.fit.views {
+    for &view in &all {
+        let at = keypoint_of(&placed, view).expect("a keypoint");
+        let image = fold.track.observations[view].image as usize;
+        assert!(distance_px(at, fold.scene.project(image, report.center)) < 1e-3);
+    }
+    for &view in views {
         let apart = distance_px(
             keypoint_of(&placed, view).expect("a keypoint"),
-            keypoint_of(&with_keypoint, view).expect("a keypoint"),
+            keypoint_of(&with_keypoints, view).expect("a keypoint"),
         );
         assert!(apart > 0.9, "view {view} is {apart} px from its placed one");
     }
-
-    let (still, report) = step(Vector3::zeros(), Some(&cells));
-    assert!(!report.changed);
-    assert_eq!(
-        report.cell_positions,
-        CellPositionsUse::Ignored(NO_NAMING_KEYPOINT)
-    );
-    assert_eq!(format!("{still:?}"), format!("{track:?}"));
 }
 
 /// A drag through an observation that cannot name the place, one turned
-/// `out` and one in no image of the positions, leaves the fit's reference
-/// to name it. With the reference never localized no keypoint names the
-/// place: the positions are ignored with the reason, and the drag is the
-/// one with no positions, to the bit. With the reference's keypoint the
-/// same drags use the positions
+/// `out` and one in no image of the positions, leaves the place to be named
+/// as a plain translation names it. With the reference never localized,
+/// that is the view the fit's rule picks among the views that can name it:
+/// the report names it and says it is not the reference, the dragged
+/// sighting is carried onto the pixel, and the observations placed, the
+/// reference's among them, are within half a pixel of where their
+/// photographs show the place the naming view's shows at its carried
+/// keypoint. With every other view of the fit never localized as well, no
+/// observation can name the place: the positions are ignored with the
+/// reason, and the drag is the one with no positions, to the bit. With the
+/// reference's keypoint the same drags read the place through the reference
 /// (`a_drag_through_an_out_observation_reads_the_cells_at_the_reference`,
 /// `a_drag_through_an_observation_the_fit_has_no_row_of_reads_the_cells_at_the_reference`).
 #[test]
-fn a_drag_whose_place_the_reference_names_ignores_the_cells_where_it_has_no_keypoint() {
+fn a_drag_through_an_observation_that_cannot_name_the_place_leaves_it_to_the_views_that_can() {
     let fold = &*FOLD;
     let dragged = fold.fit.views[0];
     let reference = fold.fit.reference.expect("a reference");
@@ -668,10 +973,6 @@ fn a_drag_whose_place_the_reference_names_ignores_the_cells_where_it_has_no_keyp
     let target = keypoint_of(&across, dragged).expect("a keypoint");
     let through = Viewpoint::Observation(dragged);
 
-    // The dragged observation `out`.
-    let mut out = never_localized(&fold.track, reference);
-    out.observations[dragged].verdict = Verdict::Out;
-    out.observations[dragged].pinned = false;
     // The positions without the dragged view's row.
     let rows: Vec<Vec<[f32; 2]>> = [&whole.rows[..1], &whole.rows[2..]].concat();
     let images = [&whole.images[..1], &whole.images[2..]].concat();
@@ -680,19 +981,60 @@ fn a_drag_whose_place_the_reference_names_ignores_the_cells_where_it_has_no_keyp
         rows: &rows,
         ..whole
     };
-    let in_no_image = never_localized(&fold.track, reference);
+    let unlocalized = never_localized(&fold.track, reference);
+    // The dragged observation `out`, and the one in no image of the
+    // positions.
+    let out = turned_out(&unlocalized, dragged);
+    let in_no_image = unlocalized.clone();
 
     for (track, cells) in [(&out, &whole), (&in_no_image, &no_row)] {
-        let drag = |cells| {
+        let drag = |track: &EditableTrack, cells| {
             translate_patch_to_pixel(track, &fold.edited, through, target, cells).expect("a drag")
         };
-        let (placed, report) = drag(Some(cells));
-        let (carried, plain) = drag(None);
+        // The two views of the fit besides the reference and the dragged one.
+        let candidates: Vec<usize> = (other_namers(track, cells).into_iter())
+            .filter(|&k| k != dragged)
+            .collect();
+        assert_eq!(candidates.len(), 2);
+        let (placed, report) = drag(track, Some(cells));
+        let (carried, plain) = drag(track, None);
+        assert_eq!(report.cell_positions, CellPositionsUse::Used);
+        let naming = report.naming.expect("a naming observation");
+        assert!(candidates.contains(&naming.observation));
+        assert_eq!(naming.image, track.observations[naming.observation].image);
+        assert!(!naming.reference);
+        // The reference, never localized, and the other view are placed.
+        assert_eq!(report.from_cells, 2);
+        for kept in [dragged, naming.observation] {
+            assert_eq!(keypoint_of(&placed, kept), keypoint_of(&carried, kept));
+        }
+        assert_eq!(report.pixel, plain.pixel);
+        assert!(distance_px(report.pixel, target) < 1e-3);
+        let named = naming.observation;
+        let errors: Vec<f64> = errors_px(&fold.fit, &placed, named, &fold.scene, on_the_fold)
+            .into_iter()
+            .zip(
+                fold.cells()
+                    .images
+                    .iter()
+                    .filter(|&&image| image != naming.image),
+            )
+            .filter(|&(_, &image)| image != track.observations[dragged].image)
+            .map(|(error, _)| error)
+            .collect();
+        assert_eq!(errors.len(), 2);
+        assert!(worst(&errors) < PLACED_BAR_PX, "{errors:?} px");
+
+        // No other view with a keypoint.
+        let bare = (candidates.iter()).fold(track.clone(), |track, &k| never_localized(&track, k));
+        let (placed, report) = drag(&bare, Some(cells));
+        let (carried, plain) = drag(&bare, None);
         assert!(report.changed);
         assert_eq!(
             report.cell_positions,
             CellPositionsUse::Ignored(NO_NAMING_KEYPOINT)
         );
+        assert_eq!(report.naming, None);
         assert_eq!(report.from_cells, 0);
         assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
         assert_eq!(report.pixel, plain.pixel);
@@ -700,33 +1042,63 @@ fn a_drag_whose_place_the_reference_names_ignores_the_cells_where_it_has_no_keyp
     }
 }
 
-/// A naming observation whose keypoint the move does not carry to a pixel
-/// has none after it, and names no place. The patch is moved to twice the
-/// reference camera's distance along the line from the centre to that
-/// camera, so the moved centre is behind the camera and the reference is
-/// left with no keypoint: the positions are ignored with the reason, and
-/// the move is the one with no positions, to the bit.
+/// An observation whose keypoint the move does not carry to a pixel has
+/// none after it, and names no place.
+///
+/// The patch is moved three camera distances along the direction to the
+/// reference's camera less the direction to the camera opposite it. The
+/// moved centre is behind the reference's camera, which is left with no
+/// keypoint, and in front of the three others. A view of the fit whose
+/// keypoint the move does carry then names the place, and the report says
+/// which. The place is far outside the read square, so it has no answer: no
+/// keypoint is placed and the track is the carried one, to the bit.
+///
+/// Moved to twice the reference camera's distance along the line from the
+/// centre to that camera, the centre is behind every camera and no
+/// observation is left a keypoint: the positions are ignored with the
+/// reason, and the move is the one with no positions, to the bit.
 #[test]
-fn cell_positions_are_ignored_where_the_move_leaves_the_naming_observation_no_keypoint() {
+fn an_observation_the_move_leaves_no_keypoint_does_not_name_the_place() {
     let fold = &*FOLD;
     let reference = fold.fit.reference.expect("a reference");
-    let image = fold.track.observations[reference].image as usize;
-    let at = keypoint_of(&fold.track, reference).expect("a keypoint");
-    let (camera, _) = fold.scene.ray(image, at);
     let frame = patch_frame_of(&fold.track);
-    let d = (camera - frame.center.coords) * 2.0;
-    let by = Vector3::new(
-        d.dot(&frame.u_axis),
-        d.dot(&frame.v_axis),
-        d.dot(&frame.normal()),
-    );
-    let [(placed, report), (carried, _)] = fold.moved(by, &fold.cells());
+    let toward = |observation: usize| {
+        let image = fold.track.observations[observation].image as usize;
+        fold.scene.ray(image, [0.0, 0.0]).0 - frame.center.coords
+    };
+    let on_axes = |d: Vector3<f64>| {
+        Vector3::new(
+            d.dot(&frame.u_axis),
+            d.dot(&frame.v_axis),
+            d.dot(&frame.normal()),
+        )
+    };
+    let (opposite, _) = nearest_the_mean(&fold.scene, &fold.track, &fold.fit.views);
+    let d = (toward(reference).normalize() - toward(opposite).normalize()) * (3.0 * DISTANCE);
+    let [(placed, report), (carried, _)] = fold.moved(on_axes(d), &fold.cells());
     assert!(report.changed);
     assert_eq!(keypoint_of(&placed, reference), None);
+    for &view in &fold.fit.views {
+        assert!(keypoint_of(&placed, view).is_some(), "view {view}");
+    }
+    assert_eq!(report.cell_positions, CellPositionsUse::Used);
+    let naming = report.naming.expect("a naming observation");
+    assert!(!naming.reference);
+    assert!(fold.fit.views.contains(&naming.observation));
+    assert_eq!(report.from_cells, 0);
+    assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
+
+    let [(placed, report), (carried, _)] =
+        fold.moved(on_axes(toward(reference) * 2.0), &fold.cells());
+    assert!(report.changed);
+    for observation in 0..placed.observations.len() {
+        assert_eq!(keypoint_of(&placed, observation), None);
+    }
     assert_eq!(
         report.cell_positions,
         CellPositionsUse::Ignored(NO_NAMING_KEYPOINT)
     );
+    assert_eq!(report.naming, None);
     assert_eq!(report.from_cells, 0);
     assert_eq!(format!("{placed:?}"), format!("{carried:?}"));
 }

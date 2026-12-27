@@ -39,3 +39,5 @@ branch `ignore-cell-positions-without-keypoint`, outside that change.
   of the drag.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Not done** — the finding stands: `pointed_at` and `follow_centre` are unchanged. Its last sentence no longer holds: with cell positions given, a dragged observation with no keypoint cannot name the place, so the fit's reference names it, or else another view of the fit, the positions are used, and the dragged observation is carried and not placed from them; they are ignored only where no observation can name the place. Branch `name-place-by-another-view`._

@@ -679,11 +679,19 @@ class TestMaskedPlaneNormal:
         carried, plain = translate_patch(turned, edited, by)
         assert plain["cell_positions"] == "not_given"
         assert plain["cell_positions_reason"] is None and plain["from_cells"] == 0
+        assert plain["naming"] is None
+        images = e["cell_position_images"]
 
         placed, used = translate_patch(turned, edited, by, masked_plane_fit=e)
         assert used["cell_positions"] == "used"
         assert used["cell_positions_reason"] is None
         assert 0 < used["from_cells"] <= len(e["views"])
+        # The fit's reference named the place, and the report says so.
+        assert used["naming"] == {
+            "observation": e["reference"],
+            "image": images[0],
+            "reference": True,
+        }
         # Only views of the fit other than its reference are placed from the
         # cells, each near where it was carried to; nothing else changes.
         before, after = _keypoints(carried), _keypoints(placed)
@@ -705,16 +713,21 @@ class TestMaskedPlaneNormal:
             turned, edited, view, pixel, masked_plane_fit=e
         )
         assert drag["cell_positions"] == "used" and drag["from_cells"] > 0
+        assert drag["naming"] == {
+            "observation": view,
+            "image": images[1],
+            "reference": False,
+        }
         np.testing.assert_allclose(_keypoints(dragged)[view], pixel, atol=1e-3)
 
         # Positions that cannot be read for the track place nothing, and
         # say why.
-        images = e["cell_position_images"]
         one_twice = dict(e, cell_position_images=[images[0], images[0], *images[2:]])
         same, ignored = translate_patch(turned, edited, by, masked_plane_fit=one_twice)
         assert ignored["cell_positions"] == "ignored"
         assert ignored["cell_positions_reason"] == "two of its rows are of one image"
         assert ignored["from_cells"] == 0
+        assert ignored["naming"] is None
         assert _keypoints(same) == before
 
         # A dict that holds no cell positions, or is not an estimate, is

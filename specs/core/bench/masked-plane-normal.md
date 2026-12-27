@@ -968,7 +968,8 @@ not finite, and rows that are not one per image, and at least one, of
 
 The reference's row has the cells of the whole read square, so it names any
 place of it. Another view's row names a place only where that view matched the
-cells about it.
+cells about it, so a place named through such a row can have no answer where
+the same place named through the reference's row has one.
 
 **Cost and precision.** One call scans the naming row once and makes at most
 `LOCATE_ITERATIONS` fits of that row and one of each other row, each of at
@@ -1015,26 +1016,30 @@ the reason, where:
 - two `in` observations of the track are in one image that a row names. A
   bench step does not make such a track, but a track is a value a caller
   can state, and the row is then of one of the two with nothing to say
-  which;
-- no `in` observation is found for the image of the first row, the fit's
-  reference, whose photograph names the place. An `out` observation there
-  does not name it: the bars or a person turned it `out`, so the track
-  does not take its keypoint for a sighting of the patch. An `out`
-  observation of another row is still given its row and placed, its
-  verdict kept, since what its row says of the place does not depend on
-  its own keypoint.
+  which.
+
+**Which row names the place** is the step's to choose, among the rows that
+are of an `in` observation with a keypoint. An `out` observation does not
+name it: the bars or a person turned it `out`, so the track does not take
+its keypoint for a sighting of the patch. It is still given its row and
+placed, its verdict kept, since what its row says of the place does not
+depend on its own keypoint. A translation takes the first row, the fit's
+reference, where its observation can name the place, and otherwise chooses
+among the other rows' observations by the rule of § [The views](#the-views)
+for the reference, applied to those observations
+([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)
+states the choice). Where no row's observation can name the place, the
+translation ignores the positions, with a reason of its own.
 
 The place is named by a keypoint, so the keypoints a step places are only
 as right as the naming observation's carried keypoint: each is where its
 photograph shows the place that one names, so an error of the naming
 keypoint is an error of the same place in every placed keypoint. Only a
-keypoint names it. A naming observation that has never been localized has
+keypoint names it. An observation that has never been localized has
 no keypoint, and what a move carries for it is the projection of the moved
 centre through its pose, a pixel that is only as right as that pose. A
-translation does not read the positions at that pixel: it ignores them,
-with a reason of its own, and does the same where the move leaves the
-naming observation with no keypoint
-([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)).
+translation does not read the positions at that pixel, and an observation
+the move leaves with no keypoint names no place either.
 
 Nothing else of the track is compared. A position is a place in a
 photograph, and the place a caller names is a pixel, so the positions stay

@@ -421,7 +421,8 @@ cell of it
 and a candidate one patch width away is inside that square. `translate_patch`
 given those positions
 ([core/bench/editable-track.md](../core/bench/editable-track.md#placing-sizing-and-turning-by-hand))
-carries the keypoint of the observation in the fit's reference's image by
+carries the keypoint of the observation in the fit's reference's image, or
+of another view of the fit where that one cannot name the place, by
 the displacement, which names a place in that photograph, and puts each
 other observation in an image of the fit where its own photograph shows
 that place. Those keypoints are measured on the
@@ -452,15 +453,22 @@ Three things follow for the run:
   one that is not. That does not make the positions stale either: a
   position is a place in a photograph, and the move reads no keypoint of
   the fit's but the one that names the place, taken as the copy has it.
-- **The observation in the image of the masked-plane fit's reference must
-  be kept.** That reference is the view nearest the mean viewing direction,
-  which need not be the track's reference, and its photograph names the
-  place. Only an `in` observation names it, and the placed keypoints are
+- **The observation in the image of the masked-plane fit's reference need
+  not be kept.** That reference is the view nearest the mean viewing
+  direction, which need not be the track's reference, and its photograph
+  names the place where the copy has an `in` observation there with a
+  keypoint. Only an `in` observation names it, and the placed keypoints are
   only as right as that observation's carried keypoint. Where the copy
-  dropped it as `out`, the move ignores the positions, says so in its
-  report, and carries every keypoint. The run counts those
-  candidates; whether it should then name the place through another view
-  of the fit is open.
+  dropped it as `out`, the move names the place through another view of the
+  fit, chosen among the copy's `in` observations in images of the fit as
+  the fit chooses its reference
+  ([editable-track.md](../core/bench/editable-track.md#placing-sizing-and-turning-by-hand)),
+  and its report says which observation named it. That view's row has only
+  the cells the view matched, so the place can have no answer through it
+  where the reference's row would have had one, and every keypoint is then
+  carried. Where no `in` observation of the copy with a keypoint is in an
+  image of the fit, the move ignores the positions, says so in its report,
+  and carries every keypoint. The run counts those candidates.
 
 The centre is moved by the displacement on the parent's plane, and the
 sequence's first fit triangulates it from the keypoints. Whether the centre

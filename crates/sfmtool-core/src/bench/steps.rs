@@ -1917,6 +1917,9 @@ pub struct TranslateToPixelReport {
     /// What became of the cell positions given
     /// ([`TranslateReport::cell_positions`]).
     pub cell_positions: CellPositionsUse,
+    /// The observation that named the place the cell positions were read at
+    /// ([`TranslateReport::naming`]).
+    pub naming: Option<NamingObservation>,
 }
 
 /// What became of the masked-plane fit's cell positions a translation was
@@ -1931,17 +1934,39 @@ pub enum CellPositionsUse {
     /// the read square has no answer, and a move too small to change the
     /// track writes no keypoint.
     Used,
-    /// They could not be read for the track, or the observation that names
-    /// the place has no keypoint to name it by, for the reason given, and
-    /// every keypoint was carried.
+    /// They could not be read for the track, or no observation of the track
+    /// can name the place, for the reason given, and every keypoint was
+    /// carried.
     Ignored(&'static str),
 }
 
-/// Why a translation ignores its cell positions where the observation that
-/// names the place they are read at has no keypoint: it was never localized,
-/// or the move leaves it with none.
-const NAMING_OBSERVATION_HAS_NO_KEYPOINT: &str =
-    "the observation of this track that names the place has no keypoint";
+/// The observation whose carried keypoint named the place a translation read
+/// its cell positions at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamingObservation {
+    /// The observation, by its position in the track's list.
+    pub observation: usize,
+    /// The image it is in, whose row of the positions the place was found
+    /// through.
+    pub image: u32,
+    /// Whether that image is the one of the fit's reference, the first row
+    /// of the positions. `false` for another view of the fit: the one a
+    /// drag was through, or the one chosen where the reference's
+    /// observation cannot name the place.
+    pub reference: bool,
+}
+
+/// Why a translation ignores its cell positions where no row of them is of
+/// an `in` observation of the track: none is in the image of the fit's
+/// reference, and none in the image of another view of the fit.
+const NO_IN_OBSERVATION: &str =
+    "no `in` observation of this track is in the image of the fit's reference";
+
+/// Why a translation ignores its cell positions where rows of them are of
+/// `in` observations of the track and none of those can name the place:
+/// none has a keypoint, or the move leaves it with none.
+const NO_NAMING_KEYPOINT: &str =
+    "no `in` observation of this track in an image of the fit has a keypoint that names the place";
 
 /// Move the patch across its own plane until the square drawn from
 /// `viewpoint` has its centre under `pixel`.
@@ -1979,14 +2004,15 @@ const NAMING_OBSERVATION_HAS_NO_KEYPOINT: &str =
 /// photograph.
 ///
 /// `cells` are [`translate_patch`]'s. Through a [`Viewpoint::Observation`]
-/// that is `in` and in an image of the fit, the place the cell positions
-/// are read at is the pixel in that observation's photograph, so that
-/// sighting still lands under the pointer and the fit's other views are
-/// placed from it; through any other viewpoint, an `out` observation and
-/// one in no image of the fit among them, the place is the one
-/// [`translate_patch`] reads, and the observation the drag is through is
-/// carried onto the pixel. Where the observation that names the place has no
-/// keypoint, the positions are ignored as [`translate_patch`] ignores them.
+/// that is `in`, in an image of the fit and has a keypoint, the place the
+/// cell positions are read at is the pixel in that observation's
+/// photograph, so that sighting still lands under the pointer and the fit's
+/// other views are placed from it; through any other viewpoint, an `out`
+/// observation, one in no image of the fit and one with no keypoint among
+/// them, the place is named as [`translate_patch`] names it, by the fit's
+/// reference or else by the view that step chooses, and the observation the
+/// drag is through is carried onto the pixel. Where no observation can name
+/// the place, the positions are ignored as [`translate_patch`] ignores them.
 pub fn translate_patch_to_pixel(
     track: &EditableTrack,
     edited: &EditedReconstruction,
@@ -2066,6 +2092,7 @@ pub fn translate_patch_to_pixel(
             clamped_from: pointed.clamped_from,
             from_cells: slid.from_cells,
             cell_positions: slid.cell_positions,
+            naming: slid.naming,
         },
     ))
 }
@@ -2105,6 +2132,14 @@ pub struct TranslateReport {
     pub from_cells: usize,
     /// What became of the cell positions given.
     pub cell_positions: CellPositionsUse,
+    /// The observation whose carried keypoint named the place the cell
+    /// positions were read at: the one in the image of the fit's reference,
+    /// the one a drag was through, or the view chosen where neither can
+    /// name it. `None` unless [`Self::cell_positions`] is
+    /// [`CellPositionsUse::Used`]. It is given for a place with no answer
+    /// too, and for a move too small to change the track, where it is the
+    /// observation whose keypoint would name the place.
+    pub naming: Option<NamingObservation>,
 }
 
 /// Move the patch by `by`, read on its **own orthonormal axes** `[u, v, n]` in
@@ -2171,7 +2206,15 @@ pub struct TranslateReport {
 /// the positions is matched to the observation in its image, so the
 /// observations may have been reordered, removed or added since the fit.
 /// The place is named by the `in` observation in the image of the fit's
-/// reference: the pixel its keypoint is carried to. The placed keypoints
+/// reference: the pixel its keypoint is carried to. Where that observation
+/// cannot name it (the track has none there, it is `out`, it has no
+/// keypoint, or the move leaves it with none), another view of the fit
+/// does, chosen as the fit chooses its reference: of the `in` observations
+/// in images of the fit that have a keypoint the move carries to a pixel,
+/// the one whose direction from the patch's centre, as the track is given,
+/// to its camera is nearest the mean of theirs, ties to the earlier
+/// observation. [`TranslateReport::naming`] says which observation named
+/// the place. The placed keypoints
 /// are only as right as that carried keypoint, since each is where its
 /// photograph shows the place that one names. Each other observation
 /// in an image of the fit with an answer there
@@ -2185,9 +2228,11 @@ pub struct TranslateReport {
 /// says which) place nothing: every keypoint is carried and
 /// [`TranslateReport::cell_positions`] is [`CellPositionsUse::Ignored`] with
 /// the reason, as the masked-plane normal ignores a per-cell state that does
-/// not fit. Only a keypoint names the place, so the positions are ignored in
-/// the same way, with a reason of their own, where the naming observation
-/// has no keypoint: it was never localized, or the move leaves it with none
+/// not fit. Only an `in` observation's keypoint names the place, so the
+/// positions are ignored in the same way, with a reason of their own, where
+/// no row is of an `in` observation, and where none of the `in`
+/// observations that rows are of has a keypoint that names it: it was never
+/// localized, or the move leaves it with none
 /// ([`Unmeasured::NoProjection`]). The projection of the moved centre, which
 /// the move gives a sighting never localized, is a pixel from that
 /// observation's pose and not from its photograph, and the positions are for
@@ -2201,10 +2246,9 @@ pub fn translate_patch(
     translate(track, edited, by, cells, None)
 }
 
-/// [`translate_patch`], with the observation whose carried keypoint names the
-/// place `cells` are read at: `anchor` where it is `in` and in an image of
-/// the fit, else the one in the image of the fit's reference. `cells` are
-/// ignored where that observation has no keypoint.
+/// [`translate_patch`], with the observation a drag is through, `anchor`:
+/// its carried keypoint names the place `cells` are read at where it can
+/// ([`naming_of`]), and it is never placed from `cells`.
 fn translate(
     track: &EditableTrack,
     edited: &EditedReconstruction,
@@ -2237,34 +2281,37 @@ fn translate(
         return Err(TrackEditError::BadDisplacement(named));
     }
     // The observation each row of the positions is of, where they can be
-    // read for this track and the observation that names the place has a
-    // keypoint to name it by.
-    let rows = cells.map(|cells| {
-        let rows = cells.of_track(track)?;
-        let naming = (rows
-            .get(naming_row(track, &rows, anchor))
-            .copied()
-            .flatten())
-        .and_then(|observation| track.observations.get(observation));
-        let keypoint = naming.and_then(|o| o.track.as_ref()?.keypoint);
-        keypoint
-            .map(|_| rows)
-            .ok_or(NAMING_OBSERVATION_HAS_NO_KEYPOINT)
-    });
-    let unchanged = TranslateReport {
-        by,
-        center: was,
-        moved: 0.0,
-        placed: 0,
-        changed: false,
-        from_cells: 0,
-        cell_positions: match &rows {
-            None => CellPositionsUse::NotGiven,
-            Some(Ok(_)) => CellPositionsUse::Used,
-            Some(Err(why)) => CellPositionsUse::Ignored(why),
+    // read for this track.
+    let rows = cells.map(|cells| cells.of_track(track));
+    // What becomes of the positions, and the observation that names the
+    // place, under a move of the patch to a centre or under none.
+    let naming_under = |moved: Option<(Vector3<f64>, Point3<f64>)>| match &rows {
+        None => (CellPositionsUse::NotGiven, None),
+        Some(Err(why)) => (CellPositionsUse::Ignored(why), None),
+        Some(Ok(rows)) => match naming_of(track, edited, patch, rows, anchor, moved) {
+            Ok(naming) => (CellPositionsUse::Used, Some(naming)),
+            Err(why) => (CellPositionsUse::Ignored(why), None),
         },
     };
+    let reported = |naming: Option<Naming>| {
+        naming.map(|naming| NamingObservation {
+            observation: naming.observation,
+            image: track.observations[naming.observation].image,
+            reference: naming.row == 0,
+        })
+    };
     if asked == 0.0 || asked <= NO_EFFECT_FRACTION * patch.half_extent[0].abs() {
+        let (cell_positions, naming) = naming_under(None);
+        let unchanged = TranslateReport {
+            by,
+            center: was,
+            moved: 0.0,
+            placed: 0,
+            changed: false,
+            from_cells: 0,
+            cell_positions,
+            naming: reported(naming),
+        };
         return Ok((track.clone(), unchanged));
     }
     let mut center = was + displacement;
@@ -2290,104 +2337,169 @@ fn translate(
         // `w = 1`, the unit bearing at `w = 0`.
         *position = Some(center);
     }
-    let (from_cells, cell_positions) = match (cells, &rows) {
-        (Some(cells), Some(Ok(rows))) => {
-            let moved = (patch, displacement, center);
-            match keypoints_from_cells(track, edited, moved, cells, rows, anchor) {
-                Some(from_cells) => (from_cells, CellPositionsUse::Used),
-                // The move leaves the naming observation with no keypoint.
-                None => (
-                    Vec::new(),
-                    CellPositionsUse::Ignored(NAMING_OBSERVATION_HAS_NO_KEYPOINT),
-                ),
-            }
+    let (cell_positions, naming) = naming_under(Some((displacement, center)));
+    let from_cells = match (cells, &rows, naming) {
+        (Some(cells), Some(Ok(rows)), Some(naming)) => {
+            keypoints_from_cells(track, cells, rows, naming, anchor)
         }
-        _ => (Vec::new(), unchanged.cell_positions),
+        _ => Vec::new(),
     };
     let (placed, from_cells) =
         follow_centre(&mut next, edited, patch, displacement, center, &from_cells);
     Ok((
         next,
         TranslateReport {
+            by,
             center,
             moved: (center - was).norm(),
             placed,
             changed: true,
             from_cells,
             cell_positions,
-            ..unchanged
+            naming: reported(naming),
         },
     ))
 }
 
-/// The keypoint each observation of `track` takes from `cells` under a move
-/// of the patch `was` by `displacement` to `centre` (`moved`, in that
-/// order): `None` for an observation that is carried. `rows` is the
+/// The keypoint each observation of `track` takes from `cells` at the place
+/// `naming` names: `None` for an observation that is carried. `rows` is the
 /// observation each row of `cells` is of
 /// (`MaskedPlaneCellPositions::of_track`).
 ///
 /// The place is the pixel the naming observation's keypoint is carried to,
-/// in that observation's photograph ([`naming_row`]). The naming observation
+/// in that observation's photograph ([`naming_of`]). The naming observation
 /// is carried, so it keeps
 /// the pixel that names the place, `anchor` is carried, so the sighting a
 /// drag is through stays under the pointer, and every other observation a
 /// row is of takes that row's answer there. No
 /// answer at all where the naming observation's row has no place for the
-/// pixel ([`MaskedPlaneCellPositions::at_pixel`]).
-///
-/// `None` where no pixel names the place, and `cells` are to be ignored: the
-/// naming observation has no keypoint, the slide refuses its keypoint's ray,
-/// its carried point does not project, or the reconstruction cannot name its
-/// image. The move leaves each of those with no keypoint.
+/// pixel ([`MaskedPlaneCellPositions::at_pixel`]): every keypoint is then
+/// carried, and no other row is tried for the place.
 fn keypoints_from_cells(
     track: &EditableTrack,
-    edited: &EditedReconstruction,
-    moved: (&OrientedPatch, Vector3<f64>, Point3<f64>),
     cells: &MaskedPlaneCellPositions<'_>,
     rows: &[Option<usize>],
+    naming: Naming,
     anchor: Option<usize>,
-) -> Option<Vec<Option<[f64; 2]>>> {
-    let (was, displacement, centre) = moved;
+) -> Vec<Option<[f64; 2]>> {
     let mut from_cells = vec![None; track.observations.len()];
-    let naming_row = naming_row(track, rows, anchor);
-    let observation = track.observations.get((*rows.get(naming_row)?)?)?;
-    let (camera, cam_from_world) = view_of(edited, observation.image).ok()?;
-    // Only a keypoint names the place: never the projection of `centre`
-    // that carrying gives a sighting never localized.
-    let keypoint = observation.track.as_ref()?.keypoint?;
-    let pixel = carried_keypoint(
-        &camera,
-        &cam_from_world,
-        was,
-        Some(keypoint),
-        displacement,
-        centre,
-    )?;
-    let answers = cells.at_pixel(naming_row, pixel);
+    let answers = (naming.pixel).and_then(|pixel| cells.at_pixel(naming.row, pixel));
     for (row, answer) in answers.into_iter().flatten().enumerate() {
         let slot = (rows.get(row).copied().flatten())
-            .filter(|&observation| row != naming_row && Some(observation) != anchor)
+            .filter(|&observation| row != naming.row && Some(observation) != anchor)
             .and_then(|observation| from_cells.get_mut(observation));
         if let Some(slot) = slot {
             *slot = answer;
         }
     }
-    Some(from_cells)
+    from_cells
 }
 
-/// The row of `rows` whose observation names the place a translation reads
-/// its cell positions at: the row that is of `anchor` where `anchor` is `in`
-/// and a row is of it, else the first row, that of the fit's reference,
-/// which `MaskedPlaneCellPositions::of_track` gives only where its
-/// observation is `in`. An `out` observation names no place: the track does
-/// not take its keypoint for a sighting of the patch.
-fn naming_row(track: &EditableTrack, rows: &[Option<usize>], anchor: Option<usize>) -> usize {
-    let held = |&observation: &usize| {
-        (track.observations.get(observation)).is_some_and(|o| o.verdict == Verdict::In)
+/// The observation that names the place a translation reads its cell
+/// positions at.
+#[derive(Debug, Clone, Copy)]
+struct Naming {
+    /// The row of the positions that is of it.
+    row: usize,
+    /// The observation, by its position in the track's list.
+    observation: usize,
+    /// The pixel its keypoint is carried to, which names the place; `None`
+    /// under no move, which reads no place.
+    pixel: Option<[f64; 2]>,
+}
+
+/// The observation of `track` whose carried keypoint names the place a
+/// translation reads its cell positions at, under a move of the patch `was`
+/// by a displacement to a centre (`moved`, in that order) or under none; or
+/// why none can. `rows` is the observation each row of the positions is of
+/// (`MaskedPlaneCellPositions::of_track`).
+///
+/// **Which observations can name the place.** One a row is of, that is
+/// `in`, and has a keypoint the move carries to a pixel. An `out`
+/// observation names no place: the track does not take its keypoint for a
+/// sighting of the patch. Only a keypoint names it: never the projection of
+/// the moved centre that carrying gives a sighting never localized, which is
+/// a pixel from that observation's pose and not from its photograph. A
+/// keypoint the move does not carry to a pixel (the slide refuses its ray,
+/// its carried point does not project, or the reconstruction cannot name its
+/// image) is one the move leaves the observation without. Under no move, a
+/// keypoint is enough.
+///
+/// **Which of them does.** `anchor`, the observation a drag is through,
+/// where it can, so that the sighting under the pointer names the place.
+/// Else the observation of the first row, the fit's reference. Else the one
+/// the masked fit's rule for its reference picks among the rest
+/// (`reference_among`): each one's unit direction from the patch's centre,
+/// as the track is given, to its camera's centre is taken, and the one
+/// nearest the mean of those directions is chosen, the patch's normal
+/// standing in for a mean that cancels, ties to the earlier observation of
+/// the track. As in the fit, a view with no such direction (its camera is at
+/// the centre, or the reconstruction cannot name its image) is not chosen.
+/// From a patch at infinity every camera lies along the same direction, the
+/// reverse of its bearing, so the earliest such observation is chosen.
+fn naming_of(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    was: &OrientedPatch,
+    rows: &[Option<usize>],
+    anchor: Option<usize>,
+    moved: Option<(Vector3<f64>, Point3<f64>)>,
+) -> Result<Naming, &'static str> {
+    // The `in` observation a row is of.
+    let held = |row: usize| {
+        let observation = rows.get(row).copied().flatten()?;
+        let of = track.observations.get(observation)?;
+        (of.verdict == Verdict::In).then_some((observation, of))
     };
-    (anchor.filter(held))
+    let can_name = |row: usize| {
+        let (observation, of) = held(row)?;
+        let keypoint = Some(of.track.as_ref()?.keypoint?);
+        let pixel = match moved {
+            Some((displacement, centre)) => {
+                let (camera, pose) = view_of(edited, of.image).ok()?;
+                Some(carried_keypoint(
+                    &camera,
+                    &pose,
+                    was,
+                    keypoint,
+                    displacement,
+                    centre,
+                )?)
+            }
+            None => None,
+        };
+        Some(Naming {
+            row,
+            observation,
+            pixel,
+        })
+    };
+    let dragged = anchor
         .and_then(|anchor| rows.iter().position(|&of| of == Some(anchor)))
-        .unwrap_or(0)
+        .and_then(can_name);
+    if let Some(naming) = dragged.or_else(|| can_name(0)) {
+        return Ok(naming);
+    }
+    // The other views that can name it, in the track's order, which is the
+    // order the fit reads its views in and breaks ties by.
+    let mut others: Vec<Naming> = (1..rows.len()).filter_map(can_name).collect();
+    others.sort_by_key(|naming| naming.observation);
+    let direction = |naming: &Naming| {
+        let image = track.observations.get(naming.observation)?.image;
+        let (_, pose) = view_of(edited, image).ok()?;
+        if was.w == 0.0 {
+            // A unit bearing: every camera is the other way along it.
+            Some(-was.center.coords)
+        } else {
+            super::normal::view_direction(was.center, &pose)
+        }
+    };
+    let directions: Vec<Option<Vector3<f64>>> = others.iter().map(direction).collect();
+    match super::normal::reference_among(&directions, was.normal()) {
+        Some(chosen) => Ok(others[chosen]),
+        None if (0..rows.len()).any(|row| held(row).is_some()) => Err(NO_NAMING_KEYPOINT),
+        None => Err(NO_IN_OBSERVATION),
+    }
 }
 
 /// Where a step that moves the patch `was` by `displacement` to `centre`
