@@ -59,7 +59,8 @@ of the pictures of `sfm epipolar --pairs-dir`
 in its image's directory relative to the deepest directory that holds all the
 images, with the metric inserted into the image's own stem. In a directory where
 two images would still share a name, every heatmap is named by the whole file name
-of its image, extension included:
+of its image, extension included. Directories whose names differ only in letter
+case count as one directory here:
 
 | Image | Heatmap |
 |-------|---------|

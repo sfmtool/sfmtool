@@ -214,7 +214,8 @@ def picture_paths(
     An image's directory below the deepest directory that holds every image is
     kept. The file is ``file_name(stem)``, such as ``<stem>.png``. In a directory
     where that gives two images one name, compared without regard to letter
-    case, it is ``file_name`` of the whole file name for every image.
+    case, it is ``file_name`` of the whole file name for every image. Directories
+    whose names differ only in letter case count as one directory here.
 
     So two images have different paths, except that paths can differ only in
     letter case when the image names do.
