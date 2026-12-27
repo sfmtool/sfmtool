@@ -1647,9 +1647,10 @@ jobs:
       checks: read
     steps:
       # The other jobs were skipped. This one must fail rather than be skipped
-      # or pass: marking the draft ready starts a new run for the same commit,
-      # whose ci-ok is listed only once its other jobs end, and until then
-      # GitHub goes by this result. It takes a skipped check for a passed one.
+      # or pass. Marking the draft ready starts a new run for the same commit,
+      # and until that run exists GitHub judges the pull request by this one. It
+      # takes a skipped required check for a passed one, so the pull request
+      # could be merged, by auto-merge for example, with no test run.
       - name: Fail on a draft pull request, whose tests did not run
         if: github.event.pull_request.draft
         run: |

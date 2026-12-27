@@ -124,13 +124,19 @@ request is stacked when its branch holds the commits of another open pull
 request. CI does not build or test a draft: a full run takes more than three
 hours of runner time, the runners are shared by every open pull request and
 `main`, and the result is out of date once the branch is rebased. The required
-check `ci-ok` fails on a draft for that reason, so its failure there needs no
-fix. For a stack:
+check `ci-ok` fails on a draft because its tests did not run, so that failure
+needs no fix. For a stack:
 
 - Name the pull requests to merge first in the Summary: "**Merge after #N**".
-- When the last of them has merged, rebase the branch onto `main`, push it,
-  remove that line, and then run `gh pr ready N`, which starts CI. Pushing
-  first avoids a run on the old commit.
+- When the last of them has merged, rebase only this pull request's own commits,
+  with `git rebase --onto <upstream>/main <last commit of the branch below>`,
+  since the merge squashed the commits of that branch. Resolve every conflict:
+  GitHub runs no CI on a pull request that conflicts with `main`. Push with
+  `--force-with-lease`, remove the "Merge after" line, and then run `gh pr ready`
+  with this pull request's own number, which starts CI.
+- If `ci-ok` still says that the pull request is a draft after that, GitHub took
+  the push after the change to ready. Run `gh pr ready --undo` and `gh pr ready`
+  again.
 - Do this only for the next pull request of the stack. Leave the ones above it
   drafts, and do not rebase and mark a whole stack ready at once.
 
@@ -449,8 +455,9 @@ empty-handed". Name the thing and say what it does.
   (when a CI run fails only because GitHub never gave some of its jobs a
   runner, it re-runs the failed jobs, at most twice, by
   `scripts/ci_rerun_no_runner.sh`), `publish_to_pypi.yml`. On a pull request
-  the required check `ci-ok` fails while it is a draft, whose build and test jobs
-  are skipped, and accepts a macOS job that never got a runner, with
+  that is a draft, the build and test jobs are skipped and the required check
+  `ci-ok` fails. On one that is ready, `ci-ok` accepts a macOS job that never
+  got a runner, with
   a warning naming it, and such a run is not re-run; on a push to main it does
   not (`scripts/ci_ok.sh`; the rule for "never got a runner" is in
   `scripts/ci_no_runner.sh`). Every job in
