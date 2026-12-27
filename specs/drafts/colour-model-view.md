@@ -24,10 +24,11 @@ the others and in which channels, how each camera darkens toward its corners
 and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
-SfM Explorer shows this as the text of one Action Log row after *Calibrate
-Colour Model*. A person cannot see which images are far from the rest, what a
-camera's curves look like, which points carry a large view-direction term, or
-how one view of a point compares with what the model predicts for it.
+SfM Explorer shows part of this as text: the Action Log row of *Calibrate
+Colour Model*, and *Drop Colour Model*'s hover text. A person cannot see which
+images are far from the rest, what a camera's curves look like, which points
+carry a large view-direction term, or how one view of a point compares with
+what the model predicts for it.
 
 This draft proposes a panel with the model's numbers as tables, plots and
 histograms, and three additions to Track View for the point it shows.
@@ -66,9 +67,9 @@ exists loads with it closed.
 Camera Intrinsics group, with no eye since it draws nothing in the 3D view:
 
 ```
-▾ 👁 S 🖱 ▪ kerry_park                      412K pts · 48 imgs · 2 cams
+▾ 👁 S 🖱 ▪ kerry_park                      380 pts · 48 imgs · 2 cams
   ▾   Camera Intrinsics (2)
-      Colour Model  48 of 48 images · leftover 0.19 stops
+      Colour Model  48 of 48 images · leftover 0.21 stops
   ▸ 👁 Camera Images (48)
 ```
 
@@ -116,11 +117,11 @@ solid line with dashed lines two standard deviations either side, a tooltip per
 bin, and a click that selects one member of the bin and, clicked again, the
 next. Their code,
 [histogram.rs](../../crates/sfm-explorer/src/intrinsics_detail/histogram.rs),
-moves to where both panels can call it. Two things are added: the bin that
-holds the selected or the hovered item is marked, and a population over 400
-values, for which the bin count is at its limit, is binned over its 1st to 99th
-percentile, with the values past each end counted in an end bin labelled as
-such.
+moves to where both panels can call it. It outlines the bin that holds the
+selected item. Two things are added: the bin that holds the hovered item is
+marked too, and a population over 400 values, for which the bin count is at its
+limit, is binned over its 1st to 99th percentile, with the values past each end
+counted in an end bin labelled as such.
 
 ## Images
 
@@ -254,14 +255,18 @@ chroma  √( κ_x² + σ_x² )
 ```
 
 `σ_t` and `σ_x` are the standard errors of the image's record, `k s²/n` is the
-noise of the reading over its `n` texels, whose values have the spread `s`,
-and `η`, `k` and `κ_x` are figures of the stored calibration record
-([clear-inconsistent-colour.md](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)
-defines them). For a point with no term, `η₀` stands in place of `η`. Where the
-record holds no such figures, its common view spread stands in place of the
-first and third terms. `η` was read from a view's light summed over the
-channels, which for a coloured patch is not exactly the mean of three channels'
-readings, so the level's uncertainty is approximate.
+noise of the reading over its `n` texels, whose values have the spread `s`. `η`
+and `k` are stored in the calibration record's `view_direction_term`
+([clear-inconsistent-colour.md § The view-direction
+term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)),
+and `κ_x` is computed from the record's chromatic view spread and record
+variance ratio ([§ The
+statistic](../core/reconstruction/clear-inconsistent-colour.md#the-statistic)).
+For a point with no term, `η₀` stands in place of `η`. Where the record holds
+no `view_direction_term`, its common view spread stands in place of the first
+and third terms. `η` was read from a view's light summed over the channels,
+which for a coloured patch is not exactly the mean of three channels' readings,
+so the level's uncertainty is approximate.
 
 These figures are read from views the fit did not see, and the residual is of a
 view the fit did see. A view pulls the level and the term of its own point
@@ -270,12 +275,13 @@ error would give at a point of many**. The interface shows the number of views
 beside a residual for this reason, and its hover text says it.
 
 **What computes it.** No function gives this number. The colour test of
-[clearing inconsistent colour](../core/reconstruction/clear-inconsistent-colour.md#the-statistic)
+[clearing inconsistent
+colour](../core/reconstruction/clear-inconsistent-colour.md#the-statistic)
 compares each view with the point's *other* views, texel by texel, through a
 term solved again without the view, and reports flagged texels rather than
-stops. Its statistic is another quantity, so it is not reused here. Its parts
-are: the crop of a view in the common colour space and the reading of a view's
-gain against its point's median (`read_light_gains` in
+stops. Its statistic is another quantity, so it is not reused here. Its crop of
+a view in the common colour space and its reading of a view's gain against its
+point's median (`read_light_gains` in
 [tile_gain.rs](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/tile_gain.rs))
 are what `x_jc` needs, per channel. This draft proposes one core function
 beside them, public, taking the reconstruction, its photographs, the points
@@ -288,19 +294,20 @@ observation. Its binding returns the same arrays to Python.
   the photographs of the track's views decoded.
 - **For the whole reconstruction**, when asked by the *Compute Residuals*
   button. It reads every photograph the points observe and renders each
-  observation once, so it is an operation, `Colour residuals`, cancellable, in
-  the slow queue. It pushes no version and locks no node. The answer is kept in
-  a cache keyed by `(ReconId, document_serial)`, as the track table's is, and is
-  not written to the file. After an edit the section says `Computed for v4; the
-  reconstruction is at v5` with the button beside it, and an undo to `v4` shows
-  the answer again.
+  observation once, so it is an operation, `Compute colour residuals`,
+  cancellable, in the slow queue. It pushes no version and locks no node. The
+  answer is kept in a cache keyed by `(ReconId, document_serial)`, as the track
+  table's is, and is not written to the file. After an edit the section says
+  `Computed for v4; the reconstruction is at v5` with the button beside it, and
+  an undo to `v4` shows the answer again.
 
 **The section** then shows two histograms over every view, of the level and of
 the chroma, and under each a row of ticks at the values of the selected point's
 views. A click on a bin selects the point and the image of one of its views, so
-Track View shows the row, and steps through the bin by value. Its hover sets
-`hovered_point`. A tick is the selected point's view in one image: it hovers
-and selects that image.
+Track View shows the row, and steps through the bin by value. G1's table of
+what a Ctrl-click clears has no row for a view of a point, so it gains one: the
+point, and the image stays. A hover over a bin sets `hovered_point`. A tick is
+the selected point's view in one image: it hovers and selects that image.
 
 ## Track View
 
@@ -394,7 +401,7 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 |---|---|
 | `get_scene` | `colour_model` gains `points_with_view_direction_term` |
 | `get_colour_model` (new, read) | The header's figures, the figures of the terms, per `camera_intrinsics_index` its coefficients, covered radius and level and whether each curve is kept, and each histogram's `edges` and `counts` as the panel bins them |
-| `get_colour_records` (new, read) | Every camera image's offsets, standard errors, `calibrated` and connected set, paged, as `get_intrinsic_adjustments` gives every image's adjustment |
+| `get_colour_records` (new, read) | Every camera image's offsets, standard errors, `calibrated` and connected set, paged as `list_camera_images` is |
 | `get_point` | `view_direction_term`: `null`, or its `coefficients_stops`, `size_stops` and `range_stops` |
 | `get_bench_track` | Per observation, `colour_residual`: `null`, or `level_stops`, `chroma_stops`, their uncertainties and `stops_rgb` |
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
