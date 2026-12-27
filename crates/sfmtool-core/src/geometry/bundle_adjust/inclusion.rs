@@ -179,9 +179,8 @@ impl BundleSolveOptions {
 /// adjustment leaves the interval [`ImagePriorOptions::bound`] gives it about
 /// its camera's shared value, whatever its observations ask for, and
 /// [`BundleAdjustment::images_at_bound`] lists those that end at an end of it.
-/// With
-/// neither flag on, or no camera releasing either, the solve is the one before
-/// these flags existed, bit for bit. See "The per-image release" in
+/// With neither flag on, or no camera releasing either, the solve is the one
+/// before these flags existed, bit for bit. See "The per-image release" in
 /// `specs/core/geometry/bundle-adjustment.md`.
 ///
 /// `opt_image_radial_bspline` and `opt_image_rolling_shutter` release each

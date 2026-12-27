@@ -1242,12 +1242,12 @@ pub struct BundleAdjustment {
     /// `None` for a camera with no per-image release.
     pub image_priors: Vec<Option<ImagePrior>>,
     /// The components of the released adjustments that ended at their bounds,
-    /// to within a thousandth of the bound, in image order and the order of the parameters: over the images with an
-    /// observation in `obs_img`, given to the solve or not. Read at the end of
-    /// the last round that solved the image, before that round's re-centring,
-    /// which leaves such an adjustment as far from its bound as the camera's
-    /// mean moved. An image no round solved is read as the solve started it,
-    /// moved into its interval.
+    /// to within a thousandth of the bound, in image order and the order of the
+    /// parameters: over the images with an observation in `obs_img`, given to
+    /// the solve or not. Read at the end of the last round that solved the
+    /// image, before that round's re-centring, which leaves such an adjustment
+    /// as far from its bound as the camera's mean moved. An image no round
+    /// solved is read as the solve started it, moved into its interval.
     pub images_at_bound: Vec<ImageAtBound>,
     /// One entry per camera: the radial correction `[e_0, e_1]` the solve
     /// moved from its images into its spline, summed over the rounds. Zero for
@@ -3436,9 +3436,10 @@ struct ImageRoundResult {
     /// reduced system at the round's last linearisation (the points eliminated,
     /// no prior, no damping), over the adjustment slots its camera releases, in
     /// the order of [`IMG_PARAMS`], and zero in a slot its camera does not
-    /// release or that ended at its bound. Multiplied by `σ_n²` it is the adjustments' covariance with
-    /// every other image and the shared camera held. `None` where the block is
-    /// not positive definite, or the camera releases nothing per image.
+    /// release or that ended at its bound. Multiplied by `σ_n²` it is the
+    /// adjustments' covariance with every other image and the shared camera
+    /// held. `None` where the block is not positive definite, or the camera
+    /// releases nothing per image.
     inv_info: Vec<Option<ImageParamsMatrix>>,
     /// The prior's and the mean holds' cost at the state the round ended at,
     /// in the units of the data's `Σ r²` (weighed at the round's `σ_n²`).
@@ -6619,9 +6620,9 @@ fn robust_spread(dev: &[Vec<(f64, f64)>], slots: &[usize], start: f64, floor: f6
 /// per image, the radial correction its two coefficients and the rates their
 /// three components. An image with a component of a parameter at its bound
 /// ([`ImagePriorOptions::bound`]) gives no sample of that parameter,
-/// since the bound set the deviation and not the data. A parameter with fewer than two images of usable variance
-/// keeps the loose width and reports a `NaN` spread. Returns the next widths
-/// and the spreads.
+/// since the bound set the deviation and not the data. A parameter with fewer
+/// than two images of usable variance keeps the loose width and reports a
+/// `NaN` spread. Returns the next widths and the spreads.
 fn derive_image_prior_widths(
     samples: &[(IntrinsicAdjustment, Option<ImageParamsMatrix>)],
     released: [bool; IMG_PARAMS],

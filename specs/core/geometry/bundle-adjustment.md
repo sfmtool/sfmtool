@@ -59,9 +59,9 @@ The kernel's types live in
 [bundle_adjust.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)
 (`BaCameras`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
-`ImagePrior`, `ImageAtBound`, `ImageAdjustmentParameter`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
-`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
-`RoundEnd`), with the rounds of the [plain solve](#the-plain-solve), which
+`ImagePrior`, `ImageAtBound`, `ImageAdjustmentParameter`, `PointConstraint`,
+`PointConstraints`, `DistanceReference`, `FreePointPolicy`,
+`FreePointDecision`, `SplineTrendOptions`, `RoundReport`, `RoundEnd`), with the rounds of the [plain solve](#the-plain-solve), which
 is its entry point. Its arguments and its result are those of the plain
 solve's binding ([Bindings](#bindings)). The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
@@ -185,8 +185,9 @@ and `image_adjustments` to `quats`; `obs_pt`, `uv` and `protected` to
 image adjustment the projection cannot apply, a camera releasing its rates
 with no scanlines setting, a trend support weight that is not positive and
 finite (`BaInputError::SplineTrendWeight`), a bound on the per-image
-adjustments that is not positive (`BaInputError::ImageBound`), and a constraint the solve cannot honour (the
-`PointConstraintsError` variants, carried in `BaInputError::PointConstraint`).
+adjustments that is not positive (`BaInputError::ImageBound`), and a constraint
+the solve cannot honour (the `PointConstraintsError` variants, carried in
+`BaInputError::PointConstraint`).
 A stopped solve is not an error: it returns the state it reached, and the
 caller asks the `Progress` whether it was cancelled.
 
@@ -2754,8 +2755,10 @@ drop the image, and without a guard the solve would start where no step of the
 damping ladder lowers the cost, which holds up every other image too. The fit
 reads the old projections rather than the observed pixels, so it needs no
 noise level and a wrong observation has no say in it. The guard and the
-round's noise level are read after it. Where the solve returns with no step
-accepted, the adjustments and the poses are the ones given.
+round's noise level are read after it. A round that keeps too few observations
+to solve, or that is cancelled before it accepts a step, hands back the
+adjustments and the poses it was given; one that solves and accepts no step
+hands back the moved ones.
 
 **The bounded step.** Each iteration solves its linear system subject to the
 intervals, by an active set:
@@ -2805,10 +2808,10 @@ back. A shared focal more than a bound from the start's is reached over several
 rounds or passes, one bound at a time.
 
 **The report.** `BundleAdjustment::images_at_bound` lists each component that
-ended within a thousandth of its bound: the image, the parameter (`ImageAdjustmentParameter`), the
-component and whether it is the upper bound. It is read at the end of the last
-round that solved the image, before that round's re-centring; an image no round
-solved is read as the solve started it. The reconstruction-level adjustment
+ended within a thousandth of its bound: the image, the parameter
+(`ImageAdjustmentParameter`), the component and whether it is the upper bound.
+It is read at the end of the last round that solved the image, before that
+round's re-centring; an image no round solved is read as the solve started it. The reconstruction-level adjustment
 carries it to its callers per camera
 ([../reconstruction/bundle-adjust.md](../reconstruction/bundle-adjust.md)). An
 image at a bound is more likely misplaced than taken by a lens that moved that

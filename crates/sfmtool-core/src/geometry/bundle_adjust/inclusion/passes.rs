@@ -527,9 +527,9 @@ impl From<InclusionInputError> for AdjustmentPassesError {
 ///
 /// [`AdjustmentPassesError::Solve`] for the plain solve's refusals, a
 /// `guard_spared` not as long as the observations, and a loss scale, a guard
-/// or a bound of `image_prior` out of range, [`AdjustmentPassesError::Inclusion`] for an
-/// `inclusion` not as long as the observations, points and images and for a
-/// step's setting out of range, and [`AdjustmentPassesError::Setting`] for an
+/// or a bound of `image_prior` out of range,
+/// [`AdjustmentPassesError::Inclusion`] for an `inclusion` not as long as the
+/// observations, points and images and for a step's setting out of range, and [`AdjustmentPassesError::Setting`] for an
 /// empty `loss_scale_sigmas`, a `max_passes` of 0, and a `settled_fraction`
 /// or `settled_sigma_fall` outside `[0, 1]`. All are found before anything
 /// moves. A step's refusal

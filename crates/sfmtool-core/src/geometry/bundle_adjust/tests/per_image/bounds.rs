@@ -235,7 +235,9 @@ fn an_image_that_runs_away_without_bounds_ends_at_one_with_them() {
 fn an_image_leaves_its_bound_once_its_observations_let_it() {
     // Image 0 starts at the ends of its intervals, as a solve over wrong
     // observations leaves it, and its observations are now right: the solve
-    // brings it back to the shared camera, and reports nothing.
+    // brings it back to the shared camera, and reports nothing. It runs one
+    // round, since the re-centring after a round moves an image off its bound
+    // by itself.
     let truth = wide_pinhole(320.0, 240.0);
     let planted = [IntrinsicAdjustment::default(); 12];
     let mut s = per_image_scene(&truth, 12, 300, &planted, 0.0, 21, |_| 80);
@@ -251,7 +253,7 @@ fn an_image_leaves_its_bound_once_its_observations_let_it() {
         &truth,
         &start,
         IMAGE_BOTH,
-        None,
+        Some(&loose(ImagePriorOptions::default().bound)),
         &settings_at(10.0, f64::INFINITY),
     );
     assert!(
@@ -273,6 +275,29 @@ fn the_guard_keeps_an_image_whose_stored_adjustment_is_moved_into_its_interval()
     let mut planted = vec![IntrinsicAdjustment::default(); 12];
     planted[0].principal_point = [0.15, 0.0];
     let mut s = per_image_scene(&truth, 12, 300, &planted, 0.0, 21, |_| 80);
+    // A round of no iterations hands back the moved adjustment and pose.
+    let mut moved = s.clone();
+    let start = run_image(
+        &mut moved,
+        &truth,
+        &planted,
+        IMAGE_PP,
+        Some(&loose(ImagePriorOptions::default().bound)),
+        &BundleSolveOptions {
+            max_iters: 0,
+            ..settings_at(1.0, 10.0)
+        },
+    );
+    assert_eq!(
+        start.images_at_bound,
+        vec![ImageAtBound {
+            image: 0,
+            parameter: ImageAdjustmentParameter::PrincipalPoint,
+            component: 0,
+            upper: true,
+        }]
+    );
+    assert_ne!(moved.quats[0], s.quats[0]);
     let out = run_image(
         &mut s,
         &truth,
@@ -383,18 +408,19 @@ fn an_image_at_its_bound_is_solved_there_and_does_not_hold_up_the_others() {
     let mut planted = principal_point_draws(12, 0.004);
     planted[0].principal_point = [0.08, 0.0];
     let count = |i: usize| if i == 0 { 20 } else { 80 };
-    let run = |prior: ImagePriorOptions| {
+    let run = |prior: Option<ImagePriorOptions>| {
         let mut s = per_image_scene(&truth, 12, 300, &planted, 0.0, 21, count);
         run_image(
             &mut s,
             &truth,
             &[],
             IMAGE_PP,
-            Some(&prior),
+            prior.as_ref(),
             &settings_at(1.0, f64::INFINITY),
         )
     };
-    let bounded = run(ImagePriorOptions::default());
+    // The bounds are the defaults, which hold where no options are given.
+    let bounded = run(None);
     assert_eq!(
         bounded.images_at_bound,
         vec![ImageAtBound {
@@ -417,7 +443,7 @@ fn an_image_at_its_bound_is_solved_there_and_does_not_hold_up_the_others() {
             })
             .fold(0.0, f64::max)
     };
-    let (held, free) = (worst(&bounded), worst(&run(unbounded())));
+    let (held, free) = (worst(&bounded), worst(&run(Some(unbounded()))));
     assert!(held < 4e-3, "the others are off by {held}, {free} without");
 }
 
@@ -449,8 +475,8 @@ fn bounds_no_image_reaches_change_nothing() {
 #[test]
 fn a_solve_that_runs_no_round_hands_back_a_stored_runaway_as_it_was() {
     // Too few observations to solve over: the state passes through, the
-    // adjustment outside its interval and its image's pose with it. An image with no observation
-    // keeps its own through a solve that runs.
+    // adjustment outside its interval and its image's pose with it. An image
+    // with no observation keeps its own through a solve that runs.
     let truth = wide_pinhole(320.0, 240.0);
     let planted = [IntrinsicAdjustment::default(); 8];
     let runaway = IntrinsicAdjustment {
