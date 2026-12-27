@@ -183,6 +183,8 @@ def test_a_command_that_uses_the_workspace_refuses_version_1_before_any_work(
         ],
         ["estimate-intrinsics", "-i", "clusters.matches"],
         ["web-export", "recon.sfmr", "-o", "web"],
+        # An embedded_patches input has no .sift files; its keypoints are drawn.
+        ["epipolar", "embedded.sfmr", "1", "2", "--draw", "epipolar.png"],
         ["to-colmap-bin", "recon.sfmr", "colmap"],
         ["cluster-patches", "-i", "clusters.matches", "-o", "patches.matches"],
     ],

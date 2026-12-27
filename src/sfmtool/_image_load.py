@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Shared image decoding helpers.
+"""Shared helpers that read image files.
 
 Lives at the package root so that `feature_match/`, `motion/` and
 `visualization/` — which each need the same grayscale decode for optical flow —
@@ -12,8 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .fileio import read_image_rgb
+from .fileio import image_dimensions, read_image_rgb
 from .flow import matcher_image_to_gray
+from .geometry import CameraIntrinsics
 from .sift import gray_from_rgb
 
 # The grey the optical flow kernels read, defined in sfmtool-core beside the
@@ -36,3 +37,20 @@ def load_gray(path: Path) -> np.ndarray:
     ignored.
     """
     return flow_gray(read_image_rgb(path))
+
+
+def require_camera_size(path: Path, image_name: str, camera: CameraIntrinsics) -> None:
+    """Raise ``ValueError``, giving both sizes, when the photograph at ``path``
+    is not the size of its ``camera``.
+
+    Only the header is read. ``sfmtool-core`` makes this check itself for a
+    reconstruction that ``ImagePyramidSet.read`` reads; this one is for a
+    caller that reads single photographs with ``read_image_rgb``. A file that
+    cannot be read raises the ``OSError`` of ``image_dimensions``.
+    """
+    width, height = image_dimensions(path)
+    if (width, height) != (camera.width, camera.height):
+        raise ValueError(
+            f"image {image_name} is {width}x{height} but its camera is "
+            f"{camera.width}x{camera.height}"
+        )

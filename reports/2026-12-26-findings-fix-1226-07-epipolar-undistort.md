@@ -38,6 +38,12 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Done** — the shared tracks of an `embedded_patches`
+> reconstruction are drawn at its `keypoints_xy` in every mode, points at
+> infinity included, and also from a version 1 workspace, whose `.sift` files it
+> does not read. `--sweep-with-max-features` is refused before anything is
+> written, naming the feature source, branch `fix-1226-16-epipolar-drawing`._
+
 **The default pictures of `sfm epipolar` are drawn half a pixel off**
 
 - **Location:** `_draw_on_original` and `_draw_polyline` in
@@ -53,6 +59,16 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Done** — markers and curve vertices are drawn at the
+> pixel that covers them, `floor` of the position, which is the rounding of the
+> position less 0.5. Marker minus feature now averages (-0.014, -0.014) px on
+> the bull, where it was (+0.483, +0.496) px in the same measurement, and the
+> curves are (-0.028, +0.004) px off, where they were (+0.004, +0.511) px. The
+> `--rectify` markers were on the right pixel for their positions, but the
+> rectified picture itself was drawn slightly off: marker minus feature as the
+> picture shows it averaged (-0.193, -0.208) px and is now (-0.001, -0.058) px,
+> branch `fix-1226-16-epipolar-drawing`._
+
 **`sfm epipolar --rectify` draws a pair with one camera centre stretched or stops with an OpenCV error**
 
 - **Location:** `compute_stereo_rectification` in
@@ -67,6 +83,13 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
   `_MIN_BASELINE`, saying that it has no baseline to rectify by.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — `--rectify` refuses a pair with one camera
+> centre, saying that it has no baseline to rectify by. `_MIN_BASELINE` in
+> scene units did not suit every scale, so it is now a fraction of the median
+> distance from the two images to the finite points they see, with an allowance
+> for the rounding error of large coordinates. `--undistort` leaves out the
+> lines of a pair by the same test, branch `fix-1226-16-epipolar-drawing`._
 
 **Sort-and-sweep matching misses matches of a pair with one camera centre**
 
@@ -100,3 +123,8 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
 - **Proposed fix:** Refuse the photograph, giving both sizes.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — such a photograph is refused in every mode
+> with an error that gives both sizes, before anything is written for the pair.
+> With `--pairs-dir` the pairs it is not in are still drawn, branch
+> `fix-1226-16-epipolar-drawing`._

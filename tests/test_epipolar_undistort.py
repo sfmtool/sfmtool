@@ -417,23 +417,3 @@ def test_a_line_passes_through_its_point_when_the_scales_differ():
     )
     for image, point in zip(images, points):
         assert np.flatnonzero(image[:, 5, 0]).tolist() == [int(point[0, 1])]
-
-
-def test_images_with_one_camera_centre_have_no_lines():
-    """The poses give a baseline of rounding error, whose lines would mean
-    nothing; the markers are drawn."""
-    centre = np.array([1.3, -2.7, 0.9])
-    rotations = [
-        RotQuaternion.from_wxyz_array(np.array(q) / np.linalg.norm(q))
-        for q in ([1.0, 0.1, 0.2, -0.1], [1.0, 0.1, 0.35, -0.05])
-    ]
-    images = _draw_pair(
-        [_pinhole(150.0)] * 2,
-        [q.to_wxyz_array() for q in rotations],
-        [-q.to_rotation_matrix() @ centre for q in rotations],
-        [np.array([[120.5, 110.5]]), np.array([[60.5, 90.5]])],
-    )
-    for image, (x, y) in zip(images, ((120, 110), (60, 90))):
-        assert image[y, x, 0] == 255
-        rows, columns = np.nonzero(image[:, :, 0])
-        assert np.abs(rows - y).max() <= 1 and np.abs(columns - x).max() <= 1

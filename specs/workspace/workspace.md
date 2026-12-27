@@ -402,11 +402,11 @@ The check is made in two places, both in
 - **`require_version_2_workspace`** refuses a version 1 workspace for a command
   that does such work from a `.sfmr`'s `.sift` files, which it finds through
   the `.sfmr`'s own record rather than the workspace's settings. Each calls it
-  before any work: `sfm epipolar`, in both its modes, `sfm densify`,
-  `sfm merge`, whose save reads image readings from them,
-  `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
-  `sfm embed-patches`; `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and
-  `sfm align` for a `sift_files` input, `sfm xform` whatever its steps, since
+  before any work: `sfm densify`, `sfm merge`, whose save reads image readings
+  from them, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
+  `sfm embed-patches`; `sfm epipolar`, in both its modes, `sfm heatmap`,
+  `sfm inspect --strips`, `sfm xform` and `sfm align` for a `sift_files` input,
+  `sfm xform` whatever its steps, since
   several steps and the save read its `.sift` files; `sfm xform` also for a
   `sift_files` `--align-to` reference, whose `.sift` files it reads for the
   keypoints when the reference carries no inline keypoints;
