@@ -763,7 +763,7 @@ pub(crate) use bundle_adjust_passes::AdjustedPasses;
 pub(crate) use colour_model::tests as colour_model_tests;
 pub(crate) use colour_model::{
     calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
-    drop_colour_model_refusal, ColourCalibrationKind,
+    drop_colour_model_refusal, stops, ColourCalibrationKind,
 };
 #[cfg(test)]
 pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};

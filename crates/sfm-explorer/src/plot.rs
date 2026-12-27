@@ -1,52 +1,52 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the panel's two hand-painted plots share: the projection plot
-//! ([`super::projection_plot`]) and the per-image histograms
-//! ([`super::histogram`]).
+//! What the panels' hand-painted plots share: the Camera Intrinsics panel's
+//! projection plot (`crate::intrinsics_detail::projection_plot`) and the
+//! histograms ([`crate::histogram`]).
 //!
 //! Both are drawn with [`egui::Painter`], since the crate has no plotting
 //! dependency, so they share the palette, the linear map from data to screen,
 //! the 1/2/5 ladder their axes walk and the small font their tick labels are
-//! set in. One copy of each keeps the two reading as one panel.
+//! set in. One copy of each keeps them reading alike in every panel.
 
 use egui::Color32;
 
 /// Dash and gap of a dashed stroke: the projection plot's ideal map and the
 /// histograms' two-standard-deviation bounds.
-pub(super) const DASH: (f32, f32) = (5.0, 4.0);
+pub(crate) const DASH: (f32, f32) = (5.0, 4.0);
 
 /// Font size of the rules' labels and the axes' tick labels.
-pub(super) const SMALL_FONT: f32 = 9.0;
+pub(crate) const SMALL_FONT: f32 = 9.0;
 
 /// The palette, resolved per frame against the viewer's theme.
-pub(super) struct Palette {
-    pub(super) axis: Color32,
-    pub(super) grid: Color32,
-    pub(super) text: Color32,
+pub(crate) struct Palette {
+    pub(crate) axis: Color32,
+    pub(crate) grid: Color32,
+    pub(crate) text: Color32,
     /// The camera's curve, and while a proposal is open the proposed camera's;
     /// a histogram's bars.
-    pub(super) model: Color32,
+    pub(crate) model: Color32,
     /// The ideal map; a histogram's mean and its two-standard-deviation
     /// bounds.
-    pub(super) ideal: Color32,
-    pub(super) band: Color32,
-    pub(super) extrapolated_wash: Color32,
-    pub(super) extrapolated_rule: Color32,
+    pub(crate) ideal: Color32,
+    pub(crate) band: Color32,
+    pub(crate) extrapolated_wash: Color32,
+    pub(crate) extrapolated_rule: Color32,
     /// The current camera's curve while a proposal is open.
-    pub(super) current: Color32,
-    pub(super) current_band: Color32,
-    pub(super) current_wash: Color32,
+    pub(crate) current: Color32,
+    pub(crate) current_band: Color32,
+    pub(crate) current_wash: Color32,
     /// The proposed camera's extrapolated region.
-    pub(super) proposed_wash: Color32,
+    pub(crate) proposed_wash: Color32,
     /// Where the monotonicity constraint bound.
-    pub(super) monotone: Color32,
+    pub(crate) monotone: Color32,
     /// The plate under each label: the panel's own colour, nearly opaque.
-    pub(super) plate: Color32,
+    pub(crate) plate: Color32,
 }
 
 impl Palette {
-    pub(super) fn resolve(visuals: &egui::Visuals) -> Self {
+    pub(crate) fn resolve(visuals: &egui::Visuals) -> Self {
         if visuals.dark_mode {
             Self {
                 axis: Color32::from_gray(110),
@@ -93,15 +93,15 @@ fn plate(visuals: &egui::Visuals) -> Color32 {
 
 /// One linear map from a data interval to a screen interval.
 #[derive(Clone, Copy)]
-pub(super) struct Scale {
-    pub(super) lo: f64,
-    pub(super) hi: f64,
-    pub(super) screen_lo: f32,
-    pub(super) screen_hi: f32,
+pub(crate) struct Scale {
+    pub(crate) lo: f64,
+    pub(crate) hi: f64,
+    pub(crate) screen_lo: f32,
+    pub(crate) screen_hi: f32,
 }
 
 impl Scale {
-    pub(super) fn at(&self, value: f64) -> f32 {
+    pub(crate) fn at(&self, value: f64) -> f32 {
         let t = if self.hi > self.lo {
             (value - self.lo) / (self.hi - self.lo)
         } else {
@@ -116,7 +116,7 @@ impl Scale {
 ///
 /// The 1/2/5 ladder rather than an even division so a step reads as a number
 /// a person would have picked — 20°, not 18.8°.
-pub(super) fn ladder_step(rough: f64) -> Option<f64> {
+pub(crate) fn ladder_step(rough: f64) -> Option<f64> {
     if !(rough.is_finite() && rough > 0.0) {
         return None;
     }
@@ -132,7 +132,7 @@ pub(super) fn ladder_step(rough: f64) -> Option<f64> {
 
 /// Round `span / count` up to the 1/2/5 ladder ([`ladder_step`]), and return
 /// the multiples of that step that fall inside `[lo, hi]`.
-pub(super) fn ticks(lo: f64, hi: f64, count: usize) -> Vec<f64> {
+pub(crate) fn ticks(lo: f64, hi: f64, count: usize) -> Vec<f64> {
     let span = hi - lo;
     if span <= 0.0 || span.is_nan() || count == 0 {
         return Vec::new();

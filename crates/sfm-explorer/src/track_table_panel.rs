@@ -54,7 +54,9 @@ use crate::patch_pictures::marks::ProjectionOf;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::state::edits::PointGesture;
 use crate::state::{AppState, PeekedRead, PhotographSource};
-use crate::table_sort::{paint_sort_triangle, SortRule, TableSort, SORT_TRIANGLE_HALF_WIDTH};
+use crate::table_sort::{
+    paint_sort_triangle, sort_hover, sort_name, SortRule, TableSort, SORT_TRIANGLE_HALF_WIDTH,
+};
 use pictures::{
     hover_size, paint_picture, patch_image, Absent, CellPicture, Made, NotCut, PictureColumn,
     PictureKey, PictureTextures, DEFAULT_PICTURE_SIZE, PICTURE_PAD, PICTURE_SIZES,
@@ -157,6 +159,10 @@ impl SortRule for TrackTableColumn {
                 | TrackTableColumn::MaxViewingAngleDeg
         )
     }
+
+    fn worst_first_ascending(self) -> bool {
+        worst_first_ascending(self)
+    }
 }
 
 /// Whether a column's bad end is its small values, so that its first click,
@@ -198,13 +204,6 @@ fn column_title(column: TrackTableColumn) -> &'static str {
         TrackTableColumn::ConditionNumber => "Cond.",
         TrackTableColumn::InverseDepthZ => "Inv. depth z",
     }
-}
-
-/// The accessible name of the heading that reads `title`: *Sort by* and the
-/// heading's own text, so `get_widgets` and a screen reader call it by the
-/// word a person sees.
-fn sort_name(title: &str) -> String {
-    format!("Sort by {title}")
 }
 
 /// What a column holds, for its heading's hover text and its entry in the
@@ -1624,24 +1623,6 @@ fn heading_height(ui: &egui::Ui) -> f32 {
 /// The bounds row's height: one line of boxes.
 fn bounds_height(ui: &egui::Ui) -> f32 {
     ui.spacing().interact_size.y + 4.0
-}
-
-/// The last paragraph of a heading's hover text: what a click on it does with
-/// the order `sort` stands at.
-fn sort_hover(sort: Option<TableSort<TrackTableColumn>>, column: TrackTableColumn) -> &'static str {
-    match sort.filter(|sort| sort.column == column) {
-        Some(TableSort {
-            descending: false, ..
-        }) => "The rows are in increasing order by this column. Click to reverse it.",
-        Some(_) => "The rows are in decreasing order by this column. Click to reverse it.",
-        None if column.worst_first_descending() => {
-            "Click to put the rows in decreasing order by this column, worst first."
-        }
-        None if worst_first_ascending(column) => {
-            "Click to put the rows in increasing order by this column, worst first."
-        }
-        None => "Click to put the rows in increasing order by this column.",
-    }
 }
 
 /// The header's second line, when the query names columns it cannot apply.

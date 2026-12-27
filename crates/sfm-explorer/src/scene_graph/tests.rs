@@ -3957,6 +3957,132 @@ fn the_colour_model_entries_sit_under_the_patch_surface_pair_and_follow_the_mode
     assert_eq!(colour_model_clicks(&mut state, id), [false, false, false]);
 }
 
+/// The texts drawn on the Colour Model row of `state`'s first node, in a panel
+/// `width` wide.
+fn colour_model_row_texts(state: &mut AppState, width: f32) -> Vec<String> {
+    let mut panel = SceneGraphPanel::new();
+    let ctx = egui::Context::default();
+    painted_at_width(&mut panel, &ctx, state, width);
+    let mut texts = painted_at_width(&mut panel, &ctx, state, width);
+    let row = texts
+        .iter()
+        .position(|text| text == "Colour Model")
+        .expect("the row is drawn");
+    texts.drain(row..row + 2).collect()
+}
+
+/// The row says how many images are calibrated and the largest channel's
+/// leftover, leaves the leftover out where it does not fit, and says `not
+/// calibrated` on the identity model.
+#[test]
+fn the_colour_model_row_says_how_much_is_calibrated() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state, colour_state_of, with_images_not_calibrated,
+    };
+    let (mut state, _) = colour_state();
+    assert_eq!(
+        colour_model_row_texts(&mut state, 400.0),
+        ["Colour Model", "not calibrated"]
+    );
+
+    let recon = with_images_not_calibrated(calibrated_demo(), &[2]);
+    let leftover = recon
+        .colour_model()
+        .calibration()
+        .expect("calibrated")
+        .held_out_leftover_stops_rgb;
+    let largest = leftover[0].max(leftover[1]).max(leftover[2]);
+    let (mut state, _) = colour_state_of(recon);
+    assert_eq!(
+        colour_model_row_texts(&mut state, 400.0),
+        [
+            "Colour Model".to_string(),
+            format!("4 of 5 images \u{b7} leftover {largest:.2} stops")
+        ]
+    );
+    assert_eq!(
+        colour_model_row_texts(&mut state, 250.0),
+        ["Colour Model", "4 of 5 images"]
+    );
+    // A row above that runs past the panel's edge does not make room.
+    state.scene[0].label = "a_reconstruction_with_a_long_name".repeat(3);
+    assert_eq!(
+        colour_model_row_texts(&mut state, 250.0),
+        ["Colour Model", "4 of 5 images"]
+    );
+}
+
+/// The row is directly under the Camera Intrinsics group, with its name on
+/// the same x as the group's, and above Camera Images.
+#[test]
+fn the_colour_model_row_lines_up_with_the_groups() {
+    let (mut state, _) = crate::state::edits::colour_model_tests::colour_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, VIEWPORT)),
+        ..Default::default()
+    };
+    let painted = crate::test_support::painted_text_rects(&ctx, input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            panel.show(ui, &mut state);
+        });
+    });
+    let rect = |prefix: &str| {
+        painted
+            .iter()
+            .find(|p| p.text.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix}"))
+            .rect
+    };
+    let [above, row, below] = ["Camera Intrinsics (", "Colour Model", "Camera Images ("].map(rect);
+    assert!((row.left() - above.left()).abs() < 1.0, "{row:?} {above:?}");
+    assert!((row.left() - below.left()).abs() < 1.0, "{row:?} {below:?}");
+    assert!(above.bottom() <= row.top() && row.bottom() <= below.top());
+}
+
+/// A click on the row selects its reconstruction, a double-click also asks
+/// for the Colour Model panel, which the scene panel keeps for `app.rs`, a
+/// Ctrl double-click asks for nothing (G1, G2), and the row's menu is the
+/// colour model's three entries (G3, G8).
+#[test]
+fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
+    use crate::state::edits::ColourCalibrationKind;
+    let (mut state, id) = crate::state::edits::colour_model_tests::colour_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let row = row_id(id, super::colour_model::ROW);
+    let pos = panel.hit_rect(row).expect("the row was drawn").center();
+    let one = click_at(&mut panel, &ctx, &mut state, pos);
+    assert_eq!(one.select_recon, Some(id));
+    assert_eq!(one.open_colour_model, None);
+    let two = click_at(&mut panel, &ctx, &mut state, pos);
+    assert_eq!(two.open_colour_model, Some(id));
+    assert_eq!(panel.take_colour_model_open(), Some(id));
+    assert_eq!(panel.take_colour_model_open(), None, "taken twice");
+
+    let (mut panel, ctx) = settled(&mut state);
+    let ctrl = ctrl_click_at(&mut panel, &ctx, &mut state, pos, 2);
+    assert_eq!(ctrl.open_colour_model, None);
+    assert_eq!(panel.take_colour_model_open(), None);
+
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row);
+    for (name, drawn) in [
+        ("calibrate_colour_model", true),
+        ("calibrate_images_not_calibrated", true),
+        ("drop_colour_model", true),
+        ("clear_inconsistent_colour", false),
+        ("close_node", false),
+    ] {
+        assert_eq!(panel.hit_rect(row_id(id, name)).is_some(), drawn, "{name}");
+    }
+    let entry = row_id(id, "calibrate_colour_model");
+    let chosen = click(&mut panel, &ctx, &mut state, entry);
+    assert_eq!(
+        chosen.calibrate_colour_model,
+        Some((id, ColourCalibrationKind::Joint))
+    );
+}
+
 /// Whether a click on `Clear Inconsistent Colour` in `id`'s menu reports the
 /// node; the entry is asserted drawn.
 fn clear_inconsistent_colour_clicked(state: &mut AppState, id: crate::scene::ReconId) -> bool {

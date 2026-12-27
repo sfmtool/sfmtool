@@ -51,6 +51,7 @@ Both fields are cleared in `append_node()` alongside `selected_image` and
 | Track Table | — | From a live row: the row's point ([track-table.md](track-table.md#selection-and-hover)) |
 | Measurement View | From an endpoint block: the endpoint's image ([measurement-view.md](measurement-view.md)) | — |
 | Camera Intrinsics | From a per-image histogram's bin: the image a click there selects ([camera-intrinsics.md](camera-intrinsics.md#2-parameters)) | — |
+| Colour Model | From an image's row, or from a histogram's bin: the image a click there selects ([colour-model-panel.md](colour-model-panel.md#gestures)) | — |
 
 Edit History, Action Log and Background Tasks produce no hover.
 
@@ -134,6 +135,12 @@ feature circles).
 The detail panel communicates hover back via `hovered_point: Option<usize>` on
 `ImageDetailResponse`. The hit-test uses an 8px radius for nearest-feature
 search.
+
+#### Camera Intrinsics and Colour Model
+
+| Hover State | Visual Effect |
+|-------------|---------------|
+| `hovered_image` (from any panel) | A brighter bar on the histogram bin that holds the image, and in the Colour Model panel the hover fill on its row |
 
 ### Performance Considerations
 

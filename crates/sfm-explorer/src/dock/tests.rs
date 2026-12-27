@@ -266,6 +266,7 @@ struct Panels {
     image_browser: ImageBrowser,
     image_detail: ImageDetail,
     intrinsics_detail: IntrinsicsDetail,
+    colour_model: ColourModelPanel,
     track_table: crate::track_table_panel::TrackTablePanel,
     measurement_view: crate::measurement_view::MeasurementView,
 }
@@ -279,6 +280,7 @@ impl Default for Panels {
             image_browser: ImageBrowser::new(),
             image_detail: ImageDetail::new(),
             intrinsics_detail: IntrinsicsDetail::new(),
+            colour_model: ColourModelPanel::new(),
             track_table: crate::track_table_panel::TrackTablePanel::new(),
             measurement_view: crate::measurement_view::MeasurementView::new(),
         }
@@ -312,6 +314,7 @@ impl Panels {
                 track_table: &mut self.track_table,
                 measurement_view: &mut self.measurement_view,
                 intrinsics_detail: &mut self.intrinsics_detail,
+                colour_model: &mut self.colour_model,
                 frame: Progress::none(),
                 scene_texture_id: None,
                 hover_depth: None,
@@ -1066,4 +1069,48 @@ fn an_edit_history_jump_resnaps_camera_view_onto_the_version_it_lands_on() {
             );
         }
     });
+}
+
+/// What the Colour Model panel reports goes where the other panels' goes: a
+/// hovered image is hovered everywhere, with the point hover cleared, a click
+/// selects the image, a Ctrl-click on it clears it, and an entry of the image
+/// menu is the edit the other panels' menus make.
+#[test]
+fn the_colour_model_panels_gestures_go_through_the_shared_paths() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let image = ImageRef::new(id, 2);
+    let apply = |state: &mut AppState, response: ColourModelResponse| {
+        with_tabs(state, &mut TrackView::new(), |tabs, ui| {
+            tabs.apply_colour_model_response(ui, id, response)
+        });
+    };
+    state.hovered_point = Some(PointRef::new(id, 0));
+    apply(
+        &mut state,
+        ColourModelResponse {
+            hovered_image: Some(2),
+            has_pointer: true,
+            select_image: Some(2),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.hovered_image, Some(image));
+    assert_eq!(state.hovered_point, None);
+    assert_eq!(state.selected_image, Some(image));
+    let toggled = ColourModelResponse {
+        select_image: Some(2),
+        click: crate::click::Click::Toggle,
+        ..Default::default()
+    };
+    apply(&mut state, toggled);
+    assert_eq!(state.selected_image, None);
+
+    let deleted = ColourModelResponse {
+        menu_action: Some((2, ImageMenuAction::Delete)),
+        ..Default::default()
+    };
+    apply(&mut state, deleted);
+    let images = &state.node(id).expect("loaded").recon().image_set.images;
+    assert_eq!(images.len(), 4);
 }

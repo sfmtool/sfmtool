@@ -23,9 +23,9 @@ The reason a panel can be closed at all is that the window is increasingly
 shared. A human and an agent looking at the same viewer want different things
 from it at different moments — the agent wants the 3D viewport as large as
 possible before a screenshot, the human wants the Action Log in front to see
-what the agent just did — and a fixed eleven-panel grid serves neither. What
+what the agent just did — and a fixed twelve-panel grid serves neither. What
 makes closing safe to allow is that there is a way back: a panel with no way
-back is a trap. The **Panels** menu is that way back — it lists all eleven,
+back is a trap. The **Panels** menu is that way back — it lists all twelve,
 ticks the open ones, and re-opens a closed one with a click.
 
 ## What the user sees
@@ -41,7 +41,7 @@ anything comes back.
 
 A closed panel keeps its state. Panel structs (`ImageBrowser`, `ImageDetail`,
 `TrackView`, `MeasurementView`, `IntrinsicsDetail`, `SceneGraphPanel`,
-`TrackTablePanel`, `Viewer3D`) live on
+`TrackTablePanel`, `ColourModelPanel`, `Viewer3D`) live on
 `App` for the life of the process and are not touched by closing; the dock
 merely stops asking them to draw. Re-opening the Image Detail panel shows the
 image and zoom it had when it closed, and re-opening the Track Table shows the
@@ -71,6 +71,7 @@ Panels
   ✓ Action Log
   ✓ Edit History
   ✓ Track Table
+  ✓ Colour Model
   ─────────────
     Reset Layout
   ─────────────
@@ -78,7 +79,7 @@ Panels
     Load Layout...
 ```
 
-The eleven entries are in `Tab::ALL` order, each a checkbox reading the
+The twelve entries are in `Tab::ALL` order, each a checkbox reading the
 panel's open state. Clicking a **ticked** entry closes that panel, exactly as
 its tab's close button does. Clicking an **unticked** entry opens it, at its
 home position (§ "Home positions"), and makes it the active tab of its node so
@@ -86,7 +87,7 @@ the click has something to show for itself. There is no "raise" entry: a ticked
 panel is one the user can see the tab of.
 
 **Reset Layout** replaces the whole panel arrangement — main surface and any
-floating windows — with `Layout::default()`, the eleven-panel grid
+floating windows — with `Layout::default()`, the twelve-panel grid
 [multi-panel-image-browser.md](multi-panel-image-browser.md) § "Default
 Layout" describes. Panel state survives, as it does for a close. It leaves the
 *window* where the user put it: their window is theirs, and a panel reset is not
@@ -119,7 +120,7 @@ as nearly as the current arrangement allows. Three rules, tried in order:
 2. **A default group-mate is open:** push it into that node, behind the
    current tabs, then make it active. There are four groups. Three of them are
    the multi-tab nodes of the default layout (3D Viewer / Image Detail / Track
-   Table, Track View / Measurement View / Camera Intrinsics, and Image Browser /
+   Table, Track View / Measurement View / Camera Intrinsics / Colour Model, and Image Browser /
    Action Log / Edit History), and a panel from any of them goes home to
    whichever of its group-mates is still there. The fourth, Scene /
    Background Tasks, is a
@@ -134,7 +135,7 @@ as nearly as the current arrangement allows. Three rules, tried in order:
    | Scene, Background Tasks | left | 0.18 |
    | 3D Viewer, Track Table | *(takes the root)* | — |
    | Image Browser, Action Log, Edit History | below | 0.20 |
-   | Image Detail, Track View, Measurement View, Camera Intrinsics | right | 0.33 |
+   | Image Detail, Track View, Measurement View, Camera Intrinsics, Colour Model | right | 0.33 |
 
    "Takes the root" for the 3D Viewer and the Track Table means: if the dock
    is empty it becomes the root leaf; if not, it is pushed into the root's first
@@ -160,8 +161,9 @@ the 3D viewport or Image Detail (and the double-click on a point, a tracked
 feature, a Track Table row or the Scene tree's `selected:` row that does the
 same), and Image Detail's *Start cluster on the bench
 here*, each show Track View; a double-click on a Bench row in the Scene tree
-shows Track View or Measurement View, the panel that edits the item; and a
-double-click on a Measurements row shows Measurement View. Those go through
+shows Track View or Measurement View, the panel that edits the item; a
+double-click on a Measurements row shows Measurement View; and one on the Colour
+Model row shows the Colour Model panel. Those go through
 `AppState::show_panel_beside(tab, from)`, where `from` is the panel the
 gesture was made in, and that call never puts `tab` in front of `from`, as G9
 of the interaction rules ([interaction-rules.md](interaction-rules.md)) says:
@@ -250,7 +252,7 @@ observed a window (a headless `AppState`):
             "active": "viewer_3d"
           },
           "second": {
-            "tabs": ["track_view", "camera_intrinsics"],
+            "tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
             "active": "track_view"
           }
         },
@@ -411,7 +413,7 @@ cannot do.
 
 An object with `main` and `windows`, both optional: the split tree of the main
 surface and the floating windows. Or the string **`"default"`**, the stock
-eleven-panel grid — a file that says `"layout": "default"` is a reset. The viewer
+twelve-panel grid — a file that says `"layout": "default"` is a reset. The viewer
 never writes that form. The section may be absent or `null`, meaning the panels
 are left alone.
 
@@ -428,10 +430,12 @@ which makes them greppable against the `Tab` enum and readable in a diff:
 | `image_browser` | `ImageBrowser` | Image Browser |
 | `image_detail` | `ImageDetail` | Image Detail |
 | `track_view` | `TrackView` | Track View |
+| `measurement_view` | `MeasurementView` | Measurement View |
 | `camera_intrinsics` | `IntrinsicsDetail` | Camera Intrinsics |
 | `action_log` | `ActionLog` | Action Log |
 | `edit_history` | `EditHistory` | Edit History |
 | `track_table` | `TrackTable` | Track Table |
+| `colour_model` | `ColourModel` | Colour Model |
 
 A name follows its panel's title, and a name no panel carries is not an alias
 for one: `background_task`, the singular of Background Tasks' name, is refused
@@ -497,15 +501,16 @@ each with its message:
 - `layout` is an object, `null`, or the string `"default"`; any other string is
   `layout: the only named layout is "default"`, and anything else `layout: must
   be an arrangement, null, or "default"`.
-- Inside `layout`: every panel name is one of the eleven (`unknown panel
+- Inside `layout`: every panel name is one of the twelve (`unknown panel
   "viewer3d"; the panels are scene, background_tasks, viewer_3d, image_browser,
   image_detail, track_view, measurement_view, camera_intrinsics, action_log,
   edit_history,
-  track_table`); **every panel appears at most
+  track_table, colour_model`); **every panel appears at most
   once** across `main` and every window (`panel "scene" appears more than once`),
   because a `Tab` is a singleton — one struct draws it — and two tabs with one
   identity would draw one panel twice and confuse egui's widget ids, while a
-  panel that appears nowhere is simply closed; every leaf has at least one tab
+  panel that appears nowhere is simply closed, as one added to the viewer after
+  the file was saved is; every leaf has at least one tab
   (`a leaf must have at least one tab`) and `active`, if present, is one of them
   (`active "camera_intrinsics" is not one of this leaf's tabs`); every `fraction`
   is strictly between 0 and 1 (`fraction must be strictly between 0 and 1, not
@@ -650,7 +655,7 @@ pub(crate) struct LayoutRect { pub x: f32, pub y: f32, pub width: f32, pub heigh
 
 pub(crate) const LAYOUT_VERSION: u64 = 2;
 
-/// The stock eleven-panel grid. `Layout::default().to_dock()` is what the
+/// The stock twelve-panel grid. `Layout::default().to_dock()` is what the
 /// viewer starts with, and what Reset Layout restores.
 impl Default for Layout { fn default() -> Self; }
 
@@ -1012,7 +1017,7 @@ nothing to raise.
 | Scene / Background Tasks home | left, `0.18` | § "Home positions" rule 3 (`Tab::home`). |
 | `layout::LEFT_COLUMN_SPLIT` | `0.72` | The Scene tree's share of the left column, the Background Tasks panel taking the rest. |
 | Image Browser / Action Log / Edit History home | below, `0.20` | Same. |
-| Image Detail / Track View / Camera Intrinsics home | right, `0.33` | Same. |
+| Image Detail / Track View / Measurement View / Camera Intrinsics / Colour Model home | right, `0.33` | Same. |
 | 3D Viewer / Track Table home | the root | Same: the root's first leaf, or the root of an empty dock. |
 | `layout::DEFAULT_LAYOUT_FILE_NAME` | `.sfm-explorer-default-layout.json` | The file the viewer reads at startup, and the name the save dialog offers. |
 | `--no-default-layout` | off | Skip the startup load (`cli::Args::no_default_layout`). |
@@ -1032,7 +1037,7 @@ default-layout test lives here too, beside the layout it checks.
   `"layout": "default"` round-trips too.
 - **Every panel appears exactly once in the default**, and `Tab::ALL` is in
   the menu's order.
-- **Wire names round-trip** for all eleven, and `from_wire_name` refuses
+- **Wire names round-trip** for all twelve, and `from_wire_name` refuses
   `"Scene"`, `"viewer3d"`, `""`, and the three names no panel carries,
   `"point_track"`, `"track_edit"` and `"background_task"`.
 - **Home positions:** for each panel, close it from the default layout and
@@ -1047,12 +1052,14 @@ default-layout test lives here too, beside the layout it checks.
   zero size, a wrong-length pair, `focus: false`, a malformed `monitor`, a
   `monitor` with nothing to fit), `layout` as a string other than `"default"`,
   and every panel-tree rule under its `layout.` prefix — unknown panel name
-  (listing the eleven), a panel in two leaves, a panel in `main` and in a window,
+  (listing the twelve), a panel in two leaves, a panel in `main` and in a window,
   an empty leaf, `active` not in `tabs`, `fraction` of `0`, `1` and `1.5`, an
   unknown key inside a leaf and inside a split, and a node that is neither.
 - **A document with neither section is valid and `is_empty`**, as is one whose
   `window` object is empty.
 - **A refused load leaves the dock untouched.**
+- **A file saved before a panel existed loads with it closed:** the stock
+  layout without `colour_model`.
 - **A renamed panel's old name refuses the whole file:** a file naming
   `point_track`, and one naming `track_edit`, is refused with the unknown-panel
   message listing `track_view`, and one naming `background_task` with the
@@ -1101,7 +1108,7 @@ default-layout test lives here too, beside the layout it checks.
 
 The menu itself is exercised through `test_support::painted_texts`, which is
 why `panels_menu` is a function taking a `Ui`: a headless frame draws the body
-and the test asserts it painted all eleven panel titles and the three
+and the test asserts it painted all twelve panel titles and the three
 layout-wide items, and that drawing it changed nothing. What the *click* does
 is `show_panel` / `hide_panel`, tested directly against `is_panel_open` and the
 resulting `Layout` — synthesizing a pointer press at a widget rect would test

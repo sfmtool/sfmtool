@@ -37,6 +37,7 @@ mod click;
 mod close_prompt;
 mod cluster_patches;
 mod colormap;
+mod colour_model_panel;
 mod context_menu;
 mod demo_data;
 mod display_thumbnails;
@@ -49,6 +50,7 @@ mod filter_3d;
 mod fonts;
 mod goto_point;
 mod gpu_backend;
+mod histogram;
 mod image_browser;
 mod image_detail;
 mod image_menu;
@@ -68,6 +70,7 @@ mod normal_step;
 mod op_settings_prompt;
 mod patch_pictures;
 mod platform;
+mod plot;
 mod point_ids;
 mod point_menu;
 mod pointer_label;
@@ -390,6 +393,7 @@ pub fn run_with_args(args: impl IntoIterator<Item = String>) -> Result<(), RunEr
         track_table: crate::track_table_panel::TrackTablePanel::new(),
         measurement_view: crate::measurement_view::MeasurementView::new(),
         intrinsics_detail: IntrinsicsDetail::new(),
+        colour_model: crate::colour_model_panel::ColourModelPanel::new(),
         scene_renderer: SceneRenderer::new(),
         frame: Arc::new(Collector::new(false)),
         prev_frustum_length_scale: 0.0,
@@ -544,6 +548,7 @@ pub(crate) struct App {
     pub(crate) track_table: crate::track_table_panel::TrackTablePanel,
     pub(crate) measurement_view: crate::measurement_view::MeasurementView,
     pub(crate) intrinsics_detail: IntrinsicsDetail,
+    pub(crate) colour_model: crate::colour_model_panel::ColourModelPanel,
     pub(crate) scene_renderer: SceneRenderer,
     /// Where this frame's own phases land: the uploads, the two draws and the
     /// present, which are nobody's operation and everybody's wait.

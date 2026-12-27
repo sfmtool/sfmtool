@@ -72,7 +72,7 @@ use super::{
 use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
-use crate::table_sort::{paint_sort_triangle, SortRule, SORT_TRIANGLE_HALF_WIDTH};
+use crate::table_sort::{paint_sort_triangle, sort_hover, SortRule, SORT_TRIANGLE_HALF_WIDTH};
 
 /// Side of one rendered tile, and so the tallest thing in a row. The size the
 /// Track View draws its own tiles at, because they are the same
@@ -409,6 +409,10 @@ impl SortColumn {
 impl SortRule for SortColumn {
     fn worst_first_descending(self) -> bool {
         SortColumn::worst_first_descending(self)
+    }
+
+    fn worst_first_ascending(self) -> bool {
+        self == SortColumn::Zncc
     }
 }
 
@@ -2624,7 +2628,7 @@ fn draw_header(
             if response.clicked() {
                 clicks.sort = Some(column);
             }
-            response.on_hover_text(format!("{tip}\n\n{}", sort_hover(sort, column)));
+            response.on_hover_text(format!("{tip}\n\n{}", sort_hover(Some(sort), column)));
         } else {
             response.on_hover_text(tip);
         }
@@ -2647,22 +2651,6 @@ struct HeaderClicks {
     pin: bool,
     /// A heading was clicked, which orders the rows by its column.
     sort: Option<SortColumn>,
-}
-
-/// The last paragraph of a heading's hover text that orders the rows: what a
-/// click on it does with the order `sort` stands at.
-pub(super) fn sort_hover(sort: TableSort, column: SortColumn) -> &'static str {
-    match (sort.column == column, sort.descending) {
-        (true, false) => "The rows are in increasing order by this column. Click to reverse it.",
-        (true, true) => "The rows are in decreasing order by this column. Click to reverse it.",
-        (false, _) if column.worst_first_descending() => {
-            "Click to put the rows in decreasing order by this column, worst first."
-        }
-        (false, _) if column == SortColumn::Zncc => {
-            "Click to put the rows in increasing order by this column, worst first."
-        }
-        (false, _) => "Click to put the rows in increasing order by this column.",
-    }
 }
 
 /// The threshold row under the headings: each bar's box in the column whose

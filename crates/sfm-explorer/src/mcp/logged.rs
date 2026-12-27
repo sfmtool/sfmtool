@@ -31,6 +31,8 @@ impl Command {
             Command::GetCameraImage { .. } => "get_camera_image",
             Command::GetCameraIntrinsics { .. } => "get_camera_intrinsics",
             Command::GetIntrinsicAdjustments { .. } => "get_intrinsic_adjustments",
+            Command::GetColourModel { .. } => "get_colour_model",
+            Command::GetColourRecords { .. } => "get_colour_records",
             Command::GetPoint { .. } => "get_point",
             Command::ListMeasurements { .. } => "list_measurements",
             Command::GetMeasurementScale { .. } => "get_measurement_scale",
@@ -451,6 +453,8 @@ impl Command {
             | Command::GetCameraImage { .. }
             | Command::GetCameraIntrinsics { .. }
             | Command::GetIntrinsicAdjustments { .. }
+            | Command::GetColourModel { .. }
+            | Command::GetColourRecords { .. }
             | Command::GetPoint { .. }
             | Command::ListMeasurements { .. }
             | Command::GetMeasurementScale { .. }
@@ -673,6 +677,18 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
         } => format!(
             "get_intrinsic_adjustments {} #{camera_intrinsics_index}",
             named(reconstruction_label)
+        ),
+        Command::GetColourModel {
+            reconstruction_label,
+        } => format!("get_colour_model {}", named(reconstruction_label)),
+        Command::GetColourRecords {
+            reconstruction_label,
+            offset,
+            limit,
+        } => format!(
+            "get_colour_records {} {offset}..{}",
+            named(reconstruction_label),
+            offset.saturating_add(*limit)
         ),
         Command::GetPoint { point } => format!("get_point {}", point_text(point)),
         Command::ListMeasurements {

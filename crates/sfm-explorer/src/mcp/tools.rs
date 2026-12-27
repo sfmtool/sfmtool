@@ -192,6 +192,16 @@ pub(crate) fn parse(
             reconstruction_label: args.optional_string("reconstruction_label")?,
             camera_intrinsics_index: args.required_usize("camera_intrinsics_index")?,
         },
+        "get_colour_model" => Command::GetColourModel {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+        },
+        "get_colour_records" => Command::GetColourRecords {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            offset: args.optional_usize("offset")?.unwrap_or(0),
+            limit: args
+                .optional_usize_at_least("limit", 1)?
+                .unwrap_or(super::read::DEFAULT_LIMIT),
+        },
         "get_point" => Command::GetPoint {
             point: args.point("point")?,
         },

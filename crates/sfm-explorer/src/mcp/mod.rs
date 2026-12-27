@@ -50,6 +50,7 @@ mod add_images;
 mod bench;
 mod call_check;
 mod choices;
+mod colour_model;
 mod display;
 mod edit;
 mod fill_surface_gaps;
@@ -145,6 +146,17 @@ pub(crate) enum Command {
     GetIntrinsicAdjustments {
         reconstruction_label: Option<String>,
         camera_intrinsics_index: usize,
+    },
+    /// The colour model's figures: the last joint calibration's, each camera's
+    /// curves, and the histograms the Colour Model panel draws.
+    GetColourModel {
+        reconstruction_label: Option<String>,
+    },
+    /// Every image's colour record, a page at a time.
+    GetColourRecords {
+        reconstruction_label: Option<String>,
+        offset: usize,
+        limit: usize,
     },
     /// The track table query: the points that pass the bounds, a page at a
     /// time, with the values asked for.
@@ -1654,6 +1666,22 @@ pub(crate) fn apply_with_window(
             state,
             reconstruction_label.as_deref(),
             camera_intrinsics_index,
+        )),
+        Command::GetColourModel {
+            reconstruction_label,
+        } => done(colour_model::get_colour_model(
+            state,
+            reconstruction_label.as_deref(),
+        )),
+        Command::GetColourRecords {
+            reconstruction_label,
+            offset,
+            limit,
+        } => done(colour_model::get_colour_records(
+            state,
+            reconstruction_label.as_deref(),
+            offset,
+            limit,
         )),
         Command::GetPoint { point } => done(read::get_point(state, &point)),
         Command::ListMeasurements {

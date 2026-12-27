@@ -1,15 +1,16 @@
-# The Colour Model Panel, and the Colour Model in Track View and the 3D View
+# The Colour Model Panel's Other Sections, and the Colour Model in Track View and the 3D View
 
-**Status:** Draft. Nothing here is built. The colour model, its calibration
-and its storage are, and so are the *Colour Correction* boxes of Track View and
-of the 3D view's HUD.
+**Status:** Draft. The panel, its Images section, the Scene tree's row,
+`get_colour_model` and `get_colour_records` are built and described in
+[gui/colour-model-panel.md](../gui/colour-model-panel.md). Nothing proposed
+here is built. The colour model, its calibration and its storage are, and so are
+the *Colour Correction* boxes of Track View and of the 3D view's HUD.
 
-Amends:
+Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
+the panel shows the images' records only and links this draft, and
 [gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md),
-whose § "Non-goals" says the viewer has no panel of the model's figures and
-links this draft. If built, it also changes
-[gui/scene-graph.md](../gui/scene-graph.md),
-[gui/panel-layout.md](../gui/panel-layout.md),
+whose § "Non-goals" says the viewer plots no camera's curves. If built, it also
+changes
 [gui/track-view.md](../gui/track-view.md),
 [gui/track-table.md](../gui/track-table.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
@@ -27,14 +28,12 @@ the others and in which channels, how each camera darkens toward its corners
 and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
-SfM Explorer shows part of this as text: the Action Log row of *Calibrate
-Colour Model*, and *Drop Colour Model*'s hover text. A person cannot see which
-images are far from the rest, what a camera's curves look like, which points
+SfM Explorer shows the images' part of this in the Colour Model panel. A person
+cannot see what a camera's curves look like, which points
 carry a large view-direction term, or how one view of a point compares with
 what the model predicts for it.
 
-This draft proposes a panel with the model's numbers as tables, plots and
-histograms, three additions to Track View for the point it shows, and a display
+This draft proposes three more sections for that panel, three additions to Track View for the point it shows, and a display
 setting of the 3D view that brightens or darkens each patch by its
 view-direction term as the user orbits.
 
@@ -42,67 +41,26 @@ view-direction term as the user orbits.
 
 | Shown | Source |
 |---|---|
-| Per image: exposure offset, three channel offsets, calibrated or not | Stored: `ColourModel::images` |
-| Per image: a standard error of the exposure offset, and one that holds for each of the three channel offsets | Stored: `StoredColourModel::image_record_standard_errors` |
 | Per camera: a vignetting curve per channel and its covered radius; one response curve, common to the channels, and its covered level | Stored: `ColourModel::vignetting`, `ColourModel::response` |
 | Per camera: whether each curve is kept | The response has a stored status. The vignetting has none; it is not kept where `CameraVignetting::is_zero` |
 | Per camera: *why* a curve is not kept, and the curves' standard errors | Not stored. They are in the calibration's report, `ColourCalibration`, from which the Action Log row is written |
 | Per point: the view-direction term, three coefficients, and whether the point has one | Stored: `PointSet::view_direction_terms` |
-| For the reconstruction: the held-out leftover and view spread, the figures the terms were fitted under, each image's connected set | Stored: the calibration record |
+| For the reconstruction: the held-out leftover and view spread, the figures the terms were fitted under | Stored: the calibration record |
 | Per view of a point: the residual | Neither stored nor reported by any function. It needs the photographs (§ "The residual") |
 
 Everything but the residual is read from the version at the cursor without
 opening a file.
 
-## The panel: Colour Model
+## The panel's layout
 
-This draft proposes a panel titled **Colour Model**, `Tab::ColourModel`, wire
-name `colour_model`. It takes the name of what it shows, as *Camera Intrinsics*
-does, because the two panels named *View* each show one focused item, a track
-or a measurement, and this one shows a part of the whole reconstruction.
-
-**It follows the selected reconstruction**, as Track Table does. Its home is
-the group of Track View, Measurement View and Camera Intrinsics, behind them,
-with their home edge and share
-([panel-layout.md](../gui/panel-layout.md#home-positions)). It is the twelfth
-entry of the Panels menu and of `Tab::ALL`. A layout file saved before it
-exists loads with it closed.
-
-**The Scene tree has one row for it**, `Colour Model`, directly under the
-Camera Intrinsics group, with no eye since it draws nothing in the 3D view:
-
-```
-▾ 👁 S 🖱 ▪ kerry_park                      380 pts · 48 imgs · 2 cams
-  ▾   Camera Intrinsics (2)
-      Colour Model  48 of 48 images · leftover 0.21 stops
-  ▸ 👁 Camera Images (48)
-```
-
-The leftover is the largest of the three channels' held-out leftovers. The row
-is always there, since every reconstruction holds a colour model. With the
-identity model it reads `Colour Model  not calibrated`, in the weak text
-colour. It is a row and not a group: its images are the Camera Images rows and
-its cameras the Camera Intrinsics rows already.
-
-- **Click** selects the reconstruction, which the panel follows. It does not
-  raise the panel, by G1 of the
-  [interaction rules](../gui/interaction-rules.md#the-rules).
-- **Double-click** also raises the panel through `show_panel_beside`. G2 has
-  no row for a target of this kind, so its table gains one: *a part of the
-  reconstruction that one panel shows: raise that panel*.
-- **Right-click** offers *Calibrate Colour Model*, *Calibrate Images Not
-  Calibrated* and *Drop Colour Model*, the entries of the reconstruction row's
-  menu, laid out by the same code (G8).
-
-**Layout.** A header line, then the sections *Images*, *Cameras*, *Points* and
-*Residuals* in one scrolling column, each of which can be collapsed (the
-numbers here and below are illustrations):
+Under the header and the *Images* section, the panel gains the sections
+*Cameras*, *Points* and *Residuals*, in the one scrolling column, each of which
+can be collapsed (the numbers here and below are illustrations):
 
 ```
 kerry_park · 48 of 48 images calibrated
-held-out leftover  R 0.183  G 0.183  B 0.210 stops
-▾ Images      [histogram: exposure]  [histogram: R] [G] [B]
-              table, one row per image
+held-out leftover R 0.162, G 0.162, B 0.183 stops
+▾ Images      (built)
 ▾ Cameras     #0  [vignetting plot] [response plot]
               #1  …
 ▾ Points      316 with a view-direction term · 64 without
@@ -110,60 +68,15 @@ held-out leftover  R 0.183  G 0.183  B 0.210 stops
 ▾ Residuals   [Compute Residuals]
 ```
 
-**With the identity model** the panel shows the header `No image is
-calibrated.` and a line naming *Calibrate Colour Model*, and no section. An
-image added after a calibration is a row of the Images table that reads `not
-calibrated`, and the header counts it.
-
-**Histograms** are those of the Camera Intrinsics panel
-([camera-intrinsics.md](../gui/camera-intrinsics.md#2-parameters)): the bin
-rule there (about `√n` bins, 2 to 20, their width a round step), the mean as a
-solid line with dashed lines two standard deviations either side, a tooltip per
-bin, and a click that selects one member of the bin and, clicked again, the
-next. Their code,
-[histogram.rs](../../crates/sfm-explorer/src/intrinsics_detail/histogram.rs),
-moves to where both panels can call it. It outlines the bin that holds the
-selected item. Two things are added: the bin that holds the hovered item is
-marked too, and a population over 400 values, for which the bin count is at its
-limit, is binned over its 1st to 99th percentile, with the values past each end
-counted in an end bin labelled as such.
-
-## Images
-
-One row per image, sorted by a click on a heading as Track View's and Track
-Table's rows are (`crate::table_sort`):
-
-| Column | Content |
-|---|---|
-| Img, Name | as in Track View |
-| Exposure | `Δt` and its standard error, `+0.42 ± 0.01`, in stops |
-| R, G, B | the three channel offsets in stops, which sum to zero |
-| ± | the one standard error that holds for each channel offset |
-| Set | the image's connected set; shown only where there is more than one |
-
-Exposure sorts by distance from the mean first, so the images farthest from
-the rest come first. An image that is not calibrated reads `not calibrated` in
-place of its numbers and is in no histogram. A standard error that is not known
-(`NaN`) reads `-`.
-
-There are four histograms: the exposure offsets, and the offsets of each
-channel. **The exposure of one connected set relative to another is unknown**,
-so where there is more than one set a chooser says which one the histograms
-show, starting with the largest.
-
-- **Click** a row or a bin: G1 for an image, through the `AppState::click_*`
-  method for images, so the Image Browser, the 3D view, Image Detail and Track
-  View follow.
-- **Double-click** a row: G2, camera view through the image. **Right-click**:
-  the image menu (`image_menu::show`).
-- **Hover** a row or a bin: sets `hovered_image` and clears `hovered_point`
-  through `AppState::own_hover`. The row of an image selected or hovered
-  elsewhere is drawn so here, and a selection made elsewhere scrolls to its row.
+With no image calibrated there is still no section. The histograms are those of
+the Images section
+([colour-model-panel.md](../gui/colour-model-panel.md#the-histograms)), with its
+end bins for a population over 400 values.
 
 ## Cameras
 
 One block per camera, drawn with the painter code of the projection plot
-([plot.rs](../../crates/sfm-explorer/src/intrinsics_detail/plot.rs)). A click
+([plot.rs](../../crates/sfm-explorer/src/plot.rs)). A click
 on a block's title selects the camera.
 
 - **Vignetting.** x is the normalised radius, 0 at the image centre and 1 at a
@@ -608,16 +521,13 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 | Tool | Proposed |
 |---|---|
 | `get_scene` | `colour_model` gains `points_with_view_direction_term` |
-| `get_colour_model` (new, read) | The header's figures, the figures of the terms, per `camera_intrinsics_index` its coefficients, covered radius and level and whether each curve is kept, and each histogram's `edges` and `counts` as the panel bins them |
-| `get_colour_records` (new, read) | Every camera image's offsets, standard errors, `calibrated` and connected set, paged as `list_camera_images` is |
 | `get_point` | `view_direction_term`: `null`, or its `coefficients_stops`, `size_stops` and `range_stops` |
 | `get_bench_track` | Per observation, `colour_residual`: `null`, or `level_stops`, `chroma_stops`, their uncertainties and `stops_rgb` |
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
 | `find_points` | The three columns. A query that names the residual column while the cache has none is refused with a sentence naming `get_colour_residuals` |
 | `get_viewer_3d_display`, `set_viewer_3d_display` | `patch_view_direction`, a boolean: the 3D view's *View Direction* box |
 
-`show_panel`, `hide_panel`, `screenshot` and `get_window_layout` take the panel
-name `colour_model`. Each bin, mark and box is a named widget, so `get_widgets`
+`get_colour_model` gains the histogram of the terms' sizes. Each bin, mark and box is a named widget, so `get_widgets`
 lists it and `click` presses it. The two Track View settings are read and set
 that way, as *Colour Correction* is.
 
@@ -666,7 +576,7 @@ Each step is a pull request that is useful without the ones after it.
 
 1. The panel, the Scene tree's row and the Images section, with the histogram
    code moved where both panels call it; `get_colour_model` and
-   `get_colour_records`.
+   `get_colour_records`. Built.
 2. The Cameras section.
 3. The term's size and range as Track Table columns and in `get_point`, and the
    Points section.

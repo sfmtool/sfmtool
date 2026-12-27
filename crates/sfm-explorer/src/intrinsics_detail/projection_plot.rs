@@ -59,7 +59,7 @@ use sfmtool_core::camera::report;
 use sfmtool_core::camera::CameraIntrinsics;
 
 use super::derived::{ChangeProfile, Derived, ProfileSample};
-use super::plot::{ticks, Palette, Scale, DASH, SMALL_FONT};
+use crate::plot::{ticks, Palette, Scale, DASH, SMALL_FONT};
 
 /// Width reserved left of the plots for their y-axis labels.
 const LEFT_GUTTER: f32 = 52.0;

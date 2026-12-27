@@ -128,6 +128,14 @@ fn each_read_only_command_records_a_query_the_status_line_ignores() {
             reconstruction_label: None,
             camera_intrinsics_index: 0,
         },
+        Command::GetColourModel {
+            reconstruction_label: None,
+        },
+        Command::GetColourRecords {
+            reconstruction_label: None,
+            offset: 0,
+            limit: 5,
+        },
         Command::GetPoint {
             point: crate::goto_point::PointQuery::Index(1),
         },

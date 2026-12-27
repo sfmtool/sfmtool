@@ -15,6 +15,7 @@
 //! ▾ 👁 S 🖱 ▪ run_a       1.2M pts · 243 imgs · 2 cams   ← S = solo, ▪ = tint
 //!   ▾   Camera Intrinsics (2)      ← no eye: intrinsics draw nothing
 //!         #0  OPENCV_FISHEYE  480×480  f 240.1  26 images
+//!       Colour Model  243 of 243 images · leftover 0.21 stops
 //!   ▾ 👁 Camera Images (243)
 //!       IMG_0001.jpg              ← virtualized, `ScrollArea::show_rows`
 //!   ▾ 👁 Points (1,204,551)      ∞
@@ -43,6 +44,7 @@
 //! - [`mod@cameras`] — the Camera Intrinsics and Camera Images groups, and the
 //!   virtualized image list, whose rows open the image menu
 //!   ([`crate::image_menu`]) that the Image Browser strip opens too.
+//! - [`mod@colour_model`] — the Colour Model row.
 //! - [`mod@measurements`] — the Measurements group, one row per stored
 //!   measurement.
 //! - [`mod@menus`] — the context menus of the other row kinds.
@@ -74,11 +76,13 @@ use crate::scene::{point_id, CameraRef, ImageRef, PointRef, PointStyle, ReconId,
 use crate::state::AppState;
 
 mod cameras;
+mod colour_model;
 mod measurements;
 mod menus;
 mod widgets;
 
 use cameras::{show_camera_images_group, show_camera_intrinsics_group};
+use colour_model::show_colour_model_row;
 use measurements::show_measurements_group;
 pub(crate) use menus::SWITCH_CAMERA_MODEL;
 use menus::{cluster_patches_menu, index_files_menu, node_context_menu};
@@ -336,6 +340,12 @@ pub(crate) struct SceneGraphResponse {
     /// [`SceneGraphPanel::take_switch_camera_model`], which `app.rs` drains
     /// once the dock is back in the state; the dock applies nothing of it.
     pub(crate) switch_camera_model: Option<CameraRef>,
+    /// The Colour Model row was double-clicked: raise the Colour Model panel,
+    /// which follows the reconstruction its click selected. A layout
+    /// operation, so the panel keeps the request for
+    /// [`SceneGraphPanel::take_colour_model_open`], which `app.rs` drains once
+    /// the dock is back in the state; the dock applies nothing of it.
+    pub(crate) open_colour_model: Option<ReconId>,
     /// `Clear the Bench` chosen on either bench group's header row.
     pub(crate) clear_bench: Option<ReconId>,
     /// An entry of the image menu chosen on an image row: the image and the
@@ -393,6 +403,10 @@ pub(crate) struct SceneGraphPanel {
     /// The node one of whose Index Files rows had its tooltip up on the last
     /// frame, which says when one opens.
     index_tooltip: Option<ReconId>,
+    /// The Colour Model row's double-click, kept for `app.rs` to apply after
+    /// the dock is back in the state. See
+    /// [`SceneGraphPanel::take_colour_model_open`].
+    colour_model_open: Option<ReconId>,
 }
 
 impl SceneGraphPanel {
@@ -434,6 +448,14 @@ impl SceneGraphPanel {
     /// [`Self::take_bench_edit`] is: the gesture raises Track View.
     pub(crate) fn take_point_open(&mut self) -> Option<PointRef> {
         self.point_open.take()
+    }
+
+    /// Take the Colour Model row double-click the last frame reported, if any.
+    ///
+    /// Drained by `app.rs` once the dock is back in the state, for the reason
+    /// [`Self::take_bench_edit`] is: the gesture raises the Colour Model panel.
+    pub(crate) fn take_colour_model_open(&mut self) -> Option<ReconId> {
+        self.colour_model_open.take()
     }
 
     /// Where a row or toggle was drawn on the last frame, if it was drawn.
@@ -595,6 +617,9 @@ impl SceneGraphPanel {
         if let Some(id) = index_menu_opened.or(tooltip_opened) {
             state.look_for_index_files(id);
             ui.ctx().request_repaint();
+        }
+        if let Some(id) = response.open_colour_model {
+            self.colour_model_open = Some(id);
         }
         response
     }
@@ -765,6 +790,7 @@ fn show_node(ui: &mut egui::Ui, node: &mut SceneNode, ctx: &NodeContext, out: &m
     });
     header.body(|ui| {
         show_camera_intrinsics_group(ui, node, ctx, out);
+        show_colour_model_row(ui, node, out);
         show_camera_images_group(ui, node, ctx, out);
         show_points_group(ui, node, ctx, out);
         show_measurements_group(ui, node, ctx, out);

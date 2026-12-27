@@ -2225,6 +2225,127 @@ fn the_patch_surface_tools_convert_and_drop() {
     assert_eq!(version_count(&state), 3);
 }
 
+/// `get_colour_model` and `get_colour_records` report what the Colour Model
+/// panel shows: the counts and the calibration's figures, each camera's
+/// curves, one connected set's histograms with every calibrated image in a
+/// bin, and each image's record, with nothing but `null` for the image that is
+/// not calibrated. The records are paged, and an offset past the end is an
+/// empty page.
+#[test]
+fn the_colour_model_reads_report_the_panels_figures() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state_of, with_images_not_calibrated,
+    };
+    let recon = with_images_not_calibrated(calibrated_demo(), &[2]);
+    let stored = recon.colour_model().clone();
+    let (mut state, _) = colour_state_of(recon);
+    let mut viewer = Viewer3D::new();
+
+    let model = call(&mut state, &mut viewer, "get_colour_model", json!({}));
+    assert_eq!(model["reconstruction_label"], "demo");
+    assert_eq!(model["camera_images"], 5);
+    assert_eq!(model["calibrated_images"], 4);
+    let record = stored.calibration().expect("calibrated");
+    assert_eq!(
+        model["calibration"]["held_out_leftover_stops_rgb"],
+        json!(record.held_out_leftover_stops_rgb)
+    );
+    assert_eq!(model["calibration"]["point_count"], record.point_count);
+    assert_eq!(model["view_direction_term"], Value::Null);
+    let cameras = model["camera_intrinsics"].as_array().expect("cameras");
+    assert_eq!(cameras.len(), stored.model().vignetting().len());
+    let (vignetting, response) = (stored.model().vignetting()[0], stored.model().response()[0]);
+    assert_eq!(
+        cameras[0],
+        json!({
+            "camera_intrinsics_index": 0,
+            "vignetting": {
+                "kept": !vignetting.is_zero(),
+                "coefficients_rgb": vignetting.coefficients_rgb,
+                "covered_radius": vignetting.covered_radius,
+            },
+            "response": {
+                "calibrated": response.calibrated,
+                "coefficient": response.coefficient,
+                "covered_level": response.covered_level,
+            },
+        })
+    );
+    let sets = model["connected_sets"].as_array().expect("sets");
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0]["camera_images"], 4);
+    let histograms = sets[0]["histograms"].as_object().expect("histograms");
+    assert_eq!(histograms.len(), 4);
+    for (key, histogram) in histograms {
+        let counts = histogram["counts"].as_array().expect("counts");
+        let binned: u64 = counts.iter().filter_map(Value::as_u64).sum();
+        assert_eq!(binned, 4, "{key}");
+        let edges = histogram["edges"].as_array().expect("edges");
+        assert_eq!(edges.len(), counts.len() + 1, "{key}");
+    }
+
+    let records = call(
+        &mut state,
+        &mut viewer,
+        "get_colour_records",
+        json!({ "offset": 1, "limit": 2 }),
+    );
+    assert_eq!(
+        (&records["total"], &records["offset"]),
+        (&json!(5), &json!(1))
+    );
+    let rows = records["colour_records"].as_array().expect("rows");
+    assert_eq!(rows.len(), 2);
+    let image = stored.model().images()[1];
+    let errors = stored.image_record_standard_errors()[1];
+    assert_eq!(
+        rows[0],
+        json!({
+            "index": 1,
+            "name": state.scene[0].recon().image_set.images[1].name,
+            "calibrated": true,
+            "exposure_offset_stops": image.exposure_offset,
+            "exposure_offset_standard_error_stops": errors.exposure_offset_stops,
+            "channel_offsets_stops_rgb": image.channel_offsets,
+            "channel_offset_standard_error_stops": errors.channel_offset_stops,
+            "connected_set": record.image_connected_sets[1],
+        })
+    );
+    assert_eq!(
+        rows[1],
+        json!({
+            "index": 2,
+            "name": state.scene[0].recon().image_set.images[2].name,
+            "calibrated": false,
+            "exposure_offset_stops": null,
+            "exposure_offset_standard_error_stops": null,
+            "channel_offsets_stops_rgb": null,
+            "channel_offset_standard_error_stops": null,
+            "connected_set": null,
+        })
+    );
+    let past = json!({ "offset": 9 });
+    let past = call(&mut state, &mut viewer, "get_colour_records", past);
+    assert_eq!(past["colour_records"], json!([]));
+}
+
+/// On the identity model the figures of a calibration are `null` and there is
+/// no connected set, while each camera's curves read as not kept.
+#[test]
+fn the_identity_colour_model_reads_as_not_calibrated() {
+    let (mut state, _) = crate::state::edits::colour_model_tests::colour_state();
+    let mut viewer = Viewer3D::new();
+    let model = call(&mut state, &mut viewer, "get_colour_model", json!({}));
+    assert_eq!(model["calibrated_images"], 0);
+    assert_eq!(model["calibration"], Value::Null);
+    assert_eq!(model["connected_sets"], json!([]));
+    assert_eq!(model["camera_intrinsics"][0]["vignetting"]["kept"], false);
+    assert_eq!(
+        model["camera_intrinsics"][0]["response"]["calibrated"],
+        false
+    );
+}
+
 /// `calibrate_uncalibrated_images`, `drop_colour_model` and
 /// `calibrate_colour_model` each run on a worker and answer with the version
 /// they pushed and the Action Log's sentence as `report`; `get_scene`'s

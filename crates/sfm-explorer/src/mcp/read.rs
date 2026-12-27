@@ -627,12 +627,7 @@ fn per_image_statistics(recon: &sfmtool_core::SfmrReconstruction, index: usize) 
             .images
             .iter()
             .map(|&i| (i, value(&recon.image_set.images[i].intrinsic_adjustment)));
-        let shown = crate::intrinsics_detail::histogram::Histogram::of_component(
-            values,
-            s,
-            display_scale,
-            log_space,
-        );
+        let shown = crate::histogram::Histogram::of_component(values, s, display_scale, log_space);
         json!({
             "edges": shown.edges.iter().map(|e| e / display_scale).collect::<Vec<_>>(),
             "counts": shown.counts(),

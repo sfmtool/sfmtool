@@ -3,9 +3,9 @@
 
 //! Dock tab identity and tab rendering.
 //!
-//! Names the eleven panels (Scene, Background, 3D Viewer, Image Browser, Image
+//! Names the twelve panels (Scene, Background, 3D Viewer, Image Browser, Image
 //! Detail, Track View, Measurement View, Camera Intrinsics, Action Log, Edit
-//! History, Track Table) and holds the `TabViewer`
+//! History, Track Table, Colour Model) and holds the `TabViewer`
 //! implementation that renders each panel's content. How they are *arranged* —
 //! the default grid, the Panels menu, the layout file — is [`crate::layout`].
 
@@ -13,6 +13,7 @@ use egui_dock::TabViewer;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::Kind;
+use crate::colour_model_panel::{ColourModelPanel, ColourModelResponse};
 use crate::document::VersionSerial;
 use crate::image_browser::ImageBrowser;
 use crate::image_detail::ImageDetail;
@@ -52,6 +53,9 @@ pub(crate) enum Tab {
     /// Every live point of the selected reconstruction as a row of the track
     /// table. See [`crate::track_table_panel`].
     TrackTable,
+    /// What the selected reconstruction's colour model holds. See
+    /// [`crate::colour_model_panel`].
+    ColourModel,
 }
 
 impl Tab {
@@ -68,6 +72,7 @@ impl Tab {
             Tab::ActionLog => "Action Log",
             Tab::EditHistory => "Edit History",
             Tab::TrackTable => "Track Table",
+            Tab::ColourModel => "Colour Model",
         }
     }
 }
@@ -99,6 +104,7 @@ pub(crate) struct TabContext<'a> {
     pub(crate) measurement_view: &'a mut crate::measurement_view::MeasurementView,
     pub(crate) track_table: &'a mut TrackTablePanel,
     pub(crate) intrinsics_detail: &'a mut IntrinsicsDetail,
+    pub(crate) colour_model: &'a mut ColourModelPanel,
     /// Where the panel work that can outlast a frame reports: the `.sift`
     /// reads the overlays ask for.
     ///
@@ -152,6 +158,7 @@ impl TabViewer for TabContext<'_> {
             Tab::ActionLog => crate::action_log::show(ui, &mut self.state.action_log),
             Tab::EditHistory => self.show_edit_history(ui),
             Tab::TrackTable => self.track_table.show(ui, self.state),
+            Tab::ColourModel => self.show_colour_model(ui),
         }
     }
 
@@ -1423,12 +1430,12 @@ impl TabContext<'_> {
             // recon that owns it, and `select_recon` filters it), so
             // there is no third recon for this panel to follow.
             let selected_camera = self.state.selected_camera.and_then(|c| c.index_in(node.id));
-            let selected_image = self.state.selected_image_in(node.id);
+            let images = self.state.highlighted_images(node.id);
             let response = self.intrinsics_detail.show(
                 ui,
                 node,
                 selected_camera,
-                selected_image,
+                images,
                 self.state.camera_model_proposal.as_mut(),
                 switch_refusal.as_deref(),
             );
@@ -1481,6 +1488,55 @@ impl TabContext<'_> {
             ui.centered_and_justified(|ui| {
                 ui.label("No reconstruction loaded");
             });
+        }
+    }
+
+    /// The Colour Model tab: the images of the selected reconstruction's
+    /// colour model, and the selection, hover, camera view and image menu its
+    /// rows and histograms report back.
+    fn show_colour_model(&mut self, ui: &mut egui::Ui) {
+        let node = selected_node(&self.state.scene, self.state.selected_recon);
+        let Some(id) = node.map(|node| node.id) else {
+            ui.centered_and_justified(|ui| {
+                ui.label("No reconstruction loaded");
+            });
+            return;
+        };
+        self.state.refresh_index_files(id);
+        let state = &*self.state;
+        let Some(node) = state.node(id) else { return };
+        let response = self
+            .colour_model
+            .show(ui, node, state.highlighted_images(id), &|| {
+                state.image_menu(id)
+            });
+        self.apply_colour_model_response(ui, id, response);
+    }
+
+    /// Apply what the Colour Model panel reported of the images of `id`.
+    fn apply_colour_model_response(
+        &mut self,
+        ui: &egui::Ui,
+        id: ReconId,
+        response: ColourModelResponse,
+    ) {
+        let image = |index| ImageRef::new(id, index);
+        if response.has_pointer {
+            // The panel raises an image and never a point, so owning the
+            // pointer means setting the one and clearing the other.
+            self.state
+                .own_hover(response.hovered_image.map(image), None);
+        }
+        if let Some(index) = response.select_image {
+            self.state.click_image(image(index), None, response.click);
+        }
+        // Last, because each can need the whole state: ending a held camera
+        // move, and an edit.
+        if let Some(index) = response.request_camera_view {
+            self.look_through(ui, image(index));
+        }
+        if let Some((index, action)) = response.menu_action {
+            self.apply_image_menu_action(image(index), action);
         }
     }
 
@@ -1742,8 +1798,8 @@ impl TabContext<'_> {
     }
 
     /// Carry out an entry of the image menu chosen on `image`, from a Scene
-    /// tree image row, an Image Browser thumbnail or a frustum in the 3D view:
-    /// the one path all three take.
+    /// tree image row, an Image Browser thumbnail, a frustum in the 3D view or a
+    /// Colour Model row: the one path all four take.
     fn apply_image_menu_action(&mut self, image: ImageRef, action: ImageMenuAction) {
         match action {
             ImageMenuAction::Resect => {

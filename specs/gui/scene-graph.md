@@ -57,6 +57,7 @@ Scene (root, implicit)
 ├── Reconstruction "run_a"        ← one node per loaded .sfmr
 │   ├── Camera Intrinsics (2)     ← fixed group node, no eye
 │   │   └── #0  OPENCV_FISHEYE  480×480  f 240.1  26 images
+│   ├── Colour Model  243 of 243 images · leftover 0.21 stops  ← one row, no eye
 │   ├── Camera Images (243)       ← fixed group node
 │   │   ├── IMG_0001.jpg          ← per-image rows (virtualized)
 │   │   └── …
@@ -755,6 +756,25 @@ fixed-height for virtualization.
   the request for `app.rs` (`SceneGraphPanel::take_switch_camera_model`),
   since the raise is a layout operation.
 
+**Colour Model row** — `Colour Model  48 of 48 images · leftover 0.18 stops`
+- How many of the images are calibrated in the colour model, and the largest of
+  the three channels' held-out leftovers. The leftover is left out where the
+  panel is too narrow for both, and with no image calibrated the row reads
+  `Colour Model  not calibrated` in the weak text colour. It is always there,
+  since every reconstruction holds a colour model, and it has no eye, since it
+  draws nothing in the 3D view. A row rather than a group: its images are the
+  Camera Images rows and its cameras the Camera Intrinsics rows already.
+- Tooltip: what the model holds, as one sentence (`colour_model_state`).
+- Click: G1, selects the reconstruction, which the Colour Model panel follows,
+  and raises nothing. Double-click: G2, also raises that panel
+  ([colour-model-panel.md](colour-model-panel.md)) beside this one. The tree
+  keeps the request for `app.rs` (`SceneGraphPanel::take_colour_model_open`),
+  since the raise is a layout operation.
+- Context menu: `Calibrate Colour Model`, `Calibrate Images Not Calibrated` and
+  `Drop Colour Model`, the reconstruction row's three entries laid out by the
+  same code (G8;
+  [edits/calibrate-colour-model.md](edits/calibrate-colour-model.md)).
+
 **Camera Images group row** — `[▸] [👁] Camera Images (243)`
 - Eye drives `show_camera_images` for the node.
 - Named for what it counts: `recon.images.len()`, one row per *posed view*. In
@@ -783,11 +803,13 @@ fixed-height for virtualization.
   from another panel (scroll-to happens only on selection *change*, so the
   user's manual scrolling isn't fought).
 
-**Image menu** — the context menu of one image, shown in three places: a
+**Image menu** — the context menu of one image, shown in four places: a
 camera image row here, a thumbnail of the Image Browser strip
-([multi-panel-image-browser.md](multi-panel-image-browser.md)) and a camera
+([multi-panel-image-browser.md](multi-panel-image-browser.md)), a camera
 frustum in the 3D view ([viewport-navigation.md](viewport-navigation.md)
-§ "The image menu on a frustum"). The three are one menu: all three call
+§ "The image menu on a frustum") and a row of the Colour Model panel's table
+([colour-model-panel.md](colour-model-panel.md)). The four are one menu: all
+four call
 `image_menu::show` in
 [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs), which lays out the
 entries and gives back the one chosen, so the entries, their order, their greyed
@@ -1725,6 +1747,7 @@ when more than one is contributing:
 | **Scene Graph** | New (this spec). |
 | **Image Browser** | Bound to the **selected** reconstruction; a small header names it, shown only once more than one file is loaded (with a single one it would be chrome in an already-short panel). Thumbnail cache guarded by the owning `ReconId` (fixing the count-only invalidation bug; index keys stay local since the strip only ever shows one reconstruction, so a recon switch drops the old textures instead of accumulating them). Animation and the color barcode are per-selected-recon. A thumbnail's right click opens the image menu for that image of the selected reconstruction. |
 | **Image Detail** | Selection-driven — works via `ImageRef` naturally. Its photograph tiles and overlay state are keyed by `ImageRef`. |
+| **Colour Model** | Follows the selected reconstruction ([colour-model-panel.md](colour-model-panel.md)). |
 | **Measurement View** | Follows the selected reconstruction and `AppState::selected_measurement`, a `MeasurementRef` that names its node ([measurement-view.md](measurement-view.md)). |
 | **Track View** | Selection-driven via `PointRef` in Viewed mode, and through the focused item, which names its node, in Edited mode. Its `pt3d_<hash>_<index>` IDs already embed the per-recon content hash, so displayed IDs are already unambiguous across files. Texture maps re-keyed by `ImageRef`. |
 
@@ -1812,6 +1835,11 @@ bundle from `retain_nodes` on the next frame.
   bitmaps, or patch data an edit removed marks no point; the uniform and the
   patch pass follow `points_as_patches`, which `NodeDisplay::of` turns off at
   patch opacity 0 and in the Dots style (`scene_renderer/upload/tests.rs`).
+- **The Colour Model row**, through the same whole frames: its text on a
+  calibrated and on the identity model, without the leftover in a narrow panel;
+  its name on the same x as the groups above and below it; a click that selects
+  the reconstruction, a double-click that also asks `take_colour_model_open` for
+  the panel, a Ctrl double-click that does not; and its menu of three entries.
 - **The image menu**, through the same whole frames: `Resect Image` sits on
   image rows and not on the reconstruction row, reports the image it was chosen
   on, and is greyed -- with the refusal as its hover text -- for too few posed

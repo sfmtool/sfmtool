@@ -25,7 +25,7 @@ use crate::state::edits::per_image_parameter_list;
 
 use super::derived::Derived;
 use super::format;
-use super::histogram::{self, Histogram, HistogramResponse};
+use crate::histogram::{self, Highlight, Histogram, HistogramResponse};
 
 /// What the parameter table states of a camera's per-image parameters: which
 /// it varies, with its scanlines setting, their statistics over its images,
@@ -48,9 +48,9 @@ pub(super) struct PerImage<'a> {
 /// cannot carry ([`per_image_summary`]), and each component the camera varies
 /// gets a `per image` row of its own ([`statistics_rows`]) with a histogram
 /// of its images' values: in a column of its own beside the statistics where
-/// the table leaves room for one, and under them otherwise. The bin holding
-/// `selected_image`, the selected image, is outlined, and the response says
-/// what the pointer did on the histograms.
+/// the table leaves room for one, and under them otherwise. The bins that hold
+/// the selected image and the hovered one, `highlight`, are marked, and the
+/// response says what the pointer did on the histograms.
 ///
 /// `id_salt` tells two tables in one frame apart: the current camera's and,
 /// while a proposal is open, the proposed one's beside it.
@@ -59,7 +59,7 @@ pub(super) fn show_parameters(
     camera: &CameraIntrinsics,
     per_image: Option<&PerImage<'_>>,
     note: Option<&str>,
-    selected_image: Option<usize>,
+    highlight: Highlight,
     id_salt: &str,
 ) -> HistogramResponse {
     ui.label(egui::RichText::new("Parameters").strong());
@@ -93,7 +93,7 @@ pub(super) fn show_parameters(
         .striped(true)
         .show(ui, |ui| {
             let mut show_row = |ui: &mut egui::Ui, row: &StatisticsRow| {
-                let shown = show_statistics_row(ui, row, beside, selected_image, &image_name);
+                let shown = show_statistics_row(ui, row, beside, highlight, &image_name);
                 response.select = response.select.or(shown.select);
                 response.hovered = response.hovered.or(shown.hovered);
             };
@@ -211,7 +211,7 @@ fn show_statistics_row(
     ui: &mut egui::Ui,
     row: &StatisticsRow,
     beside: bool,
-    selected_image: Option<usize>,
+    highlight: Highlight,
     name: &dyn Fn(usize) -> String,
 ) -> HistogramResponse {
     let id = ui.scope_id().with(("per_image_histogram", &row.label));
@@ -261,13 +261,13 @@ fn show_statistics_row(
         Some(shown) if beside => {
             ui.add(statistics.extend());
             response =
-                histogram::show_histogram(ui, id, shown, &labels, selected_image, histogram::WIDTH);
+                histogram::show_histogram(ui, id, shown, &labels, highlight, histogram::WIDTH);
         }
         Some(shown) => {
             ui.vertical(|ui| {
                 ui.add(statistics.wrap());
                 let width = histogram::WIDTH.min(ui.available_width());
-                response = histogram::show_histogram(ui, id, shown, &labels, selected_image, width);
+                response = histogram::show_histogram(ui, id, shown, &labels, highlight, width);
             });
         }
         None => {

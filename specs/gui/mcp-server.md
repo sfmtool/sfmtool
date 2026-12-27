@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-six tools. Thirty read -- twenty-nine that answer with JSON, and
+One hundred and thirty-eight tools. Thirty-two read -- thirty-one that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- ninety-six
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -212,6 +212,8 @@ spelling").
 | `get_camera_image` | read | One camera image: pose, intrinsics, observation stats |
 | `get_camera_intrinsics` | read | One intrinsics record, the camera images that use it, and the statistics of their per-image values |
 | `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
+| `get_colour_model` | read | What one reconstruction's colour model holds: the last joint calibration's figures, each camera's vignetting and response, and the Colour Model panel's histograms |
+| `get_colour_records` | read | Every camera image's part of the colour model, paginated: its offsets, their standard errors, whether it is calibrated, and its connected set |
 | `get_point` | read | One 3D point: position, colour, RMS reprojection error (`rms_error_px`), patch frame, full track, and the viewed track's evaluation for the viewed point |
 | `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
 | `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
@@ -470,11 +472,11 @@ handful of "pane". A panel has one handle, its name, so the argument spells
 both: **`panel_name`**, by the rule below that makes a reconstruction's
 argument `reconstruction_label`.
 
-The eleven names are the layout file's, and there is no second spelling of them
+The twelve names are the layout file's, and there is no second spelling of them
 anywhere: `scene`, `background_tasks`, `viewer_3d`, `image_browser`,
 `image_detail`, `track_view`, `measurement_view`, `camera_intrinsics`, `action_log`,
-`edit_history`, `track_table` (`Tab::wire_name`). An unknown name is refused with a message
-listing all eleven (`Tab::all_wire_names`), and that includes a name no panel
+`edit_history`, `track_table`, `colour_model` (`Tab::wire_name`). An unknown name is refused with a message
+listing all twelve (`Tab::all_wire_names`), and that includes a name no panel
 carries any more: `point_track`, `track_edit` and `background_task` are refused
 like any other unknown name, with no alias. `Tab` stays the Rust name — it is
 `egui_dock`'s word for the thing in a node, and the code is not the wire.
@@ -1117,7 +1119,7 @@ geometric mean of `1 + s` less one, `exp(mean ln(1 + s)) − 1`, its
 Each component's `histogram` is the one the panel draws beside its row
 ([camera-intrinsics.md](camera-intrinsics.md#2-parameters)), from the same
 code, `Histogram`
-([histogram.rs](../../crates/sfm-explorer/src/intrinsics_detail/histogram.rs)):
+([histogram.rs](../../crates/sfm-explorer/src/histogram.rs)):
 `counts` holds each bin's number of images, adding up to the images in
 `camera_image_indices`, and `edges` the bins' edges, one more than there are
 bins, ascending, in the stored unit like the rest of the block. The edges are
@@ -1195,6 +1197,63 @@ of the point it came from — takes an index one past the end: the point
 `get_scene` reports as the selection can sit above `counts.points`, and an index
 below it can name nothing. So what is refused is an index that names no live
 point, and the refusal says that rather than quoting a count.
+
+### `get_colour_model` / `get_colour_records`
+
+```jsonc
+// get_colour_model { "reconstruction_label": "kerry_park" }
+{ "reconstruction_label": "kerry_park",
+  "camera_images": 48, "calibrated_images": 48,
+  "calibration": {                       // the last joint calibration; null where none is
+    "point_count": 380, "observation_count": 4210,
+    "held_out_leftover_stops_rgb": [0.162, 0.162, 0.183],
+    "held_out_leftover_levels_rgb": [/* … */],
+    "held_out_leftover_common_stops": 0.15, "held_out_leftover_chromatic_stops": 0.06,
+    "held_out_view_spread_common_stops": 0.11, "held_out_view_spread_chromatic_stops": 0.04 },
+  "view_direction_term": {               // the figures the points' terms were fitted under, or null
+    "leftover_stops": 0.12, "leftover_without_term_stops": 0.15,
+    "coefficient_spread_stops": 0.2, "gain_noise_factor": 1.1,
+    "min_views": 4, "point_count": 316 },
+  "camera_intrinsics": [ {
+    "camera_intrinsics_index": 0,
+    "vignetting": { "kept": true, "coefficients_rgb": [/* per channel */], "covered_radius": 0.73 },
+    "response": { "calibrated": false, "coefficient": 0.0, "covered_level": 0.0 } } ],
+  "connected_sets": [ {                  // the most images first
+    "connected_set": 0, "camera_images": 48,
+    "histograms": {
+      "exposure_offset_stops": { "mean": 0.0, "edges": [/* … */], "counts": [/* … */] },
+      "channel_offset_r_stops": { /* … */ },
+      "channel_offset_g_stops": { /* … */ },
+      "channel_offset_b_stops": { /* … */ } } } ] }
+
+// get_colour_records { "reconstruction_label": "kerry_park", "limit": 1 }
+{ "reconstruction_label": "kerry_park", "total": 48, "offset": 0,
+  "colour_records": [ {
+    "index": 0, "name": "images/fisheye_left/frame_000.jpg", "calibrated": true,
+    "exposure_offset_stops": 0.423, "exposure_offset_standard_error_stops": 0.005,
+    "channel_offsets_stops_rgb": [0.012, -0.004, -0.008],
+    "channel_offset_standard_error_stops": 0.004,
+    "connected_set": 0 } ] }
+```
+
+The numbers above are illustrations. Both tools report what the Colour Model
+panel shows ([colour-model-panel.md](colour-model-panel.md)), from the same
+functions, `image_figures` and `connected_sets` in
+[figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs), and
+read only what the reconstruction stores, no photograph.
+
+`get_colour_model`'s histograms are of one connected set each, since the
+exposure of one set relative to another is unknown. `edges` is one longer than
+`counts`. Over 400 images the first or last bin can be an end bin, which holds
+every value past that end and runs to the step past the farthest one, so it can
+be wider than the others, though the panel draws it as wide as they are. With the identity model `calibration` is
+`null` and `connected_sets` is empty. A camera whose vignetting was not kept has
+`kept` false and coefficients of zero.
+
+`get_colour_records` pages as `list_camera_images` does: 50 rows by default, 500
+at most, and an `offset` past the end is an empty page. An image that is not
+calibrated is a row with `calibrated` false and every figure `null`; a standard
+error the calibration does not know is `null` alone.
 
 ### `find_points`
 
@@ -2050,7 +2109,7 @@ to set — the same rule as `set_reconstruction_display`.
 
 **The wire spellings are the code's.** `overlay_mode` takes the snake-cased
 `OverlayMode` variant (`OverlayMode::wire_name`, `from_wire_name`,
-`all_wire_names`, exactly as `Tab` spells the eleven panels), because the GUI's
+`all_wire_names`, exactly as `Tab` spells the twelve panels), because the GUI's
 labels — `Reproj Error`, `Max Track Angle` — are display text with spaces in
 it, and § "Where the GUI has no word, the code's word wins" applies to a word
 the GUI has only as a label. An unknown mode is refused with a message listing
@@ -4088,7 +4147,7 @@ Where the window is, and which panels are where. No arguments.
     "layout": { "main": { /* … */ }, "windows": [] }
   },
   "window": { /* the window block, live, with `monitors` — null with no window */ },
-  "panels": {                       // one entry per panel, always all eleven
+  "panels": {                       // one entry per panel, always all twelve
     "scene":             { "open": true,  "active": true },
     "background_tasks":  { "open": true,  "active": true },
     "viewer_3d":         { "open": true,  "active": true },
@@ -4099,7 +4158,8 @@ Where the window is, and which panels are where. No arguments.
     "camera_intrinsics": { "open": true,  "active": false },
     "action_log":        { "open": true,  "active": false },
     "edit_history":      { "open": true,  "active": false },
-    "track_table":       { "open": true,  "active": false }
+    "track_table":       { "open": true,  "active": false },
+    "colour_model":      { "open": true,  "active": false }
   }
 }
 ```
@@ -7893,6 +7953,9 @@ where a test hands no host over.
   panel bins it, its edges in the stored unit; `get_intrinsic_adjustments` lists every
   image of the camera with its values, and an unposed image outside the
   statistics (in `mcp/tests/read.rs`).
+- **The colour model reads**: every record and histogram is the stored model's,
+  a page is cut as asked, and the identity model answers with no calibration
+  and every record not calibrated (in `mcp/tests/edit.rs`).
 - **The selection invariants survive the boundary**: selecting a camera image
   sets its intrinsics; selecting an intrinsics record the selected camera image
   does not use clears that camera image; selecting the one it *does* use keeps
@@ -8382,7 +8445,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-six tools**, thirty of them reads, six of the
+- **The catalog is one hundred and thirty-eight tools**, thirty-two of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

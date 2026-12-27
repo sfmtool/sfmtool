@@ -56,7 +56,7 @@ pub(super) fn parameter(name: &str, v: f64) -> String {
 /// `v` to `decimals` places with its sign, `+` or `−` (U+2212, the minus the
 /// viewer's legends print), and `+` for a value that rounds to zero, so a
 /// column of them never reads `−0.000`.
-pub(super) fn signed(v: f64, decimals: usize) -> String {
+pub(crate) fn signed(v: f64, decimals: usize) -> String {
     let text = format!("{:.decimals$}", v.abs());
     let zero = text.chars().all(|c| c == '0' || c == '.');
     if v < 0.0 && !zero {
