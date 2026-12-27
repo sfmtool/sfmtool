@@ -921,14 +921,19 @@ impl Viewer3D {
     /// secondary click's pixel has just named, so the menu can open on it.
     /// The dock sets [`Self::image_menu`] from it before the frame.
     pub(crate) fn image_menu_node(&self) -> Option<ReconId> {
-        let pending = self.menu_pick.and_then(|waiting| match waiting.read {
-            Some(Some(crate::scene_renderer::PickTarget::Image(image))) => Some(image.recon),
-            _ => None,
-        });
         match self.menu_target {
             Some(MenuTarget::Image(image)) => Some(image.recon),
-            _ => pending,
+            _ => self.image_menu_opening(),
         }
+    }
+
+    /// The node whose image menu opens on this frame, on the frustum the pick
+    /// at a secondary click's pixel has just named.
+    pub(crate) fn image_menu_opening(&self) -> Option<ReconId> {
+        self.menu_pick.and_then(|waiting| match waiting.read {
+            Some(Some(crate::scene_renderer::PickTarget::Image(image))) => Some(image.recon),
+            _ => None,
+        })
     }
 
     /// The image menu on `image`, laid out by [`crate::image_menu::show`], the

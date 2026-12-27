@@ -1459,7 +1459,7 @@ impl AppState {
         let basename = crate::resect::basename(&name).to_string();
         // The file's state as the node stands, then the one refusal the menu
         // greys the entry with.
-        self.refresh_index_files(source);
+        self.look_for_index_files(source);
         if let Some(why) = self.resect_image_refusal(ImageRef::new(source, image)) {
             return Err(crate::resect::failure_message(&basename, &label, &why));
         }

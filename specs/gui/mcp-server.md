@@ -198,10 +198,10 @@ spelling").
 | `jump_to_version` | write | Move its cursor straight to a version |
 | `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
 | `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
-| `open_index_files` | write | Open one reconstruction's index files, its SIFT index and its cluster patches, those a build wrote or files the caller names |
+| `open_cluster_patches` | write | Open one reconstruction's cluster patches, those a build wrote or a file the caller names |
 | `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
-| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, the first in its workspace and the second beside its `.sfmr`, and open both, on a worker thread |
-| `close_index_files` | write | Let go of the index files open beside one reconstruction |
+| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, the first in its workspace and the second beside its `.sfmr`, on a worker thread |
+| `close_cluster_patches` | write | Let go of the cluster patches open beside one reconstruction |
 
 **Camera images, intrinsics and points**
 
@@ -6145,9 +6145,9 @@ the op is an argument of the tool with no change here.
 | `sift_index.min_inliers` | integer, from 3 | `8` | the fewest of those keypoints whose matches in an image have to agree on one affine warp |
 
 Both sources are on by default, so a call that names neither asks the node's SIFT
-index as well as the geometry. The index is the one the node holds open
-([sift-index.md](sift-index.md)); the tool builds none and opens none. On a node
-that holds none, the run asks the geometry alone and its sentence says the index
+index as well as the geometry. The index is the one the workspace has of the node's
+images ([sift-index.md](sift-index.md)); the tool builds none. Where there is none, the
+run asks the geometry alone and its sentence says the index
 was not asked and why. A call with both `"geometry": { "enabled": false }` and
 `"sift_index": { "enabled": false }` leaves no source on and is refused.
 
@@ -6247,7 +6247,7 @@ of the op's values schema:
               "source_disagreements": 0,
               "added_moved": 9, "largest_move_px": 2.4, "refused_at_edge": 12,
               "added_sift_index_moved": 1, "largest_sift_index_move_px": 3.1,
-              "sift_index_skipped": "not_built",   // the node holds no SIFT index
+              "sift_index_skipped": "not_built",   // the workspace has no index of its images
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
 
@@ -6488,7 +6488,7 @@ the commit naming the point it wrote. So `undo`, `redo` and `jump_to_version`
 need no bench variant: the history they walk already holds the bench steps, and
 `get_reconstruction_history` lists them among the rest. The sentence is the
 **step's own**: a step that sets something else off -- putting the first item
-on a bench opens the node's SIFT index, which writes a row after the step's --
+on a bench finds the node's SIFT index, which writes a row after the step's --
 writes that row as the viewer rather than as the caller, and the reply skips the
 viewer's rows ([bench.md](bench.md) § "The wire"). It skips `Selection` rows for
 the same reason: a commit selects the point it wrote
@@ -7157,19 +7157,21 @@ split's does.
 
 **Four of the forty-four are about the index files**, the node's SIFT index and
 its cluster patches, which are the node's rather than any track's:
-`open_index_files` opens both, those a build wrote or a `sift_index_path` and a
-`cluster_patches_path` of the caller's, refusing an index that is not of the
-node's images; `build_index_files` builds the index out of the node's `.sift`
+`build_index_files` builds the index out of the node's `.sift`
 files and the cluster patches out of that index, the first in the node's workspace
-and the second beside its `.sfmr`, keeping the open index when the cluster patches
-are the file that is missing or out of date; `close_index_files` lets go of both;
-and `get_bench` reports them under `index_files`, with the path a build would
-write the cluster patches to even when none are open. None of the three pushes a
-version -- they are files, and nothing about the reconstruction or the bench moves
--- so `undo` has nothing to take back and the reply is the `index_files` object
-rather than a version. These are the only names the operation has on the wire: the
-names it had when it built the index alone are refused as unknown tools, with no
-alias, as `point_track` is (§ "`panel`").
+and the second beside its `.sfmr`, keeping the index that is there when the cluster
+patches are the file that is missing or out of date; `open_cluster_patches` opens the
+cluster patches, those a build wrote or a `cluster_patches_path` of the caller's;
+`close_cluster_patches` lets go of them; and `get_bench` reports them under
+`index_files`, with the path a build would write the cluster patches to even when none
+are open. None of the three pushes a version -- they are files, and nothing about the
+reconstruction or the bench moves -- so `undo` has nothing to take back and the reply
+is the `index_files` object rather than a version. No tool opens or closes a SIFT
+index: every step and reply that needs it finds it in the workspace
+([sift-index.md](sift-index.md) § "When it is looked for again"). These are the only
+names the operations have on the wire: the names they had before, `open_index_files`
+and `close_index_files` among them, are refused as unknown tools, with no alias, as
+`point_track` is (§ "`panel`").
 
 **One more of the family makes the `.sift` files the index files are read
 from**: `build_sift_files` builds every image's `.sift` file in the node's
@@ -7180,14 +7182,14 @@ viewer only, to sfmtool with its default options, and pushes the switch as a
 version once every file is built; the reply is the version, as every edit's
 is, with `changed: true` only then.
 
-**The reply says which state each file is in.** The index is `current` when one
-is open, since only an index of this node's images opens, and `none` otherwise; a
-search needs one open. The cluster patches are `current` when they are over this
-node's images in its order and were made from the index that is open, `stale` with
+**The reply says which state each file is in**, as they are on disk when it is made. The
+index is `current` when the workspace has one of this node's images, and `none`
+otherwise; a search needs one. The cluster patches are `current` when they are over this
+node's images in its order and were made from that index, `stale` with
 a `stale_reason` naming the first discrepancy when they are not, because any
 cluster-patches file that opens is adopted, and `none` when none is open
 ([sift-index.md](sift-index.md), [index-files.md](index-files.md)). The counts are
-`null` when nothing is open.
+`null` when there is no file.
 
 **`search_bench_track_descriptors` is the third way an observation reaches a
 track**, beside the pixel and the point, and the only one that proposes several

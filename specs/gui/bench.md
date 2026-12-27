@@ -389,13 +389,13 @@ impl AppState {
 impl AppState {
     pub(crate) fn sift_index(&self, id: ReconId) -> Option<&SiftIndex>;
     pub(crate) fn sift_index_state(&self, id: ReconId) -> IndexFileState;
-    /// Open the node's index files if they are there and nothing has looked
-    /// yet, re-derive their states when a version has moved the image set,
-    /// and remember the look either way.
+    /// Look for the node's index files: a panel's each frame, and a step's
+    /// that reads them as it starts.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
-    pub(crate) fn open_index_files(&mut self, id: ReconId, sift_index: Option<PathBuf>,
-                                    cluster_patches: Option<PathBuf>) -> Result<(), String>;
-    pub(crate) fn close_index_files(&mut self, id: ReconId) -> Result<(), String>;
+    pub(crate) fn look_for_index_files(&mut self, id: ReconId);
+    pub(crate) fn open_cluster_patches(&mut self, id: ReconId, path: Option<PathBuf>)
+        -> Result<(), String>;
+    pub(crate) fn close_cluster_patches(&mut self, id: ReconId) -> Result<(), String>;
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
     pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
 }
@@ -1457,8 +1457,8 @@ searches. **An index file is handed over only when it is `current`**
 ([`index-files.md`](index-files.md)). One that is missing, and stale cluster
 patches, are left out, and the member that reads it refuses and names what it
 lacked; the transfer and sweep members read neither and run as usual. The node's
-files are opened on sight and re-judged when the run starts
-(`refresh_index_files`), so the states it reads are the node's as it stands.
+files are looked for and judged again when the run starts
+(`look_for_index_files`), so the states it reads are the node's as it stands.
 
 **The track arrives with its bitmap.** `build_track_at_pixel` renders the
 patch bitmap and colour where the track stands before it returns
@@ -1897,9 +1897,9 @@ when the focused item was already what the call asked for.
 //
 // The index files, which are the node's rather than any track's, and the
 // search through its SIFT index, which is one observation's.
-// open_index_files               { "reconstruction_label": "bull" }
 // build_index_files              { "reconstruction_label": "bull" }
-// close_index_files              { "reconstruction_label": "bull" }
+// open_cluster_patches           { "reconstruction_label": "bull" }
+// close_cluster_patches          { "reconstruction_label": "bull" }
 // search_bench_track_descriptors  { "reconstruction_label": "bull", "observation": 0 }
 //
 // The other search, which asks the reconstruction's geometry rather than an
@@ -2114,12 +2114,12 @@ through the counts for whichever row is new. So `undo`, `redo` and
 bench steps.
 
 **The three index-files tools push no version.** The index files are files and not
-part of the value, so `open_index_files`, `build_index_files` and
-`close_index_files` change neither the reconstruction nor the bench, and their
+part of the value, so `build_index_files`, `open_cluster_patches` and
+`close_cluster_patches` change neither the reconstruction nor the bench, and their
 reply is the `index_files` object -- per file its path, its state, its counts, and
 for the cluster patches the sentence saying why they are stale -- rather than a
 version. `get_bench` reports the same object under `index_files`; its paths are
-spelled in one convention, the platform's own. A search with no index open is
+spelled in one convention, the platform's own. A search with no index is
 refused with what makes one ([`sift-index.md`](sift-index.md),
 [`index-files.md`](index-files.md)). The search itself is an ordinary bench step
 and answers as one.
@@ -2278,7 +2278,7 @@ point's exact projection and a photograph cached for every image:
 - a descriptor search of a track-stage track fails, naming the image, where the
   photograph of an image it found cannot be read, and runs where one it neither
   found nor aligns to cannot;
-- a descriptor search with no index open starts no task and writes one failed
+- a descriptor search with no index starts no task and writes one failed
   row naming the row that would give it one, and an index build on a node with
   no `.sift` files is refused the same way;
 - a fit's **version label** names the item and then says which representation

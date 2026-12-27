@@ -391,9 +391,11 @@ feature settings and `feature_prefix_dir` that the reconstruction records
 ([kdf-file-format.md](../formats/kdf-file-format.md#sift-references-and-descriptor-origins)).
 It does not record the reconstruction.
 
-**When it is looked for.** Each look computes the key from the `.sift` files on disk.
-The viewer looks again when a version changes a digest of `feature_prefix_dir` and the
-image names, which reads no file.
+**When it is looked for.** Each run from Python computes the key from the `.sift` files
+on disk. The viewer holds what its last look came to, with the lengths and modification
+times it saw, and reads again only what has changed. It looks at every `.sift` file when
+a step that reads the index starts, and at the index file alone in each frame
+([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)).
 
 **Who builds it, and when.** Only the viewer's *Build Index Files* builds it, when
 a person or an MCP client asks. No `sfm` command builds one, and no run of an op
@@ -401,10 +403,10 @@ does. A Python script can write a `.kdf` at any path with `write_kdf`.
 
 **Who opens it.**
 
-- **The viewer** opens the file when it first draws the node, and holds a
-  `LazyKdForestU8` per node in `AppState::sift_indexes`. Two nodes with one index
-  file open it twice. *Open...* takes a file from any path whose own key is the
-  node's. The keypoints are read again for each run.
+- **The viewer** opens the file when it first looks for the node's index, and holds a
+  `LazyKdForestU8` per node in `AppState::sift_indexes`, as a cache of the look and not
+  as a state that a person sets. Two nodes with one index
+  file open it twice. The keypoints are read again for each run.
 - **Python** looks for the file, opens it and reads the keypoints on every run
   ([`ops/sift_index.rs`](../../crates/sfmtool-py/src/ops/sift_index.rs)), so a
   chain of `sfm xform` with two steps that read the index does all of this twice.
@@ -439,10 +441,10 @@ file that `sfm match --cluster` wrote, while this build makes the clusters itsel
 from the index.
 
 **What makes it stale.** Its image table must be the node's, row for row, and the
-content hash of the index that it records must be that of the index the node holds
-open
+content hash of the index that it records must be that of the index the workspace has
+of the node's images
 ([gui/index-files.md](../gui/index-files.md#when-the-cluster-patches-are-stale)).
-With no index open it is stale. The settings and the photographs are not compared,
+With no index it is stale. The settings and the photographs are not compared,
 so a file made with other settings by an earlier release reads as current. A file
 that the command line made records no index hash and reads as stale.
 
@@ -550,12 +552,10 @@ A `.sift` file extracted again is not a reason: the run finds or builds
 the index of the files as they are now. A `.sift` file that is there and cannot be
 read fails the run, since the key cannot be computed without it.
 
-In the viewer, a run today uses the index the node holds, which is not looked for
-again when a `.sift` file changes on disk, and a node whose index a person closed
-answers `NotBuilt` though the workspace may have one. The cache would notice the change
-([Identity and staleness](#identity-and-staleness)), so a run could build another
-index while the Scene tree row still names the old one. The row should then take
-its state from the cache when the run ends.
+In the viewer, a run looks for the index in the workspace as it runs, as a run from
+Python does, so the two agree
+([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)). The cache would
+make that look for both.
 
 ### Progress
 
@@ -1105,7 +1105,8 @@ for such a file nor write one, so no file has two homes. The Python functions th
 take `cluster_patches_path=` stay as they are too.
 
 What the ruling leaves open is whether a person can still give a node a file of
-their own with *Open...* on the *Cluster Patches* row. A file that the command
+their own, as *Open...* on the *Cluster Patches* row does today
+([proposed](#menu-entries-to-remove) to go with the move). A file that the command
 line made opens as stale today, so *Resect Image* refuses it.
 [hand-driven-reconstruction.md § 2](hand-driven-reconstruction.md#2-a-reconstructions-clusters-file)
 proposes the opposite, a clusters file that the person chooses for each node and
@@ -1486,13 +1487,13 @@ every step that reads the files can build them.
 | *Build Index Files*, or *Rebuild Index Files* | the same | `build_index_files` | `Operation::BUILD_INDEX_FILES` |
 
 Track View's row menu offers the two builds in place of *Find matches by SIFT
-query* where the node has no index open. It would always offer the search. The
+query* where the node has no index. It would always offer the search. The
 sentences that send a person to the entries, such as *Resect Image*'s refusal, go
 with them
 ([gui/index-files.md](../gui/index-files.md#naming-the-first-missing-step)).
 
 Four points follow from the removal or were not part of the question, and the first
-three are [open questions](#open-questions):
+two are [open questions](#open-questions):
 
 - **The switch to `sfmtool`** changes the reconstruction's record, as a version
   that can be undone. For a reconstruction made with COLMAP's or OpenCV's features
@@ -1500,9 +1501,19 @@ three are [open questions](#open-questions):
   removing the entry leaves none unless the switch stays as an edit of its own.
 - **Preparing in advance.** A person can start the builds today and work on while
   they run. Without the entries the first step that needs the index waits for it.
-- ***Open...*** on the two rows and ***Close Index Files***, with the MCP tools
-  `open_index_files` and `close_index_files`, build nothing. The draft keeps them
-  until the maintainer says otherwise.
+- **Opening and closing a file by hand.** Nobody opens or closes the SIFT index. The
+  maintainer ruled on 2026-12-26: "We will want to remove the idea of having the index
+  file open or closed. Just the cache in the workspace. Later we might add a way to run
+  operations with specific indexes, but probably as an operation input not a retained
+  state". This is built: the *SIFT Index* row has no *Open...*, no MCP tool opens or
+  closes an index, and every step finds the workspace's
+  ([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)). A way to run
+  an operation with a specific index would come later, as an input of the operation.
+  The cluster patches still have *Open...* and *Close Cluster Patches* on their row, with
+  `open_cluster_patches` and `close_cluster_patches` in MCP, because they are looked for
+  by a name beside the `.sfmr` and not by a key. **Proposed, and not part of the
+  ruling's words:** those go in the same way in [step 8](#migration), when the cluster
+  patches move to the workspace.
 - **Writing again what is there.** *Build SIFT Files* also replaces a `.sift` file
   older than its photograph, and *Rebuild Index Files* a damaged index. For the
   first, `sfm sift --extract` remains, and for the second, deleting the file.
@@ -1610,7 +1621,7 @@ learn of reconstructions.
 
 | Surface | Today | Proposed |
 |---------|-------|----------|
-| Viewer | one `PhotographCache` for the application, and an open index per node | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
+| Viewer | one `PhotographCache` for the application, and per node what the last look for its index came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
 | MCP | the viewer's | the viewer's |
 | `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own; each run looks for the index | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
 | `sfm xform` | one `PhotographCache`, made for the first step that reads photographs; each step looks for the index | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
@@ -1629,8 +1640,8 @@ application's photograph cache, which is the same as keeping one, since it holds
 nothing else. Once it holds an index, the application has to keep one per
 workspace. A node would keep the key of its images and the state that its row
 shows, `none` or `current`, and `SiftIndex::forest` would move into the cache.
-*Open...* takes a `.kdf` from any path whose [own key](#the-key) is the node's,
-and refuses any other, which could stay. `none` then means that no run has needed
+No node holds an index that a person chose
+([decided](#menu-entries-to-remove)). `none` then means that no run has needed
 an index yet. The *Cluster Patches* row would show `none` or `current` in the same
 way, from the [key](#the-key-of-the-cluster-patches) of the node's cluster
 patches. `AppState::sift_cache`, keyed by a node's image, could be a later kind of
@@ -1712,7 +1723,9 @@ Each step is one PR and leaves every surface working.
    writes the file through the cache, and *Resect Image*, *Create Track Here* and
    *Find Nearby Tracks* look for it at the key's path, so that none of them looks
    where the build does not write. A missing file is still answered as today: the
-   first refuses, and the others leave out the source. The staleness test
+   first refuses, and the others leave out the source. *Open...* and *Close Cluster
+   Patches*, with their two MCP tools, go here too, as they did for the SIFT index
+   ([proposed](#menu-entries-to-remove)). The staleness test
    goes, `sfm ws upgrade` skips `.sfm-cluster-patches/`, and `.gitignore` lists it.
    This needs step 4.
 9. ***Resect Image* on a worker**, as an op that takes the cluster patches from the
@@ -1848,7 +1861,7 @@ What tests cover of the key, the directory and the look for a file is in
 - **How many open indexes does a workspace keep**, and what closes one? Today
   closing a node closes its index, unless a run still holds it. An index that
   several nodes share could close with the last of them, or stay until the bound
-  drops it. *Close Index Files* on one node raises the same question.
+  drops it.
 - **Is a shared budget wanted from the start?** The proposal is separate
   budgets, reported together.
 - **Does `images=` stay on `sfmtool.ops`?**
@@ -1867,11 +1880,6 @@ What tests cover of the key, the directory and the look for a file is in
   proposal is `sfm ws clean [PATH] [--dry-run]`, which deletes the indexes and cluster
   patches that no `.sfmr` file of the workspace uses and the orphan mip level files
   ([Growth and cleanup](#growth-and-cleanup)).
-- **Do *Open...* and *Close Index Files* stay?** On the *SIFT Index* row *Open...*
-  takes only a file whose key is the node's, and *Close Index Files* keeps the node
-  without an index until a person opens or builds one
-  ([gui/sift-index.md](../gui/sift-index.md#opening-and-closing-by-hand)). A run
-  that finds its index in the cache would ignore both, unless the cache is told.
 - **Is *Resect Image* an op or a background task of its own?** The proposal is an op.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
   by `sfm cluster-patches` with other settings

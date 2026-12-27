@@ -264,7 +264,7 @@ impl AppState {
     /// patches again too. The panels' caches are dropped by the frame, which
     /// reads the node off `Polled::installed`.
     pub(crate) fn sift_files_built(&mut self, id: ReconId) {
-        self.sift_index_sources_built(id);
+        self.look_for_index_files(id);
     }
 }
 

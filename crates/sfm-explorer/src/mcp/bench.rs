@@ -51,8 +51,9 @@ use crate::state::AppState;
 // ── The two reads ───────────────────────────────────────────────────────
 
 /// `get_bench`: the node's bench, as the Scene tree's Bench group.
-pub(super) fn get_bench(state: &AppState, label: &str) -> JsonReply {
+pub(super) fn get_bench(state: &mut AppState, label: &str) -> JsonReply {
     let id = resolve_reconstruction(state, Some(label))?;
+    state.look_for_index_files(id);
     let bench = state
         .bench(id)
         .ok_or_else(|| ToolError::new(crate::state::NOT_LOADED))?;
@@ -117,7 +118,10 @@ pub(super) fn get_bench(state: &AppState, label: &str) -> JsonReply {
 /// against -- and `path` is the file. For the cluster patches it is the node's
 /// own path when nothing is open, so an agent can see where a build would put
 /// one. The SIFT index's name depends on what the `.sift` files hold when a
-/// build reads them, so its path is null until one is open.
+/// build reads them, so its path is null while there is none.
+///
+/// It reports what the last look came to, so a reply calls
+/// [`AppState::look_for_index_files`] before it.
 pub(super) fn index_files(state: &AppState, id: ReconId) -> Value {
     let index = state.sift_index(id);
     let patches = state.cluster_patches(id);
@@ -1488,27 +1492,31 @@ pub(super) fn search_bench_track_geometry(
     }
 }
 
-/// `open_index_files`: the node's index files, or files of the caller's
-/// naming, adopted for one node.
+/// Look for the index files of every loaded reconstruction, for a reply that
+/// lists them all.
+pub(super) fn look_for_every_index(state: &mut AppState) {
+    let ids: Vec<ReconId> = state.scene.iter().map(|node| node.id).collect();
+    for id in ids {
+        state.look_for_index_files(id);
+    }
+}
+
+/// `open_cluster_patches`: the node's cluster patches, or a file of the
+/// caller's naming, adopted for one node.
 ///
 /// Not an edit and not a version: nothing about the reconstruction or the
-/// bench moves. So the reply is the files rather than a version, and there is
-/// nothing for `undo` to take back. A SIFT index that is not of this node's
-/// images is refused. A cluster-patches file that is not this node's opens all
-/// the same and reports `state: "stale"` with the sentence saying why.
-pub(super) fn open_index_files(
+/// bench moves. So the reply is the index files rather than a version, and
+/// there is nothing for `undo` to take back. A file that is not this node's
+/// opens all the same and reports `state: "stale"` with the sentence saying
+/// why.
+pub(super) fn open_cluster_patches(
     state: &mut AppState,
     label: &str,
-    sift_index: Option<&str>,
-    cluster_patches: Option<&str>,
+    path: Option<&str>,
 ) -> JsonReply {
     let id = resolve_reconstruction(state, Some(label))?;
     state
-        .open_index_files(
-            id,
-            sift_index.map(std::path::PathBuf::from),
-            cluster_patches.map(std::path::PathBuf::from),
-        )
+        .open_cluster_patches(id, path.map(std::path::PathBuf::from))
         .map_err(ToolError::new)?;
     Ok(json!({
         "reconstruction_label": node_label(state, id),
@@ -1516,10 +1524,11 @@ pub(super) fn open_index_files(
     }))
 }
 
-/// `close_index_files`: both files let go of, left where they are.
-pub(super) fn close_index_files(state: &mut AppState, label: &str) -> JsonReply {
+/// `close_cluster_patches`: the file let go of, left where it is.
+pub(super) fn close_cluster_patches(state: &mut AppState, label: &str) -> JsonReply {
     let id = resolve_reconstruction(state, Some(label))?;
-    state.close_index_files(id).map_err(ToolError::new)?;
+    state.close_cluster_patches(id).map_err(ToolError::new)?;
+    state.look_for_index_files(id);
     Ok(json!({
         "reconstruction_label": node_label(state, id),
         "index_files": index_files(state, id),

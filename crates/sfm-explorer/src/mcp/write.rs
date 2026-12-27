@@ -205,6 +205,7 @@ pub(super) fn set_reconstruction_display(
     let solo = state.solo;
     // Read before the mutable walk below: the entry carries the node's search
     // files, which live on `AppState`, and the walk holds the scene.
+    state.look_for_index_files(id);
     let index = super::bench::index_files(state, id);
     // One entry per field the call *changed*, in the same words the Scene
     // panel's own eyes and tint use: a `set_reconstruction_display` naming four
@@ -297,6 +298,7 @@ pub(super) fn solo_reconstruction(state: &mut AppState, label: Option<&str>) -> 
         }
         None => state.set_solo(None),
     }
+    super::bench::look_for_every_index(state);
     Ok(json!({
         "solo": state.solo.and_then(|id| render::label_of(state, id)),
         "scene": state

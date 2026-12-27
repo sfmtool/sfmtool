@@ -174,17 +174,18 @@ on the worker it
    reads reached their pixels ([../bench.md](../bench.md) § "The two steps
    that read photographs").
 
-**The SIFT index is the one the node holds open**
-([../sift-index.md](../sift-index.md)), as it stands when the job is made. A node
-with an index open gives the run its forest, and the worker reads every image's
-`.sift` keypoints for it (`read_sift_index_keypoints`), where a file that cannot
-be read fails the run. A node with none gives the run the reason
+**The SIFT index is the one the workspace has of the node's images**, looked for on the
+worker as the run runs, after the decode
+([../sift-index.md](../sift-index.md#when-it-is-looked-for-again)), so a run that waited
+behind a build of that index asks it. Where there is one the worker reads every image's
+`.sift` keypoints for it (`read_sift_index_keypoints`). A `.sift` file or an index file
+that cannot be read fails the run. Where there is none the run is given the reason
 (`SiftIndex::Absent`): `NoFeatures` where no image has a `.sift` file, else
-`NotBuilt`, which is also what a node whose index was closed gives. This is not a
+`NotBuilt`. This is not a
 refusal, the run asks the geometry alone, and the sentence says the index was not
 asked and why. With the geometry switched off as well, such a run asks no source
-and changes nothing. The job builds no index and opens no index file; with the
-index's source switched off it does not look at the node's index and reads no
+and changes nothing. The job builds no index; with the
+index's source switched off it does not look for one and reads no
 keypoints.
 
 The bar splits 1 : 9 between the decode and the rest. The job answers with

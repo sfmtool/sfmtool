@@ -1359,40 +1359,21 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     assert_eq!(added["provenance"]["kind"], json!("search"), "{track}");
     assert!(added["provenance"]["inliers"].is_number(), "{track}");
 
-    // Opening the same file again by path is the same index, and pushes no
-    // version: the index files are files, not a value.
+    // The cluster patches are let go of and opened again, and the index is in
+    // the reply throughout: it is found, whatever is open. No version: the
+    // index files are files, not a value.
     let before = state.node(id).expect("loaded").history.versions().len();
-    let opened = call(
-        &mut state,
-        &mut viewer,
-        "open_index_files",
-        json!({ "reconstruction_label": label, "sift_index_path": path }),
-    );
-    let files = &opened["index_files"];
-    assert_eq!(files["sift_index"]["state"], json!("current"), "{opened}");
-    assert_eq!(
-        files["cluster_patches"]["state"],
-        json!("current"),
-        "{opened}"
-    );
-    assert_eq!(
-        state.node(id).expect("loaded").history.versions().len(),
-        before,
-        "the index files are not a version"
-    );
-
-    // Closing lets go of both, and a second close is refused.
     let closed = call(
         &mut state,
         &mut viewer,
-        "close_index_files",
+        "close_cluster_patches",
         json!({ "reconstruction_label": label }),
     );
     let files = &closed["index_files"];
-    assert_eq!(files["sift_index"]["state"], json!("none"), "{closed}");
+    assert_eq!(files["sift_index"]["state"], json!("current"), "{closed}");
     assert_eq!(files["cluster_patches"]["state"], json!("none"), "{closed}");
     let command = tools::parse(
-        "close_index_files",
+        "close_cluster_patches",
         Some(
             &json!({ "reconstruction_label": label })
                 .as_object()
@@ -1403,15 +1384,15 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     .expect("a valid call");
     let error = refused(&mut state, &mut viewer, command);
     assert!(
-        error.to_string().contains("No index file is open"),
+        error
+            .to_string()
+            .contains("No cluster patches file is open"),
         "{error}"
     );
-
-    // Opening with no paths looks for the node's own files again.
     let reopened = call(
         &mut state,
         &mut viewer,
-        "open_index_files",
+        "open_cluster_patches",
         json!({ "reconstruction_label": label }),
     );
     let files = &reopened["index_files"];
@@ -1421,6 +1402,46 @@ fn the_index_files_and_the_search_are_on_the_wire() {
         json!("current"),
         "{reopened}"
     );
+    assert_eq!(
+        state.node(id).expect("loaded").history.versions().len(),
+        before,
+        "the index files are not a version"
+    );
+
+    // Each read of the files says what is on disk: features extracted again
+    // have no index, though no frame and no other call has asked.
+    {
+        let recon = state.node(id).expect("loaded").recon();
+        fixture::write_sift(
+            &recon.sift_path_for_image(2),
+            &recon.image_set.images[2].name,
+            &vec![vec![5u8; 128]; 3],
+            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
+        );
+    }
+    let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
+    let files = &scene["scene"][0]["index_files"];
+    assert_eq!(files["sift_index"]["state"], json!("none"), "{scene}");
+    assert_eq!(files["cluster_patches"]["state"], json!("stale"), "{scene}");
+}
+
+/// The tools and the argument that opened and closed a SIFT index are gone,
+/// with no name standing for them.
+#[test]
+fn no_tool_opens_or_closes_a_sift_index() {
+    let parse = |tool: &str, arguments: Value| {
+        let arguments = arguments.as_object().cloned().expect("an object");
+        tools::parse(tool, Some(&arguments)).map(|_| ())
+    };
+    let label = json!({ "reconstruction_label": "alpha" });
+    for tool in ["open_index_files", "close_index_files"] {
+        let error = parse(tool, label.clone()).expect_err("the tool is gone");
+        assert!(error.to_string().contains(tool), "{error}");
+    }
+    parse("open_cluster_patches", label).expect("its path can be left out");
+    let named = json!({ "reconstruction_label": "alpha", "sift_index_path": "a.kdf" });
+    let error = parse("open_cluster_patches", named).expect_err("it takes no index");
+    assert!(error.to_string().contains("sift_index_path"), "{error}");
 }
 
 /// `build_sift_files` over the wire: a node whose workspace definition names
@@ -1461,7 +1482,7 @@ fn build_sift_files_switches_and_builds_on_the_wire() {
 }
 
 /// `build_index_files` over the wire: a node with an index and no cluster
-/// patches gets its cluster patches from the index that is open, and the reply
+/// patches gets its cluster patches from the index that is there, and the reply
 /// is the handle an agent polls; once it lands both files read current.
 #[test]
 fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
@@ -1477,10 +1498,7 @@ fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
         .clone();
     let index_before = std::fs::read(fixture::index_of(dir.path())).expect("built");
     std::fs::remove_file(&patches).unwrap();
-    state.close_index_files(id).expect("both are open");
-    state
-        .open_index_files(id, None, None)
-        .expect("the index is still there");
+    state.close_cluster_patches(id).expect("they are open");
     let mut viewer = Viewer3D::new();
     viewer.panel_size = [1280, 720];
 
@@ -1534,17 +1552,17 @@ fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
 /// step's. The reply reads the log back for what the call did, so that row is
 /// the viewer's rather than the caller's, and the reply skips it.
 #[test]
-fn a_create_that_opens_the_default_index_still_reports_the_create() {
+fn a_create_that_finds_the_index_still_reports_the_create() {
     use crate::sift_index::tests as fixture;
 
-    // One session builds the index; a second opens the same workspace with
-    // nothing open yet, which is the state the first create meets.
+    // One session builds the index; a second opens the same workspace and has
+    // not looked for it yet, which is the state the first create meets.
     let dir = tempfile::tempdir().unwrap();
     let (_built, _, _) = fixture::searchable(dir.path());
     let (mut state, id) = fixture::state_in(dir.path());
     assert!(
         state.sift_index(id).is_none(),
-        "the fresh session has opened nothing yet"
+        "the fresh session has looked for nothing yet"
     );
     let label = state.node(id).expect("loaded").label.clone();
     let mut viewer = Viewer3D::new();
@@ -1562,15 +1580,15 @@ fn a_create_that_opens_the_default_index_still_reports_the_create() {
         report.starts_with("Put point") && report.contains(item),
         "the reply carries the step's own sentence: {made}"
     );
-    // The index really did open in the middle of it, and said so in a row of
-    // the viewer's own.
+    // The index really was found in the middle of it, and the viewer said so
+    // in a row of its own.
     assert!(state.sift_index(id).is_some());
-    let opened = state
+    let found = state
         .action_log
         .entries()
-        .find(|entry| entry.text.starts_with("Opened the SIFT index"))
-        .expect("the open wrote a row");
-    assert_eq!(opened.actor, crate::action_log::Actor::Viewer);
+        .find(|entry| entry.text.starts_with("Found the SIFT index"))
+        .expect("the look wrote a row");
+    assert_eq!(found.actor, crate::action_log::Actor::Viewer);
 }
 
 /// The geometry search over the wire: it needs no SIFT index, reports under an
@@ -1595,7 +1613,7 @@ fn search_bench_track_geometry_needs_no_index_and_reports_as_itself() {
         .expect("a list")
         .len();
 
-    // No index is open on this node, and the search answers all the same --
+    // This node has no index, and the search answers all the same --
     // which is the difference between it and search_bench_track_descriptors.
     let bench = call(
         &mut state,
@@ -1717,7 +1735,9 @@ fn a_search_with_no_index_is_refused_and_get_bench_names_the_default_path() {
     .expect("a valid call");
     let error = refused(&mut state, &mut viewer, command);
     assert!(
-        error.to_string().contains("No SIFT index is open"),
+        error
+            .to_string()
+            .contains("The workspace has no SIFT index"),
         "{error}"
     );
 

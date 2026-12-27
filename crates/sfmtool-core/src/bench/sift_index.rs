@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::expand_track_views::SiftIndexAbsent;
-use crate::features::kdforest::{ImageKeypoints, KdfError, KdfOpenOptions, LazyKdForestU8};
+use crate::features::kdforest::{ImageKeypoints, KdfError, LazyKdForestU8};
 use crate::progress::Progress;
 use crate::reconstruction::data::SfmrReconstruction;
 
@@ -42,14 +42,11 @@ pub struct FoundSiftIndex {
 /// The SIFT index of the images of `recon` that have a `.sift` file, or why
 /// its workspace has none.
 ///
-/// The file is the one [`SiftIndexKey::index_path`] names. It is opened
-/// without decoding a tree or a descriptor block. A file whose own contents
-/// give another key than its name ([`SiftIndexKey::of_index`]), such as a
-/// renamed one, is taken as missing, with a warning through `progress`.
-///
-/// The key is computed only where the workspace has the directory, so in a
-/// workspace without one this costs a stat per image at most. The key reads the
-/// metadata of each `.sift` file, which `progress` counts.
+/// It is [`SiftIndexKey::to_look_for`] and then [`SiftIndexKey::open_index`],
+/// and a caller that looks again and still has the key calls the second alone.
+/// In a workspace that has no index this costs a stat per image at most;
+/// otherwise it reads the metadata of each `.sift` file, which `progress`
+/// counts.
 ///
 /// ```no_run
 /// use sfmtool_core::bench::{find_sift_index, SiftIndexAbsent};
@@ -76,31 +73,12 @@ pub fn find_sift_index(
     recon: &SfmrReconstruction,
     progress: &Progress<'_>,
 ) -> Result<Result<FoundSiftIndex, SiftIndexAbsent>, KdfError> {
-    let images = recon.image_set.images.len();
-    if !(0..images).any(|image| recon.sift_path_for_image(image).is_file()) {
-        return Ok(Err(SiftIndexAbsent::NoFeatures));
-    }
-    if !recon.workspace_dir.join(SIFT_INDEX_DIR_NAME).is_dir() {
-        return Ok(Err(SiftIndexAbsent::NotBuilt));
-    }
-    let Some(key) = SiftIndexKey::of(recon, progress)? else {
-        return Ok(Err(SiftIndexAbsent::NoFeatures));
+    let key = match SiftIndexKey::to_look_for(recon, progress)? {
+        Ok(key) => key,
+        Err(absent) => return Ok(Err(absent)),
     };
-    let path = key.index_path(&recon.workspace_dir);
-    if !path.is_file() {
-        return Ok(Err(SiftIndexAbsent::NotBuilt));
-    }
-    let forest =
-        LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| naming(&path, e))?;
-    if SiftIndexKey::of_index(&forest) != Some(key) {
-        crate::progress_warn!(
-            progress,
-            "{} is not the SIFT index its name says, so it is not used. A build replaces it.",
-            path.display()
-        );
-        return Ok(Err(SiftIndexAbsent::NotBuilt));
-    }
-    Ok(Ok(FoundSiftIndex { path, key, forest }))
+    let found = key.open_index(&recon.workspace_dir, progress)?;
+    Ok(found.ok_or(SiftIndexAbsent::NotBuilt))
 }
 
 /// `error`, met reading the file at `path`, with the path in its message. It

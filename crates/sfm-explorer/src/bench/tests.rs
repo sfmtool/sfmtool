@@ -1605,7 +1605,7 @@ fn a_descriptor_search_seeds_a_candidate_at_the_warped_pixel_and_shape() {
 
     state
         .start_bench_descriptor_search(id, &label, 0, None, None)
-        .expect("an index is open and the image has keypoints");
+        .expect("there is an index and the image has keypoints");
     assert!(
         state.running_tasks().next().is_some(),
         "the search ran inline"
@@ -1689,7 +1689,7 @@ fn a_descriptor_search_reads_the_index_s_rows_by_image_name() {
     let search = |state: &mut AppState| {
         state
             .start_bench_descriptor_search(id, &label, 0, None, None)
-            .expect("an index is open and the image has keypoints");
+            .expect("there is an index and the image has keypoints");
         state.finish_background_tasks();
         let track = state.bench_track(id, &label).expect("on the bench").clone();
         let said = state.scene[0].history.current_version().label.clone();
@@ -1746,7 +1746,7 @@ fn a_descriptor_search_reads_the_photographs_of_what_it_found() {
         let before = versions(&state, id);
         state
             .start_bench_descriptor_search(id, &label, 0, None, None)
-            .expect("an index is open and the image has keypoints");
+            .expect("there is an index and the image has keypoints");
         state.finish_background_tasks();
         let rows = rows(&state);
         assert_eq!(rows.len(), 1, "{rows:?}");
@@ -1832,7 +1832,7 @@ fn a_geometry_search_needs_no_sift_index_and_finds_the_sighting_the_track_lacks(
     );
 }
 
-/// With no index open the gesture is refused in the caller's own hand, naming
+/// With no index the gesture is refused in the caller's own hand, naming
 /// the row that would give the node one, and starts no task.
 #[test]
 fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
@@ -1847,7 +1847,7 @@ fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
     let why = state
         .bench_search_refusal(id, &label, 0)
         .expect("nothing to search");
-    assert!(why.contains("No SIFT index is open"), "{why}");
+    assert!(why.contains("The workspace has no SIFT index"), "{why}");
     let refusal = state
         .start_bench_descriptor_search(id, &label, 0, None, None)
         .expect_err("the step asks the same question the menu does");

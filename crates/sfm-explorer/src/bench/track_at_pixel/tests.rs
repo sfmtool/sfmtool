@@ -494,7 +494,7 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
     assert!(
         entry
             .text
-            .contains("No SIFT index is open, so the constellation member had nothing to read.")
+            .contains("The workspace had no SIFT index of these images when the run started, so the constellation member had nothing to read.")
             && entry.text.contains(
                 "No cluster patches file is open, so the clusters member had nothing to read."
             ),

@@ -1818,8 +1818,8 @@ does not change.
     pushes a switch of the definition to the `sfmtool` tool
     ([`sift_files.rs`](../../crates/sfm-explorer/src/sift_files.rs)). A task
     that pushes a version locks its node.
-  - Build Index Files pushes no version ("Neither building nor opening nor
-    closing is a version", [gui/sift-index.md](../gui/sift-index.md)). Its
+  - Build Index Files pushes no version ("Building is not a version",
+    [gui/sift-index.md](../gui/sift-index.md)). Its
     job reads the node's image names and `.sift` files from the version at
     the cursor when it is queued (`BuildPlan::of` in
     [`sift_index.rs`](../../crates/sfm-explorer/src/sift_index.rs)), and the
@@ -2230,7 +2230,7 @@ One op at a time, each step leaving every surface working:
    the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
    on every surface. `start_op` prepares the photographs of an op that declares
    them, decoding under the task's progress with the node's photograph cache, and
-   gives an op that reads the SIFT index the one the node holds open, or why there
+   gives an op that reads the SIFT index the one its workspace has, or why there
    is none; the viewer's start function, job, gate and sentence of each of the two,
    the settings dialog of Expand All Track Views, for which the shared one serves,
    and their `Command` variants in MCP are gone; every run that finishes pushes a

@@ -11,9 +11,12 @@
 //! ([`crate::index_files`]), with the defaults of the two CLI steps that make
 //! one from the command line: `sfm match --cluster`'s background-floor
 //! clustering, run over the index, and `sfm cluster-patches`' refinement. Like
-//! the index it is a node's, opened on sight when it is there and judged
-//! against the node as it stands, and its judgement also depends on the index:
-//! a cluster-patches file is current only beside the index it was built from.
+//! the index it is a node's and is judged against the node as it stands, and its
+//! judgement also depends on the index: a cluster-patches file is current only
+//! where the workspace's index of the node's images is the one it was built
+//! from. Unlike the index it can be opened from another path and closed
+//! ([`AppState::open_cluster_patches`], [`AppState::close_cluster_patches`]),
+//! because its own place is a name beside the `.sfmr` and not a key.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -54,7 +57,7 @@ pub(crate) const CLUSTER_PATCHES_FILE_SUFFIX: &str = "-cluster-patches.matches";
 
 /// The key under `matching_options` that records the content hash of the
 /// `.kdf` the clusters were made from, which is what says whether a file was
-/// built from the index open beside the node.
+/// built from the index of the node's images.
 pub(crate) const INDEX_HASH_OPTION: &str = "index_content_xxh128";
 
 /// `sfm match --cluster`'s background rank, `--cluster-d`.
@@ -119,8 +122,8 @@ struct Judged {
     serial: u64,
     /// The node's image set, as [`image_fingerprint`] digests it.
     node_images: u64,
-    /// The index the node held open: its path and its content hash. `None` when
-    /// it held none.
+    /// The SIFT index of the node's images: its path and its content hash.
+    /// `None` when there was none.
     index: Option<(PathBuf, String)>,
 }
 
@@ -138,7 +141,7 @@ pub(crate) fn cluster_patches_path(node: &SceneNode) -> Option<PathBuf> {
     Some(path.with_file_name(name).components().collect())
 }
 
-/// The index facts a verdict is judged against, read off what is open.
+/// The index facts a verdict is judged against.
 fn index_key(index: Option<&SiftIndex>) -> Option<(PathBuf, String)> {
     index.map(|index| {
         (
@@ -149,11 +152,11 @@ fn index_key(index: Option<&SiftIndex>) -> Option<(PathBuf, String)> {
 }
 
 /// Why the file `path` describes is not the cluster patches of `recon` as it
-/// stands with `index` open beside it, or `None` when it is.
+/// stands, `index` being the SIFT index of its images, or `None` when it is.
 ///
 /// The tests are in the order the sentence is chosen by: what the file is,
 /// then whether its images are the node's, then whether it was made from the
-/// index that is open. The file's images are compared row for row in the
+/// index. The file's images are compared row for row in the
 /// node's order, because a cluster member names an image by its row.
 fn staleness(
     path: &Path,
@@ -193,8 +196,8 @@ fn staleness(
     };
     let Some(index) = index else {
         return Some(format!(
-            "No SIFT index is open beside this reconstruction, so nothing says {shown} was \
-             made from its features."
+            "No SIFT index of this reconstruction's images was found, so nothing says {shown} \
+             was made from its features."
         ));
     };
     if index.forest.content_xxh128() != recorded {
@@ -268,27 +271,84 @@ impl AppState {
             self.cluster_patches.insert(id, None);
             return;
         };
-        // The viewer's row, for the reason the index's lazy open is.
+        // The viewer's row, for the reason a look for the index writes its own.
         let standing = self.action_log.actor();
         self.action_log.set_actor(Actor::Viewer);
-        if let Err(why) = self.open_cluster_patches(id, path) {
+        if let Err(why) = self.adopt_cluster_patches(id, path) {
             self.cluster_patches.insert(id, None);
             self.action_log.fail(Kind::Bench, why);
         }
         self.action_log.set_actor(standing);
     }
 
-    /// Open `path` as `id`'s cluster-patches file, and say so in the Action
-    /// Log.
+    /// Open the file at `path` as `id`'s cluster-patches file, or with no path
+    /// the one beside its `.sfmr`, judged against the SIFT index the workspace
+    /// has now.
+    ///
+    /// Opening again is how a person asks about a cluster-patches file that
+    /// changed on disk under a running viewer, since the viewer does not watch
+    /// it. Refused when there is no file or it does not open, which leaves what
+    /// was open open, unless that was the same file.
+    pub(crate) fn open_cluster_patches(
+        &mut self,
+        id: ReconId,
+        path: Option<PathBuf>,
+    ) -> Result<(), String> {
+        let node = self
+            .node(id)
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+        let label = node.label.clone();
+        let path = match path {
+            Some(path) => crate::sift_index::normalized(&path),
+            None => match cluster_patches_path(node) {
+                Some(path) => path,
+                None => return Err(crate::index_files::unsaved_refusal(node)),
+            },
+        };
+        self.look_for_sift_index(id);
+        let opened = if path.is_file() {
+            self.adopt_cluster_patches(id, path.clone())
+        } else {
+            Err(format!(
+                "No cluster patches file of {label} is at {}.",
+                path.display()
+            ))
+        };
+        if opened.is_err() && self.cluster_patches(id).is_some_and(|f| f.path == path) {
+            self.cluster_patches.insert(id, None);
+        }
+        opened
+    }
+
+    /// Let go of `id`'s cluster-patches file, leaving it where it is.
+    ///
+    /// Remembered, so the next frame that draws the rows does not open it
+    /// again; a build or [`Self::open_cluster_patches`] does. Refused when none
+    /// is open.
+    pub(crate) fn close_cluster_patches(&mut self, id: ReconId) -> Result<(), String> {
+        let node = self
+            .node(id)
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+        let label = node.label.clone();
+        let Some(file) = self.cluster_patches(id) else {
+            return Err(format!("No cluster patches file is open beside {label}."));
+        };
+        let path = file.path.display().to_string();
+        self.cluster_patches.insert(id, None);
+        self.action_log.record(
+            Kind::Bench,
+            format!("Closed the cluster patches of {label}: {path}"),
+        );
+        Ok(())
+    }
+
+    /// Read `path` as `id`'s cluster-patches file and hold it, and say so in
+    /// the Action Log.
     ///
     /// **A file that opens is adopted**, current or stale: the
     /// row says which, and why a stale one will not do. The path is kept
     /// spelled with this platform's separator, as an index's is.
-    pub(crate) fn open_cluster_patches(
-        &mut self,
-        id: ReconId,
-        path: PathBuf,
-    ) -> Result<PathBuf, String> {
+    fn adopt_cluster_patches(&mut self, id: ReconId, path: PathBuf) -> Result<(), String> {
         let path = crate::sift_index::normalized(&path);
         let file = self.load_cluster_patches(id, path)?;
         let label = self.node(id).map(|n| n.label.clone()).unwrap_or_default();
@@ -303,14 +363,13 @@ impl AppState {
                 file.path.display()
             ),
         };
-        let path = file.path.clone();
         self.cluster_patches.insert(id, Some(file));
         self.action_log.record(Kind::Bench, text);
-        Ok(path)
+        Ok(())
     }
 
     /// Re-derive the state of an open cluster-patches file when the node's
-    /// image set or the index open beside it has moved.
+    /// image set or the SIFT index of its images has moved.
     ///
     /// Reads no file: the facts the verdict needs were read at open, and the
     /// comparisons are over a few hundred names and one hash.

@@ -1429,6 +1429,9 @@ impl TrackBody {
             Some(why) => (Vec::new(), why.as_str()),
             None => (unpin_rows, why_not),
         };
+        if row_response.clicked_by(egui::PointerButton::Secondary) {
+            response.row_menu_opened = true;
+        }
         crate::context_menu::on_secondary_click(row_response).show(|ui| {
             if unpin_entry(ui, &unpin_label, !unpin_rows.is_empty(), why_not) {
                 response.unpin_verdicts = Some(unpin_rows.clone());
@@ -1476,10 +1479,10 @@ impl TrackBody {
                         ui.close();
                     }
                     let text = state.index_files_build_label(id);
-                    let hint = "No SIFT index is open. Build this reconstruction's index files, \
-                                its SIFT index in the workspace and its cluster patches beside \
-                                its .sfmr. Runs on a worker thread, and does not then run the \
-                                search.";
+                    let hint = "No SIFT index of this reconstruction's images was found. Build \
+                                its index files, the SIFT index in the workspace and the \
+                                cluster patches beside its .sfmr. Runs on a worker thread, and \
+                                does not then run the search.";
                     let refusal = state
                         .busy_refusal(id)
                         .or_else(|| state.index_files_home_refusal(id))

@@ -230,6 +230,9 @@ pub(crate) struct TrackBodyResponse {
     /// The *Surface Tiling Mode* box was cleared: end the sequence under way,
     /// if there is one (`AppState::stop_surface_tiling`).
     pub(crate) surface_tiling_off: bool,
+    /// A row's menu opened on this frame, so that the dock looks for the index
+    /// files its entries go by.
+    pub(crate) row_menu_opened: bool,
     /// A row's *Build SIFT Files* (or the switch and the build), offered
     /// directly above the index build.
     pub(crate) build_sift_files: bool,
@@ -478,8 +481,8 @@ pub(crate) struct TrackBody {
     /// can, as of the node it was last asked about.
     ///
     /// Cached rather than asked per frame: the question stats `.sift` paths
-    /// beside the workspace, and what it is a function of -- which of those
-    /// files exist -- is not something the viewer changes. The busy half of the
+    /// beside the workspace. It is asked again when a row's menu opens, which
+    /// is where it is shown. The busy half of the
     /// refusal is asked every frame, in front of this, because that one is free
     /// and does move.
     build_refusal: Option<(ReconId, Option<String>)>,
@@ -850,6 +853,10 @@ impl TrackBody {
         });
         ui.separator();
         moved.merge(self.show_table(ui, node.recon(), id, state, track, hover, response));
+        if response.row_menu_opened {
+            // Asked again on the next frame, which lays the menu out.
+            self.build_refusal = None;
+        }
         // A release applies what the drag left the boxes at. Painted by this
         // frame's value from the next frame on, which is the frame the dock
         // has applied it by.

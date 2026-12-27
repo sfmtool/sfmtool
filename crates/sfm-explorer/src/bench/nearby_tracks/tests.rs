@@ -410,7 +410,7 @@ fn the_reads_leave_the_find_its_share_of_the_bar() {
     assert_eq!(reported.counts_in("read .sift files"), []);
     ends_at(&reported, "read cluster patches", 0.5 + 0.5 * 4.0 / 9.0);
 
-    state.close_index_files(id).expect("a file is open");
+    state.close_cluster_patches(id).expect("they are open");
     let reported = run(&mut state);
     // The points source, the first stage after the decode, is a small part of
     // the find, so it ends short of where a share for the reads would.

@@ -527,22 +527,22 @@ fn cluster_patches_of_features_extracted_again_are_stale() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
         );
     }
-    state.open_index_files(id, None, None).expect("it opens");
+    state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
     let why = stale_reason(&state, id);
-    assert!(why.contains("No SIFT index is open"), "{why}");
+    assert!(why.contains("No SIFT index of this"), "{why}");
 
     let recon = state.node(id).expect("loaded").recon();
     sfmtool_core::bench::build_sift_index(recon, &Progress::none()).expect("it builds");
-    state.open_index_files(id, None, None).expect("both open");
+    state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     let why = stale_reason(&state, id);
     assert!(why.contains("other than"), "{why}");
 }
 
-/// A file made from an index other than the one open beside the node is stale,
-/// even when that index is current.
+/// A file made from an index other than the node's is stale, though the node
+/// has one.
 #[test]
 fn cluster_patches_from_another_index_are_stale() {
     let dir = tempfile::tempdir().unwrap();
@@ -565,9 +565,7 @@ fn cluster_patches_from_another_index_are_stale() {
     let recon = state.node(id).expect("loaded").recon();
     let built = sfmtool_core::bench::build_sift_index(recon, &Progress::none());
     let index = built.expect("the index is built again").path;
-    state
-        .open_index_files(id, Some(index.clone()), None)
-        .expect("the new index opens");
+    state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
     let why = stale_reason(&state, id);
@@ -575,21 +573,18 @@ fn cluster_patches_from_another_index_are_stale() {
     assert!(why.contains(&index.display().to_string()), "{why}");
 }
 
-/// With no index open there is nothing to say the file was made from the
+/// With no index there is nothing to say the file was made from the
 /// node's features.
 #[test]
-fn cluster_patches_with_no_index_open_are_stale() {
+fn cluster_patches_with_no_index_are_stale() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
     std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
-    state.close_index_files(id).expect("both are open");
-    state
-        .open_index_files(id, None, None)
-        .expect("the cluster patches are still there");
+    state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
     let why = stale_reason(&state, id);
-    assert!(why.contains("No SIFT index is open"), "{why}");
+    assert!(why.contains("No SIFT index of this"), "{why}");
 }
 
 /// A version that moves the image set re-derives the verdict, and one that
@@ -629,7 +624,7 @@ fn cluster_patches_over_other_images_are_stale_naming_the_first() {
         recon.image_set.images[0].name = "somewhere_else.jpg".into();
     }
     renamed
-        .open_index_files(other_id, None, Some(path.clone()))
+        .open_cluster_patches(other_id, Some(path.clone()))
         .expect("a file that opens is adopted whether or not it fits");
     assert_eq!(
         renamed.cluster_patches_state(other_id),
@@ -658,14 +653,14 @@ fn a_clusters_file_with_no_patches_section_is_stale() {
     sfmtool_matches_format::write_matches(&clusters_only, &data, 3).unwrap();
 
     state
-        .open_index_files(id, None, Some(clusters_only))
+        .open_cluster_patches(id, Some(clusters_only))
         .expect("it opens");
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
     let why = stale_reason(&state, id);
     assert!(why.contains("no cluster patches section"), "{why}");
 }
 
-// ── Opening on sight ────────────────────────────────────────────────────
+// ── The first look ──────────────────────────────────────────────────────
 
 /// A file that is not there is the ordinary state, not a refusal, and the look
 /// is remembered.

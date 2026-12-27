@@ -25,7 +25,7 @@ fn unbuilt(dir: &std::path::Path) -> (crate::state::AppState, crate::scene::Reco
 
 /// The entry reads *Build* on a node with neither file and *Rebuild* once
 /// either is there. The rebuild of two current files writes both again, each in
-/// its place, over the index that is open.
+/// its place, over the index that is there.
 #[test]
 fn the_build_entry_reads_build_then_rebuild() {
     let dir = tempfile::tempdir().unwrap();
@@ -42,7 +42,7 @@ fn the_build_entry_reads_build_then_rebuild() {
     let again = state.sift_index(id).expect("rebuilt");
     assert!(
         !Arc::ptr_eq(&again.forest, &first.forest),
-        "the open index was kept"
+        "the index was kept"
     );
     assert_eq!(again.path, first.path);
     assert_eq!(index_of(dir.path()), first.path);
@@ -73,7 +73,7 @@ fn one_build_makes_both_files_and_both_read_current() {
 }
 
 /// With a current index and no cluster patches, the build keeps the index and
-/// makes only the cluster patches, from the index that is open.
+/// makes only the cluster patches, from the index that is there.
 #[test]
 fn a_build_with_a_current_index_keeps_it_and_makes_the_cluster_patches() {
     let dir = tempfile::tempdir().unwrap();
@@ -81,10 +81,7 @@ fn a_build_with_a_current_index_keeps_it_and_makes_the_cluster_patches() {
     let patches = state.cluster_patches(id).expect("built").path.clone();
     let before = std::fs::read(index_of(dir.path())).unwrap();
     std::fs::remove_file(&patches).unwrap();
-    state.close_index_files(id).expect("both are open");
-    state
-        .open_index_files(id, None, None)
-        .expect("the index is there");
+    state.close_cluster_patches(id).expect("they are open");
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
     let job = state.build_index_files_job(id).expect("it can build");
@@ -124,9 +121,7 @@ fn a_build_after_the_features_changed_makes_both() {
                 .collect::<Vec<_>>(),
         );
     }
-    state
-        .open_index_files(id, None, None)
-        .expect("the cluster patches open again");
+    state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
 
@@ -431,22 +426,26 @@ fn an_undecodable_photograph_fails_the_cluster_half_naming_it() {
     );
 }
 
-/// Opening names a file that has to open, and closing has to have something
-/// to close.
+/// Opening cluster patches takes a file that is there and opens, and closing
+/// them has to have something to close.
 #[test]
 fn open_and_close_refuse_when_there_is_nothing_to_do() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path());
     let why = state
-        .open_index_files(id, None, None)
-        .expect_err("neither file is there");
-    assert!(why.contains("No index file of demo"), "{why}");
+        .open_cluster_patches(id, None)
+        .expect_err("the node's own file is not there");
+    let own = dir.path().join("demo-cluster-patches.matches");
+    let expected = format!("No cluster patches file of demo is at {}.", own.display());
+    assert_eq!(why, expected);
+    let broken = dir.path().join("broken.matches");
+    std::fs::write(&broken, b"not a .matches file").unwrap();
     let why = state
-        .open_index_files(id, Some(dir.path().join("missing.kdf")), None)
+        .open_cluster_patches(id, Some(broken))
         .expect_err("a named file has to open");
     assert!(why.starts_with("Cannot open"), "{why}");
-    let why = state.close_index_files(id).expect_err("nothing is open");
-    assert!(why.contains("No index file is open"), "{why}");
+    let why = state.close_cluster_patches(id).expect_err("none are open");
+    assert_eq!(why, "No cluster patches file is open beside demo.");
 }
 
 /// A file opened by a path spelled another way is kept spelled as the build
@@ -460,42 +459,25 @@ fn open_and_close_refuse_when_there_is_nothing_to_do() {
 fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
-    let built_index = state.sift_index(id).expect("built").path.clone();
     let built_patches = state.cluster_patches(id).expect("built").path.clone();
-    state.close_index_files(id).expect("both are open");
+    state.close_cluster_patches(id).expect("they are open");
 
-    let spelled = |path: &std::path::Path| {
-        std::path::PathBuf::from(format!(
-            "{}/./{}",
-            path.parent().expect("a directory").display(),
-            path.file_name().expect("a file").to_string_lossy()
-        ))
-    };
-    let index = spelled(&built_index);
-    let patches = spelled(&built_patches);
-    assert_ne!(index.as_os_str(), built_index.as_os_str());
+    let patches = std::path::PathBuf::from(format!(
+        "{}/./{}",
+        built_patches.parent().expect("a directory").display(),
+        built_patches.file_name().expect("a file").to_string_lossy()
+    ));
     assert_ne!(patches.as_os_str(), built_patches.as_os_str());
     state
-        .open_index_files(id, Some(index), Some(patches))
-        .expect("both open");
-    assert_eq!(
-        state.sift_index(id).expect("open").path.as_os_str(),
-        built_index.as_os_str()
-    );
+        .open_cluster_patches(id, Some(patches))
+        .expect("they open");
     assert_eq!(
         state.cluster_patches(id).expect("open").path.as_os_str(),
         built_patches.as_os_str()
     );
-    let rows: Vec<&str> = state
-        .action_log
-        .entries()
-        .rev()
-        .take(2)
-        .map(|entry| entry.text.as_str())
-        .collect();
-    let named = |path: &std::path::Path| format!("of demo: {}", path.display());
-    assert!(rows[1].contains(&named(&built_index)), "{rows:?}");
-    assert!(rows[0].contains(&named(&built_patches)), "{rows:?}");
+    let row = &state.action_log.entries().next_back().expect("a row").text;
+    let named = format!("of demo: {}", built_patches.display());
+    assert!(row.contains(&named), "{row}");
 }
 
 /// Every refusal that names the build as its remedy names the first step
@@ -582,51 +564,31 @@ fn the_remedy_names_the_first_missing_step() {
     );
 }
 
-/// Each row's *Open...* dialog opens in the directory of the file of its kind
-/// the node holds open. With none open, the SIFT Index row's opens in the
-/// workspace's index directory once there is one, and beside the node's
-/// `.sfmr` before that, where the Cluster Patches row's does; a node from no
-/// file names no directory.
+/// The Cluster Patches row's *Open...* dialog opens in the directory of the
+/// file that is open, and with none open beside the node's `.sfmr`. A node from
+/// no file names no directory.
 #[test]
-fn the_open_dialogs_start_where_the_files_are() {
+fn the_open_dialog_starts_where_the_file_is() {
     let dir = tempfile::tempdir().unwrap();
     let (state, id) = state_in(dir.path());
     let beside = Some(dir.path().to_path_buf());
-    assert_eq!(state.sift_index_dialog_directory(id), beside);
     assert_eq!(state.cluster_patches_dialog_directory(id), beside);
 
-    // Each file opened by hand from another directory moves its own row's
-    // dialog there and leaves the other's.
     let (mut state, id, _) = searchable(dir.path());
-    let indexes = Some(dir.path().join(".sfm-sift-indexes"));
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
-    let index = elsewhere.join("other.kdf");
-    std::fs::copy(&state.sift_index(id).expect("built").path, &index).unwrap();
     let patches = elsewhere.join("other.matches");
     std::fs::copy(&state.cluster_patches(id).expect("built").path, &patches).unwrap();
-    let directories = |state: &crate::state::AppState| {
-        [
-            state.sift_index_dialog_directory(id),
-            state.cluster_patches_dialog_directory(id),
-        ]
-    };
-    let elsewhere = Some(elsewhere);
     state
-        .open_index_files(id, Some(index), None)
+        .open_cluster_patches(id, Some(patches))
         .expect("the copy opens");
-    assert_eq!(directories(&state), [elsewhere.clone(), beside.clone()]);
-    state
-        .open_index_files(id, None, Some(patches))
-        .expect("the copy opens");
-    assert_eq!(directories(&state), [indexes.clone(), elsewhere]);
-    state.close_index_files(id).expect("both are open");
-    assert_eq!(directories(&state), [indexes, beside]);
+    assert_eq!(state.cluster_patches_dialog_directory(id), Some(elsewhere));
+    state.close_cluster_patches(id).expect("they are open");
+    assert_eq!(state.cluster_patches_dialog_directory(id), beside);
 
     let mut bare = crate::state::AppState::new();
     let demo = bare.append_node(crate::scene::SceneNode::demo(
         sfmtool_core::SfmrReconstruction::demo(16),
     ));
-    assert_eq!(bare.sift_index_dialog_directory(demo), None);
     assert_eq!(bare.cluster_patches_dialog_directory(demo), None);
 }

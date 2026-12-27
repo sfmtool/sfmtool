@@ -63,6 +63,9 @@ pub(crate) struct ImageBrowserResponse {
     /// entry. Carried out by the dock through the same path as the Scene
     /// tree's image-row menu.
     pub(crate) menu_action: Option<(usize, ImageMenuAction)>,
+    /// The image menu opened on this frame, so that the dock looks for the
+    /// index files its entries go by.
+    pub(crate) menu_opened: bool,
 }
 
 /// Where the image menu's entry `key` (one of [`crate::image_menu::ENTRIES`])
@@ -452,6 +455,7 @@ impl ImageBrowser {
             hovered_image: None,
             has_pointer: false,
             menu_action: None,
+            menu_opened: false,
         };
         #[cfg(test)]
         self.hits.clear();
@@ -1014,6 +1018,7 @@ impl ImageBrowser {
         let over = response.hovered_image.filter(|_| !pointer_in_minibar);
         if panel_response.clicked_by(egui::PointerButton::Secondary) {
             self.menu_image = over;
+            response.menu_opened = over.is_some();
         }
         if let Some(menu) = menu {
             let index = self.menu_image;

@@ -1349,7 +1349,7 @@ impl AppState {
         self.focus_put_item(image.recon, &report.label);
         // Putting something on the bench is the moment a search becomes
         // possible, so it is the moment to look for the index that would serve
-        // one. The look is remembered, so the second item costs nothing.
+        // one. What it found is held, so the second item costs one stat.
         self.refresh_index_files(image.recon);
         Ok(Seeded {
             label: report.label,
@@ -2560,7 +2560,7 @@ impl AppState {
     /// and put where the patch is found.
     ///
     /// **What the track, the index and the `.sift` file decide is decided
-    /// here**, in the caller's own hand: no index open, an observation with no
+    /// here**, in the caller's own hand: no index, an observation with no
     /// place in its photograph, an image whose keypoints cannot be read. The
     /// worker is left with the forest reads, and the decode and the searches of
     /// the photographs they find, which are the parts that can take a while.
@@ -2765,6 +2765,8 @@ impl AppState {
         radius_px: Option<f64>,
         min_inliers: Option<usize>,
     ) -> Result<Job, String> {
+        // As it is on disk now, not as a panel's last frame had it.
+        self.look_for_sift_index(id);
         if let Some(why) = self.bench_search_refusal(id, label, observation) {
             return Err(why);
         }
@@ -2776,7 +2778,7 @@ impl AppState {
         let image = ImageRef::new(id, row.image as usize);
         let index = self
             .sift_index(id)
-            .ok_or_else(|| "No SIFT index is open.".to_string())?
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?
             .handle();
         let keypoints = self.image_keypoints(image)?;
         let radius_px = match radius_px {

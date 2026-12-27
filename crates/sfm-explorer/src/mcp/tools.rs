@@ -909,9 +909,8 @@ pub(crate) fn parse(
             track: args.optional_string("track")?,
             observation: args.required_usize("observation")?,
         },
-        "open_index_files" => Command::OpenIndexFiles {
+        "open_cluster_patches" => Command::OpenClusterPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
-            sift_index_path: args.optional_string("sift_index_path")?,
             cluster_patches_path: args.optional_string("cluster_patches_path")?,
         },
         "build_sift_files" => Command::BuildSiftFiles {
@@ -920,7 +919,7 @@ pub(crate) fn parse(
         "build_index_files" => Command::BuildIndexFiles {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "close_index_files" => Command::CloseIndexFiles {
+        "close_cluster_patches" => Command::CloseClusterPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "get_choice_settings" => {

@@ -27,6 +27,7 @@ use super::{point_style_row_id, row_id, SceneGraphPanel};
 use crate::align::{AlignOptions, AlignSource};
 use crate::click::Click;
 use crate::image_menu::ImageMenuAction;
+use crate::index_files::IndexFileState;
 use crate::scene::{CameraRef, ImageRef, NodeTint, PointRef, PointStyle, SceneNode, TINT_PALETTE};
 use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::{AppState, CachedSiftFeatures};
@@ -4933,7 +4934,7 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    state.open_index_files(id, None, None).expect("it opens");
+    state.look_for_index_files(id);
 
     let (mut panel, ctx) = settled(&mut state);
     let texts = index_row_texts(&mut panel, &ctx, &mut state);
@@ -4943,18 +4944,110 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
     }
 }
 
-/// The SIFT Index row's menu carries the build, the open and the close, and
-/// the build reads *Rebuild* once there are files.
+/// The menus and the tooltips that go by a node's index files look for them as
+/// they open: a `.sift` file put back is not seen by a frame, and is seen by
+/// each of these. A frame that goes on showing one does not look again.
 #[test]
-fn the_sift_index_row_s_menu_offers_the_build_the_open_and_the_close() {
+fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = indexed(dir.path());
+    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
+    let aside = sift.with_extension("aside");
+    for (row, tooltip) in [
+        ("node_label", false),
+        ("image_0", false),
+        ("index_files_row", false),
+        ("sift_index", false),
+        ("cluster_patches", false),
+        ("sift_index", true),
+    ] {
+        // The open image list would push the Index Files rows out of view.
+        let (mut panel, ctx) = match row {
+            "image_0" => {
+                let (panel, ctx, _) = with_image_list(&mut state);
+                (panel, ctx)
+            }
+            _ => settled(&mut state),
+        };
+        std::fs::rename(&sift, &aside).unwrap();
+        state.look_for_index_files(id);
+        std::fs::rename(&aside, &sift).unwrap();
+        run_frame(&mut panel, &ctx, &mut state, Vec::new());
+        assert_eq!(state.sift_index_state(id), IndexFileState::None, "{row}");
+        if tooltip {
+            let name = on_the_index_label(&panel, id);
+            hover_texts_at(&mut panel, &ctx, &mut state, name);
+        } else {
+            open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
+        }
+        let now = state.sift_index_state(id);
+        assert_eq!(now, IndexFileState::Current, "{row}, tooltip {tooltip}");
+
+        // The frames that go on showing it do not look again, also while the
+        // pointer moves on the row.
+        std::fs::rename(&sift, &aside).unwrap();
+        for step in 0..3 {
+            let events = match tooltip {
+                true => {
+                    let at = on_the_index_label(&panel, id) + egui::vec2(step as f32, 0.0);
+                    vec![egui::Event::PointerMoved(at)]
+                }
+                false => Vec::new(),
+            };
+            run_frame(&mut panel, &ctx, &mut state, events);
+            let up = match tooltip {
+                true => panel.index_tooltip == Some(id),
+                false => egui::Popup::is_any_open(&ctx),
+            };
+            assert!(up, "{row}, tooltip {tooltip}: it closed");
+        }
+        std::fs::rename(&aside, &sift).unwrap();
+        let now = state.sift_index_state(id);
+        assert_eq!(
+            now,
+            IndexFileState::Current,
+            "{row}, tooltip {tooltip}: a second look"
+        );
+    }
+}
+
+/// The SIFT Index row's and the group row's menus carry the builds, reading
+/// *Rebuild* once there are files, and nothing that opens or closes a file:
+/// the index is found, and the cluster patches have a row of their own.
+#[test]
+fn the_sift_index_and_group_rows_offer_the_builds_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = indexed(dir.path());
+    for row in ["sift_index", "index_files_row"] {
+        // A panel of its own, so that no menu is open over the row.
+        let (mut panel, ctx) = settled(&mut state);
+        open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
+        let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
+        let has = |entry: &str| texts.iter().any(|t| t == entry);
+        assert!(
+            has(crate::index_files::REBUILD_INDEX_FILES),
+            "{row}: {texts:?}"
+        );
+        assert!(!has("Open..."), "{row}: {texts:?}");
+        assert!(
+            !texts.iter().any(|t| t.starts_with("Close")),
+            "{row}: {texts:?}"
+        );
+    }
+}
+
+/// The Cluster Patches row's menu offers the build, the open and the close,
+/// and each is reported to the dock.
+#[test]
+fn the_cluster_patches_row_offers_the_build_the_open_and_the_close() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
     let (mut panel, ctx) = settled(&mut state);
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "sift_index"));
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
     let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
     for entry in [
-        super::menus::CLOSE_INDEX_FILES,
+        super::menus::CLOSE_CLUSTER_PATCHES,
         "Open...",
         crate::index_files::REBUILD_INDEX_FILES,
     ] {
@@ -4963,47 +5056,17 @@ fn the_sift_index_row_s_menu_offers_the_build_the_open_and_the_close() {
             "{entry} is not in the row's menu: {texts:?}"
         );
     }
-
     // Drawn once more at the width the click runs at: the long `.sift`
     // build entry widens the menu, which moves with the panel's width.
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "close_index_files"),
-    );
-    assert_eq!(response.close_index_files, Some(id));
-}
-
-/// The Cluster Patches row's menu offers its own open, and the group row's
-/// menu the build and the close.
-#[test]
-fn the_cluster_patches_and_group_rows_offer_their_entries() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = indexed(dir.path());
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "open_cluster_patches"),
-    );
+    let open = row_id(id, "open_cluster_patches");
+    let response = click(&mut panel, &ctx, &mut state, open);
     assert_eq!(response.open_cluster_patches, Some(id));
 
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "index_files_row"));
-    let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-    for entry in [
-        super::menus::CLOSE_INDEX_FILES,
-        crate::index_files::REBUILD_INDEX_FILES,
-    ] {
-        assert!(
-            texts.iter().any(|t| t == entry),
-            "{entry} is not in the group row's menu: {texts:?}"
-        );
-    }
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
+    let close = row_id(id, "close_cluster_patches");
+    let response = click(&mut panel, &ctx, &mut state, close);
+    assert_eq!(response.close_cluster_patches, Some(id));
 }
 
 /// On a node with neither file the same entry reads *Build*, and choosing it
@@ -5091,7 +5154,7 @@ fn the_sift_index_row_s_menu_opens_on_its_name() {
     );
 }
 
-/// Hovering the name says which `.kdf` is open and how much is in it, over
+/// Hovering the name says which `.kdf` it is and how much is in it, over
 /// the name rather than over the status text the label used to leave it to.
 #[test]
 fn hovering_the_sift_index_row_names_the_file_and_counts_it() {

@@ -777,7 +777,7 @@ recorded.
 
 A refusal is in the bench's own words and pushes nothing: *"IMG_0042@142,198 is
 at the cluster stage; upgrade it before committing."*, *"Image 4 already has a observation
-in; turn it out first."*, *"No SIFT index is open."*,
+in; turn it out first."*, *"The workspace has no SIFT index of the images of bull."*,
 *"Nothing on the bench is called `bull-nose`."*
 
 ---

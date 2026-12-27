@@ -1347,7 +1347,7 @@ and at up to 30,000, 62 and 75 percent.
 A read that the run does not make has no share, and the other stages divide the
 half by their own parts. The cluster patches are read when the node's file is
 current. `Find nearby tracks` reads no `.sift` file when one is missing, and
-`Create track at pixel` reads none when the node has no SIFT index open. Within
+`Create track at pixel` reads none when the node has no SIFT index. Within
 its share the find gives each of its stages one
 ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md)); the cascade
 reports no fraction, so the bar stands where the reads, or the decode when
@@ -1495,13 +1495,13 @@ pub(crate) enum Finished {
         text: String,
     },
     /// A node's index files built. Not a version: the files are no part of
-    /// the value, so what was written is opened, a row is written, and
+    /// the value, so the node holds what was written, a row is written, and
     /// Undo has nothing to take back. It carries its own three endings,
     /// because a build that wrote its index and then stopped or failed in the
-    /// cluster patches still hands the index back to be opened
+    /// cluster patches still hands the index back
     /// ([index-files.md](index-files.md)).
     IndexFiles {
-        index: Option<WrittenIndex>, // its path, its key and the open forest
+        index: Option<WrittenIndex>, // its path, and the index as a look finds it
         cluster_patches: Option<PathBuf>,
         end: IndexFilesEnd, // Built(text), Cancelled, Failed(message)
     },
