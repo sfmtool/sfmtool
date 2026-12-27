@@ -72,8 +72,8 @@ Scene (root, implicit)
 │   ├── Bench Measurements (1)     ← its measurement items, likewise
 │   │   └── distance #0
 │   └── Index Files  1 of 2 current  ← the files that a bench search reads
-│       ├── SIFT Index  1.2M descriptors  ← each there or absent, or stale
-│       └── Cluster Patches  3,412 clusters
+│       ├── SIFT Index  1.2M descriptors  ← there or absent
+│       └── Cluster Patches  3,412 clusters  ← there, absent or stale
 ├── Reconstruction "run_b"
 │   └── …
 ```

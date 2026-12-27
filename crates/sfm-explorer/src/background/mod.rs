@@ -1214,11 +1214,12 @@ pub(crate) enum Finished {
     /// it wrote and reopened, if it wrote one, and the cluster-patches file, if
     /// it got that far.
     ///
-    /// Not a version: the files sit beside the node's `.sfmr`, and nothing
-    /// about the reconstruction or the bench moved. So the GUI thread installs
-    /// what was written and writes the row, and Undo has nothing to take back.
-    /// A build that wrote its index and then stopped still hands the index
-    /// back, so the node opens the file that is now on disk.
+    /// Not a version: one file is in the node's workspace and the other beside
+    /// its `.sfmr`, and nothing about the reconstruction or the bench moved.
+    /// So the GUI thread installs what was written and writes the row, and Undo
+    /// has nothing to take back. A build that wrote its index and then stopped
+    /// still hands the index back, so the node opens the file that is now on
+    /// disk.
     IndexFiles {
         /// The SIFT index that was written.
         index: Option<crate::index_files::WrittenIndex>,
