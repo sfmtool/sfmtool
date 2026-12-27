@@ -584,7 +584,10 @@ it, and it has not been shown to remove large-scale drift.
 
 1. **Choose subsets.** For each of several seeds (three in the measurements),
    choose a small random subset of the images. On a rig capture the subset
-   is of rig frames, each frame's images chosen together.
+   is of rig frames, each frame's images chosen together. A single run can
+   take a spread subset in place of a random one, images that together see
+   every part of the scene from several directions; the seeds' subsets are
+   random, since a spread one hardly changes with the seed.
 2. **Adjust each subset alone**, over the observations among its images,
    by the passes over the direct solve, which measure σ and set the subset's
    mismatches aside. The seeds' subsets are independent of one another.
@@ -618,8 +621,8 @@ steps, and the parallel pose-only refinement of step 7 below.
 
 | Step | What exists | What it lacks for the pipeline |
 |------|-------------|--------------------------------|
-| 1 | A random choice needs nothing. `ClusterCovisibility::thin_to` ([cluster-covisibility.md](../core/features/cluster-covisibility.md), [covisibility-selection.md](../core/features/covisibility-selection.md)) thins to about a target count by covisibility; `select_point_subset_of_tracks` ([point-subset.md](../core/reconstruction/point-subset.md)) chooses points, not images. | The dense cluster covisibility is built only up to 4096 images. |
-| 1 to 3 | `bundle_adjust_image_subset` ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)), built in step 8, runs steps 1 to 3 once: a random subset of images or rig frames from a seed, or a given one, adjusted alone by `bundle_adjust_in_passes`, every other image refined by `refine_image_poses` at the subset's σ against the points it placed and judged fitting or stuck at σ corrected for the subset's short tracks, and every other point triangulated by the re-triangulation the reconstruction-level adjustment places set-aside points with, through each image's own intrinsics, with a report of how each image and point ended. | Nothing. |
+| 1 | A random choice needs nothing. `choose_spread_image_subset` ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md#the-spread-choice)) chooses images or rig frames that together see every part of the scene from several directions, at any image count. `ClusterCovisibility::thin_to` ([cluster-covisibility.md](../core/features/cluster-covisibility.md), [covisibility-selection.md](../core/features/covisibility-selection.md)) thins to about a target count by covisibility; `select_point_subset_of_tracks` ([point-subset.md](../core/reconstruction/point-subset.md)) chooses points, not images. | The dense cluster covisibility is built only up to 4096 images. |
+| 1 to 3 | `bundle_adjust_image_subset` ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)), built in step 8, runs steps 1 to 3 once: a random subset of images or rig frames from a seed, a spread one, or a given one, adjusted alone by `bundle_adjust_in_passes`, every other image refined by `refine_image_poses` at the subset's σ against the points it placed and judged fitting or stuck at σ corrected for the subset's short tracks, and every other point triangulated by the re-triangulation the reconstruction-level adjustment places set-aside points with, through each image's own intrinsics, with a report of how each image and point ended. | Nothing. |
 | 2 | The kernel `bundle_adjust`, or the inclusion draft's `bundle_adjust_solve`, over the subset's observations; `bundle_adjust_in_passes`, which `bundle_adjust_image_subset` runs. | Nothing. |
 | 3, resection | `refine_image_poses` ([image-pose-refinement.md](../core/geometry/image-pose-refinement.md)) refines many images' poses in parallel from their start poses against fixed points, each through its own intrinsics with its rolling shutter, under the bundle adjuster's loss at scales in units of σ, and reports the images it could not place. `resect_pose` resects one image from no pose by RANSAC, and `resect_stuck_images` ([bundle-adjustment.md](../core/geometry/bundle-adjustment.md#the-resection-of-stuck-images)) many, each through its own intrinsics. | Nothing. |
 | 3, triangulation | `triangulate_unplaced_points` ([growth-steps.md](../core/geometry/growth-steps.md)), through one camera; `retriangulate_points` ([triangulation-rules.md](../core/reconstruction/triangulation-rules.md#retriangulating-a-reconstruction)), on a reconstruction; and the re-triangulation the passes and the reconstruction-level adjustment place set-aside points with, on the adjuster's arrays through each image's own intrinsics, which `bundle_adjust_image_subset` runs. | Nothing. |
@@ -683,6 +686,19 @@ the large captures, and one choice was stopped at 15 min, where the whole
 random pipeline takes seconds. A random subset fails by leaving parts of the
 capture weakly constrained: single runs ended up to 14.3° off on the 85-image
 object capture at 17 images, and 8° to 13° off on the tabletop.
+
+The spread choice of `bundle_adjust_image_subset` ([image-subset-adjustment.md
+§ The spread
+choice](../core/geometry/image-subset-adjustment.md#the-spread-choice)) takes
+under a second on 13 million observations. On a 12,310-image video capture it
+saturates, no other image adding a part of the scene or a direction of one, at
+about 430 to 510 images; it was better than random at 300 images and equal at
+500, and when the rest was filled with the images of the most observations it
+was worse at 1,000 and 2,000, so the rest is filled at random. The figures of
+that capture were measured with a prototype of the method. On the four
+test-data captures it is better than random at the smallest sizes of two and
+leaves more badly placed images on the other two at 6 and 10 images
+([image-subset-adjustment-measurements.md](../core/geometry/image-subset-adjustment-measurements.md#the-spread-choice)).
 
 #### The consensus of three seeds
 
@@ -784,10 +800,14 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   solution only along the gauge, which no residual reads, but it is a change
   to the kernel's interface that the direct solve does not need.
 - **Choosing the subset beyond random.** The distribution selection did no
-  better than random and cost minutes. Cheaper checks may: that every part of
-  the capture is covered, that every image outside the subset can be resected
-  against the subset's points, or a covisibility thinning such as
-  `ClusterCovisibility::thin_to`, which is built only up to 4096 images.
+  better than random and cost minutes. Answered in part: the spread choice
+  picks images that see every part of the scene from several directions, and is
+  better than random at sizes under its saturation point on the largest capture
+  measured and on two of the four test-data captures ([Choosing the
+  subset](#choosing-the-subset)). Not measured: a check that every image
+  outside the subset can be resected against the subset's points, or a
+  covisibility thinning such as `ClusterCovisibility::thin_to`, which is built
+  only up to 4096 images.
 - **The consensus threshold's units.** Answered in step 8: the spread is in
   pixels, each run's displacement of an image's observations from its
   consensus pose through its own focal length, and the bound is 30 of the
@@ -815,7 +835,9 @@ camera model onward within 0.05° of its reference, in about 1 s per seed.
   ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md#the-σ-the-runs-refine-at)).
 - **How the subset's size scales to 10,000 images.** The smallest useful
   subset ranged from 2 to 35 images, or rig frames, on captures of 26 to 349
-  images, and did not follow the image count.
+  images, and did not follow the image count. The spread choice's saturation
+  point is a size read from the capture; whether it is the right one is not
+  measured beyond one 12,310-image capture.
 - **The parallel pose-only refinement.** Answered by step 7: it is
   `refine_image_poses`, a new function on the bundle adjuster's arrays beside
   `resect_stuck_images`, and neither a batch form of `refine_absolute_pose`,
@@ -858,14 +880,14 @@ and the passes, and on none of the steps above. Its own steps:
    the four test-data ground truths and the walking video
    ([image-pose-refinement-measurements.md](../core/geometry/image-pose-refinement-measurements.md)).
 8. **The pipeline** with random subsets, several seeds, the consensus and its
-   flag, and the forced subset, reporting the flagged images; measured again
-   on the test data and on captures not used here, with the threshold's units
+   flag, and the forced subset, reporting the flagged images; measured again on
+   the test data and on captures not used here, with the threshold's units
    settled. Built: one run of steps 1 to 3, `bundle_adjust_image_subset` and
-   its Python binding, on the bundle adjuster's arrays, with a random subset
-   of images or rig frames from a seed or a given one, the subset adjusted
-   alone by the passes, the other images refined at the subset's σ, the other
-   points triangulated through each image's own intrinsics, and a report of
-   the subset, the passes, each other image's end and each point's
+   its Python binding, on the bundle adjuster's arrays, with a random subset of
+   images or rig frames from a seed, a spread one or a given one, the subset
+   adjusted alone by the passes, the other images refined at the subset's σ,
+   the other points triangulated through each image's own intrinsics, and a
+   report of the subset, the passes, each other image's end and each point's
    ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)),
    measured from perturbed starts at several sizes and seeds against a full
    adjustment on the four test-data ground truths, the walking video and an
@@ -884,7 +906,7 @@ and the passes, and on none of the steps above. Its own steps:
    with the alignment of the runs, the threshold's units, the reading of a
    stuck image and the seed count chosen by measurement
    ([image-subset-consensus-measurements.md](../core/geometry/image-subset-consensus-measurements.md)).
-   On the early solve it places no image the runs agree on, and its report
-   says so. The forced subset and the polish are still to build.
+   On the early solve it places no image the runs agree on, and its report says
+   so. The forced subset and the polish are still to build.
 9. **A caller**, once the measurements say when the pipeline is the right
    choice over a full adjustment.

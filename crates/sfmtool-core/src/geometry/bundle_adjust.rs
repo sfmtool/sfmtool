@@ -66,8 +66,9 @@ pub use inclusion::{
 };
 mod image_subset;
 pub use image_subset::{
-    bundle_adjust_image_subset, ImageSubset, ImageSubsetAdjustment, ImageSubsetAdjustmentEnd,
-    ImageSubsetAdjustmentError, ImageSubsetAdjustmentOptions, ImageSubsetPoint,
+    bundle_adjust_image_subset, choose_spread_image_subset, ImageSubset, ImageSubsetAdjustment,
+    ImageSubsetAdjustmentEnd, ImageSubsetAdjustmentError, ImageSubsetAdjustmentOptions,
+    ImageSubsetPoint, SpreadImageSubset, SpreadImageSubsetError,
 };
 mod image_subset_consensus;
 pub use image_subset_consensus::{
@@ -575,6 +576,36 @@ fn check_length(
             expected,
         })
     }
+}
+
+/// That every observation names one of `n_img` images and `n_pt` points.
+fn check_observation_indexes(
+    obs_img: &[u32],
+    n_img: usize,
+    obs_pt: &[u32],
+    n_pt: usize,
+) -> Result<(), BaInputError> {
+    if let Some((observation, &image)) = obs_img
+        .iter()
+        .enumerate()
+        .find(|(_, &i)| i as usize >= n_img)
+    {
+        return Err(BaInputError::ObservationImageOutOfRange {
+            observation,
+            image,
+            num_images: n_img,
+        });
+    }
+    if let Some((observation, &point)) =
+        obs_pt.iter().enumerate().find(|(_, &p)| p as usize >= n_pt)
+    {
+        return Err(BaInputError::ObservationPointOutOfRange {
+            observation,
+            point,
+            num_points: n_pt,
+        });
+    }
+    Ok(())
 }
 
 /// How a free point's representation is decided.
@@ -1725,26 +1756,7 @@ fn check_inputs(
     if let Some(mask) = point_at_infinity {
         check_length("point_at_infinity", mask.len(), "points", n_pt)?;
     }
-    if let Some((observation, &image)) = obs_img
-        .iter()
-        .enumerate()
-        .find(|(_, &i)| i as usize >= n_img)
-    {
-        return Err(BaInputError::ObservationImageOutOfRange {
-            observation,
-            image,
-            num_images: n_img,
-        });
-    }
-    if let Some((observation, &point)) =
-        obs_pt.iter().enumerate().find(|(_, &p)| p as usize >= n_pt)
-    {
-        return Err(BaInputError::ObservationPointOutOfRange {
-            observation,
-            point,
-            num_points: n_pt,
-        });
-    }
+    check_observation_indexes(obs_img, n_img, obs_pt, n_pt)?;
     let cons = Constraints::resolve(constraints, n_pt, n_img)?;
     // No mask is an all-`false` mask. A round reduces exactly to a
     // finite-only solve when nothing is marked: every direction-specific

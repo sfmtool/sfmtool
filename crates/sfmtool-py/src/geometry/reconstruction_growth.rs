@@ -47,7 +47,7 @@ pub(crate) fn rows_to_py<'py, const W: usize>(
 }
 
 /// World-to-camera rotations from `(n, 4)` WXYZ rows, each normalised.
-fn unit_quaternions(rows: &[[f64; 4]]) -> Vec<UnitQuaternion<f64>> {
+pub(crate) fn unit_quaternions(rows: &[[f64; 4]]) -> Vec<UnitQuaternion<f64>> {
     rows.iter()
         .map(|q| UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3])))
         .collect()

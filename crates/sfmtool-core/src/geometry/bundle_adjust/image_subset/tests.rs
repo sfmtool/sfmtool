@@ -545,15 +545,10 @@ fn a_rigs_frames_are_chosen_together_and_its_images_come_back() {
     );
 
     // Without the frames, a subset of 6 is 6 images.
-    let units = choose_subset(s.n_img(), None, &ImageSubset::Random { size: 6, seed: 2 });
-    assert_eq!(units.unwrap().len(), 6);
+    assert_eq!(random_subset(s.n_img(), None, 6, 2).len(), 6);
     // A size past the units takes every image.
-    let every = choose_subset(
-        s.n_img(),
-        Some(frames),
-        &ImageSubset::Random { size: 99, seed: 2 },
-    );
-    assert_eq!(every.unwrap(), (0..s.n_img()).collect::<Vec<_>>());
+    let every = random_subset(s.n_img(), Some(frames), 99, 2);
+    assert_eq!(every, (0..s.n_img()).collect::<Vec<_>>());
 }
 
 /// `base` with 20 directions added per image, each seen by that image and
@@ -730,6 +725,76 @@ fn an_explicit_subset_is_the_one_adjusted_and_repeats_a_random_one() {
 }
 
 #[test]
+fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
+    let s = scene(SEATTLE);
+    let start = s.perturbed(11, 0.2, 0.005);
+    let choice = choose_spread_image_subset(
+        &start.quats,
+        &start.trans,
+        &start.points,
+        &s.obs_img,
+        &s.obs_pt,
+        Some(&s.at_infinity),
+        None,
+        10,
+        4,
+        &Progress::none(),
+    )
+    .unwrap();
+    let phases = Mutex::new(Vec::new());
+    let sink = |e: Event<'_>| {
+        if let Event::Enter { phase, depth: 0 } = e {
+            phases.lock().unwrap().push(phase.to_string());
+        }
+    };
+    let spread = ImageSubset::Spread { size: 10, seed: 4 };
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &spread,
+            &Default::default(),
+            &Progress::to(&sink),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
+    assert_report_shape(s, &out);
+    assert_eq!(out.subset, choice.images);
+    assert_eq!(out.spread_units, Some(choice.spread_units));
+    assert_eq!(phases.lock().unwrap()[0], "choose the image subset");
+    assert_eq!(phases.lock().unwrap().len(), 4);
+
+    // The same images, named, are the same run, and no spread choice.
+    let mut named = start.clone();
+    let given = ImageSubset::Images(choice.images.iter().map(|&i| i as u32).collect());
+    let again = s
+        .run(&mut named, &given, &Default::default(), &Progress::none())
+        .unwrap();
+    assert_eq!(state, named);
+    assert_eq!(again.spread_units, None);
+
+    // A cancel during the choice ends the run with nothing chosen or moved.
+    let flag = AtomicBool::new(false);
+    let sink = |e: Event<'_>| {
+        if let Event::Enter { .. } = e {
+            flag.store(true, Ordering::Relaxed);
+        }
+    };
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &spread,
+            &Default::default(),
+            &Progress::to(&sink).cancelled_by(&flag),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.subset.is_empty() && out.spread_units.is_none() && out.passes.is_none());
+    assert_eq!(state, start);
+}
+
+#[test]
 fn a_run_is_the_same_on_any_thread_count_and_another_seed_is_another_run() {
     let s = scene(SEATTLE);
     let start = s.perturbed(11, 0.2, 0.005);
@@ -865,6 +930,7 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     for subset in [
         ImageSubset::Images(vec![3]),
         ImageSubset::Random { size: 1, seed: 0 },
+        ImageSubset::Spread { size: 1, seed: 0 },
     ] {
         let mut state = start.clone();
         let e = s.run(&mut state, &subset, &Default::default(), &Progress::none());

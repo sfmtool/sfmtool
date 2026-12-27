@@ -40,12 +40,12 @@ pub use batch_resection::{
 };
 pub use bundle_adjust::{
     bundle_adjust_image_subset, bundle_adjust_image_subset_consensus, bundle_adjust_in_passes,
-    bundle_adjust_solve, classify_images, decide_mismatches, decide_tracks, median_noise,
-    refine_image_poses, resect_stuck_images, AdjustmentPasses, AdjustmentPassesError,
-    AdjustmentPassesOptions, BaCameras, BaInputError, BundleAdjustment, BundleSolveOptions,
-    CameraRelease, ConsensusFlag, ConsensusImage, ConsensusStart, DistanceReference,
-    FreePointDecision, FreePointPolicy, ImageClass, ImageClassOptions, ImageClassification,
-    ImagePoseRefinement, ImagePoseRefinementEnd, ImagePoseRefinementError,
+    bundle_adjust_solve, choose_spread_image_subset, classify_images, decide_mismatches,
+    decide_tracks, median_noise, refine_image_poses, resect_stuck_images, AdjustmentPasses,
+    AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError, BundleAdjustment,
+    BundleSolveOptions, CameraRelease, ConsensusFlag, ConsensusImage, ConsensusStart,
+    DistanceReference, FreePointDecision, FreePointPolicy, ImageClass, ImageClassOptions,
+    ImageClassification, ImagePoseRefinement, ImagePoseRefinementEnd, ImagePoseRefinementError,
     ImagePoseRefinementOptions, ImagePrior, ImagePriorOptions, ImagePriorWidths, ImageSubset,
     ImageSubsetAdjustment, ImageSubsetAdjustmentEnd, ImageSubsetAdjustmentError,
     ImageSubsetAdjustmentOptions, ImageSubsetConsensus, ImageSubsetConsensusEnd,
@@ -53,10 +53,10 @@ pub use bundle_adjust::{
     ImageSubsetPoint, Inclusion, InclusionInputError, MedianNoise, MedianNoiseOptions,
     MismatchOptions, MismatchReport, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
     PointConstraints, PointConstraintsError, PointInclusion, RoundEnd, RoundReport,
-    SetAsidePoseReport, SplineTrendOptions, StuckResection, StuckResectionEnd,
-    StuckResectionOptions, TrackOptions, TrackReport, CONSENSUS_START_MAX_ROUNDS,
-    CONSENSUS_START_QUANTILE, DEFAULT_FLAG_SPREAD_SIGMAS, DEFAULT_PASS_LOSS_SCALE_SIGMAS,
-    DEFAULT_PROTECTED_LOSS_SCALE,
+    SetAsidePoseReport, SplineTrendOptions, SpreadImageSubset, SpreadImageSubsetError,
+    StuckResection, StuckResectionEnd, StuckResectionOptions, TrackOptions, TrackReport,
+    CONSENSUS_START_MAX_ROUNDS, CONSENSUS_START_QUANTILE, DEFAULT_FLAG_SPREAD_SIGMAS,
+    DEFAULT_PASS_LOSS_SCALE_SIGMAS, DEFAULT_PROTECTED_LOSS_SCALE,
 };
 pub use estimate_intrinsics::{
     escalation_reasons, estimate_intrinsics, ColumnPolicy, EscalationReason, IntrinsicsEstimate,

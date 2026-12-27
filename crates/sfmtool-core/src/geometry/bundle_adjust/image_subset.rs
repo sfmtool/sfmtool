@@ -26,7 +26,10 @@ use super::{
     DEFAULT_PROTECTED_LOSS_SCALE,
 };
 use crate::numeric::{median_in_place, splitmix64};
-use crate::progress::Progress;
+use crate::progress::{Cancelled, Progress};
+
+mod spread;
+pub use spread::{choose_spread_image_subset, SpreadImageSubset, SpreadImageSubsetError};
 
 /// Which images [`bundle_adjust_image_subset`] adjusts together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +41,22 @@ pub enum ImageSubset {
         /// How many units, images or rig frames.
         size: usize,
         /// The seed the choice is a function of.
+        seed: u64,
+    },
+    /// `size` units, images or rig frames as for [`ImageSubset::Random`],
+    /// that together see every part of the scene, and each part from several
+    /// directions, read from the call's start: the choice
+    /// [`choose_spread_image_subset`] makes. Once no unit has a part or a
+    /// direction to add, the rest of `size` is filled at random from `seed`;
+    /// [`ImageSubsetAdjustment::spread_units`] says how many units came
+    /// before the fill. The units are not chosen to share points, so a very
+    /// small subset can end [`ImageSubsetAdjustmentEnd::Degenerate`] where a
+    /// random one of the same size does not.
+    Spread {
+        /// How many units, images or rig frames.
+        size: usize,
+        /// The seed of the random fill. The units before it do not depend on
+        /// it.
         seed: u64,
     },
     /// These images, each once, in any order. The `image_frame` column is not
@@ -113,6 +132,12 @@ pub enum ImageSubsetPoint {
 pub struct ImageSubsetAdjustment {
     /// The images adjusted together, ascending.
     pub subset: Vec<usize>,
+    /// The units, images or rig frames, that an [`ImageSubset::Spread`]
+    /// chose for the part of the scene each adds, the rest of its size being
+    /// the random fill ([`SpreadImageSubset::spread_units`]); `None` for
+    /// another choice, and where the call was cancelled during this one, whose
+    /// `subset` is then empty.
+    pub spread_units: Option<usize>,
     /// Parallel to `subset`: each image's class at the end of the subset's
     /// adjustment, `Fitting` where the adjustment did not run.
     pub subset_classes: Vec<ImageClass>,
@@ -276,7 +301,10 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 /// 1. **The subset.** [`ImageSubset::Random`] chooses `size` units at random
 ///    from `seed`: images, or, with `image_frame`, rig frames, each frame's
 ///    images taken together; a size at or over the units there are takes
-///    every one. [`ImageSubset::Images`] names the images.
+///    every one. [`ImageSubset::Spread`] chooses `size` units that together
+///    see every part of the scene from several directions, as
+///    [`choose_spread_image_subset`] does. [`ImageSubset::Images`] names the
+///    images.
 /// 2. **The subset's adjustment.** [`bundle_adjust_in_passes`], with
 ///    `options.passes`, over the observations in the subset's images of the
 ///    points two or more of them observe, every intrinsic held. Images and
@@ -301,15 +329,18 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 /// subset's adjustment measured no σ, the call ends
 /// [`ImageSubsetAdjustmentEnd::Degenerate`] after it.
 ///
-/// **Order and threads.** The choice is a function of `seed` and the image
-/// or frame indexes alone, and each step's result does not depend on the
+/// **Order and threads.** A random choice is a function of `seed` and the
+/// image or frame indexes alone, a spread one of those and the poses, points
+/// and observations given, and each step's result does not depend on the
 /// thread count, so neither does the call's.
 ///
 /// `progress` carries a phase per step, "adjust the image subset", "place
 /// the other images" and "triangulate the other points", inside which the
-/// steps report their own. A cancel is read before the adjustment, by the
-/// adjustment and the refinement, and after each step; a cancelled call ends
-/// [`ImageSubsetAdjustmentEnd::Cancelled`] with the state its steps reached.
+/// steps report their own; a spread choice is a phase before them, "choose
+/// the image subset". A cancel is read by a spread choice, before the
+/// adjustment, by the adjustment and the refinement, and after each step; a
+/// cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the state
+/// its steps reached.
 ///
 /// # Errors
 ///
@@ -368,13 +399,47 @@ pub fn bundle_adjust_image_subset(
             });
         }
     }
-    if let Some(image) = (0..n_img).find(|&i| {
-        !(quats[i].coords.iter().all(|c| c.is_finite()) && trans[i].iter().all(|c| c.is_finite()))
-    }) {
+    if let Some(image) = first_pose_not_finite(quats, trans) {
         return Err(ImageSubsetAdjustmentError::StartPose { image });
     }
-    let chosen = choose_subset(n_img, image_frame, subset)?;
-    if chosen.len() < 2 {
+    // The random and the given choice take no time worth a share.
+    let choice_share = match subset {
+        ImageSubset::Spread { .. } => 0.02,
+        ImageSubset::Random { .. } | ImageSubset::Images(_) => 0.0,
+    };
+    let [p_choose, p_adjust, p_place, p_triangulate] =
+        progress.split([choice_share, 0.6, 0.3, 0.1]);
+    let mut spread_units = None;
+    let mut choice_cancelled = false;
+    let chosen = match subset {
+        ImageSubset::Random { size, seed } => random_subset(n_img, image_frame, *size, *seed),
+        ImageSubset::Spread { size, seed } => {
+            let phase = p_choose.phase("choose the image subset");
+            match spread::spread_choice(
+                quats,
+                trans,
+                points,
+                obs_img,
+                obs_pt,
+                &is_dir_in,
+                image_frame,
+                *size,
+                *seed,
+                &phase,
+            ) {
+                Ok(choice) => {
+                    spread_units = Some(choice.spread_units);
+                    choice.images
+                }
+                Err(Cancelled) => {
+                    choice_cancelled = true;
+                    Vec::new()
+                }
+            }
+        }
+        ImageSubset::Images(images) => given_subset(n_img, images)?,
+    };
+    if chosen.len() < 2 && !choice_cancelled {
         return Err(ImageSubsetAdjustmentError::SubsetTooSmall {
             images: chosen.len(),
         });
@@ -397,10 +462,9 @@ pub fn bundle_adjust_image_subset(
     let sub_uv: Vec<[f64; 2]> = sub_obs.iter().map(|&o| uv[o]).collect();
     let sub_img: Vec<u32> = sub_obs.iter().map(|&o| obs_img[o]).collect();
     let sub_pt: Vec<u32> = sub_obs.iter().map(|&o| obs_pt[o]).collect();
-    let [p_adjust, p_place, p_triangulate] = progress.split([0.6, 0.3, 0.1]);
     let mut points_out = vec![ImageSubsetPoint::Kept; n_pt];
     let mut end = ImageSubsetAdjustmentEnd::Placed;
-    let passes = if progress.is_cancelled() {
+    let passes = if choice_cancelled || progress.is_cancelled() {
         None
     } else {
         let phase = p_adjust.phase("adjust the image subset");
@@ -599,6 +663,7 @@ pub fn bundle_adjust_image_subset(
     points.copy_from_slice(&rows);
     Ok(ImageSubsetAdjustment {
         subset: chosen,
+        spread_units,
         subset_classes,
         subset_observations: sub_obs,
         passes,
@@ -681,48 +746,89 @@ fn norm_per_sigma(observations: usize, at_infinity: bool) -> Option<f64> {
     }
 }
 
-/// The images of the subset, ascending, or the refusal of an explicit one.
-fn choose_subset(
-    n_img: usize,
-    image_frame: Option<&[u32]>,
-    subset: &ImageSubset,
-) -> Result<Vec<usize>, ImageSubsetAdjustmentError> {
-    match subset {
-        ImageSubset::Images(images) => {
-            let mut seen = vec![false; n_img];
-            for (entry, &image) in images.iter().enumerate() {
-                let i = image as usize;
-                if i >= n_img {
-                    return Err(ImageSubsetAdjustmentError::SubsetImageOutOfRange {
-                        entry,
-                        image,
-                        num_images: n_img,
-                    });
-                }
-                if seen[i] {
-                    return Err(ImageSubsetAdjustmentError::SubsetImageRepeated { image });
-                }
-                seen[i] = true;
-            }
-            Ok((0..n_img).filter(|&i| seen[i]).collect())
+/// The first image whose pose has a component that is not finite.
+fn first_pose_not_finite(quats: &[UnitQuaternion<f64>], trans: &[Vector3<f64>]) -> Option<usize> {
+    quats.iter().zip(trans).position(|(q, t)| {
+        !(q.coords.iter().all(|c| c.is_finite()) && t.iter().all(|c| c.is_finite()))
+    })
+}
+
+/// The images a caller named, ascending, or their refusal.
+fn given_subset(n_img: usize, images: &[u32]) -> Result<Vec<usize>, ImageSubsetAdjustmentError> {
+    let mut seen = vec![false; n_img];
+    for (entry, &image) in images.iter().enumerate() {
+        let i = image as usize;
+        if i >= n_img {
+            return Err(ImageSubsetAdjustmentError::SubsetImageOutOfRange {
+                entry,
+                image,
+                num_images: n_img,
+            });
         }
-        ImageSubset::Random { size, seed } => {
-            // The units, images or rig frames, ordered by a key mixed from the
-            // seed and the unit's index, the first `size` taken.
-            let unit_of = |i: usize| image_frame.map_or(i as u64, |f| u64::from(f[i]));
-            let mut units: Vec<u64> = (0..n_img).map(unit_of).collect();
-            units.sort_unstable();
-            units.dedup();
-            let mut keyed: Vec<(u64, u64)> =
-                units.iter().map(|&u| (random_key(*seed, u), u)).collect();
-            keyed.sort_unstable();
-            let mut take: Vec<u64> = keyed.iter().take(*size).map(|&(_, u)| u).collect();
-            take.sort_unstable();
-            Ok((0..n_img)
-                .filter(|&i| take.binary_search(&unit_of(i)).is_ok())
-                .collect())
+        if seen[i] {
+            return Err(ImageSubsetAdjustmentError::SubsetImageRepeated { image });
         }
+        seen[i] = true;
     }
+    Ok((0..n_img).filter(|&i| seen[i]).collect())
+}
+
+/// The images, ascending, of the first `size` units in the random order of
+/// `seed`.
+fn random_subset(n_img: usize, image_frame: Option<&[u32]>, size: usize, seed: u64) -> Vec<usize> {
+    let units = image_units(n_img, image_frame);
+    let mut order = random_order(&units.ids, seed);
+    order.truncate(size);
+    units.images_of(&order)
+}
+
+/// The units a subset is chosen in: the images, or the rig frames.
+struct ImageUnits {
+    /// Each unit's image or frame index, ascending.
+    ids: Vec<u32>,
+    /// Each image's unit, a position in `ids`.
+    of_image: Vec<u32>,
+}
+
+impl ImageUnits {
+    /// The images, ascending, of the units at `positions` in `ids`.
+    fn images_of(&self, positions: &[usize]) -> Vec<usize> {
+        let mut taken = vec![false; self.ids.len()];
+        for &u in positions {
+            taken[u] = true;
+        }
+        (0..self.of_image.len())
+            .filter(|&i| taken[self.of_image[i] as usize])
+            .collect()
+    }
+}
+
+/// The units of `n_img` images: one per image, or one per distinct entry of
+/// `image_frame`, which is as long as the images.
+fn image_units(n_img: usize, image_frame: Option<&[u32]>) -> ImageUnits {
+    let Some(frames) = image_frame else {
+        let ids: Vec<u32> = (0..n_img as u32).collect();
+        return ImageUnits {
+            of_image: ids.clone(),
+            ids,
+        };
+    };
+    let mut ids = frames.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let of_image = frames
+        .iter()
+        .map(|f| ids.partition_point(|id| id < f) as u32)
+        .collect();
+    ImageUnits { ids, of_image }
+}
+
+/// The positions in `ids` in the random order of `seed`, by [`random_key`]
+/// and then the index.
+fn random_order(ids: &[u32], seed: u64) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..ids.len()).collect();
+    order.sort_by_cached_key(|&u| (random_key(seed, u64::from(ids[u])), ids[u]));
+    order
 }
 
 /// A unit's place in the random order of `seed`: the order
