@@ -1030,7 +1030,8 @@ not by those of an image that no point observes; that a run
 without the photographs its op declares is refused, naming them, before it
 reports any progress; the images whose photographs each scope names, for an
 input with deleted points too; that a run cancelled before it starts, and one
-cancelled at its first stage, are both `OpError::Cancelled`; that the map of a
+cancelled at its first stage after a load of its own, are both
+`OpError::Cancelled`; that the map of a
 prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives

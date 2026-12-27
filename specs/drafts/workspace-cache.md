@@ -569,15 +569,16 @@ that look for both.
 
 ### Progress
 
-The viewer splits the bar 1:9 between decoding and running, and gives decoding
-no share where the run reads no photograph. Python splits it 1:1. With loading
-inside the run, an op that loads at the start would divide its own `Progress`
-once for every surface, as `calibrate_colour_model` in core does with 1:5.
-`read_views` opens no phase, since its callers name theirs differently, so each
-op would open the phase `decode images` around it and write the note, how many
-photographs were read from disk and how many were reused, from
-`ReadViews::tally`. The viewer writes a phase `read regions` after the run from
-the region pool's counts; the op would write it, and Python would get it too.
+The viewer splits the bar 1:9 between decoding and running, and gives decoding no share
+where the run reads no photograph. Python splits it 1:1 for Expand All Track Views,
+which it prepares photographs for. With loading inside the run, an op that loads at the
+start divides its own `Progress` once for every surface, as Refine All Normals does with
+1:9 and as `calibrate_colour_model` in core does with 1:5. `read_views` opens no phase,
+since its callers name theirs differently, so each op would open the phase `decode
+images` around it and write the note, how many photographs were read from disk and how
+many were reused, from `ReadViews::tally`. For an op whose photographs it prepares, the
+viewer writes a phase `read regions` after the run from the region pool's counts; an op
+that loads for itself writes it, and Python gets it too.
 
 A share that is fixed in advance is wrong in both directions: a warm cache
 finishes it at once and a cold one can take longer than the kernel. The cache
