@@ -1357,8 +1357,7 @@ an image, 12 percent in `Create track at pixel` and 20 in `Find nearby tracks`,
 and at up to 30,000, 62 and 75 percent.
 
 A read that the run does not make has no share, and the other stages divide the
-half by their own parts. The cluster patches are read when the node's file is
-current. `Find nearby tracks` reads no `.sift` file when one is missing, and
+half by their own parts. The cluster patches are read when the workspace has them. `Find nearby tracks` reads no `.sift` file when one is missing, and
 `Create track at pixel` reads none when the node has no SIFT index. Within
 its share the find gives each of its stages one
 ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md)); the cascade

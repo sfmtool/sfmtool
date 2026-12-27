@@ -13,7 +13,9 @@ It also answers the workspace's [SIFT index](../../gui/sift-index.md) of a
 reconstruction's images, a file with every SIFT descriptor of those images, by
 which an operation finds the images that show a patch. Where the index, or the
 `.sift` feature files it is made from, are not in the workspace yet, the request
-builds them there first.
+builds them there first. And it finds and reads the workspace's
+[cluster patches](../../gui/index-files.md) of the images, the index's features grouped
+into candidate tracks, and builds them when it is told to.
 
 The photographs themselves are kept by the
 [photograph cache](../camera/photograph-cache.md), which knows files and not
@@ -75,12 +77,28 @@ impl WorkspaceCache {
     pub fn build_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> Result<FoundSiftIndex, WorkspaceCacheError>;
 
+    /// The workspace's cluster patches of the reconstruction's images, read whole,
+    /// or why there are none. Builds nothing.
+    pub fn cluster_patches(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
+        -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError>;
+
+    /// Whether they are there now, by the file's metadata.
+    pub fn look_for_cluster_patches(&self, recon: &SfmrReconstruction,
+        progress: &Progress<'_>) -> ClusterPatchesLook;
+
+    /// Build them from the index of the reconstruction's images, also where they are
+    /// there already.
+    pub fn build_cluster_patches(&self, recon: &SfmrReconstruction,
+        index: &FoundSiftIndex, progress: &Progress<'_>)
+        -> Result<BuiltClusterPatches, WorkspaceCacheError>;
+
     pub fn stats(&self) -> WorkspaceCacheStats;
 }
 
 pub struct WorkspaceCacheOptions {
     pub sift_index: KdfOpenOptions,  // how an index file is opened
     pub open_sift_indexes: usize,    // how many are kept open, 2 by default
+    pub loaded_cluster_patches: usize, // how many are kept in memory, 1 by default
     pub build_missing: bool,         // on by default
 }
 
@@ -100,6 +118,15 @@ pub struct SiftIndexLook {
 impl SiftIndexLook {
     /// Whether the index file has come, gone or changed since, by one stat.
     pub fn index_moved(&self) -> bool;
+}
+
+pub struct ClusterPatchesLook {
+    /// The file with its key and its counts.
+    pub found: Result<Result<FoundClusterPatches, SiftIndexAbsent>, WorkspaceCacheError>,
+    /* … */
+}
+impl ClusterPatchesLook {
+    pub fn file_moved(&self) -> bool; // as `index_moved`
 }
 
 pub const FIND_SIFT_INDEX_PHASE: &str = "find the SIFT index";
@@ -122,6 +149,7 @@ impl ReadViews {
 pub struct WorkspaceCacheStats {
     pub photographs: PhotographCacheStats,
     pub open_sift_indexes: usize,
+    pub loaded_cluster_patches: usize,
 }
 
 pub enum WorkspaceCacheError {
@@ -133,8 +161,11 @@ pub enum WorkspaceCacheError {
     SiftIndex(SiftIndexError),           // a .sift file or an index cannot be read
     SiftFiles(BuildSiftFilesError),      // features cannot be extracted
     BuildSiftIndex(BuildSiftIndexError), // the index cannot be built
+    MipmapOptions(WorkspaceConfigError), // the workspace file cannot be read
+    ClusterPatches { path: PathBuf, problem: String }, // the file cannot be read
+    BuildClusterPatches(BuildClusterPatchesError),     // or cannot be built
     SuppliedPhotographs { photographs: usize, images: usize }, // not one per image
-    BuildsNothing,                       // `build_sift_index` of supplied photographs
+    BuildsNothing,                       // a build with supplied photographs
     Cancelled,
 }
 ```
@@ -237,8 +268,9 @@ photograph requests answer from them as from files:
 
 Such a cache writes no file. `sift_index` finds an index that the workspace has and
 answers `NotBuilt` or `NoFeatures` otherwise, since features extracted from the
-workspace's files would not be of the photographs supplied. `build_sift_index` is refused
-with `BuildsNothing`.
+workspace's files would not be of the photographs supplied. `cluster_patches` finds a
+file that is there too. `build_sift_index` and `build_cluster_patches` are refused with
+`BuildsNothing`.
 
 ## The SIFT index
 
@@ -285,7 +317,7 @@ the file. If some `.sift` files could not be written and the index of the others
 there, that index is the answer.
 
 **Two requests at once.** One request of a cache builds at a time. A second one that has
-to build waits, with the status *"Waiting for another build of a SIFT index"*, and then
+to build waits, with the status *"Waiting for another build of index files"*, and then
 looks again: it finds what the first built, or builds the rest where the first was
 cancelled or failed. Its own `Progress` cancels its wait. A request that finds its index
 does not wait. Two processes that build one index each write a whole file, and the last
@@ -299,6 +331,50 @@ put in its place only once it is whole, so the next request does the rest.
 `NotBuilt` or `NoFeatures`. It does not change what the photograph cache does about
 mipmaps. A build uses the rayon pool, so neither `sift_index` nor `build_sift_index` may
 be called from inside a parallel loop.
+
+## The cluster patches
+
+Which file holds the cluster patches of a reconstruction's images, its key and what is in
+it, is [gui/index-files.md](../../gui/index-files.md). The key and the build are core's
+`bench::cluster_patches`:
+
+```rust
+/// Names one file by the SIFT index it is made from, the build's settings, the
+/// workspace's `mipmap_options` and the `.matches` format version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClusterPatchesKey(/* … */);
+impl ClusterPatchesKey {
+    pub fn of(index: SiftIndexKey, mipmap_options: Option<&MipmapOptions>) -> Self;
+    /// The JSON object the key is the hash of, which a build writes into the file.
+    pub fn record(index: SiftIndexKey, mipmap_options: Option<&MipmapOptions>) -> Value;
+    /// `<workspace_dir>/.sfm-cluster-patches/<key>.matches`.
+    pub fn file_path(&self, workspace_dir: &Path) -> PathBuf;
+    pub fn open_file(&self, workspace_dir: &Path, progress: &Progress<'_>)
+        -> Result<Option<FoundClusterPatches>, MatchesError>;
+}
+
+pub fn build_cluster_patches(recon: &SfmrReconstruction, index: &FoundSiftIndex,
+    photographs: &PhotographCache, progress: &Progress<'_>)
+    -> Result<BuiltClusterPatches, BuildClusterPatchesError>;
+```
+
+**What a look reads.** Where the workspace has no `.sfm-cluster-patches` directory it is
+one stat. Otherwise it stats the `.sift` files, whose state gives the index's key as it
+does for the index, reads the workspace's `mipmap_options` and stats the file the key
+names. The file's metadata is read once for each state of the file. The index's file is
+not looked at, so cluster patches are found also where the index has been deleted.
+
+**What a request reads.** It looks, and then reads the whole file, unless the cache still
+holds it as it is on disk. The cache holds the `loaded_cluster_patches` files asked for
+last, so resecting one image after another reads the file once. The file's image table is
+the index's and not the reconstruction's, so a reader matches its images by name.
+
+**No request builds them**, whatever `build_missing` says: a missing file is `NotBuilt`,
+or `NoFeatures` where no image has a `.sift` file. `build_cluster_patches` does, for the
+viewer's *Build Index Files*. It waits for a running build of the cache as a request for
+the index does, and refuses an index whose features are not those of the `.sift` files as
+they are now. A cancel leaves no partial file. It uses the rayon pool, so it may not be
+called from inside a parallel loop.
 
 ## Which workspace a reconstruction belongs to
 
@@ -360,6 +436,10 @@ steps that read the index, which look and build nothing
 ([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)); and by *Build
 Index Files*, with `build_sift_index`.
 
+The cluster patches are read through it by *Resect Image*, *Create Track Here* and *Find
+Nearby Tracks*, with `cluster_patches`; by the viewer's rows, which look; and *Build Index
+Files* builds them with `build_cluster_patches`.
+
 - **The viewer has one cache for each workspace** of its loaded nodes
   (`AppState::workspace_cache`), all over its one photograph cache, so that its nodes and
   runs share the open indexes. It goes when the last node of the workspace closes.
@@ -379,13 +459,13 @@ Index Files*, with `build_sift_index`.
 - **`ImagePyramidSet.read` keeps a read of its own** for a list of paths and for
   a reconstruction with a `workspace_dir` given, which name files that are not
   the reconstruction's.
-- **The cluster-patches build** in the viewer reads a list of photograph files
+- **The cluster-patches build** reads a list of photograph files
   by path, through the photograph cache.
 
 The bindings raise `get_err`'s exception for `Photograph` (`FileNotFoundError`,
 `OSError` or `RuntimeError`), `InterruptedError` for `Cancelled`, what the binding of the
 same read or build raises for `SiftIndex`, `SiftFiles` and `BuildSiftIndex`, and
-`ValueError` for the rest.
+`ValueError` for the rest. No binding asks for the cluster patches.
 
 ## Testing
 
@@ -427,9 +507,18 @@ on one to three generated photographs of 96 x 72 pixels:
   rows and keypoints.
 - A look follows the files, and opens each file once.
 
+The cluster patches are tested in
+[cache/cluster_patches/tests.rs](../../../crates/sfmtool-core/src/workspace/cache/cluster_patches/tests.rs)
+and
+[bench/cluster_patches/tests.rs](../../../crates/sfmtool-core/src/bench/cluster_patches/tests.rs),
+as [gui/index-files.md § Testing](../../gui/index-files.md#testing) lists: the file found
+by the features and by nothing else of the reconstruction, the loaded file shared until
+the file changes, a request for missing ones that writes nothing, and the key and the
+build.
+
 ## Non-goals
 
-- **The cluster patches** are not read through the cache, and a single photograph cannot
+- **No request builds the cluster patches**, and a single photograph cannot
   be asked for from inside a parallel loop.
   [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes both.
 - **Nothing is shared between processes.** Each has its own cache in memory;

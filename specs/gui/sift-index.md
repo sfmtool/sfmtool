@@ -51,9 +51,7 @@ digits. The workspace is the one the reconstruction resolved when it was loaded
 A reconstruction saved under another name, and a second one with the same images,
 use the index that is there, whatever their poses, their points and the order of
 their images. One that was never saved uses it too, as long as it has a workspace, and
-a run on it builds the index. *Build Index Files* needs a `.sfmr` file, for the cluster
-patches that are written beside it, and until there is one every such entry is greyed
-with *"Save ‹label› first: the cluster patches are written beside the .sfmr file."*
+a run on it, or *Build Index Files*, builds the index.
 
 sfmtool 0.3 to 0.4.1 wrote the index of `<stem>.sfmr` beside it, as
 `<stem>-sift-index.kdf`. Such a file is not looked for, moved or deleted.
@@ -158,8 +156,8 @@ There are three moments to ask, by what each can afford:
   for each image.
 - **Each step that reads the index, and each reply on the wire that reports it**
   (`look_for_index_files`) stats every `.sift` file too: a descriptor search, *Create
-  Track Here*, *Find Nearby Tracks*, *Resect Image* (for the cluster patches, which are
-  judged against the index), the build of the index
+  Track Here*, *Find Nearby Tracks*, *Resect Image* (for the cluster patches, whose key
+  holds the index's), the build of the index
   files, and `get_bench`, `get_scene` and the other replies with an `index_files`
   object. *Build SIFT Files* asks when it ends, and so does a run of an op that asked for
   the index, however it ended, so the row has an index that the run built. So a step goes by the `.sift` files as
@@ -197,9 +195,8 @@ directory. Apart from the run of an op, looks are made on the GUI thread, so the
 look at a capture of that size holds one frame for about 0.7 s, and a later one for the
 0.3 s of the stats, or for 0.7 s again when a `.sift` file has changed.
 
-Whenever the index a node holds changes, the cluster patches are judged again against
-it, because they are only current beside the index they were made from
-([index-files.md](index-files.md) § "When the cluster patches are stale").
+The cluster patches are looked for by the same rules, by a key that holds the index's
+([index-files.md](index-files.md) § "Looking for them").
 
 **A look builds nothing.** An index that is not there is the ordinary state of a
 reconstruction, and the row says `none` rather than refusing anything: opening a file or
@@ -260,8 +257,8 @@ The readers are `search_descriptors`, and through it the searches of Create
 Track Here, Find Nearby Tracks and Expand All Track Views, and the build of the
 cluster patches ([index-files.md](index-files.md) § "The phases"). The viewer
 holds the rows beside the forest and makes them again when the node's images are in
-another order; the build of the cluster patches makes its own, from the image names
-it was started with, because it may run over an index the viewer does not hold yet.
+another order. The build of the cluster patches needs no such rows: the image table it
+writes is the index's own.
 The Python binding `sfmtool.bench.search_descriptors` is given a forest and no
 reconstruction, so its `image_names` argument, the reconstruction's names in its
 order, is what the rows are matched to.
@@ -284,8 +281,7 @@ part of a node that is files on disk rather than something the node holds.
   no index it is *"No SIFT index file is there."* and, under it, *"A build
   writes one in ‹workspace›/.sfm-sift-indexes"*. It names the directory and not
   the file, whose name depends on what the `.sift` files hold when the build reads
-  them. A node that a build is refused on for want of a `.sfmr` file gets the same
-  *"Save ‹label› first"* sentence its menu entries are greyed with.
+  them. A node with no workspace directory shows the first line alone.
 - The row selects nothing and has no children, and carries no eye: nothing here
   is drawn in the viewport. It follows the tree's other conventions -- fixed
   height, an explicit id, one click target across the row. **The row's texts are
@@ -339,7 +335,7 @@ the index at the path its key names, replacing what is there, and reads back wha
 wrote, which the cache keeps open. The node looks for its index when the build lands, so
 it holds what was built unless its images or their `.sift` files have changed since. A
 build keeps the index that is there, instead of building it again,
-when the cluster patches are the file that is missing or out of date; the rest of
+when only the cluster patches are missing; the rest of
 this section is what happens when it does build one. *Rebuild Index Files* on a
 node whose two files are current writes both again, the index at the same path.
 
@@ -502,7 +498,7 @@ impl SiftIndex {
 }
 
 /// In index_files.rs, shared with the cluster patches.
-pub(crate) enum IndexFileState { None, Current, Stale }
+pub(crate) enum IndexFileState { None, Current }
 
 /// Where a build writes `node`'s index: its workspace's `.sfm-sift-indexes`.
 pub(crate) fn index_directory(node: &SceneNode) -> PathBuf;
@@ -587,9 +583,9 @@ error that names a damaged file; and `NoFeatures` against `NotBuilt`.
 
 The rows are tested there too: an index matched to the same images in its order, in
 another order, and to images one of which it lacks while it holds one they lack.
-The viewer's tests hand over an index with its rows reversed: in the place of the one
-a node holds for the descriptor search and an Expand All Track Views run, and directly
-to the cluster-patches build. Each reads it as the node's images of the same names.
+The viewer's tests hand over an index with its rows reversed, in the place of the one
+a node holds, for the descriptor search and an Expand All Track Views run. Each reads it
+as the node's images of the same names.
 
 The viewer's are in
 [sift_index/tests.rs](../../crates/sfm-explorer/src/sift_index/tests.rs), headless
@@ -626,9 +622,10 @@ through whole headless frames: the rows saying `none` and counting an index's
 descriptors; its menu carrying the builds and no open or close, and opening from
 a right-click on the row's **name** rather than only on the status text beside it;
 the three hovers, aimed at the name for the same reason -- the file and its
-counts, the build's destination on a node with no index, and the save-first
-sentence on one never saved; the reconstruction row's menu carrying the build
-above *Convert to Embedded Patches*; an unsaved node's build entry greyed; and each menu
+counts, the build's destination on a node with no index, and no destination on one
+with no workspace directory; the reconstruction row's menu carrying the build
+above *Convert to Embedded Patches*; the build entry greyed on a node with no `.sift`
+file; and each menu
 and the tooltip looking as it opens. That Track View's row menu and the image menu of
 the Image Browser and of a frustum look once, as they open, that the dock looks when
 the Colour Model panel reports its image menu opening, and that Track View then asks

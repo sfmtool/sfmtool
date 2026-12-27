@@ -102,14 +102,6 @@ pub(crate) fn state_in(dir: &Path) -> (AppState, ReconId) {
     (state, id)
 }
 
-/// The same node, never saved: the one a build has nowhere to write for.
-fn unsaved_state() -> (AppState, ReconId) {
-    let mut state = AppState::new();
-    state.append_node(SceneNode::demo(projected_embedded_demo(12)));
-    let id = state.selected_recon.expect("a selected reconstruction");
-    (state, id)
-}
-
 /// The SIFT indexes in the workspace at `dir`.
 pub(crate) fn indexes_in(dir: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(dir.join(SIFT_INDEX_DIR_NAME));
@@ -425,22 +417,19 @@ fn the_index_directory_is_the_workspace_s_spelled_with_one_kind_of_separator() {
     );
 }
 
-/// A node that has never been saved has nowhere to put its cluster patches, and
-/// is told which thing to do about it.
+/// A node that has never been saved has its index files built as any other,
+/// since both go in its workspace.
 #[test]
-fn a_node_with_no_path_on_disk_cannot_have_an_index_built() {
-    let (mut state, id) = unsaved_state();
-    let why = state
-        .build_index_files_refusal(id)
-        .expect("nowhere to write it");
-    assert_eq!(
-        why,
-        "Save demo first: the cluster patches are written beside the .sfmr file."
-    );
-    let refused = state
-        .start_build_index_files(id)
-        .expect_err("the step asks the same question the menu does");
-    assert_eq!(refused, why);
+fn a_node_with_no_path_on_disk_has_its_index_files_built() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    state.scene[0].path = None;
+    with_sift_files(&state, id, [900.0, 500.0]);
+    assert_eq!(state.build_index_files_refusal(id), None);
+    state.start_build_index_files(id).expect("it starts");
+    state.finish_background_tasks();
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
 #[test]
@@ -562,7 +551,7 @@ fn removing_an_image_lets_go_of_the_index_and_undo_finds_it_again() {
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert!(state.sift_index_search_refusal(id).is_some());
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
     state.undo(id).expect("the removal is undone");
     let rows = state.action_log.entries().count();
@@ -667,10 +656,10 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
 }
 
-/// A second node of the workspace finds the index that was built for the first:
+/// A second node of the workspace finds the files that were built for the first:
 /// one saved under another name, and one never saved.
 #[test]
-fn nodes_with_the_same_images_share_an_index() {
+fn nodes_with_the_same_images_share_the_index_files() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path());
     with_sift_files(&state, id, [900.0, 500.0]);
@@ -689,7 +678,9 @@ fn nodes_with_the_same_images_share_an_index() {
     let [one, other] = [id, unsaved].map(|id| held(&state, id));
     assert_eq!(other.path, one.path);
     assert!(Arc::ptr_eq(&other.forest, &one.forest));
-    assert_eq!(state.cluster_patches_state(unsaved), IndexFileState::None);
+    let [one, other] = [id, unsaved].map(|id| state.cluster_patches(id));
+    assert!(one.is_some());
+    assert_eq!(other, one);
     assert_eq!(state.sift_index_search_refusal(unsaved), None);
 }
 
@@ -788,7 +779,7 @@ fn a_frame_sees_the_index_file_go_and_appear() {
     std::fs::remove_file(&path).unwrap();
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
     let why = state.sift_index_search_refusal(id).expect("none is there");
     assert!(
         why.starts_with("The workspace has no SIFT index of the images of demo. Rebuild Index"),

@@ -24,6 +24,7 @@ mod key;
 
 pub(crate) use build::build_sift_index_with;
 pub use build::{build_sift_index, BuildSiftIndexError, BuiltSiftIndex};
+pub(super) use build::{settle, Tally};
 pub use key::SiftIndexKey;
 
 /// The directory at a workspace's root that holds its SIFT indexes, each named

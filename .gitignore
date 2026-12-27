@@ -61,4 +61,8 @@ site/
 # SIFT indexes that a run which reads them builds in a workspace, such as the
 # checked-in datasets under test-data/, and the .sift files it extracts there
 .sfm-sift-indexes/
+
+# Cluster patches that the SfM Explorer's Build Index Files makes from a SIFT
+# index in a workspace
+.sfm-cluster-patches/
 /test-data/**/features/

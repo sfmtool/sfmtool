@@ -74,7 +74,7 @@ Scene (root, implicit)
 │   │   └── distance #0
 │   └── Index Files  1 of 2 current  ← the files that a bench search reads
 │       ├── SIFT Index  1.2M descriptors  ← there or absent
-│       └── Cluster Patches  3,412 clusters  ← there, absent or stale
+│       └── Cluster Patches  3,412 clusters  ← likewise
 ├── Reconstruction "run_b"
 │   └── …
 ```
@@ -605,15 +605,15 @@ fixed-height for virtualization.
   Files` in every menu that offers that entry, Track View's row menu included
   ([track-view.md](track-view.md)).
 - **`Build Index Files`** builds the node's two index files, on a
-  worker thread: the SIFT index over every `.sift` file of the node, in the
-  workspace, then the cluster patches made from that index, beside the `.sfmr`
+  worker thread, in its workspace: the SIFT index over every `.sift` file of the
+  node, then the cluster patches made from that index
   ([background-tasks.md](background-tasks.md),
   [index-files.md](index-files.md)). It reads *`Rebuild Index Files`* when
   the node has either file. It sits above `Convert to Embedded Patches` because it
   is where a person looks first when they find a bench search greyed; the
-  Index Files rows below offer the same entry. It is **live only on a node that has been
-  saved, whose images have at least one `.sift` companion, and that nothing is
-  running on**, and greyed with the reason otherwise; the reason for want of
+  Index Files rows below offer the same entry. It is **live only on a node
+  whose images have at least one `.sift` companion, and that nothing is
+  running on**, whether or not the node has been saved, and greyed with the reason otherwise; the reason for want of
   `.sift` files ends naming `Build SIFT Files` above it, or why that cannot
   build them ([index-files.md](index-files.md) § "Naming the first missing
   step"). The gate is
@@ -826,12 +826,12 @@ What a place adds is only where it records the entries' rects. The entries, in
 order:
 
 1. `Resect Image` re-estimates this one image's pose against the rest of its
-   reconstruction, from the tracks and the clusters of the node's
-   cluster-patches file, and keeps the answer as a version of it -- see
+   reconstruction, from the tracks and the clusters of the workspace's
+   cluster patches of its images, and keeps the answer as a version of it -- see
    [edits/resect-image.md](edits/resect-image.md), which owns it. On an
    unposed image it gives the image a pose. Greyed, with the reason as its
    hover text, for a node with fewer than three posed images besides this one,
-   or a node whose cluster-patches file is missing or stale; that last reason
+   or a node whose workspace has no cluster patches of its images; that last reason
    offers `Build Index Files`.
 2. `Add Image to Tracks` looks for every point this image does not observe in
    its photograph and adds the sightings that agree with the point's other
@@ -856,7 +856,7 @@ re-posed image wants next: the pose is new, and the tracks it now sees are not
 yet its own. `Move Camera` sits between those and the deletion because it is the
 third answer to "this pose is wrong": re-estimate it from correspondences, place
 it by hand, or take the image out. The menu's view of a node (which images are
-posed, how many, and why the cluster-patches file will not do) is
+posed, how many, and why there are no cluster patches to read) is
 `AppState::image_menu`, read once per node and frame before any place draws.
 
 **Points group row** — `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then on a
@@ -1032,29 +1032,25 @@ group rows, open by default, with one child row per file:
 ```
 ▾   Index Files     1 of 2 current
       SIFT Index       1.2M descriptors
-      Cluster Patches  stale
+      Cluster Patches  none
 ```
 
-Each child says whether the node has that file and whether it still answers for
-this reconstruction: its size when it is current (descriptors for the index,
-clusters for the cluster patches), `stale` in the warning colour for cluster
-patches that do not, `none` dimmed when there is no file, and `building...` while
-the build runs. The group row counts how many of the two are current, in the
-warning colour when the cluster patches are stale and dimmed when neither is
-there, so the answer reads with the group folded. No eye, because nothing here is
+Each child says whether the workspace has that file of this reconstruction's images:
+its size when it has (descriptors for the index,
+clusters for the cluster patches), `none` dimmed when there is no file, and
+`building...` while
+the build runs. The group row counts how many of the two are current, dimmed when
+neither is there, so the answer reads with the group folded. No eye, because nothing here is
 drawn in the viewport, and clicking a row selects nothing. Each row is **one click
 target spanning the row** with its texts drawn non-interactive on top, exactly as
 the reconstruction row is, so the menu and the hover come up over the name and not
-only over the status text. A child's hover carries the file, its counts, and for
-the cluster patches the sentence naming the first discrepancy when they are stale;
-with no file it says so and names where a build would write one. The menus:
-all three carry `Build SIFT Files` and directly under it `Build Index Files` (reading
-`Rebuild Index Files` when the node has either file), and the Cluster Patches row has
-`Open...` and `Close Cluster Patches` under those. The SIFT index has no such pair,
-because it is found in the workspace and not opened. Each entry is greyed with its
-own sentence while the node is busy. `Open...` reports the gesture and nothing
-else, and `dock.rs` puts up the file chooser: that is what keeps the panel a pure
-egui function a headless frame can run. The rows and everything behind them are
+only over the status text. A child's hover carries the file and its counts;
+with no file it says so and names the directory a build would write one in, or says why
+the look could not tell. The three rows have one menu,
+`Build SIFT Files` and directly under it `Build Index Files` (reading
+`Rebuild Index Files` when the node has either file). Neither file is opened or closed,
+because each is found in the workspace. Each entry is greyed with its
+own sentence while the node is busy. The rows and everything behind them are
 [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
 
 ### Panel plumbing
@@ -1090,8 +1086,6 @@ pub struct SceneGraphResponse {
     /// The Index Files rows' menus, and the two build entries on the node's own.
     pub build_sift_files: Option<ReconId>,
     pub build_index_files: Option<ReconId>,
-    pub open_cluster_patches: Option<ReconId>,
-    pub close_cluster_patches: Option<ReconId>,
 }
 ```
 
@@ -1851,8 +1845,8 @@ bundle from `retain_nodes` on the next frame.
 - **The image menu**, through the same whole frames: `Resect Image` sits on
   image rows and not on the reconstruction row, reports the image it was chosen
   on, and is greyed -- with the refusal as its hover text -- for too few posed
-  images and a missing or stale cluster-patches file, while live on an
-  embedded-patches node with a current file and on an unposed image with one. The same menu
+  images and for no cluster patches, while live on an
+  embedded-patches node with cluster patches and on an unposed image with them. The same menu
   opened on an Image Browser thumbnail lays out the same entries in the same
   order, an entry chosen there reports the action the tree reports, its greyed
   `Resect Image` hovers the tree's reason, `Add Image to Tracks` sits between
@@ -1888,17 +1882,16 @@ bundle from `retain_nodes` on the next frame.
 - **The Index Files rows**, through the same whole frames: the group row and
   both children are drawn, saying `0 of 2 current` and `none` twice on a node
   with neither file, `2 of 2 current` with the descriptor and cluster counts
-  once both are built, and `none` and `stale` once the features changed; the
-  SIFT Index row's menu carries the build, the open and the close, and the
-  close reports the node; the Cluster Patches row's `Open...` and the group
-  row's build and close are there too; a right-click on the SIFT Index row's
+  once both are built, and `none` twice once the features changed; the
+  menus of the group row and of both file rows carry the build, and no open or
+  close; a right-click on the SIFT Index row's
   **name** opens its menu and hovering the name raises each of the three hover
   texts, both aimed at the left end of the row rather than at its centre,
   which is where a label that sensed its own clicks would swallow them; the
   reconstruction row's menu carries the build **above**
   `Convert to Embedded Patches`, asserted on where the two entries were drawn;
-  and an unsaved node's build entry is dead under the *Save ‹label› first*
-  sentence. What the states themselves mean is tested in the modules of
+  a node with no workspace directory names none in the hover; and the build
+  entry of a node with no `.sift` file is dead under the reason. What the states themselves mean is tested in the modules of
   [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
 - **The reconstruction row's `Scale to Median Measurement...`**, through the
   same whole frames: live on the measurement fixture, drawn directly **under**

@@ -6,6 +6,7 @@
 //!
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -14,6 +15,8 @@ use sfmtool_core::progress::{Event, Progress};
 
 use super::{IndexFileState, BUILD_INDEX_FILES, REBUILD_INDEX_FILES};
 use crate::background::{Finished, IndexFilesEnd};
+use crate::cluster_patches::tests::{cluster_patches_in, patches_of};
+use crate::resect::tests::take_cluster_patches;
 use crate::sift_index::tests::{index_of, searchable, state_in, with_sift_files};
 
 /// A node with `.sift` files and photographs and neither index file yet.
@@ -58,7 +61,7 @@ fn one_build_makes_both_files_and_both_read_current() {
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
     assert!(index_of(dir.path()).is_file());
-    assert!(dir.path().join("demo-cluster-patches.matches").is_file());
+    assert!(patches_of(dir.path()).is_file());
     assert!(
         state.action_log.entries().any(|entry| entry
             .text
@@ -80,8 +83,7 @@ fn a_build_with_a_current_index_keeps_it_and_makes_the_cluster_patches() {
     let (mut state, id, _) = searchable(dir.path());
     let patches = state.cluster_patches(id).expect("built").path.clone();
     let before = std::fs::read(index_of(dir.path())).unwrap();
-    std::fs::remove_file(&patches).unwrap();
-    state.close_cluster_patches(id).expect("they are open");
+    take_cluster_patches(&mut state, id, &patches);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
     let job = state.build_index_files_job(id).expect("it can build");
@@ -123,7 +125,7 @@ fn a_build_after_the_features_changed_makes_both() {
     }
     state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
     state.start_build_index_files(id).expect("it starts");
     state.finish_background_tasks();
@@ -224,7 +226,7 @@ fn a_cancel_as_a_phase_opens_keeps_the_index(cancelled_in: &str) {
     assert!(index.is_some(), "the index it wrote was not handed back");
     assert!(cluster_patches.is_none());
     assert!(index_of(dir.path()).is_file());
-    assert!(!dir.path().join("demo-cluster-patches.matches").exists());
+    assert_eq!(cluster_patches_in(dir.path()), Vec::<PathBuf>::new());
     state.install_index_files(id, index, cluster_patches);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
@@ -293,15 +295,20 @@ fn the_cluster_half_reads_its_photographs_through_the_cache() {
         budget_bytes: 1 << 30,
         ..Default::default()
     }));
-    let paths: Vec<std::path::PathBuf> = {
+    // The photographs of the images in the index: the one image with no `.sift`
+    // file is in no cluster, and its photograph is not read.
+    let (indexed, left_out): (Vec<usize>, Vec<usize>) = {
         let recon = state.node(id).expect("loaded").recon();
-        recon
-            .image_set
-            .images
-            .iter()
-            .map(|image| recon.workspace_dir.join(&image.name))
-            .collect()
+        (0..recon.image_set.images.len())
+            .partition(|&image| recon.sift_path_for_image(image).is_file())
     };
+    let path_of = |image: usize| {
+        let recon = state.node(id).expect("loaded").recon();
+        (recon.workspace_dir).join(&recon.image_set.images[image].name)
+    };
+    let paths: Vec<std::path::PathBuf> = indexed.into_iter().map(path_of).collect();
+    let left_out: Vec<std::path::PathBuf> = left_out.into_iter().map(path_of).collect();
+    assert_eq!(left_out.len(), 1);
     let n = paths.len();
 
     let (note, finished) = build_with_note(&state, id);
@@ -328,6 +335,7 @@ fn the_cluster_half_reads_its_photographs_through_the_cache() {
             path.display()
         );
     }
+    assert!(state.photographs.peek(&left_out[0]).is_none());
     let decodes = state.photographs.stats().misses;
     assert_eq!(decodes, n as u64, "each photograph is decoded once");
 
@@ -411,7 +419,7 @@ fn an_undecodable_photograph_fails_the_cluster_half_naming_it() {
     let (state, id) = unbuilt(dir.path());
     let broken = {
         let recon = state.node(id).expect("loaded").recon();
-        recon.workspace_dir.join(&recon.image_set.images[7].name)
+        recon.workspace_dir.join(&recon.image_set.images[4].name)
     };
     std::fs::write(&broken, b"not a photograph").unwrap();
     let why = cluster_failure(&state, id);
@@ -424,60 +432,6 @@ fn an_undecodable_photograph_fails_the_cluster_half_naming_it() {
         why.len() > at + prefix.len(),
         "the decoder's reason is missing: {why}"
     );
-}
-
-/// Opening cluster patches takes a file that is there and opens, and closing
-/// them has to have something to close.
-#[test]
-fn open_and_close_refuse_when_there_is_nothing_to_do() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path());
-    let why = state
-        .open_cluster_patches(id, None)
-        .expect_err("the node's own file is not there");
-    let own = dir.path().join("demo-cluster-patches.matches");
-    let expected = format!("No cluster patches file of demo is at {}.", own.display());
-    assert_eq!(why, expected);
-    let broken = dir.path().join("broken.matches");
-    std::fs::write(&broken, b"not a .matches file").unwrap();
-    let why = state
-        .open_cluster_patches(id, Some(broken))
-        .expect_err("a named file has to open");
-    assert!(why.starts_with("Cannot open"), "{why}");
-    let why = state.close_cluster_patches(id).expect_err("none are open");
-    assert_eq!(why, "No cluster patches file is open beside demo.");
-}
-
-/// A file opened by a path spelled another way is kept spelled as the build
-/// spells it, so the tree, the wire and the Action Log say one path for one
-/// file whichever way it was opened.
-///
-/// The path is written with `/` and a `.` component: on Windows that mixes
-/// the separators, as a native dialog's or a wire caller's path can, and on
-/// every platform the `.` is a spelling the build never produces.
-#[test]
-fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = searchable(dir.path());
-    let built_patches = state.cluster_patches(id).expect("built").path.clone();
-    state.close_cluster_patches(id).expect("they are open");
-
-    let patches = std::path::PathBuf::from(format!(
-        "{}/./{}",
-        built_patches.parent().expect("a directory").display(),
-        built_patches.file_name().expect("a file").to_string_lossy()
-    ));
-    assert_ne!(patches.as_os_str(), built_patches.as_os_str());
-    state
-        .open_cluster_patches(id, Some(patches))
-        .expect("they open");
-    assert_eq!(
-        state.cluster_patches(id).expect("open").path.as_os_str(),
-        built_patches.as_os_str()
-    );
-    let row = &state.action_log.entries().next_back().expect("a row").text;
-    let named = format!("of demo: {}", built_patches.display());
-    assert!(row.contains(&named), "{row}");
 }
 
 /// Every refusal that names the build as its remedy names the first step
@@ -500,8 +454,11 @@ fn the_remedy_names_the_first_missing_step() {
          {row} make it."
     );
     assert_eq!(state.index_files_remedy(id, "it"), chain);
-    let resect = state.resect_cluster_patches_refusal(id).expect("none open");
-    assert!(resect.ends_with(&chain), "{resect}");
+    let resect = state.resect_cluster_patches_refusal(id).expect("none");
+    assert!(
+        resect.ends_with(&state.index_files_remedy(id, "them")),
+        "{resect}"
+    );
     // The build's own greyed entry names the step before it.
     let build = state
         .build_index_files_refusal(id)
@@ -533,7 +490,7 @@ fn the_remedy_names_the_first_missing_step() {
     assert!(build.contains("version 1 sfmtool settings"), "{build}");
 
     // One `.sift` file is enough to index, and the build alone is named, as
-    // *Rebuild* once a cluster-patches file is open. Over the resection
+    // *Rebuild* once the workspace has one of the two files. Over the resection
     // fixture, whose tracks make a file of clusters.
     let dir = tempfile::tempdir().unwrap();
     let mut state = crate::state::AppState::new();
@@ -544,51 +501,17 @@ fn the_remedy_names_the_first_missing_step() {
     let id = state.scene[0].id;
     let path = state.node(id).unwrap().recon().sift_path_for_image(0);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, b"").unwrap();
+    crate::sift_index::tests::write_sift(&path, "a.jpg", &[vec![7; 128]], &[[1.0, 1.0]]);
     let plain = format!("{BUILD_INDEX_FILES} {row} makes it.");
     assert_eq!(state.index_files_remedy(id, "it"), plain);
-    let resect = state.resect_cluster_patches_refusal(id).expect("none open");
-    assert!(resect.ends_with(&plain), "{resect}");
+    let resect = state.resect_cluster_patches_refusal(id).expect("none");
+    let them = format!("{BUILD_INDEX_FILES} {row} makes them.");
+    assert!(resect.ends_with(&them), "{resect}");
     assert_eq!(state.build_index_files_refusal(id), None);
-    let patches = dir.path().join("run_a-cluster-patches.matches");
-    crate::resect::tests::write_cluster_patches_like_tracks(
-        state.node(id).unwrap().recon(),
-        &patches,
-    );
-    state.adopt_current_cluster_patches(id, patches);
-    state.mark_cluster_patches_stale(id, "It covers other images.");
-    let resect = state.resect_cluster_patches_refusal(id).expect("stale");
+    crate::resect::tests::give_cluster_patches(&mut state, id);
+    let search = state.sift_index_search_refusal(id).expect("no index");
     assert!(
-        resect.ends_with(&format!("{REBUILD_INDEX_FILES} {row} makes it.")),
-        "{resect}"
+        search.ends_with(&format!("{REBUILD_INDEX_FILES} {row} makes one.")),
+        "{search}"
     );
-}
-
-/// The Cluster Patches row's *Open...* dialog opens in the directory of the
-/// file that is open, and with none open beside the node's `.sfmr`. A node from
-/// no file names no directory.
-#[test]
-fn the_open_dialog_starts_where_the_file_is() {
-    let dir = tempfile::tempdir().unwrap();
-    let (state, id) = state_in(dir.path());
-    let beside = Some(dir.path().to_path_buf());
-    assert_eq!(state.cluster_patches_dialog_directory(id), beside);
-
-    let (mut state, id, _) = searchable(dir.path());
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::create_dir(&elsewhere).unwrap();
-    let patches = elsewhere.join("other.matches");
-    std::fs::copy(&state.cluster_patches(id).expect("built").path, &patches).unwrap();
-    state
-        .open_cluster_patches(id, Some(patches))
-        .expect("the copy opens");
-    assert_eq!(state.cluster_patches_dialog_directory(id), Some(elsewhere));
-    state.close_cluster_patches(id).expect("they are open");
-    assert_eq!(state.cluster_patches_dialog_directory(id), beside);
-
-    let mut bare = crate::state::AppState::new();
-    let demo = bare.append_node(crate::scene::SceneNode::demo(
-        sfmtool_core::SfmrReconstruction::demo(16),
-    ));
-    assert_eq!(bare.cluster_patches_dialog_directory(demo), None);
 }

@@ -772,9 +772,9 @@ impl Operation {
         quiet: false,
     };
 
-    /// A node's index files built and written: the SIFT index over its `.sift`
-    /// files, in its workspace, then the cluster-patches file made from that
-    /// index, beside its `.sfmr` ([`crate::index_files`]).
+    /// A node's index files built and written in its workspace: the SIFT index
+    /// over its `.sift` files, then the cluster patches made from that index
+    /// ([`crate::index_files`]).
     ///
     /// Cancellable in every phase. In the index: the read polls the flag
     /// between images, `KdForestU8::build` polls it as each leaf is placed, and
@@ -782,7 +782,8 @@ impl Operation {
     /// hands back `KdfError::Cancelled`. In the cluster patches: the self-join
     /// polls it in front of every query, the clustering every 65,536 rows, the
     /// decode between photographs, and the refinement between batches of
-    /// clusters; the write is the last step and runs to its end. A file that was there is left standing, because
+    /// clusters; the write is the last step and runs to its end. A file that was
+    /// there is left standing, because
     /// both writes stream into a temporary sibling and rename over the target
     /// only once they have a whole file.
     pub(crate) const BUILD_INDEX_FILES: Operation = Operation {
@@ -1212,13 +1213,12 @@ pub(crate) enum Finished {
         text: String,
     },
     /// A node's index files built, for the node the task ran on: the index
-    /// it wrote and reopened, if it wrote one, and the cluster-patches file, if
-    /// it got that far.
+    /// it wrote and reopened, if it wrote one, and the cluster patches, if it got
+    /// that far.
     ///
-    /// Not a version: one file is in the node's workspace and the other beside
-    /// its `.sfmr`, and nothing about the reconstruction or the bench moved.
-    /// So the GUI thread installs what was written and writes the row, and Undo
-    /// has nothing to take back. A build that wrote its index and then stopped
+    /// Not a version: both files are in the node's workspace, and nothing about
+    /// the reconstruction or the bench moved. So the GUI thread looks for what
+    /// was written and writes the row, and Undo has nothing to take back. A build that wrote its index and then stopped
     /// still hands the index back, so the node opens the file that is now on
     /// disk.
     IndexFiles {
@@ -2520,10 +2520,10 @@ impl AppState {
                     }
                 }
             },
-            // The files are the node's and not the version's, so nothing is
-            // pushed: what was written is opened and the row says what was
+            // The files are the workspace's and not the version's, so nothing is
+            // pushed: what was written is looked for and the row says what was
             // built. A node that has left the scene in the meantime leaves the
-            // files on disk, which the next session opens.
+            // files on disk, where the next node with its images finds them.
             Finished::IndexFiles {
                 index,
                 cluster_patches,

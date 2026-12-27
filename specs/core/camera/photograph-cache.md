@@ -1198,11 +1198,12 @@ reconstruction's photographs goes through it except the ones under
   version, and the bench's steps each report it as their failure, as they
   report the read errors before it.
 - **The cluster-patches build**, the second half of *Build Index Files*,
-  reads every photograph with `get_many` in its `read photographs` phase, on
-  a clone of the cache its job carries, and fails naming the first
+  reads the photograph of every image that has a `.sift` file with `get_many` in its
+  `read photographs` phase, on the photograph cache of the workspace cache it is asked
+  through, and fails naming the first
   photograph the cache could not hand back, the error that `get` then
   answers from the remembered failure
-  ([cluster_patches.rs](../../../crates/sfm-explorer/src/cluster_patches.rs);
+  ([build.rs](../../../crates/sfmtool-core/src/bench/cluster_patches/build.rs);
   [index-files.md](../../gui/index-files.md)).
 - **The Track Table's reference picks**, a quiet task that picks the
   reference observation of each visible point that stores none, read the

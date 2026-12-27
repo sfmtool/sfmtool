@@ -115,9 +115,9 @@ impl From<BuildSiftIndexError> for WorkspaceCacheError {
 
 /// What the file system says of a path without opening it: when it was last
 /// written and its length, or `None` where nothing is there.
-type Stamp = Option<(Option<SystemTime>, u64)>;
+pub(super) type Stamp = Option<(Option<SystemTime>, u64)>;
 
-fn stamp(path: &Path) -> Stamp {
+pub(super) fn stamp(path: &Path) -> Stamp {
     let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.modified().ok(), metadata.len()))
 }
@@ -213,7 +213,7 @@ struct OpenForest {
     keypoints: Option<(u64, Arc<Vec<ImageKeypoints>>)>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -302,10 +302,13 @@ impl SiftIndexes {
     }
 
     /// Wait until no other request builds, and have the next one wait for this.
-    fn start_building(&self, progress: &Progress<'_>) -> Result<Building<'_>, Cancelled> {
+    pub(super) fn start_building(
+        &self,
+        progress: &Progress<'_>,
+    ) -> Result<Building<'_>, Cancelled> {
         let mut building = lock(&self.building);
         if *building {
-            progress_status!(progress, "Waiting for another build of a SIFT index");
+            progress_status!(progress, "Waiting for another build of index files");
         }
         while *building {
             progress.check_cancel()?;
@@ -330,7 +333,7 @@ fn keep_newest(open: &mut Vec<OpenForest>, limit: usize) {
 }
 
 /// The one build under way, over when this is dropped, however it ended.
-struct Building<'a>(&'a SiftIndexes);
+pub(super) struct Building<'a>(&'a SiftIndexes);
 
 impl Drop for Building<'_> {
     fn drop(&mut self) {
@@ -503,6 +506,26 @@ impl WorkspaceCache {
         };
         index.forest = indexes.keep_forest(key, *seen, index.forest, limit);
         Ok(Ok(index))
+    }
+
+    /// The key of the SIFT index of the images of `recon`, kept for the state of
+    /// their `.sift` files, or `None` where no image has one. It looks for no
+    /// index.
+    pub(super) fn sift_index_key(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> Result<Option<SiftIndexKey>, WorkspaceCacheError> {
+        let indexes = &self.shared.sift_indexes;
+        let sift_files = sift_files_digest(recon);
+        if let Some(key) = indexes.key(sift_files) {
+            return Ok(Some(key));
+        }
+        let key = SiftIndexKey::of(recon, progress)?;
+        if let Some(key) = key {
+            indexes.keep_key(sift_files, key);
+        }
+        Ok(key)
     }
 
     /// Build the workspace's SIFT index of the images of `recon` that have a

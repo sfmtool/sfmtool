@@ -528,6 +528,9 @@ my_project/
 ├── .sfm-sift-indexes/                   # SIFT indexes (built when needed)
 │   ├── CACHEDIR.TAG
 │   └── 5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf
+├── .sfm-cluster-patches/                # Cluster patches (SfM Explorer's Build Index Files)
+│   ├── CACHEDIR.TAG
+│   └── b81e6f02d47c4a95a3d06e1f98c27b34.matches
 ├── tvg-matches/                         # Matches with two-view geometries
 │   └── 20250115-01-sequential_1-50-verified.matches
 └── sfmr/                               # Default reconstruction output directory
@@ -631,6 +634,25 @@ it where it is missing, with the `.sift` files that the images lack
 The SfM Explorer says on the node's Scene tree row whether there is one, and offers to
 build one for its other steps that read it
 ([`../gui/sift-index.md`](../gui/sift-index.md)).
+
+### The Cluster Patches
+
+The features of a SIFT index can be clustered into candidate tracks and each cluster
+refined into a patch, as `sfm match --cluster` and `sfm cluster-patches` do. The
+workspace's directory **`.sfm-cluster-patches/`** holds such `.matches` files, one for
+each index and each set of build settings, named by a key of the index's key, the
+settings, the workspace's `mipmap_options` and the `.matches` format version
+([`../gui/index-files.md`](../gui/index-files.md#the-key-of-the-cluster-patches)):
+
+```
+.sfm-cluster-patches/b81e6f02d47c4a95a3d06e1f98c27b34.matches
+```
+
+It is a cache directory as the SIFT index's is: it holds a `CACHEDIR.TAG`, can be
+deleted at any time, and is not entered by `sfm ws upgrade`. Only SfM Explorer's *Build
+Index Files* writes a file there, and its *Resect Image*, *Create Track Here* and *Find
+Nearby Tracks* read one. `sfm cluster-patches` writes its output where it is told to and
+neither reads nor writes this directory.
 
 ## Workspace Discovery
 

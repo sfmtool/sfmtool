@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use rayon::prelude::*;
 
 use super::{UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError, WORKSPACE_FILE_NAME};
-use crate::bench::SIFT_INDEX_DIR_NAME;
+use crate::bench::{CLUSTER_PATCHES_DIR_NAME, SIFT_INDEX_DIR_NAME};
 use crate::progress::Progress;
 use crate::workspace::WORKSPACE_VERSION;
 
@@ -172,7 +172,10 @@ fn walk(root: &Path, progress: &Progress<'_>) -> Result<Walk, UpgradeWorkspaceEr
                 continue;
             }
             if file_type.is_dir() {
-                if path.file_name() == Some(OsStr::new(SIFT_INDEX_DIR_NAME)) {
+                if [SIFT_INDEX_DIR_NAME, CLUSTER_PATCHES_DIR_NAME]
+                    .iter()
+                    .any(|cache| path.file_name() == Some(OsStr::new(cache)))
+                {
                     continue;
                 }
                 if path.join(WORKSPACE_FILE_NAME).is_file() {

@@ -5,7 +5,7 @@
 //! search queries, how the viewer finds it, and what it holds of it per node.
 //!
 //! See `specs/gui/sift-index.md`. The index is named by a key of the node's
-//! images and their `.sift` files ([`SiftIndexKey`](sfmtool_core::bench::SiftIndexKey)), so the file of a node is
+//! images and their `.sift` files ([`SiftIndexKey`]), so the file of a node is
 //! there or it is not, and one that is there is an index of the node as it
 //! stands. Nobody opens or closes one: whatever needs the index looks for it in
 //! the workspace, as a run of an op from Python or `sfm xform` does, and finds
@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sfmtool_core::bench::{
-    FoundSiftIndex, SiftIndexAbsent, SiftIndexRows, SiftIndexSource, SIFT_INDEX_DIR_NAME,
+    FoundSiftIndex, SiftIndexAbsent, SiftIndexKey, SiftIndexRows, SiftIndexSource,
+    SIFT_INDEX_DIR_NAME,
 };
 use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
 use sfmtool_core::progress::{Event, Level, Progress};
@@ -46,6 +47,8 @@ pub(crate) mod tests;
 pub(crate) struct SiftIndex {
     /// The `.kdf` it was read from, as the tree and the wire name it.
     pub(crate) path: PathBuf,
+    /// The key it was found by, which names the cluster patches made from it.
+    pub(crate) key: SiftIndexKey,
     /// The forest itself, shared with the workspace cache, the other nodes with
     /// the same images and the runs that query it: it owns a query thread pool
     /// and a bounded decoded-block cache, so nothing opens the file a second
@@ -64,6 +67,7 @@ impl SiftIndex {
         let forest = Arc::clone(&found.forest);
         Self {
             path: normalized(&found.path),
+            key: found.key,
             rows: index_rows(&forest, recon),
             images: forest.image_count().unwrap_or(0),
             forest,
@@ -73,6 +77,15 @@ impl SiftIndex {
     /// How many descriptors the corpus holds.
     pub(crate) fn feature_count(&self) -> usize {
         self.forest.len()
+    }
+
+    /// The file and the open forest, as the workspace cache takes them.
+    pub(crate) fn found(&self) -> FoundSiftIndex {
+        FoundSiftIndex {
+            path: self.path.clone(),
+            key: self.key,
+            forest: Arc::clone(&self.forest),
+        }
     }
 
     /// The index as a job takes it to a worker.
@@ -154,7 +167,7 @@ const LOOK_THREADS: usize = 8;
 /// waits there until one of the pool's threads is free, which can be as long as
 /// a run on the pool lasts. These threads do nothing but look, so a look waits
 /// at most for another one.
-fn on_look_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn on_look_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     static THREADS: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
     let threads = THREADS.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()
@@ -183,6 +196,25 @@ fn look(
     progress: &Progress<'_>,
 ) -> SiftIndexLook {
     on_look_threads(|| cache.look_for_sift_index(recon, progress))
+}
+
+/// What `work` gives, and the warnings it reported.
+pub(crate) fn with_warnings<T>(work: impl FnOnce(&Progress<'_>) -> T) -> (T, Vec<String>) {
+    let warnings = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Message {
+            level: Level::Warn,
+            text,
+            ..
+        } = event
+        {
+            let mut warnings = warnings.lock().unwrap_or_else(PoisonError::into_inner);
+            warnings.push(text.to_string());
+        }
+    };
+    let done = work(&Progress::to(&sink));
+    let warnings = warnings.into_inner();
+    (done, warnings.unwrap_or_else(PoisonError::into_inner))
 }
 
 /// An open SIFT index and which of its rows is which of the node's images, as
@@ -224,8 +256,7 @@ pub(crate) fn index_directory(node: &SceneNode) -> PathBuf {
 ///
 /// Every path a node keeps goes through it: the node's own `.sfmr` path, set
 /// where a node is made from a file and where a Save As re-points it, the
-/// index-file paths it shows, and the cluster-patches path a caller names to
-/// open, which a native dialog or a wire caller can spell with either separator.
+/// index-file paths it shows.
 pub(crate) fn normalized(path: &Path) -> PathBuf {
     path.components().collect()
 }
@@ -299,7 +330,6 @@ impl AppState {
             slot.checked_at = serial;
             self.sift_indexes.insert(id, slot);
         }
-        self.recheck_cluster_patches(id);
     }
 
     /// Look for `id`'s index again and hold what is there ([`look`]): what a
@@ -323,35 +353,16 @@ impl AppState {
         let Some(node) = self.node(id) else {
             return;
         };
-        let warnings = Mutex::new(Vec::new());
-        let sink = |event: Event<'_>| {
-            if let Event::Message {
-                level: Level::Warn,
-                text,
-                ..
-            } = event
-            {
-                let mut warnings = warnings.lock().unwrap_or_else(PoisonError::into_inner);
-                warnings.push(text.to_string());
-            }
-        };
         let recon = node.recon();
         let cache = self.workspace_cache(&recon.workspace_dir);
-        let slot = SiftIndexSlot::new(recon, look(&cache, recon, &Progress::to(&sink)));
-        let warnings = warnings
-            .into_inner()
-            .unwrap_or_else(PoisonError::into_inner);
+        let (look, warnings) = with_warnings(|progress| look(&cache, recon, progress));
+        let slot = SiftIndexSlot::new(recon, look);
         self.hold_looked(id, slot, warnings, written);
     }
 
     /// Hold what a look came to, and say in the Action Log what is new in it:
     /// an index that was not held and is not the one at `written`, what the look
     /// `warned` of and why it failed.
-    ///
-    /// **The rows this writes are the viewer's.** Nobody asked for the look: it
-    /// happens in the middle of a step or a frame. Attributed to whoever was
-    /// acting, it would be the last row that step wrote, and a wire reply that
-    /// reports the step's own sentence would report this one instead.
     fn hold_looked(
         &mut self,
         id: ReconId,
@@ -378,7 +389,23 @@ impl AppState {
         });
         let failed_anew = slot.found.as_ref().err() != last.and_then(|l| l.found.as_ref().err());
         self.hold_sift_index(id, slot);
+        let failed = self.sift_index_look_error(id).filter(|_| failed_anew);
+        self.log_look(warned, found, failed);
+    }
 
+    /// Say in the Action Log what is new in a look for an index file: what it
+    /// `warned` of, the file it `found` and why it `failed`.
+    ///
+    /// **The rows this writes are the viewer's.** Nobody asked for the look: it
+    /// happens in the middle of a step or a frame. Attributed to whoever was
+    /// acting, it would be the last row that step wrote, and a wire reply that
+    /// reports the step's own sentence would report this one instead.
+    pub(crate) fn log_look(
+        &mut self,
+        warned: Vec<String>,
+        found: Option<String>,
+        failed: Option<String>,
+    ) {
         let standing = self.action_log.actor();
         self.action_log.set_actor(Actor::Viewer);
         for warning in warned {
@@ -387,21 +414,19 @@ impl AppState {
         if let Some(text) = found {
             self.action_log.record(Kind::Bench, text);
         }
-        if let Some(why) = self.sift_index_look_error(id).filter(|_| failed_anew) {
+        if let Some(why) = failed {
             self.action_log.fail(Kind::Bench, why);
         }
         self.action_log.set_actor(standing);
     }
 
-    /// Hold `slot` as what is known of `id`'s index. The cluster-patches file
-    /// is judged against the index, so it is judged again.
+    /// Hold `slot` as what is known of `id`'s index.
     fn hold_sift_index(&mut self, id: ReconId, mut slot: SiftIndexSlot) {
         let Some(node) = self.node(id) else {
             return;
         };
         slot.checked_at = Some(node.history.current_version().serial.as_u64());
         self.sift_indexes.insert(id, slot);
-        self.recheck_cluster_patches(id);
     }
 
     /// Why there is nothing to index beside `id`, or `None` when there is.
@@ -490,13 +515,13 @@ impl AppState {
 /// image, or a version that moved the workspace definition's
 /// `feature_prefix_dir` (the switch *Build SIFT Files* makes, and its undo),
 /// moves this value.
-pub(crate) fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
+fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
     digest(recon, image_names(recon))
 }
 
 /// [`image_fingerprint`] with the names in one order whatever the
 /// reconstruction's, so it moves with the images the index is of.
-fn image_set_digest(recon: &SfmrReconstruction) -> u64 {
+pub(crate) fn image_set_digest(recon: &SfmrReconstruction) -> u64 {
     let mut names = image_names(recon);
     names.sort_unstable();
     digest(recon, names)

@@ -6,7 +6,8 @@
 //! through the [`PhotographCache`] it is made with, and answers a set of a
 //! reconstruction's images as the views the patch kernels take. It holds open
 //! SIFT indexes too, and answers the one of a reconstruction's images, building
-//! it where it is missing. A cache can also be made of photographs that the
+//! it where it is missing; and it finds, loads and builds the cluster patches of
+//! those images. A cache can also be made of photographs that the
 //! caller holds in memory; it reads no photograph file and builds nothing.
 //!
 //! `specs/core/workspace/workspace-cache.md` describes it.
@@ -14,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::bench::BuildSiftIndexError;
+use crate::bench::{BuildClusterPatchesError, BuildSiftIndexError};
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{
     CameraIntrinsics, GetError, GetManyTally, PhotographCache, PhotographCacheOptions,
@@ -25,10 +26,14 @@ use crate::features::sift::BuildSiftFilesError;
 use crate::geometry::RigidTransform;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
+use crate::workspace::WorkspaceConfigError;
 use crate::SfmrReconstruction;
 
+mod cluster_patches;
 mod sift_index;
 
+use cluster_patches::ClusterPatchesFiles;
+pub use cluster_patches::ClusterPatchesLook;
 use sift_index::SiftIndexes;
 pub use sift_index::{
     OpenSiftIndex, SiftIndexError, SiftIndexLook, BUILD_SIFT_FEATURES_PHASE,
@@ -44,19 +49,25 @@ pub struct WorkspaceCacheOptions {
     /// least recently asked for dropped first. One that somebody else holds stays
     /// open and is not opened again.
     pub open_sift_indexes: usize,
+    /// How many cluster-patches files the cache keeps in memory once they are
+    /// read, the least recently asked for dropped first. One takes about 45
+    /// bytes for each member of a cluster.
+    pub loaded_cluster_patches: usize,
     /// Whether a request builds the `.sift` files and the index it finds
     /// missing. `false` writes neither, and the request answers why there is no
-    /// index. It says nothing of mipmaps, which the photograph cache makes.
+    /// index. It says nothing of mipmaps, which the photograph cache makes, or
+    /// of the cluster patches, which no request builds.
     pub build_missing: bool,
 }
 
 impl Default for WorkspaceCacheOptions {
-    /// Two open indexes, opened with [`KdfOpenOptions::default`], and missing
-    /// files built.
+    /// Two open indexes, opened with [`KdfOpenOptions::default`], one loaded
+    /// cluster-patches file, and missing files built.
     fn default() -> Self {
         Self {
             sift_index: KdfOpenOptions::default(),
             open_sift_indexes: 2,
+            loaded_cluster_patches: 1,
             build_missing: true,
         }
     }
@@ -102,6 +113,7 @@ struct Shared {
     supplied: Option<Supplied>,
     options: WorkspaceCacheOptions,
     sift_indexes: SiftIndexes,
+    cluster_patches: ClusterPatchesFiles,
 }
 
 struct Supplied(Vec<Arc<TiledPhotograph>>);
@@ -120,6 +132,8 @@ pub struct WorkspaceCacheStats {
     pub photographs: PhotographCacheStats,
     /// How many SIFT indexes the cache keeps open.
     pub open_sift_indexes: usize,
+    /// How many cluster-patches files the cache keeps in memory.
+    pub loaded_cluster_patches: usize,
 }
 
 /// Why a [`WorkspaceCache`] has no answer.
@@ -168,6 +182,18 @@ pub enum WorkspaceCacheError {
     SiftFiles(BuildSiftFilesError),
     /// The SIFT index cannot be built.
     BuildSiftIndex(BuildSiftIndexError),
+    /// The workspace's `mipmap_options`, which the key of the cluster patches
+    /// holds, cannot be read.
+    MipmapOptions(WorkspaceConfigError),
+    /// A cluster-patches file is there and cannot be read.
+    ClusterPatches {
+        /// The file.
+        path: PathBuf,
+        /// What went wrong.
+        problem: String,
+    },
+    /// The cluster patches cannot be built.
+    BuildClusterPatches(BuildClusterPatchesError),
     /// The cache was made with [`WorkspaceCache::with_photographs`], and the
     /// reconstruction has another count of images, so which photograph is of
     /// which image is not known.
@@ -216,6 +242,11 @@ impl std::fmt::Display for WorkspaceCacheError {
             Self::SiftIndex(error) => write!(f, "{error}"),
             Self::SiftFiles(error) => write!(f, "{error}"),
             Self::BuildSiftIndex(error) => write!(f, "{error}"),
+            Self::MipmapOptions(error) => write!(f, "{error}"),
+            Self::ClusterPatches { path, problem } => {
+                write!(f, "cannot read {}: {problem}", path.display())
+            }
+            Self::BuildClusterPatches(error) => write!(f, "{error}"),
             Self::SuppliedPhotographs {
                 photographs,
                 images,
@@ -257,6 +288,7 @@ impl WorkspaceCache {
                 supplied: None,
                 options,
                 sift_indexes: SiftIndexes::default(),
+                cluster_patches: ClusterPatchesFiles::default(),
             }),
         }
     }
@@ -273,8 +305,9 @@ impl WorkspaceCache {
     /// treated as one read from a file is.
     ///
     /// The cache writes no file: [`WorkspaceCacheOptions::build_missing`] is off,
-    /// and [`Self::build_sift_index`] is refused. [`Self::sift_index`] still
-    /// finds an index that the workspace has. [`Self::photographs`] is a
+    /// and [`Self::build_sift_index`] and [`Self::build_cluster_patches`] are
+    /// refused. [`Self::sift_index`] and [`Self::cluster_patches`] still find a
+    /// file that the workspace has. [`Self::photographs`] is a
     /// photograph cache of its own, which holds none of `photographs`.
     pub fn with_photographs(workspace_dir: &Path, photographs: Vec<TiledPhotograph>) -> Self {
         let none = PhotographCache::new(PhotographCacheOptions {
@@ -291,6 +324,7 @@ impl WorkspaceCache {
                     ..WorkspaceCacheOptions::default()
                 },
                 sift_indexes: SiftIndexes::default(),
+                cluster_patches: ClusterPatchesFiles::default(),
             }),
         }
     }
@@ -423,6 +457,7 @@ impl WorkspaceCache {
         WorkspaceCacheStats {
             photographs: self.shared.photographs.stats(),
             open_sift_indexes: self.shared.sift_indexes.open_count(),
+            loaded_cluster_patches: self.shared.cluster_patches.loaded_count(),
         }
     }
 

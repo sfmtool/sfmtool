@@ -126,15 +126,13 @@ their per-image adjustment settings are indexed by camera, not by image, and
 stay. The sorted value carries no content hash, since its columns are no
 longer the file's. The format does not change.
 
-## What else goes stale
+## The index files
 
-The cluster patches of the node list its images in the order they had when they
-were built, and are compared with the node's image table row for row, so after a
-sort they are stale until they are built again, as after adding images
-([add-images.md § What else goes stale](add-images.md#what-else-goes-stale)). The
-SIFT index does not: its key is of the images in any order, and its rows are
-matched to them by name ([../../gui/sift-index.md § Rows and
-images](../../gui/sift-index.md#rows-and-images)).
+The workspace's SIFT index and cluster patches of the images serve the sorted value as
+they served the one before. The key of each is of the images in any order, and the
+images of both files are matched to the value's by name ([../../gui/sift-index.md § Rows
+and images](../../gui/sift-index.md#rows-and-images),
+[../../gui/index-files.md](../../gui/index-files.md#the-key-of-the-cluster-patches)).
 
 ## Testing
 

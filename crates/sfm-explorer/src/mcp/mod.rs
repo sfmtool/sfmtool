@@ -901,12 +901,6 @@ pub(crate) enum Command {
         /// position in `get_bench_track`'s list.
         observation: usize,
     },
-    /// Open the node's cluster patches, or a file of the caller's naming.
-    OpenClusterPatches {
-        reconstruction_label: String,
-        /// The `.matches`, or `None` for the node's own cluster-patches path.
-        cluster_patches_path: Option<String>,
-    },
     /// Build the `.sift` files of the node's images, on a worker, switching its
     /// workspace definition to the sfmtool feature tool first when it names
     /// another.
@@ -915,10 +909,6 @@ pub(crate) enum Command {
     },
     /// Build the node's SIFT index and cluster patches, on a worker.
     BuildIndexFiles {
-        reconstruction_label: String,
-    },
-    /// Let go of the node's open cluster patches.
-    CloseClusterPatches {
         reconstruction_label: String,
     },
     /// The settings of one alternative of a tool's setting that is a choice.
@@ -2498,23 +2488,12 @@ pub(crate) fn apply_with_window(
             track.as_deref(),
             observation,
         ),
-        Command::OpenClusterPatches {
-            reconstruction_label,
-            cluster_patches_path,
-        } => done(bench::open_cluster_patches(
-            state,
-            &reconstruction_label,
-            cluster_patches_path.as_deref(),
-        )),
         Command::BuildSiftFiles {
             reconstruction_label,
         } => bench::build_sift_files(state, &reconstruction_label),
         Command::BuildIndexFiles {
             reconstruction_label,
         } => bench::build_index_files(state, &reconstruction_label),
-        Command::CloseClusterPatches {
-            reconstruction_label,
-        } => done(bench::close_cluster_patches(state, &reconstruction_label)),
         Command::GetChoiceSettings {
             tool,
             setting,

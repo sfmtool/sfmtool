@@ -35,8 +35,8 @@ use sfmtool_core::EditedReconstruction;
 use super::track_at_pixel::{read_cluster_patches, split_reads_and_step};
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
+use crate::cluster_patches::ClusterPatchesHandle;
 use crate::document::{CreatedPoints, PointMap};
-use crate::index_files::IndexFileState;
 use crate::scene::{ImageRef, PointRef};
 use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
@@ -217,9 +217,9 @@ impl AppState {
     /// test that holds the operation's cancellable declaration to its claim
     /// runs the real work.
     ///
-    /// **Only a `current` index file is handed over**, as
+    /// **An index file that is missing is left out**, as
     /// [`AppState::create_track_at_pixel_job`] hands them, so a source whose
-    /// file is missing or stale is skipped and named in the report. The grey
+    /// file is missing is skipped and named in the report. The grey
     /// images the far-field sweep and the layers sample are built on the
     /// worker, per run, from the decoded photographs: the photograph cache
     /// keeps the photographs between runs, but not grey images made from them.
@@ -247,12 +247,8 @@ impl AppState {
             ));
         }
         self.look_for_index_files(id);
-        let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
-            .then(|| self.sift_index(id).map(SiftIndex::handle))
-            .flatten();
-        let cluster_patches = (self.cluster_patches_state(id) == IndexFileState::Current)
-            .then(|| self.cluster_patches(id).map(|file| file.path.clone()))
-            .flatten();
+        let sift_index = self.sift_index(id).map(SiftIndex::handle);
+        let cluster_patches = self.cluster_patches_handle(id);
 
         let node = self
             .node(id)
@@ -608,12 +604,12 @@ struct Plan {
     image_name: String,
     commit: bool,
     options: NearbyTrackOptions,
-    /// The SIFT index, when it is current.
+    /// The SIFT index, when the workspace has it.
     sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order.
     sift_files: Vec<PathBuf>,
-    /// The cluster-patches file, when it is current.
-    cluster_patches: Option<PathBuf>,
+    /// The cluster patches, when the workspace has them.
+    cluster_patches: Option<ClusterPatchesHandle>,
     /// Every image's name, in the node's order, which the clusters are
     /// indexed onto.
     image_names: Vec<String>,
@@ -666,7 +662,7 @@ fn run(
     let clusters = plan
         .cluster_patches
         .as_ref()
-        .and_then(|path| read_cluster_patches(path, &plan.image_names, &p_clusters));
+        .and_then(|patches| read_cluster_patches(patches, &plan.image_names, &p_clusters));
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }

@@ -2709,16 +2709,7 @@ fn a_row_s_menu_offers_the_rebuild_when_only_the_index_is_missing_and_starts_it(
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     cache_photographs(&mut state, id);
-    // The features of one image, extracted again after the build.
-    {
-        let recon = state.node(id).expect("loaded").recon();
-        crate::sift_index::tests::write_sift(
-            &recon.sift_path_for_image(2),
-            &recon.image_set.images[2].name,
-            &vec![vec![5u8; 128]; 3],
-            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
-        );
-    }
+    std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
     state.look_for_index_files(id);
     assert_eq!(
         state.sift_index_state(id),
@@ -7140,17 +7131,8 @@ fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     cache_photographs(&mut state, id);
-    // The features of one image, extracted again after the build, so there is
-    // no index of them and the row offers the rebuild in place of the search.
-    {
-        let recon = state.node(id).expect("loaded").recon();
-        crate::sift_index::tests::write_sift(
-            &recon.sift_path_for_image(2),
-            &recon.image_set.images[2].name,
-            &vec![vec![5u8; 128]; 3],
-            &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
-        );
-    }
+    // With no index the row offers the rebuild in place of the search.
+    std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
     state.look_for_index_files(id);
 
     let (mut panel, ctx) = settled(&state);

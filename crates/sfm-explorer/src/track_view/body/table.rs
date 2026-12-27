@@ -1484,13 +1484,10 @@ impl TrackBody {
                     }
                     let text = state.index_files_build_label(id);
                     let hint = "No SIFT index of this reconstruction's images was found. Build \
-                                its index files, the SIFT index in the workspace and the \
-                                cluster patches beside its .sfmr. Runs on a worker thread, and \
-                                does not then run the search.";
-                    let refusal = state
-                        .busy_refusal(id)
-                        .or_else(|| state.index_files_home_refusal(id))
-                        .or(sources.clone());
+                                its index files, the SIFT index and the cluster patches, in \
+                                the workspace. Runs on a worker thread, and does not then run \
+                                the search.";
+                    let refusal = state.busy_refusal(id).or(sources.clone());
                     let button = egui::Button::new(text);
                     let clicked = match refusal {
                         None => ui.add(button).on_hover_text(hint).clicked(),

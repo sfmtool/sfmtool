@@ -706,7 +706,10 @@ pub(crate) fn refusal_sentence(error: WorkspaceCacheError) -> String {
         WorkspaceCacheError::Cancelled => "Cancelled.".to_string(),
         WorkspaceCacheError::SiftIndex(_)
         | WorkspaceCacheError::SiftFiles(_)
-        | WorkspaceCacheError::BuildSiftIndex(_) => error.to_string(),
+        | WorkspaceCacheError::BuildSiftIndex(_)
+        | WorkspaceCacheError::MipmapOptions(_)
+        | WorkspaceCacheError::ClusterPatches { .. }
+        | WorkspaceCacheError::BuildClusterPatches(_) => error.to_string(),
         error => format!("Cannot read the photographs: {error}."),
     }
 }
@@ -1421,7 +1424,7 @@ impl AppState {
             .map(|i| i.name.clone())
             .ok_or_else(|| "That image is no longer in the reconstruction.".to_string())?;
         let basename = crate::resect::basename(&name).to_string();
-        // The file's state as the node stands, then the one refusal the menu
+        // Which files the workspace has now, then the one refusal the menu
         // greys the entry with.
         self.look_for_index_files(source);
         if let Some(why) = self.resect_image_refusal(ImageRef::new(source, image)) {
@@ -1429,16 +1432,9 @@ impl AppState {
         }
         let clusters = {
             let _phase = collector.phase("read cluster patches");
-            let path = self
-                .cluster_patches(source)
-                .map(|file| file.path.clone())
-                .expect("a current file is open");
-            sfmtool_matches_format::read_matches(&path).map_err(|e| {
-                crate::resect::failure_message(
-                    &basename,
-                    &label,
-                    &format!("cannot read {}: {e}", path.display()),
-                )
+            self.read_cluster_patches(source).map_err(|e| {
+                let why = format!("cannot read the cluster patches: {e}");
+                crate::resect::failure_message(&basename, &label, &why)
             })?
         };
 

@@ -495,7 +495,7 @@ fn read_features(
 /// nothing whatever else it ran into. Otherwise the failure reported is the first in
 /// **image** order rather than the first a worker hit, so two unreadable files
 /// name the same one on every run.
-pub(super) fn settle<T, E: From<Cancelled>>(
+pub(in crate::bench) fn settle<T, E: From<Cancelled>>(
     outcomes: Vec<Outcome<T, E>>,
     progress: &Progress<'_>,
 ) -> Result<Vec<T>, E> {
@@ -513,14 +513,14 @@ pub(super) fn settle<T, E: From<Cancelled>>(
 /// is how many are done rather than which one a worker is on -- the same shape
 /// the forest build's own counter has. The count is taken and reported under
 /// one lock, so the counts arrive in increasing order.
-pub(super) struct Tally<'p, 'a> {
+pub(in crate::bench) struct Tally<'p, 'a> {
     progress: &'p Progress<'a>,
     done: Mutex<u64>,
     total: u64,
 }
 
 impl<'p, 'a> Tally<'p, 'a> {
-    pub(super) fn new(progress: &'p Progress<'a>, total: usize) -> Self {
+    pub(in crate::bench) fn new(progress: &'p Progress<'a>, total: usize) -> Self {
         Self {
             progress,
             done: Mutex::new(0),
@@ -529,7 +529,7 @@ impl<'p, 'a> Tally<'p, 'a> {
     }
 
     /// Count one file, and say so.
-    pub(super) fn one(&self) {
+    pub(in crate::bench) fn one(&self) {
         let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
         *done += 1;
         self.progress.count(*done, Some(self.total), "image");

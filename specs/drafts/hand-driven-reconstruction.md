@@ -37,9 +37,9 @@ adding a second way to do the same thing:
   greys the entries that need a pose.
 - A `.sfmr` with no points and no images reads and writes
   (`test_empty_reconstruction` in `sfmtool-sfmr-format`).
-- Each reconstruction has **index files** beside it, a SIFT index and a
-  cluster-patches `.matches` file, built by *Build Index Files*, with a none /
-  current / stale state ([../gui/index-files.md](../gui/index-files.md)).
+- The workspace has **index files** of each reconstruction's images, a SIFT index and a
+  cluster-patches `.matches` file, built by *Build Index Files*, each there or
+  not ([../gui/index-files.md](../gui/index-files.md)).
   *Resect Image* and *Create Track Here* read the clusters from it. This draft
   replaces the cluster-patches half of that arrangement (§ 2).
 - The bench's cluster stage is a `.matches` cluster with its cluster-patches
@@ -121,11 +121,9 @@ file is chosen from. The scene graph shows that.
 A reconstruction node can hold one cluster-patches `.matches` file, its
 **clusters file**, loaded as a child of the node in the Scene tree. It takes the
 place of today's cluster-patches index file
-([../gui/index-files.md](../gui/index-files.md)), which lives at the fixed path
-`<stem>-cluster-patches.matches` beside the `.sfmr`, opens when the viewer first looks
-for it, and is current only when its image table is the node's row for row and it
-records the content hash of the workspace's SIFT index of the node's images. A node
-still holds at most one clusters file; what changes is that the person chooses the
+([../gui/index-files.md](../gui/index-files.md)), which is in the workspace, in
+`.sfm-cluster-patches/`, and is found by a key of the node's images and their features. A
+node still holds at most one clusters file; what changes is that the person chooses the
 file, that several nodes can hold the same file, and that its state is judged from the
 `.sift` files.
 
@@ -185,9 +183,9 @@ placed are in one file and one history.
 ### The workspace's index files
 
 A SIFT index is in its workspace, in `.sfm-sift-indexes/`, named by a key of its
-images ([../gui/sift-index.md](../gui/sift-index.md)). The clusters file built from
-it is still beside the `.sfmr`. When this was written the index was there too, as
-`<stem>-sift-index.kdf`, and a reconstruction saved under a new name left it
+images ([../gui/sift-index.md](../gui/sift-index.md)), and so is the cluster-patches file
+built from it, in `.sfm-cluster-patches/`. When this was written both were beside the
+`.sfmr`, and a reconstruction saved under a new name left them
 behind, so this draft proposed to move both to the workspace.
 
 The maintainer has since decided that an index is identified by its set of images,
@@ -196,7 +194,7 @@ per workspace"](workspace-cache.md#the-sift-index-per-workspace)) stand in place
 of the ones below. It serves only a reconstruction with exactly its images, so the
 index over the whole workspace and the filtered search below are not chosen. The
 cluster-patches file that *Resect Image* reads is decided too: it is derived as
-the index is, into `<workspace>/.sfm-cluster-patches/`, for exactly the images it
+the index is, in `<workspace>/.sfm-cluster-patches/`, for exactly the images it
 was made over ([workspace-cache.md § "The cluster patches per
 workspace"](workspace-cache.md#the-cluster-patches-per-workspace)), in place of
 the chosen file of § 2. Adding images a few at a time then builds both files again
@@ -646,8 +644,8 @@ Each item is one or more pull requests, and each leaves the viewer usable.
    [workspace-cache.md](workspace-cache.md#migration) takes its place, with no
    filtered search.
 2. *Resect Image*'s options, *Set Starting Pose* and the cluster support
-   count. None needs a format change, and the count reads the node's
-   cluster-patches file as *Resect Image* does today. With them a person
+   count. None needs a format change, and the count reads the workspace's
+   cluster patches as *Resect Image* does today. With them a person
    registers an image like `20261122_155004.jpg` in the viewer.
 3. The `.sfmr` format: the statement on unposed images with a round-trip test,
    and the no-camera index with its version change.

@@ -396,7 +396,7 @@ fn a_track_built_at_a_pixel_is_put_on_the_bench_and_committed() {
             state.last_finished_task().map(|t| &t.outcome)
         );
     };
-    // No index files beside this node, so the clusters member has nothing to
+    // The workspace has no index files of this node, so the clusters member has nothing to
     // read and the neighbours' transfer is what builds it.
     assert_eq!(member, "transfer");
     assert!(point.changed && point.replaced.is_none(), "{point:?}");
@@ -490,13 +490,13 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
         entry.text
     );
     // The index files the clusters and constellation members read were not
-    // there, and the demo node has no path to build them beside.
+    // there.
     assert!(
         entry
             .text
             .contains("The workspace had no SIFT index of these images when the run started, so the constellation member had nothing to read.")
             && entry.text.contains(
-                "No cluster patches file is open, so the clusters member had nothing to read."
+                "The workspace had no cluster patches of these images when the run started, so the clusters member had nothing to read."
             ),
         "{}",
         entry.text
@@ -563,15 +563,18 @@ fn the_index_file_reads_move_the_bar_and_stop_between_files() {
         .filter(|m| m.ends_with("that image has no keypoints to query with"));
     assert_eq!(unread.count(), 1, "{:?}", reported.messages);
 
-    let path = state.cluster_patches(id).expect("open").path.clone();
+    // The job reads the file it found when it was made. One that no longer reads
+    // by the time it runs is warned of.
+    let damaged = job(&mut state);
+    let path = state.cluster_patches(id).expect("found").path.clone();
     std::fs::write(&path, b"no archive").unwrap();
-    let (finished, reported) = run_reported(job(&mut state), |_, _| false);
+    let (finished, reported) = run_reported(damaged, |_, _| false);
     assert!(matches!(finished, Finished::TrackAtPixel(_)));
     assert_bar_leaves_the_cascade_its_share(&reported);
     let unread = reported
         .messages
         .iter()
-        .filter(|m| m.starts_with("Cannot read the cluster patches "));
+        .filter(|m| m.starts_with("Cannot read the cluster patches: "));
     assert_eq!(unread.count(), 1, "{:?}", reported.messages);
 
     let (finished, reported) = run_reported(job(&mut state), |phase, done| {

@@ -1728,25 +1728,6 @@ impl TabContext<'_> {
             // gate uses.
             let _ = self.state.start_build_index_files(id);
         }
-        // The chooser lives here rather than in the panel, so the panel stays
-        // a pure egui function a headless frame can run: it reports the
-        // *gesture*, and the file it needs is found out here.
-        if let Some(id) = response.open_cluster_patches {
-            let mut dialog = rfd::FileDialog::new().add_filter("Cluster patches", &["matches"]);
-            if let Some(directory) = self.state.cluster_patches_dialog_directory(id) {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(path) = dialog.pick_file() {
-                if let Err(why) = self.state.open_cluster_patches(id, Some(path)) {
-                    self.state.action_log.fail(Kind::Bench, why);
-                }
-            }
-        }
-        if let Some(id) = response.close_cluster_patches {
-            if let Err(why) = self.state.close_cluster_patches(id) {
-                self.state.action_log.fail(Kind::Bench, why);
-            }
-        }
         if let Some(id) = response.close_node {
             // Closing a node is a step away from a camera held in hand on it,
             // and it happens before the question below: an answer that arrives

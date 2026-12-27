@@ -146,7 +146,7 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // calibrate_uncalibrated_images and drop_colour_model change.
         "colour_model": colour_model(recon),
         // The workspace's SIFT index of this node's images and the cluster
-        // patches beside its `.sfmr`, in the shape `get_bench` reports them:
+        // patches of its images, in the shape `get_bench` reports them:
         // the files a bench search reads are a fact about the reconstruction,
         // so the scene entry is where an agent finds out whether they are there
         // and still good.
