@@ -260,7 +260,7 @@ impl WorkspaceCache {
     /// `index`, the SIFT index of those images, also where they are there
     /// already. It waits for another build of this cache as
     /// [`Self::sift_index`] does. `progress` gets the phases of
-    /// [`build_cluster_patches`](crate::bench::build_cluster_patches).
+    /// [`build_cluster_patches`].
     ///
     /// # Errors
     ///
