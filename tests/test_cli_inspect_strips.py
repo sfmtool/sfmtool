@@ -62,7 +62,7 @@ class TestInspectStripsCli:
     """End-to-end CLI rendering for both feature sources."""
 
     def test_sift_files_writes_montage(self, seoul_bull_workspace, tmp_path):
-        out = tmp_path / "strips.png"
+        out = tmp_path / "new" / "deeper" / "strips.png"  # directories are made
         result = _invoke([str(seoul_bull_workspace), "0-5", "-o", str(out)])
         assert result.exit_code == 0, result.output
         assert "--strips: wrote" in result.output

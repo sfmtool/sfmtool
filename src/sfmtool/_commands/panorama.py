@@ -15,7 +15,7 @@ from ._range_options import (
     reconstruction_list_indices,
 )
 from ._sfmr_path import check_sfmr_path
-from ._output_path import OutputFile
+from ._output_path import OutputImage
 
 
 @click.command("panorama")
@@ -26,7 +26,7 @@ from ._output_path import OutputFile
     "-o",
     "--output",
     "output_path",
-    type=OutputFile(),
+    type=OutputImage(),
     required=True,
     help="Output panorama image path (e.g. pano.png).",
 )
@@ -188,6 +188,8 @@ def panorama(
     )
     from .._sfmtool.reconstruction import SfmrReconstruction
 
+    if not output_path:
+        raise click.UsageError("--output is empty; give the panorama's image path.")
     reconstruction_path = Path(reconstruction_path)
     output_path = Path(output_path)
     if camrig_path is not None:

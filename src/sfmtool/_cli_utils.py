@@ -5,6 +5,7 @@
 
 import functools
 import time
+from pathlib import Path
 
 import click
 
@@ -47,10 +48,18 @@ def timed_command(f=None, *, stderr_when=None):
 def shown_path(path) -> str:
     """`path` as a command's output shows it: relative to the current
     directory when it is under it, and with `/` as the separator."""
-    from pathlib import Path
-
     path = Path(path)
     try:
         return path.absolute().relative_to(Path.cwd()).as_posix()
     except ValueError:
         return path.as_posix()
+
+
+def write_json_file(path: Path, text: str) -> None:
+    """Write a report's JSON ``text`` to ``path``, making its missing parent
+    directories. Raises ``click.ClickException`` when the file cannot be written."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as e:
+        raise click.ClickException(f"Failed to write JSON report to {path}: {e}")

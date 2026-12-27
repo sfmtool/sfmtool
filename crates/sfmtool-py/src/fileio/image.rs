@@ -4,8 +4,9 @@
 //! Python bindings for reading and writing image files: the header-only reads
 //! `image_dimensions` and `image_has_alpha`, the full decodes
 //! `read_image_rgb` and `read_image_rgba`, the encoders `write_image_rgb`
-//! and `write_image_rgba`, and `write_image_from_hdr`, which converts a frame
-//! of HDR video to sRGB and encodes it.
+//! and `write_image_rgba`, `write_image_from_hdr`, which converts a frame of
+//! HDR video to sRGB and encodes it, and `image_extension_problem`, which says
+//! before an image is made whether `write_image_rgb` writes its extension.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -155,6 +156,19 @@ pub fn write_image_rgb(
         )
     });
     written.map_err(|e| write_error(&path, e))
+}
+
+/// Why `write_image_rgb` writes no image to `path`, judged by the path's
+/// extension alone, or `None` when it does.
+///
+/// The text follows the path in a message, such as `has the extension .xyz,
+/// which names no image format that is written; extensions that work include
+/// .avif, .bmp, ...`. The case of the extension does not matter, and the file
+/// system is not looked at. `None` is no promise for the image's size, which
+/// some formats limit.
+#[pyfunction]
+pub fn image_extension_problem(py: Python<'_>, path: PathBuf) -> Option<String> {
+    py.detach(|| sfmtool_core::camera::image::image_extension_problem(&path))
 }
 
 /// Encode a `y_x_rgba` `uint8` array, `(H, W, 4)`, to the image file at
@@ -329,6 +343,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_image_rgba, m)?)?;
     m.add_function(wrap_pyfunction!(write_image_rgb, m)?)?;
     m.add_function(wrap_pyfunction!(write_image_rgba, m)?)?;
+    m.add_function(wrap_pyfunction!(image_extension_problem, m)?)?;
     m.add_function(wrap_pyfunction!(write_image_from_hdr, m)?)?;
     m.add("HDR_TO_SRGB_RECIPE", HDR_TO_SRGB_RECIPE)?;
     m.add("HDR_TO_SRGB_RECIPE_VERSION", HDR_TO_SRGB_RECIPE_VERSION)?;

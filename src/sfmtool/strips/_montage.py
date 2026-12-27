@@ -5,11 +5,13 @@
 
 Given fully-rendered rows (each a left/right strip plus its text labels), this
 handles only pixels, in RGB: per-row label panels, group dividers, the title/legend/
-column header bars, and writing the stacked PNG. All the ranking and scoring
+column header bars, and writing the stacked image. All the ranking and scoring
 decisions live in ``_compare``.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -23,6 +25,12 @@ MontageRow = tuple[
 ]
 
 _LABEL_W = 150
+
+
+def _write_montage(out_path, montage: np.ndarray) -> None:
+    """Write ``montage`` to ``out_path``, making its missing parent directories."""
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    write_image_rgb(out_path, montage)
 
 
 def _label_panel(
@@ -148,7 +156,7 @@ def assemble_montage(
         scale=0.45,
     )
     montage = np.vstack([title_bar, legend_bar, cols_bar, body])
-    write_image_rgb(out_path, montage)
+    _write_montage(out_path, montage)
     return montage.shape[1], montage.shape[0]
 
 
@@ -208,5 +216,5 @@ def assemble_point_strips(
         scale=0.45,
     )
     montage = np.vstack([title_bar, *legend_bars, cols_bar, body])
-    write_image_rgb(out_path, montage)
+    _write_montage(out_path, montage)
     return montage.shape[1], montage.shape[0]

@@ -131,7 +131,9 @@ the right. Each tile is the point's patch frame, or its measured patch surface, 
 observing view shows it, so a clean column means the solve placed a real, photoconsistent
 surface point there. Each reconstruction's tiles are rendered in its own patch frames, and
 the NCC is scored only where both tiles carry image data, as
-[inspect-command.md § Tiles](inspect-command.md#tiles) says.
+[inspect-command.md § Tiles](inspect-command.md#tiles) says. The path's extension names the image
+format; one that is not written is refused before the comparison ([Output paths that cannot be
+written](../README.md#output-paths-that-cannot-be-written)). Missing directories are made.
 
 Before rendering, each reconstruction's listed points are turned to their grown-plane normals
 (`--strips-no-refine` to skip) by the op `refine_all_normals` with the normal op

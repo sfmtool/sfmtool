@@ -597,7 +597,7 @@ class TestCompareCoordinateAndStrips:
             workspace / "strips_filtered.sfmr",
             [IncludeRangeFilter(RangeExpr("5-12"))],
         )
-        out = tmp_path / "strips.png"
+        out = tmp_path / "new" / "strips.png"  # the directory is made
         result = CliRunner().invoke(
             main,
             [

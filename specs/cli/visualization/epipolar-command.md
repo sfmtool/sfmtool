@@ -23,7 +23,7 @@ sfm epipolar <RECONSTRUCTION.sfmr> --pairs-dir <DIR> [OPTIONS...]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--draw / -d` | path | | Save visualization to this path, replacing a file already there |
+| `--draw / -d` | path | | Save visualization to this path, replacing a file already there. Its extension names the format; one that is not written is refused first ([Output paths that cannot be written](../README.md#output-paths-that-cannot-be-written)) |
 | `--max-features` | int | all | Maximum shared features to visualize |
 | `--line-thickness` | int | 1 | Thickness of epipolar lines (pixels) |
 | `--feature-size` | int | 3 | Size of feature markers (pixels) |

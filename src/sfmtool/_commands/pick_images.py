@@ -11,7 +11,7 @@ from pathlib import Path
 
 import click
 
-from .._cli_utils import timed_command
+from .._cli_utils import timed_command, write_json_file
 from .._filenames import expand_paths
 from .._video_frames import (
     DEFAULT_FPS,
@@ -287,7 +287,7 @@ def pick_images(
             write_list=write_list,
             force=force,
             options=options,
-            json_path=Path(json_path) if json_path is not None else None,
+            json_path=Path(json_path) if json_path else None,
         )
         return
     if selection.list_name is not None and paths:
@@ -339,7 +339,7 @@ def pick_images(
         write_list=write_list,
         force=force,
         options=options,
-        json_path=Path(json_path) if json_path is not None else None,
+        json_path=Path(json_path) if json_path else None,
     )
 
 
@@ -567,7 +567,7 @@ def _run(
         data["chosen_numbers"] = chosen
         data["named_image_list"] = written_list
         data["command_times"] = command_times
-        json_path.write_text(json.dumps(data, indent=1) + "\n")
+        write_json_file(json_path, json.dumps(data, indent=1) + "\n")
         click.echo(f"Wrote the report to {json_path}")
     click.echo("")
     for line in time_lines(report, command_times, time.monotonic() - writing):

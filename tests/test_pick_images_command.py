@@ -248,10 +248,10 @@ def test_write_list_writes_the_chosen_frames(pan_workspace_with_sift: Path):
     assert f"expanded to {len(chosen)} filename(s)" in sift.output
 
 
-def test_json_report_and_reuse_of_sift_files(pan_workspace: Path):
-    first = _invoke(["pick-images", "frames", *FAST, "--json", "a.json"])
+def test_json_report_and_reuse_of_sift_files(pan_workspace: Path, monkeypatch):
+    first = _invoke(["pick-images", "frames", *FAST, "--json", "new/a.json"])
     assert first.exit_code == 0, first.output
-    a = json.loads((pan_workspace / "a.json").read_text())
+    a = json.loads((pan_workspace / "new" / "a.json").read_text())
     assert set(a) >= {"sequences", "frames", "pairs", "capture", "options"}
     assert a["options"] == {
         "target_step_percent": 10.0,
@@ -309,6 +309,15 @@ def test_json_report_and_reuse_of_sift_files(pan_workspace: Path):
     assert b["chosen_numbers"] == a["chosen_numbers"]
     assert not any(b["frames_extracted"])
     assert f"read: {read} frames (0 extracted, {read} reused)" in second.output
+
+    # A report that cannot be written after all is an error, not a traceback.
+    def refuse(self, *args, **kwargs):
+        raise PermissionError(f"no writing to {self}")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    third = _invoke(["pick-images", "frames", *FAST, "--force", "--json", "c.json"])
+    assert third.exit_code == 1
+    assert "Error: Failed to write JSON report to c.json: no writing" in third.output
 
 
 def test_an_existing_name_is_refused_before_any_image_is_read(pan_workspace: Path):

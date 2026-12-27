@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from sfmtool.fileio import (
+    image_extension_problem,
     read_image_rgb,
     read_image_rgba,
     write_image_rgb,
@@ -118,6 +119,14 @@ def test_a_floating_point_only_format_raises_value_error(tmp_path, name):
     with pytest.raises(ValueError, match=name):
         write_image_rgb(tmp_path / name, _noise((4, 4, 3)))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_extension_check_takes_a_path_and_gives_a_message_or_none(tmp_path):
+    assert image_extension_problem(tmp_path / "new" / "a.JPEG") is None
+    assert image_extension_problem("a.tif") is None
+    problem = image_extension_problem(tmp_path / "a.exr")
+    assert problem.startswith("has the extension .exr, which names no image format")
+    assert ".png" in problem
 
 
 def test_an_unwritable_path_raises_naming_it(tmp_path):

@@ -59,7 +59,7 @@ sfm flow <IMAGE1> <IMAGE2> [OPTIONS...]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--draw / -d` | path | | Save visualization (omit for statistics only). Writes derived files next to the path: `<stem>_flow<ext>` for the flow field, plus `<stem>_A<ext>` and `<stem>_B<ext>` for the annotated images, or the path itself with `--side-by-side` |
+| `--draw / -d` | path | | Save visualization (omit for statistics only). Writes derived files next to the path: `<stem>_flow<ext>` for the flow field, plus `<stem>_A<ext>` and `<stem>_B<ext>` for the annotated images, or the path itself with `--side-by-side`. Missing directories are made |
 | `--preset` | `fast` \| `default` \| `high_quality` | `default` | Flow quality preset |
 | `--reconstruction / -r` | path | | `.sfmr` file to compare against; any other extension is a usage error |
 | `--max-features` | int ≥ 1 | all | Maximum number of hits or correspondences drawn. Affects the drawing only; the printed statistics always cover every keypoint. See the drawing modes for how it is applied |
@@ -70,6 +70,10 @@ sfm flow <IMAGE1> <IMAGE2> [OPTIONS...]
 | `--side-by-side / --separate` | bool | `false` | Single combined image or two separate files |
 
 Out-of-range values are rejected by the option parser before any work is done.
+So is a `--draw` path when one of the images it writes cannot be written there,
+or when its extension names no image format that is written
+([Output paths that cannot be written](../README.md#output-paths-that-cannot-be-written)).
+An empty `--draw` value draws nothing.
 
 ## Visualization
 

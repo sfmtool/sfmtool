@@ -693,6 +693,44 @@ fn refuse_size(
     )))
 }
 
+/// Why [`ImageU8::write`] writes no RGB image to `path`, judged by the path's
+/// extension alone, to follow the path in a message; `None` when it does.
+///
+/// It lets a caller refuse a path before the work of making the image. The
+/// message lists extensions that are written. A format is tried by encoding an
+/// image of one pixel, so `None` is no promise for one format's limit on the
+/// size, such as the 256 pixels of an ICO side.
+pub fn image_extension_problem(path: &std::path::Path) -> Option<String> {
+    use ::image::ImageFormat;
+
+    let writes = |format: ImageFormat| {
+        ImageU8::new(1, 1, 3, vec![0; 3])
+            .is_ok_and(|image| image.encode(format, &ImageEncodeOptions::default()).is_ok())
+    };
+    // `from_path` is what `ImageU8::write` chooses the format by. It knows
+    // extensions that `extensions_str` leaves out, such as `jfif`.
+    if ImageFormat::from_path(path).is_ok_and(writes) {
+        return None;
+    }
+    let mut written: Vec<String> = ImageFormat::all()
+        .filter(|&format| writes(format))
+        .flat_map(|format| format.extensions_str())
+        .map(|extension| format!(".{extension}"))
+        .collect();
+    written.sort_unstable();
+    let given = match path.extension() {
+        Some(extension) if !extension.is_empty() => format!(
+            "has the extension .{}, which names no image format that is written",
+            extension.display()
+        ),
+        _ => "has no extension to name an image format".to_string(),
+    };
+    Some(format!(
+        "{given}; extensions that work include {}",
+        written.join(", ")
+    ))
+}
+
 /// Read a JPEG's header with the `jpeg-decoder` crate, up to its frame header.
 fn jpeg_header<R: std::io::Read>(
     reader: R,

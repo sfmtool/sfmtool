@@ -158,6 +158,19 @@ def _get_shared_feature_pairs(
     return feature_pairs
 
 
+def flow_image_paths(output_path: Path, side_by_side: bool) -> list[Path]:
+    """The images `draw_flow_visualization` writes for `output_path`: the flow
+    field, then the annotated pair as `output_path` itself with `side_by_side`,
+    and as one file for each image without it."""
+
+    def beside(suffix: str) -> Path:
+        return output_path.parent / f"{output_path.stem}_{suffix}{output_path.suffix}"
+
+    if side_by_side:
+        return [beside("flow"), output_path]
+    return [beside("flow"), beside("A"), beside("B")]
+
+
 def draw_flow_visualization(
     image1_path: str | Path,
     image2_path: str | Path,
@@ -451,7 +464,8 @@ def _draw_flow_only_mode(
         hit_pairs.append((int(original_qi), int(ti)))
 
     # --- Save standalone flow color image ---
-    _save_flow_color_image(flow_u, flow_v, output_path)
+    flow_path, *_ = flow_image_paths(output_path, side_by_side)
+    _save_flow_color_image(flow_u, flow_v, flow_path)
 
     # --- Draw image 1: source with keypoints ---
     vis1 = img1.copy()
@@ -556,7 +570,8 @@ def _draw_comparison_mode(
             yellow_pairs = yellow_pairs[: max(1, int(len(yellow_pairs) * ratio))]
 
     # --- Save standalone flow color image ---
-    _save_flow_color_image(flow_u, flow_v, output_path)
+    flow_path, *_ = flow_image_paths(output_path, side_by_side)
+    _save_flow_color_image(flow_u, flow_v, flow_path)
 
     # Colors (RGB)
     GREEN = (0, 200, 0)
@@ -683,18 +698,17 @@ def _draw_flow_legend(image: np.ndarray) -> None:
 def _save_flow_color_image(
     flow_u: np.ndarray,
     flow_v: np.ndarray,
-    output_path: Path,
+    flow_path: Path,
 ) -> None:
-    """Save standalone flow color visualization as a separate image file.
+    """Save standalone flow color visualization to `flow_path`, making its
+    missing parent directories.
 
     Uses an HSV hue wheel: direction maps to hue,
     magnitude maps to saturation, white means zero flow.
     """
     flow_color = _flow_to_color(flow_u, flow_v)
     _draw_flow_legend(flow_color)
-    stem = output_path.stem
-    suffix = output_path.suffix
-    flow_path = output_path.parent / f"{stem}_flow{suffix}"
+    flow_path.parent.mkdir(parents=True, exist_ok=True)
     write_image_rgb(flow_path, flow_color)
     print(f"Saved flow color image to {flow_path}")
 
@@ -723,10 +737,7 @@ def _save_output(
         write_image_rgb(output_path, combined)
         print(f"Saved side-by-side visualization to {output_path}")
     else:
-        stem = output_path.stem
-        suffix = output_path.suffix
-        path_a = output_path.parent / f"{stem}_A{suffix}"
-        path_b = output_path.parent / f"{stem}_B{suffix}"
+        _, path_a, path_b = flow_image_paths(output_path, side_by_side)
         write_image_rgb(path_a, vis1)
         write_image_rgb(path_b, vis2)
         print(f"Saved visualizations to {path_a} and {path_b}")

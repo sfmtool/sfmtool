@@ -424,8 +424,9 @@ class TestFlowCLI:
 class TestFlowE2E:
     """End-to-end tests using the Seoul Bull dataset."""
 
-    def test_compare_with_reconstruction(self, seoul_bull_workspace):
-        """`-r` finds both images by their workspace path and compares tracks."""
+    def test_compare_with_reconstruction(self, seoul_bull_workspace, tmp_path):
+        """`-r` finds both images by their workspace path and compares tracks,
+        and `--draw` makes the missing directories of its three images."""
         image_dir = seoul_bull_workspace.parent / "test_17_image"
         images = sorted(image_dir.glob("*.jpg"))
         runner = CliRunner()
@@ -439,9 +440,13 @@ class TestFlowE2E:
                 "fast",
                 "-r",
                 str(seoul_bull_workspace),
+                "--draw",
+                str(tmp_path / "new" / "deeper" / "f.png"),
             ],
         )
         assert result.exit_code == 0, result.output
+        drawn = {p.name for p in (tmp_path / "new" / "deeper").iterdir()}
+        assert drawn == {"f_flow.png", "f_A.png", "f_B.png"}
         line = next(
             ln for ln in result.output.splitlines() if "SfMR correspondences:" in ln
         )
