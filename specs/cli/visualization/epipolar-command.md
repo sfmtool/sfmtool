@@ -16,7 +16,8 @@ sfm epipolar <RECONSTRUCTION.sfmr> <IMAGE1> <IMAGE2> --draw <OUTPUT> [OPTIONS...
 sfm epipolar <RECONSTRUCTION.sfmr> --pairs-dir <DIR> [OPTIONS...]
 ```
 
-Image arguments accept filenames (e.g., `image_003.jpg`) or file numbers (e.g., `3`).
+`IMAGE1` and `IMAGE2` are image names, file numbers or paths, as
+[§ Naming an image](#naming-an-image) says.
 
 ## Options
 
@@ -48,6 +49,35 @@ names it. A file at the `_other` path is not: when one exists, whatever it is,
 the command stops with an error before it writes anything. So drawing to the
 same path again needs the earlier `_other` file deleted first, or
 `--side-by-side`, which writes the `--draw` path alone.
+
+When it has drawn the pair, the command prints the whole image names of the two
+images.
+
+#### Naming an image
+
+An image argument is compared with the image names of the reconstruction in this
+order, and the first form that matches any image decides. The examples are for a
+reconstruction of `images/left/frame_01.jpg` and `images/right/frame_01.jpg`.
+
+| | Form | Example |
+|---|------|---------|
+| 1 | The whole image name. It always means that image, also when it is the file name or the number of others. | `images/left/frame_01.jpg` |
+| 2 | An integer: the file number. No later form is tried for an integer. | `1`, which both images have, so it is an error |
+| 3 | A path with a directory in it, relative to the current directory or absolute, to an image in the workspace, as tab completion gives it. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
+| 4 | The end of an image name. When no name ends with the whole argument, its first directory is dropped and the rest is tried, down to the file name alone, so a path to a copy of the images elsewhere works too. | `right/frame_01.jpg`, `D:/copy/right/frame_01.jpg` |
+
+When the form that decides matches several images, the command stops with an
+error that lists them, and draws nothing. So `frame_01.jpg` is an error here,
+also when typed in `images/left/`: a file name with no directory is never read as
+a path, and `./frame_01.jpg` is. An argument that matches no image is an error
+that lists the images with the most similar file names.
+
+Because form 4 drops directories, a path to a photograph that is not in the
+reconstruction gives the one image with the same file name, if there is one. The
+printed names show which image was used.
+
+A `\` is read as `/`. Letter case counts, except that on Windows form 3 finds an
+existing file whatever the case it is typed in.
 
 ### Adjacent pairs
 

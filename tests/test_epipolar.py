@@ -3,6 +3,9 @@
 
 """Tests for epipolar geometry visualization."""
 
+from types import SimpleNamespace
+
+import click
 import numpy as np
 import pytest
 from click.testing import CliRunner
@@ -17,6 +20,8 @@ from sfmtool.visualization._epipolar_display import (
 )
 from sfmtool.analysis import epipolar_curves
 from sfmtool.geometry import CameraIntrinsics, RotQuaternion
+
+from .conftest import link_directory
 
 
 # ===== Color Palette Tests =====
@@ -414,40 +419,92 @@ class TestStereoRectification:
 
 
 class TestResolveImageName:
-    def test_filename_passthrough(self):
+    WALKS = ["walk1/frame_01.jpg", "walk1/frame_02.jpg", "walk2/frame_01.jpg"]
+
+    @staticmethod
+    def resolve(given, names, workspace="nowhere"):
         from sfmtool._commands.epipolar import resolve_image_name
 
-        class FakeRecon:
-            image_names = ["img_001.jpg", "img_002.jpg"]
+        recon = SimpleNamespace(image_names=names, workspace_dir=str(workspace))
+        return resolve_image_name(given, recon)
 
-        assert resolve_image_name("img_001.jpg", FakeRecon()) == "img_001.jpg"
+    @pytest.mark.parametrize(
+        "given, expected",
+        [
+            ("walk2/frame_01.jpg", "walk2/frame_01.jpg"),
+            ("walk2\\frame_01.jpg", "walk2/frame_01.jpg"),
+            ("frame_02.jpg", "walk1/frame_02.jpg"),
+            ("2", "walk1/frame_02.jpg"),
+            ("002", "walk1/frame_02.jpg"),
+            # A path to a copy elsewhere, and one whose directory is not the image's.
+            ("D:/copy/walk2/frame_01.jpg", "walk2/frame_01.jpg"),
+            ("../walk2/frame_01.jpg", "walk2/frame_01.jpg"),
+            ("elsewhere/frame_02.jpg", "walk1/frame_02.jpg"),
+            ("walk2/x/../frame_01.jpg", "walk2/frame_01.jpg"),
+        ],
+    )
+    def test_forms_that_give_one_image(self, given, expected):
+        assert self.resolve(given, self.WALKS) == expected
 
-    def test_number_resolution(self):
-        from sfmtool._commands.epipolar import resolve_image_name
+    @pytest.mark.parametrize("given", ["frame_01.jpg", "x/frame_01.jpg", "1"])
+    def test_several_matches_are_an_error_that_lists_them(self, given):
+        with pytest.raises(click.ClickException, match="ambiguous") as error:
+            self.resolve(given, self.WALKS)
+        message = error.value.message
+        assert [n for n in self.WALKS if n in message] == [
+            "walk1/frame_01.jpg",
+            "walk2/frame_01.jpg",
+        ]
 
-        class FakeRecon:
-            image_names = ["test/img_001.jpg", "test/img_002.jpg"]
+    def test_the_end_of_an_image_name_keeps_its_directory(self):
+        names = ["images/left/f_1.jpg", "images/right/f_1.jpg"]
+        assert self.resolve("right/f_1.jpg", names) == "images/right/f_1.jpg"
 
-        result = resolve_image_name("1", FakeRecon())
-        assert result == "test/img_001.jpg"
+    @pytest.mark.parametrize("name", ["frame_01.jpg", "7"])
+    def test_a_whole_image_name_wins(self, name):
+        names = [f"walk1/{name}", name, "walk2/frame_07.jpg"]
+        assert self.resolve(name, names) == name
 
-    def test_number_not_found(self):
-        from sfmtool._commands.epipolar import resolve_image_name
+    @pytest.mark.parametrize("given", ["99", "frame_99.jpg", "FRAME_02.jpg"])
+    def test_no_match(self, given):
+        with pytest.raises(click.ClickException, match="not found"):
+            self.resolve(given, self.WALKS)
 
-        class FakeRecon:
-            image_names = ["test/img_001.jpg", "test/img_002.jpg"]
+    def test_a_path_from_the_current_directory(self, tmp_path, monkeypatch):
+        """Read from `sub`, the path means `sub`'s image, although another
+        image's name ends the same way."""
+        names = ["old/walk1/f_1.jpg", "sub/walk1/f_1.jpg"]
+        directory = tmp_path / "sub" / "walk1"
+        directory.mkdir(parents=True)
+        monkeypatch.chdir(directory.parent)
+        for given in (
+            "walk1/f_1.jpg",
+            "./walk1/f_1.jpg",
+            "walk1\\f_1.jpg",
+            str(directory / "f_1.jpg"),
+        ):
+            assert self.resolve(given, names, tmp_path) == names[1]
+        monkeypatch.chdir(directory)
+        assert self.resolve("./f_1.jpg", names, tmp_path) == names[1]
+        with pytest.raises(click.ClickException, match="ambiguous"):
+            self.resolve("f_1.jpg", names, tmp_path)
 
-        with pytest.raises(Exception, match="not found"):
-            resolve_image_name("99", FakeRecon())
+    def test_a_path_through_a_link_to_the_workspace(self, tmp_path):
+        names = ["a/f_1.jpg", "b/a/f_1.jpg"]
+        workspace = tmp_path / "workspace"
+        (workspace / "a").mkdir(parents=True)
+        (workspace / "a" / "f_1.jpg").touch()
+        link_directory(workspace, tmp_path / "link")
+        given = str(tmp_path / "link" / "a" / "f_1.jpg")
+        assert self.resolve(given, names, workspace) == names[0]
 
-    def test_ambiguous_number(self):
-        from sfmtool._commands.epipolar import resolve_image_name
-
-        class FakeRecon:
-            image_names = ["a/img_001.jpg", "b/img_001.jpg"]
-
-        with pytest.raises(Exception, match="ambiguous"):
-            resolve_image_name("1", FakeRecon())
+    def test_an_image_in_a_linked_directory_is_itself(self, tmp_path):
+        """Following the link would give the other image."""
+        (tmp_path / "a").mkdir()
+        (tmp_path / "a" / "f_1.jpg").touch()
+        link_directory(tmp_path / "a", tmp_path / "b")
+        given = str(tmp_path / "b" / "f_1.jpg")
+        assert self.resolve(given, ["a/f_1.jpg", "b/f_1.jpg"], tmp_path) == "b/f_1.jpg"
 
 
 # ===== get_image_hint_message Tests =====
@@ -480,6 +537,14 @@ class TestGetImageHintMessage:
 
         msg = get_image_hint_message(FakeRecon(), "img_001.jpg")
         assert "Did you mean" in msg
+
+    def test_images_that_share_a_file_name_are_each_listed_once(self):
+        from sfmtool._sfmr_naming import get_image_hint_message
+
+        recon = SimpleNamespace(image_names=["a/img_001.jpg", "b/img_001.jpg"])
+        lines = get_image_hint_message(recon, "img_01.jpg").splitlines()
+        suggested = [line for line in lines if line.startswith("  - ")]
+        assert suggested == ["  - a/img_001.jpg", "  - b/img_001.jpg"]
 
 
 # ===== CLI Tests =====
@@ -615,6 +680,18 @@ class TestEpipolarCLI:
 
 
 class TestEpipolarE2E:
+    def test_the_command_prints_the_whole_image_names(self, seoul_bull_workspace):
+        from sfmtool.cli import main
+
+        out = seoul_bull_workspace.parent / "e.png"
+        args = ["epipolar", str(seoul_bull_workspace), "1"]
+        args += ["seoul_bull_sculpture_02.jpg", "--draw", str(out)]
+        result = CliRunner().invoke(main, [*args, "--max-features", "5"])
+        assert result.exit_code == 0, result.output
+        lines = result.output.splitlines()
+        assert "  Image 1: test_17_image/seoul_bull_sculpture_01.jpg" in lines
+        assert "  Image 2: test_17_image/seoul_bull_sculpture_02.jpg" in lines
+
     def test_draw_epipolar_visualization(self, seoul_bull_workspace):
         """Test drawing epipolar visualization with a real reconstruction."""
         import cv2

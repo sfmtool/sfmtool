@@ -4,6 +4,7 @@
 """Epipolar geometry visualization command."""
 
 import os
+import posixpath
 from pathlib import Path
 
 import click
@@ -25,62 +26,98 @@ from ._output_path import OutputFile
 
 
 def resolve_image_name(image_input: str, recon) -> str:
-    """Resolve an image name that could be either a filename or a file number.
+    """The name of the one image of `recon` that `image_input` gives.
+
+    The first of these that matches any image decides, and a `\\` counts as
+    a `/` throughout:
+
+    1. The whole image name.
+    2. For an integer, the file number.
+    3. For a path with a directory, the file on disk it leads to from the
+       current directory, when that file is an image of the workspace.
+    4. The end of the image name: as many of the last components of
+       `image_input` as match any image, down to the file name alone.
 
     Args:
-        image_input: Either a filename (e.g., "image_0003.jpg") or an integer string (e.g., "3")
+        image_input: The image as typed, such as "images/frame_01.jpg",
+            "frame_01.jpg" or "1"
         recon: The SfmrReconstruction to search in
 
-    Returns:
-        The resolved image filename from the reconstruction
-
     Raises:
-        click.ClickException: If the input is invalid or ambiguous
+        click.ClickException: If the step that decides matches several images,
+            listing them, or if no image matches
     """
+    image_names = recon.image_names
+    given = image_input.replace("\\", "/")
+    if given in image_names:
+        return given
+
     try:
         file_number = int(image_input)
     except ValueError:
-        return image_input
-
-    image_names = recon.image_names
-
-    matching_images = []
-    for image_name in image_names:
-        img_file_number = number_from_filename(image_name)
-        if img_file_number == file_number:
-            matching_images.append(image_name)
-
-    if len(matching_images) == 1:
-        return matching_images[0]
-    elif len(matching_images) > 1:
-        error_msg = (
-            f"File number {file_number} is ambiguous - matches multiple images:\n"
-        )
-        for img in matching_images:
-            error_msg += f"  - {img}\n"
-        error_msg += "\nPlease specify the full filename instead of the file number."
-        raise click.ClickException(error_msg)
+        pass
     else:
-        from .._sfmtool.reconstruction import RangeExpr
+        return _image_with_number(file_number, image_names)
 
-        available_numbers = []
-        for image_name in image_names:
-            img_file_number = number_from_filename(image_name)
-            if img_file_number is not None:
-                available_numbers.append(img_file_number)
+    if "/" in given:
+        name = _workspace_relative_name(given, recon.workspace_dir, image_names)
+        if name is not None:
+            return name
 
-        available_numbers.sort()
+    components = posixpath.normpath(given).split("/")
+    for first in range(len(components)):
+        tail = "/".join(components[first:])
+        matches = [n for n in image_names if n == tail or n.endswith("/" + tail)]
+        if matches:
+            return _only_match(f"Image '{image_input}'", matches)
+    raise click.ClickException(get_image_hint_message(recon, image_input))
 
-        if available_numbers:
-            range_expr = RangeExpr.from_list(available_numbers)
-            error_msg = (
-                f"File number {file_number} not found in reconstruction.\n"
-                f"Available file numbers: {range_expr}"
-            )
-        else:
-            error_msg = f"File number {file_number} not found in reconstruction."
 
-        raise click.ClickException(error_msg)
+def _only_match(given: str, matches: list[str]) -> str:
+    """The one name in `matches`, or an error that lists them."""
+    if len(matches) == 1:
+        return matches[0]
+    listed = "".join(f"  - {name}\n" for name in matches)
+    raise click.ClickException(
+        f"{given} is ambiguous - matches multiple images:\n{listed}\n"
+        "Please give one of these whole image names instead."
+    )
+
+
+def _workspace_relative_name(
+    path: str, workspace_dir: str, image_names: list[str]
+) -> str | None:
+    """The image name of the file at `path`, which is relative to the current
+    directory or absolute, or None when that file is not one of `image_names`.
+
+    The path is compared as typed first, so that an image that is a link to
+    another image is itself, and then with its links followed.
+    """
+    for absolute in (os.path.abspath, os.path.realpath):
+        try:
+            relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
+        except ValueError:
+            continue
+        if relative.as_posix() in image_names:
+            return relative.as_posix()
+    return None
+
+
+def _image_with_number(file_number: int, image_names: list[str]) -> str:
+    """The one image whose file number is `file_number`."""
+    numbers = [number_from_filename(name) for name in image_names]
+    matches = [n for n, number in zip(image_names, numbers) if number == file_number]
+    if matches:
+        return _only_match(f"File number {file_number}", matches)
+
+    from .._sfmtool.reconstruction import RangeExpr
+
+    error_msg = f"File number {file_number} not found in reconstruction."
+    available_numbers = sorted(number for number in numbers if number is not None)
+    if available_numbers:
+        range_expr = RangeExpr.from_list(available_numbers)
+        error_msg += f"\nAvailable file numbers: {range_expr}"
+    raise click.ClickException(error_msg)
 
 
 def _adjacent_pairs(
@@ -223,6 +260,11 @@ def epipolar(
     1. Single pair mode (default): Specify IMAGE1 and IMAGE2 with --draw
 
     2. Adjacent pairs mode: Use --pairs-dir to process all adjacent pairs
+
+    IMAGE1 and IMAGE2 are each an image name as the reconstruction holds it, a
+    file number, a path to the image on disk, or the end of an image name, such
+    as its file name alone. One that several images match is an error that lists
+    them.
 
     In adjacent pairs mode, the images of one directory whose file names differ
     only in their number are a sequence, and each image is drawn with the next

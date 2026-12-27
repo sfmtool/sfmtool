@@ -264,26 +264,6 @@ class _UndistortedPair:
         return img1, img2
 
 
-def _find_image_index(image_names, query: str) -> int | None:
-    """Index of `query` in `image_names`, preferring an exact full-path match.
-
-    An exact match wins so that datasets with the same basename under several
-    subdirectories (e.g. rig sensors with `fisheye_left/frame_01.jpg` and
-    `fisheye_right/frame_01.jpg`) resolve unambiguously; otherwise the first
-    image with the same basename is returned.
-    """
-    exact = None
-    basename_match = None
-    query_basename = Path(query).name
-    for idx, name in enumerate(image_names):
-        if name == query:
-            exact = idx
-            break
-        if Path(name).name == query_basename and basename_match is None:
-            basename_match = idx
-    return exact if exact is not None else basename_match
-
-
 def _require_sift_path(recon, image_idx: int, image_name: str) -> Path:
     """The image's `.sift` path in the feature folder the reconstruction
     records, raising `FileNotFoundError` if it is missing."""
@@ -765,8 +745,8 @@ def draw_epipolar_visualization(
 
     Args:
         recon: SfmrReconstruction containing camera parameters, poses, and tracks
-        image1_name: Filename of first image
-        image2_name: Filename of second image
+        image1_name: Whole image name of the first image, as in `image_names`
+        image2_name: Whole image name of the second image
         output_path: Path where visualization should be saved
         max_features: Maximum number of shared features to visualize (default: all)
         line_thickness: Thickness of epipolar lines in pixels
@@ -792,15 +772,11 @@ def draw_epipolar_visualization(
             )
     image_names = recon.image_names
 
-    image1_idx = _find_image_index(image_names, image1_name)
-    image2_idx = _find_image_index(image_names, image2_name)
-
-    from .._sfmr_naming import get_image_hint_message
-
-    if image1_idx is None:
-        raise ValueError(get_image_hint_message(recon, image1_name))
-    if image2_idx is None:
-        raise ValueError(get_image_hint_message(recon, image2_name))
+    for name in (image1_name, image2_name):
+        if name not in image_names:
+            raise ValueError(f"'{name}' is not an image name of the reconstruction")
+    image1_idx = image_names.index(image1_name)
+    image2_idx = image_names.index(image2_name)
     if image1_idx == image2_idx:
         raise ValueError("Cannot visualize epipolar geometry with the same image")
 
@@ -944,5 +920,5 @@ def draw_epipolar_visualization(
         print(f"Visualized {len(feature_pairs)} sweep matches")
     else:
         print(f"Visualized {len(feature_pairs)} shared features")
-    print(f"  Image 1: {os.path.basename(image1_name)}")
-    print(f"  Image 2: {os.path.basename(image2_name)}")
+    print(f"  Image 1: {image1_name}")
+    print(f"  Image 2: {image2_name}")

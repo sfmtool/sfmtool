@@ -216,7 +216,8 @@ def get_image_hint_message(
     if missing_image:
         error_msg = f"Image '{missing_image}' not found in reconstruction.\n"
 
-        basenames = [Path(name).name for name in image_names]
+        # Each file name once, so that every image that has it is listed once.
+        basenames = list(dict.fromkeys(Path(name).name for name in image_names))
         similar_names = get_close_matches(
             Path(missing_image).name, basenames, n=3, cutoff=0.6
         )
@@ -224,8 +225,9 @@ def get_image_hint_message(
         if similar_names:
             error_msg += "\nDid you mean one of these?\n"
             for name in similar_names:
-                full_name = next(n for n in image_names if Path(n).name == name)
-                error_msg += f"  - {full_name}\n"
+                for full_name in image_names:
+                    if Path(full_name).name == name:
+                        error_msg += f"  - {full_name}\n"
 
     if error_msg:
         error_msg += "\n"
