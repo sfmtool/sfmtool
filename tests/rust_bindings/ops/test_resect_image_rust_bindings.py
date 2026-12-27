@@ -18,15 +18,19 @@ from sfmtool.workspace import WorkspaceCache
 from tests.conftest import SEOUL_BULL_DIR
 
 SOLVE = "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
-IMAGE = 5
+# Enough images for a resection, and few to extract features from.
+IMAGES = 6
+IMAGE = 2
 
 
 @pytest.fixture
 def solve(tmp_path):
-    """The checked-in solve in a workspace that holds its photographs alone."""
+    """The checked-in solve, cut to its first images, in a workspace that holds
+    their photographs alone."""
     shutil.copy(SEOUL_BULL_DIR / SOLVE, tmp_path)
     shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", tmp_path)
     recon = SfmrReconstruction.load(str(tmp_path / SOLVE))
+    recon = recon.subset_by_image_indices(np.arange(IMAGES, dtype=np.uint32), True)
     for name in recon.image_names:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(SEOUL_BULL_DIR / name, tmp_path / name)
@@ -61,17 +65,15 @@ def test_the_function_builds_the_cluster_patches_and_resects(solve, tmp_path):
     assert report["cluster_correspondences"] > 0
     report.pop("refused")
     assert done.values == report
-    assert done.label("bull").startswith("Resected seoul_bull_sculpture_06.jpg (bull)")
+    assert done.label("bull").startswith("Resected seoul_bull_sculpture_03.jpg (bull)")
 
 
 def test_refusals_and_failures(solve):
     with pytest.raises(ops.OpRefusedError, match="^`image_index`: no image is given"):
         ops.resect_image(solve)
-    with pytest.raises(ops.OpRefusedError, match="17 images and no image 17"):
-        ops.resect_image(solve, image_index=17)
-    cache = WorkspaceCache(
-        solve.materialize()[0].workspace_dir, build_missing=False
-    )
+    with pytest.raises(ops.OpRefusedError, match="6 images and no image 6"):
+        ops.resect_image(solve, image_index=IMAGES)
+    cache = WorkspaceCache(solve.materialize()[0].workspace_dir, build_missing=False)
     with pytest.raises(ValueError, match="no cluster patches.*not built") as raised:
         ops.resect_image(solve, image_index=IMAGE, cache=cache)
     assert type(raised.value) is ValueError
