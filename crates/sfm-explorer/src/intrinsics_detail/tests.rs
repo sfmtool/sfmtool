@@ -1708,7 +1708,7 @@ const SEOUL_BULL_V02: &str = concat!(
     "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr"
 );
 
-fn seoul_bull_v02() -> SceneNode {
+pub(crate) fn seoul_bull_v02() -> SceneNode {
     let path = std::path::Path::new(SEOUL_BULL_V02);
     let recon = SfmrReconstruction::load(path, &sfmtool_core::progress::Progress::none())
         .expect("the ground truth loads");
@@ -2082,6 +2082,17 @@ fn seoul_bull_rows(node: &SceneNode) -> Vec<super::parameters::StatisticsRow> {
         images: &recon.image_set.images,
     };
     super::parameters::statistics_rows(&recon.image_set.cameras[0], &per_image)
+}
+
+/// The histograms the panel draws for camera 0 of `node`, each with the start
+/// of its bins' names.
+pub(crate) fn seoul_bull_histograms(
+    node: &SceneNode,
+) -> Vec<(String, crate::histogram::Histogram)> {
+    seoul_bull_rows(node)
+        .into_iter()
+        .filter_map(|row| Some((format!("{} ", row.label.trim_start()), row.histogram?)))
+        .collect()
 }
 
 /// What one frame of the panel painted, its AccessKit nodes and its

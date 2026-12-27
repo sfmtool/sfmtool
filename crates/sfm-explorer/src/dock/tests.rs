@@ -297,13 +297,27 @@ impl Panels {
         input: egui::RawInput,
         apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
     ) -> Vec<crate::test_support::PaintedText> {
+        let mut apply = Some(apply);
+        let output = self.output(state, track_view, input, |tabs, ui| {
+            if let Some(apply) = apply.take() {
+                apply(tabs, ui);
+            }
+        });
+        crate::test_support::output_text_rects(&output)
+    }
+
+    /// Run `draw` over the dock in each pass of one headless frame given
+    /// `input`, and give back what the frame output.
+    fn output(
+        &mut self,
+        state: &mut AppState,
+        track_view: &mut TrackView,
+        input: egui::RawInput,
+        mut draw: impl FnMut(&mut TabContext<'_>, &mut egui::Ui),
+    ) -> egui::FullOutput {
         let scroll_input = platform::ScrollInput::default();
         let ctx = self.ctx.clone();
-        let mut apply = Some(apply);
-        crate::test_support::painted_text_rects(&ctx, input, |ui| {
-            let Some(apply) = apply.take() else {
-                return;
-            };
+        let mut output = ctx.run_ui(input, |ui| {
             let mut tabs = TabContext {
                 state: &mut *state,
                 viewer_3d: &mut self.viewer_3d,
@@ -324,8 +338,10 @@ impl Panels {
                 diagnostics: None,
                 handler_ok: true,
             };
-            apply(&mut tabs, ui);
-        })
+            draw(&mut tabs, ui);
+        });
+        output.textures_delta.clear();
+        output
     }
 }
 
@@ -1130,4 +1146,118 @@ fn highlighted_images_are_those_of_the_reconstruction_asked_for() {
     assert_eq!(state.highlighted_images(shown), both);
     let neither = crate::histogram::Highlight::default();
     assert_eq!(state.highlighted_images(other), neither);
+}
+
+/// A frame of the tab `draw` draws, once its layout has settled, with its
+/// context: `selected` and `hovered` are the images of `state`'s only
+/// reconstruction that are selected and hovered, and the pointer is nowhere.
+fn marked_tab(
+    state: &mut AppState,
+    [selected, hovered]: [usize; 2],
+    draw: impl Fn(&mut TabContext<'_>, &mut egui::Ui),
+) -> (egui::FullOutput, egui::Context) {
+    let id = state.scene[0].id;
+    state.select_image(Some(ImageRef::new(id, selected)));
+    state.own_hover(Some(ImageRef::new(id, hovered)), None);
+    let mut panels = Panels::default();
+    panels.ctx.enable_accesskit();
+    let mut frame = || {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        panels.output(state, &mut TrackView::new(), input, &draw)
+    };
+    for _ in 0..4 {
+        frame();
+    }
+    let output = frame();
+    (output, panels.ctx)
+}
+
+/// Check the marks of each of `histograms`, a histogram with the start of its
+/// bins' names, in a frame of [`marked_tab`].
+fn assert_bin_marks(
+    output: &egui::FullOutput,
+    ctx: &egui::Context,
+    histograms: &[(String, crate::histogram::Histogram)],
+    [selected, hovered]: [usize; 2],
+) {
+    use crate::test_support::{expected_bin_marks, output_bin_marks};
+    let mut apart = 0;
+    for (named, histogram) in histograms {
+        let expected = expected_bin_marks(histogram, selected, hovered);
+        apart += usize::from(!expected.iter().any(|bin| bin.outlined && bin.brighter));
+        assert_eq!(output_bin_marks(output, ctx, named), expected, "{named}");
+    }
+    assert!(apart > 0, "the two images share a bin in every histogram");
+}
+
+/// The Colour Model tab hands its panel the selected and the hovered image:
+/// their bins are marked, and their rows filled.
+#[test]
+fn the_colour_model_tab_marks_the_selected_and_the_hovered_images() {
+    use crate::colour_model_panel::figures::{connected_sets, image_figures, COMPONENTS};
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+    let (mut state, _) = colour_state_of(calibrated_demo().clone());
+    let images = [0, 4];
+    let (output, ctx) = marked_tab(&mut state, images, |tabs, ui| tabs.show_colour_model(ui));
+
+    let recon = state.scene[0].recon();
+    let figures = image_figures(&recon.image_set.colour_model_in_step());
+    let set = connected_sets(&figures).swap_remove(0);
+    let named = COMPONENTS.iter().map(|component| format!("{component} "));
+    let histograms: Vec<_> = named.zip(set.histograms).collect();
+    assert_bin_marks(&output, &ctx, &histograms, images);
+
+    // The fills painted over the whole of an image's row.
+    let rects = crate::test_support::output_rects(&output);
+    let update = output.platform_output.accesskit_update.as_ref();
+    let nodes = &update.expect("AccessKit is on").nodes;
+    let fills = |image: usize| -> Vec<egui::Color32> {
+        let named = format!("Image #{image} ");
+        let row = nodes
+            .iter()
+            .find(|(_, node)| node.label().is_some_and(|label| label.starts_with(&named)))
+            .and_then(|(_, node)| node.bounds())
+            .unwrap_or_else(|| panic!("no row of image {image}"));
+        let row = egui::Rect::from_min_max(
+            egui::pos2(row.x0 as f32, row.y0 as f32),
+            egui::pos2(row.x1 as f32, row.y1 as f32),
+        );
+        let over = rects.iter().filter(|shape| {
+            (shape.rect.min - row.min).length() < 0.1 && (shape.rect.max - row.max).length() < 0.1
+        });
+        over.map(|shape| shape.fill).collect()
+    };
+    let visuals = &ctx.global_style().visuals;
+    let [selection, hover] = [
+        visuals.selection.bg_fill,
+        visuals.widgets.hovered.weak_bg_fill,
+    ];
+    for image in 0..figures.len() {
+        assert_eq!(
+            [selection, hover].map(|fill| fills(image).contains(&fill)),
+            images.map(|marked| marked == image),
+            "the row of image {image}"
+        );
+    }
+}
+
+/// The Camera Intrinsics tab hands its panel the selected and the hovered
+/// image: their bins are marked.
+#[test]
+fn the_camera_intrinsics_tab_marks_the_selected_and_the_hovered_images() {
+    use crate::intrinsics_detail::tests::{seoul_bull_histograms, seoul_bull_v02};
+    let mut state = AppState::new();
+    state.append_node(seoul_bull_v02());
+    let images = [0, 16];
+    let (output, ctx) = marked_tab(&mut state, images, |tabs, ui| {
+        tabs.show_intrinsics_detail(ui)
+    });
+    let histograms = seoul_bull_histograms(&state.scene[0]);
+    assert_bin_marks(&output, &ctx, &histograms, images);
 }
