@@ -2165,7 +2165,9 @@ pub struct TranslateReport {
 /// The place is named by the `in` observation in the image of the fit's
 /// reference: the pixel its keypoint is carried to. The placed keypoints
 /// are only as right as that carried keypoint, since each is where its
-/// photograph shows the place that one names. Each other observation
+/// photograph shows the place that one names; for a naming observation
+/// never localized it is the projection of the moved centre, which is only
+/// as right as that observation's pose. Each other observation
 /// in an image of the fit with an answer there
 /// ([`MaskedPlaneCellPositions::at_pixel`]) takes it as its keypoint, with
 /// the off-photograph rule a carried keypoint has; the naming observation,
@@ -2295,8 +2297,10 @@ fn translate(
 /// in that observation's photograph: `anchor`'s where it is `in` and a row
 /// is of it, else that of the first row's observation, the fit's
 /// reference, which `of_track` gives only where it is `in`. An `out`
-/// observation names no place: its keypoint is not localized again when
-/// the centre is fitted. The naming observation is carried, so it keeps
+/// observation names no place: the track does not take its keypoint for a
+/// sighting of the patch. A naming observation with no keypoint names the
+/// place by the projection of `centre`, which is what carrying gives it.
+/// The naming observation is carried, so it keeps
 /// the pixel that names the place, `anchor` is carried, so the sighting a
 /// drag is through stays under the pointer, and every other observation a
 /// row is of takes that row's answer there. No

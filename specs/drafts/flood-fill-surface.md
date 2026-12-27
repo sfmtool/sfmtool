@@ -434,7 +434,7 @@ usable fit. Either way a keypoint that leaves its photograph is turned
 `out`. The move's report counts the keypoints placed from the fit, and the
 run reports the count per candidate.
 
-This asks two things of the run:
+Three things follow for the run:
 
 - **The parent's last masked-plane normal reports cell positions**
   (`MaskedPlaneNormalOptions::report_cell_positions`), and the run keeps that

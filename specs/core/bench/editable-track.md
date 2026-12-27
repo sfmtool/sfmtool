@@ -2414,9 +2414,12 @@ beside it whose read square holds the place, and with it:
   place is what that photograph shows there. It is carried, so it keeps
   that pixel. The placed keypoints are only as right as that carried
   keypoint, since each is where its photograph shows the place it names.
-  An `out` observation names no place: a fit of the centre does not
-  localize its keypoint again, so it is where it was when the observation
-  was turned `out`.
+  An `out` observation names no place: the bars or a person turned it
+  `out`, so the track does not take its keypoint for a sighting of the
+  patch. A naming observation that has never been localized has no
+  keypoint to carry and names the place by the projection of the moved
+  centre through its pose, so the keypoints placed from it carry that
+  pose's error.
 - **Each other observation a row is of, with an answer at the place, takes
   it as its keypoint**
   (`MaskedPlaneCellPositions::at_pixel`,
@@ -4739,6 +4742,10 @@ made once and read by every test that uses it.
   and 0.4 px from where the photographs show the place (the worst 0.26)
   and the carried ones under 0.1 px (0.04): the straight fit of the cells
   rounds a crease that crosses its block.
+- **A naming observation with no keypoint.** With the reference's keypoint
+  removed, the move gives the reference the projection of the moved centre,
+  uses the positions and places the three other views within half a pixel
+  of where their photographs show the place that pixel names.
 
 ### [bench/tests/descriptor_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/descriptor_search_placement.rs)
 

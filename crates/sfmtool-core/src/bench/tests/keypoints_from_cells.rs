@@ -335,7 +335,8 @@ fn a_cell_matched_in_the_wrong_place_does_not_move_the_keypoint() {
 /// ignored. Each case here changes one thing: a row is missing; two rows
 /// are of one image; two `in` observations of the track are in one image of
 /// the fit; the track has no observation in the image of the fit's
-/// reference.
+/// reference; that observation is `out`, its keypoint 3 px from where the
+/// fit read it.
 /// A fit that reported no positions has none to give.
 ///
 /// The positions hold places in the photographs, so they are used on the
@@ -576,6 +577,35 @@ fn a_place_beside_the_crease_is_read_less_well_than_it_is_carried() {
     let without = errors_px(&fold.fit, &carried, reference, &fold.scene, on_the_fold);
     assert!(worst(&without) < 0.1, "{without:?} px");
     assert!(worst(&with) > 0.15 && worst(&with) < 0.4, "{with:?} px");
+}
+
+/// A naming observation that was never localized has no keypoint to carry.
+/// It names the place by the projection of the moved centre, which is the
+/// keypoint the move gives it, and the three other views are placed within
+/// half a pixel of where their photographs show the place of the surface
+/// that pixel names.
+#[test]
+fn a_naming_observation_with_no_keypoint_names_the_place_by_the_moved_centres_projection() {
+    let fold = &*FOLD;
+    let reference = fold.fit.reference.expect("a reference");
+    let mut track = fold.track.clone();
+    let measurement = track.observations[reference].track.as_mut();
+    measurement.expect("a measurement").keypoint = None;
+    let (placed, report) = translate_patch(
+        &track,
+        &fold.edited,
+        past_the_fold(fold),
+        Some(&fold.cells()),
+    )
+    .expect("a move");
+    assert_eq!(report.cell_positions, CellPositionsUse::Used);
+    assert_eq!(report.from_cells, 3);
+    let named = keypoint_of(&placed, reference).expect("a keypoint");
+    let image = track.observations[reference].image as usize;
+    assert!(distance_px(named, fold.scene.project(image, report.center)) < 1e-3);
+    let errors = errors_px(&fold.fit, &placed, reference, &fold.scene, on_the_fold);
+    assert_eq!(errors.len(), 3);
+    assert!(worst(&errors) < PLACED_BAR_PX, "{errors:?} px");
 }
 
 /// A drag through an observation in no image of the fit reads the place as

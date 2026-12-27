@@ -1018,17 +1018,20 @@ the reason, where:
   which;
 - no `in` observation is found for the image of the first row, the fit's
   reference, whose photograph names the place. An `out` observation there
-  does not name it: a fit of the centre localizes only `in` keypoints
-  again, so an `out` observation's keypoint is where it was when the
-  observation was turned `out`, and it was turned `out` for disagreeing
-  with the patch. An `out` observation of another row is still given its
-  row and placed, since what its row says of the place does not depend on
+  does not name it: the bars or a person turned it `out`, so the track
+  does not take its keypoint for a sighting of the patch. An `out`
+  observation of another row is still given its row and placed, its
+  verdict kept, since what its row says of the place does not depend on
   its own keypoint.
 
 The place is named by a keypoint, so the keypoints a step places are only
 as right as the naming observation's carried keypoint: each is where its
 photograph shows the place that one names, so an error of the naming
-keypoint is an error of the same place in every placed keypoint.
+keypoint is an error of the same place in every placed keypoint. A naming
+observation that has never been localized has no keypoint, and what is
+carried for it is the projection of the moved centre through its pose
+([editable-track.md](editable-track.md#placing-sizing-and-turning-by-hand)):
+the placed keypoints then carry that pose's error.
 
 Nothing else of the track is compared. A position is a place in a
 photograph, and the place a caller names is a pixel, so the positions stay

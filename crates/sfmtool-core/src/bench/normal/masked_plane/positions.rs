@@ -211,10 +211,9 @@ impl MaskedPlaneCellPositions<'_> {
     /// where two rows name one image, where two `in` observations of the
     /// track are in one image a row names, since nothing says which of them
     /// the row is of, and where the observation of the reference's image,
-    /// whose photograph names the place, is not `in` or is not there: a
-    /// fit of the centre localizes only `in` keypoints again, so the
-    /// keypoint of an `out` observation is where it was when the
-    /// observation was turned `out`, and names another place. An `out`
+    /// whose photograph names the place, is not `in` or is not there: the
+    /// bars or a person turned an `out` observation `out`, so the track
+    /// does not take its keypoint for a sighting of the patch. An `out`
     /// observation of another row is still given its row, since what the
     /// row says does not depend on that observation's keypoint. Neither the
     /// track's keypoints nor its patch frame are compared: a row holds

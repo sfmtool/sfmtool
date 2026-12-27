@@ -1374,8 +1374,8 @@ fn translate_patch_to_pixel(
 /// cannot be read for the track (its rows are not one of every cell for
 /// each of its ``cell_position_images``, those name one image twice, the
 /// track has two ``in`` observations in one of them, or no ``in``
-/// observation in the reference's) place nothing, and the report says why. A dict with no
-/// ``cell_positions``, or one whose ``cell_positions``,
+/// observation in the reference's) place nothing, and the report says why.
+/// A dict with no ``cell_positions``, or one whose ``cell_positions``,
 /// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
 /// not what an estimate holds, raises ``ValueError``.
 ///
