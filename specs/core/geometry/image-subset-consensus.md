@@ -414,9 +414,11 @@ perturb them:
   a tenth of the extent and four images turned by 20° do not change the
   rotation; two common images, and centres mirrored through a point, give no
   alignment.
-- **The points** of the seoul bull at 4 images: a point with fewer than two
-  observations in images a majority placed is kept as given, and more than 80
-  of the 275 points have two only with the images flagged `TooFewRuns`.
+- **The points** of the seoul bull at 5 images: a point with fewer than two
+  observations in images a majority placed is kept as given. More than 80 of
+  the 275 points have two only with the images flagged `TooFewRuns`, more than
+  60 of those have one in an image a majority placed, and more than 50 points
+  are triangulated.
 - **Order and threads.** The seeds 0, 1, 2 on one thread and 2, 0, 1 on four
   give the same poses, points, residuals and report bit for bit; other seeds
   another consensus.
