@@ -3,14 +3,18 @@
 
 """Epipolar geometry visualization command."""
 
-from pathlib import Path
+import os
+import posixpath
+from pathlib import Path, PurePosixPath
 
 import click
 
 from .._cli_utils import timed_command
+from .._output_directory import require_new_or_empty_directory
+from .._sequences import list_images
 from ._sfmr_path import check_sfmr_path
 from ..visualization._epipolar_display import draw_epipolar_visualization
-from ..workspace import number_from_filename
+from ..workspace import file_number_span, image_name_order, number_from_filename
 from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import Version1WorkspaceError, require_version_2_workspace
@@ -75,6 +79,61 @@ def resolve_image_name(image_input: str, recon) -> str:
         raise click.ClickException(error_msg)
 
 
+def _adjacent_pairs(
+    image_names: list[str],
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Each image that has a neighbour in its sequence, with that neighbour,
+    and the names of the images that have none.
+
+    A sequence is the images of one directory whose file names are the same
+    apart from the file number. The neighbour is the next image of the
+    sequence, and for the last image the one before it.
+    """
+    sequences: dict[tuple[str, str], list[str]] = {}
+    alone = []
+    for name in (image_names[i] for i in image_name_order(image_names)):
+        directory, slash, file_name = name.rpartition("/")
+        span = file_number_span(file_name)
+        if span is None:
+            alone.append(name)
+            continue
+        start, end = span
+        key = (directory + slash + file_name[:start], file_name[end:])
+        sequences.setdefault(key, []).append(name)
+
+    pairs = []
+    for names in sequences.values():
+        if len(names) < 2:
+            alone.extend(names)
+            continue
+        pairs.extend(zip(names, names[1:]))
+        pairs.append((names[-1], names[-2]))
+    return pairs, alone
+
+
+def _picture_paths(image_names: list[str], pairs_dir: Path) -> dict[str, Path]:
+    """Where `--pairs-dir` writes the picture of each image.
+
+    An image's directory below the deepest directory that holds every image is
+    kept below `pairs_dir`. The file is `<stem>.png`, or `<file name>.png` for
+    every image of a directory in which two images have the same stem.
+    """
+    common = posixpath.commonpath([posixpath.dirname(name) for name in image_names])
+    by_directory: dict[PurePosixPath, list[str]] = {}
+    for name in image_names:
+        by_directory.setdefault(PurePosixPath(name).parent, []).append(name)
+
+    paths = {}
+    for directory, names in by_directory.items():
+        stems = {PurePosixPath(name).stem.casefold() for name in names}
+        keep_extension = len(stems) < len(names)
+        for name in names:
+            path = PurePosixPath(name)
+            file_name = path.name if keep_extension else path.stem
+            paths[name] = pairs_dir / directory.relative_to(common) / f"{file_name}.png"
+    return paths
+
+
 @click.command("epipolar")
 @timed_command
 @click.help_option("--help", "-h")
@@ -87,7 +146,8 @@ def resolve_image_name(image_input: str, recon) -> str:
     "output_path",
     type=click.Path(),
     help="Draw epipolar visualization and save to this path. Writes two files: "
-    "the given PATH plus a sibling '<stem>_other<ext>' for the second image.",
+    "the given PATH, replacing a file already there, plus a sibling "
+    "'<stem>_other<ext>' for the second image, which must not exist yet.",
 )
 @click.option(
     "--max-features",
@@ -150,7 +210,8 @@ def resolve_image_name(image_input: str, recon) -> str:
     "--pairs-dir",
     "pairs_dir",
     type=click.Path(),
-    help="Process all adjacent pairs in sequence and save to this directory.",
+    help="Draw every image with its neighbour in its sequence and save "
+    "the pictures to this directory, which must be new or empty.",
 )
 def epipolar(
     reconstruction_path,
@@ -177,6 +238,13 @@ def epipolar(
     1. Single pair mode (default): Specify IMAGE1 and IMAGE2 with --draw
 
     2. Adjacent pairs mode: Use --pairs-dir to process all adjacent pairs
+
+    In adjacent pairs mode, the images of one directory whose file names differ
+    only in their number are a sequence, and each image is drawn with the next
+    one of its sequence, the last with the one before it. The picture of
+    frame_01.jpg is frame_01.png. Images of several directories are drawn in
+    subdirectories named as theirs are. A directory that already holds anything
+    is refused before anything is written, so no existing file is replaced.
 
     Example with filenames:
 
@@ -243,49 +311,51 @@ def epipolar(
 
     if pairs_mode:
         pairs_dir = Path(pairs_dir)
-        pairs_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            require_new_or_empty_directory(
+                pairs_dir,
+                command="sfm epipolar --pairs-dir",
+                argument="with --pairs-dir",
+            )
+        except (OSError, ValueError) as e:
+            raise click.ClickException(str(e)) from None
 
         image_names = recon.image_names
-
-        images_with_numbers = []
-        for img_name in image_names:
-            file_num = number_from_filename(img_name)
-            if file_num is not None:
-                images_with_numbers.append((file_num, img_name))
-
-        if not images_with_numbers:
+        pairs, alone = _adjacent_pairs(image_names)
+        if not pairs:
             raise click.ClickException(
-                "No images with file numbers found in reconstruction."
+                "No adjacent pairs found: no two images of one directory have "
+                "file names that differ only in their number."
             )
-
-        images_with_numbers.sort(key=lambda x: x[0])
-        sorted_images = [img_name for _, img_name in images_with_numbers]
-
-        if len(sorted_images) < 2:
-            raise click.ClickException(
-                f"Need at least 2 images with file numbers for pairs mode, found {len(sorted_images)}."
-            )
-
-        click.echo(f"Processing {len(sorted_images) - 1} adjacent pairs...")
-        click.echo(f"Output directory: {pairs_dir}")
 
         try:
-            for i in range(len(sorted_images) - 1):
-                left_image = sorted_images[i]
-                right_image = sorted_images[i + 1]
+            pairs_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise click.ClickException(f"Could not create {pairs_dir}: {e}") from None
 
-                left_basename = Path(left_image).stem
-                left_output = pairs_dir / f"{left_basename}.png"
+        click.echo(f"Drawing {len(pairs)} images, each with its neighbour...")
+        click.echo(f"Output directory: {pairs_dir}")
+        if alone:
+            click.echo(
+                f"Skipping {len(alone)} image(s) with no neighbour in a "
+                f"sequence: {list_images(alone)}"
+            )
 
-                click.echo(
-                    f"\nProcessing pair {i + 1}/{len(sorted_images) - 1}: {left_basename}"
-                )
-
+        picture_paths = _picture_paths(image_names, pairs_dir)
+        failed = 0
+        for i, (image_name, neighbour) in enumerate(pairs):
+            click.echo(f"\n[{i + 1}/{len(pairs)}] {image_name} with {neighbour}")
+            picture_path = picture_paths[image_name]
+            try:
+                # The directory was empty, so a file here is most likely the
+                # picture of an image whose name differs only in letter case.
+                if os.path.lexists(picture_path):
+                    raise ValueError(f"its picture would replace {picture_path}")
                 draw_epipolar_visualization(
                     recon=recon,
-                    image1_name=left_image,
-                    image2_name=right_image,
-                    output_path=str(left_output),
+                    image1_name=image_name,
+                    image2_name=neighbour,
+                    output_path=str(picture_path),
                     max_features=max_features,
                     line_thickness=line_thickness,
                     feature_size=feature_size,
@@ -297,35 +367,17 @@ def epipolar(
                     sweep_max_features=sweep_max_features,
                     sweep_window_size=sweep_window_size,
                 )
+            except Exception as e:
+                click.echo(
+                    f"Error drawing {image_name} with {neighbour}: {e}", err=True
+                )
+                failed += 1
 
-            last_right = sorted_images[-1]
-            last_left = sorted_images[-2]
-            right_basename = Path(last_right).stem
-            right_output = pairs_dir / f"{right_basename}.png"
-
-            click.echo(f"\nProcessing last image: {right_basename}")
-
-            draw_epipolar_visualization(
-                recon=recon,
-                image1_name=last_right,
-                image2_name=last_left,
-                output_path=str(right_output),
-                max_features=max_features,
-                line_thickness=line_thickness,
-                feature_size=feature_size,
-                rectify=rectify,
-                undistort=undistort,
-                draw_lines=draw_lines,
-                side_by_side=side_by_side,
-                save_which="first" if not side_by_side else "both",
-                sweep_max_features=sweep_max_features,
-                sweep_window_size=sweep_window_size,
-            )
-
-            click.echo(f"\nCompleted processing {len(sorted_images)} images")
-
-        except Exception as e:
-            raise click.ClickException(str(e))
+        click.echo(
+            f"\nDrew {len(pairs) - failed} of {len(pairs)} images in {pairs_dir}"
+        )
+        if failed:
+            raise click.exceptions.Exit(1)
 
     else:
         output_path = Path(output_path)

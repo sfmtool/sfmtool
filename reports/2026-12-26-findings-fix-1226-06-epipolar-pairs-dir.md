@@ -1,0 +1,57 @@
+# Findings: fix-1226-06-epipolar-pairs-dir
+
+Findings made while making `sfm epipolar` replace no file it was not told to,
+on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
+
+## Hygiene
+
+**The pictures of `sfm epipolar --pairs-dir` in a workspace are searched as photographs**
+
+- **Location:** `pairs_dir` in
+  [`src/sfmtool/_commands/epipolar.py`](../src/sfmtool/_commands/epipolar.py),
+  and `expand_paths` in
+  [`src/sfmtool/_filenames.py`](../src/sfmtool/_filenames.py).
+- **Problem:** A picture is named as its photograph with `.png`, so a later
+  search of a directory that holds the pictures takes them as images. Confirmed
+  in a workspace of 17 images with a `--pairs-dir viz` inside it: `sfm sift
+  --extract .` expanded to 34 images. `sfm heatmap` and `sfm render-patches`
+  also write PNG files to a directory they are given, not confirmed by running.
+  The drawings of `sfm sift --draw` have a name searches can leave out, and
+  their open finding is in
+  [2026-12-26-findings-fix-1226-03-sift-draw-same-file-name.md](2026-12-26-findings-fix-1226-03-sift-draw-same-file-name.md);
+  these pictures have none.
+- **Proposed fix:** Decide with that finding on one mark for every directory or
+  file of drawings, and leave them out of the searches with a printed count.
+- **Effort:** Medium.
+- **Risk:** Low.
+
+**`sfm epipolar` takes the first of several images with the file name it is given**
+
+- **Location:** `_find_image_index` in
+  [`src/sfmtool/visualization/_epipolar_display.py`](../src/sfmtool/visualization/_epipolar_display.py).
+- **Problem:** A file name without its directory that several images have gives
+  the first of them with no message, while a file number that several images
+  have is an error listing them. Confirmed on a reconstruction with
+  `walk1/frame_01.jpg` and `walk2/frame_01.jpg`: `sfm epipolar two.sfmr
+  frame_01.jpg walk2/frame_02.jpg --draw e.png` exits normally and prints only
+  `Image 1: frame_01.jpg`, so nothing says which image was drawn.
+- **Proposed fix:** Raise the error that lists the images, as
+  `resolve_image_name` does for a number, and print the whole image names.
+- **Effort:** Small.
+- **Risk:** Low.
+
+**`sfm epipolar --undistort` fails on every pair**
+
+- **Location:** `_draw_undistorted` in
+  [`src/sfmtool/visualization/_epipolar_display.py`](../src/sfmtool/visualization/_epipolar_display.py).
+- **Problem:** The points that pycolmap's `cam_from_img` returns have two
+  components and are passed to `img_from_cam`, which takes three, so it raises
+  `TypeError` (pycolmap 4.2.1). Confirmed on the 17-image bull workspace, for a
+  single pair and with `--pairs-dir`, which draws 0 of 17. The one test that
+  names the option checks only that it excludes `--rectify`. The spec, and the
+  error that `--rectify` gives for a fisheye camera, both recommend
+  `--undistort`.
+- **Proposed fix:** Append 1 to each point before `img_from_cam`, and test a
+  real `--undistort` drawing.
+- **Effort:** Small.
+- **Risk:** Low.

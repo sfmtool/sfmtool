@@ -605,6 +605,11 @@ def _draw_on_original(
             _draw_polyline(img1, curves_in_1[i], color, line_thickness)
 
 
+def _other_output_path(output_path: Path) -> Path:
+    """Where the second image goes when both are saved to separate files."""
+    return output_path.with_name(f"{output_path.stem}_other{output_path.suffix}")
+
+
 def _save_output(
     img1: np.ndarray,
     img2: np.ndarray,
@@ -627,9 +632,7 @@ def _save_output(
         write_image_rgb(output_path, output)
         print(f"Visualized pairs to: {output_path} (side-by-side)")
     elif save_which == "both":
-        stem = output_path.stem
-        ext = output_path.suffix
-        output_path_other = output_path.with_name(f"{stem}_other{ext}")
+        output_path_other = _other_output_path(output_path)
 
         write_image_rgb(output_path, img1)
         write_image_rgb(output_path_other, img2)
@@ -669,6 +672,10 @@ def draw_epipolar_visualization(
     on rectified images (`rectify`), on undistorted images (`undistort`), or
     on the original images with epipolar curves through the full camera model.
 
+    A file at `output_path` is replaced. When the second image goes to a file
+    of its own, named with `_other`, and that file exists, this raises
+    `ValueError` before anything is written, since the caller did not name it.
+
     Args:
         recon: SfmrReconstruction containing camera parameters, poses, and tracks
         image1_name: Filename of first image
@@ -686,6 +693,15 @@ def draw_epipolar_visualization(
     """
     workspace_dir = Path(recon.workspace_dir)
     output_path = Path(output_path)
+    if save_which == "both" and not side_by_side:
+        other_path = _other_output_path(output_path)
+        if os.path.lexists(other_path):
+            raise ValueError(
+                f"{other_path}, where the second image goes, already exists. "
+                "Nothing was written. Give another output path, save the two "
+                "images side by side in one file, or, if that file is the output "
+                "of an earlier run, delete it first."
+            )
     image_names = recon.image_names
 
     image1_idx = _find_image_index(image_names, image1_name)
