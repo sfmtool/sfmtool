@@ -226,8 +226,13 @@ def test_cli_expand_track_views(seoul_bull_ground_truth_sfmr):
     assert found, result.output
     added = int(found.group(1))
     assert added >= 1
-    builds = "  build SIFT features...\n  build SIFT index...\n"
-    assert result.output.count(builds) == 1, result.output
+    # Each build is reported once, the features before the index. A slow run
+    # prints counts between the two lines, so they are found one by one.
+    features = "  build SIFT features...\n"
+    index = "  build SIFT index...\n"
+    assert result.output.count(features) == 1, result.output
+    assert result.output.count(index) == 1, result.output
+    assert result.output.index(features) < result.output.index(index)
     assert "the SIFT index was not asked" not in result.output
     assert sift_index_path(recon).is_file()
     again = CliRunner().invoke(
