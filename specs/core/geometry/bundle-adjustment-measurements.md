@@ -1176,6 +1176,126 @@ The reconstruction-level adjustment's race on the same file, which chose rows,
 is in
 [../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md#the-first-race-on-the-dino-candidate).
 
+## The bounds on the per-image adjustments
+
+These measurements are behind the fixed intervals the per-image adjustments are
+kept in ([bundle-adjustment.md § The bounds on the per-image
+adjustments](bundle-adjustment.md#the-bounds-on-the-per-image-adjustments)):
+±0.10 on the log focal scale, ±0.05 of the short side on each principal-point
+axis, ±0.05 on each radial coefficient and ±0.10 on each rolling-shutter rate.
+"Off" is the same build with the four bounds infinite.
+
+**On the checked-in reconstructions nothing changes.** The default passes with
+every per-image release the camera takes, bounds on against off. On the ground
+truths every adjustment and camera is equal bit for bit, no solve is added and
+no image is at a bound:
+
+| Ground truth | Median residual, start to end, px | Largest log focal | Principal point | Radial | Rate |
+|---|---|---|---|---|---|
+| seoul bull v02 | 0.101 → 0.083 | 0.006 | 0.020 | 0.004 | 0.003 |
+| seattle backyard v01 | 0.057 → 0.053 | 0.005 | 0.009 | 0.007 | 0.017 |
+| kerry park v01 | 0.167 → 0.149 | 0.003 | 0.002 | | |
+| kerry park v02 | 0.150 → 0.130 | 0.002 | 0.002 | | |
+| dino dog toy v01 | 0.112 → 0.107 | 0.046 | 0.030 | 0.021 | 0.005 |
+
+The largest values stored in these files are a log focal of 0.050 (dino), a
+principal point of 0.029 (seoul bull), a radial coefficient of 0.025 and a rate
+of 0.019. So the ±0.05 on the radial coefficients is twice the largest seen,
+and the ±0.10 on the rates five times. The dino candidates of the sections above
+are not checked in and were not solved again under the bounds.
+
+From the checked-in solve files, whose cameras start without adjustments,
+seattle's solve is again the same bit for bit. In the other two, steps of the
+first round cross a bound and no image ends at one. Dino's ends at a median of
+0.337 px either way, its centres within 6·10⁻⁴ of the camera extent of the
+unbounded solve's (median 9·10⁻⁶). Seoul's ends at 0.193 px against 0.195 px,
+its centres a median of 1.4·10⁻³ of the extent apart.
+
+**One displaced image.** One image of a ground truth is turned about a random
+axis and moved by a fraction of the camera extent. Then the plain solve runs
+over all of its observations, or over ten of them, with a 2 px loss and at most
+200 iterations a round. 38 cases at each displacement, over the four captures;
+an image within 0.5° and 0.01 of the extent of its reference pose is
+"recovered":
+
+| Displacement | Recovered, off | Recovered, on | Adjustment past a bound, off | Reported, on |
+|---|---|---|---|---|
+| 2°, 0.02 | 38 | 38 | 0 | 0 |
+| 5°, 0.05 | 33 | 33 | 0 | 0 |
+| 15°, 0.15 | 30 | 31 | 2 | 2 |
+| 40°, 0.4 | 16 | 17 | 8 | 5 |
+
+- The bound stops the adjustment absorbing the error, but that alone seldom
+  corrects the pose: of the ten images whose adjustment ran past a bound, two
+  are recovered with the bounds on. In all, three images are recovered only with
+  the bounds, one only without them.
+- No recovered image is reported, but not every misplaced one is: of the 33 not
+  recovered with the bounds on, 7 are reported. The others settled at a wrong
+  pose with their adjustments inside the intervals.
+- In one case, on the seoul bull's 17 images, a 40° displacement ends worse
+  with the bounds on: the displaced image and 13 others end at a bound. In every
+  other case the displaced image is the only one reported.
+- Given its reference pose and solved again, each of the 7 reported images comes
+  back inside its interval, to within 0.3° of its reference, and is no longer
+  reported.
+
+Through the passes a single displaced image is resected or held stuck before
+its adjustment can absorb anything, and the results on and off are equal. So
+are those of a group turned together about the scene, 13 images of dino and 5 of
+seattle by 1° to 10°, but for small differences: no adjustment reaches a bound,
+although the seattle group stays up to 9.8° off. The report does not find a
+group that agrees among itself.
+
+**The rates need a bound.** The same test on 11 images of seattle and 8 of the
+seoul bull, every observation, with all four bounds on, against the rates alone
+unbounded: of the 19 images displaced by 40°, 13 are recovered with the rates
+bounded and 6 without, and of those displaced by 15°, 17 and 15. In six of
+the nine cases that differ the unbounded rates end past 0.1, between 0.15 and
+0.28, with the image 17° to 64° off. A free rate turns the image over its
+readout, which takes the place of the rotation the pose is missing.
+
+**An early-stage capture.** Two reconstructions of a 200-megapixel early-stage
+capture with one shared lens: 143 images, 1513 points, 9496 observations, and
+adjustments stored by solves without bounds. In the first, one image with 9
+observations holds a focal scale of −0.606 (−0.93 in the log), and others
+principal points up to 0.24 of the short side off. In the second, one image
+with 9 observations holds a principal point 0.093 off and a radial coefficient
+of 0.196. One default adjustment of each:
+
+| | First, off | First, on | Second, off | Second, on |
+|---|---|---|---|---|
+| Median residual, px (from 1.288 and 1.404) | 0.821 | 0.825 | 0.887 | 0.885 |
+| 75% and 90% quantiles, px | 1.57, 3.89 | 1.58, 4.12 | 1.71, 4.02 | 1.71, 4.11 |
+| Images past a bound at the start, with observations | 5 | 5 | 3 | 3 |
+| Of them, brought inside and fitting | 5 | 3 | 3 | 2 |
+| At a bound and reported | | 2 | | 1 |
+| Shared focal, px (from 10437.1 and 10531.9) | 10578.8 | 10581.0 | 10538.3 | 10537.7 |
+| Costs reported by the solves | 725 | 648 | 592 | 488 |
+| Iterations that added a solve | | 330 | | 167 |
+| Solves added | | 537 | | 248 |
+
+- The other images barely differ between on and off: their centres by a median
+  of 3·10⁻⁴ and 1·10⁻⁴ of the camera spread, and at most 3·10⁻³.
+- The images reported end stuck, hundreds of pixels off, and the bounds do not
+  repair them. In the first file they are the image with 9 observations, at a
+  median residual of 1068 px, and one with 18 observations, whose stored
+  principal point is 0.18 and 0.24 of the short side off on the two axes, at
+  258 px. In the second file it is the image with 9 observations, at 312 px.
+  One more image of the first file ends stuck, not at a bound.
+- Without bounds the derived widths draw the same three images' adjustments
+  back to within 0.02, and they are classed fitting: the first file's at medians
+  of 136 and 1.7 px, the second's at 1.7 px. So moving a stored runaway to its
+  bound can cost an image that a solve started from the stored value keeps.
+- Without the pose that goes with a moved adjustment, the first file's starting
+  cost over every observation is 8.9·10⁶ rather than 8.9·10⁴, and no step of
+  the ladder lowered the first pass's cost: four of the five images were left
+  stuck at a bound with medians of 330 to 6050 px.
+
+**Cost.** Where no step crosses a bound nothing is added. From the solve files,
+the seoul bull's passes added 16 factorizations in 15 of the 128 costs reported
+and dino's 7 in 7 of 99. On the early-stage capture, where images stay at their
+bounds, an iteration that added any added 1.5 to 1.6 on average.
+
 ## Parallel elimination and cancellation inside the ladder
 
 This section measures the Schur elimination run in parallel, bit for bit as

@@ -263,6 +263,117 @@ fn an_image_leaves_its_bound_once_its_observations_let_it() {
 }
 
 #[test]
+fn the_guard_keeps_an_image_whose_stored_adjustment_is_moved_into_its_interval() {
+    // Image 0 stores a principal point 0.15 of the short side off with the
+    // pose that fits it: its observations are made through that offset. Moved
+    // to its bound at that pose, every residual of the image would be 48 px,
+    // past a 10 px guard. Its pose turns with the move, so the guard keeps the
+    // image but for a point or two in its corners, which a turn displaces most.
+    let truth = wide_pinhole(320.0, 240.0);
+    let mut planted = vec![IntrinsicAdjustment::default(); 12];
+    planted[0].principal_point = [0.15, 0.0];
+    let mut s = per_image_scene(&truth, 12, 300, &planted, 0.0, 21, |_| 80);
+    let out = run_image(
+        &mut s,
+        &truth,
+        &planted,
+        IMAGE_PP,
+        None,
+        &settings_at(1.0, 10.0),
+    );
+    let dropped = s.obs_img.len() - out.rounds[0].kept_observations;
+    assert!(
+        dropped <= 2,
+        "{dropped} of image 0's 80 observations dropped"
+    );
+    let mut of_image: Vec<f64> = (0..s.obs_img.len())
+        .filter(|&k| s.obs_img[k] == 0)
+        .map(|k| out.residual_norms[k])
+        .collect();
+    let median = crate::numeric::median_in_place(&mut of_image);
+    assert!(median < 15.0, "image 0's median residual is {median}");
+}
+
+/// The largest distance between the projections of `points` at `a` through
+/// `from` and at `b` through `to`.
+fn largest_displacement(
+    points: &[(Vector3<f64>, bool)],
+    (from, a): (&CameraIntrinsics, &(UnitQuaternion<f64>, Vector3<f64>)),
+    (to, b): (&CameraIntrinsics, &(UnitQuaternion<f64>, Vector3<f64>)),
+) -> f64 {
+    points
+        .iter()
+        .map(|&(x, dir)| {
+            let at = |cam: &CameraIntrinsics, pose: &(UnitQuaternion<f64>, Vector3<f64>)| {
+                let c = pose.0 * x + if dir { Vector3::zeros() } else { pose.1 };
+                cam.ray_to_pixel([c.x, c.y, c.z]).unwrap()
+            };
+            let ((u0, v0), (u1, v1)) = (at(from, a), at(to, b));
+            (u1 - u0).hypot(v1 - v0)
+        })
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_pose_moves_with_its_adjustment_so_that_the_points_stay_put() {
+    // A narrow lens, on which the frame is close to a plane: a principal point
+    // is nearly a turn, and a focal nearly a move towards the points.
+    let camera = pinhole_with_field(20.0, 320.0, 240.0);
+    let pose = (
+        UnitQuaternion::from_scaled_axis(Vector3::new(0.1, -0.2, 0.05)),
+        Vector3::new(0.3, -0.1, -10.0),
+    );
+    // Points around the camera's axis, 9 to 11 units in front.
+    let finite: Vec<(Vector3<f64>, bool)> = (0..12)
+        .map(|i| {
+            let a = f64::from(i);
+            let c = Vector3::new(a.cos(), 0.7 * a.sin(), -10.0 + (2.0 * a).sin());
+            (pose.0.inverse() * (c - pose.1), false)
+        })
+        .collect();
+    let adjusted = |focal: f64, x: f64| {
+        let a = IntrinsicAdjustment {
+            focal,
+            principal_point: [x, 0.0],
+            ..Default::default()
+        };
+        camera.with_adjustment(&a, None)
+    };
+
+    // A principal point 0.2 to 0.05: 72 px, all but a few of them a turn.
+    let (from, to) = (adjusted(0.0, 0.2), adjusted(0.0, 0.05));
+    let unmoved = largest_displacement(&finite, (&from, &pose), (&to, &pose));
+    let kept = pose_keeping_projections(&from, &to, &finite, pose);
+    let moved = largest_displacement(&finite, (&from, &pose), (&to, &kept));
+    assert!(
+        unmoved > 70.0 && moved < 5.0,
+        "{unmoved} px, then {moved} px"
+    );
+
+    // A focal of 0.5 to 0.9 of the camera's needs the translation.
+    let (from, to) = (adjusted(-0.5, 0.0), adjusted(-0.1, 0.0));
+    let unmoved = largest_displacement(&finite, (&from, &pose), (&to, &pose));
+    let kept = pose_keeping_projections(&from, &to, &finite, pose);
+    let moved = largest_displacement(&finite, (&from, &pose), (&to, &kept));
+    assert!(moved < 0.2 * unmoved, "{unmoved} px, then {moved} px");
+
+    // Points at infinity are kept by the turn, and the centre stays put.
+    let far: Vec<(Vector3<f64>, bool)> = finite
+        .iter()
+        .map(|&(x, _)| ((x + pose.0.inverse() * pose.1).normalize(), true))
+        .collect();
+    let (from, to) = (adjusted(0.0, 0.2), adjusted(0.0, 0.05));
+    let kept = pose_keeping_projections(&from, &to, &far, pose);
+    let moved = largest_displacement(&far, (&from, &pose), (&to, &kept));
+    assert!(moved < 5.0, "{moved} px");
+    let centre = |p: &(UnitQuaternion<f64>, Vector3<f64>)| -(p.0.inverse() * p.1);
+    assert!((centre(&kept) - centre(&pose)).norm() < 1e-12);
+
+    // An image that sees nothing keeps its pose.
+    assert_eq!(pose_keeping_projections(&from, &to, &[], pose), pose);
+}
+
+#[test]
 fn an_image_at_its_bound_is_solved_there_and_does_not_hold_up_the_others() {
     // Image 0's principal point is 0.08 of the short side off, past its bound.
     // It ends at the bound on that axis, and the solve converges with the
@@ -338,7 +449,7 @@ fn bounds_no_image_reaches_change_nothing() {
 #[test]
 fn a_solve_that_runs_no_round_hands_back_a_stored_runaway_as_it_was() {
     // Too few observations to solve over: the state passes through, the
-    // adjustment outside its interval with it. An image with no observation
+    // adjustment outside its interval and its image's pose with it. An image with no observation
     // keeps its own through a solve that runs.
     let truth = wide_pinhole(320.0, 240.0);
     let planted = [IntrinsicAdjustment::default(); 8];
@@ -353,8 +464,10 @@ fn a_solve_that_runs_no_round_hands_back_a_stored_runaway_as_it_was() {
         min_obs: s.obs_img.len() + 1,
         ..settings()
     };
+    let poses = (s.quats.clone(), s.trans.clone());
     let out = run_image(&mut s, &truth, &start, IMAGE_BOTH, None, &degenerate);
     assert!(out.rounds.is_empty());
+    assert_eq!((s.quats.clone(), s.trans.clone()), poses);
     assert_eq!(out.image_adjustments[7], runaway);
     assert!(out.images_at_bound.is_empty());
 

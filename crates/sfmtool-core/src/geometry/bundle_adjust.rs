@@ -38,7 +38,8 @@ use crate::camera::intrinsics::{
     ImageIntrinsicsList, IntrinsicAdjustment, RollingShutterScanlines, SplineRadial,
 };
 use crate::camera::CameraModel;
-use crate::geometry::pose_refine::project_with_jac;
+use crate::geometry::pose_refine::{project_with_jac, refine_absolute_pose};
+use crate::geometry::rotation::least_rotation_between;
 use crate::numeric::median_in_place;
 use crate::progress::{Cancelled, Progress};
 use crate::progress_info;
@@ -3499,19 +3500,111 @@ fn at_bound(x: f64, bound: f64) -> Option<bool> {
 
 /// Moves each component of `a` that `released` marks and that lies outside its
 /// interval `±bounds[k]` to the nearer end. A component inside keeps its bits.
+///
+/// Returns whether any component moved.
 fn project_into_bounds(
     a: &mut IntrinsicAdjustment,
     released: [bool; IMG_PARAMS],
     bounds: &[f64; IMG_PARAMS],
-) {
+) -> bool {
+    let mut moved = false;
     for k in (0..IMG_PARAMS).filter(|&k| released[k]) {
         let x = adj_component(a, k);
         // One at its bound to rounding is left as it is, so that a value read
         // through the logarithm does not change on every reading.
         if x.abs() > bounds[k] * (1.0 + AT_BOUND_TOLERANCE) {
             set_adj_component(a, k, bounds[k].copysign(x));
+            moved = true;
         }
     }
+    moved
+}
+
+/// The pose, near `pose`, at which an image read through `to` projects its
+/// points most nearly where it projects them at `pose` read through `from`:
+/// what an image takes when its adjustment is moved into its interval, so that
+/// the move does not displace its observations.
+///
+/// `points` are the image's points, each with whether it is a direction. First
+/// the rotation alone is changed, by the least rotation that takes the mean ray
+/// of the projections under `to` onto the mean ray `to` reads at their old
+/// pixels, which is nearly all of what a principal point moves. Then, where at
+/// least six finite points are read, the whole pose is refined onto the old
+/// pixels by least squares, which a focal's change needs. The pose returned is
+/// the one of the three, `pose` itself included, that displaces the projections
+/// least. It reads no observed pixel, so a wrong observation has no say in it.
+fn pose_keeping_projections(
+    from: &CameraIntrinsics,
+    to: &CameraIntrinsics,
+    points: &[(Vector3<f64>, bool)],
+    pose: (UnitQuaternion<f64>, Vector3<f64>),
+) -> (UnitQuaternion<f64>, Vector3<f64>) {
+    let camera_point = |&(x, dir): &(Vector3<f64>, bool), (q, t): &(UnitQuaternion<f64>, _)| {
+        let rot = q * x;
+        if dir {
+            rot
+        } else {
+            rot + t
+        }
+    };
+    // The points that project at the start, with their pixels there.
+    let rows: Vec<(&(Vector3<f64>, bool), [f64; 2])> = points
+        .iter()
+        .filter_map(|p| {
+            let c = camera_point(p, &pose);
+            if !(from.model.needs_ray_path() || c.z < 0.0) {
+                return None;
+            }
+            let (u, v) = from.ray_to_pixel([c.x, c.y, c.z])?;
+            (u.is_finite() && v.is_finite()).then_some((p, [u, v]))
+        })
+        .collect();
+    let displacement = |pose: &(UnitQuaternion<f64>, Vector3<f64>)| -> f64 {
+        rows.iter()
+            .map(|(p, uv)| {
+                let c = camera_point(p, pose);
+                to.ray_to_pixel([c.x, c.y, c.z])
+                    .map_or(INVALID_RESIDUAL.powi(2), |(u, v)| {
+                        (u - uv[0]).powi(2) + (v - uv[1]).powi(2)
+                    })
+            })
+            .sum()
+    };
+    let mut now = Vector3::zeros();
+    let mut then = Vector3::zeros();
+    for (p, uv) in &rows {
+        let Some(ray) = to.pixel_to_ray(uv[0], uv[1]).map(Vector3::from) else {
+            continue;
+        };
+        let c = camera_point(p, &pose);
+        if ray.iter().chain(c.iter()).all(|v| v.is_finite()) && c.norm() > 0.0 {
+            now += c.normalize();
+            then += ray.normalize();
+        }
+    }
+    let (Some(now), Some(then)) = (now.try_normalize(1e-9), then.try_normalize(1e-9)) else {
+        return pose;
+    };
+    let turn = least_rotation_between(&now, &then, &Vector3::y());
+    let turn = UnitQuaternion::from_matrix(&turn);
+    let turned = (turn * pose.0, turn * pose.1);
+    let mut candidates = vec![pose, turned];
+    let (uv, xyz): (Vec<[f64; 2]>, Vec<[f64; 3]>) = rows
+        .iter()
+        .filter(|(p, _)| !p.1)
+        .map(|(p, uv)| (*uv, [p.0.x, p.0.y, p.0.z]))
+        .unzip();
+    if uv.len() >= 6 {
+        let refined =
+            refine_absolute_pose(to, &uv, &xyz, &turned.0, &turned.1, 0, 1.0, f64::INFINITY);
+        candidates.push((refined.rotation, refined.translation));
+    }
+    candidates
+        .into_iter()
+        .map(|p| (displacement(&p), p))
+        .filter(|(d, _)| d.is_finite())
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(pose, |(_, p)| p)
 }
 
 /// How far one free slot of the reduced system may step: an image's
@@ -5795,8 +5888,9 @@ fn solve_rounds(
         // Each released adjustment starts the round inside its interval: a
         // stored one outside it, or one the last round left at its bound and
         // the re-centring moved past it, goes to the nearer end. A round that
-        // does not solve hands back the adjustments it was given.
+        // does not solve hands back the adjustments and the poses it was given.
         let adj_given = adj_state.clone();
+        let mut projected: Vec<usize> = Vec::new();
         if image_cols {
             for (i, a) in adj_state
                 .iter_mut()
@@ -5804,10 +5898,57 @@ fn solve_rounds(
                 .filter(|&(i, _)| observed[i])
             {
                 let released = lenses[image_camera[i] as usize].image_releases();
-                project_into_bounds(a, released, &bounds);
+                if project_into_bounds(a, released, &bounds) {
+                    projected.push(i);
+                }
             }
         }
         let cams_now: Vec<CameraIntrinsics> = lenses.iter().map(Lens::camera).collect();
+        // An image whose adjustment moved takes the pose at which its points
+        // project where they did. At the pose it had, the move would displace
+        // all of its observations alike, by tens to thousands of pixels on a
+        // large photograph: the guard would drop the image, and without a guard
+        // the solve would start where no step of its ladder lowers the cost.
+        let mut poses_given: Vec<(usize, UnitQuaternion<f64>, Vector3<f64>)> = Vec::new();
+        for &i in &projected {
+            let j = image_camera[i] as usize;
+            let of_image = |k: &usize| {
+                obs_img[*k] as usize == i
+                    && points[obs_pt[*k] as usize].iter().all(|c| c.is_finite())
+            };
+            // The observations the solve is given, or every one of an image it
+            // is given none of.
+            let mut seen: Vec<usize> = (0..n_obs)
+                .filter(|&k| given_set[k])
+                .filter(of_image)
+                .collect();
+            if seen.is_empty() {
+                seen = (0..n_obs).filter(of_image).collect();
+            }
+            let rows: Vec<(Vector3<f64>, bool)> = seen
+                .into_iter()
+                .map(|k| {
+                    let p = obs_pt[k] as usize;
+                    (Vector3::from(points[p]), is_dir[p])
+                })
+                .collect();
+            let camera = |a: &IntrinsicAdjustment| {
+                cams_now[j].with_adjustment(a, scanlines.get(j).copied().flatten())
+            };
+            poses_given.push((i, quats[i], trans[i]));
+            (quats[i], trans[i]) = pose_keeping_projections(
+                &camera(&adj_given[i]),
+                &camera(&adj_state[i]),
+                &rows,
+                (quats[i], trans[i]),
+            );
+        }
+        let restore_poses = |quats: &mut [UnitQuaternion<f64>], trans: &mut [Vector3<f64>]| {
+            for &(i, q, t) in &poses_given {
+                quats[i] = q;
+                trans[i] = t;
+            }
+        };
         // The reach the trend regularization asks of each fisheye map.
         if lenses.iter().any(|l| l.trend.is_some()) {
             let reach = reach_target(&lenses, uv, obs_img, image_camera);
@@ -5879,6 +6020,7 @@ fn solve_rounds(
         // all directions has its translation frozen for the round.
         if kept.len() < min_obs {
             // Degenerate (e.g. a wildly wrong focal): state passes through.
+            restore_poses(quats, trans);
             return BundleAdjustment {
                 cameras: lenses.iter().map(Lens::camera).collect(),
                 residual_norms: vec![f64::INFINITY; n_obs],
@@ -5972,6 +6114,7 @@ fn solve_rounds(
         moved |= image_result.moved;
         if !image_result.moved {
             adj_state = adj_given;
+            restore_poses(quats, trans);
         } else if image_cols {
             let now = images_at_bounds(&lenses, image_camera, &adj_state, &observed, &bounds);
             images_at_bound = carry_images_at_bound(images_at_bound, now, &image_result.images);

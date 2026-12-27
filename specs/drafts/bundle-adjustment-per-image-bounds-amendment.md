@@ -23,6 +23,12 @@ a caller chooses per camera or outside Python and Rust.
   the wider work on groups of images that are consistent among themselves and
   misaligned with the rest, where a group is moved by one transform and not one
   image at a time.
+- **Where a stuck image at a bound is resected from.** The passes resect a
+  stuck image through its intrinsics as they stand, its adjustment at the bound
+  included. For an image that a wrong pose drove there, its camera's shared
+  values are the better guess, and a resection could start from those. In
+  [the measurements](../core/geometry/bundle-adjustment-measurements.md#the-bounds-on-the-per-image-adjustments)
+  two images end stuck at a bound that way.
 - **The mean of a group at a bound.** An image at a bound counts in the mean
   its camera takes after a round, which one image of `n` moves by at most a
   bound over `n`. A group of misplaced images at one bound would move it by the

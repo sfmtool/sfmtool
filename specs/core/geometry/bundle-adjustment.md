@@ -2738,11 +2738,24 @@ is one value for every camera of a solve.
 
 **The start.** Every round starts by moving each released adjustment that is
 outside its interval to the nearer end. That covers a stored adjustment from a
-solve without bounds, and the excess the re-centring can leave (below). The
-round's noise level is measured after it. It applies to every image with an
-observation in the solve's arrays, included or not. An adjustment the solve
-holds, and an image with no observation, are left as they are given, and so is
-every adjustment where the solve returns with no step accepted.
+solve without bounds, and the excess the re-centring can leave (below). It
+applies to every image with an observation in the solve's arrays, included or
+not. An adjustment the solve holds, and an image with no observation, are left
+as they are given.
+
+An image whose adjustment is moved also takes the pose at which its points
+project most nearly where they did (`pose_keeping_projections`): the least
+rotation that takes the mean ray back, which undoes nearly all of what a
+principal point moves, then, with six finite points or more, a least-squares
+refinement of the whole pose onto the old projections, which a focal needs.
+Without it the move would displace all of the image's observations alike, by
+hundreds to thousands of pixels on a 200-megapixel photograph. The guard would
+drop the image, and without a guard the solve would start where no step of the
+damping ladder lowers the cost, which holds up every other image too. The fit
+reads the old projections rather than the observed pixels, so it needs no
+noise level and a wrong observation has no say in it. The guard and the
+round's noise level are read after it. Where the solve returns with no step
+accepted, the adjustments and the poses are the ones given.
 
 **The bounded step.** Each iteration solves its linear system subject to the
 intervals, by an active set:
@@ -3425,7 +3438,10 @@ as re-admitting a point with no estimate, runs the passes.
     a slot that crosses only once another is fixed is fixed too;
   - a stored adjustment outside its interval moves to the nearer end, a
     component not released does not, and a solve that runs no round, or an image
-    with no observation, keeps it;
+    with no observation, keeps it and the pose;
+  - the pose that goes with a moved principal point or focal leaves the image's
+    points, finite or at infinity, nearly where they projected, and a guard
+    narrower than the move keeps the image;
   - an image whose twelve observations are made through a focal 40% short and a
     principal point 0.2 of the short side off ends over four bounds out without
     bounds, and at them with them, the one image reported and on the side it is
