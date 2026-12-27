@@ -860,6 +860,40 @@ fn a_search_looks_at_the_sift_files_as_they_are() {
     assert!(why.contains("The workspace has no SIFT index"), "{why}");
 }
 
+/// A look does not wait for the global rayon pool, which a long run of an op
+/// keeps busy: it finishes while every thread of the pool is taken, both when
+/// it computes the key and when it finds nothing changed.
+#[test]
+fn a_look_finishes_while_the_global_pool_is_busy() {
+    static GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+    let wait = std::time::Duration::from_secs(60);
+    let dir = tempfile::tempdir().unwrap();
+    let (state, id, _) = searchable(dir.path());
+    let recon = state.node(id).unwrap().recon().clone();
+
+    let shut = GATE.write().unwrap();
+    let (taken, threads) = std::sync::mpsc::channel();
+    rayon::spawn_broadcast(move |_| {
+        let _ = taken.send(());
+        // Until the test is over, or has failed and poisoned the lock.
+        drop(GATE.read());
+    });
+    for _ in 0..rayon::current_num_threads() {
+        threads
+            .recv_timeout(wait)
+            .expect("the pool's threads come free");
+    }
+    let (done, looked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let first = look(&recon, None, &Progress::none());
+        let again = look(&recon, Some(&first), &Progress::none());
+        let _ = done.send((first.index().is_some(), again.index().is_some()));
+    });
+    let looked = looked.recv_timeout(std::time::Duration::from_secs(10));
+    drop(shut);
+    assert_eq!(looked.expect("the looks waited for the pool"), (true, true));
+}
+
 // ── What the build reports, and what a cancel leaves ────────────────────
 
 /// Every fraction `job` reported, and what it came back with.

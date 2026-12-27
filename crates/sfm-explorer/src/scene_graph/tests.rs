@@ -27,6 +27,7 @@ use super::{point_style_row_id, row_id, SceneGraphPanel};
 use crate::align::{AlignOptions, AlignSource};
 use crate::click::Click;
 use crate::image_menu::ImageMenuAction;
+use crate::index_files::IndexFileState;
 use crate::scene::{CameraRef, ImageRef, NodeTint, PointRef, PointStyle, SceneNode, TINT_PALETTE};
 use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::{AppState, CachedSiftFeatures};
@@ -4940,6 +4941,47 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
     for state in ["0 of 2 current", "none", "stale"] {
         let drawn = texts.iter().filter(|t| *t == state).count();
         assert_eq!(drawn, 1, "{state:?} is not on one row: {texts:?}");
+    }
+}
+
+/// The menus and the tooltips that go by a node's index files look for them as
+/// they open: a `.sift` file put back is not seen by a frame, and is seen by
+/// each of these.
+#[test]
+fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = indexed(dir.path());
+    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
+    let aside = sift.with_extension("aside");
+    for (row, tooltip) in [
+        ("node_label", false),
+        ("image_0", false),
+        ("index_files_row", false),
+        ("sift_index", false),
+        ("cluster_patches", false),
+        ("sift_index", true),
+    ] {
+        // The open image list would push the Index Files rows out of view.
+        let (mut panel, ctx) = match row {
+            "image_0" => {
+                let (panel, ctx, _) = with_image_list(&mut state);
+                (panel, ctx)
+            }
+            _ => settled(&mut state),
+        };
+        std::fs::rename(&sift, &aside).unwrap();
+        state.look_for_index_files(id);
+        std::fs::rename(&aside, &sift).unwrap();
+        run_frame(&mut panel, &ctx, &mut state, Vec::new());
+        assert_eq!(state.sift_index_state(id), IndexFileState::None, "{row}");
+        if tooltip {
+            let name = on_the_index_label(&panel, id);
+            hover_texts_at(&mut panel, &ctx, &mut state, name);
+        } else {
+            open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
+        }
+        let now = state.sift_index_state(id);
+        assert_eq!(now, IndexFileState::Current, "{row}, tooltip {tooltip}");
     }
 }
 

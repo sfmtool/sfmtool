@@ -264,8 +264,13 @@ impl TabContext<'_> {
         self.viewer_3d.measurement_start = self.state.measurement_start();
         // The image menu a right-click on a frustum opens, for the node of the
         // frustum it stands on or is about to open on, and only then.
+        // Its entries go by the index files as they are when it opens.
+        let opening = self.viewer_3d.image_menu_opening();
         self.viewer_3d.image_menu = self.viewer_3d.image_menu_node().and_then(|id| {
-            self.state.refresh_index_files(id);
+            match opening == Some(id) {
+                true => self.state.look_for_index_files(id),
+                false => self.state.refresh_index_files(id),
+            }
             self.state.image_menu(id)
         });
         // The size surfels are drawn at, which the point menu reads the
@@ -703,6 +708,12 @@ impl TabContext<'_> {
             if let Some((img_idx, action)) = response.menu_action {
                 self.apply_image_menu_action(ImageRef::new(id, img_idx), action);
             }
+            // The menu's entries go by the index files as they are when it
+            // opens. It is laid out from this look on the next frame.
+            if response.menu_opened {
+                self.state.look_for_index_files(id);
+                ui.ctx().request_repaint();
+            }
         } else {
             ui.centered_and_justified(|ui| {
                 ui.label("No reconstruction loaded");
@@ -1089,6 +1100,13 @@ impl TabContext<'_> {
         let Some(body) = response.body else {
             return;
         };
+        // A row's menu offers the search or the builds by the index files as
+        // they are when it opens. It is laid out from this look on the next
+        // frame.
+        if body.row_menu_opened {
+            self.state.look_for_index_files(id);
+            ui.ctx().request_repaint();
+        }
         // The patch-file actions name what the panel drew: a point in Viewed
         // mode, the focused track in Edited mode, and either way the selected
         // reconstruction for a load. The app puts up the native dialog after

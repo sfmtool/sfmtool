@@ -132,7 +132,8 @@ changed on disk under a running viewer is found by opening it again or rebuildin
 patches, each where a build writes it, when the Scene tree draws, when Track View
 draws, and when the first item goes onto the node's bench.
 `AppState::look_for_index_files` is the same look asked by a step that reads the files
-as it starts and by a reply that reports them. What each asks of the index, and when it
+as it starts, by a menu or a tooltip that goes by them as it opens, and by a reply that
+reports them. What each asks of the index, and when it
 is read again, is [sift-index.md](sift-index.md) § "When it is looked for again". The
 cluster patches are opened the first time either looks, read for
 their metadata and image names only, two JSON entries of the archive

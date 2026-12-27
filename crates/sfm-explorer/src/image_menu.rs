@@ -164,9 +164,10 @@ impl AppState {
     /// The image menu's view of node `id` as it stands, or `None` when the node
     /// is not loaded.
     ///
-    /// Reads the cluster-patches state without refreshing it: the Scene tree
-    /// refreshes every node's index files once per frame before it asks, and
-    /// the step refreshes before it asks again.
+    /// Reads the cluster-patches state the node holds, without looking: each
+    /// panel refreshes the node's index files once per frame before it asks
+    /// and looks for them once as the menu opens, and the step looks before it
+    /// asks again.
     pub(crate) fn image_menu(&self, id: ReconId) -> Option<ImageMenu> {
         let node = self.node(id)?;
         let posed: Vec<bool> = node

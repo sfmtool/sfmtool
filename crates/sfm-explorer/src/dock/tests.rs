@@ -254,41 +254,229 @@ fn with_tabs_in(
     input: egui::RawInput,
     apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
 ) {
-    let mut viewer_3d = Viewer3D::new();
-    let mut scene_graph = SceneGraphPanel::new();
-    let mut image_browser = ImageBrowser::new();
-    let mut image_detail = ImageDetail::new();
-    let mut intrinsics_detail = IntrinsicsDetail::new();
-    let mut track_table = crate::track_table_panel::TrackTablePanel::new();
-    let mut measurement_view = crate::measurement_view::MeasurementView::new();
-    let scroll_input = platform::ScrollInput::default();
-    let ctx = egui::Context::default();
-    let mut apply = Some(apply);
-    crate::test_support::run_frame_headless(&ctx, input, |ui| {
-        let Some(apply) = apply.take() else {
-            return;
+    Panels::default().frame(state, track_view, input, apply);
+}
+
+/// The dock's panels but Track View, and the context they are drawn in, kept
+/// from one frame to the next.
+struct Panels {
+    ctx: egui::Context,
+    viewer_3d: Viewer3D,
+    scene_graph: SceneGraphPanel,
+    image_browser: ImageBrowser,
+    image_detail: ImageDetail,
+    intrinsics_detail: IntrinsicsDetail,
+    track_table: crate::track_table_panel::TrackTablePanel,
+    measurement_view: crate::measurement_view::MeasurementView,
+}
+
+impl Default for Panels {
+    fn default() -> Self {
+        Self {
+            ctx: egui::Context::default(),
+            viewer_3d: Viewer3D::new(),
+            scene_graph: SceneGraphPanel::new(),
+            image_browser: ImageBrowser::new(),
+            image_detail: ImageDetail::new(),
+            intrinsics_detail: IntrinsicsDetail::new(),
+            track_table: crate::track_table_panel::TrackTablePanel::new(),
+            measurement_view: crate::measurement_view::MeasurementView::new(),
+        }
+    }
+}
+
+impl Panels {
+    /// Run `apply` over the dock in one headless frame given `input`, and give
+    /// back the texts the frame painted.
+    fn frame(
+        &mut self,
+        state: &mut AppState,
+        track_view: &mut TrackView,
+        input: egui::RawInput,
+        apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
+    ) -> Vec<crate::test_support::PaintedText> {
+        let scroll_input = platform::ScrollInput::default();
+        let ctx = self.ctx.clone();
+        let mut apply = Some(apply);
+        crate::test_support::painted_text_rects(&ctx, input, |ui| {
+            let Some(apply) = apply.take() else {
+                return;
+            };
+            let mut tabs = TabContext {
+                state: &mut *state,
+                viewer_3d: &mut self.viewer_3d,
+                scene_graph: &mut self.scene_graph,
+                image_browser: &mut self.image_browser,
+                image_detail: &mut self.image_detail,
+                track_view: &mut *track_view,
+                track_table: &mut self.track_table,
+                measurement_view: &mut self.measurement_view,
+                intrinsics_detail: &mut self.intrinsics_detail,
+                frame: Progress::none(),
+                scene_texture_id: None,
+                hover_depth: None,
+                hover_pick: None,
+                gesture_events: &[],
+                scroll_input: &scroll_input,
+                diagnostics: None,
+                handler_ok: true,
+            };
+            apply(&mut tabs, ui);
+        })
+    }
+}
+
+// ── A menu that opens looks for the index files ─────────────────────────
+
+/// A frame's input, with a right click at `at` in it.
+fn right_click_at(at: egui::Pos2) -> egui::RawInput {
+    let mut input = frame_input();
+    input.events.push(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        input.events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    input
+}
+
+fn frame_input() -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1600.0, 900.0),
+        )),
+        ..Default::default()
+    }
+}
+
+/// Track View asks once whether the node has `.sift` files to index, and again
+/// when a row's menu opens: files extracted while the panel was up leave the
+/// build entry of that menu live.
+#[test]
+fn a_row_menu_that_opens_asks_again_for_sift_files_to_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
+    state.selected_recon = Some(id);
+    std::fs::remove_file(&state.sift_index(id).expect("an index").path).unwrap();
+    let recon = state.node(id).unwrap().recon();
+    let files: Vec<_> = (0..recon.image_set.images.len())
+        .map(|image| recon.sift_path_for_image(image))
+        .filter(|path| path.is_file())
+        .collect();
+    for sift in &files {
+        std::fs::rename(sift, sift.with_extension("aside")).unwrap();
+    }
+    let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
+    let mut draw = |state: &mut AppState, input: egui::RawInput| {
+        panels.frame(state, &mut track_view, input, |tabs, ui| {
+            tabs.show_track_view(ui)
+        })
+    };
+    let at = |texts: &[crate::test_support::PaintedText], text: &str| {
+        let found = texts.iter().find(|t| t.text == text);
+        found.unwrap_or_else(|| panic!("no {text}")).rect.center()
+    };
+    draw(&mut state, frame_input());
+    let texts = draw(&mut state, frame_input());
+    for sift in &files {
+        std::fs::rename(sift.with_extension("aside"), sift).unwrap();
+    }
+
+    draw(&mut state, right_click_at(at(&texts, "image_000.jpg")));
+    draw(&mut state, frame_input());
+    let texts = draw(&mut state, frame_input());
+    let build = at(&texts, state.index_files_build_label(id));
+    let mut click = frame_input();
+    click.events.push(egui::Event::PointerMoved(build));
+    draw(&mut state, click.clone());
+    for pressed in [true, false] {
+        click.events.push(egui::Event::PointerButton {
+            pos: build,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    draw(&mut state, click);
+    assert!(state.building_index_files(id), "the entry was greyed");
+    state.finish_background_tasks();
+}
+
+/// Track View's row menu offers the search or the builds, and the image menu of
+/// the Image Browser and of a frustum greys *Resect Image*, by the index files.
+/// A `.sift` file put back while the panels are up is not seen by a frame. The
+/// menu that opens then sees it, and a frame that goes on showing the menu does
+/// not look again.
+#[test]
+fn a_menu_that_opens_looks_for_the_index_files() {
+    use crate::index_files::IndexFileState::{Current, None as Absent};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
+    state.selected_recon = Some(id);
+    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
+    let aside = sift.with_extension("aside");
+    let states = |state: &AppState| (state.sift_index_state(id), state.cluster_patches_state(id));
+    assert_eq!(states(&state), (Current, Current), "test setup");
+
+    type Show = fn(&mut TabContext<'_>, &mut egui::Ui);
+    let panels: [(&str, Show); 3] = [
+        ("Track View", |tabs, ui| tabs.show_track_view(ui)),
+        ("Image Browser", |tabs, ui| tabs.show_image_browser(ui)),
+        ("3D Viewer", |tabs, ui| tabs.show_viewer_3d(ui)),
+    ];
+    for (name, show) in panels {
+        let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
+        std::fs::rename(&sift, &aside).unwrap();
+        state.look_for_index_files(id);
+        std::fs::rename(&aside, &sift).unwrap();
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
+        }
+        assert_eq!(state.sift_index_state(id), Absent, "{name}: a frame looked");
+
+        let at = match name {
+            // A row of the table, by the name of the image it is of.
+            "Track View" => {
+                let row = texts.iter().find(|t| t.text == "image_000.jpg");
+                row.expect("a row is drawn").rect.center()
+            }
+            "Image Browser" => {
+                let first = crate::image_browser::thumbnail_id(0);
+                let rect = panels.image_browser.hit_rect(first);
+                rect.expect("a thumbnail is drawn").center()
+            }
+            _ => frame_input().screen_rect.unwrap().center(),
         };
-        let mut tabs = TabContext {
-            state: &mut *state,
-            viewer_3d: &mut viewer_3d,
-            scene_graph: &mut scene_graph,
-            image_browser: &mut image_browser,
-            image_detail: &mut image_detail,
-            track_view: &mut *track_view,
-            track_table: &mut track_table,
-            measurement_view: &mut measurement_view,
-            intrinsics_detail: &mut intrinsics_detail,
-            frame: Progress::none(),
-            scene_texture_id: None,
-            hover_depth: None,
-            hover_pick: None,
-            gesture_events: &[],
-            scroll_input: &scroll_input,
-            diagnostics: None,
-            handler_ok: true,
+        let input = right_click_at(at);
+        panels.frame(&mut state, &mut track_view, input, show);
+        if name == "3D Viewer" {
+            // What the GPU's read at the click's pixel says is there.
+            let pixel = panels.viewer_3d.readback_pixel().expect("a click waits");
+            let frustum = crate::scene_renderer::PickTarget::Image(ImageRef::new(id, 0));
+            panels.viewer_3d.pick_read(pixel, Some(frustum));
+            panels.frame(&mut state, &mut track_view, frame_input(), show);
+        }
+        assert_eq!(states(&state), (Current, Current), "{name}: no look");
+
+        std::fs::rename(&sift, &aside).unwrap();
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
+        }
+        std::fs::rename(&aside, &sift).unwrap();
+        assert_eq!(states(&state), (Current, Current), "{name}: a second look");
+        let entry = match name {
+            "Track View" => "Find matches by SIFT query",
+            _ => crate::image_menu::ENTRIES[0].1,
         };
-        apply(&mut tabs, ui);
-    });
+        let drawn = texts.iter().any(|t| t.text == entry);
+        assert!(drawn, "{name}: the menu does not offer {entry}");
+    }
 }
 
 /// The toolbar's *Normal With Settings...* opens the settings dialog on the

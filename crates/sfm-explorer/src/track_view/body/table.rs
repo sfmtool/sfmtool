@@ -1429,6 +1429,9 @@ impl TrackBody {
             Some(why) => (Vec::new(), why.as_str()),
             None => (unpin_rows, why_not),
         };
+        if row_response.clicked_by(egui::PointerButton::Secondary) {
+            response.row_menu_opened = true;
+        }
         crate::context_menu::on_secondary_click(row_response).show(|ui| {
             if unpin_entry(ui, &unpin_label, !unpin_rows.is_empty(), why_not) {
                 response.unpin_verdicts = Some(unpin_rows.clone());

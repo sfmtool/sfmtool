@@ -390,6 +390,9 @@ pub(crate) struct SceneGraphPanel {
     /// The `selected:` row's double-click, kept for `app.rs` to apply after
     /// the dock is back in the state. See [`SceneGraphPanel::take_point_open`].
     point_open: Option<PointRef>,
+    /// The node one of whose Index Files rows had its tooltip up on the last
+    /// frame, which says when one opens.
+    index_tooltip: Option<ReconId>,
 }
 
 impl SceneGraphPanel {
@@ -541,6 +544,8 @@ impl SceneGraphPanel {
             image_menus: &image_menus,
             focused_item,
             log,
+            index_menu_opened: None,
+            index_tooltip: None,
         };
 
         egui::ScrollArea::vertical()
@@ -576,7 +581,22 @@ impl SceneGraphPanel {
         if let Some(point) = out.response.open_point {
             self.point_open = Some(point);
         }
-        out.response
+        // What a menu or a tooltip says goes by the index files as they are
+        // when it opens, and not as this frame's one stat a node had them. It
+        // is laid out from the look on the next frame.
+        let TreeOutput {
+            response,
+            index_menu_opened,
+            index_tooltip,
+            ..
+        } = out;
+        let tooltip_opened = index_tooltip.filter(|id| self.index_tooltip != Some(*id));
+        self.index_tooltip = index_tooltip;
+        if let Some(id) = index_menu_opened.or(tooltip_opened) {
+            state.look_for_index_files(id);
+            ui.ctx().request_repaint();
+        }
+        response
     }
 }
 
@@ -642,6 +662,11 @@ struct TreeOutput<'a> {
     focused_item: Option<crate::bench::FocusedItem>,
     /// Where the toggles that write straight into a node record what they did.
     log: &'a mut ActionLog,
+    /// The node of a menu that opened on this frame and says something that
+    /// goes by the node's index files.
+    index_menu_opened: Option<ReconId>,
+    /// The node of an Index Files row whose tooltip is up on this frame.
+    index_tooltip: Option<ReconId>,
 }
 
 impl TreeOutput<'_> {
@@ -663,6 +688,14 @@ impl TreeOutput<'_> {
                 .filter(|camera| camera.recon == id)
                 .map(|_| crate::camera_model_proposal::PROPOSAL_OPEN_HINT)
         })
+    }
+
+    /// Note a menu of `row`, of node `id`, that opens on this frame and goes by
+    /// the node's index files.
+    fn note_index_menu(&mut self, id: ReconId, row: &egui::Response) {
+        if row.clicked_by(egui::PointerButton::Secondary) {
+            self.index_menu_opened = Some(id);
+        }
     }
 
     /// Record where a row or toggle landed, and hand the response back through.
@@ -969,8 +1002,10 @@ fn status_text(ui: &egui::Ui, text: String, state: IndexFileState) -> egui::Rich
 /// `Sense::click_and_drag()` so its text can be dragged out, and being drawn
 /// after the row it wins every pointer hit that lands on it, which would leave
 /// the name the one part of the row with no menu and no hover.
+#[allow(clippy::too_many_arguments)]
 fn index_files_row(
     ui: &mut egui::Ui,
+    node: ReconId,
     id: egui::Id,
     name: &str,
     status: egui::RichText,
@@ -982,6 +1017,10 @@ fn index_files_row(
     let rect = egui::Rect::from_min_size(available.min, egui::vec2(available.width(), ROW_HEIGHT));
     let row = ui.interact(rect, id, egui::Sense::click());
     let row = out.hit(id, row).on_hover_text(hover);
+    out.note_index_menu(node, &row);
+    if row.is_tooltip_open() {
+        out.index_tooltip = Some(node);
+    }
     crate::context_menu::on_secondary_click(&row).show(|ui| menu(ui, out));
     ui.add(egui::Label::new(name).selectable(false));
     ui.add(egui::Label::new(status).selectable(false));
@@ -1014,6 +1053,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
         let status = status_text(ui, rows.status(), rows.state());
         index_files_row(
             ui,
+            id,
             row_id(id, "index_files_row"),
             "Index Files",
             status,
@@ -1032,6 +1072,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
                 let status = status_text(ui, row.status(rows.building), row.state);
                 index_files_row(
                     ui,
+                    id,
                     row_id(id, key),
                     row.name,
                     status,
@@ -1162,6 +1203,7 @@ fn show_node_header(
     if row.double_clicked() && !Click::now(ui).toggles() {
         out.response.zoom_to_node = Some(node.id);
     }
+    out.note_index_menu(node.id, &row);
     // Built with an explicit `close_behavior` for the sake of one setting:
     // egui's default menu closes on *any* click inside it, which would tear the
     // whole menu down the moment the user set one of the two `Align to` radio

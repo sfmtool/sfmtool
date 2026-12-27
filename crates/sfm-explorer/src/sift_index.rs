@@ -22,7 +22,7 @@
 //! ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use rayon::prelude::*;
@@ -188,23 +188,52 @@ impl Watched {
     }
 }
 
+/// How many threads a look reads files on.
+const LOOK_THREADS: usize = 8;
+
+/// Run `work`, whose parallel loops then run on threads that only looks use.
+///
+/// A look is made on the GUI thread too, and a loop of the global rayon pool
+/// waits there until one of the pool's threads is free, which can be as long as
+/// a run on the pool lasts. These threads do nothing but look, so a look waits
+/// at most for another one.
+fn on_look_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    static THREADS: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    let threads = THREADS.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(LOOK_THREADS)
+            .thread_name(|i| format!("sift-index-look-{i}"))
+            .build()
+            .ok()
+    });
+    match threads {
+        Some(threads) => threads.install(work),
+        // The system gave no thread: the global pool's have to do.
+        None => work(),
+    }
+}
+
 /// A digest of where every `.sift` file of `recon` is, when each was last
 /// written and its length, whatever the order of the images.
 ///
 /// It opens no file. A file written again with the same length within one tick
-/// of the file system's clock is the change it does not see.
+/// of the file system's clock is the change it does not see. It runs on the
+/// threads of [`on_look_threads`].
 pub(crate) fn sift_files_digest(recon: &SfmrReconstruction) -> u64 {
     use std::hash::{Hash, Hasher};
-    (0..recon.image_set.images.len())
-        .into_par_iter()
-        .map(|image| {
-            let path = recon.sift_path_for_image(image);
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            stamp(&path).hash(&mut hasher);
-            path.hash(&mut hasher);
-            hasher.finish()
-        })
-        .reduce(|| 0, u64::wrapping_add)
+    let of_image = |image| {
+        let path = recon.sift_path_for_image(image);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        stamp(&path).hash(&mut hasher);
+        path.hash(&mut hasher);
+        hasher.finish()
+    };
+    on_look_threads(|| {
+        (0..recon.image_set.images.len())
+            .into_par_iter()
+            .map(of_image)
+            .reduce(|| 0, u64::wrapping_add)
+    })
 }
 
 /// Look in its workspace for the SIFT index of the images of `recon`, as
@@ -222,7 +251,20 @@ pub(crate) fn sift_files_digest(recon: &SfmrReconstruction) -> u64 {
 /// changes during the look is seen by the next one.
 ///
 /// A cancelled `progress` can come out as a failed look.
+///
+/// All of it runs on the threads of [`on_look_threads`], core's read of the
+/// `.sift` files for the key included, so the GUI thread can call it while a
+/// task keeps the global rayon pool busy.
 pub(crate) fn look(
+    recon: &SfmrReconstruction,
+    last: Option<&SiftIndexSlot>,
+    progress: &Progress<'_>,
+) -> SiftIndexSlot {
+    on_look_threads(|| look_here(recon, last, progress))
+}
+
+/// [`look`], on the calling thread and its pool.
+fn look_here(
     recon: &SfmrReconstruction,
     last: Option<&SiftIndexSlot>,
     progress: &Progress<'_>,
@@ -352,7 +394,8 @@ impl AppState {
     /// something of the index and by the first item put on a node's bench. A
     /// frame in which nothing moved costs one stat for each node. The `.sift`
     /// files are not asked about here, since that is a stat for each image; a
-    /// step that reads the index, and a wire reply that reports it, ask with
+    /// step that reads the index, a menu or a tooltip that goes by it, as it
+    /// opens, and a wire reply that reports it ask with
     /// [`Self::look_for_sift_index`].
     ///
     /// A version that edits geometry leaves the node with the index it had, and

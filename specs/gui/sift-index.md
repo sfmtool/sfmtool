@@ -133,13 +133,13 @@ changed:
 | The `.sift` files as they were, and the index file appeared, gone or written again | the index file, by the key it has |
 | A `.sift` file appeared, gone, or with another modification time or length; or another set of images; or another `feature_prefix_dir` | the metadata of every `.sift` file, for the key, and then the index file, unless the key is still that of the forest it holds |
 
-A look that failed is repeated in full by the next step or reply that asks. The states on
+A look that failed is repeated in full by the next step, menu or reply that asks. The states on
 disk are read before what they are the states of, so a file that changes during a
 look is seen by the next one. A file whose length and modification time are both as they
 were is taken as unchanged, so a `.sift` file written again with the same length within
 one tick of the file system's clock is not seen to have changed.
 
-There are two moments to ask, by what each can afford:
+There are three moments to ask, by what each can afford:
 
 - **Each frame that shows something of the index** (`refresh_index_files`: the Scene
   tree, Track View, an image menu) costs one stat for each node it asks about, of the file the
@@ -158,23 +158,37 @@ There are two moments to ask, by what each can afford:
   judged against the index), a run of an op that reads the index, the build of the index
   files, and `get_bench`, `get_scene` and the other replies with an `index_files`
   object. *Build SIFT Files* asks when it ends. So a step goes by the `.sift` files as
-  they are when it starts, also where the row still shows what the frame before had,
-  and it corrects the row.
+  they are when it starts, also where the row still shows what the frame before had.
+- **Each menu or tooltip that goes by the index files, once, as it opens**, asks as a
+  step does: Track View's row menu, which offers the search or the builds; the image menu
+  of a Scene tree image row, of an Image Browser thumbnail and of a frustum, for *Resect
+  Image*; the menus of the reconstruction row and of the three Index Files rows, for the
+  name of the build entry; and the tooltips of those three rows. The frames that go on
+  showing it do not ask again. So `.sift` files that another program wrote or put back,
+  such as `sfm sift --extract`, leave no entry out and none greyed, and opening any of
+  these corrects the row. A row's text alone, with no menu or tooltip opened, is as the
+  last look had it.
 
 **A run of an op looks again on its worker, as it runs**, and not only when it is
 asked for ([../ops.md](../ops.md#the-surfaces)). It can wait in its queue behind the
 build of the very index, for another node of the workspace with the same images, and
 it then finds what that build wrote.
 
+**A look reads files on eight threads of its own**, which do nothing else
+(`on_look_threads`), and not on the global rayon pool. The GUI thread is not one of that
+pool's threads, so a loop of the pool would wait there until a run of an op or a build
+leaves one free, and hold the frame, or an MCP call, for as long.
+
 **What a look costs.** Over 17,000 `.sift` files that the system has cached, the
-stats of all of them, in parallel, take about 0.2 s, and the key about 0.7 s; over the
+stats of all of them take about 0.3 s (0.4 s in a plain loop), and reading their
+metadata for the key about 0.35 s more (1.4 s in a plain loop); over the
 hundreds of images of a usual capture both are a few milliseconds. Opening the `.kdf`
 decodes no tree and no descriptor block
 ([`../core/features/lazy-kdforest-query.md`](../core/features/lazy-kdforest-query.md)).
 A workspace with no index directory costs one stat per image and one for the
 directory. Apart from the run of an op, looks are made on the GUI thread, so the first
-look at a capture of that size holds one frame for about a second, and a later one
-does so only when a `.sift` file has changed.
+look at a capture of that size holds one frame for about 0.7 s, and a later one for the
+0.3 s of the stats, or for 0.7 s again when a `.sift` file has changed.
 
 Whenever the index a node holds changes, the cluster patches are judged again against
 it, because they are only current beside the index they were made from
@@ -514,8 +528,8 @@ impl AppState {
 The build and its refusal are the pair's and are in
 [index-files.md](index-files.md) § "The interface".
 
-`refresh_index_files` is what a panel calls and `look_for_index_files` what a step
-calls as it starts (§ "When it is looked for again"). Each asks about both files, the
+`refresh_index_files` is what a panel calls each frame, and `look_for_index_files` what a
+step calls as it starts and the dock or the Scene tree as a menu opens (§ "When it is looked for again"). Each asks about both files, the
 index first.
 
 `sift_index_search_refusal` is the single gate a search passes: the greyed
@@ -582,7 +596,8 @@ removed under it, seen by a look; a version that moves no image reading no `.sif
 and one that reorders the images matching the rows again; the index file deleted, put
 back, and built by another program, each seen by the next frame; a look at files that
 hold what they held keeping the forest; a search refused by the `.sift` files as they are
-when it starts; the look at an absent file being silent and
+when it starts; a look finishing while every thread of the global rayon pool is taken;
+the look at an absent file being silent and
 remembered, and one at a damaged file writing one row; the file an earlier release wrote
 beside the `.sfmr` left alone; and a cancelled rebuild leaving the index byte for byte
 as it was, with no temporary file beside it.
@@ -604,7 +619,11 @@ a right-click on the row's **name** rather than only on the status text beside i
 the three hovers, aimed at the name for the same reason -- the file and its
 counts, the build's destination on a node with no index, and the save-first
 sentence on one never saved; the reconstruction row's menu carrying the build
-above *Convert to Embedded Patches*; and an unsaved node's build entry greyed.
+above *Convert to Embedded Patches*; an unsaved node's build entry greyed; and each menu
+and the tooltip looking as it opens. That Track View's row menu and the image menu of
+the Image Browser and of a frustum look once, as they open, and that Track View then asks
+again whether there are `.sift` files to index, is in
+[dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs).
 
 The search entry's labels are in
 [track_view/body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs), with
@@ -625,7 +644,7 @@ verification is the `.kdf` format's own
 ([`../formats/kdf-file-format.md`](../formats/kdf-file-format.md)).
 
 The viewer does not watch the `.sift` files. The row of a node whose `.sift` files
-were rewritten under a running viewer shows the index it had until a step or a reply
-looks (§ "When it is looked for again").
+were rewritten under a running viewer shows the index it had until a step, a menu, a
+tooltip or a reply looks (§ "When it is looked for again").
 
 No step takes an index other than the one the workspace has of the node's images.

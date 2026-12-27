@@ -107,7 +107,8 @@ impl AppState {
 
     /// Look for `id`'s index files as they are on disk now
     /// ([`Self::look_for_sift_index`]): what a step that reads them calls as it
-    /// starts, and a reply that reports them.
+    /// starts, a panel when a menu or a tooltip that goes by them opens, and a
+    /// reply that reports them.
     pub(crate) fn look_for_index_files(&mut self, id: ReconId) {
         self.look_for_sift_index(id);
         self.refresh_cluster_patches(id);
