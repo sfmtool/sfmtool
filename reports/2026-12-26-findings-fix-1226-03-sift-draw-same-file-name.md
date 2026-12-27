@@ -3,8 +3,8 @@
 Findings made while making `sfm sift --draw` write one drawing per image, on
 branch `fix-1226-03-sift-draw-same-file-name`, outside that change. They come
 from a search of `src/sfmtool` for output files named from an image or input
-file's name. `sfm epipolar --pairs-dir` has the same problem and is in
-[2026-12-26-findings-fix-1226-02-motion-same-file-name.md](2026-12-26-findings-fix-1226-02-motion-same-file-name.md).
+file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
+`fix-1226-06-epipolar-pairs-dir`.
 
 ## Hygiene
 

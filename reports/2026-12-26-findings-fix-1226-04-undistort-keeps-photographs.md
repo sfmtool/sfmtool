@@ -95,12 +95,18 @@ already refuse an output directory that is not empty, the second unless
   photograph itself when the photographs are PNG files and `DIR` is their
   directory. Confirmed on a reconstruction of 17 PNG images: all 17 were
   replaced by drawings and the command exited normally. That two images of one
-  name share a picture is a separate finding, in
-  [2026-12-26-findings-fix-1226-02-motion-same-file-name.md](2026-12-26-findings-fix-1226-02-motion-same-file-name.md).
+  name share a picture was a separate finding, resolved on the same branch as
+  this one.
 - **Proposed fix:** End the picture's name in `_epipolar.png`, and refuse a
   picture path that is one of the reconstruction's images.
 - **Effort:** Small.
 - **Risk:** Low. The file names change.
+
+> _Status (2026-12-26): **Done** — `--pairs-dir` writes only to a directory that
+> is new or empty and refuses any other before writing, by the function `sfm
+> undistort` uses, so the pictures keep their names. In single pair mode, a file
+> at the `_other` path, which the command line does not name, is no longer
+> replaced. Branch `fix-1226-06-epipolar-pairs-dir`._
 
 **`sfm to-colmap-db` from a `.matches` file and `sfm solve --colmap-dir` delete a `database.db`**
 
