@@ -3,6 +3,8 @@
 
 """Incremental Structure from Motion using COLMAP."""
 
+import itertools
+import os
 from pathlib import Path
 
 import pycolmap
@@ -225,10 +227,10 @@ def _save_reconstructions(
     models.sort(key=lambda m: (m["image_count"], m["obs_count"]), reverse=True)
 
     saved_paths: list[Path] = []
-    for order, model in enumerate(models):
+    for model in models:
         idx = model["idx"]
         output_path = _resolve_output_path(
-            order=order,
+            saved_paths=saved_paths,
             explicit_output=explicit_output,
             recon_image_paths=model["recon_image_paths"],
             sfmr_dir=sfmr_dir,
@@ -282,24 +284,41 @@ def _save_reconstructions(
 
 
 def _resolve_output_path(
-    order: int,
+    saved_paths: list[Path],
     explicit_output: Path | None,
     recon_image_paths: list[Path],
     sfmr_dir: str | Path | None,
     workspace_dir: Path,
 ) -> Path:
-    """Pick the `.sfmr` output path for the `order`th reconstruction in a solve.
+    """Pick the `.sfmr` output path for a solve's next reconstruction, after those
+    at `saved_paths`.
 
     With an explicit `--output`: the first reconstruction gets that exact
-    path; the rest get `{stem}-{order}{suffix}` in the same directory.
+    path, replacing a file there; each of the rest gets the first
+    `{stem}-{N}{suffix}` in the same directory, for `N` from 1, that does not
+    exist, and the existing names passed over are printed. The number of
+    models is known only when the solve has ended, so refusing those names
+    would lose its result.
 
     Without: each reconstruction gets a fresh auto-generated name whose
     descriptor reflects the images actually in *that* reconstruction.
     """
     if explicit_output is not None:
-        if order == 0:
+        if not saved_paths:
             return explicit_output
         suffix = explicit_output.suffix or ".sfmr"
-        return explicit_output.parent / f"{explicit_output.stem}-{order}{suffix}"
+        kept = []
+        for number in itertools.count(1):
+            path = explicit_output.with_name(f"{explicit_output.stem}-{number}{suffix}")
+            if path in saved_paths:
+                kept.clear()
+            # `lexists`, so that a link whose target is missing counts too.
+            elif os.path.lexists(path):
+                kept.append(path.name)
+            else:
+                break
+        if kept:
+            print(f"Passing over names that already exist: {', '.join(kept)}")
+        return path
     results_base = Path(sfmr_dir).absolute() if sfmr_dir else workspace_dir / "sfmr"
     return _get_next_sfm_filename(results_base, recon_image_paths, operation="solve")

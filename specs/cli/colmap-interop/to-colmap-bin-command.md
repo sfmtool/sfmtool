@@ -63,6 +63,14 @@ output_dir/
   frames.bin     (always written; synthesized implicit values when no rig data)
 ```
 
+The output directory is made when it is missing, and may hold other files, such as a COLMAP
+database. It may not hold a file of a COLMAP model: `cameras`, `images`, `points3D`, `rigs` or
+`frames`, with the extension `.bin` or `.txt`. The command then stops before it reads the
+reconstruction, writes nothing and lists the files in the way, so it never replaces a model, such
+as the one the reconstruction was imported from. The text files count because COLMAP reads the
+binary model of a directory that holds both, so a new binary model would hide a text one. To export
+again, give another directory or delete the earlier model first.
+
 ## Feature sources
 
 COLMAP's `images.bin` stores, per image, a list of 2D keypoints that the
@@ -179,7 +187,9 @@ filtering (dropping frames with no remaining images and remapping frame
 indices).
 
 The CLI shim, [`to_colmap_bin.py`](../../../src/sfmtool/_commands/to_colmap_bin.py),
-loads the input and, when `--range` is given, calls
+checks the output directory with `require_files_absent` from
+[`_output_directory.py`](../../../src/sfmtool/_output_directory.py), loads the
+input and, when `--range` is given, calls
 `apply_image_selection` from
 [`_range_options.py`](../../../src/sfmtool/_commands/_range_options.py), which
 it shares with `sfm to-nerfstudio`. For a range that helper parses `--range`
@@ -203,7 +213,8 @@ writes the cameras it is handed and knows nothing of adjustments.
 
 CLI and end-to-end tests are in
 [`tests/test_colmap_interop.py`](../../../tests/test_colmap_interop.py): the
-non-`.sfmr` input error, a full export, points at infinity, `--range` with and
+non-`.sfmr` input error, a full export, a model already in the output
+directory, points at infinity, `--range` with and
 without `--filter-points`, and the range error cases.
 [`tests/test_named_image_list_cli.py`](../../../tests/test_named_image_list_cli.py)
 covers a named image list, narrowed and not, against a reconstruction whose

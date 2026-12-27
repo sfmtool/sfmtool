@@ -41,6 +41,9 @@ def to_colmap_bin(
     - rigs.bin: Rig definitions
     - frames.bin: Frame groupings
 
+    An OUTPUT_DIR that already holds a file of a COLMAP model, in .bin or .txt
+    form, is refused, so no model is replaced or mixed with another.
+
     This is useful for importing sfmtool reconstructions into COLMAP for
     further processing, visualization, or dense reconstruction.
 
@@ -52,6 +55,7 @@ def to_colmap_bin(
         sfm to-colmap-bin reconstruction.sfmr colmap_output/ -r 10-50 --filter-points
         colmap gui --import_path colmap_output/
     """
+    from .._output_directory import require_files_absent
     from ..colmap.io import save_colmap_binary
     from .._sfmtool.reconstruction import SfmrReconstruction
 
@@ -62,6 +66,19 @@ def to_colmap_bin(
     validate_range_options(selection, filter_points)
 
     try:
+        # The text files too: COLMAP reads the binary model of a directory that
+        # holds both, so the new one would hide a text model.
+        require_files_absent(
+            output_path,
+            [
+                f"{part}{suffix}"
+                for suffix in (".bin", ".txt")
+                for part in ("cameras", "images", "points3D", "rigs", "frames")
+            ],
+            command="sfm to-colmap-bin",
+            argument="as OUTPUT_DIR",
+        )
+
         recon = SfmrReconstruction.load(input_path)
 
         if selection.given:

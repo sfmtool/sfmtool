@@ -237,10 +237,18 @@ it cannot register every image into a single one). `sfm solve` writes one
   not the mapper's internal model index, decides output naming. This keeps a
   small fragment that happened to land at a lower model index from claiming
   the requested output name.
-  - With `--output`, the largest model takes that exact path, and the model
-    at rank `N` (1 for the second largest, 2 for the third, …) takes
-    `{stem}-{N}{suffix}` in the same directory, where `{suffix}` is the
-    path's suffix, or `.sfmr` when it has none.
+  - With `--output`, the largest model takes that exact path and replaces a
+    file there. The others take `{stem}-1{suffix}`, `{stem}-2{suffix}`, … in
+    the same directory, in order of size, where `{suffix}` is the path's
+    suffix, or `.sfmr` when it has none. The command line does not give those
+    names, so a file at one of them is never replaced: the name is passed
+    over, the command prints that it exists, and the model takes the next
+    number that is free. `{stem}-1` is then a file of an earlier solve or an
+    unrelated one, so a script reads the names from the
+    `Saved reconstruction to:` lines. How many models a solve gives
+    is known only when it ends, so a refusal of those names before it would
+    also stop a solve that gives one model and needs none of them, and a
+    refusal after it would lose the result.
   - Without it, each model is named from the images it contains, as
     `<YYYYMMDD>-<NN>-solve-<descriptor>.sfmr` in the `--sfmr-dir` directory.
     `YYYYMMDD` is the local date, and `NN` is one more than the largest

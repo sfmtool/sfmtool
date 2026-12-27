@@ -420,21 +420,21 @@ def test_resolve_output_path_explicit(tmp_path: Path):
     images = [Path("img_1.jpg"), Path("img_2.jpg")]
 
     p0 = _resolve_output_path(
-        order=0,
+        saved_paths=[],
         explicit_output=explicit,
         recon_image_paths=images,
         sfmr_dir=None,
         workspace_dir=tmp_path,
     )
     p1 = _resolve_output_path(
-        order=1,
+        saved_paths=[p0],
         explicit_output=explicit,
         recon_image_paths=images,
         sfmr_dir=None,
         workspace_dir=tmp_path,
     )
     p2 = _resolve_output_path(
-        order=2,
+        saved_paths=[p0, p1],
         explicit_output=explicit,
         recon_image_paths=images,
         sfmr_dir=None,
@@ -443,6 +443,25 @@ def test_resolve_output_path_explicit(tmp_path: Path):
     assert p0 == explicit
     assert p1 == tmp_path / "mine-1.sfmr"
     assert p2 == tmp_path / "mine-2.sfmr"
+
+
+def test_resolve_output_path_passes_over_a_link_to_nothing(tmp_path: Path):
+    from sfmtool._incremental_sfm import _resolve_output_path
+
+    from .conftest import link_directory
+
+    (tmp_path / "target").mkdir()
+    link_directory(tmp_path / "target", tmp_path / "mine-1.sfmr")
+    (tmp_path / "target").rmdir()
+
+    path = _resolve_output_path(
+        saved_paths=[tmp_path / "mine.sfmr"],
+        explicit_output=tmp_path / "mine.sfmr",
+        recon_image_paths=[],
+        sfmr_dir=None,
+        workspace_dir=tmp_path,
+    )
+    assert path == tmp_path / "mine-2.sfmr"
 
 
 def test_resolve_output_path_auto_per_recon(tmp_path: Path):
@@ -455,7 +474,7 @@ def test_resolve_output_path_auto_per_recon(tmp_path: Path):
     # Recon 0: three frames that form a small sub-range (1-3).
     recon0_images = [Path(f"KerryPark_{n}.jpg") for n in (1, 2, 3)]
     p0 = _resolve_output_path(
-        order=0,
+        saved_paths=[],
         explicit_output=None,
         recon_image_paths=recon0_images,
         sfmr_dir=sfmr_dir,
@@ -470,7 +489,7 @@ def test_resolve_output_path_auto_per_recon(tmp_path: Path):
     # full input range.
     recon1_images = [Path(f"KerryPark_{n}.jpg") for n in range(4, 102)]
     p1 = _resolve_output_path(
-        order=1,
+        saved_paths=[p0],
         explicit_output=None,
         recon_image_paths=recon1_images,
         sfmr_dir=sfmr_dir,
@@ -481,7 +500,8 @@ def test_resolve_output_path_auto_per_recon(tmp_path: Path):
 
 
 class _FakeRecon:
-    """Stand-in for a Rust SfmrReconstruction that records where it was saved."""
+    """Stand-in for a Rust SfmrReconstruction that records where it was saved,
+    and writes its index there."""
 
     def __init__(self, idx: str, image_count: int, saved: dict[str, Path]):
         self._idx = idx
@@ -492,6 +512,7 @@ class _FakeRecon:
 
     def save(self, path):
         self._saved[self._idx] = Path(path)
+        Path(path).write_text(f"model {self._idx}")
 
 
 def _models_without_cameras(count: int) -> dict:
@@ -583,6 +604,54 @@ def test_save_reconstructions_skips_empty_and_orders_largest_first(
     assert primary == explicit
     # The smaller surviving model lands under the `-1` sibling name.
     assert saved["1"] == tmp_path / "out-1.sfmr"
+
+
+def test_save_reconstructions_replaces_only_the_named_output(
+    tmp_path: Path, monkeypatch, capsys
+):
+    """The first model replaces the file `--output` names. The others take the
+    `-N` names that are free, in order, and leave the files at the rest."""
+    from sfmtool._incremental_sfm import _save_reconstructions
+
+    fake_models = {
+        str(idx): {
+            "image_names": [f"{idx}_{i}.jpg" for i in range(9 - idx)],
+            "positions_xyz": [(0.0, 0.0, 0.0)],
+            "track_image_indexes": [0],
+            "cameras": [object()],
+        }
+        for idx in range(3)
+    }
+    _patch_save_reconstructions(monkeypatch, fake_models)
+    for name in ("out", "out-1", "out-3"):
+        (tmp_path / f"{name}.sfmr").write_text("earlier")
+
+    primary = _save_reconstructions(
+        _models_without_cameras(3),
+        has_rig=False,
+        reconstruction_path=tmp_path / "reconstruction",
+        image_dir=tmp_path / "images",
+        workspace_dir=tmp_path,
+        features={},
+        tool_name="colmap",
+        tool_options={},
+        input_image_count=24,
+        explicit_output=tmp_path / "out.sfmr",
+        sfmr_dir=None,
+        detect_infinity=False,
+    )
+
+    assert primary == tmp_path / "out.sfmr"
+    assert {p.name: p.read_text() for p in tmp_path.glob("*.sfmr")} == {
+        "out.sfmr": "model 0",
+        "out-1.sfmr": "earlier",
+        "out-2.sfmr": "model 1",
+        "out-3.sfmr": "earlier",
+        "out-4.sfmr": "model 2",
+    }
+    output = capsys.readouterr().out
+    assert "Passing over names that already exist: out-1.sfmr\n" in output
+    assert "Passing over names that already exist: out-3.sfmr\n" in output
 
 
 def test_save_reconstructions_all_degenerate_raises(tmp_path: Path, monkeypatch):

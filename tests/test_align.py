@@ -440,6 +440,84 @@ class TestAlignCLI:
         assert result.exit_code != 0
         assert "overwrite each other" in result.output
 
+    def test_names_that_differ_only_in_letter_case_rejected(self, tmp_path):
+        ref = tmp_path / "a" / "K.sfmr"
+        other = tmp_path / "b" / "k.sfmr"
+        for path in (ref, other):
+            path.parent.mkdir()
+            path.touch()
+        result = CliRunner().invoke(
+            main, ["align", str(ref), str(other), "-o", str(tmp_path / "out")]
+        )
+        assert result.exit_code == 1
+        assert f"'{ref}' and '{other}'" in result.output
+        assert "differ only in letter case" in result.output
+        assert not (tmp_path / "out").exists()
+
+    def test_links_of_one_name_to_two_files_rejected(self, tmp_path):
+        # An output takes the name the input was given by, not its target's.
+        links = []
+        for name in ("a", "b"):
+            (tmp_path / f"{name}.sfmr").touch()
+            link = tmp_path / name / "x.sfmr"
+            link.parent.mkdir()
+            try:
+                link.symlink_to(tmp_path / f"{name}.sfmr")
+            except OSError as e:
+                pytest.skip(f"cannot create a symlink: {e}")
+            links.append(str(link))
+        result = CliRunner().invoke(
+            main, ["align", *links, "-o", str(tmp_path / "out")]
+        )
+        assert result.exit_code == 1
+        assert "overwrite each other" in result.output
+
+    def test_an_existing_output_is_kept(self, seoul_bull_sfmr_only, tmp_path):
+        # Only the second input's name is taken, and by a file unlike it: the
+        # command stops before it writes the first output.
+        ref = seoul_bull_sfmr_only
+        other = _apply_transforms_to_file(
+            ref,
+            ref.parent / "other.sfmr",
+            [SimilarityTransform(Se3Transform(translation=[3, 0, 0]))],
+        )
+        output_dir = tmp_path / "aligned"
+        output_dir.mkdir()
+        (output_dir / "other.sfmr").write_bytes(b"kept")
+        (output_dir / "notes.txt").write_bytes(b"not in the way")
+
+        command = ["align", str(ref), str(other), "-o", str(output_dir)]
+        result = CliRunner().invoke(main, command)
+
+        assert result.exit_code == 1, result.output
+        assert f"{output_dir} already holds other.sfmr. Nothing was" in result.output
+        assert "Loading" not in result.output
+        assert {p.name: p.read_bytes() for p in output_dir.iterdir()} == {
+            "other.sfmr": b"kept",
+            "notes.txt": b"not in the way",
+        }
+
+        # With the file gone, the directory's other file does not matter.
+        (output_dir / "other.sfmr").unlink()
+        result = CliRunner().invoke(main, command)
+        assert result.exit_code == 0, result.output
+        assert (output_dir / "notes.txt").read_bytes() == b"not in the way"
+
+    def test_an_input_in_the_output_directory_is_kept(self, tmp_path):
+        ref = tmp_path / "ref.sfmr"
+        other = tmp_path / "elsewhere" / "other.sfmr"
+        other.parent.mkdir()
+        ref.write_bytes(b"the reference")
+        other.touch()
+        result = CliRunner().invoke(
+            main, ["align", str(ref), str(other), "-o", str(tmp_path)]
+        )
+        assert result.exit_code == 1
+        assert "already holds ref.sfmr (an input). Nothing" in result.output
+        assert "delete" not in result.output
+        assert ref.read_bytes() == b"the reference"
+        assert not (tmp_path / "other.sfmr").exists()
+
     def test_input_sharing_no_images_fails_the_command(
         self, seoul_bull_sfmr_only, tmp_path
     ):
