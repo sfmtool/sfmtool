@@ -198,7 +198,7 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
         &OpContext::new(&cache),
         &Progress::none(),
     );
-    let error = refused.err().expect("under the gate");
+    let error = refused.expect_err("under the gate");
     assert!(matches!(error, OpError::ResectionRefused { .. }));
     assert!(error.is_refusal());
     let name = &edited.base.image_set.images[IMAGE as usize].name;
@@ -213,11 +213,11 @@ fn a_run_without_cluster_patches_fails() {
     let edited = EditedReconstruction::new(Arc::new(recon));
     let find = ["find the cluster patches"];
     let (answer, phases) = run(&edited, &cache(dir.path(), false), None);
-    let error = answer.err().expect("none are built");
+    let error = answer.expect_err("none are built");
     assert_eq!(error, OpError::NoClusterPatches(SiftIndexAbsent::NotBuilt));
     assert!(!error.is_refusal());
     assert_eq!(phases, find);
-    assert_eq!(built(dir.path()), [PathBuf::new(); 0]);
+    assert!(built(dir.path()).is_empty());
 
     // With no `.sift` file, and features of a tool the run does not extract, there is
     // nothing to make them from.
@@ -225,13 +225,13 @@ fn a_run_without_cluster_patches_fails() {
     recon.metadata.workspace.contents.feature_tool = "colmap".into();
     let edited = EditedReconstruction::new(Arc::new(recon));
     let (answer, phases) = run(&edited, &cache(dir.path(), true), None);
-    let error = answer.err().expect("none can be built");
+    let error = answer.expect_err("none can be built");
     assert_eq!(
         error,
         OpError::NoClusterPatches(SiftIndexAbsent::NoFeatures)
     );
     assert_eq!(phases, find);
-    assert_eq!(built(dir.path()), [PathBuf::new(); 0]);
+    assert!(built(dir.path()).is_empty());
 }
 
 /// What the run refuses by its params and its input, the check refuses, before
