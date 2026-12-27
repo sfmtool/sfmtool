@@ -522,6 +522,16 @@ class TestResolveImageName:
         given = str(tmp_path / "b" / "f_1.jpg")
         assert self.resolve(given, ["a/f_1.jpg", "b/f_1.jpg"], tmp_path) == "b/f_1.jpg"
 
+    def test_a_file_of_the_workspace_that_is_no_image_is_refused(self, tmp_path):
+        """The path ends with the name of the image at the root."""
+        (tmp_path / "walk2").mkdir()
+        (tmp_path / "walk2" / "f_1.jpg").touch()
+        given = str(tmp_path / "walk2" / "f_1.jpg")
+        with pytest.raises(click.ClickException, match="not found"):
+            self.resolve(given, ["f_1.jpg"], tmp_path)
+        # Seen from another workspace, it is a path from elsewhere.
+        assert self.resolve(given, ["f_1.jpg"]) == "f_1.jpg"
+
 
 # ===== get_image_hint_message Tests =====
 

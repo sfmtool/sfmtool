@@ -34,7 +34,8 @@ def resolve_image_name(image_input: str, recon) -> str:
     1. The whole image name.
     2. For an integer, the file number.
     3. For a path with a directory, the file on disk it leads to from the
-       current directory, when that file is an image of the workspace.
+       current directory, when that file is in the workspace. A file there
+       that is no image of `recon` is an error.
     4. The end of the other: the longest image name that `image_input` ends
        with, or else the image names that end with `image_input`, both compared
        by whole path components. So a directory in `image_input` that is not
@@ -62,9 +63,12 @@ def resolve_image_name(image_input: str, recon) -> str:
         return _image_with_number(file_number, image_names)
 
     if "/" in given:
-        name = _workspace_relative_name(given, recon.workspace_dir, image_names)
-        if name is not None:
-            return name
+        names = _workspace_relative_names(given, recon.workspace_dir)
+        for name in names:
+            if name in image_names:
+                return name
+        if names and os.path.isfile(given):
+            raise click.ClickException(get_image_hint_message(recon, image_input))
 
     given = "/" + posixpath.normpath(given)
     whole_names = [n for n in image_names if given.endswith("/" + n)]
@@ -87,23 +91,21 @@ def _only_match(given: str, matches: list[str]) -> str:
     )
 
 
-def _workspace_relative_name(
-    path: str, workspace_dir: str, image_names: list[str]
-) -> str | None:
-    """The image name of the file at `path`, which is relative to the current
-    directory or absolute, or None when that file is not one of `image_names`.
+def _workspace_relative_names(path: str, workspace_dir: str) -> list[str]:
+    """The names an image at `path`, which is relative to the current directory
+    or absolute, would have in the workspace; none when it is outside.
 
-    The path is compared as typed first, so that an image that is a link to
-    another image is itself, and then with its links followed.
+    The path as typed comes first, so that an image that is a link to another
+    image is itself, and then the path with its links followed.
     """
+    names = []
     for absolute in (os.path.abspath, os.path.realpath):
         try:
             relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
         except ValueError:
             continue
-        if relative.as_posix() in image_names:
-            return relative.as_posix()
-    return None
+        names.append(relative.as_posix())
+    return names
 
 
 def _image_with_number(file_number: int, image_names: list[str]) -> str:

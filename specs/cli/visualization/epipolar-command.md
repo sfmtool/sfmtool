@@ -63,7 +63,7 @@ reconstruction of `images/left/frame_01.jpg` and `images/right/frame_01.jpg`.
 |---|------|---------|
 | 1 | The whole image name. It always means that image, also when it is the file name or the number of others. | `images/left/frame_01.jpg` |
 | 2 | An integer: the file number. No later form is tried for an integer. | `1`, which both images have, so it is an error |
-| 3 | A path with a directory in it, relative to the current directory or absolute, to an image in the workspace, as tab completion gives it. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
+| 3 | A path with a directory in it, relative to the current directory or absolute, to a file in the workspace, as tab completion gives it. A file there that the reconstruction does not hold is an error, and no later form is tried. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
 | 4 | A path that ends with a whole image name, such as one from before the workspace was moved. The longest such name is taken. | `D:/old/place/images/right/frame_01.jpg` |
 | 5 | The end of an image name, down to the file name alone. | `right/frame_01.jpg` |
 
@@ -76,7 +76,8 @@ that lists the images with the most similar file names.
 Forms 4 and 5 compare whole path components, so a directory in the argument is
 never ignored: `up/frame_01.jpg` matches neither image, and the error suggests
 both. An image at the root of the workspace has no directory in its name, so by
-form 4 any path that ends with its file name matches it.
+form 4 any path that ends with its file name matches it, unless form 3 finds
+another file of the workspace at that path.
 
 A `\` is read as `/`. Letter case counts, except that on Windows form 3 finds an
 existing file whatever the case it is typed in.
