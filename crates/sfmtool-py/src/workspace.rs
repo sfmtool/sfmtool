@@ -168,16 +168,6 @@ impl PyWorkspaceCache {
     }
 }
 
-fn to_py_members(members: Vec<NamedImageListMember>) -> Vec<PyNamedImageListMember> {
-    members
-        .into_iter()
-        .map(|m| PyNamedImageListMember {
-            path: m.path,
-            entry: m.entry,
-            frame: m.frame,
-        })
-        .collect()
-
 /// A resolved list as Python gets it: its members, and each file left to a
 /// nested workspace with that workspace, both as workspace-relative paths.
 type PyResolved = (Vec<PyNamedImageListMember>, Vec<(String, String)>);
@@ -405,8 +395,8 @@ impl PyNamedImageLists {
     /// and Ctrl+C, or an exception `on_event` raises, stops it after the
     /// directory it is listing and is raised from it. Raises `ValueError`
     /// for an unknown name, a list that matches no file or only files of nested
-    /// workspaces, a file two entries match, and a `narrow` given for a list with an entry without a frame
-    /// field; the `OSError` subclass for a directory that cannot be listed;
+    /// workspaces, a file two entries match, and a `narrow` given for a list
+    /// with an entry without a frame field; the `OSError` subclass for a directory that cannot be listed;
     /// `InterruptedError` when `progress` was cancelled.
     #[pyo3(signature = (name, narrow=None, progress=None))]
     fn resolve(

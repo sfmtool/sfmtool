@@ -313,7 +313,8 @@ def build_camrig_from_images(
     frame fields) resolved relative to `output_file`'s directory (the rig
     root) and is stored verbatim as the sensor's image pattern. Returns a
     summary dict with `output_file`, `image_count`, `left_out` (the `LeftOut`
-    of what else the pattern would match), `pattern`, `name`, and `camera`. Raises `CamrigCreateError` on any failure.
+    of what else the pattern would match), `pattern`, `name`, and `camera`.
+    Raises `CamrigCreateError` on any failure.
     """
     import numpy as np
 

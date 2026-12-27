@@ -168,7 +168,8 @@ def _build_rig_assignments(
     """Match every sensor's pattern, returning `path -> (sensor, frame)`.
 
     A file named as a drawing of `sfm sift --draw` or in a nested workspace is
-    matched only when `images`, the resolved paths of the images the rig is to cover, holds it.
+    matched only when `images`, the resolved paths of the images the rig is to
+    cover, holds it.
 
     Raises `CamrigSolveError` if two sensors' patterns match the same file
     (each file must belong to exactly one sensor) or if two files of one

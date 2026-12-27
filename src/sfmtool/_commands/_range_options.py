@@ -421,13 +421,13 @@ def _list_image_members(
 
     images = [m.path for m in members if has_extension(Path(m.path), extensions)]
     nested = [(p, ws) for p, ws in nested if has_extension(Path(p), extensions)]
-    if not images and not nested:
+    images, left_out = _leave_out(lists, selection, images, nested)
+    if not images:
         raise click.ClickException(
             f"{lists.path}: none of the {len(members)} members of "
             f"{selection.describe_list()} is an image file "
             f"({', '.join(extensions)})."
         )
-    images, left_out = _leave_out(lists, selection, images, nested)
     return lists, _slice(lists, selection, narrow, images), left_out
 
 
@@ -444,8 +444,8 @@ def resolve_list_images(
     command's own directory expansion does; the others are skipped without a
     word, as a directory listing skips them. The drawings of `sfm sift --draw`
     and the images of nested workspaces are left out too, and the result
-    counts them. A slice indexes the images
-    that are left, and keeps them in the slice's order.
+    counts them. A slice indexes the images that are left, and keeps them in
+    the slice's order.
     """
     from ..workspace import find_workspace_for_path
 

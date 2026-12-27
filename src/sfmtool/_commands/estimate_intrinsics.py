@@ -517,8 +517,8 @@ def _resolved_images(names: list[str], workspace_dir: Path | None) -> set[Path]:
     """The resolved paths of the workspace-relative image `names`, which a
     pattern is matched against with `camrig.create.find_images`, so that it
     finds the ones named as a drawing of `sfm sift --draw` or in a nested
-    workspace too, as `sfm solve` does for the images it is given; none when the `.matches` file resolves to
-    no workspace."""
+    workspace too, as `sfm solve` does for the images it is given; none when
+    the `.matches` file resolves to no workspace."""
     if workspace_dir is None:
         return set()
     return {(Path(workspace_dir) / name).resolve() for name in names}

@@ -180,6 +180,19 @@ def test_a_list_says_when_only_nested_images_are_left(workspace):
     assert "are all in nested workspaces, such as a/pin." in result.output
 
 
+def test_a_list_without_an_image_is_an_error_beside_a_nested_drawing(workspace, chosen):
+    """The list's one member is the file of the lists, and the one image file it
+    matches is a drawing in the nested workspace."""
+    for name in (*PHOTOS, *NESTED):
+        (workspace / name).unlink()
+    before = sorted(workspace.rglob("*"))
+    result = CliRunner().invoke(main, ["match", "--exhaustive", "-r", "all"])
+    assert result.exit_code == 1
+    assert "members of named image list 'all' is an image file" in result.output
+    assert not chosen
+    assert sorted(workspace.rglob("*")) == before
+
+
 def test_ws_mipmaps_leaves_a_nested_workspace_alone(workspace):
     orphans = []
     for root in (workspace, workspace / "a/pin"):
