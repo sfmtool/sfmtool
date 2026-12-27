@@ -1278,3 +1278,128 @@ fn the_camera_intrinsics_tab_marks_the_selected_and_the_hovered_images() {
     let histograms = seoul_bull_histograms(&state.scene[0]);
     assert_bin_marks(&output, &ctx, &histograms, images);
 }
+
+// ── A raised panel's tab is in view in its tab bar ───────────────────────
+
+/// The whole dock, a few frames of it in a window of 1280 x 720, where the
+/// right-hand node is too narrow for its four tabs.
+struct DockFrames {
+    state: AppState,
+    panels: Panels,
+    track_view: TrackView,
+}
+
+impl DockFrames {
+    fn new() -> Self {
+        let mut frames = Self {
+            state: AppState::new(),
+            panels: Panels::default(),
+            track_view: TrackView::new(),
+        };
+        frames.run(Vec::new());
+        frames
+    }
+
+    /// Run one frame with each of `events`, then three without, and give back
+    /// the texts the last one painted.
+    fn run(&mut self, events: Vec<egui::Event>) -> Vec<crate::test_support::PaintedText> {
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 720.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let (state, track_view) = (&mut self.state, &mut self.track_view);
+            self.panels.frame(state, track_view, input, |tabs, ui| {
+                let empty = egui_dock::DockState::new(Vec::new());
+                let mut dock = std::mem::replace(&mut tabs.state.dock, empty);
+                egui_dock::DockArea::new(&mut dock).show_inside(ui, tabs);
+                tabs.state.tab_bars.after_dock(&mut dock, ui.ctx());
+                tabs.state.dock = dock;
+            })
+        };
+        for event in events {
+            frame(vec![event]);
+        }
+        frame(Vec::new());
+        frame(Vec::new());
+        frame(Vec::new())
+    }
+
+    fn leaf(&mut self, tab: Tab) -> &mut egui_dock::LeafNode<Tab> {
+        let at = self.state.dock.find_tab(&tab).expect("docked");
+        self.state.dock.leaf_mut(at.node_path()).expect("a leaf")
+    }
+
+    /// Where the title of `tab` is painted in its bar, and the part of the bar
+    /// that shows tabs.
+    fn title(&mut self, tab: Tab) -> [egui::Rect; 2] {
+        let texts = self.run(Vec::new());
+        let (bar, body) = (self.leaf(tab).rect, self.leaf(tab).viewport);
+        let title = texts.iter().find(|t| {
+            let y = t.rect.center().y;
+            t.text == tab.title()
+                && (bar.top()..body.top()).contains(&y)
+                && (bar.left()..bar.right()).contains(&t.clip.center().x)
+        });
+        let title = title.unwrap_or_else(|| panic!("no tab of {tab:?}"));
+        [title.rect, title.clip]
+    }
+
+    fn is_in_view(&mut self, tab: Tab) -> bool {
+        let [title, bar] = self.title(tab);
+        bar.contains_rect(title)
+    }
+}
+
+/// `show_panel` brings the tab of the panel it raises into view, whichever
+/// panel it is, and again where the panel was in front with its tab scrolled
+/// away. A scroll of the bar made afterwards stands.
+#[test]
+fn show_panel_brings_the_tab_into_view() {
+    let mut frames = DockFrames::new();
+    assert!(!frames.is_in_view(Tab::ColourModel), "its bar has room");
+    for tab in Tab::ALL.into_iter().chain([Tab::ColourModel]) {
+        frames.state.show_panel(tab);
+        assert!(frames.is_in_view(tab), "{tab:?}");
+    }
+    frames.leaf(Tab::ColourModel).scroll = 0.0;
+    assert!(!frames.is_in_view(Tab::ColourModel), "the bar moved back");
+    frames.state.show_panel(Tab::ColourModel);
+    assert!(frames.is_in_view(Tab::ColourModel), "raised again");
+}
+
+/// A panel that comes to the front by another route has its tab brought into
+/// view too: a click on the part of it that shows, and a layout applied with
+/// it in front, over one that had it in front already.
+#[test]
+fn any_other_raise_brings_the_tab_into_view() {
+    let mut frames = DockFrames::new();
+    let cut = Tab::IntrinsicsDetail;
+    let [title, bar] = frames.title(cut);
+    assert!(title.left() < bar.right() - 4.0 && title.right() > bar.right());
+    let pos = egui::pos2((title.left() + bar.right()) / 2.0, title.center().y);
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    frames.run(vec![
+        egui::Event::PointerMoved(pos),
+        button(true),
+        button(false),
+    ]);
+    assert!(frames.state.panel_is_in_front(cut), "the click raised it");
+    assert!(frames.is_in_view(cut));
+
+    frames.state.show_panel(Tab::ColourModel);
+    frames.run(Vec::new());
+    let layout = frames.state.layout();
+    frames.state.apply_layout(&layout).expect("its own layout");
+    assert_eq!(frames.leaf(Tab::ColourModel).scroll, 0.0);
+    assert!(frames.is_in_view(Tab::ColourModel));
+}

@@ -132,6 +132,69 @@ impl Column {
     }
 }
 
+/// A column as one frame draws it.
+#[derive(Debug, Clone, Copy)]
+struct PlacedColumn {
+    column: Column,
+    /// Its left edge on screen.
+    left: f32,
+    /// Whether it stays at the panel's left edge while the others scroll
+    /// sideways and pass under it.
+    pinned: bool,
+}
+
+/// The columns of the *Images* table as one frame draws them.
+struct TableLayout {
+    columns: Vec<PlacedColumn>,
+    /// The width of all of them.
+    width: f32,
+    /// Where the pinned columns end on screen.
+    pinned_right: f32,
+}
+
+impl TableLayout {
+    /// `columns` from the panel's left edge `left`, scrolled sideways by
+    /// `scrolled` in a panel `panel_width` wide. The columns that say which
+    /// image a row is, *Img* and *Name*, are pinned; *Name* only where the
+    /// widest other column fits beside them, since the panel could otherwise
+    /// not show it at any scroll.
+    fn new(columns: &[Column], left: f32, scrolled: f32, panel_width: f32) -> Self {
+        let identifying = Column::Image.width() + Column::Name.width();
+        let pins_name = identifying + Column::Exposure.width() <= panel_width;
+        let mut width = 0.0;
+        let mut pinned_right = left;
+        let columns = columns
+            .iter()
+            .map(|&column| {
+                let pinned = column == Column::Image || (column == Column::Name && pins_name);
+                let at = left + width - if pinned { 0.0 } else { scrolled };
+                width += column.width();
+                if pinned {
+                    pinned_right = left + width;
+                }
+                PlacedColumn {
+                    column,
+                    left: at,
+                    pinned,
+                }
+            })
+            .collect();
+        Self {
+            columns,
+            width,
+            pinned_right,
+        }
+    }
+
+    /// The part of `clip` that `placed` may be drawn in.
+    fn clip(&self, placed: PlacedColumn, mut clip: Rect) -> Rect {
+        if !placed.pinned {
+            clip.min.x = clip.min.x.max(self.pinned_right);
+        }
+        clip
+    }
+}
+
 impl SortRule for Column {
     fn worst_first_descending(self) -> bool {
         matches!(self, Self::Exposure | Self::ChannelError)
@@ -298,8 +361,28 @@ impl ColourModelPanel {
         egui::ScrollArea::both()
             .id_salt("colour_model_panel")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                self.show_contents(ui, node, &view, highlight, menu, &mut response);
+            .show_viewport(ui, |ui, viewport| {
+                // Everything is laid out in the panel's own width, at its left
+                // edge wherever the area is scrolled to, and the table alone
+                // draws its columns from the sideways scroll.
+                let top = ui.max_rect().min;
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                    pos2(panel.left(), top.y),
+                    vec2(viewport.width(), ui.available_height()),
+                )));
+                let scrolled = viewport.left();
+                let width = self.show_contents(
+                    &mut child,
+                    node,
+                    &view,
+                    highlight,
+                    scrolled,
+                    menu,
+                    &mut response,
+                );
+                // The table's width is what there is to scroll sideways over.
+                let size = vec2(width, child.min_rect().height());
+                ui.expand_to_include_rect(Rect::from_min_size(top, size));
             });
         self.view = Some(view);
         // The panel's own click has its target on screen already, and a click
@@ -311,17 +394,21 @@ impl ColourModelPanel {
         response
     }
 
+    /// The header and the *Images* section, the table's columns `scrolled`
+    /// sideways; the width of the table, or zero with none on show.
+    #[allow(clippy::too_many_arguments)]
     fn show_contents(
         &mut self,
         ui: &mut egui::Ui,
         node: &SceneNode,
         view: &View,
         highlight: Highlight,
+        scrolled: f32,
         menu: &dyn Fn() -> Option<ImageMenu>,
         response: &mut ColourModelResponse,
-    ) {
+    ) -> f32 {
         if !show_header(ui, node, view) {
-            return;
+            return 0.0;
         }
         egui::CollapsingHeader::new("Images")
             .id_salt("colour_model_images")
@@ -334,8 +421,10 @@ impl ColourModelPanel {
                 }
                 response.hovered_image = shown.hovered;
                 ui.add_space(4.0);
-                self.show_table(ui, node, view, highlight, menu, response);
-            });
+                self.show_table(ui, node, view, highlight, scrolled, menu, response)
+            })
+            .body_returned
+            .unwrap_or(0.0)
     }
 
     /// The four histograms of one connected set, under a chooser of the set
@@ -355,7 +444,6 @@ impl ColourModelPanel {
         let Some(mut set) = chosen.or(view.sets.first()) else {
             return out;
         };
-        // Read before anything widens the content.
         let width = ui.available_width();
         if view.has_sets() {
             ui.horizontal(|ui| {
@@ -428,17 +516,20 @@ impl ColourModelPanel {
     }
 
     /// The table: its headings, which stay at the top of the panel while its
-    /// rows scroll under them, and one row per image. Only the rows on screen
-    /// are laid out.
+    /// rows scroll under them, and one row per image, `scrolled` sideways but
+    /// for the pinned columns. Only the rows on screen are laid out. Answers
+    /// the width of the table.
+    #[allow(clippy::too_many_arguments)]
     fn show_table(
         &mut self,
         ui: &mut egui::Ui,
         node: &SceneNode,
         view: &View,
         highlight: Highlight,
+        scrolled: f32,
         menu: &dyn Fn() -> Option<ImageMenu>,
         response: &mut ColourModelResponse,
-    ) {
+    ) -> f32 {
         let columns: Vec<Column> = Column::ALL
             .into_iter()
             .filter(|&column| column != Column::Set || view.has_sets())
@@ -454,9 +545,14 @@ impl ColourModelPanel {
         }
         let order = &self.order.as_ref().expect("just set").1;
 
-        let width = columns.iter().map(|c| c.width()).sum::<f32>();
         let height = ROW_HEIGHT * (order.len() + 1) as f32;
-        let (table, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let (space, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let layout = TableLayout::new(&columns, space.left(), scrolled, space.width());
+        let width = layout.width;
+        let table = Rect::from_min_size(
+            pos2(space.left() - scrolled, space.top()),
+            vec2(width, height),
+        );
         let clip = ui.clip_rect();
         let headings = Rect::from_min_size(
             pos2(
@@ -485,7 +581,7 @@ impl ColourModelPanel {
             if let Some(row) = position.map(row_rect) {
                 if row.top() < headings.bottom() || row.bottom() > clip.bottom() {
                     // The sideways scroll stays where it is.
-                    let target = Rect::from_x_y_ranges(clip.x_range(), row.y_range());
+                    let target = Rect::from_x_y_ranges(space.x_range(), row.y_range());
                     ui.scroll_to_rect(target, Some(egui::Align::Center));
                 }
             }
@@ -502,7 +598,7 @@ impl ColourModelPanel {
             let rect = row_rect(position);
             #[cfg(test)]
             self.drawn.push((image, rect));
-            let row = show_row(ui, rect, &columns, node, view, image, position, highlight);
+            let row = show_row(ui, rect, &layout, node, view, image, position, highlight);
             if row.hovered() {
                 response.hovered_image = Some(image);
             }
@@ -530,9 +626,10 @@ impl ColourModelPanel {
         }
         // After the rows, so they pass under the headings, which take the
         // pointer over them.
-        if let Some(column) = show_headings(ui, headings, &columns, sort) {
+        if let Some(column) = show_headings(ui, headings, &layout, sort) {
             self.sort = sort.clicked(column);
         }
+        width
     }
 }
 
@@ -607,7 +704,7 @@ fn show_header(ui: &mut egui::Ui, node: &SceneNode, view: &View) -> bool {
 fn show_headings(
     ui: &mut egui::Ui,
     rect: Rect,
-    columns: &[Column],
+    layout: &TableLayout,
     sort: TableSort<Column>,
 ) -> Option<Column> {
     ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
@@ -618,10 +715,12 @@ fn show_headings(
     );
     let font = egui::TextStyle::Body.resolve(ui.style());
     let mut clicked = None;
-    let mut left = rect.left();
-    for &column in columns {
+    let clip = ui.clip_rect();
+    for &placed in &layout.columns {
+        let PlacedColumn { column, left, .. } = placed;
         let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width(), ROW_HEIGHT));
-        left = cell.right();
+        // Cuts off what takes the pointer as well as what is painted.
+        ui.set_clip_rect(layout.clip(placed, clip));
         let id = ui.scope_id().with(("colour_model_heading", column.name()));
         let response = ui.interact(cell, id, Sense::click());
         let color = if response.hovered() {
@@ -659,6 +758,7 @@ fn show_headings(
             crate::table_sort::sort_hover(Some(sort), column)
         ));
     }
+    ui.set_clip_rect(clip);
     clicked
 }
 
@@ -667,7 +767,7 @@ fn show_headings(
 fn show_row(
     ui: &mut egui::Ui,
     rect: Rect,
-    columns: &[Column],
+    layout: &TableLayout,
     node: &SceneNode,
     view: &View,
     image: usize,
@@ -708,8 +808,8 @@ fn show_row(
         })
     };
     let figures = &view.images[image];
-    let mut left = rect.left();
-    for &column in columns {
+    for &placed in &layout.columns {
+        let PlacedColumn { column, left, .. } = placed;
         let text = if column == Column::Name {
             crate::elide::middle(&name, column.width() - 2.0 * CELL_PAD, measure)
         } else {
@@ -720,14 +820,14 @@ fn show_row(
         } else {
             weak
         };
-        ui.painter().text(
+        let clip = layout.clip(placed, ui.clip_rect());
+        ui.painter().with_clip_rect(clip).text(
             pos2(left + CELL_PAD, rect.center().y),
             Align2::LEFT_CENTER,
             text,
             font.clone(),
             color,
         );
-        left += column.width();
     }
     response.on_hover_text_at_pointer(format!(
         "{name}\n\nClick to select it, double-click to look through it."

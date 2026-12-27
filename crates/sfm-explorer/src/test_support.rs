@@ -298,9 +298,10 @@ fn collect_text_rects(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<Paint
 /// How one histogram bin of a frame is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BinMarks {
-    /// Its bar is outlined, as the selected item's is.
+    /// It is outlined over the plot's height, as the selected item's is.
     pub(crate) outlined: bool,
-    /// Its bar has the full colour, as the hovered item's has.
+    /// Its bar has the full colour, and a band behind it over the plot's
+    /// height, as the hovered item's has.
     pub(crate) brighter: bool,
 }
 
@@ -342,10 +343,18 @@ pub(crate) fn output_bin_marks(
                         && (shape.rect.bottom() - bin.bottom()).abs() < 0.1
                 })
                 .collect();
-            let filled = bars.iter().find(|shape| shape.fill.a() > 0);
+            let spans_the_plot =
+                |shape: &egui::epaint::RectShape| (shape.rect.top() - bin.top()).abs() < 0.1;
+            // The bar is painted after the band behind it.
+            let filled: Vec<_> = bars.iter().filter(|shape| shape.fill.a() > 0).collect();
+            let (bar, bands) = filled.split_last().expect("a bin has a bar");
+            let banded = bands.iter().any(|shape| spans_the_plot(shape));
+            assert_eq!(banded, bar.fill == full, "a band without a bright bar");
             BinMarks {
-                outlined: bars.iter().any(|shape| shape.stroke.width > 0.0),
-                brighter: filled.expect("a bin has a bar").fill == full,
+                outlined: bars
+                    .iter()
+                    .any(|shape| shape.stroke.width > 0.0 && spans_the_plot(shape)),
+                brighter: banded,
             }
         })
         .collect()

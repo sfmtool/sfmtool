@@ -1227,6 +1227,7 @@ impl App {
                     handler_ok,
                 };
                 DockArea::new(&mut dock).show_inside(ui, &mut tab_context);
+                app_state.tab_bars.after_dock(&mut dock, ui.ctx());
                 app_state.dock = dock;
                 app_state.forget_unowned_hover();
                 // The Track Table's filter of the 3D view holds while the

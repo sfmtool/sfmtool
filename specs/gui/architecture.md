@@ -114,6 +114,7 @@ sfmtool/
 │   │       ├── app.rs            # Per-frame pipeline: uploads, render passes, egui pass
 │   │       ├── app_icon.rs       # The embedded window icons
 │   │       ├── dock.rs           # egui_dock Tab enum and TabViewer impl (12 panels)
+│   │       ├── dock/tab_bars.rs  # Scrolling a raised panel's tab into view in its tab bar
 │   │       ├── viewer_3d/        # ViewportCamera, interaction, fly navigation
 │   │       │   ├── mod.rs        # Viewer3D state and per-frame `show`
 │   │       │   ├── camera.rs     # ViewportCamera + clip-plane / FOV control

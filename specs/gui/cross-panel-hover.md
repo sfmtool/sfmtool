@@ -140,7 +140,7 @@ search.
 
 | Hover State | Visual Effect |
 |-------------|---------------|
-| `hovered_image` (from any panel) | A brighter bar on the histogram bin that holds the image, and in the Colour Model panel the hover fill on its row |
+| `hovered_image` (from any panel) | A brighter bar, with a translucent band behind it, on the histogram bin that holds the image, and in the Colour Model panel the hover fill on its row |
 
 ### Performance Considerations
 

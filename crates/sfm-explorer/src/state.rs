@@ -904,6 +904,9 @@ pub(crate) struct AppState {
     /// GPU or window behind it. See [`crate::layout`].
     pub(crate) dock: DockState<Tab>,
 
+    /// Which panels' tabs have yet to be scrolled into view in their bars.
+    pub(crate) tab_bars: crate::dock::TabBars,
+
     /// The slow queue: the whole-reconstruction edits, Build SIFT files and Build
     /// index files, one at a time.
     ///
@@ -1213,6 +1216,7 @@ impl AppState {
             window: None,
             window_normal_rect: None,
             dock: Layout::default().to_dock(),
+            tab_bars: Default::default(),
             slow_queue: Default::default(),
             fast_queue: Default::default(),
             finished_tasks: Default::default(),

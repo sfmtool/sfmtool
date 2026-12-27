@@ -67,6 +67,15 @@ table.
 One row per image. The headings stay at the top of the panel while the rows
 scroll under them, and only the rows on screen are laid out.
 
+In a panel narrower than the table, only the table scrolls sideways: the
+header, the *Connected set* dropdown and the histograms stay where they are, and
+the sideways scroll bar is at the bottom of the panel. *Img* and *Name* are
+pinned at the panel's left edge, as the Track Table's Point column is
+([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
+them, so each row still says which image it is. In a panel too narrow to show
+the widest of the other columns beside them, one under 306 px wide, *Name*
+scrolls with the rest and *Img* alone is pinned.
+
 | Column | Content |
 |---|---|
 | Img | the image's index |
@@ -113,7 +122,9 @@ from the same code,
 matter most here:
 
 - **The marks.** The bin that holds the selected image is outlined, and the bin
-  that holds the image hovered in any panel has a brighter bar.
+  that holds the image hovered in any panel has a brighter bar with a
+  translucent band behind it. The outline and the band span the height of the
+  plot, so they show on a bin of one image, whose bar can be a pixel tall.
 - **Over 400 values**, the count at which `⌈√n⌉` reaches the limit of 20 bins,
   one far value over the whole range would put nearly every other in one bin.
   The bins then divide the range from the 1st to the 99th percentile, 20 to
@@ -166,7 +177,9 @@ one connected set at a time and the dropdown; a row's click, double-click and
 Ctrl double-click, and a right click, which reports the menu opening on that
 frame alone; a click on a greyed entry of that menu, which leaves it up, and on
 a live one, which closes it; a click on a bin that leaves the scroll alone, and a selection
-made elsewhere that moves it once; the bins and rows of the selected and the
+made elsewhere that moves it once; a sideways scroll in a narrow panel, which
+moves the numbers' columns and nothing else, and one in a panel that pins *Img*
+alone; the bins and rows of the selected and the
 hovered image, marked, and no others; and a new version's figures. The histogram's
 own tests, the end bins and the two marks among them, are in
 [histogram/tests.rs](../../crates/sfm-explorer/src/histogram/tests.rs). The

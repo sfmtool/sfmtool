@@ -85,7 +85,7 @@ its tab's close button does. Clicking an **unticked** entry opens it, at its
 home position (§ "Home positions"), and makes it the active tab of its node so
 the click has something to show for itself. There is no "raise" entry: a ticked
 panel has a tab to click already, which its tab bar may have to be scrolled to
-where the node is too narrow for all of its tabs.
+where the node is too narrow for all of its tabs (§ "The raised panel's tab").
 
 **Reset Layout** replaces the whole panel arrangement — main surface and any
 floating windows — with `Layout::default()`, the twelve-panel grid
@@ -182,6 +182,23 @@ of the interaction rules ([interaction-rules.md](interaction-rules.md)) says:
 
 `Go ▸ Go to Point` and the MCP `show_panel` tool raise through `show_panel`
 itself: showing the panel is what each of them asks for.
+
+### The raised panel's tab
+
+A node too narrow for all of its tabs scrolls its tab bar; at 1280 × 720 the
+right-hand node of the default layout does not fit its four. When a panel comes
+to the front of its node, its tab is scrolled into view in the bar, so the bar
+says which panel is showing. That holds for every panel and every route: a raise
+or an open through `show_panel`, a click on a tab that is partly cut off, a drag,
+the close of the tab in front, and an applied layout. `show_panel` also does it
+for a panel that is in front already with its tab scrolled away. The bar moves by
+no more than it has to, and a scroll of it made afterwards stands.
+
+It is [`dock/tab_bars.rs`](../../crates/sfm-explorer/src/dock/tab_bars.rs)
+(`TabBars`). `egui_dock` has no call that scrolls to a tab; it has the public
+`LeafNode::scroll`, and it hands `TabViewer::on_tab_button` each tab's rectangle
+as it draws the bar. So the scroll is set after the frame that draws the raised
+panel, and the next frame, which is asked for at once, shows its tab.
 
 ### In the Action Log
 
@@ -1114,6 +1131,12 @@ layout-wide items, and that drawing it changed nothing. What the *click* does
 is `show_panel` / `hide_panel`, tested directly against `is_panel_open` and the
 resulting `Layout` — synthesizing a pointer press at a widget rect would test
 egui's checkbox rather than anything this spec decides.
+
+The tab bars are tested in
+[dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs), in whole frames of
+the dock at 1280 × 720: `show_panel` on each panel leaves its tab's title inside
+its bar, as do a second `show_panel` after the bar was scrolled away, a click on
+a tab partly cut off, and a layout applied with the panel in front.
 
 `crates/sfm-explorer/tests/ui_basic.rs` (Windows, macOS and Linux) covers the
 one thing no headless test can: a small default-layout file written to the home
