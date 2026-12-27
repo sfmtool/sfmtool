@@ -835,7 +835,10 @@ impl PyEditedReconstruction {
     ///         side, the radial correction's in units of the normalized radius
     ///         and the rates' in radians per short side of readout) and
     ///         ``fixed`` (such a dict, or ``None``, the default, to derive each
-    ///         camera's widths from the solve). The focal scale is held and
+    ///         camera's widths from the solve), and of ``bound`` (such a dict,
+    ///         defaults 0.1, 0.05, 0.05 and 0.1, positive or ``inf`` for no
+    ///         bound): how far each component of a released adjustment may be
+    ///         from its camera's shared value, on either side. The focal scale is held and
     ///         re-centred as its log, so the camera's focal takes the geometric
     ///         mean of its images'.
     ///     releases: One entry per camera of the image set, in camera index order,
@@ -921,7 +924,10 @@ impl PyEditedReconstruction {
     ///     ``image``, ``parameter`` (``"focal"``, ``"principal_point"``,
     ///     ``"radial_bspline"`` or ``"rolling_shutter"``) and ``widths``, the
     ///     images whose adjustment ended more than two prior widths from the
-    ///     camera's mean. ``focal_released`` and
+    ///     camera's mean, and ``at_bound``, a list of dicts of ``image``,
+    ///     ``parameter``, ``component`` (which of the parameter's, 0 for the
+    ///     focal) and ``side`` (``"upper"`` or ``"lower"``), the components of
+    ///     the adjustments the solve ended at their bounds. ``focal_released`` and
     ///     ``principal_point_released`` are true where the per-image release
     ///     of the kind was. It also carries
     ///     ``free_point_decision``, the last solve's storage decision as
@@ -1256,6 +1262,10 @@ fn image_adjustment_spread_to_py<'py>(
         near.append(e)?;
     }
     d.set_item("near_prior", near)?;
+    d.set_item(
+        "at_bound",
+        crate::geometry::bundle_adjust::images_at_bound_to_py(py, &spread.at_bound)?,
+    )?;
     Ok(d.into_any())
 }
 

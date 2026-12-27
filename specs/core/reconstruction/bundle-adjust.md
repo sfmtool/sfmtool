@@ -209,6 +209,7 @@ pub struct ImageAdjustmentSpread {
     pub prior_derived: bool,
     pub spread: ImagePriorWidths,        // the last derivation's, before the clamp
     pub near_prior: Vec<NearPrior>,      // beyond two widths from the mean
+    pub at_bound: Vec<ImageAtBound>,     // what ended at a bound, images as the reconstruction's
 }
 
 pub struct NearPrior {
@@ -228,6 +229,7 @@ pub enum BundleAdjustError {
     ImageRollingShutterNotReleasable { camera: usize, camera_model: &'static str },
     DistortionWithoutFocal { camera: usize },
     DistortionNotReleasable { camera: usize, camera_model: &'static str },
+    ImagePrior(BaInputError),                             // a bound of options.image_prior
     NoPosedImages,
     NoObservations,
     Passes(AdjustmentPassesError),                        // a setting of options.passes
@@ -1037,7 +1039,7 @@ either phase.
 | `releases` | empty: every camera held | One `CameraRelease` per camera of the image set: `focal` releases that camera's focal, `distortion` its `k1` or spline and needs `focal` or `image_focal`, `principal_point` its principal point on any model but `EQUIRECTANGULAR`, `image_focal` each image's focal scale where `focal` is accepted, `image_principal_point` each image's principal-point offset where `principal_point` is accepted, and `image_radial_bspline` and `image_rolling_shutter` each image's radial correction and rolling-shutter rates on `SFMTOOL_PINHOLE`. |
 | `passes` | `AdjustmentPassesOptions::default()`: loss scales 40, 16, 8 σ, guard 20 σ, 60 iterations, `min_obs` 12, at most 8 passes, settled at 0.003 and a σ fall of 0.1, and the steps' defaults | The passes' settings ([`../geometry/bundle-adjustment.md § The passes`](../geometry/bundle-adjustment.md#the-passes)): `max_iters` is each solve's LM iteration budget, `min_obs` the observations below which a solve exits degenerate, and `tracks.min_track` the track test's minimum. |
 | `free_points` | `FreePointPolicy::CROSS` | Whether free points cross between a position and a direction by the storage decision; `NO_CROSS` honours the value's representation. |
-| `image_prior` | `ImagePriorOptions::default()`: loose 0.1, 0.1, 0.01, 0.01, floor 0.001, 0.001, 1e-4, 1e-4, derived | The widths of the prior on a per-image release, the focal's of the log focal scale `ln(1 + s)`, read as a fraction, the principal point's in the short-side unit, the radial correction's in units of `ρ` and the rates' in radians per short side: the first round's and the cap, the floor, and `fixed` widths that replace the derivation. |
+| `image_prior` | `ImagePriorOptions::default()`: loose 0.1, 0.1, 0.01, 0.01, floor 0.001, 0.001, 1e-4, 1e-4, derived; bounds 0.1, 0.05, 0.05, 0.1 | The widths of the prior on a per-image release, the focal's of the log focal scale `ln(1 + s)`, read as a fraction, the principal point's in the short-side unit, the radial correction's in units of `ρ` and the rates' in radians per short side: the first round's and the cap, the floor, and `fixed` widths that replace the derivation; and `bound`, how far each component may be from its camera's shared value, in the same units ([`../geometry/bundle-adjustment.md § The bounds on the per-image adjustments`](../geometry/bundle-adjustment.md#the-bounds-on-the-per-image-adjustments)). |
 | `rolling_shutter_scanlines` | empty: each camera's stored setting, or `Unknown` | One `Option<RollingShutterScanlinesChoice>` per camera of the image set: the scanlines a camera that releases its rates is solved on ([The rolling-shutter scanlines](#the-rolling-shutter-scanlines)). |
 | `bspline_trend` | `Some(SplineTrendOptions::default())` | The kernel's `BaCameras::bspline_trend`: the trend regularization of every released spline; `None` turns it off. |
 
@@ -1075,10 +1077,11 @@ camera's default; `"ROWS"`, `"COLUMNS"` and `"UNKNOWN"` are the
 `RollingShutterScanlinesChoice` values. An unknown key is a `ValueError` naming
 the eight keys an entry takes, and a flag that is not a bool, or a scanlines
 value that is not one of the three names or `None`, is one too. `image_prior`
-is `ImagePriorOptions` as a dict of `loose`, `floor` and `fixed`, each a dict
-of `focal`, `principal_point`, `radial_bspline` and `rolling_shutter` (`fixed`
-also `None`), a missing key at its default; an unknown key, or a width that is
-not positive and finite, is a `ValueError`. It materialises the version's value when its
+is `ImagePriorOptions` as a dict of `loose`, `floor`, `fixed` and `bound`, each
+a dict of `focal`, `principal_point`, `radial_bspline` and `rolling_shutter`
+(`fixed` also `None`), a missing key at its default; an unknown key, a width
+that is not positive and finite, or a bound that is not positive (infinity is no
+bound), is a `ValueError`. It materialises the version's value when its
 overlay is not empty, runs the function over it, and wraps the answer as a new
 base with an empty overlay, so the Python surface is the viewer's edit exactly.
 The report is the fields above as a dict, `cameras` a list with one dict per
@@ -1095,7 +1098,8 @@ pairs as `(x, y)`, its radial correction's as `(e_0, e_1)` and its rates' as
 `(wx, wy, wz)`, `prior` and `spread` as dicts of `focal`, `principal_point`,
 `radial_bspline` and `rolling_shutter`, and `near_prior` a list of dicts of
 `image`, `parameter` (`"focal"`, `"principal_point"`, `"radial_bspline"` or
-`"rolling_shutter"`) and `widths`),
+`"rolling_shutter"`) and `widths`, and `at_bound` a list of dicts of `image`,
+`parameter`, `component` and `side` (`"upper"` or `"lower"`)),
 `free_point_decision`
 the dict `bundle_adjust_solve` reports (`sigma_px`, `observation_count`,
 `outlier_count`, `decided`, `converged`, `to_finite`, `to_direction`,
@@ -1296,7 +1300,9 @@ and written back, a principal point released on an `OPENCV_FISHEYE`, the
 per-image focal refused on the fixture's `SIMPLE_RADIAL` and released on a
 `SFMTOOL_PINHOLE` switch of it, with both per-image releases written back
 averaging zero and reported, the per-image principal point released alone
-under a fixed prior, a malformed `image_prior` refused, the unknown-key
+under a fixed prior, a malformed `image_prior` refused, a bound that is not
+positive refused and an infinite one accepted, a stored offset outside its
+bound brought to it and `at_bound` naming the images and sides, the unknown-key
 refusal naming the eight keys, both corrections refused on the fixture's
 `SIMPLE_RADIAL` and released on its `SFMTOOL_PINHOLE` switch with the
 scanlines raced, written back and reported, a `"COLUMNS"` choice run as one

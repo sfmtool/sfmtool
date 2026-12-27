@@ -830,6 +830,67 @@ class TestSwitchCameraModel:
         _, held = embedded.bundle_adjust(opt_pp=True)
         assert held["cameras"][0]["image_adjustments"] is None
 
+    def test_an_image_outside_its_bounds_is_moved_to_one_and_reported(self, embedded):
+        value = embedded.materialize()[0]
+        n = value.image_count
+        # Image 3 stores a principal point 0.2 of the short side off, on every
+        # image a focal inside its interval.
+        spline, _ = embedded.switch_camera_model("SFMTOOL_PINHOLE", coeff_count=6)
+        free, report = spline.bundle_adjust(opt_image_f=True, opt_image_pp=True)
+        assert report["cameras"][0]["image_adjustments"]["at_bound"] == []
+        offsets = np.array(free.materialize()[0].principal_point_adjustments_xy)
+        offsets[3] = [0.2, 0.0]
+        stored = EditedReconstruction(
+            free.materialize()[0].clone_with_changes(
+                principal_point_adjustments_xy=offsets
+            )
+        )
+        # A narrow bound on the focal is one several images end at.
+        bound = {"focal": 1e-4, "principal_point": 0.03}
+        adjusted, report = stored.bundle_adjust(
+            opt_image_f=True, opt_image_pp=True, image_prior={"bound": bound}
+        )
+        result = adjusted.materialize()[0]
+        # The re-centring moves an image at its bound by the camera's mean.
+        assert np.abs(result.principal_point_adjustments_xy).max() < 0.06
+        at_bound = report["cameras"][0]["image_adjustments"]["at_bound"]
+        assert at_bound
+        for entry in at_bound:
+            assert set(entry) == {"image", "parameter", "component", "side"}
+            assert 0 <= entry["image"] < n
+            assert entry["parameter"] in ("focal", "principal_point")
+            assert entry["side"] in ("lower", "upper")
+        log_focal = np.log1p(result.focal_adjustments)
+        upper = [
+            e["image"]
+            for e in at_bound
+            if e["parameter"] == "focal" and e["side"] == "upper"
+        ]
+        lower = [
+            e["image"]
+            for e in at_bound
+            if e["parameter"] == "focal" and e["side"] == "lower"
+        ]
+        assert upper and lower
+        assert log_focal[upper].min() > log_focal[lower].max()
+
+    def test_a_bad_bound_on_the_image_adjustments_is_refused(self, embedded):
+        for bad in (0.0, -0.1, float("nan"), "wide", None):
+            with pytest.raises((ValueError, TypeError)):
+                embedded.bundle_adjust(
+                    opt_image_pp=True, image_prior={"bound": {"principal_point": bad}}
+                )
+        with pytest.raises(ValueError, match="zoom"):
+            embedded.bundle_adjust(
+                opt_image_pp=True, image_prior={"bound": {"zoom": 0.1}}
+            )
+        # Infinity is no bound.
+        _, report = embedded.bundle_adjust(
+            opt_image_pp=True,
+            image_prior={"bound": {"principal_point": float("inf")}},
+        )
+        assert report["cameras"][0]["image_adjustments"]["at_bound"] == []
+
     def test_a_bad_image_prior_is_refused(self, embedded):
         with pytest.raises(ValueError, match="image_prior has no key 'wide'"):
             embedded.bundle_adjust(opt_image_pp=True, image_prior={"wide": None})

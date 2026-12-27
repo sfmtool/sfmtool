@@ -14,7 +14,7 @@ use sfmtool_core::camera::{
     CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines,
 };
 use sfmtool_core::geometry::{
-    BaCameras, BundleAdjustment, DistanceReference, FreePointDecision, ImagePrior,
+    BaCameras, BundleAdjustment, DistanceReference, FreePointDecision, ImageAtBound, ImagePrior,
     ImagePriorOptions, ImagePriorWidths, PointConstraints, RoundEnd, RoundReport,
     SplineTrendOptions,
 };
@@ -546,8 +546,8 @@ pub(crate) fn spline_trend(support_weight: Option<f64>, cubic: bool) -> Option<S
 /// The dict the kernel binding, the plain solve's and the passes' return for
 /// one solve: its cameras, the poses and points it ended at, and the kernel's
 /// `BundleAdjustment` fields `cameras`, `residual_norms`, `point_at_infinity`,
-/// `free_point_decision`, the three image-adjustment arrays, `image_priors`
-/// and `rounds`.
+/// `free_point_decision`, the three image-adjustment arrays, `image_priors`,
+/// `images_at_bound` and `rounds`.
 pub(crate) fn adjustment_to_py<'py>(
     py: Python<'py>,
     out: BundleAdjustment,
@@ -619,6 +619,10 @@ pub(crate) fn adjustment_to_py<'py>(
         priors.append(image_prior_to_py(py, prior.as_ref())?)?;
     }
     d.set_item("image_priors", priors)?;
+    d.set_item(
+        "images_at_bound",
+        images_at_bound_to_py(py, &out.images_at_bound)?,
+    )?;
     d.set_item("rounds", rounds_to_py(py, &out.rounds)?)?;
     Ok(d)
 }
@@ -684,9 +688,31 @@ fn image_prior_to_py<'py>(
     Ok(d.into_any())
 }
 
+/// The components of the images' adjustments a solve ended at their bounds, as
+/// the list of dicts every binding reports them in: ``image``, ``parameter``
+/// (``"focal"``, ``"principal_point"``, ``"radial_bspline"`` or
+/// ``"rolling_shutter"``), ``component`` and ``side`` (``"upper"`` or
+/// ``"lower"``).
+pub(crate) fn images_at_bound_to_py<'py>(
+    py: Python<'py>,
+    at_bound: &[ImageAtBound],
+) -> PyResult<Bound<'py, pyo3::types::PyList>> {
+    let list = pyo3::types::PyList::empty(py);
+    for a in at_bound {
+        let d = PyDict::new(py);
+        d.set_item("image", a.image)?;
+        d.set_item("parameter", a.parameter.name())?;
+        d.set_item("component", a.component)?;
+        d.set_item("side", if a.upper { "upper" } else { "lower" })?;
+        list.append(d)?;
+    }
+    Ok(list)
+}
+
 /// Read one widths dict of an ``image_prior`` argument, starting from
 /// `default`: ``focal``, ``principal_point``, ``radial_bspline`` and
 /// ``rolling_shutter``, each a positive finite number, any other key refused.
+/// The ``bound`` dict's entries may also be infinite, for no bound.
 fn widths_from_py(
     what: &str,
     obj: &Bound<'_, PyAny>,
@@ -717,7 +743,14 @@ fn widths_from_py(
                 )))
             }
         }
-        if !(width.is_finite() && width > 0.0) {
+        if what == "bound" {
+            if width.is_nan() || width <= 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "image_prior['bound']['{key}'] is {width}; a bound is a positive number, \
+                     or infinity for no bound"
+                )));
+            }
+        } else if !(width.is_finite() && width > 0.0) {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "image_prior['{what}']['{key}'] is {width}; a prior width is a positive \
                  finite number"
@@ -727,9 +760,9 @@ fn widths_from_py(
     Ok(widths)
 }
 
-/// Read an ``image_prior`` argument: a dict of ``loose``, ``floor`` and
-/// ``fixed`` (each a widths dict, ``fixed`` also ``None``), each missing key at
-/// its default, any other key refused. `None` is the default options.
+/// Read an ``image_prior`` argument: a dict of ``loose``, ``floor``, ``fixed``
+/// and ``bound`` (each a widths dict, ``fixed`` also ``None``), each missing key
+/// at its default, any other key refused. `None` is the default options.
 pub(crate) fn image_prior_from_py(obj: Option<&Bound<'_, PyDict>>) -> PyResult<ImagePriorOptions> {
     let mut options = ImagePriorOptions::default();
     let Some(dict) = obj else {
@@ -740,6 +773,7 @@ pub(crate) fn image_prior_from_py(obj: Option<&Bound<'_, PyDict>>) -> PyResult<I
         match key.as_str() {
             "loose" => options.loose = widths_from_py("loose", &value, options.loose)?,
             "floor" => options.floor = widths_from_py("floor", &value, options.floor)?,
+            "bound" => options.bound = widths_from_py("bound", &value, options.bound)?,
             "fixed" => {
                 options.fixed = if value.is_none() {
                     None
@@ -749,7 +783,8 @@ pub(crate) fn image_prior_from_py(obj: Option<&Bound<'_, PyDict>>) -> PyResult<I
             }
             _ => {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "image_prior has no key '{key}'; its keys are 'loose', 'floor' and 'fixed'"
+                    "image_prior has no key '{key}'; its keys are 'loose', 'floor', 'fixed' and \
+                     'bound'"
                 )))
             }
         }

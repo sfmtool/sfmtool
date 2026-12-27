@@ -59,9 +59,9 @@ The kernel's types live in
 [bundle_adjust.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust.rs)
 (`BaCameras`, `BundleAdjustment`,
 `BaInputError`, `CameraRelease`, `ImagePriorOptions`, `ImagePriorWidths`,
-`ImagePrior`, `PointConstraint`, `PointConstraints`, `DistanceReference`,
-`FreePointPolicy`, `FreePointDecision`, `SplineTrendOptions`, `RoundReport`,
-`RoundEnd`), with the rounds of the [plain solve](#the-plain-solve), which
+`ImagePrior`, `ImageAtBound`, `ImageAdjustmentParameter`, `PointConstraint`,
+`PointConstraints`, `DistanceReference`, `FreePointPolicy`,
+`FreePointDecision`, `SplineTrendOptions`, `RoundReport`, `RoundEnd`), with the rounds of the [plain solve](#the-plain-solve), which
 is its entry point. Its arguments and its result are those of the plain
 solve's binding ([Bindings](#bindings)). The reduced camera system of its LM
 solve, its normal equations, Schur elimination and factorization, is in
@@ -103,12 +103,23 @@ pub struct CameraRelease {
 pub struct ImagePriorWidths {
     pub focal: f64,           // the log focal scale ln(1 + s)'s, read as a fraction
     pub principal_point: f64, // the offset's, in the short-side unit
+    pub radial_bspline: f64,  // the radial correction's, in units of ρ
+    pub rolling_shutter: f64, // the rates', in radians per short side of readout
 }
 
 pub struct ImagePriorOptions {
-    pub loose: ImagePriorWidths,         // the first round's, and the cap (0.1, 0.1)
-    pub floor: ImagePriorWidths,         // the least a derived width may be (0.001, 0.001)
+    pub loose: ImagePriorWidths,         // the first round's, and the cap (0.1, 0.1, 0.01, 0.01)
+    pub floor: ImagePriorWidths,         // the least a derived width may be (0.001, 0.001, 1e-4, 1e-4)
     pub fixed: Option<ImagePriorWidths>, // every round's, derived from nothing
+    pub bound: ImagePriorWidths,         // how far each adjustment may go (0.1, 0.05, 0.05, 0.1)
+}
+
+/// One component of one image's adjustment that a solve ended at its bound.
+pub struct ImageAtBound {
+    pub image: usize,
+    pub parameter: ImageAdjustmentParameter, // Focal, PrincipalPoint, RadialBspline or RollingShutter
+    pub component: usize,                    // which of the parameter's; 0 for the focal
+    pub upper: bool,                         // the upper bound, else the lower
 }
 
 /// The prior one camera's per-image release ran under.
@@ -131,6 +142,7 @@ pub struct BundleAdjustment {
     pub free_point_decision: Option<FreePointDecision>, // the storage decision; None under NO_CROSS or on a degenerate exit
     pub image_adjustments: Vec<IntrinsicAdjustment>, // n_img, after the solve
     pub image_priors: Vec<Option<ImagePrior>>,       // n_cam; None without a per-image release
+    pub images_at_bound: Vec<ImageAtBound>,          // what ended at a bound of `ImagePriorOptions::bound`
     pub moved_radial_bspline: Vec<[f64; 2]>,         // n_cam, the mean radial correction moved into each spline
     pub final_round: Option<FinalRound>,             // the final round's cost; None with no round or on a degenerate exit
     pub rounds: Vec<RoundReport>,                    // each round that ran its solve, in order: one, or two under a derived prior
@@ -172,8 +184,10 @@ and `image_adjustments` to `quats`; `obs_pt`, `uv` and `protected` to
 `obs_img` or `obs_pt` entry out of range, an empty camera list, a camera or
 image adjustment the projection cannot apply, a camera releasing its rates
 with no scanlines setting, a trend support weight that is not positive and
-finite (`BaInputError::SplineTrendWeight`), and a constraint the solve cannot honour (the
-`PointConstraintsError` variants, carried in `BaInputError::PointConstraint`).
+finite (`BaInputError::SplineTrendWeight`), a bound on the per-image
+adjustments that is not positive (`BaInputError::ImageBound`), and a constraint
+the solve cannot honour (the `PointConstraintsError` variants, carried in
+`BaInputError::PointConstraint`).
 A stopped solve is not an error: it returns the state it reached, and the
 caller asks the `Progress` whether it was cancelled.
 
@@ -220,7 +234,10 @@ robust data cost over the kept observations at the round's loss scale, the
 per-image prior with its mean holds and the spline penalty, in px²), once before
 the first iteration and once at the end of each. The cost never rises within a
 round but at a trend-regularized spline's restatement, below, and stays where
-it was after an iteration whose ladder found no downhill step. Divided by the
+it was after an iteration whose ladder found no downhill step. An iteration
+whose ladder factored the reduced system again for a per-image adjustment at
+its bound reports how many times as `BOUND_SOLVES_VALUE` before its
+`COST_VALUE`. Divided by the
 round's `σ_n²` it is in the units the scanlines race compares; two solves'
 costs compare directly only within one round and over the same kept
 observations. A caller comparing two solves as they run reads them ([../reconstruction/bundle-adjust-measurements.md](../reconstruction/bundle-adjust-measurements.md)).
@@ -2366,7 +2383,8 @@ ordinary one too tightly:
    `ImagePriorOptions::loose`, wide enough that a deviation the data support is
    pulled very little; its job is to stop a runaway, an image with few
    observations whose principal point would otherwise follow the rotation it is
-   nearly degenerate with off the image.
+   nearly degenerate with. How far a runaway can go is the bounds' to limit
+   ("The bounds on the per-image adjustments", below).
 2. *Each image's variance.* After a round, each image's data-only block `H_i` of
    the reduced system is read at the round's last linearisation: its pose and
    adjustment slots, the points eliminated undamped, before the prior and the
@@ -2379,7 +2397,7 @@ ordinary one too tightly:
    read at the state the round ended at: the level it started from still holds
    the start's error, which in a first round from an unadjusted camera can be
    ten times the noise. An image whose block is not positive definite gives no
-   sample.
+   sample, and one that ended the round at a bound gives none of that parameter.
 3. *Undoing the prior's pull.* The solved deviation `d_i = a_i − ā` was pulled
    toward the mean by the round's prior, whose curvature on the image's own
    block is `W = σ_n²·P⁻¹` (`P = diag(σ_t², σ_pp², σ_pp²)`, the round's widths).
@@ -2456,12 +2474,9 @@ or leaves the image. `1 + s_i = exp(t_i)` is then positive by construction. The
 principal point's test reads every image of a camera that releases its
 principal point, shared or per image, whose adjustment is released or not zero;
 an image at a zero held adjustment is the shared principal point, which its own
-guard checks. Nothing else bounds how far an image's focal scale or
-principal-point offset moves from the camera's: the prior is a width, not a
-limit, so an image with few observations and a wrong pose can take a focal or a
-principal point no lens has
-([`../../drafts/bundle-adjustment-per-image-bounds-amendment.md`](../../drafts/bundle-adjustment-per-image-bounds-amendment.md)
-proposes fixed intervals).
+guard checks. How far an image's focal scale or principal-point offset moves
+from the camera's is limited by its bound ("The bounds on the per-image
+adjustments", below), which no candidate step crosses, rather than by a guard.
 
 **The result.** `BundleAdjustment::image_adjustments` holds every image's
 adjustment after the solve, and `image_priors` one `Option<ImagePrior>` per
@@ -2641,10 +2656,10 @@ corner pixel's normalized position taken as its distorted point, which differs
 from it only by the step's own small displacement: it bounds the
 contraction of the unprojection's fixed-point iteration, which converges while
 it is under one. Measured rates give about `10⁻³`, so `0.5` holds no real image
-and keeps the iteration well inside convergence. No interval bounds the radial
-correction's coefficients beyond the monotone test
-([`../../drafts/bundle-adjustment-per-image-bounds-amendment.md`](../../drafts/bundle-adjustment-per-image-bounds-amendment.md)
-proposes one).
+and keeps the iteration well inside convergence. The coefficients and the rates
+also stay inside their bounds ("The bounds on the per-image adjustments",
+below); these guards remain for a spline whose own shape is near folding and
+for a solve given wider bounds or none.
 
 **The spline penalty** is unchanged: it smooths the shared coefficients `c`,
 and a two-coefficient correction has no interior coefficient for it to act on.
@@ -2678,6 +2693,141 @@ instantiations it took before the corrections could be released, and computes
 the same output bit for bit: the kernel's, the reconstruction-level
 adjustment's, growth's and rotation initialisation's test scenes (412 solves)
 gave identical outputs before and after.
+
+### The bounds on the per-image adjustments
+
+Each per-image adjustment a solve releases stays inside a fixed interval about
+its camera's shared value, whatever the observations ask for.
+`ImagePriorOptions::bound` holds the four half-widths, each positive, or
+infinite for no bound:
+
+| Adjustment | Default | Unit |
+|---|---|---|
+| Log focal scale `t_i` | `±0.10` | fraction of the camera's focal |
+| Principal-point offset `a_i`, each axis | `±0.05` | short side of the image |
+| Radial correction `e_i`, each coefficient | `±0.05` | `ρ` |
+| Rolling-shutter rates `ω_i`, each component | `±0.10` | radians per short side of readout |
+
+In `s` the focal's interval is `[−0.095, +0.105]`. A bound that is not positive
+is a caller error, `BaInputError::ImageBound`, refused before anything moves.
+
+**Why the prior is not enough.** The prior is Gaussian, so its pull grows only
+linearly with the deviation. An image with few observations and a wrong pose
+has residuals of tens of pixels, and reducing them by a large change to its own
+focal or principal point can cost less than the prior charges. The first
+round's loose width does not stop it either: it is a width, not a limit. The
+adjustment then absorbs the pose error instead of exposing it, and the image
+looks acceptable by its residuals. On an early-stage 200-megapixel capture one
+image with 9 observations took a focal 39% of its camera's
+([`bundle-adjustment-measurements.md`](bundle-adjustment-measurements.md#the-bounds-on-the-per-image-adjustments)).
+
+**Why these values, and why fixed.** They are stated as what a camera can do
+between two photographs. Each is 1.7 to 5 times the largest value in the
+checked-in ground truths, so it binds on none of them. The four also displace
+the image by about the same amount: at half a short side from the centre the
+focal's moves a pixel by a twentieth of the short side, as the principal
+point's does anywhere, and on a lens whose focal is near the short side the
+radial correction's at the domain end and the rates' at half a short side of
+readout move it by a twentieth of the focal. A limit derived from the images'
+spread would widen with the very images it is meant to stop. The derived widths
+keep their role inside the interval.
+
+**The interval is on the parameter itself**, `|t_i| ≤ 0.10` and so on, because a
+camera that releases a per-image parameter holds its shared value for the round
+and the images' adjustments are centred on it at the round's start. The bound
+is one value for every camera of a solve.
+
+**The start.** Every round starts by moving each released adjustment that is
+outside its interval to the nearer end. That covers a stored adjustment from a
+solve without bounds, and the excess the re-centring can leave (below). It
+applies to every image with an observation in the solve's arrays, included or
+not. An adjustment the solve holds, and an image with no observation, are left
+as they are given.
+
+An image whose adjustment is moved also takes the pose at which its points
+project most nearly where they did (`pose_keeping_projections`): the least
+rotation that takes the mean ray back, which undoes nearly all of what a
+principal point moves, then, with six finite points or more, a least-squares
+refinement of the whole pose onto the old projections, which a focal needs.
+Without it the move would displace all of the image's observations alike, by
+hundreds to thousands of pixels on a 200-megapixel photograph. The guard would
+drop the image, and without a guard the solve would start where no step of the
+damping ladder lowers the cost, which holds up every other image too. The fit
+reads the old projections rather than the observed pixels, so it needs no
+noise level and a wrong observation has no say in it. The guard and the
+round's noise level are read after it. A round that keeps too few observations
+to solve, or that is cancelled before it accepts a step, hands back the
+adjustments and the poses it was given; one that solves and accepts no step
+hands back the moved ones.
+
+**The bounded step.** Each iteration solves its linear system subject to the
+intervals, by an active set:
+
+1. A released slot at a bound whose gradient, the data, the prior and the mean
+   holds together, points out of the interval is pinned for the iteration, as
+   the slots a camera does not release are.
+2. The damped system is solved. Every free slot whose step crosses its bound
+   has its step fixed at the distance to the bound: its column times that
+   distance moves to the right-hand side, the slot is pinned, and the system is
+   solved again. This repeats until no free slot crosses, at most once per
+   slot (`solve_reduced_in_bounds`).
+3. The damping ladder compares the candidate as it does any other.
+
+A slot at a bound is freed as soon as its gradient points inward, so an image
+whose pose is corrected comes back into its interval by itself. A slot fixed in
+step 2 is not freed again within the solve; the next iteration's step 1 decides
+it from the gradient there. The system the elimination leaves is valid in its
+lower triangle only, so moving a column reads the entries above the diagonal
+from their mirror.
+
+Two simpler ways were rejected. A step guard, rejecting a candidate in which
+some image leaves its interval, raises the damping of the whole solve, so one
+image pressing on its bound would shorten every other image's and point's step
+in every iteration. A bounded parameter, `t_i = b·tanh(u_i/b)`, has a zero
+column at the bound, so an image that reached it would have no gradient to
+leave it by, and correcting such images is what the bound is for. Clipping the
+step without solving again would shift a held mean of the radial correction or
+the rates, and the hold's stiff prior would reject it; solved again, the other
+images of the camera take up the fixed slot's displacement. Where every image
+of a camera crosses the bound of one component in one step there is no other
+image to take it up, and the ladder damps that step until fewer do.
+
+**The mean and the widths.** An image at a bound counts in the mean its camera
+takes after a round, as the prior's mean and the mean hold count it: the three
+are over one set of images, so the re-centring moves nothing the prior or the
+hold measured. One image of `n` moves that mean by at most `b/n`. It gives no
+sample of the parameter it is at the bound of to that parameter's width: its
+deviation is the bound's, not the data's. When the image's other parameters'
+variances are read, the slot at the bound is held like one the camera does not
+release.
+
+The re-centring after a round subtracts the camera's mean, so an image at its
+bound can end a solve outside the interval about the camera's new shared value,
+by as much as that mean moved. The next round or solve starts by moving it
+back. A shared focal more than a bound from the start's is reached over several
+rounds or passes, one bound at a time.
+
+**The report.** `BundleAdjustment::images_at_bound` lists each component that
+ended within a thousandth of its bound: the image, the parameter
+(`ImageAdjustmentParameter`), the component and whether it is the upper bound.
+It is read at the end of the last round that solved the image, before that
+round's re-centring; an image no round solved is read as the solve started it. The reconstruction-level adjustment
+carries it to its callers per camera
+([../reconstruction/bundle-adjust.md](../reconstruction/bundle-adjust.md)). An
+image at a bound is more likely misplaced than taken by a lens that moved that
+far, but the report does not name every misplaced image: one that settles at a
+wrong pose with its adjustments inside their intervals is not in it.
+
+What the viewer, `sfm xform` and the inclusion passes make of the report, and
+bounds per camera, are proposed in
+[`../../drafts/bundle-adjustment-per-image-bounds-amendment.md`](../../drafts/bundle-adjustment-per-image-bounds-amendment.md);
+none of them reads the report.
+
+**Parity and cost.** A solve in which no adjustment reaches a bound takes the
+steps it takes without bounds, bit for bit: step 1 pins nothing and step 2
+returns the first solution. Each repeat of step 2 is one more factorization of
+the reduced system, and an iteration whose ladder made any reports their count
+through `progress` as `BOUND_SOLVES_VALUE`, before its `COST_VALUE`.
 
 ### Parity
 
@@ -2745,7 +2895,7 @@ bundle_adjust_solve(
     opt_image_f=False,         # each image's focal scale, on the opt_f models
     opt_image_pp=False,        # each image's principal-point offset, as opt_pp
     image_adjustments=None,    # (n_img, 3) [focal, a_x, a_y]; None = none
-    image_prior=None,          # {"loose", "floor", "fixed"}: dicts of focal,
+    image_prior=None,          # {"loose", "floor", "fixed", "bound"}: dicts of focal,
                                # principal_point, radial_bspline and
                                # rolling_shutter; None = the defaults
     opt_image_radial_bspline=False,  # each image's radial correction,
@@ -2773,6 +2923,8 @@ bundle_adjust_solve(
                                # image_radial_bspline_adjustments (n_img, 2),
                                # image_rolling_shutter_rates (n_img, 3),
                                # image_priors (list of dict or None),
+                               # images_at_bound (list of dict: image,
+                               # parameter, component, side),
                                # rounds (list of dict: end, one of
                                # "converged", "settled_at_guard" or
                                # "stopped", kept_observations,
@@ -2814,10 +2966,14 @@ finite, `opt_image_rolling_shutter` for a camera that is not `SFMTOOL_PINHOLE` o
 has no scanlines setting, and an image correction its camera cannot take
 (`CameraIntrinsics::check_adjustment`: not finite, on another model, or rates
 with no setting) raises naming the image. `image_prior` is
-`ImagePriorOptions` as a dict of `loose`, `floor` and `fixed`, each a dict of
-`focal`, `principal_point`, `radial_bspline` and `rolling_shutter` (`fixed` also
-`None`), a missing key at its default; an unknown key, or a width that is not
-positive and finite, raises. `image_priors` holds one entry per camera, `None`
+`ImagePriorOptions` as a dict of `loose`, `floor`, `fixed` and `bound`, each a
+dict of `focal`, `principal_point`, `radial_bspline` and `rolling_shutter`
+(`fixed` also `None`), a missing key at its default; an unknown key, a width
+that is not positive and finite, or a bound that is not positive (infinity is no
+bound), raises. `images_at_bound` is `BundleAdjustment::images_at_bound`, one
+dict per entry of `image`, `parameter` (`"focal"`, `"principal_point"`,
+`"radial_bspline"` or `"rolling_shutter"`), `component` and `side` (`"upper"` or
+`"lower"`). `image_priors` holds one entry per camera, `None`
 where it released nothing per image, and otherwise a dict of `widths`,
 `derived` and `spread`, each widths dict with the four keys.
 `bspline_trend` and `bspline_trend_cubic` are `BaCameras::bspline_trend`: a
@@ -3277,6 +3433,33 @@ as re-admitting a point with no estimate, runs the passes.
     about their mean on rows and on columns, reports the four widths and
     refuses each malformed argument
     ([`test_bundle_adjust_rust_bindings.py`](../../../tests/rust_bindings/geometry/test_bundle_adjust_rust_bindings.py)).
+- **The bounds on the per-image adjustments**
+  ([`bundle_adjust/tests/per_image/bounds.rs`](../../../crates/sfmtool-core/src/geometry/bundle_adjust/tests/per_image/bounds.rs)):
+  - on a coupled three-slot system, a step inside its limits is the free
+    solution bit for bit; a slot that crosses ends at its bound with the
+    others at the minimum given it, which clipping it alone does not give; and
+    a slot that crosses only once another is fixed is fixed too;
+  - a stored adjustment outside its interval moves to the nearer end, a
+    component not released does not, and a solve that runs no round, or an image
+    with no observation, keeps it and the pose;
+  - the pose that goes with a moved principal point or focal leaves the image's
+    points, finite or at infinity, nearly where they projected, and a guard
+    narrower than the move keeps the image;
+  - an image whose twelve observations are made through a focal 40% short and a
+    principal point 0.2 of the short side off ends over four bounds out without
+    bounds, and at them with them, the one image reported and on the side it is
+    on; a rate and a radial correction past their bounds end at them, the
+    correction's mean staying held;
+  - an image that starts at its bounds with a good pose comes back inside and is
+    not reported; one whose true offset is past its bound ends at it with the
+    solve converged and the other images' offsets recovered;
+  - an image that sees only points at infinity is held at its bound and every
+    point stays a direction;
+  - bounds no image reaches leave the solve bit for bit the one without them;
+  - an image at a bound gives no sample of that parameter and still gives one of
+    the others; the report keeps an image the last round did not solve; and a
+    bound that is zero, negative or not a number is refused by the plain solve
+    and the passes with nothing moved.
 - **Directions carry the `k1` release**: on a scene whose finite cloud sits near the
   optical axis (no `θ³` signal) and whose far field is marked at infinity,
   `opt_k1` recovers the planted curvature — and the same solve with the

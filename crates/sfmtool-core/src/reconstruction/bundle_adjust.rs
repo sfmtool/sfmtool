@@ -26,14 +26,15 @@ use crate::camera::distortion::bspline::MIN_BSPLINE_COEFFS;
 use crate::camera::{CameraIntrinsics, CameraModel, IntrinsicAdjustment, RollingShutterScanlines};
 use crate::geometry::bundle_adjust::{
     bundle_adjust_in_passes, bundle_adjust_solve, median_noise, residual_norms_at, rho, rounds_run,
-    AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BundleAdjustment,
-    BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision, FreePointPolicy,
-    ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd, PointConstraint,
-    PointConstraints, PointConstraintsError, PointInclusion, RoundReport, SetAsidePoseReport,
-    SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
+    AdjustmentPasses, AdjustmentPassesError, AdjustmentPassesOptions, BaCameras, BaInputError,
+    BundleAdjustment, BundleSolveOptions, ConsensusStart, DistanceReference, FreePointDecision,
+    FreePointPolicy, ImageClass, Inclusion, ObservationInclusion, PassReport, PassesEnd,
+    PointConstraint, PointConstraints, PointConstraintsError, PointInclusion, RoundReport,
+    SetAsidePoseReport, SplineTrendOptions, DEFAULT_PROTECTED_LOSS_SCALE, INVALID_RESIDUAL,
 };
 pub use crate::geometry::bundle_adjust::{
-    CameraRelease, ImagePrior, ImagePriorOptions, ImagePriorWidths,
+    CameraRelease, ImageAdjustmentParameter, ImageAtBound, ImagePrior, ImagePriorOptions,
+    ImagePriorWidths,
 };
 use crate::numeric::median_in_place;
 use crate::progress::Progress;
@@ -257,6 +258,8 @@ pub enum BundleAdjustError {
     NoObservations,
     /// A setting of [`BundleAdjustOptions::passes`] is out of its range.
     Passes(AdjustmentPassesError),
+    /// A bound of [`BundleAdjustOptions::image_prior`] is not positive.
+    ImagePrior(BaInputError),
     /// [`BundleAdjustOptions::bspline_trend`]'s support weight is not
     /// positive and finite.
     SplineTrendWeight {
@@ -368,6 +371,7 @@ impl std::fmt::Display for BundleAdjustError {
                 "no observation of this reconstruction falls in a posed image"
             ),
             BundleAdjustError::Passes(e) => write!(f, "the passes' settings: {e}"),
+            BundleAdjustError::ImagePrior(e) => write!(f, "{e}"),
             BundleAdjustError::SplineTrendWeight { support_weight } => write!(
                 f,
                 "the spline trend's support weight {support_weight} is not positive and finite"
@@ -654,6 +658,11 @@ pub struct ImageAdjustmentSpread {
     /// The images whose adjustment ended more than two prior widths from the
     /// camera's mean, the ones a person should look at.
     pub near_prior: Vec<NearPrior>,
+    /// The components of the images' adjustments the solve ended at their
+    /// bounds ([`ImagePriorOptions::bound`]), each `image` an index in the
+    /// reconstruction ([`BundleAdjustment::images_at_bound`]): images whose
+    /// poses are more likely wrong than their lens to have moved that far.
+    pub at_bound: Vec<ImageAtBound>,
 }
 
 /// One image whose adjustment ended more than two prior widths from its
@@ -669,48 +678,6 @@ pub struct NearPrior {
     /// offset, `‖e − ē‖/σ` for the radial correction and `‖ω − ω̄‖/σ` for the
     /// rolling-shutter rates.
     pub widths: f64,
-}
-
-/// One of the parameters an intrinsic adjustment holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImageAdjustmentParameter {
-    /// The focal scale.
-    Focal,
-    /// The principal-point offset.
-    PrincipalPoint,
-    /// The radial correction.
-    RadialBspline,
-    /// The rolling-shutter rates.
-    RollingShutter,
-}
-
-impl ImageAdjustmentParameter {
-    /// Every parameter, in the order a camera's `per_image_adjustments` lists
-    /// them.
-    pub const ALL: [ImageAdjustmentParameter; 4] = [
-        ImageAdjustmentParameter::Focal,
-        ImageAdjustmentParameter::PrincipalPoint,
-        ImageAdjustmentParameter::RadialBspline,
-        ImageAdjustmentParameter::RollingShutter,
-    ];
-
-    /// The parameter [`Self::name`] calls `name`, or `None` for any other
-    /// word.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|p| p.name() == name)
-    }
-
-    /// The parameter's name on every surface: `"focal"`,
-    /// `"principal_point"`, `"radial_bspline"` or `"rolling_shutter"`, the
-    /// words a camera's `per_image_adjustments` list.
-    pub fn name(self) -> &'static str {
-        match self {
-            ImageAdjustmentParameter::Focal => "focal",
-            ImageAdjustmentParameter::PrincipalPoint => "principal_point",
-            ImageAdjustmentParameter::RadialBspline => "radial_bspline",
-            ImageAdjustmentParameter::RollingShutter => "rolling_shutter",
-        }
-    }
 }
 
 /// Bundle-adjust `recon`, returning the adjusted value and a report.
@@ -798,6 +765,10 @@ pub fn bundle_adjust(
     progress: &Progress<'_>,
 ) -> Result<(SfmrReconstruction, BundleAdjustReport), BundleAdjustError> {
     options.passes.check().map_err(BundleAdjustError::Passes)?;
+    options
+        .image_prior
+        .check()
+        .map_err(BundleAdjustError::ImagePrior)?;
     if let Some(trend) = options.bspline_trend {
         if !(trend.support_weight.is_finite() && trend.support_weight > 0.0) {
             return Err(BundleAdjustError::SplineTrendWeight {
@@ -1570,7 +1541,23 @@ pub fn bundle_adjust(
             principal_point_after: solved.cameras[j].principal_point().into(),
             outermost_observed: outermost[j].observed,
             image_adjustments: solved.image_priors[j].map(|prior| {
-                image_adjustment_spread(&out.image_set, c as usize, &posed, &releases[j], prior)
+                let at_bound = solved
+                    .images_at_bound
+                    .iter()
+                    .filter(|a| image_camera[a.image] as usize == j)
+                    .map(|&a| ImageAtBound {
+                        image: posed[a.image],
+                        ..a
+                    })
+                    .collect();
+                image_adjustment_spread(
+                    &out.image_set,
+                    c as usize,
+                    &posed,
+                    &releases[j],
+                    prior,
+                    at_bound,
+                )
             }),
         })
         .collect();
@@ -2163,13 +2150,14 @@ fn write_back_image_adjustments(
 
 /// The report of camera `camera`'s per-image release over its posed images in
 /// `image_set`, which holds the written-back adjustments, under the prior the
-/// kernel reports.
+/// kernel reports, with the components `at_bound` that ended at their bounds.
 fn image_adjustment_spread(
     image_set: &ImageSet,
     camera: usize,
     posed: &[usize],
     release: &CameraRelease,
     prior: ImagePrior,
+    at_bound: Vec<ImageAtBound>,
 ) -> ImageAdjustmentSpread {
     let m = {
         let cam = &image_set.cameras[camera];
@@ -2250,6 +2238,7 @@ fn image_adjustment_spread(
         prior_derived: prior.derived,
         spread: prior.spread,
         near_prior,
+        at_bound,
     }
 }
 

@@ -175,9 +175,12 @@ impl BundleSolveOptions {
 /// toward and re-centred by is the mean of `t`, the geometric mean of `1 + s`.
 /// It is stored and returned as `s`.
 /// The solved adjustments come back in [`BundleAdjustment::image_adjustments`]
-/// and each camera's widths in [`BundleAdjustment::image_priors`]. With
-/// neither flag on, or no camera releasing either, the solve is the one before
-/// these flags existed, bit for bit. See "The per-image release" in
+/// and each camera's widths in [`BundleAdjustment::image_priors`]. No released
+/// adjustment leaves the interval [`ImagePriorOptions::bound`] gives it about
+/// its camera's shared value, whatever its observations ask for, and
+/// [`BundleAdjustment::images_at_bound`] lists those that end at an end of it.
+/// With neither flag on, or no camera releasing either, the solve is the one
+/// before these flags existed, bit for bit. See "The per-image release" in
 /// `specs/core/geometry/bundle-adjustment.md`.
 ///
 /// `opt_image_radial_bspline` and `opt_image_rolling_shutter` release each
@@ -230,8 +233,9 @@ impl BundleSolveOptions {
 /// measure from, or the trend's support weight is not positive and finite;
 /// and [`BaInputError::SolveSetting`] when `sigma_px`,
 /// `options.loss_scale_sigmas` or their product is not positive and finite,
-/// and [`BaInputError::GuardSigmas`] when `options.guard_sigmas` is not
-/// positive.
+/// [`BaInputError::GuardSigmas`] when `options.guard_sigmas` is not
+/// positive, and [`BaInputError::ImageBound`] when a bound of `image_prior` is
+/// not.
 #[allow(clippy::too_many_arguments)]
 pub fn bundle_adjust_solve(
     cameras: &BaCameras<'_>,
@@ -294,6 +298,8 @@ pub fn bundle_adjust_solve(
             guard_sigmas: options.guard_sigmas,
         });
     }
+    let image_prior = image_prior.copied().unwrap_or_default();
+    image_prior.check()?;
     // An all-`false` protection mask is exactly no mask, as in the kernel.
     let protected = protected.filter(|m| m.iter().any(|&b| b));
     let guard_spared = guard_spared.filter(|m| m.iter().any(|&b| b));
@@ -323,7 +329,7 @@ pub fn bundle_adjust_solve(
         opt_image_pp,
         opt_image_radial_bspline,
         opt_image_rolling_shutter,
-        &image_prior.copied().unwrap_or_default(),
+        &image_prior,
         included,
         guard_spared,
         // The guard in pixels. The rounds cap it at the invalid residual, so
