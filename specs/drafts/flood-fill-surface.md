@@ -455,8 +455,10 @@ This asks two things of the run:
 - **The observation in the image of the masked-plane fit's reference must
   be kept.** That reference is the view nearest the mean viewing direction,
   which need not be the track's reference, and its photograph names the
-  place. Where the copy dropped it as `out`, the move ignores the positions,
-  says so in its report, and carries every keypoint. The run counts those
+  place. Only an `in` observation names it, and the placed keypoints are
+  only as right as that observation's carried keypoint. Where the copy
+  dropped it as `out`, the move ignores the positions, says so in its
+  report, and carries every keypoint. The run counts those
   candidates; whether it should then name the place through another view
   of the fit is open.
 

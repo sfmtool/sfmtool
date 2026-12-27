@@ -210,8 +210,13 @@ impl MaskedPlaneCellPositions<'_> {
     /// cannot be read where the rows are not one of every cell per image,
     /// where two rows name one image, where two `in` observations of the
     /// track are in one image a row names, since nothing says which of them
-    /// the row is of, and where no observation is found for the
-    /// reference's image, whose photograph names the place. Neither the
+    /// the row is of, and where the observation of the reference's image,
+    /// whose photograph names the place, is not `in` or is not there: a
+    /// fit of the centre localizes only `in` keypoints again, so the
+    /// keypoint of an `out` observation is where it was when the
+    /// observation was turned `out`, and names another place. An `out`
+    /// observation of another row is still given its row, since what the
+    /// row says does not depend on that observation's keypoint. Neither the
     /// track's keypoints nor its patch frame are compared: a row holds
     /// places in its photograph, which stay where that photograph shows
     /// them however the track is moved, turned or fitted after the fit. The
@@ -248,8 +253,10 @@ impl MaskedPlaneCellPositions<'_> {
             };
             observations.push(observation);
         }
-        if observations.first().copied().flatten().is_none() {
-            return Err("no observation of this track is in the image of the fit's reference");
+        let naming = (observations.first().copied().flatten())
+            .and_then(|observation| track.observations.get(observation));
+        if naming.is_none_or(|observation| observation.verdict != Verdict::In) {
+            return Err("no `in` observation of this track is in the image of the fit's reference");
         }
         Ok(observations)
     }

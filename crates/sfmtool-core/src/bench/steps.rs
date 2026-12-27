@@ -1972,11 +1972,13 @@ pub enum CellPositionsUse {
 /// photograph.
 ///
 /// `cells` are [`translate_patch`]'s. Through a [`Viewpoint::Observation`]
-/// in an image of the fit, the place the cell positions are read at is the
-/// pixel in that observation's photograph, so that sighting still lands
-/// under the pointer and the fit's other views are placed from it; through
-/// any other viewpoint, an observation in no image of the fit among them,
-/// the place is the one [`translate_patch`] reads.
+/// that is `in` and in an image of the fit, the place the cell positions
+/// are read at is the pixel in that observation's photograph, so that
+/// sighting still lands under the pointer and the fit's other views are
+/// placed from it; through any other viewpoint, an `out` observation and
+/// one in no image of the fit among them, the place is the one
+/// [`translate_patch`] reads, and the observation the drag is through is
+/// carried onto the pixel.
 pub fn translate_patch_to_pixel(
     track: &EditableTrack,
     edited: &EditedReconstruction,
@@ -2160,8 +2162,10 @@ pub struct TranslateReport {
 /// where the surface leaves the plane and where a pose is wrong. A row of
 /// the positions is matched to the observation in its image, so the
 /// observations may have been reordered, removed or added since the fit.
-/// The place is named by the observation in the image of the fit's
-/// reference: the pixel its keypoint is carried to. Each other observation
+/// The place is named by the `in` observation in the image of the fit's
+/// reference: the pixel its keypoint is carried to. The placed keypoints
+/// are only as right as that carried keypoint, since each is where its
+/// photograph shows the place that one names. Each other observation
 /// in an image of the fit with an answer there
 /// ([`MaskedPlaneCellPositions::at_pixel`]) takes it as its keypoint, with
 /// the off-photograph rule a carried keypoint has; the naming observation,
@@ -2184,8 +2188,8 @@ pub fn translate_patch(
 }
 
 /// [`translate_patch`], with the observation whose carried keypoint names the
-/// place `cells` are read at: `anchor` where it is in an image of the fit,
-/// else the one in the image of the fit's reference.
+/// place `cells` are read at: `anchor` where it is `in` and in an image of
+/// the fit, else the one in the image of the fit's reference.
 fn translate(
     track: &EditableTrack,
     edited: &EditedReconstruction,
@@ -2288,10 +2292,14 @@ fn translate(
 /// (`MaskedPlaneCellPositions::of_track`).
 ///
 /// The place is the pixel the naming observation's keypoint is carried to,
-/// in that observation's photograph: `anchor`'s where a row is of it, else
-/// that of the first row's observation, the fit's reference. That
-/// observation is carried, so it keeps the pixel that names the place, and
-/// every other observation a row is of takes that row's answer there. No
+/// in that observation's photograph: `anchor`'s where it is `in` and a row
+/// is of it, else that of the first row's observation, the fit's
+/// reference, which `of_track` gives only where it is `in`. An `out`
+/// observation names no place: its keypoint is not localized again when
+/// the centre is fitted. The naming observation is carried, so it keeps
+/// the pixel that names the place, `anchor` is carried, so the sighting a
+/// drag is through stays under the pointer, and every other observation a
+/// row is of takes that row's answer there. No
 /// answer at all where the naming observation's carried keypoint does not
 /// project, and where its row has no place for it
 /// ([`MaskedPlaneCellPositions::at_pixel`]).
@@ -2305,7 +2313,10 @@ fn keypoints_from_cells(
 ) -> Vec<Option<[f64; 2]>> {
     let (was, displacement, centre) = moved;
     let mut from_cells = vec![None; track.observations.len()];
-    let naming_row = anchor
+    let held = |&observation: &usize| {
+        (track.observations.get(observation)).is_some_and(|o| o.verdict == Verdict::In)
+    };
+    let naming_row = (anchor.filter(held))
         .and_then(|anchor| rows.iter().position(|&of| of == Some(anchor)))
         .unwrap_or(0);
     let answers = (|| {
@@ -2324,7 +2335,7 @@ fn keypoints_from_cells(
     })();
     for (row, answer) in answers.into_iter().flatten().enumerate() {
         let slot = (rows.get(row).copied().flatten())
-            .filter(|_| row != naming_row)
+            .filter(|&observation| row != naming_row && Some(observation) != anchor)
             .and_then(|observation| from_cells.get_mut(observation));
         if let Some(slot) = slot {
             *slot = answer;

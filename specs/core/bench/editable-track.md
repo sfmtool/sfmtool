@@ -2381,9 +2381,14 @@ beside it whose read square holds the place, and with it:
   a place in a photograph, which a later turn, resize, move or fit of the
   track does not change.
 - **The place is named by one observation's carried keypoint.** That
-  observation is the one in the image of the fit's reference: the pixel its
-  keypoint is carried to is a pixel of its photograph, and the place is
-  what that photograph shows there. It is carried, so it keeps that pixel.
+  observation is the `in` one in the image of the fit's reference: the
+  pixel its keypoint is carried to is a pixel of its photograph, and the
+  place is what that photograph shows there. It is carried, so it keeps
+  that pixel. The placed keypoints are only as right as that carried
+  keypoint, since each is where its photograph shows the place it names.
+  An `out` observation names no place: a fit of the centre does not
+  localize its keypoint again, so it is where it was when the observation
+  was turned `out`.
 - **Each other observation a row is of, with an answer at the place, takes
   it as its keypoint**
   (`MaskedPlaneCellPositions::at_pixel`,
@@ -2415,8 +2420,8 @@ beside it whose read square holds the place, and with it:
 - **Positions that cannot be read for the track place nothing.** That is
   so where their rows are not one of every cell per image, where two rows
   are of one image, where two `in` observations of the track are in one
-  image of the fit, and where no observation is found for the image of the
-  fit's reference. Then
+  image of the fit, and where no `in` observation is found for the image of
+  the fit's reference. Then
   every keypoint is carried, and `cell_positions` is
   `CellPositionsUse::Ignored` with the reason, as the masked-plane normal
   ignores a per-cell state that does not fit and says why. It is not a
@@ -2463,14 +2468,16 @@ keypoint's ray, centred at `q_i`, so the move carries `q_i` onto the pointer's
 ray and that sighting lands under the pointer, while every other sighting's slid
 point moves with the patch. A keypoint the slide refuses names no square, and
 neither does a pointer whose ray meets the square's plane behind its camera; the
-drag is refused as `NoProjection`. Given `cells`, an observation that a
-row of the positions is of names the place in place of the fit's
+drag is refused as `NoProjection`. Given `cells`, an `in` observation that
+a row of the positions is of names the place in place of the fit's
 reference: the place
 is what its photograph shows at the pixel, it keeps the pixel, and the
 fit's other views, the reference among them, are placed from the cells
 there, so the sighting still lands under the pointer. Through any other
-viewpoint, an observation in no image of the fit among them, the fit's
-reference names the place, as in `translate_patch`. An image
+viewpoint, an `out` observation and one in no image of the fit among them,
+the fit's reference names the place, as in `translate_patch`, and the
+observation the drag is through is carried onto the pixel and not placed
+from its row. An image
 the track has no sighting in draws the patch as it stands (the viewer's ghost
 outline), so through `Viewpoint::Image` the patch's own centre lands under the
 pointer; any image with a camera is accepted, one the track observes included,
@@ -4589,9 +4596,10 @@ made once and read by every test that uses it.
   in one view moves that view's keypoint by under 0.05 px (0.016) and no
   other; with the cell kept in the fit it moves it by 0.24 px.
 - **Positions that cannot be read.** A row short, two rows of one image,
-  two `in` observations of the track in one image of the fit, and no
-  observation in the image of the fit's reference each give the carried
-  track to the bit with `Ignored` and that reason. The track with its patch
+  two `in` observations of the track in one image of the fit, no
+  observation in the image of the fit's reference, and that observation
+  turned `out` with its keypoint 3 px from where the fit read it each give
+  the carried track to the bit with `Ignored` and that reason. The track with its patch
   turned a degree or resized by a tenth, with the reference's keypoint 1 px
   or another view's 30 px from where the fit read it, uses the positions
   and places three keypoints, and so does one with a second, `out`
@@ -4624,6 +4632,16 @@ made once and read by every test that uses it.
   is carried onto the pixel, the reference is carried and names the place,
   and the two other views are placed within half a pixel of where their
   photographs show it; the report counts two.
+- **A drag through an `out` observation.** With the dragged view turned
+  `out` and its keypoint 3 px from where the fit read it, the same holds:
+  the dragged sighting and the reference are carried, the two other views
+  are within half a pixel of the place the reference names, and the report
+  counts two.
+- **Beside the crease.** Moved half a patch width toward the fold, to 0.1
+  half-extents short of it, the three placed keypoints are between 0.15
+  and 0.4 px from where the photographs show the place (the worst 0.26)
+  and the carried ones under 0.1 px (0.04): the straight fit of the cells
+  rounds a crease that crosses its block.
 
 ### [bench/tests/geometry_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/geometry_search_placement.rs)
 

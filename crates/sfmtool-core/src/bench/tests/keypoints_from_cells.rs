@@ -409,7 +409,17 @@ fn cell_positions_that_cannot_be_read_for_the_track_are_ignored_and_the_report_s
     ignored(
         &fold.track,
         &no_reference,
-        "no observation of this track is in the image of the fit's reference",
+        "no `in` observation of this track is in the image of the fit's reference",
+    );
+    // The observation in the reference's image turned `out`, its keypoint
+    // 3 px from where the fit read it.
+    let mut stale = with_keypoint_moved(reference, 3.0);
+    stale.observations[reference].verdict = Verdict::Out;
+    stale.observations[reference].pinned = false;
+    ignored(
+        &stale,
+        &cells,
+        "no `in` observation of this track is in the image of the fit's reference",
     );
 
     let frame = patch_frame_of(&fold.track);
@@ -508,6 +518,64 @@ fn rows_are_read_by_image_when_the_observations_are_reordered_or_removed() {
         assert_eq!(errors.len(), views);
         assert!(worst(&errors) < 0.2, "{errors:?} px");
     }
+}
+
+/// A drag through an `out` observation in an image of the fit, its keypoint
+/// 3 px from where the fit read it, reads the place through the fit's
+/// reference and not through the dragged observation: the dragged sighting
+/// is carried onto the pixel, the reference is carried, and the two other
+/// views are within half a pixel of where their photographs show the place
+/// the reference's shows at its carried keypoint. Read through the dragged
+/// observation, the reference is placed and the report counts three.
+#[test]
+fn a_drag_through_an_out_observation_reads_the_cells_at_the_reference() {
+    let fold = &*FOLD;
+    let dragged = fold.fit.views[0];
+    let reference = fold.fit.reference.expect("a reference");
+    let cells = fold.cells();
+    let [(across, _), _] = fold.moved(past_the_fold(fold), &cells);
+    let target = keypoint_of(&across, dragged).expect("a keypoint");
+    let mut track = fold.track.clone();
+    let stale = &mut track.observations[dragged];
+    stale.verdict = Verdict::Out;
+    stale.pinned = false;
+    let measurement = stale.track.as_mut();
+    measurement.and_then(|m| m.keypoint.as_mut()).expect("one")[0] += 3.0;
+
+    let through = Viewpoint::Observation(dragged);
+    let (placed, report) =
+        translate_patch_to_pixel(&track, &fold.edited, through, target, Some(&cells))
+            .expect("a drag");
+    let (carried, _) =
+        translate_patch_to_pixel(&track, &fold.edited, through, target, None).expect("a drag");
+    assert_eq!(report.cell_positions, CellPositionsUse::Used);
+    assert_eq!(report.from_cells, 2);
+    for kept in [dragged, reference] {
+        assert_eq!(keypoint_of(&placed, kept), keypoint_of(&carried, kept));
+    }
+    let mut errors = errors_px(&fold.fit, &placed, reference, &fold.scene, on_the_fold);
+    // The dragged observation is carried; the other two are placed.
+    errors.remove(0);
+    assert_eq!(errors.len(), 2);
+    assert!(worst(&errors) < PLACED_BAR_PX, "{errors:?} px");
+}
+
+/// Half a patch width toward the fold, 0.1 half-extents short of it, the
+/// cells about the place lie on both sides of the crease, and the straight
+/// fit through them rounds it: the placed keypoints are farther from where
+/// the photographs show the place than the carried ones, which on this
+/// side of the fold are projections of a point of the surface (the worst
+/// placed is 0.26 px off and the worst carried 0.04 px).
+#[test]
+fn a_place_beside_the_crease_is_read_less_well_than_it_is_carried() {
+    let fold = &*FOLD;
+    let reference = fold.fit.reference.expect("a reference");
+    let [(placed, report), (carried, _)] = fold.moved(past_the_fold(fold) * 0.5, &fold.cells());
+    assert_eq!(report.from_cells, 3);
+    let with = errors_px(&fold.fit, &placed, reference, &fold.scene, on_the_fold);
+    let without = errors_px(&fold.fit, &carried, reference, &fold.scene, on_the_fold);
+    assert!(worst(&without) < 0.1, "{without:?} px");
+    assert!(worst(&with) > 0.15 && worst(&with) < 0.4, "{with:?} px");
 }
 
 /// A drag through an observation in no image of the fit reads the place as

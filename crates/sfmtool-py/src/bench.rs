@@ -1289,9 +1289,12 @@ fn set_reference(
 /// comes back as it was.
 ///
 /// ``masked_plane_fit`` is :func:`translate_patch`'s. Where ``observation``
-/// is in an image of that fit, the place the cell positions are read at is
-/// ``pixel`` in its photograph: that sighting still lands under ``pixel``,
-/// and the fit's other views, its reference among them, are placed from it.
+/// is ``in`` and in an image of that fit, the place the cell positions are
+/// read at is ``pixel`` in its photograph: that sighting still lands under
+/// ``pixel``, and the fit's other views, its reference among them, are
+/// placed from it. Through an ``out`` observation the place is the one
+/// :func:`translate_patch` reads, and that sighting is carried onto
+/// ``pixel``.
 ///
 /// Returns ``(EditableTrack, report)`` carrying ``observation``, ``image``,
 /// ``pixel`` (where that observation's sighting now sits), ``center``, ``moved``,
@@ -1355,9 +1358,10 @@ fn translate_patch_to_pixel(
 /// observation in an image of that fit is placed where its photograph shows
 /// the place the patch moved to, read from the fit's cell positions, in
 /// place of its carried keypoint: the place is the pixel that the keypoint
-/// of the observation in the fit's reference's image is carried to, and
-/// every other observation in an image of the fit with an answer there
-/// takes it. That naming observation, an observation in no image of the fit
+/// of the ``in`` observation in the fit's reference's image is carried to,
+/// and every other observation in an image of the fit with an answer there
+/// takes it, so the placed keypoints are only as right as that carried
+/// keypoint. That naming observation, an observation in no image of the fit
 /// and one with no answer (the place is outside the fit's read square, or
 /// too few of the view's cells about it are matched) are carried. Carrying
 /// is right where the surface is the patch's plane and the poses are right;
@@ -1368,8 +1372,8 @@ fn translate_patch_to_pixel(
 /// been reordered, removed, added, moved or fitted since. Positions that
 /// cannot be read for the track (its rows are not one of every cell for
 /// each of its ``cell_position_images``, those name one image twice, the
-/// track has two ``in`` observations in one of them, or none in the
-/// reference's) place nothing, and the report says why. A dict with no
+/// track has two ``in`` observations in one of them, or no ``in``
+/// observation in the reference's) place nothing, and the report says why. A dict with no
 /// ``cell_positions``, or one whose ``cell_positions``,
 /// ``cell_position_images``, ``cells_per_side`` or ``state`` is missing or
 /// not what an estimate holds, raises ``ValueError``.

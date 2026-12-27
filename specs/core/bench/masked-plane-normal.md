@@ -899,7 +899,14 @@ between its outer cells' centres, a third of a patch's width at the cap on
 the read square. Over that span a surface a patch can be laid on is near a
 plane and a camera's projection near a straight-line map, and the fit gives
 both the position at the place, between cells, and the position's change
-per cell step, which finding the place uses.
+per cell step, which finding the place uses. Where a crease of the surface
+crosses the block, the straight fit rounds it, and a place within the block
+of a crease is read less well than a keypoint is carried there on the
+crease's near side, where the surface is still the patch's plane: on a fold
+of 8 degrees, at a place 0.1 patch half-extents short of the fold, the
+placed keypoints are up to 0.26 px from where the photographs show the
+place and the carried ones up to 0.04 px. Past the fold the carried ones
+are 1 to 1.5 px off and the placed ones under 0.1 px.
 
 **A cell matched in the wrong place is left out.** After a fit, each cell
 of the block is given its distance from the fit, in pixels. A cell is left
@@ -1009,8 +1016,19 @@ the reason, where:
   bench step does not make such a track, but a track is a value a caller
   can state, and the row is then of one of the two with nothing to say
   which;
-- no observation is found for the image of the first row, the fit's
-  reference, whose photograph names the place.
+- no `in` observation is found for the image of the first row, the fit's
+  reference, whose photograph names the place. An `out` observation there
+  does not name it: a fit of the centre localizes only `in` keypoints
+  again, so an `out` observation's keypoint is where it was when the
+  observation was turned `out`, and it was turned `out` for disagreeing
+  with the patch. An `out` observation of another row is still given its
+  row and placed, since what its row says of the place does not depend on
+  its own keypoint.
+
+The place is named by a keypoint, so the keypoints a step places are only
+as right as the naming observation's carried keypoint: each is where its
+photograph shows the place that one names, so an error of the naming
+keypoint is an error of the same place in every placed keypoint.
 
 Nothing else of the track is compared. A position is a place in a
 photograph, and the place a caller names is a pixel, so the positions stay
