@@ -16,6 +16,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .._output_directory import is_below_a_file
+
 # What SQLite adds to a database's name for the files it keeps beside it.
 _SQLITE_SUFFIXES = ("-wal", "-shm", "-journal")
 
@@ -23,11 +25,17 @@ _SQLITE_SUFFIXES = ("-wal", "-shm", "-journal")
 def require_writable_database_path(output_db_path: Path) -> None:
     """Raise ``ValueError`` when no database can be put at ``output_db_path``.
 
-    That is when it is a directory, or when one of SQLite's own files of a
-    database of that name is there: another program has that database open or
-    did not close it, and SQLite would apply the changes in the file to the new
-    database. A database at the path itself may be replaced.
+    That is when it is a directory or below a file, or when one of SQLite's own
+    files of a database of that name is there: another program has that database
+    open, did not close it, or opened it read-only. SQLite would apply the
+    changes in a ``-wal`` or ``-journal`` file to the new database, and delete a
+    ``-shm`` file. A database at the path itself may be replaced.
     """
+    if is_below_a_file(output_db_path):
+        raise ValueError(
+            f"The output database {output_db_path} is below a file. Nothing was "
+            "written. Give another output path."
+        )
     if output_db_path.is_dir():
         raise ValueError(
             f"The output database {output_db_path} is a directory. Nothing was "
@@ -38,11 +46,12 @@ def require_writable_database_path(output_db_path: Path) -> None:
     if held:
         raise ValueError(
             f"The directory of the output database {output_db_path} holds "
-            f"{', '.join(held)}, which SQLite keeps beside a database that is open "
-            "or was not closed, and which can hold changes to it. Nothing was "
-            "written. Close the program that uses the database, or give another "
-            f"output path. If no program does and {output_db_path.name} holds "
-            "nothing you need, delete it and what is listed."
+            f"{', '.join(held)}, which SQLite keeps beside a database that is "
+            "open, was not closed or was opened read-only, and which can hold "
+            "changes to it. Nothing was written. Close the program that uses the "
+            "database, or give another output path. If no program does and "
+            f"{output_db_path.name} holds nothing you need, delete it and what is "
+            "listed."
         )
 
 

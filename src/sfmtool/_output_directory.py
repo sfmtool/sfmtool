@@ -17,12 +17,22 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+_A_FILE = "is a file, or is below one"
+
+
+def is_below_a_file(path: Path) -> bool:
+    """Whether the nearest parent of ``path`` that exists is not a directory, so
+    that nothing can be made at ``path``."""
+    parents = Path(path).absolute().parents
+    nearest = next((p for p in parents if os.path.exists(p)), None)
+    return nearest is not None and not nearest.is_dir()
+
 
 def _held_names(directory: Path, limit: int) -> str:
     """The first ``limit`` names in ``directory``, a subdirectory's with a
     ``/`` after it, and how many more there are; empty when the directory is
-    missing or empty. Raises ``NotADirectoryError`` when it is a file or, where
-    the system says so, below one."""
+    missing or empty. Raises ``NotADirectoryError`` when it is a file or below
+    one."""
     try:
         with os.scandir(directory) as entries:
             names = sorted(e.name + "/" if e.is_dir() else e.name for e in entries)
@@ -33,6 +43,9 @@ def _held_names(directory: Path, limit: int) -> str:
         # Windows, which fails when it is created.
         if os.path.exists(directory):
             raise
+        # Windows says that a path below a file is missing.
+        if is_below_a_file(directory):
+            raise NotADirectoryError(f"{directory} is below a file") from None
         return ""
     held = ", ".join(names[:limit])
     if len(names) > limit:
@@ -46,7 +59,7 @@ def output_directory_problem(directory: Path) -> str | None:
     try:
         held = _held_names(directory, 3)
     except NotADirectoryError:
-        return "is a file, or is below one"
+        return _A_FILE
     return f"is not empty: it holds {held}" if held else None
 
 
@@ -86,6 +99,11 @@ def require_no_rig_output(
     exist. The message lists everything in the way, so that deleting what it
     lists is enough.
     """
+    if output_directory_problem(output_dir) == _A_FILE:
+        raise ValueError(
+            f"The output directory {output_dir} {_A_FILE}. Nothing was written. "
+            "Give another directory with -o."
+        )
     in_the_way = []
     for name in sensor_names:
         try:

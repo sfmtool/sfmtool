@@ -53,3 +53,8 @@ insv2rig` replace no existing file, on branch
   directory.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-26): **Done** — `_held_names` raises for a path below a file
+> on every system, so each command that uses the checks refuses it with a
+> message before any work, and `sfm to-colmap-db` does so for its output file.
+> Branch `fix-1226-08-colmap-database-kept`._

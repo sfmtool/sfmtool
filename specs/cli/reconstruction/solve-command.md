@@ -98,10 +98,10 @@ the command before it extracts or matches any feature, with a message that names
 what the directory holds. With `--seq-overlap` the rule is for the whole
 directory, checked before the first window.
 
-A second solve into the same directory is therefore refused, also when the first
-one failed after it wrote something there: give each solve a directory of its own, or delete the old one first.
-Without the option, each solve has a new temporary directory, so a solve can be
-repeated.
+A second solve into the same directory is therefore refused, also when the
+first one failed after it wrote something there: give each solve a directory of
+its own, or delete the old one first. Without the option, each solve has a new
+temporary directory, so a solve can be repeated.
 
 ## Input Modes
 
