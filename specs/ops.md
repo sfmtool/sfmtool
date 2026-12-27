@@ -757,8 +757,9 @@ that is an op, and a Click option for its help:
 
 Every such step gets the workspace cache of the `sfm xform` run, whichever op it runs
 ([xform-command.md § "Photographs"](cli/reconstruction/xform/xform-command.md#photographs)).
-A step whose op reads the SIFT index asks that cache for the index of the images as the steps before left them, so after a
-step that removes images it is another index, which the step builds. The step prints
+A step whose op reads the SIFT index asks that cache for the index of the images as
+the steps before left them, so after a step that removes images it is another index,
+which the step builds. The step prints
 `build SIFT features...` and `build SIFT index...` as each build starts, and a warning
 of the run as `Warning: ` and its text. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in

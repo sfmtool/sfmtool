@@ -127,7 +127,8 @@ consumer reads the cells.
    and of mipmaps made, and its budget, which
    `SFM_EXPLORER_PHOTOGRAPH_CACHE_MB` sets:
    `Photographs: 8 whole decodes, 0 mipmaps made, cache budget 15.9 GiB`.
-   When the whole decodes are more than the in-core photographs it read, the
+   A command whose cache was asked for no photograph prints no such line.
+   When there are more whole decodes than photographs decoded whole, the
    cache evicted a photograph's tiles while the refinement still read it and
    decoded it again, which can make the command several times slower; it
    then prints a line saying how many photographs were decoded how many
