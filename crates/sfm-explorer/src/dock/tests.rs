@@ -1467,20 +1467,25 @@ fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
     frames.state.show_panel(front);
     frames.run(Vec::new());
     frames.leaf(front).scroll = 0.0;
-    assert!(!frames.is_in_view(front), "its bar has room");
+    let stays_away = |frames: &mut DockFrames| {
+        assert!(!frames.is_in_view(front), "its tab came into view");
+        assert_eq!(frames.leaf(front).scroll, 0.0);
+    };
+    stays_away(&mut frames);
     let path = |frames: &DockFrames| {
         let at = frames.state.dock.find_tab(&front).expect("docked");
         at.node_path()
     };
     let before = path(&frames);
-    for tab in [Tab::SceneGraph, Tab::BackgroundTasks] {
+    for tab in [Tab::ImageBrowser, Tab::ActionLog, Tab::EditHistory] {
         frames.state.hide_panel(tab);
         frames.run(Vec::new());
     }
     assert_ne!(path(&frames), before, "the tree was not restructured");
+    stays_away(&mut frames);
     frames.state.show_panel_beside(Tab::MeasurementView, front);
     frames.run(Vec::new());
     assert_eq!(frames.leaf(front).tabs.len(), 4);
     assert!(frames.state.panel_is_in_front(front));
-    assert_eq!(frames.leaf(front).scroll, 0.0);
+    stays_away(&mut frames);
 }
