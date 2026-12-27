@@ -217,6 +217,10 @@ differ by their terms.
   patches have one: a patch with a term beside one without can differ more
   than before. Whether the result looks better is for a person to judge from
   renders, before the box changes.
+- *A separate box*, proposed in
+  [colour-model-view.md § The 3D view](colour-model-view.md#the-3d-view), draws
+  the term at the direction of the viewer's eye, held within the values the term
+  takes over the point's views, and says how the two combine.
 
 The term is not the per-tile adjustment that
 [image-photometric-model.md § The diffuse-surface principle](image-photometric-model.md#the-diffuse-surface-principle)
