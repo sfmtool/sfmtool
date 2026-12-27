@@ -2070,10 +2070,11 @@ gives the reasons:
   one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
   step 5.
 - **How an op declares what its run reads**: by the type of the resources its
-  run takes. Photographs and the SIFT index are the resources built. A run at given settings can read less
-  than its op's type declares (`Op::run_reads`), and its context need not
-  hold the rest. The SIFT index is passed as the open index or as the reason there is
-  none, and the op that reads it decides whether an absent index is refused,
+  run takes. Photographs and the SIFT index are the resources built. A run at
+  given settings can read less than its op's type declares (`Op::run_reads`),
+  and its context need not hold the rest. The SIFT index is passed as the open
+  index or as the reason there is none, and the op that reads it decides whether
+  an absent index is refused,
   where the settings ask for it, or reported in the values. Expand All Track
   Views reports it, and asks its other source alone.
   [workspace-cache.md](workspace-cache.md) proposes to replace the

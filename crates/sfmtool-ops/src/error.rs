@@ -408,6 +408,11 @@ mod tests {
             }),
             OpError::RefineNormals(RefineNormalsError::Photograph(photograph())),
             OpError::ExpandTrackViews(ExpandTrackViewsError::Photograph(photograph())),
+            OpError::ExpandTrackViews(ExpandTrackViewsError::SiftIndexImages {
+                keypoints: 1,
+                forest: 2,
+                expected: 2,
+            }),
             OpError::Normal(NormalError::Photograph(photograph())),
             OpError::PruneCovered(PruneCoveredError::Rule(
                 CoveredByFinerError::OwnerOutOfRange {

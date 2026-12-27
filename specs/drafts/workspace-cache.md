@@ -293,8 +293,9 @@ let grown = tracks
   to do without one.
 - **No index file is named.** An index found by [its key](#the-key) needs only
   what the reconstruction holds and the `.sift` files on disk.
-- **The region pool leaves the context.** Each surface makes one per run with
-  `RegionPool::for_kernel_call` today, so the op would make it.
+- **The region pool leaves the context.** Every op that reads photographs makes its
+  own with `RegionPool::for_kernel_call`, and the pool in `Photographs` goes with the
+  declarations.
 
 ### When an op loads
 
@@ -526,17 +527,13 @@ What is kept, and how:
   images without a `.sift` file. [Building on demand](#building-on-demand) says
   what can still go wrong, and all of it is found while the run works.
 - **`MissingResource`** goes away, since a context always has a cache.
-- **A failed read would reach the surface as an `OpError`.** Today the surface
-  reads the files, so the error is its own: Python raises
+- **A failed read reaches the surface as an `OpError`.** Where the surface
+  reads the files the error is its own: Python raises
   `FileNotFoundError`, `OSError`, `RuntimeError`, `ValueError` or, for an index
-  over a memory limit, `MemoryError`, by what went wrong. `OpError` would gain
-  a variant that holds the `WorkspaceCacheError`, for which
-  `OpError::is_refusal` answers `false`, with `Cancelled` becoming
-  `OpError::Cancelled`. Python would raise the same exceptions from it.
-  `OpError` is `Clone` and `PartialEq` and `KdfError` is neither, so the
-  variant needs a form of `KdfError` that is, such as its kind, the kind of the
-  I/O error where it holds one, and its message. This is built, as
-  `OpError::WorkspaceCache`.
+  over a memory limit, `MemoryError`, by what went wrong. For an op
+  that loads for itself the variant `OpError::WorkspaceCache` holds the
+  `WorkspaceCacheError`. `OpError::is_refusal` answers `false` for it, `Cancelled`
+  becomes `OpError::Cancelled`, and Python raises the same exceptions from it.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 

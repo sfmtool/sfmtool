@@ -347,11 +347,11 @@ what was given. The class has no method: an op's run asks the requests. It has n
 
 | Reader | Read | Phase |
 |--------|------|-------|
-| The bench's normal steps and Refine All Normals, inside the run of their ops, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
-| The viewer's other photometric steps and its op runs, `ViewSources::decode` in [edits.rs](../../../crates/sfm-explorer/src/state/edits.rs) | `read_views` | `decode images` |
+| The bench's normal steps, Refine All Normals and Expand All Track Views, inside the run of their ops on every surface, `read_views` in [photographs.rs](../../../crates/sfmtool-ops/src/photographs.rs) | `read_views` | `decode images` |
+| The viewer's other photometric steps, `ViewSources::decode` in [edits.rs](../../../crates/sfm-explorer/src/state/edits.rs) | `read_views` | `decode images` |
 | *Add Image to Tracks*, `ViewSources::decode_available` | `read_available_views`, then, where the added image was left out, `read_views` of it for the reason | `decode images` |
 | The Track Table's reference picks, `pick_reference` in [picks.rs](../../../crates/sfm-explorer/src/track_table_panel/picks.rs) | `read_available_views` of one point's images | none |
-| `sfmtool.ops.run` and the op functions, [ops/photographs.rs](../../../crates/sfmtool-py/src/ops/photographs.rs) | `read_views` | `decode images` |
+| `sfmtool.ops.run` and the op functions, for an op that declares photographs, which no registered op does, [ops/photographs.rs](../../../crates/sfmtool-py/src/ops/photographs.rs) | `read_views` | `decode images` |
 | `ImagePyramidSet.read` of a reconstruction, [patches/views.rs](../../../crates/sfmtool-py/src/patches/views.rs) | `read_views` | none |
 | The colour calibrations, *Clear Inconsistent Colour* and the display bitmap render in core, which take a `&PhotographCache` | `read_available`, the crate's own form of `read_available_views` | `decode photographs` |
 
