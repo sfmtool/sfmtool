@@ -212,6 +212,40 @@ class TestResolveReconImageIndex:
         with pytest.raises(ValueError, match="outside the reconstruction's"):
             _resolve_recon_image_index(names, workspace, storage / "a.jpg")
 
+    def test_a_link_to_the_workspace_and_one_out_of_it(self, tmp_path):
+        """Whichever of the image's path and the reconstruction's workspace is
+        spelled through the link to the workspace."""
+        workspace, storage = tmp_path / "ws", tmp_path / "storage"
+        workspace.mkdir()
+        storage.mkdir()
+        (storage / "a.jpg").touch()
+        link_directory(storage, workspace / "linked")
+        short = tmp_path / "short"
+        link_directory(workspace, short)
+        names = ["a.jpg", "linked/a.jpg"]
+        for root, image_root in ((workspace, short), (short, workspace)):
+            image = image_root / "linked" / "a.jpg"
+            assert _resolve_recon_image_index(names, root, image) == 1
+            with pytest.raises(ValueError, match="but not in the reconstruction"):
+                _resolve_recon_image_index(names[:1], root, image)
+
+    def test_a_parent_directory_after_a_link_is_the_one_opened(self, tmp_path):
+        """On Linux and macOS `linked/..` is the parent of the link's target,
+        and on Windows the link's own directory."""
+        (tmp_path / "deep" / "walk").mkdir(parents=True)
+        for name in ("a.jpg", "deep/a.jpg"):
+            (tmp_path / name).write_text(name)
+        link_directory(tmp_path / "deep" / "walk", tmp_path / "linked")
+        image = tmp_path / "linked" / ".." / "a.jpg"
+        names = ["a.jpg", "deep/a.jpg"]
+        index = _resolve_recon_image_index(names, tmp_path, image)
+        assert names[index] == image.read_text()
+
+        prefix = Path(init_workspace(tmp_path)["feature_prefix_dir"])
+        [sift_path] = _sift_paths_in_workspace([image])
+        directory = sift_path.parents[len(prefix.parts)]
+        assert (directory / "a.jpg").read_text() == image.read_text()
+
     @pytest.mark.skipif(sys.platform != "win32", reason="paths tell case apart")
     def test_letter_case_is_ignored_on_windows(self, tmp_path):
         names = ["Images/A.jpg", "Images/B.jpg", "Images/b.jpg"]
@@ -258,10 +292,16 @@ class TestSiftPathsInWorkspace:
         storage.mkdir()
         linked = tmp_path / "ws" / "linked"
         link_directory(storage, linked)
-        paths = [linked / "a.jpg", tmp_path / "ws" / "images" / "b.jpg"]
-        assert _sift_paths_in_workspace(paths) == [
-            p.parent / prefix / f"{p.name}.sift" for p in paths
-        ]
+        images = tmp_path / "ws" / "images"
+        paths = [linked / "a.jpg", images / "b.jpg"]
+        for path in paths:
+            path.touch()
+        expected = [p.parent / prefix / f"{p.name}.sift" for p in paths]
+        assert _sift_paths_in_workspace(paths) == expected
+        # The other image through a link from outside into the workspace.
+        link_directory(images, tmp_path / "short")
+        found = _sift_paths_in_workspace([paths[0], tmp_path / "short" / "b.jpg"])
+        assert found == [expected[0], images.resolve() / prefix / "b.jpg.sift"]
 
     def test_a_link_from_outside_into_the_workspace_is_followed(self, tmp_path, prefix):
         images = tmp_path / "ws" / "images"
@@ -603,6 +643,24 @@ class TestFlowE2E:
         assert f"({seoul_bull_workspace_once.parent})" in result.output
         assert "Computing" not in result.output
         assert not (tmp_path / "new").exists()
+
+    def test_a_sift_file_of_another_extraction_is_refused(self, seoul_bull_workspace):
+        """The tracks' feature indexes are not rows of it. The image is not an
+        image, so reading it is another error."""
+        image_dir = seoul_bull_workspace.parent / "test_17_image"
+        images = sorted(image_dir.glob("*.jpg"))
+        sifts = [next(image_dir.rglob(f"{image.name}.sift")) for image in images]
+        images[0].write_bytes(b"fake")
+        args = ["flow", str(images[0]), str(images[1]), "-r", str(seoul_bull_workspace)]
+        for changed in sifts[:2]:
+            kept = changed.read_bytes()
+            shutil.copy(sifts[5], changed)
+            result = CliRunner().invoke(main, args)
+            assert result.exit_code == 1
+            assert f"{changed} is not the one the reconstruction" in result.output
+            changed.write_bytes(kept)
+        result = CliRunner().invoke(main, args)
+        assert "is not the one" not in result.output
 
     def test_nested_workspace_image_is_compared_by_the_reconstruction_features(
         self, seoul_bull_workspace

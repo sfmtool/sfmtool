@@ -56,34 +56,14 @@ def require_version_2_workspace(workspace_dir: str | Path) -> None:
             raise _version_1_workspace_error(config_file)
 
 
-def image_names_at_path(
-    path: str | Path, workspace_dir: str | Path, image_names: list[str]
-) -> list[str] | None:
-    """The names in ``image_names`` of the image at ``path``, which is absolute
-    or relative to the current directory: none when the workspace at
-    ``workspace_dir`` has no such image, and ``None`` when ``path`` is outside
-    the workspace.
-
-    The path as typed is looked up first, so that an image that is a link to
-    another image is itself, and then the path with its links followed. Letter
-    case counts only where paths tell it apart; several names are returned only
-    when they differ in nothing else and none is spelled as the path is.
-    """
-    outside = True
-    for absolute in (os.path.abspath, os.path.realpath):
-        try:
-            relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
-        except ValueError:
-            continue
-        outside = False
-        name = relative.as_posix()
-        if name in image_names:
-            return [name]
-        cased = os.path.normcase(name)
-        matches = [n for n in image_names if os.path.normcase(n) == cased]
-        if matches:
-            return matches
-    return None if outside else []
+def image_names_like(name: str, image_names: list[str]) -> list[str]:
+    """The one of ``image_names`` that is ``name``, or where there is none,
+    those that differ from it only in ways that paths do not tell apart, which
+    is letter case on Windows."""
+    if name in image_names:
+        return [name]
+    cased = os.path.normcase(name)
+    return [n for n in image_names if os.path.normcase(n) == cased]
 
 
 def init_workspace(

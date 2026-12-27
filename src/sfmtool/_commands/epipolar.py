@@ -24,7 +24,7 @@ from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import (
     Version1WorkspaceError,
-    image_names_at_path,
+    image_names_like,
     require_version_2_workspace,
 )
 from ._output_path import OutputImage
@@ -70,19 +70,21 @@ def resolve_image_name(image_input: str, recon) -> str:
     else:
         return _image_with_number(file_number, image_names)
 
-    at_path = None
+    names = []
     if "/" in given:
-        at_path = image_names_at_path(given, recon.workspace_dir, image_names)
-        if at_path:
-            return _only_match(f"Image '{image_input}'", at_path)
-        if at_path is not None and os.path.isfile(given):
+        names = _workspace_relative_names(given, recon.workspace_dir)
+        for name in names:
+            matches = image_names_like(name, image_names)
+            if matches:
+                return _only_match(f"Image '{image_input}'", matches)
+        if names and os.path.isfile(given):
             raise click.ClickException(get_image_hint_message(recon, image_input))
 
     end = "/" + posixpath.normpath(given)
     matches = [name for name in image_names if f"/{name}".endswith(end)]
     if matches and not {".", ".."} & set(given.split("/")):
         return _only_match(f"Image '{image_input}'", matches)
-    if at_path is None:
+    if not names:
         matches = [n for n in image_names if "/" in n and end.endswith(f"/{n}")]
         if matches:
             return max(matches, key=len)
@@ -98,6 +100,23 @@ def _only_match(given: str, matches: list[str]) -> str:
         f"{given} is ambiguous - matches multiple images:\n{listed}\n"
         "Please give one of these whole image names instead."
     )
+
+
+def _workspace_relative_names(path: str, workspace_dir: str) -> list[str]:
+    """The names an image at `path`, which is relative to the current directory
+    or absolute, would have in the workspace; none when it is outside.
+
+    The path as typed comes first, so that an image that is a link to another
+    image is itself, and then the path with its links followed.
+    """
+    names = []
+    for absolute in (os.path.abspath, os.path.realpath):
+        try:
+            relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
+        except ValueError:
+            continue
+        names.append(relative.as_posix())
+    return names
 
 
 def _image_with_number(file_number: int, image_names: list[str]) -> str:

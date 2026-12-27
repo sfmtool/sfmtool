@@ -44,7 +44,8 @@ the choice of 250).
   an image of a [nested workspace](../../workspace/workspace.md#nested-workspaces)
   and one of the workspace around it are in different ones. A path is taken as
   typed first, so an image in a folder of the workspace that is a link to
-  storage elsewhere is in the workspace, and then with its links followed. An
+  storage elsewhere is in the workspace, and then with its links followed. The
+  workspace may itself be reached through a link or another drive letter. An
   image in no workspace, images in different workspaces, and with
   `--reconstruction` an image outside the reconstruction's workspace are each an
   error that names the image and exits with status 1.
@@ -54,7 +55,10 @@ the choice of 250).
   ([workspace.md](../../workspace/workspace.md#feature-storage-convention)), in the
   `feature_prefix_dir` of the workspace, or with `--reconstruction` in the one the
   reconstruction records, whose features its tracks index. A missing file is an
-  error that names the path looked for.
+  error that names the path looked for, and so, with a `sift_files`
+  reconstruction, is a file whose content hash is not the one the reconstruction
+  records in
+  [`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
 - **Images of identical dimensions.** The flow is computed only between images
   of the same width and height; otherwise the command fails with
   `img_a and img_b must have the same shape`.

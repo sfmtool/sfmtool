@@ -21,6 +21,7 @@ __all__ = [
     "get_sift_path_for_image",
     "get_sift_path_from_recon",
     "get_used_features_from_reconstruction",
+    "sift_file_has_content",
     "compute_orientation",
     "feature_size",
     "feature_size_x",
@@ -168,6 +169,16 @@ def get_sift_path_from_recon(
     return (
         Path(recon.workspace_dir) / image_rel.parent / prefix / f"{image_rel.name}.sift"
     )
+
+
+def sift_file_has_content(sift_path: str | Path, content_xxh128: bytes) -> bool:
+    """Whether the content hash of the ``.sift`` file is ``content_xxh128``, as
+    a ``.matches`` or ``.sfmr`` file records it in ``sift_content_hashes``: the
+    feature indexes of that file are rows of a ``.sift`` file only when it is."""
+    from ..fileio import read_sift_metadata
+
+    found = read_sift_metadata(str(sift_path))["content_hash"]["content_xxh128"]
+    return bytes.fromhex(found) == bytes(content_xxh128)
 
 
 # ---------------------------------------------------------------------------

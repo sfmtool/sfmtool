@@ -39,8 +39,44 @@ change.
   function on an image in a junction of the workspace; not confirmed by running
   the command. It also compares names by exact letter case, which `sfm epipolar`
   and `sfm flow` do not on Windows.
-- **Proposed fix:** Find the image with `image_names_at_path` of
-  [`src/sfmtool/_workspace.py`](../src/sfmtool/_workspace.py), which `sfm
-  epipolar` and `sfm flow` use.
+- **Proposed fix:** Find the image as `_resolve_recon_image_index` in
+  [`src/sfmtool/visualization/_flow_display.py`](../src/sfmtool/visualization/_flow_display.py)
+  does, moving that function to a module both use.
+- **Effort:** Small.
+- **Risk:** Low.
+
+**`sfm epipolar` reads a `.sift` file that is not the one the reconstruction was built from**
+
+- **Location:** `_observed_pixels` and `_require_sift_path` in
+  [`src/sfmtool/visualization/_epipolar_display.py`](../src/sfmtool/visualization/_epipolar_display.py).
+- **Problem:** The `.sift` file of a `sift_files` reconstruction's image is only
+  checked to exist, not compared with the reconstruction's
+  `sift_content_hashes`, so features at the wrong pixels are drawn without an
+  error after another extraction. Confirmed on seoul_bull with image 06's
+  `.sift` file in place of image 01's: the command draws "141 shared features"
+  and exits with status 0. `sfm flow --reconstruction` refuses such a file.
+  Other commands that read the `.sift` files of a `.sfmr` were not checked.
+- **Proposed fix:** Compare the hash in `_require_sift_path` with
+  `sift_file_has_content` of
+  [`src/sfmtool/sift/file.py`](../src/sfmtool/sift/file.py).
+- **Effort:** Small.
+- **Risk:** Low.
+
+## Spec
+
+**An `embedded_patches` file without `feature_prefix_dir` is not read, though the format spec calls the field optional**
+
+- **Location:** [sfmr-file-format.md](../specs/formats/sfmr-file-format.md),
+  the paragraph that starts "An `embedded_patches` file is self-contained", and
+  `WorkspaceContents` in
+  [`crates/sfmtool-archive-io/src/lib.rs`](../crates/sfmtool-archive-io/src/lib.rs).
+- **Problem:** The spec says that the file's workspace `feature_prefix_dir` is
+  optional. The field of `WorkspaceContents` is a required `String`, so
+  `write_sfmr` refuses a dict without it, and loading a copy of the seoul_bull
+  ground truth with the field taken out of `metadata.json` fails with ``JSON
+  error: missing field `feature_prefix_dir` ``. An empty string is written and
+  read.
+- **Proposed fix:** Say in the spec that the field is present and may be empty,
+  or give it a default in the reader, which is a change to the format.
 - **Effort:** Small.
 - **Risk:** Low.
