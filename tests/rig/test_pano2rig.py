@@ -401,7 +401,7 @@ class TestPano2rigKeepsFiles:
         [
             ("cubemap.camrig", "cubemap.camrig"),
             ("bottom/frame_000000.jpg", "bottom/ (with frame_000000.jpg)"),
-            ("left", "left (a file)"),
+            ("left", "left (not a directory)"),
         ],
     )
     def test_any_file_in_the_way_is_kept(self, tmp_path, held, listed):

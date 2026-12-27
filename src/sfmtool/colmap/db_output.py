@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from .._output_directory import is_below_a_file
+from .._output_directory import output_file_problem
 
 # What SQLite adds to a database's name for the files it keeps beside it.
 _SQLITE_SUFFIXES = ("-wal", "-shm", "-journal")
@@ -25,24 +25,21 @@ _SQLITE_SUFFIXES = ("-wal", "-shm", "-journal")
 def require_writable_database_path(output_db_path: Path) -> None:
     """Raise ``ValueError`` when no database can be put at ``output_db_path``.
 
-    That is when it is a directory or below a file, or when one of SQLite's own
+    That is when :func:`output_file_problem` finds one, or when one of SQLite's own
     files of a database of that name is there: another program has that database
     open, did not close it, or opened it read-only. SQLite would apply the
     changes in a ``-wal`` or ``-journal`` file to the new database, and delete a
     ``-shm`` file. A database at the path itself may be replaced.
     """
-    if is_below_a_file(output_db_path):
+    problem = output_file_problem(output_db_path)
+    if problem is not None:
         raise ValueError(
-            f"The output database {output_db_path} is below a file. Nothing was "
-            "written. Give another output path."
+            f"The output database {output_db_path} {problem}. Nothing was written. "
+            "Give another output path."
         )
-    if output_db_path.is_dir():
-        raise ValueError(
-            f"The output database {output_db_path} is a directory. Nothing was "
-            "written. Give the path of a file."
-        )
+    parent = output_db_path.parent.resolve()
     beside = [f"{output_db_path.name}{suffix}" for suffix in _SQLITE_SUFFIXES]
-    held = [n for n in beside if os.path.lexists(output_db_path.with_name(n))]
+    held = [n for n in beside if os.path.lexists(parent / n)]
     if held:
         raise ValueError(
             f"The directory of the output database {output_db_path} holds "

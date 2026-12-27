@@ -11,6 +11,7 @@ import click
 
 from .._cli_utils import timed_command
 from .._filenames import expand_paths
+from .._output_directory import output_directory_path_problem
 from .._sfmtool.reconstruction import RangeExpr
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import (
@@ -20,6 +21,7 @@ from ._range_options import (
     resolve_list_images,
 )
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 # Options that only have an effect with --flow-match; without it the command
 # refuses them rather than ignoring them.
@@ -72,7 +74,7 @@ _FLOW_OPTIONS = (
     "--sfmr-dir",
     "sfmr_dir",
     type=click.Path(),
-    help="Directory for .sfmr files. Default: workspace/sfmr.",
+    help="Directory for .sfmr files. Default: workspace/sfmr. Unused with --output.",
 )
 @click.option(
     "--seed",
@@ -86,8 +88,9 @@ _FLOW_OPTIONS = (
     "--output",
     "-o",
     "output_sfm_file",
-    type=click.Path(),
-    help="Output .sfmr file path. A file there is replaced. When the solve gives "
+    type=OutputFile(),
+    help="Output .sfmr file path. A file there is replaced; a directory, or a path "
+    "below a file, is refused before the solve starts. When the solve gives "
     "several models, the largest goes there and the others to the same name with "
     "-1, -2, ... added, passing over names that exist.",
 )
@@ -228,6 +231,16 @@ def solve(
         if stray:
             verb = "only applies" if len(stray) == 1 else "only apply"
             raise click.UsageError(f"{', '.join(stray)} {verb} to --flow-match.")
+
+    # Not by the option's type, since a directory --output leaves unused is not
+    # refused.
+    if sfmr_dir and not output_sfm_file:
+        problem = output_directory_path_problem(Path(sfmr_dir))
+        if problem is not None:
+            raise click.BadParameter(
+                f"{sfmr_dir} {problem}. Nothing was written.",
+                param_hint="'--sfmr-dir'",
+            )
 
     if colmap_dir:
         colmap_dir = Path(colmap_dir)

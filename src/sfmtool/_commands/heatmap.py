@@ -15,6 +15,7 @@ from .._workspace import require_version_2_workspace
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
 from ..visualization import render_heatmap_overlay
+from ._output_path import OutputDirectory
 
 
 def _observations_by_image(
@@ -98,7 +99,7 @@ def _output_stem(image_name: str, metric: str) -> str:
     "-o",
     "--output",
     "output_dir",
-    type=click.Path(),
+    type=OutputDirectory(),
     required=True,
     help="Output directory for heatmap images.",
 )

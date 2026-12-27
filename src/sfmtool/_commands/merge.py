@@ -9,6 +9,7 @@ from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from ..merge.reconstructions import merge_reconstructions
 from .._sfmtool.reconstruction import SfmrReconstruction
+from ._output_path import OutputFile
 
 
 @click.command("merge")
@@ -21,7 +22,7 @@ from .._sfmtool.reconstruction import SfmrReconstruction
     "--output",
     "-o",
     "output_path",
-    type=click.Path(),
+    type=OutputFile(),
     help="Output path for merged .sfmr file.",
     required=True,
 )

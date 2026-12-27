@@ -53,7 +53,9 @@ without closing it, or only read it. SQLite would apply the old changes in a
 `-wal` or `-journal` file left beside a new database of the same name, and
 would delete a `-shm` file. So the command stops before it builds anything when
 such a file of the output path exists, naming it, and does not delete it. It
-also stops when the output path is a directory or is below a file.
+also stops when no file can be written at the output path, by the check of
+[README.md § Output paths that cannot be
+written](../README.md#output-paths-that-cannot-be-written).
 
 The code is `database_for_output` in
 [`colmap/db_output.py`](../../../src/sfmtool/colmap/db_output.py).

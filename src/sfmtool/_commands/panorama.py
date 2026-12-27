@@ -15,6 +15,7 @@ from ._range_options import (
     reconstruction_list_indices,
 )
 from ._sfmr_path import check_sfmr_path
+from ._output_path import OutputFile
 
 
 @click.command("panorama")
@@ -25,7 +26,7 @@ from ._sfmr_path import check_sfmr_path
     "-o",
     "--output",
     "output_path",
-    type=click.Path(),
+    type=OutputFile(),
     required=True,
     help="Output panorama image path (e.g. pano.png).",
 )

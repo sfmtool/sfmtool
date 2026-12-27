@@ -27,6 +27,7 @@ from .._workspace_init_options import (
 )
 from ._range_options import parse_image_selection, range_option, resolve_list_images
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 # The options that only `--new-workspace` takes, by parameter name.
 _NEW_WORKSPACE_ONLY = {
@@ -166,7 +167,7 @@ _NEW_WORKSPACE_ONLY = {
 @click.option(
     "--json",
     "json_path",
-    type=click.Path(dir_okay=False),
+    type=OutputFile(),
     default=None,
     help="Also write the whole report, every frame read and pair matched, to this "
     "JSON file.",
@@ -589,7 +590,7 @@ def _pick_from_videos(
         check_workspace_init_options,
         create_workspace,
     )
-    from .._output_directory import output_directory_problem
+    from .._output_directory import new_directory_problem
     from ..workspace import find_workspace_for_path
 
     start = time.monotonic()
@@ -609,7 +610,7 @@ def _pick_from_videos(
     check_workspace_init_options(**workspace_options)
 
     problems = []
-    problem = output_directory_problem(workspace_dir)
+    problem = new_directory_problem(workspace_dir)
     if problem is not None:
         problems.append(f"{workspace_dir}: the new workspace's directory {problem}")
     existing = find_workspace_for_path(workspace_dir.resolve())

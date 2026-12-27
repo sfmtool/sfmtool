@@ -52,6 +52,41 @@ rather than inside a reader or writer.
 `undistort`, `web-export` and `xform` call it on their `.sfmr` arguments, so
 they all report that mistake in the same words.
 
+## Output paths that cannot be written
+
+[`_output_path.py`](../../src/sfmtool/_commands/_output_path.py) holds the
+Click types `OutputFile` and `OutputDirectory` of an output path that a command
+writes after long work. A path that is certain to fail is a usage error while
+the command line is read, before the command does anything, and the message
+ends with "Nothing was written." An empty value is not checked: each command
+says what it means, which for most is that no path is given.
+
+For a file, the paths refused are a directory, a path below a file or below a
+link to nothing, a name the system refuses (too long or, on Windows, with a
+character such as `*`) and, on Windows, a read-only file. A link to a directory
+is refused too, by choice: a writer that moves its finished file into place
+could replace the link, but who names one means the directory. Any other link
+at the path itself is accepted, whatever it names. For a directory, the
+paths refused are a file or a link to nothing, a path below one, and a name the
+system refuses.
+
+A path that may still fail is accepted, such as one in a directory the user may
+not write in. So is a name fewer than 28 characters shorter than the longest
+the system takes, though the `.sfmr`, `.matches` and `.camrig` writers then
+fail, since they add that many characters for a temporary file.
+
+`OutputFile` is the type of the output path of `sfm cluster-patches`,
+`densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `panorama`,
+`solve` and `xform`, of `compare --strips`, `epipolar --draw`,
+`estimate-intrinsics --write-camrig`, `inspect --output`, `motion --json` and
+`pick-images --json`. `OutputDirectory` is that of `heatmap`, `render-patches`
+and `motion --save-flow-dir`. `sfm solve` checks `--sfmr-dir` in the same way
+in its own code, and only without `--output`, which leaves the directory
+unused. The checks are `output_file_problem` and
+`output_directory_path_problem` in
+[`_output_directory.py`](../../src/sfmtool/_output_directory.py), beside those
+of the commands that write only to a new or empty directory.
+
 ## The shared `-r/--range` option
 
 Ten commands take `-r/--range`:

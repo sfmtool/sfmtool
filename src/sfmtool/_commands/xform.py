@@ -16,6 +16,7 @@ from ..xform._arg_parser import (
     command_args,
     parse_xform_args,
 )
+from ._output_path import OutputFile
 
 
 def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -> None:
@@ -34,7 +35,7 @@ def _print_op_help(ctx: click.Context, param: click.Parameter, op: str | None) -
 @timed_command
 @click.help_option("--help", "-h")
 @click.argument("input_path", type=click.Path(exists=True))
-@click.argument("output_path", type=click.Path(), required=False)
+@click.argument("output_path", type=OutputFile(), required=False)
 @click.option(
     "--rotate",
     multiple=True,

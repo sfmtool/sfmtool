@@ -30,6 +30,7 @@ import click
 from .._cli_utils import timed_command
 from ._range_options import matches_image_filter, parse_image_selection, range_option
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 # `--model` -> the `columns` the kernel evaluates. The named forms run a single
 # column, so the binding reports that column's own consensus and no arbitration
@@ -1050,7 +1051,7 @@ def _write_camrig_per_sequence(
 @click.option(
     "--write-camrig",
     "camrig_path",
-    type=click.Path(dir_okay=False),
+    type=OutputFile(),
     default=None,
     help="Write the estimate as a one-sensor .camrig at this path.",
 )

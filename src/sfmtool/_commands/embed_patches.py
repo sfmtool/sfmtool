@@ -9,6 +9,7 @@ import click
 
 from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
+from ._output_path import OutputFile
 
 
 # Extra positional arguments are collected rather than refused by click, so a
@@ -17,7 +18,7 @@ from ._sfmr_path import check_sfmr_path
 @timed_command
 @click.help_option("--help", "-h")
 @click.argument("input_path", type=click.Path(exists=True))
-@click.argument("output_path", type=click.Path(), required=False)
+@click.argument("output_path", type=OutputFile(), required=False)
 @click.option(
     "--min-relative-zncc",
     type=float,
