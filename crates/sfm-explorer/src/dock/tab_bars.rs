@@ -14,12 +14,21 @@ use egui_dock::DockState;
 
 use super::Tab;
 
+/// One node's tabs in the order of its bar, and the one in front.
+#[derive(Debug)]
+struct NodeTabs {
+    tabs: Vec<Tab>,
+    front: Tab,
+}
+
 /// The tabs in front in their nodes, and which of them have come to the front
 /// since their bars were last drawn.
 #[derive(Debug, Default)]
 pub(crate) struct TabBars {
-    /// The front tab of each node, as of the last frame.
-    fronts: Vec<Tab>,
+    /// Every node, as of the last frame. A node is known by the tabs it holds
+    /// and not by its `NodePath`, which a split or a removal elsewhere in the
+    /// tree changes.
+    nodes: Vec<NodeTabs>,
     /// The tabs to scroll into view once their bars have been drawn.
     raised: Vec<Tab>,
     /// For each tab this frame drew past an end of its bar, what to add to
@@ -37,7 +46,7 @@ impl TabBars {
     /// The dock was replaced by another, whose bars start unscrolled: bring
     /// every front tab into view.
     pub(crate) fn forget(&mut self) {
-        self.fronts.clear();
+        self.nodes.clear();
     }
 
     /// Note where the bar being drawn has `tab`.
@@ -55,6 +64,27 @@ impl TabBars {
         }
     }
 
+    /// Whether `front`, in front of a node that holds `tabs`, was not in front
+    /// on the last frame or has been moved to another place since: into a node
+    /// of tabs that were docked apart from it, or past another tab of its own
+    /// node. A tab that opened behind it, a tab that left and a change of the
+    /// tree around its node do not count.
+    fn is_newly_in_front(&self, front: Tab, tabs: &[Tab]) -> bool {
+        let Some(last) = self.nodes.iter().find(|node| node.front == front) else {
+            return true;
+        };
+        let place = |tabs: &[Tab], tab| tabs.iter().position(|&t| t == tab);
+        tabs.iter()
+            .filter(|&&tab| tab != front)
+            .any(|&tab| match place(&last.tabs, tab) {
+                Some(was) => {
+                    (Some(was) < place(&last.tabs, front))
+                        != (place(tabs, tab) < place(tabs, front))
+                }
+                None => self.nodes.iter().any(|node| node.tabs.contains(&tab)),
+            })
+    }
+
     /// After `dock` was drawn: scroll the bars of the raised tabs, and note
     /// the tabs that came to the front in this frame by any other route (a
     /// click, a drag, the close of the tab before them, a loaded layout) for
@@ -62,13 +92,12 @@ impl TabBars {
     pub(crate) fn after_dock(&mut self, dock: &mut DockState<Tab>, ctx: &egui::Context) {
         let raised = std::mem::take(&mut self.raised);
         let outside = std::mem::take(&mut self.outside);
-        let mut fronts = Vec::new();
+        let mut nodes = Vec::new();
         for (_, leaf) in dock.iter_leaves_mut() {
             let Some(&front) = leaf.tabs.get(leaf.active.0) else {
                 continue;
             };
-            fronts.push(front);
-            if !self.fronts.contains(&front) {
+            if self.is_newly_in_front(front, &leaf.tabs) {
                 self.raised.push(front);
                 ctx.request_repaint();
             }
@@ -77,7 +106,11 @@ impl TabBars {
                 leaf.scroll += by;
                 ctx.request_repaint();
             }
+            nodes.push(NodeTabs {
+                tabs: leaf.tabs.clone(),
+                front,
+            });
         }
-        self.fronts = fronts;
+        self.nodes = nodes;
     }
 }

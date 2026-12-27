@@ -192,7 +192,9 @@ says which panel is showing. That holds for every panel and every route: a raise
 or an open through `show_panel`, a click on a tab that is partly cut off, a drag,
 the close of the tab in front, and an applied layout. `show_panel` also does it
 for a panel that is in front already with its tab scrolled away. The bar moves by
-no more than it has to, and a scroll of it made afterwards stands.
+no more than it has to, and a scroll of it made afterwards stands: a change of
+the dock that leaves the front tab where it is, such as a panel closed in
+another node or opened behind it, does not move the bar.
 
 It is [`dock/tab_bars.rs`](../../crates/sfm-explorer/src/dock/tab_bars.rs)
 (`TabBars`). `egui_dock` has no call that scrolls to a tab; it has the public
@@ -1136,7 +1138,10 @@ The tab bars are tested in
 [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs), in whole frames of
 the dock at 1280 × 720: `show_panel` on each panel leaves its tab's title inside
 its bar, as do a second `show_panel` after the bar was scrolled away, a click on
-a tab partly cut off, and a layout applied with the panel in front.
+a tab partly cut off, a layout applied with the panel in front, a tab dragged in
+front of its own node into another or moved along its own, and the close of the
+tab in front. A scroll away from the front tab stands while other nodes are
+removed and a panel opens behind it.
 
 `crates/sfm-explorer/tests/ui_basic.rs` (Windows, macOS and Linux) covers the
 one thing no headless test can: a small default-layout file written to the home

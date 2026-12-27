@@ -1329,6 +1329,22 @@ impl DockFrames {
         frame(Vec::new())
     }
 
+    /// Press the button at the first point of `path`, move to each other with
+    /// it held, and release it at the last: a click for a path of one point.
+    fn drag(&mut self, path: &[egui::Pos2]) {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        let (from, to) = (path[0], path[path.len() - 1]);
+        let mut events = vec![egui::Event::PointerMoved(from), button(from, true)];
+        events.extend(path[1..].iter().map(|&at| egui::Event::PointerMoved(at)));
+        events.push(button(to, false));
+        self.run(events);
+    }
+
     fn leaf(&mut self, tab: Tab) -> &mut egui_dock::LeafNode<Tab> {
         let at = self.state.dock.find_tab(&tab).expect("docked");
         self.state.dock.leaf_mut(at.node_path()).expect("a leaf")
@@ -1382,17 +1398,7 @@ fn any_other_raise_brings_the_tab_into_view() {
     let [title, bar] = frames.title(cut);
     assert!(title.left() < bar.right() - 4.0 && title.right() > bar.right());
     let pos = egui::pos2((title.left() + bar.right()) / 2.0, title.center().y);
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    frames.run(vec![
-        egui::Event::PointerMoved(pos),
-        button(true),
-        button(false),
-    ]);
+    frames.drag(&[pos]);
     assert!(frames.state.panel_is_in_front(cut), "the click raised it");
     assert!(frames.is_in_view(cut));
 
@@ -1402,4 +1408,79 @@ fn any_other_raise_brings_the_tab_into_view() {
     frames.state.apply_layout(&layout).expect("its own layout");
     assert_eq!(frames.leaf(Tab::ColourModel).scroll, 0.0);
     assert!(frames.is_in_view(Tab::ColourModel));
+}
+
+/// A tab in front of its node is brought into view in the bar of the node it
+/// is dragged into, where it is in front again, and in its own bar when it is
+/// moved to the other end of it.
+#[test]
+fn moving_a_front_tab_brings_it_into_view() {
+    let mut frames = DockFrames::new();
+    let from = frames.title(Tab::SceneGraph)[0].center();
+    let to = frames.leaf(Tab::TrackView).rect.center();
+    frames.drag(&[from, from + egui::vec2(60.0, 60.0), to, to]);
+    let tabs = [
+        Tab::TrackView,
+        Tab::MeasurementView,
+        Tab::IntrinsicsDetail,
+        Tab::ColourModel,
+        Tab::SceneGraph,
+    ];
+    assert_eq!(frames.leaf(Tab::SceneGraph).tabs, tabs);
+    assert!(frames.state.panel_is_in_front(Tab::SceneGraph));
+    assert!(frames.is_in_view(Tab::SceneGraph), "into another node");
+
+    frames.state.show_panel(Tab::TrackView);
+    assert!(frames.is_in_view(Tab::TrackView));
+    let at = frames.state.dock.find_tab(&Tab::TrackView).expect("docked");
+    let append = (at.node_path(), egui_dock::TabInsert::Append);
+    frames.state.dock.move_tab(at, append);
+    assert!(frames.state.panel_is_in_front(Tab::TrackView));
+    assert!(frames.is_in_view(Tab::TrackView), "along its own node");
+}
+
+/// The close of the tab in front brings the tab that takes its place into
+/// view.
+#[test]
+fn closing_the_front_tab_brings_the_next_into_view() {
+    let mut frames = DockFrames::new();
+    for tab in [Tab::ColourModel, Tab::MeasurementView] {
+        frames.state.show_panel(tab);
+        frames.run(Vec::new());
+    }
+    assert!(!frames.is_in_view(Tab::TrackView), "its bar has room");
+    // The close button is right of the title.
+    let title = frames.title(Tab::MeasurementView)[0];
+    frames.drag(&[title.right_center() + egui::vec2(20.0, 0.0)]);
+    assert!(!frames.state.is_panel_open(Tab::MeasurementView));
+    assert!(frames.state.panel_is_in_front(Tab::TrackView));
+    assert!(frames.is_in_view(Tab::TrackView));
+}
+
+/// A bar scrolled away from its front tab stays so while the tree around its
+/// node is restructured and while a panel opens behind the tab.
+#[test]
+fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
+    let mut frames = DockFrames::new();
+    let front = Tab::ColourModel;
+    frames.state.hide_panel(Tab::MeasurementView);
+    frames.state.show_panel(front);
+    frames.run(Vec::new());
+    frames.leaf(front).scroll = 0.0;
+    assert!(!frames.is_in_view(front), "its bar has room");
+    let path = |frames: &DockFrames| {
+        let at = frames.state.dock.find_tab(&front).expect("docked");
+        at.node_path()
+    };
+    let before = path(&frames);
+    for tab in [Tab::SceneGraph, Tab::BackgroundTasks] {
+        frames.state.hide_panel(tab);
+        frames.run(Vec::new());
+    }
+    assert_ne!(path(&frames), before, "the tree was not restructured");
+    frames.state.show_panel_beside(Tab::MeasurementView, front);
+    frames.run(Vec::new());
+    assert_eq!(frames.leaf(front).tabs.len(), 4);
+    assert!(frames.state.panel_is_in_front(front));
+    assert_eq!(frames.leaf(front).scroll, 0.0);
 }
