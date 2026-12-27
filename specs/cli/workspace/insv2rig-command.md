@@ -47,7 +47,9 @@ sensor looks down its local **−Z** with **+X right, +Y up** (see the
 ## Process
 
 1. Probes the `.insv` file with `ffprobe` to detect stream layout (dual-stream or
-   side-by-side)
+   side-by-side). Some `ffprobe` builds now and then print a description that is
+   cut short, so `ffprobe` is run again when its output does not parse, up to
+   three times in all
 2. Extracts frames with `ffmpeg`, named `frame_%06d.jpg`. A dual-stream file's
    go straight to `fisheye_left/` and `fisheye_right/`, one stream to each
 3. For a side-by-side file, extracts the whole frames to a temporary directory

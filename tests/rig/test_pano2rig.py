@@ -686,3 +686,41 @@ class TestInsv2rigCamrig:
                 translations_xyz=[[0, 0, 0], [0, 0, -0.0307]],
                 baseline_m=0.0307,
             )
+
+
+class TestInsv2rigProbe:
+    """ffprobe now and then prints a description that is cut short."""
+
+    def _cut_short(self, monkeypatch, times):
+        """Cut the end off ffprobe's first `times` descriptions, and return
+        the list that each run is added to."""
+        run = insv2rig.run_for_output
+        runs = []
+
+        def cut(args):
+            result = run(args)
+            runs.append(args)
+            if len(runs) <= times:
+                result.stdout = result.stdout[:-12]
+            return result
+
+        monkeypatch.setattr(insv2rig, "run_for_output", cut)
+        return runs
+
+    def test_a_description_cut_short_is_asked_for_again(self, insv_videos, monkeypatch):
+        runs = self._cut_short(monkeypatch, 1)
+        streams = insv2rig._probe_video_streams(insv_videos["dual"])
+        assert [(s["width"], s["height"]) for s in streams] == [(32, 32), (32, 32)]
+        assert len(runs) >= 2
+
+    def test_no_whole_description_is_an_error(self, insv_videos, tmp_path, monkeypatch):
+        runs = self._cut_short(monkeypatch, 99)
+        workspace = _new_workspace(tmp_path / "ws")
+        before = file_bytes(workspace)
+        result = CliRunner().invoke(
+            main, ["insv2rig", str(insv_videos["dual"]), "-o", str(workspace)]
+        )
+        assert result.exit_code == 1
+        assert "ffprobe printed no readable description" in result.output
+        assert len(runs) == 3
+        assert file_bytes(workspace) == before

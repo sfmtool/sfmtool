@@ -17,6 +17,7 @@ import click
 
 from .._sfmtool.fileio import image_dimensions, read_image_rgb, write_image_rgb
 from .._output_directory import require_no_rig_output
+from .._video_frames import run_for_output
 
 _FISHEYE_SENSOR_NAMES = ["fisheye_left", "fisheye_right"]
 
@@ -24,6 +25,9 @@ _FISHEYE_SENSOR_NAMES = ["fisheye_left", "fisheye_right"]
 # output-template syntax and a `.camrig` frame field, so the same string
 # names the extracted files and the rig's image pattern.
 _INSV_FRAME_PATTERN = "frame_%06d.jpg"
+
+# How many times ffprobe is run when what it printed is not whole.
+_PROBE_ATTEMPTS = 3
 
 
 def insv_camrig_path(insv_path: Path, output_dir: Path) -> Path:
@@ -60,27 +64,36 @@ def _format_duration(seconds: float) -> str:
 
 
 def _probe_video_streams(insv_path: Path) -> list[dict]:
-    """Probe an .insv file and return its video stream metadata."""
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_streams",
-            "-select_streams",
-            "v",
-            str(insv_path),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"ffprobe failed (exit code {result.returncode}):\n{result.stderr}"
+    """Probe an .insv file and return its video stream metadata.
+
+    Some ffprobe builds now and then lose the end of what they print while
+    still exiting with status 0 (see `run_for_output`). A description cut
+    short is not valid JSON, so ffprobe is run again when it does not parse,
+    up to `_PROBE_ATTEMPTS` runs in all. ffprobe's `-o -`, which avoids the
+    loss, needs release 5.1, and this command also works with older ones."""
+    for _ in range(_PROBE_ATTEMPTS):
+        result = run_for_output(
+            [
+                "ffprobe",
+                "-v",
+                "quiet",
+                "-print_format",
+                "json",
+                "-show_streams",
+                "-select_streams",
+                "v",
+                str(insv_path),
+            ]
         )
-    return json.loads(result.stdout)["streams"]
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"ffprobe failed (exit code {result.returncode}):\n{result.stderr}"
+            )
+        try:
+            return json.loads(result.stdout)["streams"]
+        except json.JSONDecodeError:
+            continue
+    raise RuntimeError(f"{insv_path}: ffprobe printed no readable description")
 
 
 def _print_video_info(insv_path: Path, streams: list[dict]) -> None:
