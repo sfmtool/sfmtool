@@ -386,4 +386,5 @@ a calibration has something to find.
 - **A panel of the model's figures.** The vignetting curves, the responses,
   each record and its standard error are in the file and in the binding's
   report; the viewer shows the count, the leftover and each camera's
-  response in the entry.
+  response in the entry. A panel that shows them is proposed in
+  [../../drafts/colour-model-view.md](../../drafts/colour-model-view.md).
