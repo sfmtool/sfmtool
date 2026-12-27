@@ -35,8 +35,10 @@ def resolve_image_name(image_input: str, recon) -> str:
     2. For an integer, the file number.
     3. For a path with a directory, the file on disk it leads to from the
        current directory, when that file is an image of the workspace.
-    4. The end of the image name: as many of the last components of
-       `image_input` as match any image, down to the file name alone.
+    4. The end of the other: the longest image name that `image_input` ends
+       with, or else the image names that end with `image_input`, both compared
+       by whole path components. So a directory in `image_input` that is not
+       the image's never matches it.
 
     Args:
         image_input: The image as typed, such as "images/frame_01.jpg",
@@ -64,12 +66,13 @@ def resolve_image_name(image_input: str, recon) -> str:
         if name is not None:
             return name
 
-    components = posixpath.normpath(given).split("/")
-    for first in range(len(components)):
-        tail = "/".join(components[first:])
-        matches = [n for n in image_names if n == tail or n.endswith("/" + tail)]
-        if matches:
-            return _only_match(f"Image '{image_input}'", matches)
+    given = "/" + posixpath.normpath(given)
+    whole_names = [n for n in image_names if given.endswith("/" + n)]
+    if whole_names:
+        return max(whole_names, key=len)
+    matches = [n for n in image_names if n.endswith(given)]
+    if matches:
+        return _only_match(f"Image '{image_input}'", matches)
     raise click.ClickException(get_image_hint_message(recon, image_input))
 
 
@@ -262,9 +265,10 @@ def epipolar(
     2. Adjacent pairs mode: Use --pairs-dir to process all adjacent pairs
 
     IMAGE1 and IMAGE2 are each an image name as the reconstruction holds it, a
-    file number, a path to the image on disk, or the end of an image name, such
-    as its file name alone. One that several images match is an error that lists
-    them.
+    file number, a path to the image on disk, a path that ends with an image
+    name, or the end of an image name, such as its file name alone. A directory
+    that is given must be the image's own. One that several images match is an
+    error that lists them.
 
     In adjacent pairs mode, the images of one directory whose file names differ
     only in their number are a sequence, and each image is drawn with the next

@@ -64,7 +64,8 @@ reconstruction of `images/left/frame_01.jpg` and `images/right/frame_01.jpg`.
 | 1 | The whole image name. It always means that image, also when it is the file name or the number of others. | `images/left/frame_01.jpg` |
 | 2 | An integer: the file number. No later form is tried for an integer. | `1`, which both images have, so it is an error |
 | 3 | A path with a directory in it, relative to the current directory or absolute, to an image in the workspace, as tab completion gives it. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
-| 4 | The end of an image name. When no name ends with the whole argument, its first directory is dropped and the rest is tried, down to the file name alone, so a path to a copy of the images elsewhere works too. | `right/frame_01.jpg`, `D:/copy/right/frame_01.jpg` |
+| 4 | A path that ends with a whole image name, such as one from before the workspace was moved. The longest such name is taken. | `D:/old/place/images/right/frame_01.jpg` |
+| 5 | The end of an image name, down to the file name alone. | `right/frame_01.jpg` |
 
 When the form that decides matches several images, the command stops with an
 error that lists them, and draws nothing. So `frame_01.jpg` is an error here,
@@ -72,9 +73,10 @@ also when typed in `images/left/`: a file name with no directory is never read a
 a path, and `./frame_01.jpg` is. An argument that matches no image is an error
 that lists the images with the most similar file names.
 
-Because form 4 drops directories, a path to a photograph that is not in the
-reconstruction gives the one image with the same file name, if there is one. The
-printed names show which image was used.
+Forms 4 and 5 compare whole path components, so a directory in the argument is
+never ignored: `up/frame_01.jpg` matches neither image, and the error suggests
+both. An image at the root of the workspace has no directory in its name, so by
+form 4 any path that ends with its file name matches it.
 
 A `\` is read as `/`. Letter case counts, except that on Windows form 3 finds an
 existing file whatever the case it is typed in.

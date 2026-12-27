@@ -436,17 +436,16 @@ class TestResolveImageName:
             ("frame_02.jpg", "walk1/frame_02.jpg"),
             ("2", "walk1/frame_02.jpg"),
             ("002", "walk1/frame_02.jpg"),
-            # A path to a copy elsewhere, and one whose directory is not the image's.
-            ("D:/copy/walk2/frame_01.jpg", "walk2/frame_01.jpg"),
+            # Paths that end with a whole image name.
+            ("D:/old/walk2/frame_01.jpg", "walk2/frame_01.jpg"),
             ("../walk2/frame_01.jpg", "walk2/frame_01.jpg"),
-            ("elsewhere/frame_02.jpg", "walk1/frame_02.jpg"),
             ("walk2/x/../frame_01.jpg", "walk2/frame_01.jpg"),
         ],
     )
     def test_forms_that_give_one_image(self, given, expected):
         assert self.resolve(given, self.WALKS) == expected
 
-    @pytest.mark.parametrize("given", ["frame_01.jpg", "x/frame_01.jpg", "1"])
+    @pytest.mark.parametrize("given", ["frame_01.jpg", "./frame_01.jpg", "1"])
     def test_several_matches_are_an_error_that_lists_them(self, given):
         with pytest.raises(click.ClickException, match="ambiguous") as error:
             self.resolve(given, self.WALKS)
@@ -460,12 +459,28 @@ class TestResolveImageName:
         names = ["images/left/f_1.jpg", "images/right/f_1.jpg"]
         assert self.resolve("right/f_1.jpg", names) == "images/right/f_1.jpg"
 
+    def test_the_longest_image_name_a_path_ends_with_wins(self):
+        names = ["f_1.jpg", "a/f_1.jpg", "b/a/f_1.jpg", "c/old/b/a/f_1.jpg"]
+        assert self.resolve("old/b/a/f_1.jpg", names) == "b/a/f_1.jpg"
+
     @pytest.mark.parametrize("name", ["frame_01.jpg", "7"])
     def test_a_whole_image_name_wins(self, name):
         names = [f"walk1/{name}", name, "walk2/frame_07.jpg"]
         assert self.resolve(name, names) == name
 
-    @pytest.mark.parametrize("given", ["99", "frame_99.jpg", "FRAME_02.jpg"])
+    @pytest.mark.parametrize(
+        "given",
+        [
+            "99",
+            "frame_99.jpg",
+            "FRAME_02.jpg",
+            # A directory that is not the image's, and part of one that is.
+            "walk2/frame_02.jpg",
+            "D:/old/walk2/frame_02.jpg",
+            "1/frame_02.jpg",
+            "old_walk1/frame_02.jpg",
+        ],
+    )
     def test_no_match(self, given):
         with pytest.raises(click.ClickException, match="not found"):
             self.resolve(given, self.WALKS)
@@ -489,14 +504,15 @@ class TestResolveImageName:
         with pytest.raises(click.ClickException, match="ambiguous"):
             self.resolve("f_1.jpg", names, tmp_path)
 
-    def test_a_path_through_a_link_to_the_workspace(self, tmp_path):
-        names = ["a/f_1.jpg", "b/a/f_1.jpg"]
+    def test_a_path_through_a_link_into_the_workspace(self, tmp_path):
+        """The file's own image, although the path ends with another's name."""
+        names = ["a/f_1.jpg", "sub/a/f_1.jpg"]
         workspace = tmp_path / "workspace"
-        (workspace / "a").mkdir(parents=True)
-        (workspace / "a" / "f_1.jpg").touch()
-        link_directory(workspace, tmp_path / "link")
+        (workspace / "sub" / "a").mkdir(parents=True)
+        (workspace / "sub" / "a" / "f_1.jpg").touch()
+        link_directory(workspace / "sub", tmp_path / "link")
         given = str(tmp_path / "link" / "a" / "f_1.jpg")
-        assert self.resolve(given, names, workspace) == names[0]
+        assert self.resolve(given, names, workspace) == names[1]
 
     def test_an_image_in_a_linked_directory_is_itself(self, tmp_path):
         """Following the link would give the other image."""
@@ -691,6 +707,18 @@ class TestEpipolarE2E:
         lines = result.output.splitlines()
         assert "  Image 1: test_17_image/seoul_bull_sculpture_01.jpg" in lines
         assert "  Image 2: test_17_image/seoul_bull_sculpture_02.jpg" in lines
+
+    def test_an_image_of_another_directory_is_refused(self, seoul_bull_workspace):
+        from sfmtool.cli import main
+
+        out = seoul_bull_workspace.parent / "e.png"
+        args = ["epipolar", str(seoul_bull_workspace), "1"]
+        args += ["walk2/seoul_bull_sculpture_02.jpg", "--draw", str(out)]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 1
+        assert "'walk2/seoul_bull_sculpture_02.jpg' not found" in result.output
+        assert "  - test_17_image/seoul_bull_sculpture_02.jpg" in result.output
+        assert not out.exists()
 
     def test_draw_epipolar_visualization(self, seoul_bull_workspace):
         """Test drawing epipolar visualization with a real reconstruction."""

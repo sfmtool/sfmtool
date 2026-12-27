@@ -26,3 +26,22 @@ change.
   section that both command specs link.
 - **Effort:** Small.
 - **Risk:** Low.
+
+**`sfm flow --reconstruction` compares an image outside the workspace with one from another directory**
+
+- **Location:** `_resolve_recon_image_index` in
+  [`src/sfmtool/visualization/_flow_display.py`](../src/sfmtool/visualization/_flow_display.py).
+- **Problem:** An image file outside the reconstruction's workspace is looked up
+  by its file name alone, so its directory is ignored. Confirmed by calling it
+  with the one image name `walk1/frame_01.jpg` and the file
+  `<elsewhere>/walk2/frame_01.jpg`: it returns `walk1/frame_01.jpg`. The flow of
+  one photograph is then compared with the correspondences of another. An image
+  file inside the workspace is refused unless it is an image of the
+  reconstruction.
+- **Proposed fix:** Decide whether a copy in a directory of another name, such
+  as `copy/b.jpg` for `images/b.jpg`, which
+  `test_outside_workspace_unique_file_name` expects to work, should still be
+  found. If not, require the path to end with the whole image name, as
+  `sfm epipolar` does. If so, print the image name it was matched with.
+- **Effort:** Small.
+- **Risk:** Low.
