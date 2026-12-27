@@ -24,7 +24,8 @@ const NAME: &str = "Colour Model";
 /// the menu holds the reconstruction row's colour model entries.
 ///
 /// Its whole width is the target, and its texts are not interactive, for the
-/// reason [`index_files_row`] gives.
+/// reason [`index_files_row`] gives. The target is named by the row's name and
+/// its fullest status, so that its name is the same at every panel width.
 pub(super) fn show_colour_model_row(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     ui.horizontal(|ui| {
         ui.set_height(ROW_HEIGHT);
@@ -40,23 +41,25 @@ pub(super) fn show_colour_model_row(ui: &mut egui::Ui, node: &SceneNode, out: &m
         // Up to the panel's edge: a longer row above widens the tree past it.
         let left = ui.available_rect_before_wrap().left();
         let room = ui.available_width().min(ui.clip_rect().right() - left);
-        let status = statuses(node)
-            .into_iter()
-            .find(|text| {
-                ui.painter()
-                    .layout_no_wrap(text.clone(), small.clone(), egui::Color32::WHITE)
-                    .size()
-                    .x
-                    <= room
-            })
-            .unwrap_or_default();
-        let mut text = egui::RichText::new(&status).small();
+        let (fullest, shorter) = statuses(node);
+        let fullest_width = ui
+            .painter()
+            .layout_no_wrap(fullest.clone(), small, egui::Color32::WHITE)
+            .size()
+            .x;
+        // The shortest is drawn whether or not it fits, as the reconstruction
+        // row's point count and the Index Files row's status are.
+        let status = match &shorter {
+            Some(shorter) if fullest_width > room => shorter,
+            _ => &fullest,
+        };
+        let mut text = egui::RichText::new(status).small();
         if calibrated(node) == 0 {
             text = text.weak();
         }
         ui.add(egui::Label::new(text).selectable(false));
         row.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{NAME} {status}"))
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{NAME} {fullest}"))
         });
         let row = out.hit(row_id(node.id, ROW), row).on_hover_text(format!(
             "{}\n\nDouble-click to show it in the {NAME} panel.",
@@ -85,13 +88,13 @@ fn calibrated(node: &SceneNode) -> usize {
     images.iter().filter(|record| record.calibrated).count()
 }
 
-/// What the row says of the model, the fullest first: how many images are
-/// calibrated and the largest of the three channels' held-out leftovers, then
-/// without the leftover, for a panel too narrow for both.
-fn statuses(node: &SceneNode) -> Vec<String> {
+/// What the row says of the model: how many images are calibrated and the
+/// largest of the three channels' held-out leftovers, then, where there is a
+/// leftover, the same without it, for a panel too narrow for both.
+fn statuses(node: &SceneNode) -> (String, Option<String>) {
     let calibrated = calibrated(node);
     if calibrated == 0 {
-        return vec!["not calibrated".to_string()];
+        return ("not calibrated".to_string(), None);
     }
     let model = node.recon().image_set.colour_model_in_step();
     let total = model.model().images().len();
@@ -105,9 +108,11 @@ fn statuses(node: &SceneNode) -> Vec<String> {
             .into_iter()
             .fold(0.0, f32::max)
     });
-    leftover
-        .map(|leftover| format!("{count} \u{b7} leftover {leftover:.2} stops"))
-        .into_iter()
-        .chain([count])
-        .collect()
+    match leftover {
+        Some(leftover) => (
+            format!("{count} \u{b7} leftover {leftover:.2} stops"),
+            Some(count),
+        ),
+        None => (count, None),
+    }
 }

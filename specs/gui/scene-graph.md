@@ -760,10 +760,15 @@ fixed-height for virtualization.
 - How many of the images are calibrated in the colour model, and the largest of
   the three channels' held-out leftovers. The leftover is left out where the
   panel is too narrow for both, and with no image calibrated the row reads
-  `Colour Model  not calibrated` in the weak text colour. It is always there,
-  since every reconstruction holds a colour model, and it has no eye, since it
-  draws nothing in the 3D view. A row rather than a group: its images are the
-  Camera Images rows and its cameras the Camera Intrinsics rows already.
+  `Colour Model  not calibrated` in the weak text colour. The count alone and
+  `not calibrated` are drawn at every width, cut off at the panel's edge where
+  they do not fit, as the Index Files row's status is. The row's click target is
+  a `button` whose accessible name is the row's name and its status with the
+  leftover, the same at every width (`Colour Model not calibrated`). The row is
+  always there, since every reconstruction holds a colour model, and it has no
+  eye, since it draws nothing in the 3D view. A row rather than a group: its
+  images are the Camera Images rows and its cameras the Camera Intrinsics rows
+  already.
 - Tooltip: what the model holds, as one sentence (`colour_model_state`).
 - Click: G1, selects the reconstruction, which the Colour Model panel follows,
   and raises nothing. Double-click: G2, also raises that panel
@@ -1837,6 +1842,8 @@ bundle from `retain_nodes` on the next frame.
   patch opacity 0 and in the Dots style (`scene_renderer/upload/tests.rs`).
 - **The Colour Model row**, through the same whole frames: its text on a
   calibrated and on the identity model, without the leftover in a narrow panel;
+  its button's name, the same in a panel 181, 227 and 400 points wide, and its
+  status, drawn at 181 though it runs past the edge;
   its name on the same x as the groups above and below it; a click that selects
   the reconstruction, a double-click that also asks `take_colour_model_open` for
   the panel, a Ctrl double-click that does not; and its menu of three entries, which a

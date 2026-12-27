@@ -4012,6 +4012,74 @@ fn the_colour_model_row_says_how_much_is_calibrated() {
     );
 }
 
+/// What the Colour Model row of `state`'s first node reports in a panel `width`
+/// wide: its button's name, its status label's name, and whether that label
+/// ends inside the panel.
+fn colour_model_row_report(state: &mut AppState, width: f32) -> (String, String, bool) {
+    use egui::accesskit::Role;
+    let mut panel = SceneGraphPanel::new();
+    let mut driver = crate::test_support::FormDriver::new(egui::vec2(width, VIEWPORT.y));
+    for _ in 0..2 {
+        driver.frame(Vec::new(), &mut |ui| {
+            panel.show(ui, state);
+        });
+    }
+    let name = driver.the(Role::Label, "Colour Model").rect;
+    let on_the_row = |role: Role| {
+        let mut found = driver.widgets.iter().filter(|widget| {
+            widget.role == role
+                && widget.rect.y_range().contains(name.center().y)
+                && widget.rect.right() > name.right()
+        });
+        let widget = found.next().expect("the row has one");
+        assert!(found.next().is_none(), "{role:?} in {:#?}", driver.widgets);
+        widget
+    };
+    let status = on_the_row(Role::Label);
+    (
+        on_the_row(Role::Button).name.clone(),
+        status.name.clone(),
+        status.rect.right() <= width,
+    )
+}
+
+/// The row's button has one name at every panel width, its name and its
+/// fullest status. Its status label is what is drawn: the shortest status is
+/// drawn even where it runs past the panel's edge, as at 181 points, the
+/// Scene panel of a window 1000 points wide, and 227 is the panel's width in a
+/// window of the default size.
+#[test]
+fn the_colour_model_rows_name_does_not_follow_the_panels_width() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    let (mut state, _) = colour_state();
+    for (width, whole) in [(181.0, false), (227.0, true), (400.0, true)] {
+        assert_eq!(
+            colour_model_row_report(&mut state, width),
+            (
+                "Colour Model not calibrated".to_string(),
+                "not calibrated".to_string(),
+                whole
+            ),
+            "{width}"
+        );
+    }
+
+    let (mut state, _) = colour_state_of(calibrated_demo().clone());
+    let (full_name, full_status, _) = colour_model_row_report(&mut state, 400.0);
+    assert!(
+        full_status.starts_with("5 of 5 images \u{b7} leftover "),
+        "{full_status}"
+    );
+    assert_eq!(full_name, format!("Colour Model {full_status}"));
+    for (width, whole) in [(181.0, false), (227.0, true)] {
+        assert_eq!(
+            colour_model_row_report(&mut state, width),
+            (full_name.clone(), "5 of 5 images".to_string(), whole),
+            "{width}"
+        );
+    }
+}
+
 /// The row is directly under the Camera Intrinsics group, with its name on
 /// the same x as the group's, and above Camera Images.
 #[test]
