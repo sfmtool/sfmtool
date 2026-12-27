@@ -1883,7 +1883,8 @@ Two caveats remain, both named in the tests rather than left implicit:
   a value on an edge is in the bin above it, two images bin apart, values all
   equal (zeros among them) make one bin centred on them, a value that is not
   a number is in no bin, and an outlier sits alone in its bin; repeated clicks
-  step through a bin's images; on the seoul_bull ground truth `_v02` each of
+  step through a bin's images; the bins of the selected and the hovered image
+  are marked, and no others; on the seoul_bull ground truth `_v02` each of
   the eight varied components has a histogram of all 17 images whose dashed
   bounds leave out exactly the images its row counts past 2 sd, the focal's
   mapped back from `ln(1 + s)`, and the panel draws a named bin for each

@@ -1250,8 +1250,8 @@ exposure of one set relative to another is unknown. `edges` is one longer than
 `counts`. Over 400 images the first or last bin can be an end bin, which holds
 every value past that end and runs to the step past the farthest one, so it can
 be wider than the others, though the panel draws it as wide as they are. With
-the identity model `calibration` is `null` and `connected_sets` is empty. A camera whose vignetting was not kept has
-`kept` false and coefficients of zero.
+the identity model `calibration` is `null` and `connected_sets` is empty. A
+camera whose vignetting was not kept has `kept` false and coefficients of zero.
 
 `get_colour_records` pages as `list_camera_images` does: 50 rows by default, 500
 at most, and an `offset` past the end is an empty page. An image that is not

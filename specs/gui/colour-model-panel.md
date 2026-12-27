@@ -162,7 +162,8 @@ connected sets' order; the identity model's two lines and no row; the header and
 the cells; the order for each kind of heading, with the uncalibrated image last;
 one connected set at a time and the dropdown; a row's click, double-click and
 Ctrl double-click; a click on a bin that leaves the scroll alone, and a selection
-made elsewhere that moves it once; and a new version's figures. The histogram's
+made elsewhere that moves it once; the bins and rows of the selected and the
+hovered image, marked, and no others; and a new version's figures. The histogram's
 own tests, the end bins and the two marks among them, are in
 [histogram/tests.rs](../../crates/sfm-explorer/src/histogram/tests.rs). The
 dock's side is in
