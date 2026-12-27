@@ -260,9 +260,12 @@ The destination basename is the source image's basename (`Path(name).name`,
 dropping any subdirectory prefix).
 
 If two source images would collapse to the same destination basename
-(e.g., `cam0/img.jpg` and `cam1/img.jpg`), the command errors out. We never
-duplicate files; the duplicate-naming behavior in `ns-process-data`'s
-output is not replicated. The names are checked before anything is written.
+(e.g., `cam0/img.jpg` and `cam1/img.jpg`), the command errors out. Names that
+differ only in letter case count as the same on every file system, since a
+dataset that holds both cannot be copied to a file system that ignores letter
+case. We never duplicate files; the duplicate-naming behavior in
+`ns-process-data`'s output is not replicated. The names are checked before
+anything is written.
 
 Once each image is copied and its pyramid written, the command prints its line,
 `  [<done>/<total>] <image name>`. The exporter, `export_to_nerfstudio` in

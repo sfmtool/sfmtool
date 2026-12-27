@@ -227,8 +227,8 @@ def export_to_nerfstudio(
     A full panorama, a camera with lens distortion, or one whose images carry a radial
     correction or rolling-shutter rates, is refused with ``ValueError`` before
     any file is written: each frame's lens is an undistorted pinhole. So are two
-    images with the same file name, and an ``output_dir`` that is not missing or
-    empty, so no existing file is replaced.
+    images whose file names are the same or differ only in letter case, and an
+    ``output_dir`` that is not missing or empty, so no existing file is replaced.
 
     ``progress``, a :class:`sfmtool.progress.Progress`, receives for each
     image a phase named by the image, in which the image is copied into
@@ -267,14 +267,16 @@ def export_to_nerfstudio(
     image_names = recon.image_names
     basenames = [Path(name).name for name in image_names]
 
-    seen: dict[str, int] = {}
-    for i, basename in enumerate(basenames):
-        if basename in seen:
+    # Names that differ only in letter case are one file on some file systems.
+    seen: dict[str, str] = {}
+    for name, basename in zip(image_names, basenames):
+        other = seen.setdefault(basename.casefold(), name)
+        if other != name:
             raise ValueError(
-                f"Duplicate destination filename {basename!r} from images "
-                f"#{seen[basename]} and #{i}."
+                f"Duplicate destination filename {basename!r}: the file names of "
+                f"images {other!r} and {name!r} are the same or differ only in "
+                "letter case. Nothing was written."
             )
-        seen[basename] = i
 
     output_dir = Path(output_dir)
     require_new_or_empty_directory(

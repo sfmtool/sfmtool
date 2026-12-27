@@ -81,7 +81,8 @@ A picture's subdirectory is its image's directory relative to the deepest
 directory that holds all the images of the reconstruction. Its file name is the
 image's stem with `.png`. In a directory where two images have the same stem,
 compared without regard to letter case, every picture keeps the image's
-extension before `.png`.
+extension before `.png`. Directories whose names differ only in letter case
+count as one directory here.
 
 Two images whose names differ only in letter case have one picture path on a
 file system that does not tell letter case apart. The first is drawn and the

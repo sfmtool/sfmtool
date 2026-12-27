@@ -523,16 +523,18 @@ class TestOutputDirectoryIsNewOrEmpty:
             export_to_nerfstudio(recon, out, num_downscales=1)
         assert file_bytes(out) == finished
 
+    @pytest.mark.parametrize("second", ["b/x.jpg", "b/X.JPG"])
     def test_two_images_of_one_file_name_are_refused_before_writing(
-        self, pinhole_sfmr_17_images, tmp_path
+        self, pinhole_sfmr_17_images, tmp_path, second
     ):
-        """The refusal leaves no directory, which the next run would refuse."""
+        """Names that differ only in letter case too, on every file system. The
+        refusal leaves no directory, which the next run would refuse."""
         from sfmtool._to_nerfstudio import export_to_nerfstudio
 
         recon = SfmrReconstruction.load(pinhole_sfmr_17_images)
         recon = recon.subset_by_image_indices(np.arange(2, dtype=np.uint32))
-        recon = recon.clone_with_changes(image_names=["a/x.jpg", "b/x.jpg"])
-        with pytest.raises(ValueError, match="Duplicate destination filename 'x.jpg'"):
+        recon = recon.clone_with_changes(image_names=["a/x.jpg", second])
+        with pytest.raises(ValueError, match=f"images 'a/x.jpg' and '{second}' are"):
             export_to_nerfstudio(recon, tmp_path / "ns")
         assert not (tmp_path / "ns").exists()
 

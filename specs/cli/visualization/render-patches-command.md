@@ -149,10 +149,17 @@ same march.
 
 ## Output
 
-One image per rendered frame, named `<image-stem>_<mode>.png`. The image's full
-relative path is preserved with `/` replaced by `__`, so per-sensor rig frames
-with the same basename (e.g. `fisheye_left/frame_05` and
-`fisheye_right/frame_05`) do not collide.
+One image per rendered frame, named `<image-stem>_<mode>.png`. The stem is the
+image's full relative path without its extension, with `/` replaced by `__`, so
+per-sensor rig frames with the same basename (e.g. `fisheye_left/frame_05` and
+`fisheye_right/frame_05`) have different names.
+
+When two images of the reconstruction would still share a name, such as
+`p/a.jpg`, `p/a.png` and `p__a.jpg`, every render is written in a subdirectory
+instead, `<DIR>/p/a.jpg_wire.png`, by the rule `sfm heatmap` follows
+([When two images would share a file](heatmap-command.md#when-two-images-would-share-a-file)).
+All the images of the reconstruction decide it, also with `--images`, so an
+image's file has the same name whichever images are rendered.
 
 As each image's file is written the command prints its line,
 `  images/frame_05.jpg: 812 patches -> images__frame_05_wire.png`, and at the
@@ -160,7 +167,8 @@ end `Rendered <n> image(s) to: <dir>`. The renderer, `render_patches` in
 [`_patch_renderer.py`](../../../src/sfmtool/visualization/_patch_renderer.py),
 reports into the `sfmtool.progress.Progress` it is given
 ([python-progress.md](../../python-progress.md)): a phase per image, named by
-the image and noting `<n> patches -> <file name>` once the file is written,
+the image and noting `<n> patches -> <file>`, the file's path relative to
+`<DIR>`, once the file is written,
 with the image's surface render nested under it, and after each image a
 count of the `images` rendered. The command prints each such note from its
 `on_event` handler. Cancelling the `Progress` stops the render at the next

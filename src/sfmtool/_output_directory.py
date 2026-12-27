@@ -1,7 +1,7 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Checks of the output path a person gives a command, made before it does any work.
+"""Checks of the output path a person gives a command, most made before it does any work.
 
 ``output_file_problem`` and ``output_directory_path_problem`` say why nothing can
 be written at a path. The others are for a command that writes several files into
@@ -9,7 +9,8 @@ a directory, and check that it holds nothing the command could replace. A
 directory that is missing or empty holds nothing to replace, whichever way its
 path is spelled (a link, another letter case), so they look at what a directory
 holds. ``require_files_absent`` compares files only to mark an input in its
-message.
+message. ``WrittenFiles`` is used while a command writes, to keep it from
+replacing a file of its own.
 
 Each check resolves the path first: on Linux ``new/../out`` is missing while
 ``new`` is, until the command makes ``new``, and then names ``out``. A link at an
@@ -116,6 +117,36 @@ def output_directory_path_problem(path: Path) -> str | None:
     if name := _refused_name(path):
         return f"cannot be made: the system refuses the name {name}"
     return None
+
+
+class WrittenFiles:
+    """The files one run of a command has written, so that it writes no second
+    file over one of them.
+
+    For a command whose output directory may hold files that a run replaces, and
+    whose output names can differ only in letter case. The file system decides
+    whether two such names are one file, since that depends on the directory and
+    not only on the platform.
+    """
+
+    def __init__(self):
+        self._by_name: dict[str, list[Path]] = {}
+
+    def _same_name(self, path: Path) -> list[Path]:
+        return self._by_name.setdefault(os.path.realpath(path).casefold(), [])
+
+    def require_not_written(self, path: Path, *, what: str) -> None:
+        """Raise ``ValueError`` when ``path`` is a file recorded by :meth:`add`.
+        ``what`` starts the message and names the file to write."""
+        if path.exists() and any(map(path.samefile, self._same_name(path))):
+            raise ValueError(
+                f"{what} would replace {path}, which this run wrote for an "
+                "image whose name differs only in letter case"
+            )
+
+    def add(self, path: Path) -> None:
+        """Record that the run wrote ``path``."""
+        self._same_name(path).append(path)
 
 
 def _held_names(directory: Path, limit: int) -> str:

@@ -141,7 +141,7 @@ def _print_mipmaps(report: dict) -> None:
 
 def image_files_to_sift_files(
     image_filename_list: list[str | Path],
-    feature_path: str | Path | None = None,
+    *,
     num_threads: int = -1,
     feature_tool: str | None = "colmap",
     feature_options: dict | None = None,
@@ -169,7 +169,6 @@ def image_files_to_sift_files(
 
     Args:
         image_filename_list: List of absolute paths to image files
-        feature_path: Optional directory to write .sift files to.
         num_threads: Number of threads for feature extraction (-1 uses all cores)
         feature_tool: Feature extraction tool: "colmap" (default) or "opencv"
         feature_options: Optional dict with tool-specific options.
@@ -201,8 +200,6 @@ def image_files_to_sift_files(
     )
 
     image_filename_list = [Path(p) for p in image_filename_list]
-    if feature_path:
-        feature_path = Path(feature_path)
 
     if feature_tool is None:
         feature_tool = "colmap"
@@ -222,11 +219,7 @@ def image_files_to_sift_files(
 
     feature_type = feature_type_for_tool(feature_tool, feature_options)
 
-    if feature_path:
-        sift_filename_list = [
-            feature_path / (p.name + ".sift") for p in image_filename_list
-        ]
-    elif feature_prefix_dir:
+    if feature_prefix_dir:
         sift_filename_list = [
             p.parent / feature_prefix_dir / (p.name + ".sift")
             for p in image_filename_list
@@ -317,7 +310,7 @@ def image_files_to_sift_files(
 
 def image_files_to_sift_files_opencv(
     image_filename_list: list[str | Path],
-    feature_path: str | Path | None = None,
+    *,
     num_threads: int = -1,
 ) -> list[Path]:
     """Extract and write SIFT features for a list of images using OpenCV.
@@ -326,7 +319,6 @@ def image_files_to_sift_files_opencv(
 
     Args:
         image_filename_list: List of absolute paths to image files
-        feature_path: Optional directory to write .sift files to
         num_threads: Number of threads for feature extraction (-1 uses all cores)
 
     Returns:
@@ -334,7 +326,6 @@ def image_files_to_sift_files_opencv(
     """
     return image_files_to_sift_files(
         image_filename_list=image_filename_list,
-        feature_path=feature_path,
         num_threads=num_threads,
         feature_tool="opencv",
     )

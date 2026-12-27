@@ -4,12 +4,12 @@
 """Epipolar geometry visualization command."""
 
 import os
-import posixpath
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import click
 
 from .._cli_utils import timed_command
+from .._filenames import picture_paths
 from .._output_directory import require_new_or_empty_directory
 from .._sequences import list_images
 from ._sfmr_path import check_sfmr_path
@@ -110,29 +110,6 @@ def _adjacent_pairs(
         pairs.extend(zip(names, names[1:]))
         pairs.append((names[-1], names[-2]))
     return pairs, alone
-
-
-def _picture_paths(image_names: list[str], pairs_dir: Path) -> dict[str, Path]:
-    """Where `--pairs-dir` writes the picture of each image.
-
-    An image's directory below the deepest directory that holds every image is
-    kept below `pairs_dir`. The file is `<stem>.png`, or `<file name>.png` for
-    every image of a directory in which two images have the same stem.
-    """
-    common = posixpath.commonpath([posixpath.dirname(name) for name in image_names])
-    by_directory: dict[PurePosixPath, list[str]] = {}
-    for name in image_names:
-        by_directory.setdefault(PurePosixPath(name).parent, []).append(name)
-
-    paths = {}
-    for directory, names in by_directory.items():
-        stems = {PurePosixPath(name).stem.casefold() for name in names}
-        keep_extension = len(stems) < len(names)
-        for name in names:
-            path = PurePosixPath(name)
-            file_name = path.name if keep_extension else path.stem
-            paths[name] = pairs_dir / directory.relative_to(common) / f"{file_name}.png"
-    return paths
 
 
 @click.command("epipolar")
@@ -344,11 +321,11 @@ def epipolar(
                 f"sequence: {list_images(alone)}"
             )
 
-        picture_paths = _picture_paths(image_names, pairs_dir)
+        pictures = picture_paths(image_names, lambda stem: f"{stem}.png")
         failed = 0
         for i, (image_name, neighbour) in enumerate(pairs):
             click.echo(f"\n[{i + 1}/{len(pairs)}] {image_name} with {neighbour}")
-            picture_path = picture_paths[image_name]
+            picture_path = pairs_dir / pictures[image_name]
             try:
                 # The directory was empty, so a file here is most likely the
                 # picture of an image whose name differs only in letter case.

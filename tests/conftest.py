@@ -282,6 +282,13 @@ def file_bytes(root: Path) -> dict[str, bytes]:
     }
 
 
+def ignores_letter_case(directory: Path) -> bool:
+    """Whether the file system of ``directory`` takes two names that differ only
+    in letter case for one."""
+    (directory / "case_probe").touch()
+    return (directory / "CASE_PROBE").exists()
+
+
 def link_directory(target: Path, link: Path) -> None:
     """A directory link at ``link``: a junction on Windows, which needs no
     privilege, and a symlink elsewhere."""
