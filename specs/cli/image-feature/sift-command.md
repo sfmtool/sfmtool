@@ -60,7 +60,7 @@ Exactly one of these is required:
 | Mode | Description |
 |------|-------------|
 | `--extract / -e` | Extract SIFT features from images, writing `.sift` files |
-| `--draw / -d <DIR>` | Draw SIFT features as ellipses on images, saving to `<DIR>` |
+| `--draw / -d <DIR>` | Draw SIFT features as ellipses on copies of the images, saved in `<DIR>` ([where each goes](#drawings)) |
 
 ## Options
 
@@ -187,9 +187,36 @@ The same refusals apply where [`sfm solve`](../reconstruction/solve-command.md),
 features; for `sfm to-colmap-db` the settings are its `.sfmr`'s record. In tool
 mode outside a workspace, the tool's version 2 defaults name a new folder.
 
-`--draw <DIR>` writes `<DIR>/<name>` for each image. An image whose `.sift` file
-is missing is reported as an error and the command continues with the next
-image.
+## Drawings
+
+`--draw <DIR>` writes one drawing per image, under the image's own file name.
+The images of one directory are drawn at `<DIR>/<name>`. Images of several
+directories are drawn at `<DIR>/<subdir>/<name>`, where `<subdir>` is the
+image's directory relative to the deepest directory that holds all the images,
+so `images/walk1/frame_01.jpg` and `images/walk2/frame_01.jpg` give
+`<DIR>/walk1/frame_01.jpg` and `<DIR>/walk2/frame_01.jpg`, and an image in that
+deepest directory itself is drawn at `<DIR>/<name>`. Images on different Windows
+drives or network shares share no directory, so `<subdir>` is then the whole
+directory, starting with the drive letter, or with `UNC`, the server and the
+share.
+
+- **No drawing replaces an image.** When a drawing's path is that of one of the
+  images, as when `<DIR>` is the images' own directory, the command errors
+  before it draws anything.
+- **No drawing replaces another of the same run.** Two images whose paths
+  differ only in letter case can share a drawing's path when `<DIR>` is on a
+  file system that ignores letter case. The first is drawn, and the other is
+  reported as an error.
+- **Drawings of an earlier run are left out.** When `<DIR>` is inside a
+  directory of `PATHS`, as with `sfm sift --draw ./sift_viz` in a workspace,
+  the search for images also finds the files in `<DIR>`. Those with no `.sift`
+  file are taken to be drawings of an earlier run: they are not used, a drawing
+  can replace them, and the command prints how many there were. So a second run
+  writes the same paths as the first. This does not apply when `PATHS`
+  names `<DIR>` or something in it, or when no other image is found.
+
+An image whose `.sift` file is missing is reported as an error and the command
+continues with the next image.
 
 ## Extraction-orchestration pipelining
 

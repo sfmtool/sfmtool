@@ -11,14 +11,66 @@ import click
 
 from .._cli_utils import timed_command
 from .._path_summary import summarize_path_list
-from .._filenames import expand_paths
+from .._filenames import expand_paths, group_by_directory
 from .._sfmtool.reconstruction import RangeExpr
 from .._workspace import load_workspace_config
 from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
 from ._range_options import parse_image_selection, range_option, resolve_list_images
-from ..sift.file import get_used_features_from_reconstruction
+from ..sift.file import (
+    get_sift_path_for_image,
+    get_used_features_from_reconstruction,
+)
 from ..sift.extract import SiftExtractionError, image_files_to_sift_files
 from ..sift.draw import draw_sift_features
+
+
+def _file_key(path: Path) -> str:
+    """The real path of `path` without regard to letter case, which every name
+    of one file shares, and which two files can share too."""
+    return os.path.realpath(path).casefold()
+
+
+def _same_file_among(path: Path, files: dict[str, list[Path]]) -> Path | None:
+    """The file of `files`, which are grouped by `_file_key`, that writing
+    `path` would replace, or None.
+
+    The file system decides whether two names that differ only in letter case
+    are one file, since that depends on the directory and not only on the
+    platform.
+    """
+    if not path.exists():
+        return None
+    for other in files.get(_file_key(path), []):
+        if other.exists() and path.samefile(other):
+            return other
+    return None
+
+
+def _drawing_paths(
+    filenames: list[Path], draw_output_dir: Path
+) -> list[tuple[Path, Path]]:
+    """Each image with the path its drawing is written to: its own name, under
+    its directory relative to the deepest directory that holds every image.
+
+    Raises a `click.UsageError` when a drawing would replace one of the images.
+    """
+    drawings = [
+        (image_path, draw_output_dir.joinpath(*parts, image_path.name))
+        for parts, image_paths in group_by_directory(filenames).items()
+        for image_path in image_paths
+    ]
+    images: dict[str, list[Path]] = {}
+    for image_path in filenames:
+        images.setdefault(_file_key(image_path), []).append(image_path)
+    for image_path, output_path in drawings:
+        replaced = _same_file_among(output_path, images)
+        if replaced is not None:
+            raise click.UsageError(
+                f"The drawing of {image_path} would replace the image {replaced}. "
+                "Nothing was drawn; give --draw a directory that does not hold "
+                "the images."
+            )
+    return drawings
 
 
 @click.command("sift")
@@ -37,7 +89,9 @@ from ..sift.draw import draw_sift_features
     "-d",
     "draw_output_dir",
     type=click.Path(),
-    help="Draw SIFT features with ellipses on images and save to this directory.",
+    help="Draw SIFT features with ellipses on copies of the images, in this "
+    "directory. Images of several directories are drawn in subdirectories named "
+    "as theirs are below the deepest directory that holds them all.",
 )
 @click.option(
     "--filter-sfm",
@@ -218,11 +272,47 @@ def sift(
 
             filter_recon = SfmrReconstruction.load(filter_sfm_path)
 
-        for image_path in filenames:
-            image_basename = image_path.name
-            output_path = draw_output_dir / image_basename
+        # A search of a directory that holds the output directory also finds the
+        # drawings of an earlier run, which have no `.sift` file. Keeping them
+        # would change the deepest directory that holds the images, and with it
+        # where the drawings go.
+        output_root = Path(os.path.realpath(draw_output_dir))
 
+        def in_output_dir(path):
+            return Path(os.path.realpath(path)).is_relative_to(output_root)
+
+        if paths and not any(in_output_dir(p) for p in paths):
+            kept = [
+                f
+                for f in filenames
+                if not in_output_dir(f)
+                or get_sift_path_for_image(
+                    f,
+                    feature_tool=tool,
+                    feature_options=feature_options,
+                    ignore_workspace=tool_from_cli,
+                ).exists()
+            ]
+            if kept and len(kept) < len(filenames):
+                click.echo(
+                    f"Left out {len(filenames) - len(kept)} image(s) in "
+                    f"{draw_output_dir} that have no .sift file"
+                )
+                filenames = kept
+
+        drawn: dict[str, list[Path]] = {}
+        for image_path, output_path in _drawing_paths(filenames, draw_output_dir):
             try:
+                earlier = _same_file_among(output_path, drawn)
+                if earlier is not None:
+                    click.echo(
+                        f"Error: {image_path} was not drawn: its drawing would "
+                        f"replace {earlier}, drawn from another image whose path "
+                        "differs only in letter case",
+                        err=True,
+                    )
+                    continue
+
                 feature_indices = None
                 if filter_recon:
                     feature_indices = get_used_features_from_reconstruction(
@@ -230,7 +320,7 @@ def sift(
                     )
                     if len(feature_indices) == 0:
                         click.echo(
-                            f"Warning: {image_basename} not found in reconstruction "
+                            f"Warning: {image_path} not found in reconstruction "
                             f"or has no features used",
                             err=True,
                         )
@@ -243,6 +333,7 @@ def sift(
                     feature_options=feature_options,
                     ignore_workspace=tool_from_cli,
                 )
+                drawn.setdefault(_file_key(output_path), []).append(output_path)
             except FileNotFoundError as e:
                 click.echo(f"Error: {e}", err=True)
             except Exception as e:
