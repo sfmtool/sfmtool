@@ -10,7 +10,7 @@ import click
 
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from .._cli_utils import timed_command
-from ._range_options import echo_drawings_left_out
+from ._range_options import echo_left_out
 
 
 @click.group("camrig")
@@ -104,8 +104,9 @@ def create(
     Scans the images matched by IMAGE_PATTERN — a .camrig image pattern
     (globs and/or %d-style frame fields) resolved relative to the OUTPUT_FILE
     directory and stored verbatim in the rig, which matches no drawing of
-    `sfm sift --draw` — and writes a one-camera
-    .camrig. Intrinsics come from pycolmap EXIF inference unless overridden.
+    `sfm sift --draw`, and no image of another workspace below that directory
+    unless it names the workspace's directory before its first wildcard — and
+    writes a one-camera .camrig. Intrinsics come from pycolmap EXIF inference unless overridden.
     The command fails if the matched images are inconsistent (mixed
     resolutions, mixed inferred models, varying focal lengths) so the caller
     can narrow the pattern and build separate rigs.
@@ -143,7 +144,7 @@ def create(
     focal = cam_params.get("focal_length_x", cam_params.get("focal_length"))
     click.echo(f"Wrote {summary['output_file']}")
     click.echo(f"  images:   {summary['image_count']}")
-    echo_drawings_left_out(summary["drawings_left_out"], _echo_indented)
+    echo_left_out(summary["left_out"], _echo_indented)
     click.echo(f"  pattern:  {summary['pattern']}")
     click.echo(f"  camera:   {cam['model']} {cam['width']}x{cam['height']}")
     if focal is not None:
@@ -338,7 +339,7 @@ def _echo_rig_config_summary(summary: dict) -> None:
             f"({sensor['image_count']} images, {camera['model']} "
             f"{camera['width']}x{camera['height']})"
         )
-    echo_drawings_left_out(summary["drawings_left_out"], _echo_indented)
+    echo_left_out(summary["left_out"], _echo_indented)
     for index, sensor in enumerate(summary["sensors"]):
         if sensor["camera_inferred_from"] is not None:
             click.echo(

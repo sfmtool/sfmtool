@@ -87,7 +87,8 @@ list, and a slice after the name (`'walk1[:30]'`) takes part of the list by
 position. A list replaces `PATHS` (images or a `.sfmr`), and giving both is an
 error; the workspace is the one found from the current directory, and only the
 list's members that are image files, without the drawings that `sfm sift
---draw` writes, are used, in the list's order. They are
+--draw` writes and the images of a
+[nested workspace](../../workspace/workspace.md#nested-workspaces), are used, in the list's order. They are
 then sorted into sequences as image paths are. The rules and errors are in [the
 shared `-r/--range` option](../README.md#the-shared--r--range-option).
 

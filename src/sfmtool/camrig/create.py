@@ -19,8 +19,8 @@ from collections.abc import Collection
 from pathlib import Path
 
 from ..camera.cameras import _CAMERA_PARAM_NAMES
-from .._filenames import all_drawings_message
-from .pattern import match_pattern_and_drawings
+from .._filenames import LeftOut
+from .pattern import match_pattern_and_left_out
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 
 # EXIF-inferred focal lengths may differ by at most this fraction across the
@@ -71,11 +71,11 @@ def normalize_pattern(pattern: str) -> str:
 
 def find_images(
     rig_root: Path, pattern: str, images: Collection[Path] = ()
-) -> tuple[list[str], int]:
+) -> tuple[list[str], LeftOut]:
     """Match `pattern` under `rig_root`, returning sorted POSIX-relative paths,
-    and how many drawings of `sfm sift --draw` were left out of them. A file
-    named as a drawing is matched when `images`, the resolved paths of files
-    already used as images, holds it.
+    and what was left out of them: the drawings of `sfm sift --draw` and the
+    images of nested workspaces. One of those is matched when `images`, the
+    resolved paths of files already used as images, holds it.
 
     `pattern` is interpreted with the shared `.camrig` pattern semantics, so a
     frame field matches a number only as printf writes it with the field and
@@ -85,11 +85,11 @@ def find_images(
     must identify exactly the sensor's images.
     """
     rig_root = Path(rig_root).resolve()
-    matches, drawings = match_pattern_and_drawings(rig_root, pattern, images)
-    if drawings and not matches:
+    matches, left_out = match_pattern_and_left_out(rig_root, pattern, images)
+    if left_out and not matches:
         raise CamrigCreateError(
-            all_drawings_message(
-                drawings, f"that pattern {pattern!r} matches under {rig_root}"
+            left_out.nothing_else_message(
+                f"that pattern {pattern!r} matches under {rig_root}"
             )
         )
     if not matches:
@@ -106,7 +106,7 @@ def find_images(
             "Narrow the pattern (e.g. add an extension like '*.jpg') so it "
             "matches only this sensor's images."
         )
-    return [p.relative_to(rig_root).as_posix() for p in matches], drawings
+    return [p.relative_to(rig_root).as_posix() for p in matches], left_out
 
 
 def _check_resolution_consistency(
@@ -312,9 +312,8 @@ def build_camrig_from_images(
     `image_pattern` is a `.camrig` image pattern (globs and/or `%d`-style
     frame fields) resolved relative to `output_file`'s directory (the rig
     root) and is stored verbatim as the sensor's image pattern. Returns a
-    summary dict with `output_file`, `image_count`, `drawings_left_out` (the
-    drawings of `sfm sift --draw` the pattern would match), `pattern`, `name`,
-    and `camera`. Raises `CamrigCreateError` on any failure.
+    summary dict with `output_file`, `image_count`, `left_out` (the `LeftOut`
+    of what else the pattern would match), `pattern`, `name`, and `camera`. Raises `CamrigCreateError` on any failure.
     """
     import numpy as np
 
@@ -351,7 +350,7 @@ def build_camrig_from_images(
 
     target_resolution = parse_resolution(resolution) if resolution else None
 
-    rel_paths, drawings = find_images(rig_root, pattern)
+    rel_paths, left_out = find_images(rig_root, pattern)
     abs_paths = [rig_root / rel for rel in rel_paths]
 
     if params is not None:
@@ -387,7 +386,7 @@ def build_camrig_from_images(
     return {
         "output_file": output_file,
         "image_count": len(rel_paths),
-        "drawings_left_out": drawings,
+        "left_out": left_out,
         "pattern": pattern,
         "name": rig_name,
         "camera": camera,

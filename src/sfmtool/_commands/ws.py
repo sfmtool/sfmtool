@@ -193,8 +193,9 @@ def mipmaps(paths, check, prune):
     encoded at the JPEG qualities of the workspace's mipmap_options. The
     command makes the mipmap of each out-of-core photograph among the images
     under PATHS (the .png, .jpg, .jpeg, .tif, .tiff and .bmp files sfm sift
-    takes, without the drawings of sfm sift --draw) whose mip level files are
-    missing or stale. A photograph in core is read no further than its header.
+    takes, without the drawings of sfm sift --draw and the images of
+    workspaces nested below PATHS) whose mip level files are missing or stale.
+    A photograph in core is read no further than its header.
 
     --check reports instead, writing nothing: the out-of-core photographs
     whose mipmaps are missing or stale, and the files --prune would delete.
@@ -203,7 +204,9 @@ def mipmaps(paths, check, prune):
     mipmap directory that mirrors PATHS: mip level files whose photograph no
     longer exists, is in core or has changed, those of a quality
     or gamma the workspace no longer sets, and temporary files a build left
-    over an hour ago. It deletes nothing else, and enters no link.
+    over an hour ago. It deletes nothing else, and enters no link. The mipmap
+    directory of a workspace nested below PATHS is listed and not searched;
+    name that workspace to prune it.
 
     Example usage:
 
@@ -213,7 +216,6 @@ def mipmaps(paths, check, prune):
 
         sfm ws mipmaps --prune .
     """
-    from .._filenames import drawings_left_out_line
     from ..workspace import PHOTOGRAPH_EXTENSIONS
     from ._range_options import find_images
     from ..photographs import PhotographCache, check_mipmaps, prune_mipmaps
@@ -245,9 +247,8 @@ def mipmaps(paths, check, prune):
                         images, progress=progress
                     )
                 lines, failed = build_lines(report)
-            if found.drawings_left_out:
-                # After the count of the images.
-                lines.insert(1, drawings_left_out_line(found.drawings_left_out))
+            # After the count of the images.
+            lines[1:1] = found.left_out.lines()
     except InterruptedError, KeyboardInterrupt:
         raise click.ClickException(
             "The run was stopped. What it made or deleted before it stopped stays."
@@ -324,6 +325,9 @@ def prune_lines(report: dict) -> tuple[list[str], list[str]]:
     if report["links"]:
         lines.append("Links, not entered:")
         lines.extend(f"  {shown_path(p)}" for p in report["links"])
+    if report["nested_workspaces"]:
+        lines.append("Nested workspaces, not searched; name one to prune it:")
+        lines.extend(f"  {shown_path(p)}" for p in report["nested_workspaces"])
     failed = [f"{shown_path(p)}: {why}" for p, why in report["failed"]]
     failed.extend(
         f"{shown_path(p)} is in no workspace, so there is nothing to prune"

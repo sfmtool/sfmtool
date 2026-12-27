@@ -46,14 +46,16 @@ For a build and a check, each path that is a directory is expanded as
 recursively, skipping every
 directory named `.sfm-mipmaps` and the
 [drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw`
-writes), and a path that is a file is taken as it is,
+writes and the images of each
+[nested workspace](../../workspace/workspace.md#nested-workspaces)), and a path that is a file is taken as it is,
 so the two commands read the same images under the same paths, each once
 however many of the paths name it. A line under the count of the images says
-how many drawings were left out. A path with
+how many drawings were left out, and another how many nested workspaces'
+images. A path with
 no image under it is a usage error. Each photograph belongs to the workspace
-found by the upward search from it, so a path whose tree holds a nested
-workspace reaches that workspace's photographs, whose mipmaps are under the
-nested workspace's own mipmap directory.
+found by the upward search from it, and its mipmap is under that workspace's
+own mipmap directory. The mipmaps of a nested workspace are made by a run that
+is given its directory.
 
 Each photograph's header and its workspace's `mipmap_options` are read
 first, and a photograph in core is read no further: one outside every
@@ -95,9 +97,10 @@ mipmap directory that mirrors it: under `<root>/.sfm-mipmaps/<path relative
 to root>` when that is a directory, and the files beside it whose names are
 the path's file name followed by `-mip` (a photograph's mip level files) or
 those of a build's temporary files. A path need not exist, so the path of a
-deleted photograph or directory finds the files it left. A path that is a
-directory also searches the whole mipmap directory of each workspace nested
-below it. A path in no workspace and with no workspace below it has nothing
+deleted photograph or directory finds the files it left. The mipmap directory
+of a workspace nested below a path is not searched, as its photographs are not
+by a build or a check, unless another path is in that workspace; the prune
+lists each such workspace. A path in no workspace has nothing
 to prune and is a warning.
 
 A file found there is judged by its name first. A name that is not a mip
@@ -215,7 +218,8 @@ Kept 4 mip level file(s).
 ```
 
 or `No orphan file: nothing was deleted.`, then `Links, not entered:` with
-each link when there is one. A file that could not be judged or deleted, and
+each link when there is one, and `Nested workspaces, not searched; name one to
+prune it:` with each of those. A file that could not be judged or deleted, and
 a path in no workspace, is a warning on standard error, and the command then
 exits with an error.
 
@@ -306,7 +310,8 @@ orphans and a dry run deletes nothing. A current `-mip0` of a 1600 x 1
 photograph, which is in core, is an orphan. Further tests: in a workspace without
 the object the files at quality 90 are orphans and those at 95 kept; a path
 searches only its mirror, a directory's and a deleted photograph's; a path in no workspace; an invalid
-object searches nothing; a nested workspace's files; a junction (Windows) or
+object searches nothing; a nested workspace, searched only when it is a path of
+its own; a junction (Windows) or
 symbolic link (elsewhere) in a mipmap directory, or a mipmap directory that is
 one, is not entered and what it leads to stays; a symbolic link to a file is
 not deleted (Unix); the last check before a delete refuses a file whose

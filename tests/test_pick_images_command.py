@@ -140,7 +140,7 @@ def _files(workspace: Path) -> set[str]:
 
 def _resolve(workspace: Path, name: str) -> list[str]:
     lists = NamedImageLists.read(workspace)
-    return [m.path for m in lists.resolve(name)]
+    return [m.path for m in lists.resolve(name)[0]]
 
 
 # The walk's figures of the report's `times`, which add up to its

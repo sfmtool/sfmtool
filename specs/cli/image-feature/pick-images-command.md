@@ -40,9 +40,10 @@ sfm pick-images [PATHS...] [OPTIONS...]
 folders are expanded recursively and keep the files ending in `.png`, `.jpg`,
 `.jpeg`, `.tif`, `.tiff` or `.bmp` (in any letter case), and an image that
 `PATHS` names more than once is used once. The
-[drawings](sift-command.md#drawings) that `sfm sift --draw` writes are left
-out of a folder and of a named image list, and the command prints how many
-under the sequences. When omitted, the
+[drawings](sift-command.md#drawings) that `sfm sift --draw` writes and the
+images of a [nested workspace](../../workspace/workspace.md#nested-workspaces)
+are left out of a folder and of a named image list, and the command prints how
+many of each under the sequences. When omitted, the
 current directory is used.
 The command needs a workspace, found by the upward search from the images'
 common parent ([workspace.md § Workspace Discovery](../../workspace/workspace.md#workspace-discovery)),

@@ -26,13 +26,16 @@
 //! [`photograph_files`] holds the rule for which files are photographs by
 //! their name: the extensions, [`PHOTOGRAPH_EXTENSIONS`], the drawings of `sfm
 //! sift --draw`, which no search takes, [`is_sift_drawing_file_name`], and the
-//! two together, [`is_photograph_file_name`].
+//! two together, [`is_photograph_file_name`]. [`nested`] holds the rule for the
+//! files a search leaves to a workspace below the directory it searches:
+//! [`nested_workspace_of`] and [`nested_workspace_of_match`].
 
 pub mod cache;
 pub mod feature_options;
 pub mod marker;
 pub mod mipmap_options;
 pub mod named_image_lists;
+pub mod nested;
 pub mod photograph_files;
 pub mod upgrade;
 
@@ -57,9 +60,10 @@ pub use mipmap_options::{
 pub use named_image_lists::{
     is_named_image_list_name, split_named_image_list_value, DuplicateMatch, NamedImageList,
     NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageListSliceError,
-    NamedImageLists, NamedImageListsError, NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION,
-    WORKSPACE_FILE_NAME,
+    NamedImageLists, NamedImageListsError, NestedWorkspaceFile, ResolvedNamedImageList,
+    NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION, WORKSPACE_FILE_NAME,
 };
+pub use nested::{nested_workspace_of, nested_workspace_of_match};
 pub use photograph_files::{
     has_photograph_extension, is_photograph_file_name, is_sift_drawing_file_name,
     PHOTOGRAPH_EXTENSIONS,

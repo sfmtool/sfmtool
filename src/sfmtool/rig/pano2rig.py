@@ -16,8 +16,7 @@ import numpy as np
 
 from .._filenames import (
     FoundFiles,
-    all_drawings_message,
-    drawings_left_out_line,
+    LeftOut,
     leave_out_drawings,
 )
 from .._sfmtool.fileio import image_dimensions, read_image_rgb, write_image_rgb
@@ -148,7 +147,8 @@ def find_panorama_images(input_dir: Path) -> FoundFiles:
     (`sfmtool.workspace.image_name_order`), so panoramas numbered past their
     zero padding keep their sequence and the frame numbers
     `convert_panoramas` gives them follow it. The drawings of `sfm sift
-    --draw` are left out and counted.
+    --draw` are left out and counted. No directory below `input_dir` is
+    searched, so no nested workspace is.
     """
     from ..workspace import PHOTOGRAPH_EXTENSIONS, image_name_order
 
@@ -159,7 +159,7 @@ def find_panorama_images(input_dir: Path) -> FoundFiles:
     ]
     images, drawings = leave_out_drawings(images)
     order = image_name_order([p.name for p in images])
-    return FoundFiles([images[i] for i in order], drawings)
+    return FoundFiles([images[i] for i in order], LeftOut(drawings))
 
 
 def convert_panoramas(
@@ -185,10 +185,8 @@ def convert_panoramas(
     """
     found = find_panorama_images(input_dir)
     pano_paths = found.paths
-    if found.drawings_left_out and not pano_paths:
-        raise ValueError(
-            all_drawings_message(found.drawings_left_out, f"in {input_dir}")
-        )
+    if found.left_out and not pano_paths:
+        raise ValueError(found.left_out.nothing_else_message(f"in {input_dir}"))
     if not pano_paths:
         raise ValueError(f"No panorama images found in {input_dir}")
 
@@ -206,8 +204,8 @@ def convert_panoramas(
     require_no_rig_output(
         output_dir, face_names, _PANO_CAMRIG_NAME, command="sfm pano2rig"
     )
-    if found.drawings_left_out:
-        click.echo(drawings_left_out_line(found.drawings_left_out))
+    for line in found.left_out.lines():
+        click.echo(line)
 
     # Create output directories
     face_dirs = []

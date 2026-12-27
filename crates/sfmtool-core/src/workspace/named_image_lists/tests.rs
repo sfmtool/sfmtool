@@ -372,7 +372,9 @@ fn resolve(
     narrow: Option<&str>,
 ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
     let narrow = narrow.map(range);
-    lists.resolve(name, narrow.as_ref(), &Progress::none())
+    lists
+        .resolve(name, narrow.as_ref(), &Progress::none())
+        .map(|resolved| resolved.members)
 }
 
 #[test]
@@ -665,7 +667,7 @@ fn names_resolve_without_files_and_files_resolve_without_names() {
         "other/frame_00001.jpg",
         "rig/cam0/frame_00001.jpg",
     ];
-    let members = lists.resolve_in_names("rig", &names, None).unwrap();
+    let members = lists.resolve_in_names("rig", &names, None).unwrap().members;
     assert_eq!(
         paths(&members),
         ["rig/cam0/frame_00001.jpg", "rig/cam1/frame_00002.jpg"]
@@ -853,7 +855,12 @@ fn a_file_another_entry_takes_is_no_padding_miss() {
     );
     let names = ["f/a_1.jpg", "f/a_01.jpg"];
     assert_eq!(
-        paths(&lists.resolve_in_names("both", &names, None).unwrap()),
+        paths(
+            &lists
+                .resolve_in_names("both", &names, None)
+                .unwrap()
+                .members
+        ),
         ["f/a_1.jpg", "f/a_01.jpg"]
     );
 }
@@ -929,7 +936,10 @@ fn literal_entries_are_looked_up_by_their_exact_name() {
         ]
         .map(String::from),
     );
-    let members = lists.resolve_in_names("picked", &names, None).unwrap();
+    let members = lists
+        .resolve_in_names("picked", &names, None)
+        .unwrap()
+        .members;
     assert_eq!(paths(&members), expected);
 }
 
@@ -1469,4 +1479,71 @@ fn no_pattern_matches_a_file_in_the_mipmap_directory() {
     assert_eq!(paths(&members), ["images/IMG_0001.jpg"]);
     let e = resolve(&lists, "named", None).unwrap_err();
     assert!(e.to_string().ends_with("matches no image"), "{e}");
+}
+
+/// A pattern takes a nested workspace's files only when it names the
+/// workspace's directory, against the files and against a reconstruction's
+/// names alike; the list says which files it left.
+#[test]
+fn a_wildcard_does_not_lead_into_a_nested_workspace() {
+    let dir = workspace();
+    let files = [
+        "a/f_1.jpg",
+        "a/f_2.jpg",
+        "a/pin/images/f_1.jpg",
+        "a/pin/images/f_2.jpg",
+        // No member's number, and a padding the entries' field does not
+        // write, are nested files' own affair.
+        "a/pin/images/f_003.jpg",
+        "a/pin/images/f_99999999999999999999.jpg",
+    ];
+    for path in files.iter().chain(&["a/pin/.sfm-workspace.json"]) {
+        touch(dir.path(), path);
+    }
+    let lists = write_lists(
+        dir.path(),
+        r#"{"all": [{"pattern": "**/f_%d.jpg"}],
+            "wild": [{"pattern": "a/*/images/f_%d.jpg"}],
+            "named": [{"pattern": "a/pin/**/f_1.jpg"}],
+            "both": [{"pattern": "a/*/images/*_1.jpg"}, {"pattern": "a/pin/images/f_1.jpg"}],
+            "other_miss": [{"pattern": "*/f_%d.jpg"}]}"#,
+    );
+    let one_way = |name: &str, narrow: Option<&RangeExpr>| {
+        let on_disk = lists.resolve(name, narrow, &Progress::none());
+        let in_names = lists.resolve_in_names(name, &files, narrow);
+        match (on_disk, in_names) {
+            (Ok(a), Ok(b)) => {
+                assert_eq!(a, b);
+                Ok(a)
+            }
+            (Err(a), Err(b)) => {
+                assert_eq!(a.to_string(), b.to_string());
+                Err(a.to_string())
+            }
+            (a, b) => panic!("{a:?} on disk and {b:?} in the names"),
+        }
+    };
+    let nested = |path: &str| NestedWorkspaceFile {
+        path: path.to_string(),
+        workspace: "a/pin".to_string(),
+    };
+
+    let all = one_way("all", None).unwrap();
+    assert_eq!(paths(&all.members), &files[..2]);
+    assert_eq!(all.nested, [nested(files[2]), nested(files[3])]);
+    let narrowed = one_way("all", Some(&range("2"))).unwrap();
+    assert_eq!(narrowed.nested, [nested(files[3])]);
+
+    let e = one_way("wild", None).unwrap_err();
+    assert!(
+        e.contains("list 'wild' matches 2 file(s), all in nested workspaces, such as 'a/pin'"),
+        "{e}"
+    );
+
+    for name in ["named", "both"] {
+        let named = one_way(name, None).unwrap();
+        assert_eq!(paths(&named.members), [files[2]], "{name}");
+        assert_eq!(named.nested, [], "{name}");
+    }
+    assert_eq!(one_way("other_miss", None).unwrap().nested, []);
 }

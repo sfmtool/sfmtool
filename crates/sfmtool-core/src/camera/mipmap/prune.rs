@@ -72,12 +72,18 @@ pub struct MipmapPruneReport {
     pub failed: Vec<(PathBuf, String)>,
     /// Paths in no workspace, which have no mipmap directory to prune.
     pub outside_workspaces: Vec<PathBuf>,
+    /// The workspaces nested below a path that is a directory, whose mipmap
+    /// directories were not searched, without the ones that another path is
+    /// in. The search does not go below one, so a workspace nested in it is
+    /// not listed.
+    pub nested_workspaces: Vec<PathBuf>,
 }
 
 /// Delete the orphan files of the mipmap directories that hold the mipmaps of
 /// the photographs under `paths`: the part of the enclosing workspace's
-/// mipmap directory that mirrors each path, and the whole mipmap directory of
-/// each workspace nested below a path that is a directory.
+/// mipmap directory that mirrors each path. A workspace nested below a path has
+/// a mipmap directory of its own, which is not searched, as a search for
+/// photographs leaves its images out; the report lists it.
 ///
 /// A file there is an **orphan** when its name is a mip level file's and its
 /// quality or gamma is not the one the workspace's `mipmap_options` give its level,
@@ -129,10 +135,15 @@ pub fn prune_mipmaps(
     // Each workspace root, with the parts of its mipmap directory to search,
     // relative to it ("" is the whole directory).
     let mut scopes: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+    let mut nested = BTreeSet::new();
     for path in paths {
         progress.check_cancel()?;
-        find_scopes(path, &mut scopes, &mut report, progress)?;
+        find_scopes(path, &mut scopes, &mut nested, &mut report, progress)?;
     }
+    report.nested_workspaces = nested
+        .into_iter()
+        .filter(|root| !scopes.contains_key(root))
+        .collect();
 
     let mut candidates: Vec<(PathBuf, MipmapOptions, PathBuf)> = Vec::new();
     for (root, parts) in &scopes {
@@ -212,11 +223,13 @@ fn real_dir(path: &Path) -> Result<bool, Linked> {
     }
 }
 
-/// The parts of mipmap directories that hold the mipmaps of the photographs
-/// under `path`, added to `scopes`.
+/// The part of a mipmap directory that holds the mipmaps of the photographs
+/// under `path`, added to `scopes`, and the workspaces nested below `path`,
+/// added to `nested`.
 fn find_scopes(
     path: &Path,
     scopes: &mut BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    nested: &mut BTreeSet<PathBuf>,
     report: &mut MipmapPruneReport,
     progress: &Progress<'_>,
 ) -> Result<(), Cancelled> {
@@ -227,9 +240,7 @@ fn find_scopes(
             return Ok(());
         }
     };
-    let mut found = false;
     if let Some(root) = find_workspace_for_path(&absolute) {
-        found = true;
         let relative = absolute.strip_prefix(&root).ok().filter(|relative| {
             relative
                 .components()
@@ -244,27 +255,21 @@ fn find_scopes(
                 "it leads out of its workspace through `..`; give it without".to_string(),
             ));
         }
+    } else {
+        report.outside_workspaces.push(path.to_path_buf());
     }
     if matches!(real_dir(&absolute), Ok(true)) {
-        let mut nested = Vec::new();
-        nested_workspaces(&absolute, &mut nested, report, progress)?;
-        for root in nested {
-            found = true;
-            scopes.entry(root).or_default().insert(PathBuf::new());
-        }
-    }
-    if !found {
-        report.outside_workspaces.push(path.to_path_buf());
+        nested_workspaces(&absolute, nested, report, progress)?;
     }
     Ok(())
 }
 
-/// Every workspace root strictly below `dir`, not entering a link or a
-/// mipmap directory. `progress` is asked before each directory is listed
+/// The workspace roots strictly below `dir`, added to `out`, not entering one,
+/// a link or a mipmap directory. `progress` is asked before each directory is listed
 /// whether to stop, since a large tree takes long to walk.
 fn nested_workspaces(
     dir: &Path,
-    out: &mut Vec<PathBuf>,
+    out: &mut BTreeSet<PathBuf>,
     report: &mut MipmapPruneReport,
     progress: &Progress<'_>,
 ) -> Result<(), Cancelled> {
@@ -287,9 +292,10 @@ fn nested_workspaces(
         }
         let path = entry.path();
         if path.join(WORKSPACE_FILE_NAME).is_file() {
-            out.push(path.clone());
+            out.insert(path);
+        } else {
+            nested_workspaces(&path, out, report, progress)?;
         }
-        nested_workspaces(&path, out, report, progress)?;
     }
     Ok(())
 }

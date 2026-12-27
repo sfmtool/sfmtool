@@ -13,6 +13,8 @@ _EXPECTED_FUNCTIONS = (
     "image_name_order",
     "is_named_image_list_name",
     "is_sift_drawing_file_name",
+    "nested_workspace_of",
+    "nested_workspace_of_match",
     "new_workspace_mipmap_options",
     "number_from_filename",
     "read_mipmap_options",

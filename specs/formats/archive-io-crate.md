@@ -72,6 +72,8 @@ pub const WORKSPACE_MARKER: &str = ".sfm-workspace.json";
 pub fn resolve_workspace_dir(file: &Path, relative_path: &str, absolute_path: &str)
     -> Option<PathBuf>;
 pub fn find_workspace_for_path(path: &Path) -> Option<PathBuf>;  // the upward search
+pub fn nested_workspace_of(dir: &Path, searched: &Path) -> Option<PathBuf>;
+                                                              // a workspace below `searched`
 
 // The rule an image name obeys (src/image_name.rs): the reason one is refused,
 // and the first refused name of a list with its index; and the first name of
@@ -200,6 +202,14 @@ finds the directory its parent would. Commands use it, through
 `sfmtool_core::workspace` and the `sfmtool.workspace` binding, to find the
 workspace of an input path that records none, so a recorded file and an input
 path find their workspace by one rule.
+
+**A search tells another workspace's files by the same marker.**
+`nested_workspace_of` gives the nearest workspace root at or above a directory
+and strictly below the directory being searched, or `None`. It compares the two
+paths as written, since the search made one from the other, and reads the
+filesystem once per directory between them. The searches for photographs leave
+the files of such a workspace out
+([workspace.md § Nested workspaces](../workspace/workspace.md#nested-workspaces)).
 
 **An entry is decompressed into a buffer of its known size.** Each zstd frame
 `zstd_compress` writes records its decompressed size in its header, and a

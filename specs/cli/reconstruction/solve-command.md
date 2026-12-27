@@ -124,7 +124,8 @@ workspace file and sfmtool 0.4.1, the last release that upgrades it
 With `-r NAME` and no `PATHS`, the images are the members of that named image
 list of the workspace found from the current directory, in the list's order,
 keeping only the members that are image files, without the drawings that
-`sfm sift --draw` writes; a range given with the name
+`sfm sift --draw` writes and the images of a
+[nested workspace](../../workspace/workspace.md#nested-workspaces); a range given with the name
 narrows the list, and a slice after the name takes part of it by position, in
 the slice's order (`-r 'walk1_sharp[:30]'` is its first 30 images). Giving image paths as well is an error, and the list's
 workspace is the solve's workspace. A list given with a `.matches` file
@@ -164,7 +165,7 @@ involves one of them; the kept images stay in the file's order.
   The list is read from the workspace the `.matches` file resolves to, not
   the one found from the current directory, and resolved as it is without a
   `.matches` file: its members that are image files and not drawings of
-  `sfm sift --draw`, in the list's order, narrowed first by a range given beside the name, then sliced. Each of the
+  `sfm sift --draw` nor images of a nested workspace, in the list's order, narrowed first by a range given beside the name, then sliced. Each of the
   file's images, named by its workspace-relative path, is kept when it is
   among the images that leaves. So a slice counts positions in the list:
   `-r 'walk1_sharp[:30]'` is the same 30 images with the `.matches` file as

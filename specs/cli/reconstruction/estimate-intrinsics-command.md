@@ -145,10 +145,12 @@ the same resolution
   images. The list is read from the workspace the `.matches` file resolves
   to, with its range, its slice and the photograph extension test
   (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`) applied to the list's members, and
-  the drawings of `sfm sift --draw` left out of them, before the file's images are matched
+  the drawings of `sfm sift --draw` and the images of a
+  [nested workspace](../../workspace/workspace.md#nested-workspaces) left out of
+  them, before the file's images are matched
   against them, so `'NAME[:30]'` is the same 30 images here as in
   `sfm solve`. The list's images the file does not hold are ignored, and
-  their count is printed on stderr, as is that of the drawings left out, so `--json` stays parseable.
+  their count is printed on stderr, as is that of the images left out, so `--json` stays parseable.
 - A selection that keeps none of the file's images, a malformed value and a
   name the workspace does not define are errors, with the messages `sfm solve`
   gives.

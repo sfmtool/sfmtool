@@ -11,7 +11,7 @@ import click
 from .._cli_utils import timed_command
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import (
-    echo_drawings_left_out,
+    echo_left_out,
     find_images,
     parse_image_selection,
     range_option,
@@ -301,7 +301,7 @@ def match(
         list_images = resolve_list_images(selection, extensions=extensions)
         absolute_paths = [Path(os.path.normpath(p)) for p in list_images.paths]
         workspace_dir = list_images.workspace_dir
-        left_out = list_images.drawings_left_out
+        left_out = list_images.left_out
     else:
         numbers = None
         if range_expr:
@@ -311,7 +311,7 @@ def match(
 
         paths = [Path(p) for p in paths]
         found = find_images(paths, extensions=extensions, numbers=numbers)
-        filenames, left_out = found.paths, found.drawings_left_out
+        filenames, left_out = found.paths, found.left_out
         if not filenames:
             raise click.UsageError("No image files found in the provided paths.")
 
@@ -322,7 +322,7 @@ def match(
 
     from ..feature_match._run import _run_matching
 
-    echo_drawings_left_out(left_out)
+    echo_left_out(left_out)
     try:
         _run_matching(
             absolute_paths,

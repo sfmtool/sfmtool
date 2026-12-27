@@ -96,6 +96,15 @@ platform. `photos/dsc_0042.jpg` does not match a file listed as
 `photos/DSC_0042.JPG`, on Windows and macOS as on Linux, so a list selects the
 same images wherever it is resolved.
 
+**Nested workspaces.** A file in a workspace nested in this one belongs to that
+workspace, and is a member only when an entry's pattern names the nested
+workspace's directory in its segments before the first wildcard or frame field:
+`pin/images/*.jpg` takes the images of the workspace `pin`, and `**/*.jpg` does
+not ([workspace.md § Nested workspaces](workspace.md#nested-workspaces)). The
+files left out this way are no duplicate and no padding error, and the
+resolver returns them beside the members. A list that matches no other file is
+an error saying so.
+
 **Order.** Entry order, then within an entry by frame number, then by
 workspace-relative path among files of the same frame number (the sensors of
 one rig frame). An entry with no frame field orders its files by
@@ -140,7 +149,7 @@ first by a range when one is given, and reduced to what the command uses:
   [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings)
   ([the commands](#the-commands)), so `walk1[:30]` is 30
   images whenever the list has 30, even when its patterns also match
-  drawings and files that are not images. `sfm solve` with a `.matches` file, and
+  drawings, a nested workspace's images and files that are not images. `sfm solve` with a `.matches` file, and
   `sfm estimate-intrinsics`, take the same array, resolved in the file's
   workspace, and then keep the images the slice selects that the file holds, so
   `walk1[:30]` means the same 30 images with or without the file and is fewer
@@ -389,7 +398,8 @@ They use only the members that are image files, by the same extension test
 their directory expansion applies, and skip the rest. Every command that takes
 a list leaves the
 [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings)
-out of it, before the slice, and prints how many. `sfm analyze --metrics`,
+out of it, before the slice, and prints how many, as it does for the images the
+resolver left to a nested workspace. `sfm analyze --metrics`,
 `sfm panorama`, `sfm to-colmap-bin` and `sfm to-nerfstudio` resolve a list with
 `resolve_in_names` against the reconstruction's image names, in the
 reconstruction's workspace. A name given with a range is resolved with the
@@ -447,7 +457,7 @@ impl NamedImageLists {
         name: &str,
         narrow: Option<&RangeExpr>,
         progress: &Progress,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError>;
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError>;
 
     /// Against the workspace-relative image names a reconstruction records.
     pub fn resolve_in_names<S: AsRef<str>>(
@@ -455,7 +465,7 @@ impl NamedImageLists {
         name: &str,
         image_names: &[S],
         narrow: Option<&RangeExpr>,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError>;
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError>;
 
     /// The items `slice` keeps of `items`, the images a command takes from
     /// the list `name` (already resolved and narrowed by `narrow`), in the
@@ -492,6 +502,16 @@ pub struct NamedImageListMember {
     pub path: String,       // workspace-relative, forward slashes
     pub entry: usize,       // the entry that matched it, from 0
     pub frame: Option<i64>, // None for an entry without a frame field
+}
+
+pub struct ResolvedNamedImageList {
+    pub members: Vec<NamedImageListMember>,
+    pub nested: Vec<NestedWorkspaceFile>, // left to a nested workspace
+}
+
+pub struct NestedWorkspaceFile {
+    pub path: String,      // both workspace-relative, forward slashes
+    pub workspace: String,
 }
 
 /// Python's `[start:stop:step]`; each part `None` when left empty, and the
@@ -538,8 +558,11 @@ must sit beside the workspace that search finds; `read` refuses a directory
 with no `.sfm-workspace.json` in it. The two resolvers return the same
 member type because a command on image directories and a command on a
 reconstruction ask the same question of different candidates: the
-reconstruction's names are resolved without touching the filesystem, so a list
-works where the image files are absent. Narrowing is an argument of the
+reconstruction's names are resolved without looking for the images, so a list
+works where the image files are absent. Only the `.sfm-workspace.json` of a
+nested workspace is looked up for either, so that a list holds the same images
+for both. The files left to one are returned rather than dropped, because the
+command, which alone knows which of them are images, prints how many. Narrowing is an argument of the
 resolver, not a step after it, so that the frame-field check and the empty
 check see the narrowed list.
 
@@ -563,7 +586,8 @@ list `write_lists` was given that the file already defines), `UnknownList`
 `DuplicateMatches` (with every file two entries match), `FramePadding` (with
 every entry that leaves out files only by the padding of their number, and
 those files), `FrameNumberTooLarge` (a frame field that captured a number
-beyond `i64`), `NoMatch`,
+beyond `i64`), `NoMatch`, `OnlyInNestedWorkspaces` (with the number of files
+matched and the first one's workspace),
 `NarrowedToNothing` (with the narrowing range), `SlicedToNothing` (with the
 narrowing range, the slice and the number of items it was given) and
 `Cancelled`.
@@ -591,8 +615,8 @@ use sfmtool_core::workspace::NamedImageLists;
 use sfmtool_core::progress::Progress;
 
 if let Some(lists) = NamedImageLists::read(workspace_root)? {
-    let members = lists.resolve("walk1_sharp", None, &Progress::none())?;
-    let paths: Vec<&str> = members.iter().map(|m| m.path.as_str()).collect();
+    let resolved = lists.resolve("walk1_sharp", None, &Progress::none())?;
+    let paths: Vec<&str> = resolved.members.iter().map(|m| m.path.as_str()).collect();
 }
 ```
 
@@ -604,8 +628,9 @@ has no lists file), the `path`, `workspace_dir` and `names` properties,
 `len()` and `in`, `resolve(name, narrow=None, progress=None)` and
 `resolve_in_names(name, image_names, narrow=None)`, and
 `slice_members(name, slice, items, narrow=None)`, which takes a list of any
-objects. Both resolvers return a list of `NamedImageListMember`, with `path`,
-`entry` and `frame`. `narrow` is a `sfmtool.reconstruction.RangeExpr`, and
+objects. Both resolvers return a tuple: a list of `NamedImageListMember`, with
+`path`, `entry` and `frame`, and a list of `(path, workspace)` pairs, the files
+left to a nested workspace. `narrow` is a `sfmtool.reconstruction.RangeExpr`, and
 `progress` a `sfmtool.progress.Progress` that receives a count of the
 directory entries read, in the unit `entries`, after each directory listed;
 cancelling it, or Ctrl+C, stops the walk before the next directory. The

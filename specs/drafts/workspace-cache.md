@@ -935,8 +935,8 @@ paths name photographs, and an index is of a set of images and not of one path.
   names, which `sfm ws upgrade` reads of each one too (`read_sfmr_image_names` in
   [`plan.rs`](../../crates/sfmtool-core/src/workspace/upgrade/plan.rs)), and the
   metadata of the `.sift` files of those images. It loads no reconstruction.
-- **`.sfm-mipmaps/`.** It deletes the orphans, by calling `prune_mipmaps` over the
-  whole workspace. The rule for mipmaps stays as it is: an orphan is judged by its
+- **`.sfm-mipmaps/`.** It deletes the orphans, by calling `prune_mipmaps` over each
+  of those workspaces, since it searches a nested one only when it is given. The rule for mipmaps stays as it is: an orphan is judged by its
   photograph, and whether a reconstruction uses the photograph plays no part.
   `sfm ws mipmaps --prune` stays for a part of a workspace.
 - **Temporary files** that a killed build left in the two new directories go when they

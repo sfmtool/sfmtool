@@ -86,14 +86,14 @@ def test_resolve_against_the_filesystem(workspace):
     _write_lists(workspace, _LISTS)
     lists = NamedImageLists.read(workspace)
 
-    walk = lists.resolve("walk1_sharp")
+    walk, _ = lists.resolve("walk1_sharp")
     assert [m.path for m in walk] == [
         f"frames/walk1_{i:04d}.jpg" for i in (1, 2, 3, 18, 19, 20)
     ]
     assert [m.frame for m in walk] == [1, 2, 3, 18, 19, 20]
     assert {m.entry for m in walk} == {0}
 
-    rig = lists.resolve("rig_sharp")
+    rig, _ = lists.resolve("rig_sharp")
     assert [m.path for m in rig] == [
         "rig/cam0/frame_00002.jpg",
         "rig/cam1/frame_00002.jpg",
@@ -101,7 +101,7 @@ def test_resolve_against_the_filesystem(workspace):
         "rig/cam1/frame_00004.jpg",
     ]
 
-    hero = lists.resolve("hero_shots")
+    hero, _ = lists.resolve("hero_shots")
     assert [(m.path, m.entry, m.frame) for m in hero] == [
         ("photos/DSC_0057.JPG", 0, None),
         ("photos/DSC_0042.JPG", 1, None),
@@ -111,7 +111,7 @@ def test_resolve_against_the_filesystem(workspace):
 def test_resolve_narrowed_by_a_range(workspace):
     _write_lists(workspace, _LISTS)
     lists = NamedImageLists.read(workspace)
-    narrowed = lists.resolve("walk1_sharp", narrow=RangeExpr("2-19"))
+    narrowed, _ = lists.resolve("walk1_sharp", narrow=RangeExpr("2-19"))
     assert [m.frame for m in narrowed] == [2, 3, 18, 19]
     with pytest.raises(ValueError, match="entry 1 cannot be narrowed"):
         lists.resolve("hero_shots", narrow=RangeExpr("1"))
@@ -132,13 +132,13 @@ def test_resolve_in_names(workspace):
         "rig/cam0/frame_00003.jpg",
         "rig/cam9/frame_00002.jpg",
     ]
-    members = lists.resolve_in_names("rig_sharp", names)
+    members, _ = lists.resolve_in_names("rig_sharp", names)
     assert [m.path for m in members] == [
         "rig/cam9/frame_00002.jpg",
         "rig/cam0/frame_00004.jpg",
         "rig/cam1/frame_00004.jpg",
     ]
-    members = lists.resolve_in_names("rig_sharp", names, narrow=RangeExpr("4"))
+    members, _ = lists.resolve_in_names("rig_sharp", names, narrow=RangeExpr("4"))
     assert [m.frame for m in members] == [4, 4]
     with pytest.raises(ValueError, match="matches no image"):
         lists.resolve_in_names("walk1_sharp", names)
@@ -319,7 +319,7 @@ def test_split_named_image_list_value():
 def test_slice_members_slices_members_and_paths(workspace):
     _write_lists(workspace, _LISTS)
     lists = NamedImageLists.read(workspace)
-    members = lists.resolve("walk1_sharp")
+    members, _ = lists.resolve("walk1_sharp")
     assert [m.frame for m in members] == [1, 2, 3, 18, 19, 20]
     kept = lists.slice_members("walk1_sharp", NamedImageListSlice(start=-2), members)
     assert [m.frame for m in kept] == [19, 20]
@@ -329,7 +329,7 @@ def test_slice_members_slices_members_and_paths(workspace):
     assert [m.frame for m in backward] == [20, 18, 2]
     # By position after narrowing, whatever the frame numbers.
     narrow = RangeExpr("2-19")
-    narrowed = lists.resolve("walk1_sharp", narrow=narrow)
+    narrowed, _ = lists.resolve("walk1_sharp", narrow=narrow)
     kept = lists.slice_members(
         "walk1_sharp", NamedImageListSlice(1, 3), narrowed, narrow=narrow
     )
@@ -344,7 +344,7 @@ def test_slice_members_slices_members_and_paths(workspace):
 def test_slice_members_that_keep_nothing_raise(workspace):
     _write_lists(workspace, _LISTS)
     lists = NamedImageLists.read(workspace)
-    members = lists.resolve("walk1_sharp")
+    members, _ = lists.resolve("walk1_sharp")
     with pytest.raises(ValueError) as e:
         lists.slice_members("walk1_sharp", NamedImageListSlice(start=40), members)
     assert str(e.value) == (
@@ -373,8 +373,8 @@ def test_write_lists_creates_appends_and_resolves(workspace):
     assert path == workspace / NAMED_IMAGE_LISTS_FILE_NAME
     lists = NamedImageLists.read(workspace)
     assert lists.names == ["walk1_picked", "hero"]
-    assert [m.frame for m in lists.resolve("walk1_picked")] == [1, 2, 3, 10]
-    assert [m.path for m in lists.resolve("hero")] == ["photos/DSC_0042.JPG"]
+    assert [m.frame for m in lists.resolve("walk1_picked")[0]] == [1, 2, 3, 10]
+    assert [m.path for m in lists.resolve("hero")[0]] == ["photos/DSC_0042.JPG"]
     # A new range is written as `str(RangeExpr)` writes it.
     assert '"range": "1-3,10"' in path.read_text()
 
@@ -394,7 +394,7 @@ def test_write_lists_keeps_existing_lists_and_their_range_text(workspace):
     )
     lists = NamedImageLists.read(workspace)
     assert lists.names == ["walk1_sharp", "rig_sharp", "hero_shots", "extra"]
-    assert [m.path for m in lists.resolve("rig_sharp")] == [
+    assert [m.path for m in lists.resolve("rig_sharp")[0]] == [
         "rig/cam0/frame_00001.jpg",
         "rig/cam0/frame_00002.jpg",
     ]

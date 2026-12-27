@@ -22,7 +22,7 @@ from ..workspace import (
     is_sift_drawing_file_name,
 )
 from ._range_options import (
-    echo_drawings_left_out,
+    echo_left_out,
     find_images,
     parse_image_selection,
     range_option,
@@ -165,7 +165,7 @@ def sift(
     if selection.list_name is not None:
         listed = resolve_list_images(selection, extensions=extensions)
         filenames = listed.paths
-        left_out = listed.drawings_left_out
+        left_out = listed.left_out
         given = f"Given {selection.describe_list()}"
     else:
         # Default to the current directory when no paths are given
@@ -191,7 +191,7 @@ def sift(
         # Convert any directories into lists of image paths for processing
         found = find_images(paths, extensions=extensions, numbers=numbers)
         filenames = found.paths
-        left_out = found.drawings_left_out
+        left_out = found.left_out
         given = f"Given {len(paths)} path(s) to process"
 
     # Validate we have files to process
@@ -260,7 +260,7 @@ def sift(
     if extract_flag:
         click.echo(f"{given}, expanded to {len(filenames)} filename(s):")
         click.echo(textwrap.indent(summarize_path_list(filenames), "  "))
-        echo_drawings_left_out(left_out)
+        echo_left_out(left_out)
 
         try:
             image_files_to_sift_files(
@@ -280,7 +280,7 @@ def sift(
             raise click.ClickException(f"Could not create {draw_output_dir}: {e}")
 
         click.echo(f"{given}, expanded to {len(filenames)} filename(s)")
-        echo_drawings_left_out(left_out)
+        echo_left_out(left_out)
 
         # Load reconstruction once if --filter-sfm was specified
         filter_recon = None

@@ -60,7 +60,9 @@ pub use read_version::{
 };
 pub use sensor_pose::{validate_sensor_quaternions, validate_sensor_translations};
 pub use stored_camera::{convert_former_camera, validate_stored_cameras};
-pub use workspace::{find_workspace_for_path, resolve_workspace_dir, WORKSPACE_MARKER};
+pub use workspace::{
+    find_workspace_for_path, nested_workspace_of, resolve_workspace_dir, WORKSPACE_MARKER,
+};
 
 /// Workspace contents configuration embedded in archive metadata.
 ///

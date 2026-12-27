@@ -454,7 +454,8 @@ The pattern does two things:
    different sensors must not match the same file. Which files of the root
    directory are images at all is the workspace's rule and not the pattern's:
    a workspace also holds files that are named like images and are not ones,
-   such as reduced copies of its photographs and drawings of their features
+   such as reduced copies of its photographs and drawings of their features,
+   and it can hold another workspace, whose images a wildcard does not reach
    ([workspace.md § Which files are photographs](../workspace/workspace.md#which-files-are-photographs)).
 2. **Frame grouping.** Images from different sensors captured at the same
    instant make up one rig **frame**; their relative pose is fixed by the

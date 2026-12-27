@@ -14,7 +14,7 @@ from .._output_directory import output_directory_path_problem
 from .._sfmtool.reconstruction import RangeExpr
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import (
-    echo_drawings_left_out,
+    echo_left_out,
     find_images,
     matches_image_filter,
     parse_image_selection,
@@ -330,7 +330,7 @@ def solve(
         list_images = resolve_list_images(selection, extensions=extensions)
         absolute_paths = [Path(os.path.normpath(p)) for p in list_images.paths]
         workspace_dir = list_images.workspace_dir
-        left_out = list_images.drawings_left_out
+        left_out = list_images.left_out
     else:
         paths = [Path(p) for p in paths]
 
@@ -339,7 +339,7 @@ def solve(
             numbers = RangeExpr(range_expr)
 
         found = find_images(paths, extensions=extensions, numbers=numbers)
-        filenames, left_out = found.paths, found.drawings_left_out
+        filenames, left_out = found.paths, found.left_out
 
         if not filenames:
             raise click.UsageError(
@@ -350,7 +350,7 @@ def solve(
 
         workspace_dir = deduce_workspace({p.parent for p in absolute_paths})
 
-    echo_drawings_left_out(left_out)
+    echo_left_out(left_out)
     if seq_overlap:
         try:
             _run_sequential_overlap_sfm(

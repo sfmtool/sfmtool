@@ -681,8 +681,8 @@ fn read_photographs(
 /// of the photographs under `paths`.
 ///
 /// Each path, a photograph or a directory, existing or not, searches the part
-/// of its workspace's mipmap directory that mirrors it, and a directory also
-/// the whole mipmap directory of each workspace nested below it. A file there
+/// of its workspace's mipmap directory that mirrors it. The mipmap directory of
+/// a workspace nested below a path is not searched, and is listed. A file there
 /// is an orphan when its name is a mip level file's and the workspace's
 /// ``mipmap_options`` give its level another quality or gamma, its photograph
 /// no longer exists, is in core or is too large, the photograph's mipmap is
@@ -708,8 +708,10 @@ fn read_photographs(
 ///     ``other_files``, the files whose names are not a mip level file's,
 ///     left as they are; ``links``, the links met and not entered;
 ///     ``failed``, ``(path, why)`` pairs of what could not be searched,
-///     judged or deleted, nothing of which is deleted; and
-///     ``outside_workspaces``, the paths in no workspace.
+///     judged or deleted, nothing of which is deleted;
+///     ``outside_workspaces``, the paths in no workspace; and
+///     ``nested_workspaces``, the workspaces nested below a path that no path
+///     is in, whose mipmap directories were not searched.
 ///
 /// Raises:
 ///     KeyboardInterrupt: for Ctrl+C, which stops the prune; the files
@@ -743,6 +745,7 @@ fn prune_mipmaps_py(
     dict.set_item("links", report.links)?;
     dict.set_item("failed", pairs(py, report.failed)?)?;
     dict.set_item("outside_workspaces", report.outside_workspaces)?;
+    dict.set_item("nested_workspaces", report.nested_workspaces)?;
     Ok(dict.into_any().unbind())
 }
 

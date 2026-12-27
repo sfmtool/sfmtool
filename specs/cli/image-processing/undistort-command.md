@@ -90,6 +90,12 @@ show which files were added or changed since. The output is a workspace that
 other commands work in, so it can hold later solves, an edited
 `undistorted.sfmr` or added photographs.
 
+The default output is inside the source workspace, as a
+[nested workspace](../../workspace/workspace.md#nested-workspaces). A search of a
+source directory that holds it leaves its images out and says how many, and
+`sfm match <output>` or any other command given the output's own directory uses
+them.
+
 ### Files
 
 ```

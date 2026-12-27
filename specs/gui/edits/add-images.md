@@ -72,7 +72,9 @@ which is not a [drawing](../../cli/image-feature/sift-command.md#drawings) that
 `sfm sift --draw` writes (`f_9.sift.jpg`), whose name is an
 image name, and which the node does not hold, in the image name order
 (`compare_image_names`, so `f_9.jpg` comes before `f_10.jpg`). Subdirectories
-and other directories are not walked. The dialog does not say which files it
+and other directories are not walked, so a photograph of a
+[nested workspace](../../workspace/workspace.md#nested-workspaces) is listed only
+when the node already holds an image from its directory. The dialog does not say which files it
 leaves out. Listing reads each file's header for its
 size (`image_dimensions`) and decodes no pixel; the list is made when the
 dialog opens.

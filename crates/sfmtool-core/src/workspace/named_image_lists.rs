@@ -19,7 +19,7 @@ mod slice;
 mod walk;
 mod write;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -31,6 +31,7 @@ use sfmtool_camrig_format::{
 };
 use sfmtool_progress::Progress;
 
+use super::nested::nested_workspace_of_match;
 use json::Json;
 pub use slice::{split_named_image_list_value, NamedImageListSlice, NamedImageListSliceError};
 
@@ -184,6 +185,30 @@ pub struct NamedImageListMember {
     pub frame: Option<i64>,
 }
 
+/// A file an entry of a list matches and leaves to the workspace it is in,
+/// one nested in the list's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NestedWorkspaceFile {
+    /// The path of the file, relative to the list's workspace, with forward
+    /// slashes.
+    pub path: String,
+    /// The path of the nested workspace's root, relative and written the same
+    /// way.
+    pub workspace: String,
+}
+
+/// What a list resolves to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedNamedImageList {
+    /// The members, in the list's order.
+    pub members: Vec<NamedImageListMember>,
+    /// The files that are no members only because they are in a workspace
+    /// nested in the list's, which no pattern of the list names
+    /// ([`nested_workspace_of_match`]), each once, sorted by path. They need
+    /// not be image files, as the members need not.
+    pub nested: Vec<NestedWorkspaceFile>,
+}
+
 /// A file that two entries of one list match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateMatch {
@@ -275,6 +300,14 @@ pub enum NamedImageListsError {
     },
     /// The list matched no file.
     NoMatch { path: PathBuf, list: String },
+    /// Every file the list matched is in a workspace nested in the list's.
+    /// `workspace` is the first file's, relative to the list's.
+    OnlyInNestedWorkspaces {
+        path: PathBuf,
+        list: String,
+        files: usize,
+        workspace: String,
+    },
     /// The list matched files, and the narrowing range held the frame number
     /// of none of them. `range` is the narrowing range as written by
     /// `RangeExpr`'s `Display`.
@@ -454,6 +487,18 @@ impl fmt::Display for NamedImageListsError {
                 }
                 Ok(())
             }
+            Self::OnlyInNestedWorkspaces {
+                path,
+                list,
+                files,
+                workspace,
+            } => write!(
+                f,
+                "{}: list '{list}' matches {files} file(s), all in nested workspaces, such as \
+                 '{workspace}'. A pattern takes a nested workspace's files only when it names \
+                 the workspace's directory without a wildcard",
+                path.display()
+            ),
             Self::FrameNumberTooLarge {
                 path,
                 list,
@@ -618,6 +663,11 @@ impl NamedImageLists {
     /// entries match and a file an entry leaves out only because its number
     /// is padded otherwise than the entry's frame field writes it.
     ///
+    /// The files of a workspace nested in this one are no members, unless the
+    /// entry's pattern names the nested workspace's directory before its first
+    /// wildcard: they belong to that workspace. The result lists the ones an
+    /// entry matched, and a list that matched nothing else is an error.
+    ///
     /// The walk lists only the directories the patterns' segments lead into,
     /// and every directory below a `**`. It reports the directory entries it
     /// has read through `progress` and stops when `progress` is cancelled.
@@ -626,7 +676,7 @@ impl NamedImageLists {
         name: &str,
         narrow: Option<&RangeExpr>,
         progress: &Progress,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let list = self.list(name)?;
         self.check_narrowing(list, narrow)?;
         let mut walker = walk::Walker::new(&self.workspace_dir, progress);
@@ -652,6 +702,10 @@ impl NamedImageLists {
     /// rather than the filesystem: the names that are members, in the list's
     /// order. The image files need not exist.
     ///
+    /// Only the markers of nested workspaces are looked up on disk, so that a
+    /// list holds the same images here as in [`Self::resolve`]: an image in a
+    /// directory that is a nested workspace's now is no member.
+    ///
     /// `narrow` and the errors are as for [`Self::resolve`]; a list that
     /// matches none of the names is an error.
     pub fn resolve_in_names<S: AsRef<str>>(
@@ -659,7 +713,7 @@ impl NamedImageLists {
         name: &str,
         image_names: &[S],
         narrow: Option<&RangeExpr>,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let list = self.list(name)?;
         self.check_narrowing(list, narrow)?;
         let names: BTreeSet<&str> = image_names.iter().map(AsRef::as_ref).collect();
@@ -738,14 +792,17 @@ impl NamedImageLists {
     }
 
     /// The members of `list` among each entry's candidate paths, in the
-    /// list's order: entry order, then frame number, then path.
+    /// list's order: entry order, then frame number, then path; and the
+    /// candidates left to a nested workspace.
     fn members<'c, I: Iterator<Item = &'c str>>(
         &self,
         list: &NamedImageList,
         narrow: Option<&RangeExpr>,
         candidates: impl Fn(usize) -> I,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let mut members = Vec::new();
+        // The files left to a nested workspace, each with that workspace.
+        let mut nested: BTreeMap<String, String> = BTreeMap::new();
         let mut narrowed_away = false;
         let mut first_entry: BTreeMap<String, usize> = BTreeMap::new();
         let mut duplicates = Vec::new();
@@ -753,14 +810,28 @@ impl NamedImageLists {
         for (index, entry) in list.entries.iter().enumerate() {
             let mut taken: Vec<(Option<i64>, &str)> = Vec::new();
             let mut missed: Vec<String> = Vec::new();
+            // The nested workspace of each directory's files, for this entry's
+            // pattern, looked up on disk once.
+            let mut nested_of: HashMap<&str, Option<String>> = HashMap::new();
             for candidate in candidates(index) {
-                match entry.take(candidate) {
-                    Ok(Some(frame)) => taken.push((frame, candidate)),
-                    Ok(None) => {
-                        if entry.misses_by_padding(candidate) {
-                            missed.push(candidate.to_string());
-                        }
+                let taken_frame = entry.take(candidate);
+                if taken_frame == Ok(None) && !entry.misses_by_padding(candidate) {
+                    continue;
+                }
+                let directory = candidate.rsplit_once('/').map_or("", |(dir, _)| dir);
+                let workspace = nested_of
+                    .entry(directory)
+                    .or_insert_with(|| self.nested_workspace(entry, candidate));
+                if let Some(workspace) = workspace {
+                    let in_narrow = |frame| narrow.is_none_or(|range| range.contains(frame));
+                    if matches!(taken_frame, Ok(Some(frame)) if frame.is_none_or(in_narrow)) {
+                        nested.insert(candidate.to_string(), workspace.clone());
                     }
+                    continue;
+                }
+                match taken_frame {
+                    Ok(Some(frame)) => taken.push((frame, candidate)),
+                    Ok(None) => missed.push(candidate.to_string()),
                     Err(()) => {
                         return Err(NamedImageListsError::FrameNumberTooLarge {
                             path: self.path.clone(),
@@ -820,6 +891,19 @@ impl NamedImageLists {
                 duplicates,
             });
         }
+        // An entry that names a nested workspace takes the files another
+        // entry leaves to it.
+        nested.retain(|file, _| !first_entry.contains_key(file));
+        if members.is_empty() {
+            if let Some(workspace) = nested.values().next() {
+                return Err(NamedImageListsError::OnlyInNestedWorkspaces {
+                    path: self.path.clone(),
+                    list: list.name.clone(),
+                    files: nested.len(),
+                    workspace: workspace.clone(),
+                });
+            }
+        }
         if members.is_empty() && narrowed_away {
             return Err(NamedImageListsError::NarrowedToNothing {
                 path: self.path.clone(),
@@ -833,7 +917,23 @@ impl NamedImageLists {
                 list: list.name.clone(),
             });
         }
-        Ok(members)
+        Ok(ResolvedNamedImageList {
+            members,
+            nested: nested
+                .into_iter()
+                .map(|(path, workspace)| NestedWorkspaceFile { path, workspace })
+                .collect(),
+        })
+    }
+
+    /// The root, relative to this workspace, of the nested workspace that
+    /// keeps `entry` from taking the file at `relative_path`.
+    fn nested_workspace(&self, entry: &NamedImageListEntry, relative_path: &str) -> Option<String> {
+        let nested = nested_workspace_of_match(&self.workspace_dir, &entry.pattern, relative_path)?;
+        let depth = nested.strip_prefix(&self.workspace_dir).ok()?;
+        // The candidate's own spelling, which has forward slashes.
+        let segments = relative_path.split('/').take(depth.components().count());
+        Some(segments.collect::<Vec<_>>().join("/"))
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{find_workspace_for_path, find_workspace_from, WORKSPACE_MARKER};
+use super::{find_workspace_for_path, find_workspace_from, nested_workspace_of, WORKSPACE_MARKER};
 
 /// A temporary directory holding a workspace `ws` with an image
 /// `ws/images/a.jpg` and a directory `ws/sub`, and a directory `out` with no
@@ -134,4 +134,48 @@ fn an_absolute_path_needs_no_current_directory() {
         Some(ws.clone())
     );
     assert_eq!(find_workspace_from(Path::new("x.matches"), || None), None);
+}
+
+/// The nearest marker strictly below the searched directory, whatever is at or
+/// above that directory, agrees with the workspace the upward search gives.
+#[test]
+fn a_nested_workspace_is_one_strictly_below_the_searched_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    let inner = ws.join("images").join("inner");
+    let innermost = inner.join("a").join("innermost");
+    std::fs::create_dir_all(innermost.join("b")).unwrap();
+    for root in [&ws, &inner, &innermost] {
+        std::fs::write(root.join(WORKSPACE_MARKER), "{}").unwrap();
+    }
+
+    for searched in [dir.path(), &ws, &ws.join("images")] {
+        for (path, expected) in [
+            (inner.clone(), &inner),
+            (inner.join("a"), &inner),
+            (innermost.join("b"), &innermost),
+        ] {
+            assert_eq!(
+                nested_workspace_of(&path, searched).as_ref(),
+                Some(expected)
+            );
+            assert_eq!(find_workspace_for_path(&path).as_ref(), Some(expected));
+        }
+    }
+    assert_eq!(nested_workspace_of(&ws.join("images"), &ws), None);
+    assert_eq!(nested_workspace_of(&ws, &ws), None);
+    // The searched directory's own marker does not count, nor one above it.
+    assert_eq!(nested_workspace_of(&inner.join("a"), &inner), None);
+    assert_eq!(
+        nested_workspace_of(&inner.join("a"), &inner.join("a")),
+        None
+    );
+    // A `.` in either path is no difference; an unrelated directory is.
+    let dotted = ws.join(".").join("images").join("inner");
+    assert_eq!(
+        nested_workspace_of(&dotted, &ws.join(".")),
+        Some(inner.clone())
+    );
+    assert_eq!(nested_workspace_of(&inner, &dir.path().join("other")), None);
+    assert_eq!(nested_workspace_of(Path::new("x"), Path::new(".")), None);
 }

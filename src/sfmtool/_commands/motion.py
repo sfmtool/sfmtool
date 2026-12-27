@@ -10,7 +10,7 @@ import click
 from .._cli_utils import timed_command
 from .._sequences import sequences_of_files, skipped_images_message
 from ._range_options import (
-    echo_drawings_left_out,
+    echo_left_out,
     find_images,
     parse_image_selection,
     range_option,
@@ -162,7 +162,7 @@ def motion(
     )
     if outside:
         click.echo(skipped_images_message(outside))
-    echo_drawings_left_out(found.drawings_left_out)
+    echo_left_out(found.left_out)
 
     image_sequence_results: list[dict] = []
 

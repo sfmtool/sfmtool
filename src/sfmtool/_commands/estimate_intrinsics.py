@@ -516,8 +516,8 @@ def _covered_matches(
 def _resolved_images(names: list[str], workspace_dir: Path | None) -> set[Path]:
     """The resolved paths of the workspace-relative image `names`, which a
     pattern is matched against with `camrig.create.find_images`, so that it
-    finds the ones named as a drawing of `sfm sift --draw` too, as `sfm solve`
-    does for the images it is given; none when the `.matches` file resolves to
+    finds the ones named as a drawing of `sfm sift --draw` or in a nested
+    workspace too, as `sfm solve` does for the images it is given; none when the `.matches` file resolves to
     no workspace."""
     if workspace_dir is None:
         return set()
@@ -627,7 +627,7 @@ def _write_camrig(
     for candidate in candidates:
         try:
             stored_pattern = normalize_pattern(candidate)
-            found, _drawings = find_images(rig_root, stored_pattern, images)
+            found, _left_out = find_images(rig_root, stored_pattern, images)
         except CamrigCreateError as e:
             raise click.ClickException(
                 f"{e}\nPass --pattern to name the images this rig describes, "
@@ -909,7 +909,7 @@ def _finish_sequence(
     try:
         stored_pattern = normalize_pattern(run.camrig_pattern)
         images = _resolved_images(file_image_names, workspace_dir)
-        found, _drawings = find_images(rig_root, stored_pattern, images)
+        found, _left_out = find_images(rig_root, stored_pattern, images)
     except CamrigCreateError as e:
         run.reason = str(e)
         return

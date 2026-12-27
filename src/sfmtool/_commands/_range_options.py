@@ -42,13 +42,12 @@ import click
 
 from .._filenames import (
     FoundFiles,
-    all_drawings_message,
-    drawings_left_out_line,
+    LeftOut,
     find_files,
     has_extension,
     leave_out_drawings,
 )
-from ..workspace import number_from_filename
+from ..workspace import is_sift_drawing_file_name, number_from_filename
 
 if TYPE_CHECKING:
     from .._sfmtool.workspace import NamedImageLists, NamedImageListSlice
@@ -348,41 +347,51 @@ def find_images(
     numbers: Iterable[int] | None = None,
 ) -> FoundFiles:
     """The images of a command's path arguments: `find_files`, with a usage
-    error when the drawings of `sfm sift --draw` are all there is."""
+    error when the drawings of `sfm sift --draw` and the images of nested
+    workspaces are all there is."""
     found = find_files(paths, extensions=extensions, numbers=numbers)
-    if not found.paths and found.drawings_left_out:
+    if not found.paths and found.left_out:
         raise click.UsageError(
-            all_drawings_message(found.drawings_left_out, "in the provided directories")
+            found.left_out.nothing_else_message("in the provided directories")
         )
     return found
 
 
-def echo_drawings_left_out(count: int, echo: Callable[[str], None] = click.echo):
-    """Print how many drawings a search left out, when it left out any."""
-    if count:
-        echo(drawings_left_out_line(count))
+def echo_left_out(left_out: LeftOut, echo: Callable[[str], None] = click.echo):
+    """Print what a search left out, when it left out anything."""
+    for line in left_out.lines():
+        echo(line)
 
 
 @dataclass(frozen=True)
 class ListImages:
-    """The image files of a named image list, the workspace it is in, and how
-    many drawings of `sfm sift --draw` were left out of them."""
+    """The image files of a named image list, the workspace it is in, and what
+    was left out of them."""
 
     paths: list[Path]
     workspace_dir: Path
-    drawings_left_out: int = 0
+    left_out: LeftOut
 
 
-def _without_drawings(
-    lists, selection: ImageSelection, paths: list[str]
-) -> tuple[list[str], int]:
+def _leave_out(
+    lists,
+    selection: ImageSelection,
+    paths: list[str],
+    nested: list[tuple[str, str]],
+) -> tuple[list[str], LeftOut]:
     """`paths`, images of the selection's list, without the drawings of `sfm
-    sift --draw`, and how many were left out; an error when all are drawings."""
-    kept, left_out = leave_out_drawings(paths)
+    sift --draw`, and what the list leaves out: those, and `nested`, the images
+    its resolver left to nested workspaces, each with its workspace. An error
+    when that is all there is."""
+    kept, drawings = leave_out_drawings(paths)
+    left_out = LeftOut.of_nested(
+        (ws for path, ws in nested if not is_sift_drawing_file_name(path)),
+        drawings=drawings,
+    )
     if left_out and not kept:
         where = f"of {selection.describe_list()}"
         raise click.ClickException(
-            f"{lists.path}: {all_drawings_message(left_out, where)}"
+            f"{lists.path}: {left_out.nothing_else_message(where)}"
         )
     return kept, left_out
 
@@ -391,10 +400,10 @@ def _list_image_members(
     selection: ImageSelection,
     workspace_dir: Path,
     extensions: tuple[str, ...],
-) -> tuple["NamedImageLists", list[str], int]:
+) -> tuple["NamedImageLists", list[str], LeftOut]:
     """The workspace's lists, the workspace-relative paths of the images
-    `selection` takes from its list there, and how many drawings of `sfm sift
-    --draw` were left out of them.
+    `selection` takes from its list there, and what was left out of them: the
+    drawings of `sfm sift --draw`, and the images of nested workspaces.
 
     The images are the list's members, narrowed by the selection's range,
     that have one of `extensions` and are not drawings, in the list's order;
@@ -406,18 +415,19 @@ def _list_image_members(
     lists = _read_lists(workspace_dir, selection)
     narrow = _narrow(selection)
     try:
-        members = lists.resolve(name, narrow=narrow)
+        members, nested = lists.resolve(name, narrow=narrow)
     except (ValueError, OSError, InterruptedError) as e:
         raise _resolution_error(lists, selection, e)
 
     images = [m.path for m in members if has_extension(Path(m.path), extensions)]
-    if not images:
+    nested = [(p, ws) for p, ws in nested if has_extension(Path(p), extensions)]
+    if not images and not nested:
         raise click.ClickException(
             f"{lists.path}: none of the {len(members)} members of "
             f"{selection.describe_list()} is an image file "
             f"({', '.join(extensions)})."
         )
-    images, left_out = _without_drawings(lists, selection, images)
+    images, left_out = _leave_out(lists, selection, images, nested)
     return lists, _slice(lists, selection, narrow, images), left_out
 
 
@@ -433,7 +443,8 @@ def resolve_list_images(
     absolute paths, keeping only the members with one of `extensions`, as the
     command's own directory expansion does; the others are skipped without a
     word, as a directory listing skips them. The drawings of `sfm sift --draw`
-    are left out too, and the result counts them. A slice indexes the images
+    and the images of nested workspaces are left out too, and the result
+    counts them. A slice indexes the images
     that are left, and keeps them in the slice's order.
     """
     from ..workspace import find_workspace_for_path
@@ -448,7 +459,7 @@ def resolve_list_images(
     return ListImages(
         paths=[root / p for p in images],
         workspace_dir=root,
-        drawings_left_out=left_out,
+        left_out=left_out,
     )
 
 
@@ -469,8 +480,8 @@ def matches_image_filter(
     in the list, and the list's images the file does not hold are then
     ignored. Either way the kept images stay in the file's order, and keeping
     none is an error naming the range or the list and the file. `echo`
-    prints the count of the drawings left out of the list and of the list's
-    images the file does not hold.
+    prints what was left out of the list and the count of the list's images the
+    file does not hold.
     """
     from ..colmap.db_setup import MatchesImageFilter
 
@@ -500,7 +511,7 @@ def matches_image_filter(
         lists, images, left_out = _list_image_members(
             selection, workspace_dir, extensions
         )
-        echo_drawings_left_out(left_out, echo)
+        echo_left_out(left_out, echo)
         wanted = set(images)
         kept = [i for i, name in enumerate(image_names) if name in wanted]
         if not kept:
@@ -535,7 +546,8 @@ def reconstruction_list_indices(
     list. A slice indexes the members the reconstruction holds, in the list's
     order, before the indices are put in the reconstruction's order. A list
     holds no drawing of `sfm sift --draw` here either, so one that an earlier
-    solve took for an image is left out, and `echo` prints how many were.
+    solve took for an image is left out, as is an image of a workspace that is
+    nested in the reconstruction's, and `echo` prints how many were.
     """
     name = selection.list_name
     assert name is not None
@@ -546,11 +558,11 @@ def reconstruction_list_indices(
     narrow = _narrow(selection)
     image_names = list(recon.image_names)
     try:
-        members = lists.resolve_in_names(name, image_names, narrow=narrow)
+        members, nested = lists.resolve_in_names(name, image_names, narrow=narrow)
     except ValueError as e:
         raise _resolution_error(lists, selection, e)
-    paths, left_out = _without_drawings(lists, selection, [m.path for m in members])
-    echo_drawings_left_out(left_out, echo)
+    paths, left_out = _leave_out(lists, selection, [m.path for m in members], nested)
+    echo_left_out(left_out, echo)
     wanted = set(_slice(lists, selection, narrow, paths))
     return [i for i, image_name in enumerate(image_names) if image_name in wanted]
 

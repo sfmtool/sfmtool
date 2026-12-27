@@ -192,16 +192,18 @@ file. The others are skipped without a message, as a directory listing
 skips them, and a list none of whose members is an image file is an error
 naming the list. The
 [drawings that `sfm sift --draw` writes](image-feature/sift-command.md#drawings)
-are left out too, and the command prints how many; a list that holds only
-drawings is an error. A slice indexes the image files that are left, and the
+are left out too, and so are the images of a
+[nested workspace](../workspace/workspace.md#nested-workspaces) that a wildcard
+of the list reaches. The command prints how many of each; a list that holds
+nothing else is an error. A slice indexes the image files that are left, and the
 command takes them in the slice's order. `match`, `pick-images` and `solve` use
 the list's workspace as theirs.
 
 **`solve` with a `.matches` file.** A list given with a single `.matches` file
 keeps the file's images that are among the list's images, and the pairs
 between them; no matching runs again. The list is resolved in the workspace
-the `.matches` file resolves to, with the extension test, the drawings left
-out, the range and the slice applied as for image paths, so a slice counts
+the `.matches` file resolves to, with the extension test, the drawings and
+nested workspaces' images left out, the range and the slice applied as for image paths, so a slice counts
 positions in the list,
 not among the file's images. The images of the list the file does not hold
 are ignored, and the command prints how many; when the file holds none of
@@ -217,11 +219,13 @@ its `--json` output stays parseable
 `to-colmap-bin` and `to-nerfstudio`, the list is resolved in the
 reconstruction's workspace (the one its `.sfmr` resolves to on load),
 matched against the reconstruction's image names rather than the filesystem,
-so it works where the image files are absent. It selects the reconstruction's
+so it works where the image files are absent; only the markers of nested
+workspaces are looked up. It selects the reconstruction's
 images that are members, in the reconstruction's order; members the
 reconstruction does not hold are ignored, and it is an error, naming the list,
 when none are left. The drawings of `sfm sift --draw`, which a reconstruction
-holds when a solve was given them as images, are not members either, and the
+holds when a solve was given them as images, are not members either, nor are
+the images of a nested workspace that only a wildcard reaches, and the
 command prints how many it left out. A slice indexes the members the reconstruction holds, in
 the list's order, and the images it keeps are then used in the
 reconstruction's order. `--filter-points` keeps its meaning, and accepts a list in

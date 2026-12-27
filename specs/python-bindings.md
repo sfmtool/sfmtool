@@ -149,8 +149,10 @@ the analysis bindings and is a different module from `sfmtool.analyze`, the
 Python reconstruction analysis that calls some of them; each keeps its name,
 the one from the extension and the one from the code it holds. In the same
 way `sfmtool.workspace` holds the bindings for a workspace's named image lists,
-the rules of its feature options, and `find_workspace_for_path`, the upward
-search for a path's workspace, and the writer of a new `sfmtool`
+the rules of its feature options, `find_workspace_for_path`, the upward
+search for a path's workspace, `nested_workspace_of` and
+`nested_workspace_of_match`, the rule for the files a search leaves to a nested
+workspace, and the writer of a new `sfmtool`
 workspace's `.sfm-workspace.json`, and `sfmtool._workspace` is the internal
 Python that writes the other tools' `.sfm-workspace.json` and reads every one.
 `sfmtool.fileio` is named `fileio` rather than `io` because

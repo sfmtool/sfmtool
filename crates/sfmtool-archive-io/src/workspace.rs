@@ -7,9 +7,10 @@
 //! the same rule, so the rule is here once rather than in each format crate.
 //! The rule's last step, the search upward from a path
 //! ([`find_workspace_for_path`]), is also how a command finds the workspace of
-//! an input path that records none.
+//! an input path that records none. A search below a directory tells the files
+//! of another workspace by the same marker ([`nested_workspace_of`]).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The file a workspace directory holds, and what makes a directory one.
 pub const WORKSPACE_MARKER: &str = ".sfm-workspace.json";
@@ -129,6 +130,54 @@ fn find_workspace_from(
     let absolute: PathBuf = absolute.components().collect();
     absolute
         .ancestors()
+        .find(|dir| dir.join(WORKSPACE_MARKER).exists())
+        .map(Path::to_path_buf)
+}
+
+/// The workspace nested below the directory `searched` that the directory `dir`
+/// is in: the nearest directory at or above `dir` and strictly below `searched`
+/// that holds [`WORKSPACE_MARKER`], or `None` when there is none.
+///
+/// A search of `searched` for photographs leaves the files of such a workspace
+/// out: [`find_workspace_for_path`] gives them that workspace, and not the one
+/// `searched` is in. `searched` itself may be a workspace root, or in no
+/// workspace.
+///
+/// `dir` is a path the search made by adding names to `searched`, so the two
+/// are compared as written, apart from `.` components, with no link resolved;
+/// a `dir` that does not start with `searched` gives `None`. The result is
+/// spelled as an ancestor of `dir`. Each call reads the filesystem once per
+/// directory between the two, so a caller asks once per directory, not once
+/// per file.
+///
+/// # Example
+///
+/// ```
+/// use sfmtool_archive_io::nested_workspace_of;
+/// let dir = tempfile::tempdir()?;
+/// let nested = dir.path().join("nested");
+/// std::fs::create_dir_all(nested.join("images"))?;
+/// std::fs::write(nested.join(".sfm-workspace.json"), "{}")?;
+/// let images = nested.join("images");
+/// assert_eq!(nested_workspace_of(&images, dir.path()), Some(nested.clone()));
+/// // A workspace that is searched itself is not nested in the search.
+/// assert_eq!(nested_workspace_of(&images, &nested), None);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub fn nested_workspace_of(dir: &Path, searched: &Path) -> Option<PathBuf> {
+    let plain = |path: &Path| -> PathBuf {
+        path.components()
+            .filter(|c| !matches!(c, Component::CurDir))
+            .collect()
+    };
+    let below = plain(dir);
+    let depth = below
+        .strip_prefix(plain(searched))
+        .ok()?
+        .components()
+        .count();
+    dir.ancestors()
+        .take(depth)
         .find(|dir| dir.join(WORKSPACE_MARKER).exists())
         .map(Path::to_path_buf)
 }

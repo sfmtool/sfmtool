@@ -492,7 +492,10 @@ records the same conversion; see
 
 `sfm ws init` prevents creating a workspace inside an existing workspace, since nested workspaces
 create ambiguity about which workspace a file belongs to. Use `--force` to override this check
-if you have a specific reason to nest.
+if you have a specific reason to nest. `sfm undistort` writes its output as a workspace beside the
+reconstruction by default, which is inside the source workspace. A file belongs to the nearest
+workspace above it, so a search for photographs leaves a nested workspace's images out
+([Nested workspaces](#nested-workspaces)).
 
 ## Workspace Directory Layout
 
@@ -595,6 +598,54 @@ image that a `.matches` file holds. A wildcard argument such as `images/*.jpg`
 that is expanded into file names before the command reads it names each of its
 files directly. A shell such as bash expands it when it is not quoted, and
 on Windows `sfm` itself expands it, through Click, whether or not it is quoted.
+
+### Nested workspaces
+
+A search for photographs leaves out the files of every workspace **nested**
+below the directory it searches: those under a directory strictly below the
+searched one that holds a `.sfm-workspace.json`. The upward search
+([Workspace Discovery](#workspace-discovery)) gives such a file the nested
+workspace, not the one searched, so an output of `sfm undistort` inside its
+source workspace adds no image to a search of the source.
+
+The searched directory is always searched, whether it is a workspace root, in a
+workspace or in none, so naming a nested workspace, or a directory in it, uses
+its images. Of several directories given, each is searched by itself: `ws
+ws/pin_undistorted` takes the images of both. A file given by name is used
+wherever it is. A wildcard argument that a shell or `sfm` expands names each
+file and directory it gives, a nested workspace among them.
+
+An **image pattern** names its searched directory by its leading segments
+without a wildcard or a frame field. `**/*.jpg` and `*/images/*.jpg` take no
+file of the nested workspace `pin`; `pin/images/*.jpg` and `pin/**/*.jpg` do.
+
+What this means for each search:
+
+| Search | The nested images |
+|---|---|
+| A directory given to `sift`, `match`, `solve`, `motion`, `pick-images` or `ws mipmaps` | left out and counted |
+| A [named image list](named-image-lists.md) | left out and counted unless an entry's pattern names the nested workspace's directory, on disk and in the image names of a `.sfmr` file alike |
+| The pattern of `sfm camrig create` | left out and counted unless it names the directory |
+| A `.camrig` pattern applied to a run's images | covered when they are among the run's images, given by name or held by its `.matches` file; otherwise as for `camrig create`, without a count |
+| `sfm camrig cp` of a `rig_config.json` | left out and counted when they are below the folder a sensor's `image_prefix` names; a prefix that names a folder of the nested workspace takes them |
+| `sfm ws mipmaps --prune` | the nested workspace's mipmap directory is not searched, and the command lists the workspace |
+| `sfm pano2rig`, and *Add Images...* with `list_camera_image_candidates` | none is reached: `pano2rig` reads only the files directly in the directory it is given, and the viewer only those directly in the directories the reconstruction's image names name |
+
+A command that leaves images out prints how many, as `Left out 34 image(s) in
+nested workspaces, such as pin_undistorted; to use a nested workspace's images,
+name its directory`, and stops with an error when nothing else was found. The
+count is of images: neither files of other kinds nor drawings in a nested
+workspace are in it.
+
+The searches for other files are not affected: the ones for `.camrig` and
+`.sfmr` files, and `sfm ws upgrade`, enter nested workspaces.
+
+The rule for a directory is `nested_workspace_of` in `sfmtool-archive-io`,
+beside `find_workspace_for_path`, and that for a pattern's match
+`nested_workspace_of_match` in
+[`workspace/nested.rs`](../../crates/sfmtool-core/src/workspace/nested.rs). Both
+are bound in `sfmtool.workspace`, and each search asks once per directory it
+found a file in, not once per file.
 
 ### Reconstruction Output
 

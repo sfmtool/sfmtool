@@ -216,7 +216,9 @@ viewer choose images by, is in
 - The search of a directory and a named image list leave drawings out, for
   `--draw` and for `--extract`, and the command prints how many. When they leave
   no image, the command errors. A slice of a list counts the images without
-  the drawings.
+  the drawings. The images of a
+  [nested workspace](../../workspace/workspace.md#nested-workspaces) are left
+  out in the same way.
 - A drawing named directly in `PATHS` is an error with `--draw`. `--extract`
   uses it, as it does any file named directly.
 

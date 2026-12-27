@@ -9,6 +9,7 @@ import pytest
 
 from sfmtool._filenames import (
     FoundFiles,
+    LeftOut,
     expand_paths,
     find_files,
     group_by_directory,
@@ -385,9 +386,10 @@ def test_a_directory_s_drawings_are_left_out_and_counted_once(tmp_path):
     photo, named = tmp_path / "a_1.jpg", tmp_path / "v/b.SIFT.JPG"
     kinds = {"extensions": PHOTOGRAPH_EXTENSIONS}
     both = [tmp_path, tmp_path / "v"]
-    assert find_files(both, **kinds) == FoundFiles([photo], 2)
-    assert find_files([named, *both], **kinds) == FoundFiles([named, photo], 1)
-    assert find_files(both, **kinds, numbers=[1]) == FoundFiles([photo], 0)
+    assert find_files(both, **kinds) == FoundFiles([photo], LeftOut(2))
+    found = find_files([named, *both], **kinds)
+    assert found == FoundFiles([named, photo], LeftOut(1))
+    assert find_files(both, **kinds, numbers=[1]) == FoundFiles([photo])
     assert expand_paths(both, **kinds) == [photo]
 
 
