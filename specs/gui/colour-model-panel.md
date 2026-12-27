@@ -164,7 +164,8 @@ connected sets' order; the identity model's two lines and no row; the header and
 the cells; the order for each kind of heading, with the uncalibrated image last;
 one connected set at a time and the dropdown; a row's click, double-click and
 Ctrl double-click, and a right click, which reports the menu opening on that
-frame alone; a click on a bin that leaves the scroll alone, and a selection
+frame alone; a click on a greyed entry of that menu, which leaves it up, and on
+a live one, which closes it; a click on a bin that leaves the scroll alone, and a selection
 made elsewhere that moves it once; the bins and rows of the selected and the
 hovered image, marked, and no others; and a new version's figures. The histogram's
 own tests, the end bins and the two marks among them, are in

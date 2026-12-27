@@ -70,7 +70,10 @@ pub(super) fn show_colour_model_row(ui: &mut egui::Ui, node: &SceneNode, out: &m
         if row.double_clicked() && !Click::now(ui).toggles() {
             out.response.open_colour_model = Some(node.id);
         }
+        // Closing is left to `ui.close()` on the entries that act, so a greyed
+        // entry clicked to read its reason keeps the menu up.
         crate::context_menu::on_secondary_click(&row)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| show_colour_model_entries(ui, node, out));
     });
 }

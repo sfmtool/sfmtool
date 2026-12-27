@@ -1839,7 +1839,8 @@ bundle from `retain_nodes` on the next frame.
   calibrated and on the identity model, without the leftover in a narrow panel;
   its name on the same x as the groups above and below it; a click that selects
   the reconstruction, a double-click that also asks `take_colour_model_open` for
-  the panel, a Ctrl double-click that does not; and its menu of three entries.
+  the panel, a Ctrl double-click that does not; and its menu of three entries, which a
+  click on a greyed one leaves up and on a live one closes.
 - **The image menu**, through the same whole frames: `Resect Image` sits on
   image rows and not on the reconstruction row, reports the image it was chosen
   on, and is greyed -- with the refusal as its hover text -- for too few posed

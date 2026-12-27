@@ -101,6 +101,7 @@ struct Fixture {
     node: SceneNode,
     size: egui::Vec2,
     highlight: Highlight,
+    menu: Option<ImageMenu>,
     time: f64,
 }
 
@@ -116,6 +117,7 @@ impl Fixture {
             node,
             size,
             highlight: Highlight::default(),
+            menu: None,
             time: 0.0,
         };
         fixture.frame(Vec::new());
@@ -139,7 +141,8 @@ impl Fixture {
         };
         let mut response = None;
         let mut output = self.ctx.run_ui(input, |ui| {
-            response = Some(self.panel.show(ui, &self.node, self.highlight, &|| None));
+            let menu = || self.menu.clone();
+            response = Some(self.panel.show(ui, &self.node, self.highlight, &menu));
         });
         output.textures_delta.clear();
         (output, response.expect("the panel ran"))
@@ -495,4 +498,51 @@ fn a_right_click_on_a_row_reports_the_menu_opening_once() {
         })
         .collect();
     assert_eq!(opened, [false, true, false]);
+}
+
+/// A click on a greyed entry of a row's image menu, made to read its reason,
+/// does nothing and leaves the menu up; a click on a live one is reported with
+/// the row's image and closes it.
+#[test]
+fn a_greyed_entry_of_the_image_menu_leaves_it_up() {
+    let mut state = crate::state::AppState::new();
+    state.append_node(five());
+    let menu = state.image_menu(state.scene[0].id).expect("loaded");
+    // The node has no cluster patches file to resect from.
+    assert!(menu.resect_refusal(2).is_some());
+
+    let mut fixture = Fixture::new(five());
+    fixture.menu = Some(menu);
+    let at = fixture.row(2);
+    fixture.frame(vec![egui::Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        fixture.frame(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        }]);
+    }
+    let label = |wanted| {
+        let mut entries = crate::image_menu::ENTRIES.iter();
+        entries.find(|(key, _)| *key == wanted).expect("listed").1
+    };
+    let (greyed, live) = (
+        label(crate::image_menu::RESECT),
+        label(crate::image_menu::DELETE_IMAGE),
+    );
+
+    let entry = fixture.text_at(greyed);
+    let refused = fixture.click(entry, egui::Modifiers::default(), 1);
+    assert_eq!(refused.menu_action, None);
+    fixture.frame(Vec::new());
+    let texts = fixture.texts();
+    assert!(texts.iter().any(|t| t == greyed), "it closed: {texts:?}");
+
+    let entry = fixture.text_at(live);
+    let chosen = fixture.click(entry, egui::Modifiers::default(), 1);
+    assert_eq!(chosen.menu_action, Some((2, ImageMenuAction::Delete)));
+    fixture.frame(Vec::new());
+    let texts = fixture.texts();
+    assert!(!texts.iter().any(|t| t == live), "it stayed up: {texts:?}");
 }

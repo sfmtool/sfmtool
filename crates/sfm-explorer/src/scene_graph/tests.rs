@@ -4043,7 +4043,8 @@ fn the_colour_model_row_lines_up_with_the_groups() {
 /// A click on the row selects its reconstruction, a double-click also asks
 /// for the Colour Model panel, which the scene panel keeps for `app.rs`, a
 /// Ctrl double-click asks for nothing (G1, G2), and the row's menu is the
-/// colour model's three entries (G3, G8).
+/// colour model's three entries (G3, G8), which a click on a greyed entry
+/// leaves up and a click on a live one closes.
 #[test]
 fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     use crate::state::edits::ColourCalibrationKind;
@@ -4075,12 +4076,20 @@ fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     ] {
         assert_eq!(panel.hit_rect(row_id(id, name)).is_some(), drawn, "{name}");
     }
+    // Greyed on the identity model.
+    let greyed = row_id(id, "drop_colour_model");
+    let refused = click(&mut panel, &ctx, &mut state, greyed);
+    assert_eq!(refused.drop_colour_model, None);
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
     let entry = row_id(id, "calibrate_colour_model");
+    assert!(panel.hit_rect(entry).is_some(), "the menu closed");
     let chosen = click(&mut panel, &ctx, &mut state, entry);
     assert_eq!(
         chosen.calibrate_colour_model,
         Some((id, ColourCalibrationKind::Joint))
     );
+    run_frame(&mut panel, &ctx, &mut state, Vec::new());
+    assert!(panel.hit_rect(entry).is_none(), "the menu stayed open");
 }
 
 /// Whether a click on `Clear Inconsistent Colour` in `id`'s menu reports the

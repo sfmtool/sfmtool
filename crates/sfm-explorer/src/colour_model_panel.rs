@@ -515,14 +515,18 @@ impl ColourModelPanel {
                 response.request_camera_view = Some(image);
             }
             response.menu_opened |= row.clicked_by(egui::PointerButton::Secondary);
-            crate::context_menu::on_secondary_click(&row).show(|ui| {
-                if let Some(menu) = menu() {
-                    let chosen = crate::image_menu::show(ui, image, &menu, &mut |_, _| {});
-                    if let Some(action) = chosen {
-                        response.menu_action = Some((image, action));
+            // Closing is left to `ui.close()` on the entries that act, so a
+            // greyed entry clicked to read its reason keeps the menu up.
+            crate::context_menu::on_secondary_click(&row)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    if let Some(menu) = menu() {
+                        let chosen = crate::image_menu::show(ui, image, &menu, &mut |_, _| {});
+                        if let Some(action) = chosen {
+                            response.menu_action = Some((image, action));
+                        }
                     }
-                }
-            });
+                });
         }
         // After the rows, so they pass under the headings, which take the
         // pointer over them.
