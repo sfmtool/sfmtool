@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
+from ._output_path import OutputFile
 
 
 @click.command("cluster-patches")
@@ -25,7 +26,7 @@ from .._cli_utils import timed_command
     "-o",
     "--output",
     "output_path",
-    type=click.Path(dir_okay=False),
+    type=OutputFile(),
     default=None,
     help="Output .matches path (default: the input with a -patches suffix).",
 )

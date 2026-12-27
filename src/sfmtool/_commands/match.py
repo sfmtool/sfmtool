@@ -13,6 +13,7 @@ from .._filenames import expand_paths
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from ._range_options import parse_image_selection, range_option, resolve_list_images
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 
 # Options that only have an effect under one matching method. Passing one of
@@ -80,7 +81,7 @@ def _reject_stray_mode_options(selected: str) -> None:
     "--output",
     "-o",
     "output_path",
-    type=click.Path(),
+    type=OutputFile(),
     help="Output .matches file path. If not specified, generates a timestamped filename.",
 )
 @range_option(

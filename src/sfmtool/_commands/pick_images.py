@@ -27,6 +27,7 @@ from .._workspace_init_options import (
 )
 from ._range_options import parse_image_selection, range_option, resolve_list_images
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 # The options that only `--new-workspace` takes, by parameter name.
 _NEW_WORKSPACE_ONLY = {
@@ -166,7 +167,7 @@ _NEW_WORKSPACE_ONLY = {
 @click.option(
     "--json",
     "json_path",
-    type=click.Path(dir_okay=False),
+    type=OutputFile(),
     default=None,
     help="Also write the whole report, every frame read and pair matched, to this "
     "JSON file.",

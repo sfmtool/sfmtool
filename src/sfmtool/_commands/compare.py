@@ -9,6 +9,7 @@ from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from ..compare import compare_reconstructions
 from .._sfmtool.reconstruction import SfmrReconstruction
+from ._output_path import OutputFile
 
 
 def _parse_labels(text: str) -> tuple[str, str]:
@@ -75,7 +76,7 @@ def _parse_labels(text: str) -> tuple[str, str]:
 @click.option(
     "--strips",
     "strips_out",
-    type=click.Path(),
+    type=OutputFile(),
     default=None,
     help="Render the corresponding points the two solves place most differently "
     "as a side-by-side patch-strip montage written to this PNG (reference left, "

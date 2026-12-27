@@ -18,6 +18,7 @@ from ..analyze.summary import (
     print_sift_summary,
 )
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputFile
 
 _SUMMARY_DISPATCH = {
     ".sfmr": print_sfmr_summary,
@@ -49,7 +50,7 @@ _POINT_ID_PATTERN = r"^pt3d_([0-9a-fA-F]{8})_(\d+)$"
     "-o",
     "--output",
     "output",
-    type=click.Path(),
+    type=OutputFile(),
     default=None,
     help="Output PNG path for --strips (default: <stem>_strips.png in the "
     "current directory).",

@@ -192,7 +192,9 @@ truth after `--to-patch-surfaces --refine-normals`, with
 ## The report file
 
 `report=PATH` writes the dict `sfmtool.bench.fill_surface_gaps` returns as
-JSON, indented by two spaces, in UTF-8, after the pass has run. Its keys and
+JSON, indented by two spaces, in UTF-8, after the pass has run. A path that no
+file can be written at is a usage error before the command loads anything, as it
+is for the output path. Its keys and
 those of each site are the binding's
 ([fill-surface-gaps.md](../../../core/bench/fill-surface-gaps.md) § "Python
 binding"): the counts, and `sites`, one entry per site with its two

@@ -9,13 +9,14 @@ from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from .._densify import densify_reconstruction
 from .._sfmtool.reconstruction import SfmrReconstruction
+from ._output_path import OutputFile
 
 
 @click.command("densify")
 @timed_command
 @click.help_option("--help", "-h")
 @click.argument("input_sfmr", type=click.Path(exists=True))
-@click.argument("output_sfmr", type=click.Path())
+@click.argument("output_sfmr", type=OutputFile())
 @click.option(
     "--max-features",
     "max_feature_count",

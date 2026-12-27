@@ -5,39 +5,53 @@
 
 A path below a file is refused: Windows reports such a path as missing, as it
 does one that can be made. Files in the way are found however the path to their
-directory is written.
+directory is written. A command that works before it writes refuses such a path
+while it reads its command line.
 """
 
 import os
+import stat
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 from sfmtool._output_directory import (
+    output_directory_path_problem,
     output_directory_problem,
+    output_file_problem,
     require_files_absent,
     require_new_or_empty_directory,
     require_no_rig_output,
 )
 from sfmtool.colmap.db_output import require_writable_database_path
 
+from sfmtool.cli import main
+
 from .conftest import link_directory
 
+A_FILE = "is a file or a broken link, or is below one"
 
-@pytest.mark.parametrize("below", ["", "out", "out/deeper"])
-def test_a_path_at_or_below_a_file_is_refused(tmp_path, monkeypatch, below):
+
+@pytest.mark.parametrize(
+    "path",
+    ["held.txt", "held.txt/out", "held.txt/out/deeper", "new/../held.txt/out"],
+)
+def test_a_path_at_or_below_a_file_is_refused(tmp_path, monkeypatch, path):
     monkeypatch.chdir(tmp_path)
     Path("held.txt").write_text("kept")
-    path = Path("held.txt") / below
+    path = Path(path)
 
-    assert output_directory_problem(path) == "is a file, or is below one"
-    with pytest.raises(ValueError, match="is a file, or is below one. Nothing was"):
+    assert output_directory_problem(path) == A_FILE
+    assert output_directory_path_problem(path) == A_FILE
+    assert output_file_problem(path / "x") == "is below a file or a broken link"
+    with pytest.raises(ValueError, match=f"{A_FILE}. Nothing was"):
         require_new_or_empty_directory(path, command="sfm x", argument="with -o")
-    with pytest.raises(ValueError, match="is a file, or is below one. Nothing was"):
+    with pytest.raises(ValueError, match=f"{A_FILE}. Nothing was"):
         require_no_rig_output(path, ["front"], "x.camrig", command="sfm x")
-    with pytest.raises(ValueError, match="is a file, or is below one. Nothing was"):
+    with pytest.raises(ValueError, match=f"{A_FILE}. Nothing was"):
         require_files_absent(path, ["x"], command="sfm x", argument="with -o")
-    with pytest.raises(ValueError, match="is below a file. Nothing was written"):
+    with pytest.raises(ValueError, match="is below a file or a broken link. Nothing"):
         require_writable_database_path(path / "x.db")
 
 
@@ -47,6 +61,8 @@ def test_a_directory_that_can_be_made_is_accepted(tmp_path, monkeypatch, path):
     Path("empty").mkdir()
 
     assert output_directory_problem(Path(path)) is None
+    assert output_directory_path_problem(Path(path)) is None
+    assert output_file_problem(Path(path) / "x") is None
     require_no_rig_output(Path(path), ["front"], "x.camrig", command="sfm x")
     require_files_absent(Path(path), ["x"], command="sfm x", argument="with -o")
     require_writable_database_path(Path(path) / "x.db")
@@ -59,6 +75,60 @@ def test_a_link_to_nothing_is_in_the_way(tmp_path):
 
     with pytest.raises(ValueError, match="already holds x.txt"):
         require_files_absent(tmp_path, ["x.txt"], command="x", argument="with -o")
+
+
+@pytest.mark.parametrize("below", ["", "deeper"])
+def test_a_path_at_or_below_a_link_to_nothing_is_refused(tmp_path, below):
+    (tmp_path / "target").mkdir()
+    link_directory(tmp_path / "target", tmp_path / "link")
+    (tmp_path / "target").rmdir()
+    path = tmp_path / "link" / below
+
+    # What the checks foretell.
+    with pytest.raises(OSError):
+        path.mkdir(parents=True, exist_ok=True)
+    assert output_file_problem(path / "x") == "is below a file or a broken link"
+    assert output_directory_path_problem(path) == A_FILE
+    assert output_directory_problem(path) == A_FILE
+
+
+@pytest.mark.parametrize("path", ["d", "link", "new/../d"])
+def test_a_directory_is_no_output_file(tmp_path, monkeypatch, path):
+    monkeypatch.chdir(tmp_path)
+    Path("d").mkdir()
+    link_directory(tmp_path / "d", tmp_path / "link")
+
+    assert output_file_problem(Path(path)) == "is a directory"
+    assert output_directory_path_problem(Path(path)) is None
+
+
+def test_a_name_the_system_refuses_is_no_output_path(tmp_path):
+    names = ["x" * 300]
+    if os.name == "nt":
+        names.append("a*b")
+    for name in names:
+        # What the checks foretell.
+        with pytest.raises(OSError):
+            (tmp_path / name).write_text("x")
+        for path in (tmp_path / name, tmp_path / "new" / name):
+            problem = f"cannot be made: the system refuses the name {name}"
+            assert output_file_problem(path) == problem
+            assert output_file_problem(path / "x") == problem
+            assert output_directory_path_problem(path) == problem
+
+
+def test_a_file_that_can_be_replaced_is_an_output_file(tmp_path):
+    path = tmp_path / "x"
+    path.write_text("replaced")
+    assert output_file_problem(path) is None
+
+    path.chmod(stat.S_IREAD)
+    try:
+        # Elsewhere a new file moved to the path replaces a read-only one.
+        expected = "is a read-only file" if os.name == "nt" else None
+        assert output_file_problem(path) == expected
+    finally:
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
 @pytest.mark.parametrize("path", ["out", "link", "OUT", "out/../out", "new/../out"])
@@ -74,6 +144,90 @@ def test_files_in_the_way_are_found_by_any_path(tmp_path, monkeypatch, path):
         require_files_absent(
             Path(path), ["a.txt", "b.txt", "C.txt"], command="x", argument="with -o"
         )
+    assert "holds C.txt, b.txt/" in output_directory_problem(Path(path))
+    with pytest.raises(ValueError, match="delete it first") as refused:
+        require_new_or_empty_directory(Path(path), command="x", argument="with -o")
+    assert f"directory {Path(path)} is not empty" in str(refused.value)
+    with pytest.raises(ValueError, match=r"already holds b.txt/ \(with x\), C.txt"):
+        Path("out/b.txt/x").touch()
+        require_no_rig_output(Path(path), ["b.txt"], "C.txt", command="x")
+    Path("out/x.db-wal").touch()
+    with pytest.raises(ValueError, match="holds x.db-wal, which SQLite keeps"):
+        require_writable_database_path(Path(path) / "x.db")
     if os.path.exists("out/c.txt"):
         with pytest.raises(ValueError, match="already holds c.txt. Nothing was"):
             require_files_absent(Path(path), ["c.txt"], command="x", argument="with -o")
+
+
+# Each command line with its output path left out, which goes last. The inputs
+# are files that hold nothing, so a command that began its work would fail with
+# another message.
+OUTPUT_FILES = {
+    "solve -i": ["solve", "-i", "image.jpg", "-o"],
+    "solve -g": ["solve", "-g", "image.jpg", "-o"],
+    "solve matches": ["solve", "-i", "in.matches", "-o"],
+    "match": ["match", "--exhaustive", "image.jpg", "-o"],
+    "match --merge": ["match", "--merge", "in.matches", "in.matches", "-o"],
+    "match --derive-pairs": ["match", "--derive-pairs", "in.matches", "-o"],
+    "cluster-patches": ["cluster-patches", "-i", "in.matches", "-o"],
+    "densify": ["densify", "in.sfmr"],
+    "embed-patches": ["embed-patches", "in.sfmr"],
+    "xform": ["xform", "--scale", "2", "in.sfmr"],
+    "merge": ["merge", "in.sfmr", "in.sfmr", "-o"],
+    "from-colmap-bin": ["from-colmap-bin", ".", "--image-dir", ".", "-o"],
+    "panorama": ["panorama", "in.sfmr", "-o"],
+    "inspect --strips": ["inspect", "in.sfmr", "1", "--strips", "-o"],
+    "compare --strips": ["compare", "in.sfmr", "in.sfmr", "--strips"],
+    "epipolar --draw": ["epipolar", "in.sfmr", "1", "2", "--draw"],
+    "motion --json": ["motion", "in.sfmr", "--json"],
+    "pick-images --json": ["pick-images", "image.jpg", "--json"],
+    "estimate-intrinsics": ["estimate-intrinsics", "in.matches", "--write-camrig"],
+}
+OUTPUT_DIRECTORIES = {
+    "solve": ["solve", "-i", "image.jpg", "--sfmr-dir"],
+    "solve --seq-overlap": [
+        *["solve", "-i", "image.jpg", "--seq-overlap", "4,2", "--sfmr-dir"]
+    ],
+    "motion": ["motion", "image.jpg", "--save-flow-dir"],
+    "heatmap": ["heatmap", "in.sfmr", "-o"],
+    "render-patches": ["render-patches", "in.sfmr", "-o"],
+}
+
+
+@pytest.fixture
+def empty_inputs(tmp_path, monkeypatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    for name in ("image.jpg", "in.sfmr", "in.matches", "held.txt"):
+        Path(name).touch()
+    Path("d.sfmr").mkdir()
+    return tmp_path
+
+
+def _refusal(args: list[str], root: Path) -> str:
+    """The error of a usage error that leaves the files of ``root`` as they are."""
+    before = sorted(root.rglob("*"))
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 2, result.output
+    assert sorted(root.rglob("*")) == before
+    return result.output
+
+
+@pytest.mark.parametrize("args", OUTPUT_FILES.values(), ids=OUTPUT_FILES)
+def test_a_command_refuses_its_output_file_before_any_work(empty_inputs, args):
+    output = _refusal([*args, "d.sfmr"], empty_inputs)
+    assert "d.sfmr is a directory. Nothing was written." in output
+    below = str(Path("held.txt/x.sfmr"))
+    output = _refusal([*args, below], empty_inputs)
+    assert f"{below} is below a file or a broken link. Nothing was written." in output
+
+
+@pytest.mark.parametrize("args", OUTPUT_DIRECTORIES.values(), ids=OUTPUT_DIRECTORIES)
+def test_a_command_refuses_its_output_directory_before_any_work(empty_inputs, args):
+    for path in ("held.txt", str(Path("held.txt/new"))):
+        output = _refusal([*args, path], empty_inputs)
+        assert f"{path} {A_FILE}. Nothing was written." in output
+
+
+def test_xform_refuses_its_report_path_before_any_work(empty_inputs):
+    args = ["xform", "in.sfmr", "out.sfmr", "--fill-surface-gaps", "report=d.sfmr"]
+    assert "report d.sfmr is a directory. Nothing was" in _refusal(args, empty_inputs)

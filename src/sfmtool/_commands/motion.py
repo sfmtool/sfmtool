@@ -12,6 +12,7 @@ from .._filenames import expand_paths
 from .._sequences import sequences_of_files, skipped_images_message
 from ._range_options import parse_image_selection, range_option, resolve_list_images
 from ..workspace import PHOTOGRAPH_EXTENSIONS
+from ._output_path import OutputDirectory, OutputFile
 
 
 @click.command("motion")
@@ -51,14 +52,14 @@ from ..workspace import PHOTOGRAPH_EXTENSIONS
 )
 @click.option(
     "--save-flow-dir",
-    type=click.Path(),
+    type=OutputDirectory(),
     default=None,
     help="Directory to save optical flow color images.",
 )
 @click.option(
     "--json",
     "json_path",
-    type=click.Path(),
+    type=OutputFile(),
     default=None,
     help="Write a machine-readable JSON report of the analysis to this path.",
 )

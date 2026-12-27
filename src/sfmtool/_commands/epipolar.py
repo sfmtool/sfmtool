@@ -18,6 +18,7 @@ from ..workspace import file_number_span, image_name_order, number_from_filename
 from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import Version1WorkspaceError, require_version_2_workspace
+from ._output_path import OutputFile
 
 
 def resolve_image_name(image_input: str, recon) -> str:
@@ -144,7 +145,7 @@ def _picture_paths(image_names: list[str], pairs_dir: Path) -> dict[str, Path]:
     "--draw",
     "-d",
     "output_path",
-    type=click.Path(),
+    type=OutputFile(),
     help="Draw epipolar visualization and save to this path. Writes two files: "
     "the given PATH, replacing a file already there, plus a sibling "
     "'<stem>_other<ext>' for the second image, which must not exist yet.",

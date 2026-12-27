@@ -9,6 +9,7 @@ import click
 
 from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
+from ._output_path import OutputFile
 
 
 @click.command("from-colmap-bin")
@@ -27,7 +28,7 @@ from ._sfmr_path import check_sfmr_path
     "-o",
     "output_sfmr_file",
     required=True,
-    type=click.Path(),
+    type=OutputFile(),
     help="Output .sfmr file path.",
 )
 @click.option(

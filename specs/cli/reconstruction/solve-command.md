@@ -238,7 +238,11 @@ it cannot register every image into a single one). `sfm solve` writes one
   small fragment that happened to land at a lower model index from claiming
   the requested output name.
   - With `--output`, the largest model takes that exact path and replaces a
-    file there. The others take `{stem}-1{suffix}`, `{stem}-2{suffix}`, … in
+    file there. A path that no file can be written at, such as a directory or a
+    path below a file, is a usage error before any other work, and so is an
+    `--sfmr-dir` that no directory can be made at
+    ([README.md](../README.md#output-paths-that-cannot-be-written)).
+    The others take `{stem}-1{suffix}`, `{stem}-2{suffix}`, … in
     the same directory, in order of size, where `{suffix}` is the path's
     suffix, or `.sfmr` when it has none. The command line does not give those
     names, so a file at one of them is never replaced: the name is passed

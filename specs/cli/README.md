@@ -52,6 +52,27 @@ rather than inside a reader or writer.
 `undistort`, `web-export` and `xform` call it on their `.sfmr` arguments, so
 they all report that mistake in the same words.
 
+## Output paths that cannot be written
+
+[`_output_path.py`](../../src/sfmtool/_commands/_output_path.py) holds the Click
+types `OutputFile` and `OutputDirectory` of an output path that a command writes
+after long work. A path that is certain to fail is a usage error while the
+command line is read, before the command does anything, and the message ends with
+"Nothing was written." For a file these are a directory or a link to one, a path
+below a file or below a link to nothing, a name the system refuses (too long or,
+on Windows, with a character such as `*`) and, on Windows, a read-only file. For
+a directory they are a file or a link to nothing, a path below one, and a
+refused name. A path that may still fail, such as one in a directory the user
+may not write in, is accepted. `OutputFile` is the type of the output path of
+`sfm cluster-patches`, `densify`, `embed-patches`, `from-colmap-bin`, `match`,
+`merge`, `panorama`, `solve` and `xform`, of `compare --strips`,
+`epipolar --draw`, `estimate-intrinsics --write-camrig`, `inspect --output`,
+`motion --json` and `pick-images --json`. `OutputDirectory` is that of
+`heatmap`, `render-patches`, `motion --save-flow-dir` and `solve --sfmr-dir`.
+The checks are `output_file_problem` and `output_directory_path_problem` in
+[`_output_directory.py`](../../src/sfmtool/_output_directory.py), beside those of
+the commands that write only to a new or empty directory.
+
 ## The shared `-r/--range` option
 
 Ten commands take `-r/--range`:

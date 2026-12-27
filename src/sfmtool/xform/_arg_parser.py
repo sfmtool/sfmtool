@@ -26,6 +26,7 @@ from pathlib import Path
 import click
 import numpy as np
 
+from .._output_directory import output_file_problem
 from .._sfmtool.reconstruction import RangeExpr
 from ._colour_model import CALIBRATE_COLOUR_MODEL_IMAGES
 from . import (
@@ -620,8 +621,8 @@ def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
 
     An empty string takes the binding's defaults and writes no report. A
     negative ``min_views`` or ``max_fits``, which the binding's unsigned
-    counts could not take, and a ``report`` with no path are usage errors
-    here; any other value reaches the operation, which refuses one outside
+    counts could not take, and a ``report`` with no path or one that cannot
+    be written are usage errors here; any other value reaches the operation, which refuses one outside
     its range.
     """
     option = "--fill-surface-gaps"
@@ -632,6 +633,10 @@ def parse_fill_surface_gaps_params(param: str) -> FillSurfaceGapsTransform:
             raise click.UsageError(f"{option} {name} must not be negative, got {count}")
     if kwargs.get("report") == "":
         raise click.UsageError(f"{option} report needs a path, as in report=PATH")
+    if "report" in kwargs and (problem := output_file_problem(Path(kwargs["report"]))):
+        raise click.UsageError(
+            f"{option} report {kwargs['report']} {problem}. Nothing was written."
+        )
     return FillSurfaceGapsTransform(**kwargs)
 
 
