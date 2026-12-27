@@ -31,13 +31,19 @@ static SOLVE: LazyLock<SfmrReconstruction> = LazyLock::new(|| {
         "../../test-data/images/seoul_bull_sculpture/\
          seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr",
     );
-    SfmrReconstruction::load(&path, &Progress::none()).expect("the solve file loads")
+    let solve = SfmrReconstruction::load(&path, &Progress::none()).expect("the solve file loads");
+    let kept: Vec<u32> = (0..IMAGES).collect();
+    (solve.subset_by_image_indices(&kept, true)).expect("a subset")
 });
 
-/// The image the tests resect.
-const IMAGE: u32 = 5;
+/// How many images of the solve file the tests keep: enough for a resection, and few
+/// to extract features from.
+const IMAGES: u32 = 6;
 
-/// The solve file as the reconstruction of a workspace of its own, which holds the
+/// The image the tests resect.
+const IMAGE: u32 = 2;
+
+/// The cut solve file as the reconstruction of a workspace of its own, which holds the
 /// photographs and no other file.
 fn workspace() -> (tempfile::TempDir, SfmrReconstruction) {
     let dir = tempfile::tempdir().unwrap();
@@ -172,7 +178,7 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
     let mapped: Vec<(u32, u32)> = (edited.live_indexes())
         .filter_map(|point| Some((point, map.forward(point)?)))
         .collect();
-    assert!(mapped.len() > 500, "{}", mapped.len());
+    assert!(mapped.len() > 100, "{}", mapped.len());
     for (before, after) in mapped {
         assert_eq!(images_of(&edited, before), images_of(&resected, after));
     }
@@ -256,14 +262,14 @@ fn the_image_is_checked() {
     let edited = EditedReconstruction::new(Arc::new(SOLVE.clone()));
     let none = refusal(&edited, json!({}));
     assert_eq!(none.setting().unwrap().0.to_string(), "image_index");
-    let past = refusal(&edited, json!({ "image_index": 17 }));
+    let past = refusal(&edited, json!({ "image_index": IMAGES }));
     assert_eq!(past.setting().unwrap().0.to_string(), "image_index");
     assert!(
         matches!(
             past,
             OpError::NoSuchImage {
-                image: 17,
-                image_count: 17,
+                image: 6,
+                image_count: 6,
                 ..
             }
         ),
