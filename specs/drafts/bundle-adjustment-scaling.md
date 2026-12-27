@@ -691,9 +691,9 @@ object capture at 17 images, and 8° to 13° off on the tabletop.
 The spread choice of `bundle_adjust_image_subset` ([image-subset-adjustment.md
 § The spread
 choice](../core/geometry/image-subset-adjustment.md#the-spread-choice)) takes
-about a second on 13 million observations. It takes an image only where it
-shares enough points with those already taken. On the four test-data captures
-it leaves fewer badly placed images than a random subset at 12 of the 16 sizes
+about a second on 13 million observations. It takes images that share
+enough points with those already taken, while any is left. On the four test-data
+captures it leaves fewer badly placed images than a random subset at 12 of the 16 sizes
 measured, as many at 2 and at most 0.1 of an image per run more at 2. On a
 12,310-image video capture, one run at 1,000 images ends with a median rotation
 error of 0.30° against 0.24° to 0.28° for random subsets

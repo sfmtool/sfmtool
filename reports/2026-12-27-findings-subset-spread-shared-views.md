@@ -68,8 +68,8 @@ choice". The findings below are what that rule does not solve.
   or three has only one or two views of each part. At 10 images of the dino and
   10 frames of Kerry Park a spread subset leaves 0.08 of an image per run more
   than a random one, images 42 to 51 of the reference's σ off where the bound is
-  40. Eight sets of weights changed neither consistently, and one that gives a
-  first view half of a second one left none at Kerry Park and more in total.
+  40. Eight sets of weights changed neither consistently: the two
+  that left none at 10 frames of Kerry Park left more in total.
 - **Proposed fix:** measure on more captures before changing the weights: the
   differences between them are smaller than those between starts. A gain that
   weighs a second view by the angle between its rays and the first's, in place

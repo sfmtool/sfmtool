@@ -387,7 +387,9 @@ solve is run on no fewer than 12 observations (`min_obs`), 24 equations, and
 an image is classed fitting with up to half of its observations wrong
 (`stuck_fraction`), so a unit with twice 24 equations still has 24 when half of
 them are wrong. That is 24 points that two chosen units see, or 48 that one
-does. The code computes it from those two settings, so it follows them.
+does. The code computes it from the default values of those two settings. A
+call given other values of them still needs a link of 48, so that the choice is
+the one `choose_spread_image_subset`, which takes no pass settings, makes.
 
 **The gain of a unit** is a sum over its sightings, the pairs of a cell and a
 direction it sees. With `v` the chosen units that see the cell from any

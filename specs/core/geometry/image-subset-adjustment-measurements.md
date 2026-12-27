@@ -337,7 +337,8 @@ unconstrained. They are the images that share few points with the rest: on
 seattle its last eight, with 27 to 42 observations each where the first seven
 have over 150. A random subset of 16 of the 26 images holds about five of them
 and a spread one one or two. The spread choice takes images with larger links
-first, so those images then see too few adjusted points to be placed.
+first, so those images then see too few adjusted points to be placed. On Kerry
+Park at 6 frames the difference is 0.2 of an image, and it is in the stuck ones.
 
 **Shared points and parts.** At the small sizes a random subset in several
 parts leaves more badly placed images than one in a single part: 3.1 against
@@ -381,8 +382,9 @@ With the link at 48, eight sets of weights, a first view worth 1/2,
 3/4 or 1 of a second, a view from the same direction 1/10, 1/4 or 1/2 of
 another, and a fall of 2/`v` or 4/`v²` past the third view, sum to between 15.9
 and 20.3, and every one of them is worse than random at one or both of the dino
-at 10 images and Kerry Park at 10 frames, by 0.1 or a little more. Differences
-of that size between the weights are not evidence for one of them.
+at 10 images, by up to 0.34 of an image per run, and Kerry Park at 10 frames, by
+0.08. Differences of that size between the weights are not evidence for one of
+them.
 
 ### A 12,310-image capture
 
