@@ -21,6 +21,8 @@ import tempfile
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from .._output_directory import output_directory_problem
+
 #: The viewer files copied into every export, from this package's directory.
 STATIC_FILES = ("index.html", "web-export.js")
 
@@ -53,6 +55,21 @@ def _static(name: str) -> Path:
     return Path(__file__).parent / name
 
 
+def _check_output(out_dir: Path, overwrite: bool) -> None:
+    """Raise ``WebExportError`` when ``out_dir`` is not a directory an export
+    may write into: one that is missing or empty or, with ``overwrite``, any."""
+    problem = output_directory_problem(out_dir)
+    if problem is None:
+        return
+    if not out_dir.is_dir():
+        raise WebExportError(f"{out_dir} {problem}")
+    if not overwrite:
+        raise WebExportError(
+            f"{out_dir} {problem}; pass --overwrite to replace the files "
+            "a web export writes there"
+        )
+
+
 def prepare_output(out_dir: Path, overwrite: bool) -> None:
     """Make ``out_dir`` ready to write into.
 
@@ -61,16 +78,9 @@ def prepare_output(out_dir: Path, overwrite: bool) -> None:
     (so pages left from a larger earlier export do not linger) and every other
     file is kept.
     """
-    if out_dir.exists() and not out_dir.is_dir():
-        raise WebExportError(f"{out_dir} exists and is not a directory")
+    _check_output(out_dir, overwrite)
     if out_dir.is_dir():
-        present = list(out_dir.iterdir())
-        if present and not overwrite:
-            raise WebExportError(
-                f"{out_dir} is not empty; pass --overwrite to replace the files "
-                "a web export writes there"
-            )
-        for path in present:
+        for path in list(out_dir.iterdir()):
             if path.is_file() and _WRITTEN.match(path.name):
                 path.unlink()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -158,11 +168,7 @@ def export_reconstruction(
         cache=cache,
     )
     # Refuse what can be refused before anything in out_dir is touched.
-    if out_dir.is_dir() and any(out_dir.iterdir()) and not overwrite:
-        raise WebExportError(
-            f"{out_dir} is not empty; pass --overwrite to replace the files "
-            "a web export writes there"
-        )
+    _check_output(out_dir, overwrite)
     if start_image is not None and start_image not in recon.image_names:
         raise WebExportError(
             f"--start-image {start_image!r} names no image of the reconstruction"

@@ -28,6 +28,7 @@ from ._sfmtool.fileio import (
 )
 from ._sfmtool.reconstruction import SfmrReconstruction
 from ._sfmtool.geometry import RotQuaternion
+from ._output_directory import require_new_or_empty_directory
 
 if TYPE_CHECKING:
     from .progress import Phase, Progress
@@ -181,12 +182,6 @@ def build_transforms_json(
     return transforms
 
 
-def _place_one_image(src: Path, dst: Path) -> None:
-    if dst.exists() or dst.is_symlink():
-        dst.unlink()
-    shutil.copy2(src, dst)
-
-
 def _build_pyramid_for_image(
     src_image: np.ndarray,
     output_dir: Path,
@@ -231,7 +226,9 @@ def export_to_nerfstudio(
 
     A full panorama, a camera with lens distortion, or one whose images carry a radial
     correction or rolling-shutter rates, is refused with ``ValueError`` before
-    any file is written: each frame's lens is an undistorted pinhole.
+    any file is written: each frame's lens is an undistorted pinhole. So are two
+    images with the same file name, and an ``output_dir`` that is not missing or
+    empty, so no existing file is replaced.
 
     ``progress``, a :class:`sfmtool.progress.Progress`, receives for each
     image a phase named by the image, in which the image is copied into
@@ -266,11 +263,6 @@ def export_to_nerfstudio(
         # file is written, rather than after the images are placed.
         _colmap_rig_frame_data(recon.rig_frame_data, _colmap_cameras(recon)[2])
 
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    images_dir = output_dir / "images"
-    images_dir.mkdir(parents=True, exist_ok=True)
-
     workspace_dir = Path(recon.workspace_dir)
     image_names = recon.image_names
     basenames = [Path(name).name for name in image_names]
@@ -284,6 +276,13 @@ def export_to_nerfstudio(
             )
         seen[basename] = i
 
+    output_dir = Path(output_dir)
+    require_new_or_empty_directory(
+        output_dir, command="sfm to-nerfstudio", argument="as OUTPUT_DIR"
+    )
+    images_dir = output_dir / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+
     image_count = recon.image_count
     for i, (image_name, basename) in enumerate(zip(image_names, basenames)):
         if progress is not None:
@@ -293,7 +292,7 @@ def export_to_nerfstudio(
             if not src.exists():
                 raise FileNotFoundError(f"Image not found: {src}")
             dst = images_dir / basename
-            _place_one_image(src, dst)
+            shutil.copy2(src, dst)
 
             if num_downscales > 0:
                 # RGBA when the file has an alpha channel, so the pyramid keeps it.

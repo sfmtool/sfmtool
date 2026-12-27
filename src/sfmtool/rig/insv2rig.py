@@ -8,12 +8,15 @@ left and right fisheye image sequences for rig-aware SfM.
 """
 
 import json
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import click
 
 from .._sfmtool.fileio import image_dimensions, read_image_rgb, write_image_rgb
+from .._output_directory import require_no_rig_output
 
 _FISHEYE_SENSOR_NAMES = ["fisheye_left", "fisheye_right"]
 
@@ -21,6 +24,18 @@ _FISHEYE_SENSOR_NAMES = ["fisheye_left", "fisheye_right"]
 # output-template syntax and a `.camrig` frame field, so the same string
 # names the extracted files and the rig's image pattern.
 _INSV_FRAME_PATTERN = "frame_%06d.jpg"
+
+
+def insv_camrig_path(insv_path: Path, output_dir: Path) -> Path:
+    """The ``.camrig`` file `sfm insv2rig` writes for a video."""
+    return output_dir / f"{insv_path.stem}.camrig"
+
+
+def _ffmpeg_frame_output(directory: Path) -> str:
+    """The ffmpeg output that names the frames `_INSV_FRAME_PATTERN` in
+    ``directory``. ffmpeg reads the whole path as a pattern, so a ``%`` in the
+    directory is doubled; it would otherwise name a different directory."""
+    return str(directory).replace("%", "%%") + "/" + _INSV_FRAME_PATTERN
 
 
 def _format_file_size(size_bytes: int) -> str:
@@ -98,7 +113,8 @@ def _print_video_info(insv_path: Path, streams: list[dict]) -> None:
 
 
 def _run_ffmpeg(args: list[str], label: str) -> None:
-    """Run ffmpeg, streaming stderr for progress. Raises on failure."""
+    """Run ffmpeg, streaming stderr for progress. Raises on failure, and leaves
+    no ffmpeg running when interrupted, so its output can be deleted."""
     click.echo(f"  {label}...")
     process = subprocess.Popen(
         args,
@@ -106,17 +122,22 @@ def _run_ffmpeg(args: list[str], label: str) -> None:
         stderr=subprocess.PIPE,
         text=True,
     )
-    last_line = ""
-    for line in process.stderr:
-        last_line = line
-        # ffmpeg writes progress as carriage-return lines starting with "frame="
-        stripped = line.strip()
-        if stripped.startswith("frame="):
-            click.echo(f"\r  {stripped}", nl=False)
-    # Clear the progress line
-    if last_line.strip().startswith("frame="):
-        click.echo()
-    returncode = process.wait()
+    try:
+        last_line = ""
+        for line in process.stderr:
+            last_line = line
+            # ffmpeg writes progress as carriage-return lines starting with "frame="
+            stripped = line.strip()
+            if stripped.startswith("frame="):
+                click.echo(f"\r  {stripped}", nl=False)
+        # Clear the progress line
+        if last_line.strip().startswith("frame="):
+            click.echo()
+        returncode = process.wait()
+    except BaseException:
+        process.kill()
+        process.wait()
+        raise
     if returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({label}, exit code {returncode})")
 
@@ -136,7 +157,7 @@ def _extract_dual_stream(
                 f"0:v:{stream_idx}",
                 "-qscale:v",
                 "2",
-                str(sensor_dir / _INSV_FRAME_PATTERN),
+                _ffmpeg_frame_output(sensor_dir),
             ],
             label=f"Extracting stream {stream_idx} ({sensor_dir.name})",
         )
@@ -156,9 +177,14 @@ def _extract_side_by_side(
     insv_path: Path,
     sensor_dirs: list[Path],
 ) -> int:
-    """Extract frames from a side-by-side .insv file (single 2:1 stream)."""
-    temp_dir = sensor_dirs[0].parent / "_temp_frames"
-    temp_dir.mkdir(parents=True, exist_ok=True)
+    """Extract frames from a side-by-side .insv file (single 2:1 stream).
+
+    The whole frames go to a temporary directory made for this run beside the
+    sensor directories, on the disk the caller chose for the output, and
+    removed at the end and on failure."""
+    temp_dir = Path(
+        tempfile.mkdtemp(prefix="_insv2rig_frames_", dir=sensor_dirs[0].parent)
+    )
 
     try:
         _run_ffmpeg(
@@ -168,7 +194,7 @@ def _extract_side_by_side(
                 str(insv_path),
                 "-qscale:v",
                 "2",
-                str(temp_dir / _INSV_FRAME_PATTERN),
+                _ffmpeg_frame_output(temp_dir),
             ],
             label="Extracting frames",
         )
@@ -210,8 +236,6 @@ def _extract_side_by_side(
         click.echo()
 
     finally:
-        import shutil
-
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     return len(frame_files)
@@ -291,7 +315,10 @@ def extract_insv_frames(
     Args:
         insv_path: Path to the .insv video file.
         output_dir: Output directory. Fisheye images are written to
-            output_dir/fisheye_left/ and output_dir/fisheye_right/.
+            output_dir/fisheye_left/ and output_dir/fisheye_right/. It may
+            hold other files, but one of these two that is not empty, or the
+            video's ``.camrig`` (`insv_camrig_path`), which the caller writes
+            there next, raises ``ValueError`` before anything is written.
 
     Returns:
         Tuple of (num_frames, sensor_names).
@@ -300,6 +327,12 @@ def extract_insv_frames(
     output_dir = Path(output_dir)
 
     sensor_names = _FISHEYE_SENSOR_NAMES
+    require_no_rig_output(
+        output_dir,
+        sensor_names,
+        insv_camrig_path(insv_path, output_dir).name,
+        command="sfm insv2rig",
+    )
 
     sensor_dirs = []
     for name in sensor_names:

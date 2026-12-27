@@ -51,6 +51,7 @@ from ._sfmtool.fileio import (
     write_image_rgba,
 )
 from ._sfmtool.flow import WarpMap
+from ._output_directory import require_new_or_empty_directory
 
 if TYPE_CHECKING:
     from .progress import Phase, Progress
@@ -238,39 +239,6 @@ def _remap_tracks(
     )
 
 
-def _require_new_or_empty_directory(output_dir: Path) -> None:
-    """Raise ``ValueError`` when ``output_dir`` exists and holds anything.
-
-    Every file written goes into this directory at a name taken from the
-    reconstruction or fixed by the layout, so a directory that starts empty
-    holds nothing a run can replace, whichever way its path is spelled. No mark
-    of an earlier output is looked for: its ``.sfm-workspace.json`` is written
-    last, so an interrupted run has none, and it does not tell which files were
-    added or changed since.
-    """
-    try:
-        with os.scandir(output_dir) as entries:
-            names = sorted(e.name + "/" if e.is_dir() else e.name for e in entries)
-    except FileNotFoundError:
-        return
-    except NotADirectoryError:
-        raise ValueError(
-            f"The output directory {output_dir} is a file, or is below one. Nothing "
-            "was written; give -o a directory that is new or empty."
-        ) from None
-    if names:
-        held = ", ".join(names[:3])
-        if len(names) > 3:
-            held += f" and {len(names) - 3} more"
-        raise ValueError(
-            f"The output directory {output_dir} is not empty: it holds {held}. "
-            "Nothing was written. sfm undistort writes only to a new or empty "
-            "directory, so that it replaces no file. Give another directory with "
-            "-o or, if this one is the output of an earlier or interrupted run "
-            "and holds nothing you need, delete it first."
-        )
-
-
 def undistort_reconstruction_images(
     recon: SfmrReconstruction,
     output_dir: Path,
@@ -340,7 +308,11 @@ def undistort_reconstruction_images(
             "have it."
         )
 
-    _require_new_or_empty_directory(output_dir)
+    # Every file written goes into this directory, at a name taken from the
+    # reconstruction or fixed by the layout.
+    require_new_or_empty_directory(
+        output_dir, command="sfm undistort", argument="with -o"
+    )
 
     # The source .sift files are read from a version 2 workspace; checked
     # before any work.

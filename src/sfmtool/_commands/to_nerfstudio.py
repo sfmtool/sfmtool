@@ -88,7 +88,10 @@ def to_nerfstudio(
     Input cameras must be pinhole (zero distortion). Run `sfm undistort`
     first if your reconstruction has lens distortion.
 
-    OUTPUT_DIR defaults to <input>_nerfstudio/ next to the .sfmr.
+    OUTPUT_DIR defaults to <input>_nerfstudio/ next to the .sfmr. One that
+    already holds anything is refused before anything is written, so no existing
+    file is replaced. To export to the directory of an earlier run again, delete
+    it first.
 
     Example usage:
 

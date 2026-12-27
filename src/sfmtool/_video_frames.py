@@ -36,6 +36,7 @@ from pathlib import Path
 
 import click
 
+from ._output_directory import output_directory_problem
 from .workspace import PHOTOGRAPH_EXTENSIONS
 
 # The file name pattern of the frames in each video's directory.
@@ -430,18 +431,6 @@ class ExtractionPlan:
     hdr_exposure: float | None = None
 
 
-def _directory_problem(directory: Path) -> str | None:
-    """Why `directory` cannot take a video's frames, or `None` when it is
-    missing or an empty directory."""
-    if not directory.exists():
-        return None
-    if not directory.is_dir():
-        return "exists and is not a directory"
-    if any(directory.iterdir()):
-        return "is not empty"
-    return None
-
-
 class FullOr(click.ParamType):
     """An option value that is `full` or what `parse` accepts, for `--fps`
     and `--max-frame-size`; `parse` raises `ValueError` for anything else."""
@@ -595,7 +584,7 @@ def plan_extraction(
             and video.stem.casefold() not in checked_dirs
         ):
             checked_dirs.add(video.stem.casefold())
-            problem = _directory_problem(frame_dir)
+            problem = output_directory_problem(frame_dir)
             if problem is not None:
                 problems.append(f"{video}: its frame directory {frame_dir} {problem}")
         if probe is not None:

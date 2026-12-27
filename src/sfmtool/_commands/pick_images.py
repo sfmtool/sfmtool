@@ -589,6 +589,7 @@ def _pick_from_videos(
         check_workspace_init_options,
         create_workspace,
     )
+    from .._output_directory import output_directory_problem
     from ..workspace import find_workspace_for_path
 
     start = time.monotonic()
@@ -608,8 +609,9 @@ def _pick_from_videos(
     check_workspace_init_options(**workspace_options)
 
     problems = []
-    if workspace_dir.is_dir() and any(workspace_dir.iterdir()):
-        problems.append(f"{workspace_dir}: the new workspace's directory is not empty")
+    problem = output_directory_problem(workspace_dir)
+    if problem is not None:
+        problems.append(f"{workspace_dir}: the new workspace's directory {problem}")
     existing = find_workspace_for_path(workspace_dir.resolve())
     if existing is not None:
         problems.append(

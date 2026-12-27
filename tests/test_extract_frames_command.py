@@ -340,8 +340,8 @@ def test_every_refused_input_is_named_and_nothing_is_created(videos, tmp_path):
         "conversion takes BT.2020 non-constant-luminance Y'CbCr (bt2020nc), "
         "BT.2020 primaries and narrow (tv) range",
         videos["pq_bt709"]: "HDR video (PQ) with color_space bt709;",
-        busy: f"its frame directory {out / 'busy'} is not empty",
-        taken: f"its frame directory {out / 'taken'} exists and is not a directory",
+        busy: f"its frame directory {out / 'busy'} is not empty: it holds frame_000001.jpg",
+        taken: f"its frame directory {out / 'taken'} is a file, or is below one",
     }
     args = [*map(str, refused), str(walk), str(walk_upper), str(videos["small"])]
     result = _invoke([*args, "-o", str(out)])

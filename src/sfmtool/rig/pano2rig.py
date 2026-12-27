@@ -15,11 +15,15 @@ import numpy as np
 
 from .._sfmtool.fileio import image_dimensions, read_image_rgb, write_image_rgb
 from .._sfmtool.geometry import RotQuaternion
+from .._output_directory import require_no_rig_output
 
 # Per-sensor frame filename template. The `%06d` field is both the output
 # filename and a `.camrig` frame field, so the same string names the extracted
 # face images and the rig's image pattern.
 _PANO_FRAME_PATTERN = "frame_%06d.jpg"
+
+# The rig file `sfm pano2rig` writes beside the face directories.
+_PANO_CAMRIG_NAME = "cubemap.camrig"
 
 # Standard cubemap: 6 faces in the canonical camera convention (each sensor
 # looks down its own -Z, with +Y up).
@@ -159,7 +163,10 @@ def convert_panoramas(
 
     Args:
         input_dir: Directory containing equirectangular panorama images.
-        output_dir: Output workspace directory.
+        output_dir: Output directory, whose ``<face>/`` directories the images
+            are written to. It may hold other files, but a face directory that
+            is not empty, or a ``cubemap.camrig``, which the caller writes
+            there next, raises ``ValueError`` before anything is written.
         face_size: Face image size in pixels. If None, derived from panorama width.
         jpeg_quality: JPEG quality for output images (1-100).
 
@@ -180,6 +187,10 @@ def convert_panoramas(
         raise ValueError(f"Failed to read panorama image: {pano_paths[0]}") from e
     if face_size is None:
         face_size = default_face_size(pano_w)
+
+    require_no_rig_output(
+        output_dir, face_names, _PANO_CAMRIG_NAME, command="sfm pano2rig"
+    )
 
     # Create output directories
     face_dirs = []

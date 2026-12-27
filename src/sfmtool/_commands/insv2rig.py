@@ -9,7 +9,12 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
-from ..rig.insv2rig import _INSV_FRAME_PATTERN, extract_insv_frames, write_insv_camrig
+from ..rig.insv2rig import (
+    _INSV_FRAME_PATTERN,
+    extract_insv_frames,
+    insv_camrig_path,
+    write_insv_camrig,
+)
 from .._sfmtool.geometry import RotQuaternion
 from ..workspace import find_workspace_for_path
 
@@ -54,7 +59,7 @@ _X5_CAMERA_PARAMS = [
     "--output",
     "-o",
     "output_dir",
-    type=click.Path(),
+    type=click.Path(file_okay=False),
     required=True,
     help="Output directory for fisheye images (inside a workspace).",
 )
@@ -66,6 +71,10 @@ def insv2rig(input_file, output_dir):
     describing the back-to-back fisheye rig.
 
     The output directory must be inside an initialized workspace (via 'sfm ws init').
+    It may hold other files, but a fisheye_left/ or fisheye_right/ that is not
+    empty, or a .camrig named after the video, is refused before anything is
+    written, so no existing file is replaced. Give each video a directory of its
+    own; to extract into the same directory again, delete them first.
 
     Example usage:
 
@@ -100,7 +109,7 @@ def insv2rig(input_file, output_dir):
         ]
         translations_xyz = [[0.0, 0.0, 0.0], _X5_RIGHT_TRANSLATION]
 
-        camrig_path = output_dir / f"{input_file.stem}.camrig"
+        camrig_path = insv_camrig_path(input_file, output_dir)
         write_insv_camrig(
             camrig_path,
             rig_name="insv2_x5",

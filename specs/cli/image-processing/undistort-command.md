@@ -427,7 +427,10 @@ The command is
 [`_commands/undistort.py`](../../../src/sfmtool/_commands/undistort.py); the
 work is `undistort_reconstruction_images` in
 [`_undistort_images.py`](../../../src/sfmtool/_undistort_images.py), which
-prints everything in [Stdout](#stdout) but the per-image lines. It reports into
+prints everything in [Stdout](#stdout) but the per-image lines. The check of
+the output directory is `require_new_or_empty_directory` in
+[`_output_directory.py`](../../../src/sfmtool/_output_directory.py), which
+`sfm to-nerfstudio` calls too. It reports into
 the `sfmtool.progress.Progress` it is given
 ([python-progress.md](../../python-progress.md)): a phase per image, named by
 the image and noting `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once the

@@ -71,6 +71,25 @@ panorama with pano-up as image up.
 
 The output directory must be inside an initialized workspace (`sfm ws init`).
 
+### No file is replaced
+
+The output directory is often a workspace root, so it may hold other files.
+Each of the six face directories must be missing or empty, though, and there
+must be no `cubemap.camrig`. Otherwise the command stops before anything is
+written and lists everything in the way, by `require_no_rig_output` in
+[`_output_directory.py`](../../../src/sfmtool/_output_directory.py), which
+`sfm insv2rig` calls too:
+
+```
+Error: The output directory C:\ws already holds front/ (with frame_000000.jpg and 2 more). Nothing was written. sfm pano2rig replaces no file: it writes cubemap.camrig only where there is none, and images only to new or empty directories. Give another directory with -o or, if what is listed is the output of an earlier or interrupted run and holds nothing you need, delete it first.
+```
+
+So panoramas that are themselves in `<OUTPUT_DIR>/front/`, and the faces of
+another capture, are kept. The faces written before a failure, such as a
+panorama that cannot be read, or before Ctrl+C are left, and the next run into
+the same directory is refused until the directories its message lists are
+deleted.
+
 ## Usage Examples
 
 ```bash
