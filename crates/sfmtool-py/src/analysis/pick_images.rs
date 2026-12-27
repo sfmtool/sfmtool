@@ -194,7 +194,7 @@ impl PyFrameFeatures {
         .map_err(read_err)?;
         let inner = py
             .detach(move || FrameFeatures::from_sift(features.0, &features.1, forest))
-            .map_err(value_err)?;
+            .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
         Ok(Self { inner })
     }
 

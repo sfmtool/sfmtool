@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from sfmtool.analysis import FrameFeatures, match_frame_pair
-from sfmtool.fileio import SiftFile
+from sfmtool.fileio import SiftFile, read_sift, write_sift
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.progress import Event, Progress
 from tests.conftest import cancel_as_called
@@ -241,6 +241,20 @@ def test_from_sift_refuses_what_it_cannot_read(tmp_path: Path):
         FrameFeatures.from_sift(3)
     with pytest.raises(OSError):
         FrameFeatures.from_sift(tmp_path / "missing.sift")
+
+
+def test_from_sift_names_a_file_whose_features_it_refuses(
+    seoul_bull_workspace_once: Path, tmp_path: Path
+):
+    data = dict(read_sift(_seoul_bull_sift_files(seoul_bull_workspace_once)[0]))
+    positions = np.array(data["positions_xy"])
+    positions[0, 0] = np.nan
+    data["positions_xy"] = positions
+    path = tmp_path / "nan.sift"
+    write_sift(path, data)
+    with pytest.raises(ValueError, match="not finite") as refused:
+        FrameFeatures.from_sift(path)
+    assert str(refused.value).count("nan.sift") == 1
 
 
 def test_from_sift_reads_under_its_progress(seoul_bull_workspace_once: Path):

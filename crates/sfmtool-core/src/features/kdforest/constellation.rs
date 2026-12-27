@@ -1186,7 +1186,8 @@ fn sift_error(err: SiftError) -> KdfError {
     match err {
         SiftError::Io(e) => KdfError::Io(e),
         SiftError::IoPath { ref source, .. } => {
-            KdfError::Io(std::io::Error::new(source.kind(), err.to_string()))
+            let kind = source.kind();
+            KdfError::Io(std::io::Error::new(kind, err))
         }
         SiftError::Cancelled(cancelled) => KdfError::Cancelled(cancelled),
         other => KdfError::InvalidFormat(other.to_string()),

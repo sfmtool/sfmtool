@@ -8,11 +8,15 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pytest
 from click.testing import CliRunner
 
 from sfmtool.cli import main
 from sfmtool.reconstruction import SfmrReconstruction
-from sfmtool.sift.file import get_sift_path_from_recon
+from sfmtool.sift.file import (
+    get_sift_path_from_recon,
+    get_used_features_from_reconstruction,
+)
 
 from ..conftest import link_directory, picture_bytes
 
@@ -71,6 +75,23 @@ def test_images_that_are_not_of_the_reconstruction(seoul_bull_workspace, tmp_pat
     assert result.exit_code == 0, result.output
     assert f"{inside} not found in reconstruction" in result.output
     assert f"Drew 0 features on {image}" in result.output
+
+
+def test_the_used_features_of_an_image(seoul_bull_workspace, tmp_path):
+    recon = SfmrReconstruction.load(seoul_bull_workspace)
+    workspace = seoul_bull_workspace.parent
+    of_image = np.asarray(recon.track_image_indexes) == 1
+    expected = np.asarray(recon.track_feature_indexes)[of_image]
+    assert len(expected) > 0
+    used = get_used_features_from_reconstruction(
+        recon, workspace / recon.image_names[1]
+    )
+    np.testing.assert_array_equal(used, expected)
+
+    other = workspace / "copy" / Path(recon.image_names[1]).name
+    assert len(get_used_features_from_reconstruction(recon, other)) == 0
+    with pytest.raises(ValueError, match="outside the reconstruction's workspace"):
+        get_used_features_from_reconstruction(recon, tmp_path / "elsewhere.jpg")
 
 
 def test_a_sift_file_of_another_extraction_is_refused(seoul_bull_workspace, tmp_path):
