@@ -5,8 +5,8 @@ import ntpath
 import os
 import posixpath
 import re
-from pathlib import Path
-from typing import Iterable
+from pathlib import Path, PurePosixPath
+from typing import Callable, Iterable
 
 from .workspace import number_from_filename
 
@@ -15,6 +15,8 @@ __all__ = [
     "group_by_directory",
     "is_sift_drawing",
     "sift_drawing_name",
+    "picture_paths",
+    "flat_picture_paths",
     "normalize_workspace_path",
     "MIPMAP_DIR_NAME",
     "under_mipmap_directory",
@@ -201,6 +203,68 @@ def _drive_parts(drive: str) -> tuple[str, ...]:
     if len(names) == 1:
         return (names[0].rstrip(":"),)
     return ("UNC", *names)
+
+
+def picture_paths(
+    image_names: Iterable[str], file_name: Callable[[str], str]
+) -> dict[str, PurePosixPath]:
+    """Where a command puts the picture it draws of each image, relative to its
+    output directory, by image name.
+
+    An image's directory below the deepest directory that holds every image is
+    kept. The file is ``file_name(stem)``, such as ``<stem>.png``. In a directory
+    where that gives two images one name, compared without regard to letter
+    case, it is ``file_name`` of the whole file name for every image.
+
+    So two images have different paths, except that paths can differ only in
+    letter case when the image names do.
+    """
+    images = {name: PurePosixPath(name) for name in image_names}
+    if not images:
+        return {}
+    common = posixpath.commonpath([str(path.parent) for path in images.values()])
+    by_directory: dict[str, dict[str, PurePosixPath]] = {}
+    for name, path in images.items():
+        by_directory.setdefault(str(path.parent).casefold(), {})[name] = path
+
+    files: dict[str, str] = {}
+    for members in by_directory.values():
+        named = {name: file_name(path.stem) for name, path in members.items()}
+        if not _all_different(named.values()):
+            named = {name: file_name(path.name) for name, path in members.items()}
+        files.update(named)
+    return {
+        name: path.parent.relative_to(common) / files[name]
+        for name, path in images.items()
+    }
+
+
+def flat_picture_paths(
+    image_names: Iterable[str], file_name: Callable[[str], str]
+) -> dict[str, PurePosixPath]:
+    """As `picture_paths`, with every picture in the output directory itself
+    where that gives each image a name of its own.
+
+    The file is then `file_name` of the image name without its extension and
+    with ``__`` for each ``/``. When two images would share a file, compared
+    without regard to letter case, all have the paths of `picture_paths`.
+    """
+    image_names = list(image_names)
+    flat = {
+        name: PurePosixPath(
+            file_name(str(PurePosixPath(name).with_suffix("")).replace("/", "__"))
+        )
+        for name in image_names
+    }
+    if _all_different(map(str, flat.values())):
+        return flat
+    return picture_paths(image_names, file_name)
+
+
+def _all_different(names: Iterable[str]) -> bool:
+    """Whether no two of `names` are equal without regard to letter case."""
+    names = [name.casefold() for name in names]
+    return len(set(names)) == len(names)
 
 
 def normalize_workspace_path(relative_path: str | Path) -> str:

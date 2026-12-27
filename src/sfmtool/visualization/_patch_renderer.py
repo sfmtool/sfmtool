@@ -41,6 +41,8 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
+from .._filenames import flat_picture_paths
+from .._output_directory import WrittenFiles
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
@@ -496,6 +498,9 @@ def render_patches(
         recon: reconstruction carrying a patch cloud (and, for ``texture`` mode,
             per-point patch bitmaps).
         output_dir: directory for the ``<image>_<mode>.png`` outputs (created).
+            ``<image>`` is the image name without its extension and with ``__``
+            for each ``/``. When that gives two images of ``recon`` one file,
+            the files are in subdirectories, as the images are.
         mode: one of :data:`MODES`.
         opaque_threshold: texture mode only. ``None`` (default) blends each texel
             by its confidence alpha (the source image bleeds through where
@@ -506,7 +511,8 @@ def render_patches(
             these substrings.
         progress: A :class:`sfmtool.progress.Progress` that receives, for
             each image rendered, a phase named by the image, with the note
-            ``<n> patches -> <file name>`` once its file is written, and
+            ``<n> patches -> <file>`` once its file is written, its path
+            relative to ``output_dir``, and
             after it a count of the ``images`` rendered of those matching
             ``image_filter``. The patch surfaces are rendered under the
             image's phase. Cancelling it stops the run at the next image, or
@@ -517,6 +523,9 @@ def render_patches(
 
     Raises:
         PatchRenderError: no patch cloud, or ``texture`` mode without bitmaps.
+        ValueError: an image's file would replace that of another, since their
+            names differ only in letter case and the file system does not tell
+            them apart. The files of the images before it are left.
     """
     if mode not in MODES:
         raise PatchRenderError(
@@ -548,9 +557,16 @@ def render_patches(
     translations = recon.translations
     point_colors = np.asarray(recon.colors)
 
+    # From every image, so that `image_filter` does not change an image's file.
+    image_names = recon.image_names
+    output_paths = flat_picture_paths(image_names, lambda stem: f"{stem}_{mode}.png")
+    written = WrittenFiles()
+
     def render_one(idx: int, name: str, phase: Progress | None) -> tuple[Path, int]:
         """Render image ``idx`` and write it, returning its file and the
         number of patches drawn."""
+        out_path = output_dir / output_paths[name]
+        written.require_not_written(out_path, what=f"The render of {name}")
 
         def surfaces(width: int, height: int) -> dict:
             return recon.render_patch_surfaces(
@@ -591,16 +607,14 @@ def render_patches(
             u_vec=u_vec,
             v_vec=v_vec,
         )
-        # Preserve the full relative path (sensor subdirs collide on stem alone,
-        # e.g. fisheye_left/frame_05 vs fisheye_right/frame_05).
-        stem = Path(name).with_suffix("").as_posix().replace("/", "__")
-        out_path = output_dir / f"{stem}_{mode}.png"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         write_image_rgb(out_path, canvas)
+        written.add(out_path)
         return out_path, n_drawn
 
     selected = [
         (idx, name)
-        for idx, name in enumerate(recon.image_names)
+        for idx, name in enumerate(image_names)
         if not image_filter or any(s in name for s in image_filter)
     ]
     results: list[tuple[str, int, Path]] = []
@@ -611,7 +625,7 @@ def render_patches(
             progress.check_cancel()
             with progress.phase(name) as phase:
                 out_path, n_drawn = render_one(idx, name, phase)
-                phase.note(f"{n_drawn} patches -> {out_path.name}")
+                phase.note(f"{n_drawn} patches -> {output_paths[name]}")
             progress.count(done + 1, len(selected), "images")
         results.append((name, n_drawn, out_path))
     return results

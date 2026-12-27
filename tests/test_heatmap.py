@@ -3,14 +3,17 @@
 
 """Tests for the heatmap command and visualization utilities."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from click.testing import CliRunner
 
+import sfmtool._commands.heatmap as heatmap_command
 from sfmtool._commands.heatmap import (
+    _heatmap_paths,
     _insert_metric_before_number,
     _observations_by_image,
-    _output_stem,
     _max_ray_angles_deg,
 )
 from sfmtool.cli import main
@@ -22,6 +25,8 @@ from sfmtool.visualization import (
     render_heatmap_overlay,
     value_to_color,
 )
+
+from .conftest import file_bytes, ignores_letter_case
 
 
 # =============================================================================
@@ -181,19 +186,29 @@ class TestObservationsByImage:
         )
 
 
-class TestOutputStem:
-    def test_flat_image_name(self):
-        assert (
-            _output_stem("images/seoul_bull_07.jpg", "reproj")
-            == "images__seoul_bull_reproj_07"
-        )
+class TestHeatmapPaths:
+    @staticmethod
+    def _paths(*names):
+        return [str(path) for path in _heatmap_paths(list(names), "reproj").values()]
 
-    def test_rig_sensors_do_not_collide(self):
-        left = _output_stem("fisheye_left/frame_05.jpg", "reproj")
-        right = _output_stem("fisheye_right/frame_05.jpg", "reproj")
-        assert left == "fisheye_left__frame_reproj_05"
-        assert right == "fisheye_right__frame_reproj_05"
-        assert left != right
+    def test_names_that_do_not_meet_are_flat(self):
+        assert self._paths(
+            "fisheye_left/frame_05.jpg", "fisheye_right/frame_05.jpg"
+        ) == [
+            "fisheye_left__frame_reproj_05.png",
+            "fisheye_right__frame_reproj_05.png",
+        ]
+        assert self._paths("images/seoul_bull_07.jpg") == [
+            "images__seoul_bull_reproj_07.png"
+        ]
+
+    def test_names_that_meet_once_the_metric_is_inserted_keep_the_extension(self):
+        """The metric takes the place of the underscore before the number, so
+        `f_1` and `f__1` would both be `f_reproj_1`."""
+        assert self._paths("f_1.jpg", "f__1.jpg") == [
+            "f_1.jpg_reproj.png",
+            "f__1.jpg_reproj.png",
+        ]
 
 
 # =============================================================================
@@ -378,6 +393,62 @@ class TestRenderHeatmapOverlay:
 # =============================================================================
 
 
+@pytest.fixture
+def heatmap_run(tmp_path, monkeypatch):
+    """Runs `sfm heatmap --metric tracks` into `tmp_path/"out"` on a stand-in
+    reconstruction of the images named, with one point that all of them see. Each
+    heatmap written holds its image's name, in place of a drawing."""
+
+    class Sift:
+        def __init__(self, _path):
+            pass
+
+        def __enter__(self):
+            return SimpleNamespace(read_positions=lambda: np.zeros((1, 2)))
+
+        def __exit__(self, *_):
+            pass
+
+    def draw(image_path, _positions, _values, output_path, **_kwargs):
+        output_path.write_text(image_path.relative_to(tmp_path).as_posix())
+
+    def run(*names: str):
+        n = len(names)
+        recon = SimpleNamespace(
+            workspace_dir=str(tmp_path),
+            image_names=list(names),
+            image_count=n,
+            point_count=1,
+            observation_count=n,
+            feature_source="stand-in",
+            track_image_indexes=np.arange(n),
+            track_feature_indexes=np.zeros(n, dtype=np.uint32),
+            track_point_indexes=np.zeros(n, dtype=np.uint32),
+            rms_reprojection_errors=np.zeros(1),
+            observation_counts=np.array([n]),
+        )
+        monkeypatch.setattr(
+            heatmap_command,
+            "SfmrReconstruction",
+            SimpleNamespace(load=lambda _: recon),
+        )
+        for path in [tmp_path / "recon.sfmr", *(tmp_path / name for name in names)]:
+            path.parent.mkdir(exist_ok=True)
+            path.touch()
+        return CliRunner().invoke(
+            main,
+            ["heatmap", str(tmp_path / "recon.sfmr"), "--metric", "tracks"]
+            + ["-o", str(tmp_path / "out")],
+        )
+
+    monkeypatch.setattr(
+        heatmap_command, "get_sift_path_from_recon", lambda recon, name: tmp_path / name
+    )
+    monkeypatch.setattr(heatmap_command, "SiftFile", Sift)
+    monkeypatch.setattr(heatmap_command, "render_heatmap_overlay", draw)
+    return run
+
+
 class TestHeatmapCLI:
     def test_help(self):
         runner = CliRunner()
@@ -436,8 +507,34 @@ class TestHeatmapCLI:
         assert result.exit_code == 0, result.output
         observed = np.unique(recon.track_image_indexes)
         names = recon.image_names
-        expected = {f"{_output_stem(names[i], 'tracks')}.png" for i in observed}
+        paths = _heatmap_paths(names, "tracks")
+        expected = {str(paths[names[i]]) for i in observed}
         assert {p.name for p in out.iterdir()} == expected
+
+    def test_images_whose_flat_names_meet_are_all_written(self, heatmap_run, tmp_path):
+        result = heatmap_run("p/a.jpg", "p/a.png", "p__a.jpg")
+        assert result.exit_code == 0, result.output
+        assert file_bytes(tmp_path / "out") == {
+            "p/a.jpg_tracks.png": b"p/a.jpg",
+            "p/a.png_tracks.png": b"p/a.png",
+            "p__a_tracks.png": b"p__a.jpg",
+        }
+
+    def test_names_that_differ_in_letter_case_do_not_share_a_heatmap(
+        self, heatmap_run, tmp_path
+    ):
+        result = heatmap_run("a.jpg", "A.jpg")
+        first = {"a.jpg_tracks.png": b"a.jpg"}
+        if ignores_letter_case(tmp_path):
+            assert result.exit_code == 1
+            assert "The heatmap of A.jpg would replace" in result.output
+            assert file_bytes(tmp_path / "out") == first
+        else:
+            assert result.exit_code == 0, result.output
+            assert file_bytes(tmp_path / "out") == {
+                **first,
+                "A.jpg_tracks.png": b"A.jpg",
+            }
 
     def test_embedded_patches_rejected(self, seoul_bull_workspace, tmp_path):
         from sfmtool.xform import ToEmbeddedPatchesTransform

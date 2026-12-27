@@ -629,22 +629,20 @@ def test_image_files_to_sift_files_opencv(tmp_path):
     assert sift_files_2[0].stat().st_mtime == original_mtime
 
 
-def test_image_files_to_sift_files_custom_path(tmp_path):
-    """Extraction with a custom feature_path."""
-    image_path = tmp_path / "test_image.jpg"
-    _create_test_image(image_path)
+def test_images_of_one_file_name_get_a_sift_file_each(tmp_path):
+    images = [tmp_path / d / "test_image.jpg" for d in ("a", "b")]
+    for image_path in images:
+        image_path.parent.mkdir()
+        _create_test_image(image_path)
 
-    feature_dir = tmp_path / "custom_features"
     sift_files = image_files_to_sift_files(
-        [image_path],
-        feature_path=feature_dir,
-        feature_tool="opencv",
-        num_threads=1,
+        images, feature_tool="opencv", num_threads=1, feature_prefix_dir="features"
     )
 
-    assert len(sift_files) == 1
-    assert sift_files[0].parent == feature_dir
-    assert sift_files[0].exists()
+    assert sift_files == [
+        tmp_path / d / "features" / "test_image.jpg.sift" for d in ("a", "b")
+    ]
+    assert all(path.exists() for path in sift_files)
 
 
 # ---------------------------------------------------------------------------

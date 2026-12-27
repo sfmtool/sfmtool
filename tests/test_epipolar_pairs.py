@@ -131,8 +131,8 @@ def test_a_picture_never_replaces_one_of_the_same_run(pairs_run, monkeypatch):
     system does not tell them apart."""
     monkeypatch.setattr(
         epipolar_command,
-        "_picture_paths",
-        lambda names, out: dict.fromkeys(names, out / "f.png"),
+        "picture_paths",
+        lambda names, _file_name: dict.fromkeys(names, "f.png"),
     )
     result = pairs_run("out", "f_1.jpg", "f_2.jpg")
     assert result.exit_code == 1

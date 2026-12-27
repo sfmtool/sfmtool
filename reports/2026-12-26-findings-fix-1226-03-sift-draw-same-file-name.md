@@ -50,6 +50,15 @@ file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
 - **Effort:** Small.
 - **Risk:** Low. Only names that collide change.
 
+> _Status (2026-12-26): **Done** — when two images of the reconstruction would
+> share a file name, compared without regard to letter case, every heatmap keeps
+> its image's directory below the output directory, and its extension where two
+> images of a directory still share a name, as `sfm epipolar --pairs-dir` does.
+> That includes `f_1.jpg` and `f__1.jpg`, which shared `f_tracks_1.png`. Other
+> reconstructions keep their names. Two images whose names differ only in letter
+> case stop the command at the second, on a file system that ignores it. Branch
+> `fix-1226-11-one-output-per-image`._
+
 **`sfm render-patches` writes two images whose names flatten to one name over each other**
 
 - **Location:** [`src/sfmtool/visualization/_patch_renderer.py`](../src/sfmtool/visualization/_patch_renderer.py),
@@ -62,6 +71,10 @@ file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
   use.
 - **Effort:** Small.
 - **Risk:** Low. Only names that collide change.
+
+> _Status (2026-12-26): **Done** — as `sfm heatmap`, through the same function,
+> `flat_picture_paths`. Branch
+> `fix-1226-11-one-output-per-image`._
 
 **`sfm to-nerfstudio` does not see names that differ only in letter case**
 
@@ -79,6 +92,10 @@ file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
 - **Risk:** Low. On a file system that tells letter case apart, a pair that is
   exported now would be refused; the export would not survive a copy to one
   that does not.
+
+> _Status (2026-12-26): **Done** — the names are compared without regard to
+> letter case, and the error names both images. Branch
+> `fix-1226-11-one-output-per-image`._
 
 **`sfm align` does not see inputs whose names differ only in letter case**
 
@@ -111,6 +128,11 @@ file's name. `sfm epipolar --pairs-dir` had the same problem, fixed on branch
   images give one path.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-26): **Done** — `feature_path` is removed, here and from
+> `image_files_to_sift_files_opencv`, and the other options are keyword-only, so
+> that an old call passing it by position fails. Branch
+> `fix-1226-11-one-output-per-image`._
 
 **The other commands and the viewer take the drawings of `sfm sift --draw` for photographs**
 

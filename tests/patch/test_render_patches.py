@@ -23,6 +23,7 @@ from sfmtool.cli import main
 from sfmtool.fileio import read_image_rgb
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.progress import Event, Progress
+from sfmtool.visualization import _patch_renderer
 from sfmtool.visualization._patch_renderer import (
     MODES,
     PatchRenderError,
@@ -30,6 +31,8 @@ from sfmtool.visualization._patch_renderer import (
     collect_patches,
     render_patches,
 )
+
+from ..conftest import file_bytes, ignores_letter_case
 
 # The demo image the single-image tests draw on: the middle camera, which
 # sees the ground, the faces -a and -b, and the top almost edge-on.
@@ -68,6 +71,27 @@ def _with_point_at_infinity(sfmr_path):
 def demo(demo_workspace_once):
     """The demo scene's reconstruction, loaded from its session workspace."""
     return SfmrReconstruction.load(str(demo_workspace_once))
+
+
+@pytest.fixture
+def painted(demo, monkeypatch):
+    """The demo scene with its five images renamed. A render of one is a small
+    picture painted with the image's index, in place of a drawing."""
+
+    def rename(*names: str):
+        def paint(_camera, _rotation, _translation, path, *_args, **_kwargs):
+            index = names.index(path.relative_to(demo.workspace_dir).as_posix())
+            return np.full((2, 2, 3), index, dtype=np.uint8), 1
+
+        monkeypatch.setattr(_patch_renderer, "_render_image", paint)
+        return demo.clone_with_changes(image_names=list(names))
+
+    return rename
+
+
+def _painted_files(out: Path) -> dict[str, int]:
+    """The files below ``out``, each with the image index it is painted with."""
+    return {name: int(read_image_rgb(out / name)[0, 0, 0]) for name in file_bytes(out)}
 
 
 def _painted_difference(source: np.ndarray, rendered: np.ndarray) -> np.ndarray:
@@ -351,6 +375,43 @@ class TestRenderPatches:
         blue = (b > 200) & (r < 60) & (g < 60)
         assert red.any()
         assert not blue.any()
+
+    def test_images_whose_flat_names_meet_are_all_written(self, painted, tmp_path):
+        """And an image has the same file when only some are rendered."""
+        recon = painted("p/a.jpg", "p/a.png", "p__a.jpg", "q/b.jpg", "q/c.jpg")
+        events = []
+        out = tmp_path / "all"
+        render_patches(
+            recon, out, mode="wire", progress=Progress(on_event=events.append)
+        )
+        files = {
+            "p/a.jpg_wire.png": 0,
+            "p/a.png_wire.png": 1,
+            "p__a_wire.png": 2,
+            "q/b_wire.png": 3,
+            "q/c_wire.png": 4,
+        }
+        assert _painted_files(out) == files
+        notes = [e.note for e in events if isinstance(e, Event.Leave)]
+        assert notes == [f"1 patches -> {file}" for file in files]
+
+        some = tmp_path / "some"
+        render_patches(recon, some, mode="wire", image_filter=["a.png", "b.jpg"])
+        assert _painted_files(some) == {"p/a.png_wire.png": 1, "q/b_wire.png": 3}
+
+    def test_names_that_differ_in_letter_case_do_not_share_a_file(
+        self, painted, tmp_path
+    ):
+        recon = painted("a.jpg", "A.jpg", "b.jpg", "c.jpg", "d.jpg")
+        out = tmp_path / "out"
+        if ignores_letter_case(tmp_path):
+            with pytest.raises(ValueError, match="The render of A.jpg would replace"):
+                render_patches(recon, out, mode="wire")
+            assert _painted_files(out) == {"a.jpg_wire.png": 0}
+        else:
+            render_patches(recon, out, mode="wire")
+            files = [f"{name}.jpg_wire.png" for name in "aAbcd"]
+            assert _painted_files(out) == dict(zip(files, range(5)))
 
     def test_unknown_mode_raises(self, demo, tmp_path):
         with pytest.raises(PatchRenderError, match="unknown mode"):

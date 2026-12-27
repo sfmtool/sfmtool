@@ -18,6 +18,7 @@ from .._filenames import (
     is_sift_drawing,
     sift_drawing_name,
 )
+from .._output_directory import WrittenFiles
 from .._sfmtool.reconstruction import RangeExpr
 from .._workspace import load_workspace_config
 from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
@@ -49,22 +50,16 @@ def _draw_images(
     """Call `draw` with each image and its drawing's path, report each image
     that fails on stderr, and return the images that did.
 
-    An image whose drawing would replace one drawn before it is not drawn. The
-    file system decides whether two names that differ only in letter case are
-    one file, since that depends on the directory and not only on the platform.
+    An image whose drawing would replace one drawn before it, since their names
+    differ only in letter case, is not drawn.
     """
     failed: list[Path] = []
-    drawn: dict[str, list[Path]] = {}
+    written = WrittenFiles()
     for image_path, output_path in drawings:
-        same_name = drawn.setdefault(os.path.realpath(output_path).casefold(), [])
         try:
-            if output_path.exists() and any(map(output_path.samefile, same_name)):
-                raise ValueError(
-                    f"its drawing would replace {output_path}, drawn from an "
-                    "image whose path differs only in letter case"
-                )
+            written.require_not_written(output_path, what="its drawing")
             draw(image_path, output_path)
-            same_name.append(output_path)
+            written.add(output_path)
         except FileNotFoundError as e:
             click.echo(f"Error: {e}", err=True)
             failed.append(image_path)

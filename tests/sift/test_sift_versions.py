@@ -89,7 +89,7 @@ def _write_version_1_sift(sift_path: Path, image_path: Path) -> None:
         [image_path],
         feature_tool="sfmtool",
         feature_options=get_default_sfmtool_feature_options(),
-        feature_path=sift_path.parent.parent / "scratch",
+        feature_prefix_dir="scratch",
     )
     sift_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(v2_path, sift_path)

@@ -12,6 +12,8 @@ from sfmtool._filenames import (
     group_by_directory,
     is_sift_drawing,
     normalize_workspace_path,
+    flat_picture_paths,
+    picture_paths,
     sift_drawing_name,
 )
 
@@ -369,3 +371,48 @@ def test_a_sift_drawing_is_known_by_its_name():
     assert is_sift_drawing("viz/A.SIFT.jpg")
     for name in [*images, "a.jpg.sift", "a.sift", "x.sift.d/a.jpg"]:
         assert not is_sift_drawing(name), name
+
+
+def _paths(function, *names: str) -> list[str]:
+    paths = function(names, lambda stem: f"{stem}_x.png")
+    assert list(paths) == list(names)
+    return [str(path) for path in paths.values()]
+
+
+@pytest.mark.parametrize(
+    "names, expected",
+    [
+        ((), []),
+        (("a.jpg", "b.jpg"), ["a_x.png", "b_x.png"]),
+        # The directory that holds every image is left out, and no other.
+        (("i/p/a.jpg", "i/q/a.jpg"), ["p/a_x.png", "q/a_x.png"]),
+        (("i/a.jpg", "i/q/a.jpg"), ["a_x.png", "q/a_x.png"]),
+        # Every image of a directory keeps its extension when two need it.
+        (
+            ("p/a.jpg", "p/A.png", "p/b.jpg", "q/b.jpg"),
+            ["p/a.jpg_x.png", "p/A.png_x.png", "p/b.jpg_x.png", "q/b_x.png"],
+        ),
+        (("p/a.jpg", "P/a.png"), ["p/a.jpg_x.png", "P/a.png_x.png"]),
+    ],
+)
+def test_picture_paths_keep_the_directories(names, expected):
+    assert _paths(picture_paths, *names) == expected
+
+
+@pytest.mark.parametrize(
+    "names, expected",
+    [
+        ((), []),
+        (("i/a.jpg", "i/b.jpg"), ["i__a_x.png", "i__b_x.png"]),
+        (("p/a.v1.jpg", "q/a.jpg"), ["p__a.v1_x.png", "q__a_x.png"]),
+        # One pair that would share a name moves every image.
+        (("i/a.jpg", "i/a.png", "j/b.jpg"), None),
+        (("p/a.jpg", "p__a.jpg"), None),
+        (("p/a.jpg", "q/b.jpg", "P/A.png"), None),
+    ],
+)
+def test_flat_picture_paths_keep_the_directories_only_where_names_meet(names, expected):
+    if expected is None:
+        expected = _paths(picture_paths, *names)
+        assert len({path.casefold() for path in expected}) == len(names)
+    assert _paths(flat_picture_paths, *names) == expected

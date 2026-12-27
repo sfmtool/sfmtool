@@ -132,6 +132,10 @@ def render_patches_command(
     Patches are painted back-to-front (painter's algorithm); there is no true
     occlusion, so a distant patch can show through a nearer one.
 
+    Each render is saved as <image>_<mode>.png, with __ for each / of the image's
+    name. When two images would share a file name that way, all are saved in
+    subdirectories instead, as the images are.
+
     Examples:
 
     \b

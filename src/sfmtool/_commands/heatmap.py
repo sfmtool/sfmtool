@@ -4,13 +4,16 @@
 """Heatmap visualization command for reconstruction quality metrics."""
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import click
 import numpy as np
 
 from .._cli_utils import timed_command
+from .._filenames import flat_picture_paths
+from .._output_directory import WrittenFiles
 from ._sfmr_path import check_sfmr_path
+from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
@@ -79,16 +82,12 @@ def _max_ray_angles_deg(recon) -> np.ndarray:
     return angles
 
 
-def _output_stem(image_name: str, metric: str) -> str:
-    """Output stem for an image's heatmap, with the metric inserted.
-
-    The image's full relative path is flattened (``/`` -> ``__``) before the
-    metric is inserted, so per-sensor rig frames that share a basename
-    (e.g. ``fisheye_left/frame_05`` and ``fisheye_right/frame_05``) do not
-    collide on output.
-    """
-    flat = Path(image_name).with_suffix("").as_posix().replace("/", "__")
-    return _insert_metric_before_number(flat, metric)
+def _heatmap_paths(image_names: list[str], metric: str) -> dict[str, PurePosixPath]:
+    """Where the heatmap of `metric` goes for each image, relative to the output
+    directory."""
+    return flat_picture_paths(
+        image_names, lambda stem: f"{_insert_metric_before_number(stem, metric)}.png"
+    )
 
 
 @click.command("heatmap")
@@ -155,7 +154,9 @@ def heatmap(
     - angle: viridis (purple=small, yellow=large)
 
     Output images are saved with the metric inserted before any trailing number
-    (e.g., image_001 with metric reproj -> image_reproj_001.png).
+    (e.g., image_001 with metric reproj -> image_reproj_001.png), and with __ for
+    each / of the image's name. When two images would share a file name that way,
+    all are saved in subdirectories instead, as the images are.
 
     Examples:
 
@@ -189,8 +190,6 @@ def heatmap(
 
     try:
         # Load reconstruction
-        from .._sfmtool.reconstruction import SfmrReconstruction
-
         click.echo(f"Loading reconstruction: {reconstruction_path}")
         recon = SfmrReconstruction.load(reconstruction_path)
 
@@ -233,6 +232,8 @@ def heatmap(
 
         # Process each image.
         output_dir.mkdir(parents=True, exist_ok=True)
+        output_paths = {m: _heatmap_paths(image_names, m) for m in metrics}
+        written = WrittenFiles()
         total_images = len(image_features)
         processed = 0
 
@@ -272,8 +273,11 @@ def heatmap(
                 # Determine colormap
                 cmap = colormap if colormap else default_colormaps[m]
 
-                # Generate output filename with metric before number
-                output_path = output_dir / f"{_output_stem(image_name, m)}.png"
+                output_path = output_dir / output_paths[m][image_name]
+                written.require_not_written(
+                    output_path, what=f"The heatmap of {image_name}"
+                )
+                output_path.parent.mkdir(parents=True, exist_ok=True)
 
                 # Render heatmap
                 render_heatmap_overlay(
@@ -286,6 +290,7 @@ def heatmap(
                     radius=radius,
                     alpha=alpha,
                 )
+                written.add(output_path)
 
             processed += 1
             if processed % 10 == 0 or processed == total_images:
