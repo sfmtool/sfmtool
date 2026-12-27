@@ -68,7 +68,6 @@ impl Op for RefineAllNormals {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = RefineNormalsReport;
-    type Resources<'a> = ();
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -97,7 +96,6 @@ impl Op for RefineAllNormals {
     fn run(
         inputs: ReconstructionInput,
         params: &RefineAllNormalsOptions,
-        _: (),
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, RefineNormalsReport), OpError> {

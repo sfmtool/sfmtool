@@ -1,8 +1,8 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! How an op that loads its own photographs reads them from the workspace's
-//! cache, and the phases such a run reports beside its kernel's.
+//! How an op reads its photographs from the workspace's cache, and the phases
+//! such a run reports beside its kernel's.
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::workspace::cache::ReadViews;

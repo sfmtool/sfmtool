@@ -26,7 +26,7 @@ use sfmtool_params::{
 };
 use sfmtool_progress::Progress;
 
-use crate::context::{OpContext, Resources};
+use crate::context::OpContext;
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
 use crate::object::{ObjectType, ObjectValue, OutputValue};
@@ -160,7 +160,6 @@ macro_rules! normal_op {
             type Inputs = TrackInputs;
             type Outputs = TrackOutputs;
             type Values = NormalReport;
-            type Resources<'a> = ();
 
             fn meta() -> OpMeta {
                 OpMeta {
@@ -184,7 +183,6 @@ macro_rules! normal_op {
             fn run(
                 inputs: TrackInputs,
                 params: &$options,
-                (): (),
                 ctx: &OpContext<'_>,
                 progress: &Progress<'_>,
             ) -> Result<(TrackOutputs, NormalReport), OpError> {
@@ -336,8 +334,7 @@ where
 {
     let params = T::Params::from_value(params)?;
     T::check(&inputs, &params)?;
-    let resources = T::Resources::for_run(ctx, T::run_reads(&params))?;
-    T::run(inputs, &params, resources, ctx, progress)
+    T::run(inputs, &params, ctx, progress)
 }
 
 /// The family of the normal steps as an op choice: `track_normal`, whose

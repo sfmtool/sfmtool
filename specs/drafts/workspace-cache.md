@@ -6,25 +6,24 @@ An op is one operation on a reconstruction, such as Refine All Normals or
 Expand All Track Views, defined once and run from the viewer, MCP, Python and
 `sfm xform`. Some ops read files besides the reconstruction: the workspace's
 photographs, and the SIFT index, a search structure over the descriptors of
-the reconstruction's `.sift` files. An op can declare which of these a run
-reads, and the surface that starts the run then loads them first and passes them in.
-This draft proposes one object, the **workspace cache**, that holds what has
-been loaded from a workspace's files. A run would be given the cache and would
-ask it for a photograph or the index when it needs one, which loads it on the
+the reconstruction's `.sift` files.
+This draft proposed one object, the **workspace cache**, that holds what has
+been loaded from a workspace's files. A run is given the cache and
+asks it for a photograph or the index when it needs one, which loads it on the
 first request and keeps it for the next. A SIFT index that is not there yet, and
-the `.sift` files it is made from, would be built by that request, as a
-photograph's mipmap is today. So would the cluster-patches file, which holds the
+the `.sift` files it is made from, are built by that request, as a
+photograph's mipmap is. So would be the cluster-patches file, which holds the
 index's features grouped into candidate tracks and which the viewer's *Resect
-Image* reads. The declarations would then go away.
+Image* reads. The cache replaced declarations: an op declared which of these files a
+run reads, and the surface that started the run loaded them first and passed them in.
 
 The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
 the index of its images, which it builds where it is missing. Every op's run receives
-the cache in its context ([ops.md](../ops.md)), and every op that reads photographs or the
-index loads them through it. This draft
-proposes the rest, that the declarations, which no op uses any more, are removed, and
-that the cluster patches join the cache.
+the cache in its context ([ops.md](../ops.md)), every op that reads photographs or the
+index loads them through it, and the declarations are gone. This draft
+proposes the rest, that the cluster patches join the cache.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -32,10 +31,8 @@ What it builds is files in the workspace, as the
 
 The draft would change these specs when built:
 
-- [ops.md](../ops.md): `Op::Resources`, `OpReads` and the context.
-- [operations.md](operations.md): [Images as a port](operations.md#images-as-a-port),
-  the settled choice on how an op declares what its run reads, and the
-  context a pipeline shares.
+- [operations.md](operations.md): [Images as a port](operations.md#images-as-a-port)
+  and the context a pipeline shares.
 - [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md): the
   requests for one photograph, for the index and for the cluster patches, and
   who holds a cache.
@@ -186,16 +183,9 @@ impl ClusterPatchesKey {
 }
 ```
 
-In `sfmtool-ops`, the context would hold the cache and nothing else:
-
-```rust
-#[derive(Clone, Copy)]
-pub struct OpContext<'a> {
-    pub cache: &'a WorkspaceCache,
-}
-```
-
-`Op::run` would take `&OpContext<'_>` in place of `Self::Resources<'_>`.
+In `sfmtool-ops`, the context holds the cache and nothing else, and `Op::run` takes
+`&OpContext<'_>` beside its inputs and params ([ops.md](../ops.md#rust-api)). This is
+built.
 
 ### Example
 
@@ -233,7 +223,7 @@ A caller makes one cache and passes it to every run:
 
 ```rust
 let cache = WorkspaceCache::new(&recon.workspace_dir, photographs, Default::default());
-let ctx = OpContext { cache: &cache };
+let ctx = OpContext::new(&cache);
 let run = op.run(&inputs, &params, &ctx, &progress)?;
 ```
 
@@ -267,10 +257,10 @@ let grown = tracks
 
 ### Why it is shaped this way
 
-- **The cache is given, not declared.** A new kind of file would add a method to
-  the cache and no type, trait impl or surface code. Today a new resource needs
-  a `Resource` variant, a field of `OpReads`, a `Resources` impl and a branch in
-  each surface that prepares it.
+- **The cache is given, not declared.** A new kind of file adds a method to
+  the cache and no type, trait impl or surface code. With the declarations it needed
+  a variant, a field and a trait impl in `sfmtool-ops`, and a branch in each surface
+  that prepared it.
 - **The kernels keep their signatures.** `refine_normals_by` and
   `expand_track_views` take `&[ProjectedImage]`, and `ReadViews` provides it.
 - **Each op decides when it loads.** Decided by the maintainer: an op can load
@@ -293,9 +283,8 @@ let grown = tracks
   to do without one.
 - **No index file is named.** An index found by [its key](#the-key) needs only
   what the reconstruction holds and the `.sift` files on disk.
-- **The region pool leaves the context.** Every op that reads photographs makes its
-  own with `RegionPool::for_kernel_call`, and the pool in `Photographs` goes with the
-  declarations.
+- **The region pool is not in the context.** Every op that reads photographs makes its
+  own with `RegionPool::for_kernel_call`.
 
 ### When an op loads
 
@@ -473,25 +462,25 @@ In Python, `resect_images` and `EditedReconstruction.resect_image_in_place` read
 file whose path the caller gives as `cluster_patches_path=`. They do not look for
 one, and any file with the two sections will do.
 
-## What replaces each use of the declarations
+## What replaced each use of the declarations
 
-`DynOp::reads` says what an op can read at any settings, and `DynOp::run_reads`
-what a run at given settings reads. These are all their uses outside
-`sfmtool-ops` and its tests, with what would replace each.
+`DynOp::reads` said what an op could read at any settings, and `DynOp::run_reads`
+what a run at given settings read. These were all their uses outside
+`sfmtool-ops` and its tests, with what replaced each. All of it is built.
 
-| Use today | Replacement |
+| Use | Replacement |
 |-----------|-------------|
-| The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asks `run_reads`, lists the images on the GUI thread, and has the worker decode them and read the keypoints before the run, for an op that declares them, which none does | The job gets the cache. The op lists and loads on the worker |
-| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads`, and prepares from the cache what it names, which is nothing for any registered op | It passes the cache alone |
-| Python's `op_info(...)["reads"]`, from `reads` | Removed. This is built |
-| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) said whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op. This is built |
-| [`OpTransform`](../../src/sfmtool/xform/_op.py) took `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passed the cache to steps with it | Every op step gets the cache. This is built |
-| Python tests that chose an op's arguments or expected reads by `op_info(...)["reads"]` | Every op gets the same arguments. This is built |
+| The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asked `run_reads`, listed the images on the GUI thread, and had the worker decode them and read the keypoints before the run | The job gets the cache. The op lists and loads on the worker |
+| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asked `run_reads`, and prepared from the cache what it named | It passes the cache alone |
+| Python's `op_info(...)["reads"]`, from `reads` | Removed |
+| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) said whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op |
+| [`OpTransform`](../../src/sfmtool/xform/_op.py) took `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passed the cache to steps with it | Every op step gets the cache |
+| Python tests that chose an op's arguments or expected reads by `op_info(...)["reads"]` | Every op gets the same arguments |
 
-MCP has no use of its own, since its op tools go through the viewer's
+MCP had no use of its own, since its op tools go through the viewer's
 `start_op`.
 
-The declarations also give the following behaviours.
+The declarations also gave the following behaviours.
 
 ### Refusing a run that cannot be served
 
@@ -500,13 +489,11 @@ The viewer's gate, `op_refusal`, is asked in each frame a menu is drawn, so it
 reads no file. A missing photograph is reported from the worker, before any is
 decoded, and one that does not decode after `get_many` has decoded the others.
 Both come before the kernel starts.
-`OpError::MissingResource` does not cover this: it means that the surface did
-not prepare something the op declared, which is a programming error.
 
 What is kept, and how:
 
 - **Failing before the kernel starts** is kept for an op that loads at the
-  start of `run`. The type system would no longer enforce it. A test can: run
+  start of `run`. The type system no longer enforces it. A test can: run
   each such op on a reconstruction whose photographs are missing, and assert
   that it fails before it reports a phase of its own. It is given up for what
   an op loads while it works, where a missing file fails the run partway.
@@ -526,14 +513,13 @@ What is kept, and how:
   could tell before the run is that the run will take long, by counting the
   images without a `.sift` file. [Building on demand](#building-on-demand) says
   what can still go wrong, and all of it is found while the run works.
-- **`MissingResource`** goes away, since a context always has a cache.
-- **A failed read reaches the surface as an `OpError`.** Where the surface
-  reads the files the error is its own: Python raises
+- **`OpError::MissingResource`** is gone, since a context always has a cache.
+- **A failed read reaches the surface as an `OpError`.** The variant
+  `OpError::WorkspaceCache` holds the
+  `WorkspaceCacheError`. `OpError::is_refusal` answers `false` for it, and `Cancelled`
+  becomes `OpError::Cancelled`. Python raises from it
   `FileNotFoundError`, `OSError`, `RuntimeError`, `ValueError` or, for an index
-  over a memory limit, `MemoryError`, by what went wrong. For an op
-  that loads for itself the variant `OpError::WorkspaceCache` holds the
-  `WorkspaceCacheError`. `OpError::is_refusal` answers `false` for it, `Cancelled`
-  becomes `OpError::Cancelled`, and Python raises the same exceptions from it.
+  over a memory limit, `MemoryError`, by what went wrong.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 
@@ -609,16 +595,16 @@ silenced `Progress` keeps the cancellation. What was loaded stays in the cache.
 
 ### Knowing in advance what an op reads
 
-This is given up. After the change nothing outside an op says whether it reads
-photographs. `op_info` no longer says it, and `sfm xform` prints its report of the
+This is given up. Nothing outside an op says whether it reads
+photographs. `op_info` does not say it, and `sfm xform` prints its report of the
 photographs when the cache's `stats` show that one was asked for (`hits` or `misses`
 over 0). The report compares the count of whole decodes with `photographs_decoded`, the
 count of distinct photographs decoded whole, and not of those asked for: a photograph
 out of core is asked for and never decoded whole, so a count that held it would hide a
 photograph in core that was decoded twice.
 
-A pipeline runner would lose the same fact: with declarations it could find a
-missing photograph for its fifth step before the first runs. `apply_transforms`
+A pipeline runner has lost the same fact: with declarations it could have found a
+missing photograph for its fifth step before the first ran. `apply_transforms`
 does not do this today. If the maintainer wants it kept, the smallest form is
 one flag in `OpMeta`, "reads photographs", that is used for texts and early
 checks and that no run depends on. An op that loads dynamically cannot state in
@@ -1727,12 +1713,14 @@ Each step is one PR and leaves every surface working.
    is there none, in place of a fixed share. And it asks for the index and the
    photographs before it merges the pending point edits, which change no image, so that a
    run that cannot load ends without that work.
-7. **Remove the declarations**: `Op::Resources`, `Op::run_reads`, `Resources`,
+7. **The declarations removed.** This is built, as [ops.md](../ops.md) describes:
+   `Op::Resources`, `Op::run_reads`, `Resources`,
    `OpReads`, `Resource`, `DynOp::reads`, `DynOp::run_reads`,
    `OpContext::with_photographs`, `OpContext::with_sift_index` and
-   `OpError::MissingResource`, with the resource types `AllPhotographs`, `Photographs`
-   and `SiftIndex`, the code in each surface that used them,
-   and the glossary's row **resource**. Every registered op declares `()`.
+   `OpError::MissingResource` are gone, with the resource types `AllPhotographs`,
+   `Photographs` and `SiftIndex`, the code in each surface that used them,
+   and the glossary's row **resource**. An op declares nothing in their place, not
+   even `()`, and `Op::run` has no argument for it.
    `PhotographScope` stays, as the way an op lists the images it reads.
 8. **The cluster patches move to the workspace.** Add `ClusterPatchesKey` and
    `cluster_patches`, and move the build to core. In the same PR *Build Index Files*
@@ -1773,8 +1761,8 @@ Each step is one PR and leaves every surface working.
 
 Moving the viewer's background operations onto ops
 ([operations.md § "Migration plan"](operations.md#migration-plan), step 6)
-does not depend on this. Each operation moved after step 7 needs no declaration
-and no preparation code, so doing steps 1 to 7 first saves work there.
+does not depend on this. An operation moved now needs no declaration
+and no preparation code.
 
 ## Testing
 

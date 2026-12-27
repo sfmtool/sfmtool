@@ -47,7 +47,6 @@ impl Op for ExpandAllTrackViews {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = ExpandTrackViewsReport;
-    type Resources<'a> = ();
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -75,7 +74,6 @@ impl Op for ExpandAllTrackViews {
     fn run(
         inputs: ReconstructionInput,
         params: &ExpandTrackViewsOptions,
-        _: (),
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {

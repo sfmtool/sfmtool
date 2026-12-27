@@ -950,7 +950,7 @@ One op in `sfmtool-ops`, built as Expand All Track Views is
 - **Checks.** The input is refused where its observations carry no inline
   keypoint, its points carry no patch frame, no image is posed, or the start
   patch is at infinity, has no patch frame or has under two observations.
-- **Resources.** The photographs of every image, since the geometry search
+- **What the run reads.** The photographs of every image, since the geometry search
   considers images that no sheet patch observes yet. No SIFT index.
 - **Values.** One entry per cell tried, in ring order: the cell, its
   parent's cell, where the candidate was placed and its outcome. An accepted

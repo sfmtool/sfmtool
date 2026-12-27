@@ -5,10 +5,9 @@
 //! a caller asks about one: the registry's ids, an op's description, its help
 //! and its settings in the text form. Everything goes through
 //! [`DynOp`], so no op is named here and an op added to the registry needs no
-//! code in this file. What a run reads ([`DynOp::run_reads`]) comes from the
-//! workspace cache that [`photographs`] gives it, which its context holds, and
-//! [`functions`] makes a Python function of each op that [`run_op`] runs. See
-//! `specs/ops.md`.
+//! code in this file. What a run reads comes from the workspace cache that
+//! [`photographs`] gives it, which its context holds, and [`functions`] makes a
+//! Python function of each op that [`run_op`] runs. See `specs/ops.md`.
 
 use std::sync::Arc;
 
@@ -17,11 +16,10 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
-use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
     edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpText,
-    OutputValue, Photographs, ReconstructionOutput, SiftIndex,
+    OutputValue, ReconstructionOutput,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
@@ -48,8 +46,7 @@ create_exception!(
 /// An op's error as Python raises it: a refusal ([`OpError::is_refusal`]) is an
 /// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:"; what the
 /// workspace's cache could not answer is raised as [`workspace_cache_err`] raises
-/// it, as for a read this module makes itself; and any other error is raised as
-/// [`kernel_err`] raises a kernel's.
+/// it; and any other error is raised as [`kernel_err`] raises a kernel's.
 fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
@@ -268,47 +265,12 @@ fn run_checked<'py>(
     let input = Arc::new(reconstruction.try_borrow()?.inner.clone());
     let inputs = [ObjectValue::from_arc(Arc::clone(&input))];
     let op_failed = |e: OpError| op_err(e.under(at));
-    // What this run reads, which is no more than the op declares and can be
-    // less: a resource the settings switch off is not prepared.
-    let reads = op.run_reads(params).map_err(op_failed)?;
     // Refuse the reconstruction before a file is read.
     op.check(&inputs, params).map_err(op_failed)?;
-    let source = photographs::source(&input.base, images, cache.as_deref())?;
+    let cache = photographs::cache_for(&input.base, images, cache.as_deref())?;
     let done = run(py, progress.as_deref(), Watch::Polled, |progress| {
-        // The index first: it can take minutes, and a photograph that is not
-        // there fails the request as it fails the decode.
-        let (index, progress) = if reads.sift_index {
-            let (index, rest) = (source.cache)
-                .sift_index_and_rest(&input.base, progress)
-                .map_err(workspace_cache_err)?;
-            (Some(index), rest)
-        } else {
-            (None, *progress)
-        };
-        let (read, progress) = match reads.photographs {
-            None => (None, progress),
-            Some(scope) => {
-                // Photographs the caller gave take none of the run's bar.
-                let [reading, running] = if source.given {
-                    [progress; 2]
-                } else {
-                    progress.split(photographs::READ_AND_RUN)
-                };
-                let read = photographs::read(&input, scope, &source, &reading)?;
-                (Some(read), running)
-            }
-        };
-        let views = read.as_ref().map(|read| read.views());
-        let pool = RegionPool::for_kernel_call();
-        let mut ctx = OpContext::new(&source.cache);
-        if let Some(images) = &views {
-            let pool = &pool;
-            ctx = ctx.with_photographs(Photographs { images, pool });
-        }
-        if let Some(index) = &index {
-            ctx = ctx.with_sift_index(SiftIndex::from(index));
-        }
-        op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
+        op.run(&inputs, params, &OpContext::new(&cache), progress)
+            .map_err(op_failed)
     })??;
     let Some(OutputValue::Reconstruction(output)) = done.outputs.into_iter().next() else {
         return Err(PyRuntimeError::new_err(format!(

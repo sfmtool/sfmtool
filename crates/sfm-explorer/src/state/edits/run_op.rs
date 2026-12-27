@@ -11,11 +11,9 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::workspace::cache::WorkspaceCacheError;
 use sfmtool_ops::{
     edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
-    Photographs, ReconstructionOutput, SiftIndex,
+    ReconstructionOutput,
 };
 use sfmtool_params::serde_json::{json, Value};
 
@@ -181,16 +179,10 @@ impl AppState {
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, the settings, and the cache
-    /// of its workspace, through which every registered op reads its photographs
-    /// and the SIFT index inside its run, with the bar and the phases its own. So no
-    /// photograph and no file of the index is read on the GUI thread, and a run that
-    /// waited behind a build of the index finds it.
-    ///
-    /// For an op that declares what it reads, which no registered op does, the job
-    /// prepares on the worker what a run at these settings reads
-    /// ([`DynOp::run_reads`]): the SIFT index with every image's `.sift` keypoints,
-    /// or why there is none, and the decoded photographs, from the
-    /// [`ViewSources`](super::ViewSources) made here.
+    /// of its workspace, through which every op reads its photographs and the SIFT
+    /// index inside its run, with the bar and the phases its own. So no photograph
+    /// and no file of the index is read on the GUI thread, and a run that waited
+    /// behind a build of the index finds it.
     pub(crate) fn op_job(
         &self,
         id: ReconId,
@@ -204,64 +196,15 @@ impl AppState {
         if let Some(why) = op_refusal(node, self.busy_refusal(id).as_deref(), op) {
             return Err(refused(&label, why));
         }
-        let reads = op.op.run_reads(&op.params);
-        let reads = reads.map_err(|error| refused(&label, sentence(&error)))?;
-        let photographs = reads.photographs.map(|scope| {
-            let images = scope.images(node.history.current());
-            self.view_sources_for(id, &images)
-        });
-        let photographs = photographs
-            .transpose()
-            .map_err(|why| refused(&label, why))?;
-        let base = Arc::clone(&node.history.current().base);
-        let cache = self.workspace_cache(&base.workspace_dir);
+        let cache = self.workspace_cache(&node.history.current().base.workspace_dir);
         let input = input_of(node);
         let op = op.clone();
         let job: Job = Box::new(move |progress| {
-            let asked = (reads.sift_index).then(|| cache.sift_index_and_rest(&base, progress));
-            let (sift_index, progress) = match asked.transpose() {
-                Ok(Some((sift_index, rest))) => (Some(sift_index), rest),
-                Ok(None) => (None, *progress),
-                Err(WorkspaceCacheError::Cancelled) => return Finished::Cancelled,
-                Err(error) => {
-                    let why = super::refusal_sentence(error);
-                    return Finished::Failed(refused(&label, why));
-                }
-            };
-            // The decode counts its images to the end of the range it is
-            // handed, so it gets a share of the bar and the run the rest,
-            // which is where the time of a run over every point goes.
-            let share = if photographs.is_some() { 1.0 } else { 0.0 };
-            let [p_decode, p_run] = progress.split([share, 9.0]);
-            let decoded = match photographs.map(|sources| sources.decode(&p_decode)) {
-                Some(Err(_)) if progress.is_cancelled() => return Finished::Cancelled,
-                Some(Err(why)) => return Finished::Failed(refused(&label, why)),
-                Some(Ok(decoded)) => Some(decoded),
-                None => None,
-            };
-            if progress.is_cancelled() {
-                return Finished::Cancelled;
-            }
-            let images = decoded.as_ref().map(|decoded| decoded.views());
-            let pool = RegionPool::for_kernel_call();
-            // Each resource the job prepares goes into the context here, beside
-            // the cache of the workspace that a look and a build use.
-            let mut context = OpContext::new(&cache);
-            if let Some(images) = &images {
-                let pool = &pool;
-                context = context.with_photographs(Photographs { images, pool });
-            }
-            if let Some(sift_index) = &sift_index {
-                context = context.with_sift_index(SiftIndex::from(sift_index));
-            }
-            let ran = op.op.run(&[input], &op.params, &context, &p_run);
-            if images.is_some() {
-                super::note_region_reads(&p_run, &pool);
-            }
-            match ran {
+            let context = OpContext::new(&cache);
+            match op.op.run(&[input], &op.params, &context, progress) {
                 Ok(run) => landed(op.op, run, &label),
                 Err(OpError::Cancelled) => Finished::Cancelled,
-                // In the sentence a photograph the job itself reads gets.
+                // In the sentence a photograph that an edit's own job reads gets.
                 Err(OpError::WorkspaceCache(error)) => {
                     Finished::Failed(refused(&label, super::refusal_sentence(error)))
                 }
