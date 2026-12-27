@@ -19,13 +19,11 @@ import pycolmap
 import pytest
 from click.testing import CliRunner
 
-import sfmtool.fileio
 from sfmtool import load_workspace_config
 from sfmtool.cli import main
 from sfmtool.colmap.convention import pose_canonical_to_colmap
 from sfmtool.colmap.io import save_colmap_binary
 from sfmtool.fileio import SiftFile, read_colmap_binary, read_matches
-from sfmtool.merge.reconstructions import merge_reconstructions
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.visualization._epipolar_display import _require_sift_path
 
@@ -278,21 +276,11 @@ def test_solve_reads_the_feature_folder_the_matches_file_was_matched_on(
         old = _positions(workspace / old_folder / f"{name}.sift")
         np.testing.assert_array_equal(np.asarray(kps, dtype=np.float32)[:, :2], old)
 
-    # `sfm epipolar` and the pose refinement of `sfm merge` read the same folder.
+    # `sfm epipolar` reads the same folder.
     name = recon.image_names[0]
     assert _require_sift_path(recon, 0, name) == workspace / old_folder / (
         f"{name}.sift"
     )
-    opened = []
-
-    def recording_sift_file(path, *args, **kwargs):
-        opened.append(Path(path))
-        return SiftFile(path, *args, **kwargs)
-
-    monkeypatch.setattr(sfmtool.fileio, "SiftFile", recording_sift_file)
-    merge_reconstructions([recon, recon])
-    assert opened
-    assert {p.parent for p in opened} == {workspace / old_folder}
 
 
 def test_solve_refuses_before_solving_when_the_feature_folder_is_gone(

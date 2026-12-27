@@ -402,7 +402,8 @@ The check is made in two places, both in
   that does such work from a `.sfmr`'s `.sift` files, which it finds through
   the `.sfmr`'s own record rather than the workspace's settings. Each calls it
   before any work: `sfm epipolar`, in both its modes, `sfm densify`,
-  `sfm merge`, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
+  `sfm merge`, whose save reads image readings from them,
+  `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
   `sfm embed-patches`; `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and
   `sfm align` for a `sift_files` input, `sfm xform` whatever its steps, since
   several steps and the save read its `.sift` files; `sfm xform` also for a

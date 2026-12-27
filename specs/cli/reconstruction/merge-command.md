@@ -13,11 +13,11 @@ sfm merge <RECONSTRUCTION1.sfmr> <RECONSTRUCTION2.sfmr> [MORE...] --output <OUTP
 
 ## Inputs
 
-The merge matches and combines observations by feature index and refines the
-poses from the `.sift` files, so it takes only reconstructions that carry
-feature indexes into one set of `.sift` files. It checks every input once
-they are loaded and before it prints or runs any step of the merge, and stops
-with an error naming the inputs, writing nothing, when:
+The merge matches and combines observations by feature index, so it takes only
+reconstructions that carry feature indexes into one set of `.sift` files. The
+keypoints are the ones the inputs store, not read from those files. It checks
+every input once they are loaded and before it prints or runs any step of the
+merge, and stops with an error naming the inputs, writing nothing, when:
 
 - there are fewer than two inputs;
 - an input is an `embedded_patches` reconstruction, which stores each
@@ -30,6 +30,8 @@ with an error naming the inputs, writing nothing, when:
   workspace metadata), such as one solved before `sfm ws init --force` and
   one after; the error names each input's folder. The merged reconstruction
   records the first input's folder;
+- an input carries no keypoints, as a version 16 file written without them
+  does when its `.sift` files could not supply them as it was loaded;
 - two cameras that took the same image vary different parameters per image
   (their `per_image_adjustments`, see
   [sfmr-file-format.md](../../formats/sfmr-file-format.md#per-image-intrinsic-adjustments-optional))
@@ -52,7 +54,9 @@ with an error naming the inputs, writing nothing, when:
   frames alone. The cameras of step 1 are merged with the checks, before any
   step prints;
 - the first input's workspace is version 1 (the error naming sfmtool 0.4.1),
-  since the poses are refined from the `.sift` files there.
+  since saving the merged file reads the
+  [image readings](../../formats/sfmr-file-format.md#image-readings) that the
+  inputs do not supply from the `.sift` files there.
 
 Points at infinity are accepted (step 5 says how they merge). The checks live
 in `_check_inputs` in
@@ -92,23 +96,27 @@ name.
    point merged into it is finite, and at infinity otherwise. A merged point
    takes the normal, and its confidence, of one of the points merged into it
    ([point-correspondence.md](../../core/reconstruction/point-correspondence.md#merging-points-and-tracks-merge_points_and_tracks)
-   gives both rules).
+   gives both rules). A merged observation is an image and a feature, and its
+   keypoint is the one stored by the first input that holds it, whether that
+   input left it at the `.sift` file's detection or moved it.
 6. **Refine poses** — Run PnP+RANSAC on a pool of threads, one per CPU, to refine
    camera poses in the merged reconstruction, each image through its own intrinsics: its merged camera with
-   its adjustment applied. The keypoints come from the `.sift` files in the
-   feature folder the inputs record, not the workspace's current one. Points at infinity are left out of PnP, which takes
-   Euclidean positions only. pycolmap has no model for an `SFMTOOL_PINHOLE`
+   its adjustment applied. The keypoints are the merged ones of step 5, which
+   the merged file stores and step 8 scores the points against, so the poses
+   are fitted to the observations the file holds. Points at infinity are left
+   out of PnP, which takes Euclidean positions only. pycolmap has no model for an `SFMTOOL_PINHOLE`
    camera, the only one whose images carry a radial correction or rates, so
    such an image's refinement fails and it keeps its pose, as any image whose
    refinement fails does.
 7. **Combine tracks** — Build the final unified track data. Where an input
    carries [observation readings](../../formats/sfmr-file-format.md#observation-readings-optional),
-   each merged observation takes the row of the input observation with the
-   same image name and feature index, since the merge renders nothing, with
+   each merged observation takes the row of the first input that holds it at
+   its merged keypoint, among the inputs whose readings stand under the
+   options of the first input that has readings. The merge renders nothing,
+   and a reading describes a render at one keypoint, so an observation that no
+   such input holds at that keypoint is not measured. The row has
    its two scores cleared to `NaN`, since they were read against an input
-   point's stored bitmap and the merged file stores none of those bitmaps; an
-   observation no input read, or one from an input whose readings stand under
-   other options than the first input's that has them, is not measured.
+   point's stored bitmap and the merged file stores none of those bitmaps.
 8. **Score the points** — Each point's RMS reprojection error is computed
    over its merged track at the refined poses (`recompute_point_errors`),
    replacing the average of the merged points' stored errors that step 5
@@ -157,6 +165,63 @@ curve, the command prints, in its last step:
 
 It prints nothing about the colour model otherwise
 ([core/reconstruction/colour-model.md § The operations](../../core/reconstruction/colour-model.md#the-operations)).
+
+### Distance measurements
+
+The merged file holds the
+[distance measurements](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)
+of every input
+([`merge_measurements`](../../core/reconstruction/point-correspondence.md#merging-distance-measurements-merge_measurements)):
+the first input's rows in order, then the rows each later input adds, their
+images those of the merged file. The merge keeps every image of every input,
+so no measurement loses its image. A row of a later input is compared with
+the rows kept from the earlier ones, where two rows are the same measurement
+when they join the same two pixels of the same images, in either order:
+
+- a measurement no earlier input holds is added;
+- one an earlier input holds with the same length, in whatever unit, is left
+  out, as is one that states no length; the earlier row keeps its label;
+- where the earlier row states no length and the later one does, the earlier
+  row takes the later one's length and unit;
+- where the two state different lengths, the earlier row is kept;
+- a row with an absent endpoint is left out only when an earlier input holds
+  an equal row.
+
+Rows of one input are never compared with each other, so an input that states
+two lengths between the same two pixels keeps both, also where the first of
+them gave its length to an earlier row.
+
+When the merged file has a measurement, the command prints, in its last step,
+how many it holds and what it left out, naming each measurement left out for
+stating another length:
+
+```
+  Distance measurements: 3 (2 from the first reconstruction, 1 from the others)
+    Left out 1 that an earlier reconstruction also holds
+    Left out 1 for which an earlier reconstruction states another length between the same two pixels:
+      "shelf" is 43 cm in input 2 (b.sfmr); kept "shelf", 0.42 m, of input 1 (a.sfmr)
+```
+
+A measurement's endpoint is a place on a patch, and the merged file has no
+patch frames, so a length is not compared with the reconstruction's scale
+until patches are made for the merged file.
+
+### World-space unit
+
+The inputs are aligned to one frame and the merge scales nothing, so the
+merged file declares the first input's `world_space_unit`, or none when the
+first input declares none. An input that declares no unit is taken to be in
+the first's, and nothing is printed for it. An input that declares another
+unit than the first is not refused, since the unit it declares may be from
+before it was aligned; the command prints, in its last step, a line naming
+each such input:
+
+```
+  World-space unit: m, as in the first reconstruction, but input 2 (b.sfmr) declares mm. The merge scales nothing, so check that the reconstructions are aligned and which unit is right.
+```
+
+A measurement's length is a physical one in the measurement's own unit, so it
+is copied as stated whatever units the inputs declare.
 
 ## Usage Examples
 

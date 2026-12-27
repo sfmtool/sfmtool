@@ -7,18 +7,22 @@
 //! shared feature observations across images: by feature index with
 //! [`find_point_correspondences`], or by keypoint position with
 //! [`find_point_correspondences_by_coordinate`]. [`merge_points_and_tracks`]
-//! merges the corresponding points of several reconstructions into one. See
+//! merges the corresponding points of several reconstructions into one, and
+//! [`merge_measurements`] their distance measurements. See
 //! `specs/core/reconstruction/point-correspondence.md`.
 
 use std::collections::{HashMap, HashSet};
 
+use crate::reconstruction::{ObservationReading, ObservationReadingOptions, ObservationReadings};
 use crate::SfmrReconstruction;
 
 mod by_coordinate;
+mod measurements;
 
 pub use by_coordinate::{
     find_point_correspondences_by_coordinate, CoordinateCorrespondenceOptions,
 };
+pub use measurements::{merge_measurements, MeasurementConflict, MergedMeasurements};
 
 /// Result of finding point correspondences between two reconstructions.
 #[derive(Debug)]
@@ -235,6 +239,14 @@ pub struct MergedPointsAndTracks {
     pub track_feature_indexes: Vec<u32>,
     /// Point IDs for all track observations.
     pub track_point_indexes: Vec<u32>,
+    /// The pixel of each track observation: the stored keypoint of the first
+    /// input that holds the observation.
+    pub track_keypoints_xy: Vec<[f32; 2]>,
+    /// The readings of each track observation, from the first input that has
+    /// readings and holds the observation at its merged pixel, with the two
+    /// scores cleared. `None` when no input has readings. See
+    /// [`merge_points_and_tracks`].
+    pub track_observation_readings: Option<ObservationReadings>,
 }
 
 /// Merge 3D points and tracks from multiple aligned reconstructions.
@@ -262,6 +274,17 @@ pub struct MergedPointsAndTracks {
 /// input; then the earliest input, and the lowest point index in it. A merged
 /// point with no candidate, a point at infinity among them, has a zero normal.
 ///
+/// A merged observation is an image and a feature, and its pixel is the stored
+/// keypoint of the first input that holds it, which may have been moved from
+/// the detection in the `.sift` file. Its readings describe a render at one
+/// input's keypoint, so they come from the first input that has readings and
+/// holds the observation at that same pixel, and are not measured where there
+/// is none. Only the inputs whose readings were taken under the options of the
+/// first input with readings count. The two scores are cleared to `NaN`: they
+/// were read against an input point's stored bitmap, which no merged point
+/// has. Where one input observes a feature of an image in two points, its
+/// first row counts.
+///
 /// Uses `observations_for_point()` for O(1) per-point track lookup.
 ///
 /// # Arguments
@@ -278,8 +301,11 @@ pub struct MergedPointsAndTracks {
 /// [`MergePointsAndTracksError::ImageIndexOutOfRange`] and
 /// [`MergePointsAndTracksError::PointIndexOutOfRange`] when `image_mapping` or
 /// `correspondence_groups` names a reconstruction, image or point that does
-/// not exist, and [`MergePointsAndTracksError::EmbeddedPatches`] when an input
-/// reconstruction is `embedded_patches`. Merge keys observations on
+/// not exist; [`MergePointsAndTracksError::FeatureIndexCount`] and
+/// [`MergePointsAndTracksError::MissingKeypoints`] when an input does not have
+/// a feature index or an inline keypoint for each observation; and
+/// [`MergePointsAndTracksError::EmbeddedPatches`] when an input reconstruction
+/// is `embedded_patches`. Merge keys observations on
 /// `(image, feature_index)` identity, which an `embedded_patches`
 /// reconstruction has no feature index to provide; merging those is not
 /// supported.
@@ -288,40 +314,9 @@ pub fn merge_points_and_tracks(
     correspondence_groups: &[Vec<(usize, u32)>],
     image_mapping: &[Vec<(usize, u32)>],
 ) -> Result<MergedPointsAndTracks, MergePointsAndTracksError> {
-    let num_reconstructions = reconstructions.len();
-    let reconstruction = |argument: &'static str, recon_idx: usize| {
-        reconstructions.get(recon_idx).copied().ok_or(
-            MergePointsAndTracksError::ReconstructionIndexOutOfRange {
-                argument,
-                recon_idx,
-                num_reconstructions,
-            },
-        )
-    };
-
-    // Per-reconstruction mapping from old image index to merged image index.
-    let mut reverse_image_mapping: Vec<HashMap<u32, u32>> =
-        vec![HashMap::new(); num_reconstructions];
-    for (merged_idx, occurrences) in image_mapping.iter().enumerate() {
-        for &(recon_idx, image_idx) in occurrences {
-            let num_images = reconstruction("image_mapping", recon_idx)?
-                .image_set
-                .images
-                .len();
-            if image_idx as usize >= num_images {
-                return Err(MergePointsAndTracksError::ImageIndexOutOfRange {
-                    recon_idx,
-                    image_idx,
-                    num_images,
-                });
-            }
-            reverse_image_mapping[recon_idx]
-                .entry(image_idx)
-                .or_insert(merged_idx as u32);
-        }
-    }
+    let reverse_image_mapping = merged_image_indexes(reconstructions, image_mapping)?;
     for &(recon_idx, point_id) in correspondence_groups.iter().flatten() {
-        let num_points = reconstruction("correspondence_groups", recon_idx)?
+        let num_points = reconstruction_at(reconstructions, "correspondence_groups", recon_idx)?
             .point_set
             .points
             .len();
@@ -338,13 +333,29 @@ pub fn merge_points_and_tracks(
     // embedded_patches up front rather than silently substituting a placeholder
     // feature index (which would collapse distinct observations in an image).
     for (recon_idx, recon) in reconstructions.iter().enumerate() {
-        if recon.feature_indexes().is_none() {
+        let Some(feature_indexes) = recon.feature_indexes() else {
             return Err(MergePointsAndTracksError::EmbeddedPatches {
                 recon_idx,
                 feature_source: recon.feature_source().to_string(),
             });
+        };
+        let observation_count = recon.point_set.tracks.len();
+        if feature_indexes.len() != observation_count {
+            return Err(MergePointsAndTracksError::FeatureIndexCount {
+                recon_idx,
+                num_feature_indexes: feature_indexes.len(),
+                observation_count,
+            });
+        }
+        if recon
+            .keypoints_xy()
+            .is_none_or(|xy| xy.dim() != (observation_count, 2))
+        {
+            return Err(MergePointsAndTracksError::MissingKeypoints { recon_idx });
         }
     }
+    let keypoints = first_keypoints(reconstructions, &reverse_image_mapping);
+    let readings = first_readings(reconstructions, &reverse_image_mapping, &keypoints);
 
     struct TempPoint {
         /// `[x, y, z, w]`, as in [`MergedPointsAndTracks::positions_xyzw`].
@@ -507,6 +518,10 @@ pub fn merge_points_and_tracks(
         track_image_indexes: Vec::new(),
         track_feature_indexes: Vec::new(),
         track_point_indexes: Vec::new(),
+        track_keypoints_xy: Vec::new(),
+        track_observation_readings: readings
+            .as_ref()
+            .map(|(options, _)| ObservationReadings::not_measured(0, *options)),
     };
 
     for group_ids in point_groups.values() {
@@ -548,13 +563,143 @@ pub fn merge_points_and_tracks(
             result.track_image_indexes.push(merged_img_idx);
             result.track_feature_indexes.push(feat_idx);
             result.track_point_indexes.push(merged_point_id);
+            let observation = (merged_img_idx, feat_idx);
+            result.track_keypoints_xy.push(keypoints[&observation]);
+            if let (Some(merged), Some((_, rows))) =
+                (&mut result.track_observation_readings, &readings)
+            {
+                merged.rows.push(
+                    rows.get(&observation)
+                        .copied()
+                        .unwrap_or(ObservationReading::NOT_MEASURED),
+                );
+            }
         }
     }
 
     Ok(result)
 }
 
-/// Why [`merge_points_and_tracks`] refused its input.
+/// An observation of a merge: its merged image index and its feature index.
+type ObservationKey = (u32, u32);
+
+/// Each observation of `recon` on an image `merged_images` names: its row, its
+/// key and its pixel, in row order. Empty for a reconstruction without feature
+/// indexes or inline keypoints.
+fn keyed_observations<'a>(
+    recon: &'a SfmrReconstruction,
+    merged_images: &'a HashMap<u32, u32>,
+) -> impl Iterator<Item = (usize, ObservationKey, [f32; 2])> + 'a {
+    let features = recon.feature_indexes().unwrap_or_default();
+    let tracks = recon.point_set.tracks.iter().zip(features);
+    recon
+        .keypoints_xy()
+        .into_iter()
+        .flat_map(|xy| xy.rows())
+        .zip(tracks)
+        .enumerate()
+        .filter_map(|(row, (xy, (track, &feature)))| {
+            let image = *merged_images.get(&track.image_index)?;
+            Some((row, (image, feature), [xy[0], xy[1]]))
+        })
+}
+
+/// The pixel of every merged observation: the keypoint of the first input
+/// that holds it.
+fn first_keypoints(
+    reconstructions: &[&SfmrReconstruction],
+    merged_images: &[HashMap<u32, u32>],
+) -> HashMap<ObservationKey, [f32; 2]> {
+    let mut keypoints = HashMap::new();
+    for (recon, merged_images) in reconstructions.iter().zip(merged_images) {
+        for (_, key, xy) in keyed_observations(recon, merged_images) {
+            keypoints.entry(key).or_insert(xy);
+        }
+    }
+    keypoints
+}
+
+/// The readings of the merged observations at their pixels in `keypoints`, by
+/// the rule [`merge_points_and_tracks`] states, and the options they stand
+/// under; `None` when no input has readings.
+fn first_readings(
+    reconstructions: &[&SfmrReconstruction],
+    merged_images: &[HashMap<u32, u32>],
+    keypoints: &HashMap<ObservationKey, [f32; 2]>,
+) -> Option<(
+    ObservationReadingOptions,
+    HashMap<ObservationKey, ObservationReading>,
+)> {
+    let options = reconstructions
+        .iter()
+        .find_map(|recon| recon.point_set.observation_readings.as_ref())?
+        .options;
+    let mut readings = HashMap::new();
+    for (recon, merged_images) in reconstructions.iter().zip(merged_images) {
+        let Some(stored) = &recon.point_set.observation_readings else {
+            continue;
+        };
+        if stored.options != options {
+            continue;
+        }
+        for (row, key, xy) in keyed_observations(recon, merged_images) {
+            let at_merged_pixel = keypoints.get(&key) == Some(&xy);
+            if let (true, Some(&reading)) = (at_merged_pixel, stored.rows.get(row)) {
+                readings.entry(key).or_insert(ObservationReading {
+                    plain_bitmap_zncc: f32::NAN,
+                    blur_matched_bitmap_zncc: f32::NAN,
+                    ..reading
+                });
+            }
+        }
+    }
+    Some((options, readings))
+}
+
+/// Reconstruction `recon_idx`, which an entry of `argument` names.
+fn reconstruction_at<'a>(
+    reconstructions: &[&'a SfmrReconstruction],
+    argument: &'static str,
+    recon_idx: usize,
+) -> Result<&'a SfmrReconstruction, MergePointsAndTracksError> {
+    reconstructions.get(recon_idx).copied().ok_or(
+        MergePointsAndTracksError::ReconstructionIndexOutOfRange {
+            argument,
+            recon_idx,
+            num_reconstructions: reconstructions.len(),
+        },
+    )
+}
+
+/// Per reconstruction, the merged image index of each of its images that
+/// `image_mapping` names: the first one the image is listed under.
+fn merged_image_indexes(
+    reconstructions: &[&SfmrReconstruction],
+    image_mapping: &[Vec<(usize, u32)>],
+) -> Result<Vec<HashMap<u32, u32>>, MergePointsAndTracksError> {
+    let mut merged: Vec<HashMap<u32, u32>> = vec![HashMap::new(); reconstructions.len()];
+    for (merged_idx, occurrences) in image_mapping.iter().enumerate() {
+        for &(recon_idx, image_idx) in occurrences {
+            let num_images = reconstruction_at(reconstructions, "image_mapping", recon_idx)?
+                .image_set
+                .images
+                .len();
+            if image_idx as usize >= num_images {
+                return Err(MergePointsAndTracksError::ImageIndexOutOfRange {
+                    recon_idx,
+                    image_idx,
+                    num_images,
+                });
+            }
+            merged[recon_idx]
+                .entry(image_idx)
+                .or_insert(merged_idx as u32);
+        }
+    }
+    Ok(merged)
+}
+
+/// Why [`merge_points_and_tracks`] or [`merge_measurements`] refused its input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MergePointsAndTracksError {
     /// An entry of `argument` (`"image_mapping"` or
@@ -585,6 +730,16 @@ pub enum MergePointsAndTracksError {
         recon_idx: usize,
         feature_source: String,
     },
+    /// An input has another number of feature indexes than observations.
+    FeatureIndexCount {
+        recon_idx: usize,
+        num_feature_indexes: usize,
+        observation_count: usize,
+    },
+    /// An input `sift_files` reconstruction does not carry an inline keypoint
+    /// for each observation, as a version 16 file whose `.sift` files could
+    /// not supply them does not.
+    MissingKeypoints { recon_idx: usize },
 }
 
 impl std::fmt::Display for MergePointsAndTracksError {
@@ -624,6 +779,20 @@ impl std::fmt::Display for MergePointsAndTracksError {
                 f,
                 "merge_points_and_tracks is not supported for embedded_patches \
                  reconstructions (reconstruction {recon_idx} is {feature_source})"
+            ),
+            Self::FeatureIndexCount {
+                recon_idx,
+                num_feature_indexes,
+                observation_count,
+            } => write!(
+                f,
+                "reconstruction {recon_idx} has {num_feature_indexes} feature indexes for \
+                 {observation_count} observations"
+            ),
+            Self::MissingKeypoints { recon_idx } => write!(
+                f,
+                "reconstruction {recon_idx} does not carry keypoints_xy for each observation, \
+                 which merge_points_and_tracks takes its pixel from"
             ),
         }
     }
