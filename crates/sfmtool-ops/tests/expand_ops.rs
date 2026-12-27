@@ -9,35 +9,37 @@
 //! moves one; the values fit the op's values schema and their totals are
 //! the sums of the per-point statuses; an input with a pending point edit
 //! is materialised first; the params with every source off are refused by
-//! the path of the switch; and a run reads the SIFT index where its source is
-//! switched on, takes an open one, and reports one that is not there.
+//! the path of the switch; and a run loads the photographs and, where its source
+//! is switched on, the SIFT index through the workspace's cache, builds an index
+//! that is not there, and reports one it cannot have.
+//!
+//! A run that may write a file has a workspace of its own in a temporary
+//! directory.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use sfmtool_core::bench::{
     expand_track_views, ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
-    GeometryViewSourceOptions, SiftIndexRows, SiftIndexSource, SiftIndexViewSourceOptions,
+    GeometryViewSourceOptions, SiftIndexSource, SiftIndexViewSourceOptions,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
-use sfmtool_core::features::kdforest::{
-    FeatureOrigin, ImageKeypoints, KdForestParams, KdForestU8, KdfOpenOptions, KdfSiftSources,
-    KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions, LazyKdForestU8,
-};
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::reconstruction::PointMap;
-use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
-    AllPhotographs, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads,
-    OutputValue, PhotographScope, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
-    Resource, SiftIndex, SiftIndexAbsent,
+    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads,
+    OutputValue, PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput,
+    SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, ParamsErrorKind, Values};
-use sfmtool_progress::Progress;
+use sfmtool_progress::{Event, Progress};
 
 /// How many points the test reconstruction keeps.
 const POINTS: usize = 6;
@@ -51,7 +53,9 @@ const SHORTENED: usize = 3;
 struct Shortened {
     recon: Arc<SfmrReconstruction>,
     sources: Vec<Arc<TiledPhotograph>>,
-    /// The cache of a run's context, given the same photographs.
+    /// The cache of a run's context, given the same photographs. The workspace is
+    /// the checked-in one, in which no image has a `.sift` file, and this cache
+    /// writes none.
     cache: WorkspaceCache,
     poses: Vec<RigidTransform>,
     removed: Vec<u32>,
@@ -156,11 +160,155 @@ impl Shortened {
     }
 }
 
-/// A run's context with `photographs` and no SIFT index.
-fn without_index<'a>(photographs: Photographs<'a>) -> OpContext<'a> {
-    OpContext::new(&Shortened::get().cache)
-        .with_photographs(photographs)
-        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt))
+/// The workspace files that hold no photograph, by their paths.
+fn written(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_none_or(|e| e != "jpg") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Eight points of seoul_bull's checked-in solve file, whose tracks were made
+/// from SIFT features, so that the index proposes images for them, in a workspace
+/// of its own: a temporary directory that holds the photographs and no other file.
+struct Workspace {
+    dir: tempfile::TempDir,
+    recon: Arc<SfmrReconstruction>,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        static ONCE: OnceLock<SfmrReconstruction> = OnceLock::new();
+        let some_points = ONCE.get_or_init(|| {
+            let name = "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr";
+            let path = Shortened::get().recon.workspace_dir.join(name);
+            let solve = SfmrReconstruction::load(&path, &Progress::none());
+            let mut edited = EditedReconstruction::new(Arc::new(solve.expect("it loads")));
+            let others: Vec<u32> = edited.live_indexes().skip(8).collect();
+            edited.delete_points(&others).expect("live points");
+            edited.materialize().0
+        });
+        let mut recon = some_points.clone();
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        for image in &recon.image_set.images {
+            let to = dir.path().join(&image.name);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(recon.workspace_dir.join(&image.name), to).unwrap();
+        }
+        recon.workspace_dir = dir.path().to_path_buf();
+        let recon = Arc::new(recon);
+        Self { dir, recon }
+    }
+
+    /// A cache of the workspace that has read nothing, and builds what is missing
+    /// where `build_missing` is set.
+    fn cache(&self, build_missing: bool) -> WorkspaceCache {
+        let photographs = PhotographCache::new(PhotographCacheOptions::default());
+        let options = WorkspaceCacheOptions {
+            build_missing,
+            ..Default::default()
+        };
+        WorkspaceCache::new(self.dir.path(), Arc::new(photographs), options)
+    }
+
+    /// A cache of the workspace that was given its photographs.
+    fn given_photographs(&self) -> WorkspaceCache {
+        let shortened = Shortened::get();
+        let names = |recon: &SfmrReconstruction| -> Vec<String> {
+            let images = recon.image_set.images.iter();
+            images.map(|image| image.name.clone()).collect()
+        };
+        assert_eq!(names(&self.recon), names(&shortened.recon));
+        let photographs = shortened.sources.iter();
+        let photographs = photographs.map(|s| TiledPhotograph::clone(s)).collect();
+        WorkspaceCache::with_photographs(self.dir.path(), photographs)
+    }
+
+    fn inputs(&self) -> [ObjectValue; 1] {
+        let edited = EditedReconstruction::new(Arc::clone(&self.recon));
+        [ObjectValue::new(edited)]
+    }
+
+    /// The op's run at `params` with `cache`, and the phases it entered at its top.
+    fn run(
+        &self,
+        cache: &WorkspaceCache,
+        params: &Value,
+    ) -> (Result<DynRun, OpError>, Vec<String>) {
+        entered(|progress| {
+            let op = registry::op("expand_all_track_views").unwrap();
+            op.run(&self.inputs(), params, &OpContext::new(cache), progress)
+        })
+    }
+
+    /// The phases of a run at the defaults that is cancelled when `at` says so of
+    /// an event. Its input has a point deleted, which the run would merge after its
+    /// load, in a phase of its own.
+    fn cancelled_at(
+        &self,
+        cache: &WorkspaceCache,
+        at: impl Fn(&Event<'_>) -> bool + Sync,
+    ) -> Vec<String> {
+        let flag = AtomicBool::new(false);
+        let phases = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Enter { phase, depth: 0 } = event {
+                phases.lock().unwrap().push(phase.to_owned());
+            }
+            flag.fetch_or(at(&event), Ordering::SeqCst);
+        };
+        let op = registry::op("expand_all_track_views").unwrap();
+        let progress = Progress::to(&sink).cancelled_by(&flag);
+        let mut edited = EditedReconstruction::new(Arc::clone(&self.recon));
+        edited.delete_points(&[0]).expect("a live point");
+        let run = op.run(
+            &[ObjectValue::new(edited)],
+            &json!({}),
+            &OpContext::new(cache),
+            &progress,
+        );
+        assert_eq!(run.map(|_| ()), Err(OpError::Cancelled));
+        assert!(flag.load(Ordering::SeqCst), "nothing cancelled the run");
+        phases.into_inner().unwrap()
+    }
+}
+
+/// What `run` answers, and the phases it entered at its top.
+fn entered<R>(run: impl FnOnce(&Progress<'_>) -> R) -> (R, Vec<String>) {
+    let phases = Mutex::new(Vec::new());
+    let sink = |event: Event<'_>| {
+        if let Event::Enter { phase, depth: 0 } = event {
+            phases.lock().unwrap().push(phase.to_owned());
+        }
+    };
+    let answer = run(&Progress::to(&sink));
+    (answer, phases.into_inner().unwrap())
+}
+
+/// The content hash of `recon`.
+fn content(recon: &SfmrReconstruction) -> String {
+    recon.content_xxh128().expect("hashes").content_xxh128
+}
+
+/// The content hash of the next reconstruction that `run` gives.
+fn next_content(run: &DynRun) -> String {
+    let [OutputValue::Reconstruction(ReconstructionOutput::Next { reconstruction, .. })] =
+        &run.outputs[..]
+    else {
+        panic!("one next reconstruction, not {:?}", run.outputs);
+    };
+    assert!(!reconstruction.has_edits());
+    content(&reconstruction.base)
 }
 
 /// Each observation of point `p` of `recon`: its image and its keypoint.
@@ -196,8 +344,6 @@ fn next_of(output: ReconstructionOutput) -> (Arc<EditedReconstruction>, PointMap
 #[test]
 fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
     let shortened = Shortened::get();
-    let views = shortened.views();
-    let pool = RegionPool::for_kernel_call();
     let mut pending = shortened.edited();
     pending.delete_points(&[0, 1]).expect("live points");
     let record = pending.point(3).expect("a live point").to_record();
@@ -209,10 +355,7 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
         .run(
             &[ObjectValue::new(pending.clone())],
             &json!({ "geometry": { "min_relative_zncc": 1.0 } }),
-            &without_index(Photographs {
-                images: &views,
-                pool: &pool,
-            }),
+            &OpContext::new(&shortened.cache),
             &Progress::none(),
         )
         .expect("the op runs");
@@ -264,24 +407,10 @@ fn the_op_is_registered_with_both_sources_on() {
     let fields: Vec<&str> = op.params_schema().fields.iter().map(|f| f.name).collect();
     assert_eq!(fields, ["geometry", "sift_index"]);
 
-    // The type declares every photograph and the SIFT index, and a run with
-    // the index's source switched off reads the photographs alone.
-    let all = Some(PhotographScope::All);
-    let mut both = OpReads::NONE;
-    both.photographs = all;
-    both.sift_index = true;
-    let mut photographs_only = OpReads::NONE;
-    photographs_only.photographs = all;
-    assert_eq!(op.reads(), both);
-    assert_eq!(op.run_reads(&json!({})), Ok(both));
-    assert_eq!(
-        op.run_reads(&json!({ "geometry": { "enabled": false } })),
-        Ok(both)
-    );
-    assert_eq!(
-        op.run_reads(&json!({ "sift_index": { "enabled": false } })),
-        Ok(photographs_only)
-    );
+    // The op loads for itself, so a caller has nothing to prepare at any
+    // settings.
+    assert_eq!(op.reads(), OpReads::NONE);
+    assert_eq!(op.run_reads(&json!({})), Ok(OpReads::NONE));
 }
 
 #[test]
@@ -289,13 +418,7 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
     let shortened = Shortened::get();
     let op = registry::op("expand_all_track_views").unwrap();
     let inputs = [ObjectValue::new(shortened.edited())];
-    let views = shortened.views();
-    let pool = RegionPool::for_kernel_call();
-    let photographs = Photographs {
-        images: &views,
-        pool: &pool,
-    };
-    let ctx = without_index(photographs);
+    let ctx = OpContext::new(&shortened.cache);
     let off = json!({ "geometry": { "enabled": false }, "sift_index": { "enabled": false } });
     let expected = OpError::NoViewSource {
         path: ParamPath::root().key("geometry").key("enabled"),
@@ -363,6 +486,11 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
         ExpandAllTrackViews::check(&typed_inputs, &typed(0.7, 1.5)).unwrap_err(),
         refused
     );
+    // Its run asks that check before it reads anything.
+    let (run, phases) = entered(|progress| {
+        ExpandAllTrackViews::run(typed_inputs, &typed(0.7, 1.5), (), &ctx, progress).map(|_| ())
+    });
+    assert_eq!((run, phases), (Err(refused), Vec::new()));
     // An object of another count is refused before the params are run.
     assert!(matches!(
         op.check(&[], &json!({})),
@@ -377,18 +505,13 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
 fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     let shortened = Shortened::get();
     let views = shortened.views();
-    let pool = RegionPool::for_kernel_call();
-    let photographs = Photographs {
-        images: &views,
-        pool: &pool,
-    };
-    let ctx = without_index(photographs);
+    let ctx = OpContext::new(&shortened.cache);
     let options = ExpandTrackViewsOptions::default();
     let (direct, direct_report) = expand_track_views(
         &shortened.recon,
         &views,
-        &pool,
-        Err(SiftIndexAbsent::NotBuilt),
+        &RegionPool::for_kernel_call(),
+        Err(SiftIndexAbsent::NoFeatures),
         &options,
         &Progress::none(),
     )
@@ -398,10 +521,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             reconstruction: Arc::new(shortened.edited()),
         },
         &options,
-        (
-            AllPhotographs(photographs),
-            Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
-        ),
+        (),
         &ctx,
         &Progress::none(),
     )
@@ -429,11 +549,8 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     assert_eq!(map.forward(2), Some(2));
     let (typed, _) = next_of(typed);
     assert!(!output.has_edits() && !typed.has_edits());
-    for p in 0..POINTS {
-        let expected = observations(&direct, p);
-        assert_eq!(observations(&typed.base, p), expected);
-        assert_eq!(observations(&output.base, p), expected);
-    }
+    assert_eq!(content(&typed.base), content(&direct));
+    assert_eq!(content(&output.base), content(&direct));
 
     // The values fit the schema, and the totals are the sums of the
     // per-point statuses.
@@ -511,10 +628,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             reconstruction: Arc::new(pending),
         },
         &options,
-        (
-            AllPhotographs(photographs),
-            Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
-        ),
+        (),
         &ctx,
         &Progress::none(),
     )
@@ -529,186 +643,291 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     }
 }
 
-/// A SIFT index over `images` images with one feature in each, written under
-/// `dir` and opened: an index a run can ask, whose answer to every query is
-/// that no image matches.
-fn sparse_index(dir: &Path, images: usize) -> LazyKdForestU8 {
-    let descriptors: Vec<u8> = (0..images).flat_map(|i| [i as u8; 128]).collect();
-    let forest = KdForestU8::build(
-        &descriptors,
-        images,
-        128,
-        KdForestParams::balanced(),
-        &Progress::none(),
-    )
-    .expect("one descriptor per image");
-    let sources = KdfSiftSources {
-        workspace: KdfWorkspaceMetadata {
-            absolute_path: "/ws".into(),
-            relative_path: ".".into(),
-            contents: KdfWorkspaceContents {
-                feature_tool: "test".into(),
-                feature_type: "sift".into(),
-                feature_options: json!({}),
-                feature_prefix_dir: "features/sift".into(),
-            },
-        },
-        image_names: (0..images).map(|i| format!("image_{i}.jpg")).collect(),
-        feature_tool_hashes: vec![[0; 16]; images],
-        sift_content_hashes: (0..images).map(|i| [1 + i as u8; 16]).collect(),
-        origins: (0..images)
-            .map(|i| FeatureOrigin {
-                image_index: i as u32,
-                image_feature_index: 0,
-            })
-            .collect(),
-        geometry: vec![[[1.0, 1.0], [1.0, 0.0], [0.0, 1.0]]; images],
+/// What a run gives in a workspace of files is what `expand_track_views` gives on
+/// photographs decoded and an index opened beforehand, by another cache. The
+/// first run extracts the features and builds the index, before it decodes a
+/// photograph, and the next run finds both; each photograph is decoded once for
+/// the two. A run whose cache was given the photographs finds the index too. A
+/// run with the index's source switched off does not look for it.
+#[test]
+fn a_run_that_loads_gives_what_prepared_resources_give() {
+    let workspace = Workspace::new();
+    let cache = workspace.cache(true);
+    let (first, phases) = workspace.run(&cache, &json!({}));
+    let first = first.expect("the run builds what it reads");
+    let finds = ["find the SIFT index"];
+    let builds = ["build SIFT features", "build SIFT index"];
+    let expands = [
+        "decode images",
+        "expand track views",
+        "write back",
+        "read regions",
+    ];
+    assert_eq!(phases, [&finds[..], &builds, &expands].concat());
+    let decodes = || cache.stats().photographs.photographs_decoded;
+    let images = workspace.recon.image_count();
+    assert_eq!(decodes(), images as u64);
+    let built = written(workspace.dir.path());
+    let of_kind = |kind: &str| {
+        let files = built.iter();
+        files
+            .filter(|f| f.extension().is_some_and(|e| e == kind))
+            .count()
     };
-    let path = dir.join("sparse-sift-index.kdf");
-    forest
-        .write_kdf(
-            &path,
-            Some(&sources),
-            &KdfWriteOptions::default(),
+    assert_eq!((of_kind("sift"), of_kind("kdf")), (images, 1));
+
+    let prepared = workspace.cache(false);
+    let index = prepared
+        .sift_index(&workspace.recon, &Progress::none())
+        .expect("the files are whole")
+        .expect("the run built it");
+    let every: Vec<usize> = (0..images).collect();
+    let read = prepared
+        .read_views(&workspace.recon, &every, &Progress::none())
+        .expect("every photograph is there");
+    let direct = |index: Result<SiftIndexSource<'_>, SiftIndexAbsent>, params: &Value| {
+        let (next, report) = expand_track_views(
+            &workspace.recon,
+            &read.views(),
+            &RegionPool::for_kernel_call(),
+            index,
+            &ExpandTrackViewsOptions::from_value(params).expect("settings of the op"),
             &Progress::none(),
         )
-        .expect("the index is written");
-    LazyKdForestU8::open(&path, KdfOpenOptions::default()).expect("the index opens")
+        .expect("the run expands");
+        (content(&next), report)
+    };
+    let (expected, report) = direct(Ok(index.source()), &json!({}));
+    assert_eq!(report.sift_index_skipped, None);
+    assert!(report.added_by_both > 0);
+    assert_eq!(first.values, report.to_value());
+    assert_eq!(next_content(&first), expected);
+
+    let (second, phases) = workspace.run(&cache, &json!({}));
+    assert_eq!(phases, [&finds[..], &expands].concat());
+    assert_eq!(decodes(), images as u64);
+    let given = workspace.given_photographs();
+    for again in [second, workspace.run(&given, &json!({})).0] {
+        let again = again.expect("the index is there");
+        assert_eq!(again.values, first.values);
+        assert_eq!(next_content(&again), expected);
+    }
+
+    let off = json!({ "sift_index": { "enabled": false } });
+    let (geometry, phases) = workspace.run(&cache, &off);
+    let geometry = geometry.expect("a run that reads no index");
+    assert_eq!(phases, expands);
+    let (expected, report) = direct(Err(SiftIndexAbsent::NotBuilt), &off);
+    assert_eq!(geometry.values, report.to_value());
+    assert_eq!(geometry.values["sift_index_skipped"], Value::Null);
+    assert_eq!(next_content(&geometry), expected);
+    let said = &geometry.text.outcome;
+    assert!(!said.contains("SIFT index"), "{said}");
+    assert_eq!(written(workspace.dir.path()), built);
 }
 
-/// The SIFT index a context holds reaches the run: an open one is asked, an
-/// absent one is reported with its reason, one of other images is refused,
-/// and a run with the index's source off reads none of them.
+/// An index the run cannot have is no refusal: the values and the sentence give
+/// the reason, the run is the geometry's, and with the geometry off it changes
+/// nothing. A cache that may not build, or was given its photographs, writes
+/// nothing; one that may, and a file stands where the indexes go, answers that
+/// they cannot be written.
 #[test]
-fn the_sift_index_of_the_context_reaches_the_run() {
-    let shortened = Shortened::get();
-    let views = shortened.views();
-    let pool = RegionPool::for_kernel_call();
-    let photographs = Photographs {
-        images: &views,
-        pool: &pool,
-    };
-    let op = registry::op("expand_all_track_views").unwrap();
-    let inputs = [ObjectValue::new(shortened.edited())];
-    let run = |ctx: &OpContext<'_>, params: &Value| op.run(&inputs, params, ctx, &Progress::none());
-    let with_photographs = OpContext::new(&Shortened::get().cache).with_photographs(photographs);
+fn an_index_the_run_cannot_have_is_reported_with_its_reason() {
+    let workspace = Workspace::new();
+    let (looks, builds) = (workspace.cache(false), workspace.cache(true));
+    let geometry = json!({ "sift_index": { "enabled": false } });
+    let (geometry, _) = workspace.run(&builds, &geometry);
+    let geometry = geometry.expect("a run that reads no index");
+    assert!(geometry.values["added"].as_u64().unwrap() > 0);
+    assert!(written(workspace.dir.path()).is_empty());
 
-    // Each reason for an absent index is in the values and the sentence, and
-    // the run is the geometry's.
-    let geometry_only = run(
-        &with_photographs,
-        &json!({ "sift_index": { "enabled": false } }),
-    )
-    .expect("a run that does not read the index needs none");
-    assert_eq!(geometry_only.values["sift_index_skipped"], Value::Null);
-    assert!(geometry_only.values["added"].as_u64().unwrap() > 0);
-    assert!(
-        !geometry_only.text.outcome.contains("SIFT index"),
-        "{}",
-        geometry_only.text.outcome
-    );
-    for (why, wire, said) in [
-        (
-            SiftIndexAbsent::NotBuilt,
-            "not_built",
-            "the workspace has no index of these images",
-        ),
-        (
-            SiftIndexAbsent::NoFeatures,
-            "no_features",
-            "no image has a .sift file",
-        ),
-        (
-            SiftIndexAbsent::NotWritable,
-            "not_writable",
-            "it cannot be written in the workspace",
-        ),
-    ] {
-        let absent = run(
-            &with_photographs.with_sift_index(SiftIndex::Absent(why)),
-            &json!({}),
-        )
-        .expect("an absent index is not a refusal");
-        assert_eq!(absent.values["sift_index_skipped"], json!(wire));
-        assert_eq!(absent.values["points"], geometry_only.values["points"]);
-        assert!(
-            absent
-                .text
-                .outcome
-                .contains(&format!("the SIFT index was not asked: {said}")),
-            "{}",
-            absent.text.outcome
-        );
+    let reported = |cache: &WorkspaceCache, wire: &str, said: &str| {
+        let before = written(workspace.dir.path());
+        let (run, phases) = workspace.run(cache, &json!({}));
+        let run = run.expect("an absent index is not a refusal");
+        assert_eq!(run.values["sift_index_skipped"], json!(wire));
+        assert_eq!(run.values["points"], geometry.values["points"]);
+        assert_eq!(next_content(&run), next_content(&geometry));
+        let said = format!("the SIFT index was not asked: {said}");
+        assert!(run.text.outcome.contains(&said), "{}", run.text.outcome);
         // With the index the one source on, the run changes nothing.
-        let alone = run(
-            &with_photographs.with_sift_index(SiftIndex::Absent(why)),
-            &json!({ "geometry": { "enabled": false } }),
-        )
-        .expect("an absent index is not a refusal");
+        let alone = json!({ "geometry": { "enabled": false } });
+        let (alone, _) = workspace.run(cache, &alone);
+        let alone = alone.expect("an absent index is not a refusal");
         assert!(matches!(
             &alone.outputs[..],
             [OutputValue::Reconstruction(ReconstructionOutput::Unchanged)]
         ));
         assert_eq!(alone.values["sift_index_skipped"], json!(wire));
         assert_eq!(alone.values["candidates"], json!(0));
-        assert!(
-            alone.text.outcome.contains("no source was asked"),
-            "{}",
-            alone.text.outcome
-        );
-    }
+        let said = &alone.text.outcome;
+        assert!(said.contains("no source was asked"), "{said}");
+        assert_eq!(written(workspace.dir.path()), before);
+        phases
+    };
 
-    // With no word on the index, a run that reads it is refused by name.
-    assert_eq!(
-        run(&with_photographs, &json!({})).unwrap_err(),
-        OpError::MissingResource {
-            resource: Resource::SiftIndex
+    let no_features = "no image has a .sift file";
+    let phases = reported(&looks, "no_features", no_features);
+    assert_eq!(phases[..2], ["find the SIFT index", "decode images"]);
+    let given = workspace.given_photographs();
+    reported(&given, "no_features", no_features);
+
+    // The features are extracted and stay, and the index has no place to go.
+    let in_the_way = workspace.dir.path().join(".sfm-sift-indexes");
+    std::fs::write(&in_the_way, b"").unwrap();
+    let first = workspace.run(&builds, &json!({})).0;
+    let first = first.expect("an absent index is not a refusal");
+    assert_eq!(first.values["sift_index_skipped"], json!("not_writable"));
+    let unwritable = "it cannot be written in the workspace";
+    reported(&builds, "not_writable", unwritable);
+    std::fs::remove_file(in_the_way).unwrap();
+
+    let not_built = "the workspace has no index of these images";
+    reported(&looks, "not_built", not_built);
+    reported(&given, "not_built", not_built);
+}
+
+/// What the cache cannot answer fails the run before it merges an edit or
+/// searches for a point, and is no refusal of the request. With the index's
+/// source on, the request for the index meets it first.
+#[test]
+fn a_run_that_cannot_load_says_why() {
+    let workspace = Workspace::new();
+    let shortened = Shortened::get();
+    let images = workspace.recon.image_count();
+    let failure = |cache: &WorkspaceCache, params: &Value| {
+        let (run, phases) = workspace.run(cache, params);
+        let error = run.map(|_| ()).unwrap_err();
+        assert!(!error.is_refusal(), "{error}");
+        match error {
+            OpError::WorkspaceCache(error) => (error, phases),
+            other => panic!("an error of the cache, not {other:?}"),
         }
-    );
+    };
+    let (both, geometry) = (json!({}), json!({ "sift_index": { "enabled": false } }));
+    let (find, decode) = ("find the SIFT index", "decode images");
 
-    // An open index is asked. This one holds one feature per image, so it
-    // finds no image for any point, and the run is the geometry's with no
-    // index skipped.
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let forest = sparse_index(dir.path(), views.len());
-    let rows = SiftIndexRows::in_order(&forest);
-    let keypoints = vec![
-        ImageKeypoints {
-            positions: vec![[1.0, 1.0]],
-            affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]],
+    // The photograph of an image that no track of the input observes: the run
+    // reads every one.
+    let edited = EditedReconstruction::new(Arc::clone(&workspace.recon));
+    let observed = PhotographScope::Observed.images(&edited);
+    let unobserved = (0..images).find(|image| !observed.contains(image));
+    let unobserved = unobserved.expect("eight points leave an image out");
+    let name = &workspace.recon.image_set.images[unobserved].name;
+    std::fs::remove_file(workspace.dir.path().join(name)).unwrap();
+    for (params, phase) in [(&both, find), (&geometry, decode)] {
+        let cache = workspace.cache(true);
+        let (error, phases) = failure(&cache, params);
+        let WorkspaceCacheError::Photograph { image, .. } = &error else {
+            panic!("a photograph that is not there, not {error:?}");
         };
-        views.len()
-    ];
-    let present = SiftIndex::Present(SiftIndexSource {
-        forest: &forest,
-        rows: &rows,
-        keypoints: &keypoints,
-    });
-    let asked = run(&with_photographs.with_sift_index(present), &json!({}))
-        .expect("the run asks the index");
-    assert_eq!(asked.values["sift_index_skipped"], Value::Null);
-    assert_eq!(asked.values["points"], geometry_only.values["points"]);
-    assert!(
-        asked.text.outcome.contains("0 from the SIFT index"),
-        "{}",
-        asked.text.outcome
-    );
+        assert_eq!((image, &phases[..]), (name, &[phase.to_owned()][..]));
+        assert_eq!(cache.stats().photographs.decodes, 0);
+    }
+    assert!(written(workspace.dir.path()).is_empty());
 
-    // An index of another count of images is not this reconstruction's: the
-    // run fails, and that is not a refusal of the request.
-    let short = SiftIndex::Present(SiftIndexSource {
-        forest: &forest,
-        rows: &rows,
-        keypoints: &keypoints[1..],
-    });
-    let failed = run(&with_photographs.with_sift_index(short), &json!({})).unwrap_err();
+    let too_few = WorkspaceCache::with_photographs(workspace.dir.path(), Vec::new());
+    let (error, phases) = failure(&too_few, &both);
+    let photographs = 0;
+    let expected = WorkspaceCacheError::SuppliedPhotographs {
+        photographs,
+        images,
+    };
     assert_eq!(
-        failed,
-        OpError::ExpandTrackViews(ExpandTrackViewsError::SiftIndexImages {
-            keypoints: views.len() - 1,
-            forest: views.len(),
-            expected: views.len(),
-        })
+        (error, &phases[..]),
+        (expected, &[find, decode].map(String::from)[..])
     );
-    assert!(!failed.is_refusal());
+    for (params, phase) in [(&both, find), (&geometry, decode)] {
+        let (error, phases) = failure(&shortened.cache, params);
+        assert!(
+            matches!(error, WorkspaceCacheError::OtherWorkspace { .. }),
+            "{error:?}"
+        );
+        assert_eq!(phases, [phase]);
+    }
+}
+
+/// A cancel ends the run as [`OpError::Cancelled`] wherever its load has got to:
+/// before the run, in the look for the index, while the features are extracted,
+/// while the index is built, and as the photographs are read. A build that is
+/// cancelled leaves no index and keeps the `.sift` files it wrote.
+#[test]
+fn a_run_can_be_cancelled_wherever_its_load_is() {
+    let workspace = Workspace::new();
+    let cache = workspace.cache(true);
+    let on_entering = |wanted: &'static str| move |event: &Event<'_>| matches!(event, Event::Enter { phase, .. } if *phase == wanted);
+    let find = "find the SIFT index";
+    let (features, index) = ("build SIFT features", "build SIFT index");
+    let flag = AtomicBool::new(true);
+    let op = registry::op("expand_all_track_views").unwrap();
+    let (run, phases) = entered(|progress| {
+        let progress = progress.cancelled_by(&flag);
+        op.run(
+            &workspace.inputs(),
+            &json!({}),
+            &OpContext::new(&cache),
+            &progress,
+        )
+        .map(|_| ())
+    });
+    assert_eq!((run, phases), (Err(OpError::Cancelled), Vec::new()));
+
+    let cancelled = |wanted| workspace.cancelled_at(&cache, on_entering(wanted));
+    assert_eq!(cancelled(find), [find]);
+    assert_eq!(cancelled(features), [find, features]);
+    assert!(written(workspace.dir.path()).is_empty());
+    assert_eq!(cancelled(index), [find, features, index]);
+    let images = workspace.recon.image_count();
+    let sift = written(workspace.dir.path());
+    assert_eq!(sift.len(), images);
+    assert!(sift.iter().all(|path| path.extension().unwrap() == "sift"));
+    assert_eq!(cache.stats().photographs.decodes, 0);
+
+    let found = cache.sift_index(&workspace.recon, &Progress::none());
+    assert!(matches!(found, Ok(Ok(_))), "the files are there");
+    let left_the_read = |event: &Event<'_>| matches!(event, Event::Leave { phase, .. } if *phase == "decode images");
+    let phases = workspace.cancelled_at(&cache, left_the_read);
+    assert_eq!(phases, [find, "decode images"]);
+}
+
+/// A run that waits for another run's build of the index stops when it is
+/// cancelled, while the other still builds.
+#[test]
+fn a_run_that_waits_for_another_s_build_can_be_cancelled() {
+    let workspace = Workspace::new();
+    let cache = workspace.cache(true);
+    let (building, builds) = mpsc::channel();
+    let (waited, ended) = mpsc::channel::<()>();
+    let ended = Mutex::new(ended);
+    // Far above the time a run takes here, so that a wait that never ends is a
+    // failure.
+    let hang = Duration::from_secs(120);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            workspace.cancelled_at(&cache, |event| {
+                let builds = matches!(
+                    event,
+                    Event::Enter {
+                        phase: "build SIFT features",
+                        ..
+                    }
+                );
+                if builds {
+                    building.send(()).unwrap();
+                    // Until the other run has ended, which is cancelled.
+                    let other = ended.lock().unwrap().recv_timeout(hang);
+                    assert_eq!(other, Ok(()), "the other run still waits");
+                }
+                builds
+            })
+        });
+        builds.recv_timeout(hang).expect("the first run builds");
+        let phases = workspace.cancelled_at(&cache, |event| {
+            matches!(event, Event::Status { text } if text.starts_with("Waiting for another build"))
+        });
+        waited.send(()).unwrap();
+        assert_eq!(phases, ["find the SIFT index"]);
+        let phases = first.join().expect("the first run ends");
+        assert_eq!(phases, ["find the SIFT index", "build SIFT features"]);
+    });
 }

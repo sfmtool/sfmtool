@@ -82,8 +82,9 @@ pub struct OpContext<'a> {
     /// caller that holds the photographs decoded and has no files to read makes
     /// one with [`WorkspaceCache::with_photographs`].
     ///
-    /// The normal steps and Refine All Normals read their photographs through
-    /// it. Expand All Track Views reads the resources that the caller prepared.
+    /// Every registered op that reads a photograph or the SIFT index reads it
+    /// through this, and builds through it what the workspace is missing, where
+    /// the cache may.
     pub cache: &'a WorkspaceCache,
     photographs: Option<Photographs<'a>>,
     sift_index: Option<SiftIndex<'a>>,

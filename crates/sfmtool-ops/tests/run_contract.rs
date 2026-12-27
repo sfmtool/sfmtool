@@ -3,18 +3,17 @@
 
 //! What a surface needs to run any op through `DynOp`, on every op whose one
 //! input is a reconstruction: a check of the settings alone, a check that
-//! refuses what the run refuses, the resources a run is refused without, the
-//! map from the input's points to the output's, "nothing changed", a cancel
-//! told from a failure, and the texts.
+//! refuses what the run refuses, a run with nothing in its context but the
+//! workspace's cache, the map from the input's points to the output's, "nothing
+//! changed", a cancel told from a failure, and the texts.
 //!
 //! The reconstruction is seoul_bull's checked-in solve file, 623 points. No
 //! test here reads a photograph's file: the photographs are blank ones of the
-//! camera's size in the run's cache, and one-pixel placeholders in the views
-//! that a surface prepares, and every run that would sample one is refused or
-//! cancelled first.
+//! camera's size in the run's cache, and every run that would sample one is
+//! refused or cancelled first.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use sfmtool_core::bench::{
     ExpandTrackViewsError, ExpandTrackViewsOptions, ExpandTrackViewsReport,
@@ -23,20 +22,17 @@ use sfmtool_core::bench::{
     RefineNormalsReport, RefinedNormal,
 };
 use sfmtool_core::camera::image::ImageU8;
-use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{Gamma, TiledPhotograph};
-use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
 use sfmtool_core::reconstruction::ObservationSource;
 use sfmtool_core::workspace::cache::WorkspaceCache;
-use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
+use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
-    OutputValue, PhotographScope, Photographs, PruneCoveredObservations, ReconstructionInput,
-    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, Resource, Resources,
-    SiftIndex, SiftIndexAbsent,
+    OutputValue, PhotographScope, PruneCoveredObservations, ReconstructionInput,
+    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, Resources, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -88,35 +84,12 @@ fn blank(channels: u32) -> TiledPhotograph {
     .clone()
 }
 
-/// Calls `f` with one placeholder view per image of the solve file.
-fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
-    with_channels(&[3; IMAGES], f)
-}
-
-/// Calls `f` with a placeholder view per image, of these channel counts, with a
-/// cache of blank photographs of the same channels, and no SIFT index.
+/// Calls `f` with a context whose cache was given one blank photograph per image,
+/// of these channel counts.
 fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> R) -> R {
-    let sources = channels.map(|n| {
-        let pixel = ImageU8::new(1, 1, n, vec![0; n as usize]).expect("one pixel");
-        TiledPhotograph::from_image(pixel, Gamma::SRGB)
-    });
-    let pose = RigidTransform::from_wxyz_translation([1.0, 0.0, 0.0, 0.0], [0.0; 3]);
-    let views: Vec<ProjectedImage<'_>> = (sources.iter())
-        .map(|source| ProjectedImage {
-            camera: &SOLVE.image_set.cameras[0],
-            cam_from_world: &pose,
-            source,
-        })
-        .collect();
-    let pool = RegionPool::for_kernel_call();
     let photographs = channels.map(blank).to_vec();
     let cache = WorkspaceCache::with_photographs(&SOLVE.workspace_dir, photographs);
-    f(&OpContext::new(&cache)
-        .with_photographs(Photographs {
-            images: &views,
-            pool: &pool,
-        })
-        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)))
+    f(&OpContext::new(&cache))
 }
 
 /// The ops whose one input is a reconstruction.
@@ -139,8 +112,9 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
     ops
 }
 
-/// The refusal of `T`'s run called directly, which asks no [`Op::check`].
-/// The placeholders are grey, the channel count the check judges memory at.
+/// The refusal of `T`'s run called directly, which asks no [`Op::check`] first.
+/// The run refuses `edited` before it enters a phase, so before it loads anything.
+/// The photographs are grey, the channel count the check judges memory at.
 fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
     edited: &EditedReconstruction,
     params: &Value,
@@ -153,7 +127,7 @@ fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
             &T::Params::from_value(params).expect("the schema takes the params"),
             T::Resources::from_context(ctx).expect("the context has every resource"),
             ctx,
-            &Progress::none(),
+            &Progress::to(&|event| assert!(!matches!(event, Event::Enter { .. }), "{event:?}")),
         )
         .map(|_| ())
         .expect_err("the run refuses the input")
@@ -376,72 +350,37 @@ fn a_run_is_refused_for_memory_by_the_channels_of_its_photographs() {
     }
 }
 
-/// A run whose context lacks what the op declares is refused by name before it
-/// reports anything; an op that declares nothing starts with an empty context.
+/// A context with the workspace's cache and nothing else serves every op. One
+/// that reads photographs asks the cache as its run starts, so a cache that has
+/// none ends the run there.
 #[test]
-fn a_run_without_a_resource_the_op_reads_is_refused() {
+fn a_context_that_holds_only_the_cache_serves_every_op() {
     for op in reconstruction_ops() {
-        let events = AtomicUsize::new(0);
-        let count = |_: Event<'_>| {
-            events.fetch_add(1, Ordering::Relaxed);
+        let entered = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Enter { phase, .. } = event {
+                entered.lock().unwrap().push(phase.to_owned());
+            }
         };
         let run = op.run(
             &[ObjectValue::new(solve())],
             &json!({}),
             &OpContext::new(&NO_PHOTOGRAPHS),
-            &Progress::to(&count),
+            &Progress::to(&sink),
         );
-        if op.reads().photographs.is_none() {
-            // It starts: the prune runs, and the refinement asks the cache, which
-            // has no photograph.
-            match run.map(|_| ()) {
-                Ok(()) => assert_eq!(op.id(), PruneCoveredObservations::ID),
-                Err(OpError::WorkspaceCache(_)) => assert_eq!(op.id(), RefineAllNormals::ID),
-                Err(other) => panic!("{}: {other:?}", op.id()),
+        let loads: &[&str] = match op.id() {
+            RefineAllNormals::ID => &["decode images"],
+            ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
+            _ => {
+                assert!(run.is_ok(), "{}: {:?}", op.id(), run.err());
+                continue;
             }
-            assert!(events.into_inner() > 0);
-            continue;
-        }
-        let refused = run.expect_err("the op declares photographs");
-        assert_eq!(
-            refused,
-            OpError::MissingResource {
-                resource: Resource::Photographs
-            }
-        );
-        assert!(refused.to_string().contains("photographs"));
-        assert_eq!(events.into_inner(), 0, "{}", op.id());
+        };
+        let error = run.map(|_| ()).unwrap_err();
+        assert!(matches!(error, OpError::WorkspaceCache(_)), "{error:?}");
+        assert!(!error.is_refusal());
+        assert_eq!(entered.into_inner().unwrap(), loads);
     }
-    // With the photographs and nothing said of the SIFT index, the expansion
-    // is refused for the index where its source is on, and runs where it is
-    // off.
-    let expand = registry::op("expand_all_track_views").unwrap();
-    with_channels(&[1; IMAGES], |with_index| {
-        let Photographs { images, pool } =
-            <sfmtool_ops::AllPhotographs<'_> as Resources<'_>>::from_context(with_index)
-                .expect("the context holds the photographs")
-                .0;
-        let photographs_only =
-            OpContext::new(with_index.cache).with_photographs(Photographs { images, pool });
-        let inputs = [ObjectValue::new(solve())];
-        let refused = expand
-            .run(&inputs, &json!({}), &photographs_only, &Progress::none())
-            .expect_err("the run reads the SIFT index");
-        assert_eq!(
-            refused,
-            OpError::MissingResource {
-                resource: Resource::SiftIndex
-            }
-        );
-        assert!(!refused.is_refusal());
-        let off = json!({ "sift_index": { "enabled": false } });
-        let run = expand.run(&inputs, &off, &photographs_only, &Progress::none());
-        assert!(
-            !matches!(run, Err(OpError::MissingResource { .. })),
-            "{:?}",
-            run.err()
-        );
-    });
 }
 
 #[test]
@@ -477,7 +416,7 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
     for op in reconstruction_ops() {
         for input in [solve(), pending.clone()] {
             let run = |progress: &Progress<'_>| {
-                with_placeholders(|ctx| {
+                with_channels(&[3; IMAGES], |ctx| {
                     op.run(
                         &[ObjectValue::new(input.clone())],
                         &json!({}),
@@ -493,9 +432,10 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
 
             // Cancelled as the run enters its first stage after a load of its
             // own, so it is core's own cancelled error that converts.
+            let loads = ["find the SIFT index", "decode images"];
             flag.store(false, Ordering::Relaxed);
             let cancel = |event: Event<'_>| {
-                if matches!(event, Event::Enter { phase, .. } if phase != "decode images") {
+                if matches!(event, Event::Enter { phase, .. } if !loads.contains(&phase)) {
                     flag.store(true, Ordering::Relaxed);
                 }
             };

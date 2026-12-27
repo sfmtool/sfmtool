@@ -231,7 +231,7 @@ empty-handed". Name the thing and say what it does.
     Normals, Expand All Track Views and Prune Covered Observations. Above
     core. Refine All Normals, Expand All Track Views and Prune Covered
     Observations run from Python and `sfm xform` through code that names no
-    op: `sfmtool.ops.run`, which reads the photographs an op declares, and
+    op: `sfmtool.ops.run`, which gives the op the workspace's cache, and
     `sfm xform`'s `OpTransform`. In the viewer and MCP the three run through
     `start_op`, which names no op either, and the normal steps through code of
     their own. Each op that `sfmtool.ops.run` runs is also a function of

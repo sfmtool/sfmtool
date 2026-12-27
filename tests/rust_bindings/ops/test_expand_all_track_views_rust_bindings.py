@@ -283,8 +283,14 @@ def test_the_progress_receives_the_stages_and_the_points(shortened, images):
     progress = Progress(on_event=events.append)
     expand_track_views(recon, images, progress=progress)
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["find the SIFT index", "expand track views", "write back"]
-    counts = [e for e in events if isinstance(e, Event.Count)]
+    assert entered == [
+        "find the SIFT index",
+        "decode images",
+        "expand track views",
+        "write back",
+        "read regions",
+    ]
+    counts = [e for e in events if isinstance(e, Event.Count) and e.unit != "images"]
     assert {(c.total, c.unit) for c in counts} == {(POINTS, "points")}
     done = [c.done for c in counts]
     assert done == sorted(done) and done[-1] == POINTS
@@ -552,7 +558,7 @@ def test_a_run_builds_the_features_and_the_index_it_reads(
 
     finds = ["find the SIFT index"]
     builds = ["build SIFT features", "build SIFT index"]
-    runs = ["decode images", "expand track views", "write back"]
+    runs = ["decode images", "expand track views", "write back", "read regions"]
     entered, first = expand()
     assert entered == finds + builds + runs
     assert first["sift_index_skipped"] is None

@@ -369,9 +369,8 @@ Index Files*, with `build_sift_index`.
 - **An `sfm xform` run has one** for all its steps. A step that runs an op is given it, and
   another step that reads photographs its photograph cache.
 - **An op's run is handed it** in its context (`OpContext::cache`,
-  [ops.md](../../ops.md)) on every surface. The normal steps and Refine
-  All Normals load through it, and Expand All Track Views reads what the surface prepared
-  from it.
+  [ops.md](../../ops.md)) on every surface, and every registered op that reads
+  photographs or the index loads them through it inside its run.
 - **`ImagePyramidSet.read` makes one for the call**, from the reconstruction's own
   `workspace_dir` and the caller's photograph cache, and so do the Track Table's picks,
   which read photographs alone.
@@ -431,10 +430,8 @@ on one to three generated photographs of 96 x 72 pixels:
 
 ## Non-goals
 
-- **The cluster patches** are not read through the cache, a single photograph cannot be
-  asked for from inside a parallel loop, and of the registered ops only the normal steps
-  and Refine All Normals ask it for anything: for Expand All Track Views the surface that
-  starts a run asks it for what the op declares.
-  [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes these.
+- **The cluster patches** are not read through the cache, and a single photograph cannot
+  be asked for from inside a parallel loop.
+  [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes both.
 - **Nothing is shared between processes.** Each has its own cache in memory;
   they share the files.

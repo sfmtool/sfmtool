@@ -335,12 +335,15 @@ pub struct SiftIndexViewSourceOptions {
   [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
   op's port, from which a run can ask for photographs or the SIFT index as it works. A
   caller with photographs in memory makes one with
-  `WorkspaceCache::with_photographs`. Every op's `run` receives the context. The two
-  normal steps and Refine All Normals read through its cache and declare `()`. Expand
-  All Track Views reads the resources below, which the surface prepares from that same
-  cache. [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes that every op
-  reads through the cache instead of declaring resources.
-- **An op that loads for itself asks for everything before it works.** Its `run` asks
+  `WorkspaceCache::with_photographs`. Every op's `run` receives the context. Every
+  registered op declares `()` as its resources, and those that read files read them
+  through the cache. [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes to
+  remove the resources below, which no registered op declares.
+- **An op that loads for itself asks for everything before it works.** Expand All Track
+  Views first asks for the SIFT index, where its settings switch that source on, with
+  `sift_index_and_rest`, which builds what is missing. The index comes before the
+  photographs because a build can take minutes, and a photograph that is not there fails
+  the extraction of features as it fails the read. Then the `run` of an op asks
   the cache for the photographs with one `read_views`, which decodes in parallel those the
   cache does not hold, and starts its kernel after that. So a photograph that is not
   there fails the run at the cost of one look per file, before anything is decoded, and
@@ -348,7 +351,9 @@ pub struct SiftIndexViewSourceOptions {
   What fails is `OpError::WorkspaceCache`, which holds the cache's error, and a request
   that was cancelled is `OpError::Cancelled`. The op divides its own `Progress` between
   the read and the kernel, half each for a normal step and one part to nine for Refine
-  All Normals, whose kernel runs a step on every point, and writes the phases
+  All Normals and Expand All Track Views, whose kernels go over every point. For the
+  last, that is what the request for the index leaves: a quarter of the range where it
+  built something, and all of it where it did not. The op writes the phases
   `decode images`, whose note says
   how many photographs were read from disk and how many the cache already had, and
   `read regions`, after the kernel, whose note says how the kernel's reads reached their
@@ -389,10 +394,9 @@ pub struct SiftIndexViewSourceOptions {
   and a resource the type does not hold is not read whatever the answer says.
   So an answer cannot add to the declaration, and `run` takes from the context
   exactly what `DynOp::run_reads` reports. The default answer is the whole
-  declaration. Expand All Track Views overrides it, reading the SIFT index
-  only where that source is switched on; every other op's run reads what its
-  type declares.
-- **The SIFT index is a resource whose absence the op judges.** A workspace's SIFT
+  declaration, which no registered op overrides.
+- **The op judges the absence of the SIFT index.** The workspace cache answers a request
+  for it with the open index or with a `SiftIndexAbsent`. As a resource, a workspace's SIFT
   index is `SiftIndex`: the index, open, with its rows and the keypoints of each
   image, from which `search_descriptors` takes the index, the rows and the
   keypoints of the image it searches from
@@ -400,17 +404,17 @@ pub struct SiftIndexViewSourceOptions {
   none: `NotBuilt` where the workspace has no index of the reconstruction's images
   as their `.sift` files are now and the caller may not build one, `NoFeatures` where no
   image has a `.sift` file and none was extracted, and `NotWritable` where the files
-  cannot be written. The surface gets it from the workspace cache
+  cannot be written. The answer comes from the workspace cache
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)),
-  which builds what is missing, and `SiftIndex` is `From` the cache's answer; the crate
-  opens no file and checks no index. An op that reads the index receives the value in both
+  which builds what is missing, and `SiftIndex` is `From` it; the crate
+  opens no file and checks no index. An op that reads the index receives the answer in both
   cases, because an op with another source switched on can run without the index, and
   reports or refuses as its own contract says. What is refused, with
-  `OpError::MissingResource`, is a run that reads the index on a context in which
+  `OpError::MissingResource`, is a run of an op that declares the index on a context in which
   `with_sift_index` was never called: the surface did not prepare what the run reads.
   The index and the keypoints are borrowed, as the photographs are, so a surface can
   hold what it found from one run to the next, and `OpContext` stays `Copy`. Expand
-  All Track Views is the op that reads the SIFT index.
+  All Track Views is the op that reads the SIFT index, which it asks the cache for.
 - **The photographs and the region pool are a resource, not a port.** The
   kernels borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so they
@@ -473,12 +477,12 @@ pub struct SiftIndexViewSourceOptions {
 ### Example
 
 ```rust
-use sfmtool_ops::{registry, ObjectValue, OpContext, OutputValue, Photographs};
+use sfmtool_ops::{registry, ObjectValue, OpContext, OutputValue};
 use sfmtool_params::serde_json::json;
 use sfmtool_progress::Progress;
 
 // `cache` is the WorkspaceCache of the reconstruction's workspace.
-let ctx = OpContext::new(&cache).with_photographs(Photographs { images: &views, pool: &pool });
+let ctx = OpContext::new(&cache);
 let refine = registry::op("refine_all_normals").expect("registered");
 let run = refine.run(
     &[ObjectValue::new(edited)],
@@ -575,22 +579,21 @@ refused by the params schema when the params are read from JSON, and by the
 check as `OpError::ExpandTrackViews` for a typed caller. Its check of the
 input is `expand_track_views_preconditions`.
 
-Its resources are `(AllPhotographs, Option<SiftIndex>)`: the photographs of
+Its run makes the same check and then loads what it reads from the workspace
+cache: the SIFT index in a run whose `sift_index.enabled` is set, building it and
+the `.sift` files where they are missing and the cache may, and the photographs of
 every image in every run, since the evaluation scores each candidate against
-them whichever source proposed it, and the SIFT index in a run whose
-`sift_index.enabled` is set, which is what its `run_reads` answers. A run
-with that source off reads no index, so a surface that goes by `run_reads`
-opens none for it. An index that is `SiftIndex::Absent` is not a refusal: the
-run asks the geometry alone where that is on, and asks no source and returns
-its input unchanged where it is not, and the values' `sift_index_skipped`
-gives the reason (`not_built`, `no_features` or `not_writable`). An index that is present and is not
-of the reconstruction's images fails the run
-(`ExpandTrackViewsError::SiftIndexImages`), which is the surface's mistake
-and not a refusal of the request.
+them whichever source proposed it. A run with that source off looks for no index
+and builds none. An absent index is not a refusal: the run asks the geometry alone
+where that is on, and asks no source and returns its input unchanged where it is not,
+and the values' `sift_index_skipped` gives the reason (`not_built`, `no_features` or
+`not_writable`). Core fails a run
+over an index that is not of the reconstruction's images
+(`ExpandTrackViewsError::SiftIndexImages`), which the cache never answers with.
 
-Its run makes the same check,
-materialises a reconstruction with pending point edits, runs
-`expand_track_views`, and writes a reconstruction with no edits. A run that
+It then materialises a reconstruction with pending point edits, runs
+`expand_track_views` with a region pool of its own, and writes a reconstruction with
+no edits. A run that
 adds no observation says that its input is unchanged. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
 how many candidate images the sources admitted, how many were added and
@@ -686,8 +689,7 @@ if done.changed:
   `values["points"]` of the two ops that read photographs, is a list of dicts,
   one per live point of `reconstruction` with the point's `index` there,
   ascending.
-- **What the run reads** is `DynOp::run_reads` at the settings, so a
-  resource the settings switch off is not prepared: Expand All Track Views
+- **What the run reads** follows from the settings: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
 - **The workspace cache** in the run's context is the caller's, given as `cache`, a
   `sfmtool.workspace.WorkspaceCache` of the reconstruction's workspace, so that calls
@@ -699,28 +701,26 @@ if done.changed:
   as `cache`, a `PhotographCache` included, is a `TypeError` that names the class.
 - **The photographs** are the files `workspace_dir / image_name`, read in colour with
   the workspace cache's `read_views`
-  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). An op that
-  loads for itself, as Refine All Normals does, asks for them inside its run. For an op
-  that declares them they are prepared before it
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). The op
+  asks for them inside its run. For an op
+  that declares them, which no registered op does, they are prepared before it
   ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)), those of the
   images in its `PhotographScope`. The file of an image that the op does not read need
   not exist. A run given `images` takes those, and reads no photograph file.
-- **The SIFT index** is prepared where the run reads it, and the caller names none.
-  The run asks the workspace cache for the
+- **The SIFT index** is loaded where the run reads it, and the caller names none.
+  The op asks the workspace cache for the
   index of the reconstruction's images, as their `.sift` files are now
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
   Where a `.sift` file or the index is missing, **the run builds it in the workspace**.
   A run that is given `images` builds nothing, since it reads no file of the
   photographs, and neither does one whose `cache` was made with `build_missing=False`.
-  The answer is given to the op as `SiftIndex`, `Present` or `Absent` with
-  the reason. An index file that is no `.kdf` is an `OSError`.
+  Where there is none the op learns why. An index file that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `find the SIFT index` where the run reads the index,
   with `build SIFT features` and `build SIFT index` after it for what is built, then
-  `decode images`, with its count of `images`, where the run reads photographs, and then
-  the op's own phases. Expand All Track Views has no `decode images` in a run given
-  `images`. Refine All Normals has it there too, with a note that all were reused, and
-  ends with `read regions`. The index comes first because a build can take minutes. It has three
-  quarters of the bar where anything is built. Cancelling it, or a
+  `decode images`, with its count of `images`, where the run reads photographs, then
+  the op's own phases, and `read regions` last. A run given `images` has `decode images`
+  too, with a note that all were reused. The index comes first because a build can take
+  minutes. It has three quarters of the bar where anything is built. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
 - **What it refuses**: an id that names no op, listing the ids, and an op whose
   ports ask for more than one reconstruction, before it reads the
@@ -830,10 +830,12 @@ taken. Every surface of the viewer goes through it:
   menu entry's defaults and the open dialog's settings, and they go with the node
   when it closes. The busy sentence and the refusal by the ports are not kept.
 - **What the run reads** comes from the node's workspace cache, which the context of
-  every run holds. An op that declares nothing, as Refine All Normals does, loads
-  inside its run, on the worker, and has the whole bar and all the phases to itself.
-  For an op that declares resources the job prepares them, from `DynOp::run_reads` at
-  the run's settings. For the photographs the start lists the images
+  every run holds. The op loads inside its run, on the worker, and has the whole bar
+  and all the phases to itself. Whether it has to build the SIFT index is not known when
+  the run is queued, and need not be: the one op that can build, Expand All Track Views,
+  is always in the slow queue.
+  For an op that declares resources, which no registered op does, the job prepares them,
+  from `DynOp::run_reads` at the run's settings. For the photographs the start lists the images
   `PhotographScope::images` gives and where each one's photograph is, and the job
   decodes them on the worker, through the photograph cache and in a `decode
   images` phase that has a tenth of the progress bar. The job runs the op with a region pool
@@ -844,7 +846,7 @@ taken. Every surface of the viewer goes through it:
   cache (`AppState::workspace_cache`) is the one that a look for the index and *Build Index
   Files* use. The start takes a handle of it, which reads no file of the workspace. The
   SIFT index is the one the workspace has of the node's
-  images, which the job asks that cache for on the worker, before the
+  images, which the op asks that cache for on the worker, before the
   photographs, and which that builds where it is missing
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
   That is the answer `sfmtool.ops.run` gets for the same reconstruction. The start
@@ -952,8 +954,8 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, and that the
-normal steps and Refine All Normals declare no photographs; that every member,
+members in order, with consistent ports and params schemas, and that no op declares
+a resource; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
 is good for; that each normal op, loading from the files of a workspace that holds the
 photographs of the track's images alone, gives the same track, its
@@ -992,15 +994,14 @@ schemas state no default and no range and write `null` for a measurement the run
 did not make.
 [`tests/expand_ops.rs`](../crates/sfmtool-ops/tests/expand_ops.rs) runs Expand
 All Track Views on the seoul_bull ground truth with one observation taken out
-of each of three points' tracks. It checks that the op's params schema has the
+of each of three points' tracks, and, where it loads from files, on eight points of the
+solve file in a temporary workspace. It checks that the op's params schema has the
 `geometry` group with its switch on and its bar at Geometry Search's default
 and the `sift_index` group with its switch on and the descriptor search's
-settings; that the op declares the photographs of every image and the SIFT
-index, and that a run with the index's source off reads the photographs
-alone; that the check, the check of the params alone and the run refuse
+settings; that the check, the check of the params alone and the run refuse
 every switch turned off, naming `geometry.enabled`, and a bar out of range by
-its path; that the typed op and
-`DynOp` give the reconstruction and the report of `expand_track_views`, with
+its path, the run before it loads anything; that the typed op and
+`DynOp` give the reconstruction, by its content hash, and the report of `expand_track_views`, with
 values that fit the values schema and totals that are the sums of the
 per-point statuses; that each observation the report says was added is in
 the output and was not in the input; that at least one of the three points
@@ -1009,15 +1010,21 @@ an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
 tracks and no edit. A run at a bar of 1, which no image reaches, says that
 its input is unchanged, and on an input with points deleted and replaced it has
-one status per live point, at the index the point has in that input. For the SIFT
-index it checks that a run with the source off needs no index in its context
-and names none in its sentence; that an absent index, for each reason, gives
+one status per live point, at the index the point has in that input. In the temporary
+workspace it checks that a run which builds the features and the index, one that finds
+both, one whose cache was given the photographs, and one with the index's source off
+each give the reconstruction and the report of `expand_track_views` called directly on
+an index and photographs loaded beforehand, with the phases in order and each
+photograph decoded once, and that the last looks for no index and names none; that an
+absent index, for each reason, gives
 the geometry's per-point statuses with the reason in the values and the
-sentence, and with the geometry off gives `Unchanged`; that a run that reads
-the index on a context that says nothing of it is refused as
-`MissingResource`; that an open index, built in a temporary directory with
-one feature per image, is asked and adds nothing; and that an index of
-another count of images fails the run and is not a refusal.
+sentence, and with the geometry off gives `Unchanged`, and that a cache that may not
+build writes nothing; that a photograph that is not there, also of an image no track
+observes, supplied photographs that are not one per image and a cache of another
+workspace each fail the run with the cache's error, which is no refusal; and that a
+cancel before the run, in the look, in each build, after the read, and while the run
+waits for another run's build is `OpError::Cancelled`, a cancelled build leaving whole
+`.sift` files and no index.
 [`tests/run_contract.rs`](../crates/sfmtool-ops/tests/run_contract.rs) checks
 what a surface relies on for any op, on every op whose one input is a
 reconstruction, over seoul_bull's solve file and with no photograph's file read. It
@@ -1026,9 +1033,9 @@ run refuses (no inline keypoints, no patch frames, no posed image, an
 observation of an image the value does not hold, too much memory for one
 point) is refused by the check with the same error as the run's; that for
 memory a run is refused by the channels of the photographs it loads, and
-not by those of an image that no point observes; that a run
-without the photographs its op declares is refused, naming them, before it
-reports any progress; the images whose photographs each scope names, for an
+not by those of an image that no point observes; that a context that holds only the
+workspace's cache serves every op, and that a cache with no photograph ends a run
+that reads them as it loads; the images whose photographs each scope names, for an
 input with deleted points too; that a run cancelled before it starts, and one
 cancelled at its first stage after a load of its own, are both
 `OpError::Cancelled`; that the map of a
@@ -1039,7 +1046,7 @@ map and values are the core step's; that a prune which retires nothing gives
 each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
-them, and the resources that each registered op declares.
+them.
 [`src/context/tests.rs`](../crates/sfmtool-ops/src/context/tests.rs) checks
 what one run reads and the SIFT index resource on three ops defined in the
 test, which have no port and report what their run was handed. It checks that
@@ -1117,10 +1124,10 @@ a cache of another workspace a `ValueError`; that an `OpRefusedError` is raised 
 for no failure; that it decodes the photographs of the op's scope and no
 others, a deleted point's left out; that a missing file and one of another size are
 refused, and the settings and the reconstruction before
-any file is read; the phase and count of the read, and a cancel in it, for an op that
-loads for itself with files and with `images`, and for one that does not; and that
-what the cache cannot answer inside a run of Refine All Normals is the exception of
-reading the photographs, and no `OpRefusedError`, before a point is refined.
+any file is read; the phases of a run, the count and the note of its read, with files
+and with `images`, and a cancel in it; and that
+what the cache cannot answer inside a run is the exception of
+reading the photographs, and no `OpRefusedError`, before the run works on a point.
 [`test_op_functions_rust_bindings.py`](../tests/rust_bindings/ops/test_op_functions_rust_bindings.py)
 checks, for the function of every op, that it gives what `run` gives at the same
 settings and at the defaults, that its signature has the schema's settings and

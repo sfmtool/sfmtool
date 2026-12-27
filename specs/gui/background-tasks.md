@@ -1245,10 +1245,11 @@ on either side of the decode, between the photographs, and, inside
 fit, and turns `RefitPointsError::Cancelled` into `Finished::Cancelled`. A
 photograph that cannot be read fails it in its `decode images` phase.
 
-`Expand all track views` reports the same `decode images`, of every image of
-the node, and `materialise`, then the `expand track views` (which counts the
-points and sets its fraction) and `write back` of the op Expand All Track
-Views, which the job runs, and the same `read regions`
+`Expand all track views` reports, all from inside the run of its op, `find the SIFT
+index` and what is built of the index where its settings ask for it, the same
+`decode images`, of every image of
+the node, and `materialise`, then `expand track views` (which counts the
+points and sets its fraction), `write back` and the same `read regions`
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md)). It
 polls the flag in the same places, the core polling inside
 `sfmtool_core::bench::expand_track_views` in front of each stage and of each
@@ -1341,8 +1342,8 @@ bench's photometric steps, the geometry search, `Create track at pixel`, `Find
 nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 [state/edits.rs](../../crates/sfm-explorer/src/state/edits.rs), and
 `READ_AND_STEP` in [normal.rs](../../crates/sfmtool-ops/src/normal.rs) for the
-bench's normal steps, whose ops read their own photographs, as that of `Refine all
-normals` does), because a
+bench's normal steps, whose ops read their own photographs, as those of `Refine all
+normals` and `Expand all track views` do), because a
 decode the cache answers takes milliseconds and one that reads every file takes
 seconds, so either half can be the longer. `Find nearby tracks` and `Create
 track at pixel` split the half the decode leaves again (`READS_AND_STEP` in

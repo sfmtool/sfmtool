@@ -20,14 +20,14 @@
 //! dialogs and the MCP tools of the three, and the normal steps, which turn one
 //! track, have code of their own.
 //!
-//! What a run reads besides its ports comes in an [`OpContext`], in one of two
-//! ways. The context holds the workspace's cache ([`OpContext::cache`]), which
-//! each op's run receives and from which the normal steps and Refine All
-//! Normals load their photographs as they start. Or it is a resource, which
-//! the caller prepares: the decoded [`Photographs`], and a workspace's
-//! [`SiftIndex`]. An op's type declares the resources it reads
-//! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives those
-//! that a run at particular params reads.
+//! What a run reads besides its ports comes in an [`OpContext`], which holds the
+//! workspace's cache ([`OpContext::cache`]). Each op's run receives it, and every
+//! registered op that reads photographs or the SIFT index loads them from the
+//! cache as it starts. An op can instead declare a resource, which the caller
+//! prepares: the decoded [`Photographs`], and a workspace's [`SiftIndex`]. Its type
+//! declares those it reads ([`Op::Resources`], [`DynOp::reads`]), and
+//! [`DynOp::run_reads`] gives those that a run at particular params reads. No
+//! registered op declares one.
 //!
 //! `specs/ops.md` describes the crate.
 //!

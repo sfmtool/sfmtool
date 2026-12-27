@@ -9,11 +9,13 @@ use sfmtool_core::bench::{
     expand_track_views, expand_track_views_preconditions, ExpandTrackViewsOptions,
     ExpandTrackViewsReport, ExpandTrackViewsSkipCounts, SiftIndexAbsent,
 };
+use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_progress::Progress;
 
-use crate::context::{AllPhotographs, OpContext, OpReads, PhotographScope, Photographs, SiftIndex};
+use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
+use crate::photographs::{note_region_reads, read_views};
 use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
 use crate::text::{counted, reasons, OpText, VersionLabel};
 
@@ -27,12 +29,15 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 /// [`points`](ExpandTrackViewsReport::points) go by the indexes of the output,
 /// or of the input as it was given where that is unchanged.
 ///
-/// Every run reads the photographs of every image, which the evaluation
-/// scores each candidate against whichever source proposed it. A run reads
-/// the SIFT index where its source is switched on ([`Op::run_reads`]). An
-/// index that is [`SiftIndex::Absent`] is not a refusal: the run asks the
-/// geometry alone where that is switched on, and asks nothing and changes
-/// nothing where it is not, and the report's `sift_index_skipped` says why.
+/// The run loads what it reads from the cache of its context, before the first
+/// point is searched. Where the index's source is switched on it asks for the
+/// SIFT index of the reconstruction's images, which the cache builds where it is
+/// missing and may write. An index that is absent for a [`SiftIndexAbsent`] reason
+/// is not a refusal: the run asks the geometry alone where that is switched on, and
+/// asks nothing and changes nothing where it is not, and the report's
+/// `sift_index_skipped` says why. With the source switched off the run looks for no
+/// index and builds none. Then every run loads the photographs of every image, which
+/// the evaluation scores each candidate against whichever source proposed it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 
@@ -42,7 +47,7 @@ impl Op for ExpandAllTrackViews {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = ExpandTrackViewsReport;
-    type Resources<'a> = (AllPhotographs<'a>, Option<SiftIndex<'a>>);
+    type Resources<'a> = ();
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -67,31 +72,38 @@ impl Op for ExpandAllTrackViews {
         Ok(expand_track_views_preconditions(&inputs.reconstruction)?)
     }
 
-    fn run_reads(params: &ExpandTrackViewsOptions) -> OpReads {
-        OpReads {
-            photographs: Some(PhotographScope::All),
-            sift_index: params.sift_index.enabled,
-        }
-    }
-
     fn run(
         inputs: ReconstructionInput,
         params: &ExpandTrackViewsOptions,
-        (AllPhotographs(Photographs { images, pool }), sift_index): Self::Resources<'_>,
-        _ctx: &OpContext<'_>,
+        _: (),
+        ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
-        Self::check_params(params)?;
+        <Self as Op>::check(&inputs, params)?;
         progress.check_cancel()?;
-        let (recon, map) = inputs.merged(progress);
-        let sift_index = match sift_index {
-            Some(SiftIndex::Present(index)) => Ok(index),
-            Some(SiftIndex::Absent(why)) => Err(why),
-            // The source is switched off, so the run does not read this.
-            None => Err(SiftIndexAbsent::NotBuilt),
+        let edited = &inputs.reconstruction;
+        // The index comes first: it can take minutes to build, and a photograph
+        // that is not there fails that build as it fails the read.
+        let (index, progress) = if params.sift_index.enabled {
+            ctx.cache.sift_index_and_rest(&edited.base, progress)?
+        } else {
+            // The source is switched off, so the expansion does not read this.
+            (Err(SiftIndexAbsent::NotBuilt), *progress)
         };
-        let (next, mut report) =
-            expand_track_views(&recon, images, pool, sift_index, params, progress)?;
+        let [p_read, p_expand] = progress.split(READ_AND_EXPAND);
+        let images = PhotographScope::All.images(edited);
+        let read = read_views(ctx, &edited.base, &images, &p_read)?;
+        progress.check_cancel()?;
+        let (recon, map) = inputs.merged(&p_expand);
+        let pool = RegionPool::for_kernel_call();
+        let sift_index = match &index {
+            Ok(index) => Ok(index.source()),
+            Err(absent) => Err(*absent),
+        };
+        let expanded =
+            expand_track_views(&recon, &read.views(), &pool, sift_index, params, &p_expand);
+        note_region_reads(&pool, &p_expand);
+        let (next, mut report) = expanded?;
         let output = if report.added == 0 {
             report.points = of_the_input(report.points, &map);
             ReconstructionOutput::Unchanged
@@ -108,6 +120,11 @@ impl Op for ExpandAllTrackViews {
         }
     }
 }
+
+/// How what a run has left of its progress after the SIFT index is divided between
+/// reading the photographs and the expansion, as weights for [`Progress::split`].
+/// The expansion searches for every point, which is where most of the time goes.
+const READ_AND_EXPAND: [f32; 2] = [1.0, 9.0];
 
 /// What one expansion did: the observations added and the points that gained
 /// one, out of the points searched and the candidates the sources admitted;
