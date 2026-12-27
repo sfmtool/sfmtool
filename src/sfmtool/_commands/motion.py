@@ -9,7 +9,7 @@ import click
 
 from .._cli_utils import timed_command
 from .._filenames import expand_paths
-from .._path_summary import summarize_paths_by_sequence
+from .._sequences import sequences_of_files, skipped_images_message
 from ._range_options import parse_image_selection, range_option, resolve_list_images
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 
@@ -79,8 +79,8 @@ def motion(
 
     \b
     Image sequence mode:
-        Detects numbered sequences among the input images, then uses adaptive-stride
-        optical flow to find discontinuities within each sequence.
+        Detects numbered sequences among the images of each directory, then uses
+        adaptive-stride optical flow to find discontinuities within each sequence.
 
     \b
     Examples:
@@ -90,7 +90,6 @@ def motion(
         sfm motion -r walk1_sharp
     """
     from ..motion.image_sequence import analyze_image_sequence
-    from ..workspace import number_from_filename
 
     selection = parse_image_selection(range_expr)
     range_expr = selection.range_expr
@@ -146,64 +145,38 @@ def motion(
     if not image_paths:
         raise click.ClickException("No image files found in the provided paths.")
 
-    image_paths.sort(key=lambda p: (number_from_filename(p) or 0, p.name))
-
-    # Detect sequences
-    filenames = [p.name for p in image_paths]
-    summaries = summarize_paths_by_sequence(filenames)
-
-    numbered_sequences = [s for s in summaries if s.index_set]
-    if not numbered_sequences:
+    sequences, outside = sequences_of_files(image_paths)
+    if not sequences:
         raise click.ClickException(
             "No numbered sequences detected in the provided images. "
-            "Discontinuity analysis requires sequential image data."
+            "Discontinuity analysis requires a numbered sequence of at least "
+            "three images in one directory."
         )
 
     click.echo(
-        f"Found {len(image_paths)} images in {len(numbered_sequences)} sequence(s)"
+        f"Found {len(image_paths) - len(outside)} images in "
+        f"{len(sequences)} sequence(s)"
     )
-
-    # Build a filename-to-path lookup
-    name_to_path = {p.name: p for p in image_paths}
+    if outside:
+        click.echo(skipped_images_message(outside))
 
     image_sequence_results: list[dict] = []
 
-    for seq in numbered_sequences:
-        # Get the ordered image paths for this sequence
-        sorted_indexes = sorted(seq.index_set)
-        # Reconstruct filenames from the sequence pattern
-        seq_paths = []
-        seq_frame_numbers = []
-        for idx in sorted_indexes:
-            # The pattern uses %d-style formatting
-            fname = seq.path % idx
-            if fname in name_to_path:
-                seq_paths.append(name_to_path[fname])
-                seq_frame_numbers.append(idx)
-
-        if len(seq_paths) < 2:
-            click.echo(
-                f"\nSkipping sequence {seq.path}: only {len(seq_paths)} image(s)"
-            )
-            continue
-
-        click.echo(f"\nAnalyzing sequence: {seq.path} ({len(seq_paths)} frames)")
-
-        # Derive a base name from the sequence pattern (e.g. "seoul_bull_sculpture")
-        seq_base = seq.path.rsplit(".", 1)[0].split("%")[0].rstrip("_")
+    for seq in sequences:
+        click.echo(f"\nAnalyzing sequence: {seq.pattern} ({len(seq.images)} frames)")
 
         seq_results = analyze_image_sequence(
-            seq_paths,
-            frame_numbers=seq_frame_numbers,
+            list(seq.images.values()),
+            frame_numbers=list(seq.images),
             initial_stride=initial_stride,
             min_stride=min_stride,
             max_stride=max_stride,
             adaptive=not no_adaptive,
             save_flow_dir=Path(save_flow_dir) if save_flow_dir else None,
-            sequence_name=seq_base,
+            sequence_name=seq.name,
         )
         image_sequence_results.append(
-            {"pattern": seq.path, "name": seq_base, "results": seq_results}
+            {"pattern": seq.pattern, "name": seq.name, "results": seq_results}
         )
 
     if json_path and image_sequence_results:

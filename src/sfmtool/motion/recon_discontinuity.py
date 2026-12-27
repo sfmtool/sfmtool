@@ -20,7 +20,7 @@ from .constants import (
     STEP_RATIO_THRESHOLD,
     STEP_RATIO_WINDOW,
 )
-from .._path_summary import PathFormat, summarize_paths_by_sequence
+from .._sequences import sequences_of_names, skipped_images_message
 from .._pose_math import rotation_angle_deg
 from .._sfmtool.geometry import RotQuaternion
 
@@ -805,14 +805,9 @@ def analyze_reconstruction(
             "since the analysis reads camera poses."
         )
 
-    # Detect sequences
-    # Image names use "/" on every platform, so the patterns do too.
-    summaries = summarize_paths_by_sequence(
-        list(name_to_idx.keys()), path_format=PathFormat.POSIX
-    )
-    numbered_sequences = [s for s in summaries if s.index_set]
+    sequences, outside = sequences_of_names(name_to_idx)
 
-    if not numbered_sequences:
+    if not sequences:
         click.echo("No numbered sequences detected among the reconstruction's images.")
         return []
 
@@ -820,7 +815,9 @@ def analyze_reconstruction(
         f"Reconstruction: {num_images} images, {recon.point_count:,} points, "
         f"{recon.observation_count:,} observations"
     )
-    click.echo(f"Found {_count(len(numbered_sequences), 'sequence', 'sequences')}")
+    click.echo(f"Found {_count(len(sequences), 'sequence', 'sequences')}")
+    if outside:
+        click.echo(skipped_images_message(outside))
 
     # Per-image point sets drive the overlap-drop and obs-outlier signals.
     # Built once up front; reused across sequences.
@@ -833,9 +830,8 @@ def analyze_reconstruction(
 
     all_sequence_results = []
 
-    for seq in numbered_sequences:
-        sorted_indexes = sorted(seq.index_set)
-        seq_path = seq.path
+    for seq in sequences:
+        seq_path = seq.pattern
 
         # Build ordered lists of poses for this sequence
         seq_image_names = []
@@ -844,10 +840,7 @@ def analyze_reconstruction(
         seq_centers = []
         seq_quats = []
 
-        for idx in sorted_indexes:
-            fname = seq_path % idx
-            if fname not in name_to_idx:
-                continue
+        for idx, fname in seq.images.items():
             img_idx = name_to_idx[fname]
             quat = RotQuaternion.from_wxyz_array(quaternions_wxyz[img_idx])
             center = quat.camera_center(translations[img_idx])
@@ -865,7 +858,7 @@ def analyze_reconstruction(
             )
             continue
 
-        seq_base = seq_path.rsplit(".", 1)[0].split("%")[0].rstrip("_")
+        seq_base = seq.name
         click.echo(f"\nAnalyzing sequence: {seq_path} ({len(seq_image_names)} frames)")
 
         # Step 1: Pose extrapolation errors

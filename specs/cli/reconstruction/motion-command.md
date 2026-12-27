@@ -120,11 +120,36 @@ sfm motion reconstruction.sfmr --json discontinuity.json
 
 ### Input
 
-An unorganized collection of image file paths. The tool uses
-`summarize_paths_by_sequence` from the `deadline` library to detect numbered sequences
-among the filenames (e.g., `frame_001.jpg` through `frame_100.jpg`). Each detected
-sequence is analyzed independently. Files that don't belong to any numbered sequence are
-skipped.
+An unorganized collection of image file paths. The tool groups them by directory and
+detects the numbered sequences among the filenames of each directory (e.g.,
+`frame_001.jpg` through `frame_100.jpg`). A numbered sequence is at least three images
+of one directory whose filenames differ only in the number at their end, before the
+extension, and pad it with zeros to one width. Frames with the same filename or the same number in two directories, such as
+the frames `sfm extract-frames` writes for two videos, belong to two sequences, so flow
+is never measured between images of two directories. Each detected sequence is analyzed
+independently, in sorted order of directory and then of pattern.
+
+The **pattern** of a sequence is its directory and its filenames with the number written
+as a printf field, such as `walk1/frame_%06d.jpg`. The directory is relative to the
+deepest directory that holds all the images and is written with forward slashes, so when
+all the images are in one directory the pattern is `frame_%06d.jpg` alone. On Windows,
+when the images are on several drives, it is the whole path starting with the drive
+letter without its colon (`C/walks/walk1/frame_%06d.jpg`). The **name** of a sequence is
+its pattern up to the number, without underscores at its end: `walk1/frame`. When several
+sequences of one directory would have the same name, such as `frame_%02d.jpg` and
+`frame_%02d.png`, each has its whole pattern as its name.
+
+The command prints `Found N images in K sequence(s)`, counting the images that are in a
+sequence. When other images were given, the next line says how many are skipped and names
+the first five, in sorted order of directory and then filename:
+
+```
+Found 6 images in 2 sequence(s)
+Skipping 3 images in no numbered sequence of at least three images: cover.jpg, walk3/frame_000001.jpg, walk3/frame_000002.jpg
+```
+
+When no image is in a sequence, the command fails with "No numbered sequences detected in
+the provided images."
 
 ### Method
 
@@ -262,9 +287,12 @@ For each sample point, up to two images are saved:
 - **Local flow**: `{sequence_name}_from_{i}_to_{i+1}.jpg`
 - **Stride flow**: `{sequence_name}_from_{i}_to_{i+N}.jpg`
 
-The sequence name is derived from the detected sequence pattern by stripping the
-extension and printf format specifier (e.g., `seoul_bull_sculpture_%02d.jpg` becomes
-`seoul_bull_sculpture`). Each image includes a legend of the right, left, down and up colours.
+The sequence name is the one defined under [Input](#input) (e.g.,
+`seoul_bull_sculpture_%02d.jpg` becomes `seoul_bull_sculpture`). When the images are in
+several directories the name starts with the sequence's directory, so its flow images are
+written in that directory below `--save-flow-dir`
+(`walk1/frame_from_1_to_2.jpg`), and no two sequences write the same file. Each image
+includes a legend of the right, left, down and up colours.
 
 ### Image Caching
 
@@ -287,9 +315,11 @@ when none of these finds one. An image stored without a pose, one whose
 rotation or translation has a non-finite entry, takes no part in the analysis:
 the command prints how many it skipped, `Skipping 2 unposed images, since the
 analysis reads camera poses.`, and its frame number is a gap in its sequence.
-As with image sequence analysis, `summarize_paths_by_sequence` is used to detect
-numbered sequences among the reconstruction's posed image names. Each detected
-sequence is analyzed independently.
+The numbered sequences are detected among the reconstruction's posed image names by the
+rule image sequence analysis uses, with the same patterns and names, except that the
+directory is the whole one in the image name. Each detected sequence is analyzed
+independently, and the images that are in none are counted and named in the same
+`Skipping … in no numbered sequence of at least three images` line.
 The pattern is written with forward slashes, as image names are, whatever the
 platform's path separator: the kerry rig's sequences are `fisheye_left/frame_%02d.jpg`
 and `fisheye_right/frame_%02d.jpg`, named `fisheye_left/frame` and
@@ -636,8 +666,8 @@ Each entry in `sequences`:
 
 | Field | Description |
 |-------|-------------|
-| `pattern` | Sequence pattern from `summarize_paths_by_sequence`, with forward slashes (e.g. `frame_%04d.jpg`, `fisheye_left/frame_%02d.jpg`). |
-| `name` | Base name derived from the pattern (e.g. `frame`, `fisheye_left/frame`). |
+| `pattern` | Sequence pattern, with forward slashes (e.g. `frame_%04d.jpg`, `fisheye_left/frame_%02d.jpg`). |
+| `name` | Sequence name derived from the pattern (e.g. `frame`, `fisheye_left/frame`), as [Input](#input) defines it. |
 | `frame_count` | Number of frames analyzed for this sequence. |
 | `median_trans` | Median translation between successive frames in this sequence. |
 | `median_rot_deg` | Median rotation (degrees) between successive frames. |
@@ -722,8 +752,8 @@ Each entry in `sequences`:
 
 | Field | Description |
 |-------|-------------|
-| `pattern` | Sequence pattern. |
-| `name` | Base name. |
+| `pattern` | Sequence pattern, starting with the sequence's directory when the images are in several (e.g. `frame_%06d.jpg`, `walk1/frame_%06d.jpg`; see [Input](#input)). |
+| `name` | Sequence name derived from the pattern (e.g. `frame`, `walk1/frame`). |
 | `sample_count` | Number of non-superseded sample points emitted. |
 | `samples` | Per-sample-point array. |
 
@@ -732,7 +762,7 @@ Each entry in `samples` (superseded points are dropped):
 | Field | Description |
 |-------|-------------|
 | `frame_number` | File number of the local-flow source frame. |
-| `frame_name` | Filename of the local-flow source. |
+| `frame_name` | Filename of the local-flow source, without its directory, as the two names below are. |
 | `next_frame_name` | Filename of `i + 1`. |
 | `stride_frame_name` | Filename of `i + N`, or `null` if no stride flow was computed. |
 | `stride` | Effective stride used at this sample point. |
@@ -834,6 +864,8 @@ Reconstruction mode, one discontinuity, classified as a break:
   mode), it is omitted from `sequences`. The remaining sequences are still
   emitted. When every sequence is skipped, no JSON file is written, as when no
   sequence is detected.
+- Images that are in no numbered sequence are named in the printed output only, not
+  in the report.
 
 ### Tests
 
@@ -872,7 +904,11 @@ of the 17 `seoul_bull_sculpture` images built at the ground-truth poses:
   non-zero with "Failed to write JSON report".
 
 The console output and option handling of both modes are tested in
-[`tests/test_motion.py`](../../../tests/test_motion.py). For a reconstruction it
+[`tests/test_motion.py`](../../../tests/test_motion.py). For images, it checks that the
+same filenames in two directories make two sequences, in the printed lines, the JSON
+report and the flow images, that directories with different frame numbers are not joined,
+that images in no sequence are named, and that two sequences of one directory with one
+base name write separate flow images. For a reconstruction it
 checks, on the kerry ground truth's two sequences, that each sequence's discontinuity
 line and `Break rule:` line come after its own `Analyzing sequence:` header and
 before the next sequence's, with the patterns written with forward slashes; that the
@@ -923,7 +959,7 @@ verdict:
 | Reconstruction analysis (pose extrapolation, step ratio, overlap drop, obs z-score, edge clustering, break verdict) | [`motion/recon_discontinuity.py`](../../../src/sfmtool/motion/recon_discontinuity.py), [`motion/constants.py`](../../../src/sfmtool/motion/constants.py) |
 | Reconstruction console output | [`motion/_recon_console.py`](../../../src/sfmtool/motion/_recon_console.py) |
 | `--json` report | [`motion/report.py`](../../../src/sfmtool/motion/report.py) |
-| Sequence detection | [`_path_summary.py`](../../../src/sfmtool/_path_summary.py) (`summarize_paths_by_sequence`) |
+| Sequence detection, patterns and names, for both modes and `sfm solve --seq-overlap` | [`_sequences.py`](../../../src/sfmtool/_sequences.py) (`sequences_of_files`, `sequences_of_names`), over `group_by_directory` in [`_filenames.py`](../../../src/sfmtool/_filenames.py) and `summarize_paths_by_sequence` of the `deadline` library |
 | Shared point counts | [`image_pair_graph.rs`](../../../crates/sfmtool-core/src/analysis/image_pair_graph.rs) (`reconstruction_covisibility_pairs`, bound as `sfmtool.analysis.build_covisibility_pairs`) |
 
 ## Open Questions

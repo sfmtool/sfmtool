@@ -142,8 +142,12 @@ def _save_flow_images(
     stride_u: np.ndarray | None,
     stride_v: np.ndarray | None,
 ) -> None:
-    """Save flow color images (HSV hue wheel) for a sample point."""
-    output_dir.mkdir(parents=True, exist_ok=True)
+    """Save flow color images (HSV hue wheel) for a sample point.
+
+    `base_name` may start with a directory, `walk1/frame`, which is created
+    under `output_dir`.
+    """
+    (output_dir / f"{base_name}_").parent.mkdir(parents=True, exist_ok=True)
 
     # Local flow: from → from+1
     local_color = _flow_to_color(local_u, local_v)

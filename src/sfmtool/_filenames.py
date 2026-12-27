@@ -4,6 +4,7 @@
 import ntpath
 import os
 import posixpath
+import re
 from pathlib import Path
 from typing import Iterable
 
@@ -132,7 +133,10 @@ def group_by_directory(
     Each key is the parts of the directory's path relative to the deepest
     directory holding every file; the files in that deepest directory itself
     have the key `()`. Files on different drives share no directory, so each
-    key is then the directory's path below its drive.
+    key is then the directory's whole path, its first part the drive without
+    its punctuation, such as `("C", "photos")`; the parts of a key can be
+    written into a file name. On Windows two spellings of a directory that
+    differ in letter case are one directory, keyed by the first.
     """
     paths = [Path(p) for p in paths]
     # `abspath` also folds `..`, so `a/../b` and `b` are one directory.
@@ -143,9 +147,15 @@ def group_by_directory(
         # Files on different drives share no directory.
         common = None
     groups: dict[tuple[str, ...], list[Path]] = {}
+    keys: dict[str, tuple[str, ...]] = {}
     for path, parent in zip(paths, parents):
-        rel = parent.relative_to(common if common is not None else parent.anchor)
-        groups.setdefault(rel.parts, []).append(path)
+        if common is not None:
+            parts = parent.relative_to(common).parts
+        else:
+            drive = "_".join(re.findall(r"[^\\/:]+", parent.drive))
+            parts = (drive, *parent.relative_to(parent.anchor).parts)
+        key = keys.setdefault(os.path.normcase(parent), parts)
+        groups.setdefault(key, []).append(path)
     return groups
 
 

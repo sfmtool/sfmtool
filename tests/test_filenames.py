@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
 
 from sfmtool._filenames import (
     expand_paths,
+    group_by_directory,
     normalize_workspace_path,
 )
 
@@ -291,3 +293,42 @@ def test_expand_paths_skips_the_mipmap_directory(tmp_path: Path):
     result = expand_paths([tmp_path], extensions=(".jpg",))
     assert result == [tmp_path / "images" / "IMG_0001.JPG"]
     assert expand_paths([mip]) == [mip]
+
+
+def test_group_by_directory_folds_relative_absolute_and_nested_paths(
+    tmp_path: Path, monkeypatch
+):
+    """Paths to one directory make one group however they are spelled, and a
+    directory below another is a group of its own."""
+    monkeypatch.chdir(tmp_path)
+    paths = [
+        Path("a/f_1.jpg"),
+        tmp_path / "a" / "f_2.jpg",
+        Path("b/../a/f_3.jpg"),
+        Path("a/sub/f_1.jpg"),
+        Path("b/f_1.jpg"),
+    ]
+    assert group_by_directory(paths) == {
+        ("a",): paths[:3],
+        ("a", "sub"): paths[3:4],
+        ("b",): paths[4:],
+    }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows path rules")
+def test_group_by_directory_on_windows():
+    """Letter case and separators do not divide a directory, and directories
+    of one path on two drives are two groups."""
+    paths = [Path("C:/w/A/f_1.jpg"), Path(r"c:\W\a\f_2.jpg"), Path("C:/w/b/f_1.jpg")]
+    assert group_by_directory(paths) == {("A",): paths[:2], ("b",): paths[2:]}
+
+    paths = [
+        Path("C:/w/a/f_1.jpg"),
+        Path("D:/w/a/f_1.jpg"),
+        Path("//server/share/w/a/f_1.jpg"),
+    ]
+    assert group_by_directory(paths) == {
+        ("C", "w", "a"): paths[:1],
+        ("D", "w", "a"): paths[1:2],
+        ("server_share", "w", "a"): paths[2:],
+    }

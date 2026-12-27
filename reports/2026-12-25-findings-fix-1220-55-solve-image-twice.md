@@ -30,6 +30,13 @@ directories.
 - **Risk:** Low. The sequence names in the printed output and the JSON report
   change when there are several directories.
 
+> _Status (2026-12-26): **Done** — `sfm motion` detects the sequences of each
+> directory on its own, names each by its directory in the printed lines, the
+> JSON report and the `--save-flow-dir` files, and names the images that are in
+> no sequence, for images and for a reconstruction; `sfm motion` and `sfm solve
+> --seq-overlap` share the detection in `_sequences.py`; branch
+> `fix-1226-02-motion-same-file-name`._
+
 **`sfm sift --draw` writes images of the same file name over each other**
 
 - **Location:** [`src/sfmtool/_commands/sift.py`](../src/sfmtool/_commands/sift.py),
