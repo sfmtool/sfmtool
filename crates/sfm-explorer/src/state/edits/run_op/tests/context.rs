@@ -12,15 +12,18 @@ use sfmtool_params::Schema;
 
 use super::*;
 
-/// The prune, noting which cache its last run was handed. The caches of one
-/// workspace that are clones of each other hold the same path, so its address
-/// says which cache it is.
+/// The prune, noting which cache its last run was handed, by [`address`].
 struct NotesTheCache {
     workspace_dir: AtomicUsize,
 }
 
+/// Where `cache` holds its workspace directory, which its clones share, so that
+/// it says which of the caches alive at one time this is. An empty path has no
+/// memory of its own and says nothing.
 fn address(cache: &WorkspaceCache) -> usize {
-    std::ptr::from_ref(cache.workspace_dir()).addr()
+    let workspace_dir = cache.workspace_dir();
+    assert!(!workspace_dir.as_os_str().is_empty());
+    std::ptr::from_ref(workspace_dir).addr()
 }
 
 impl DynOp for NotesTheCache {
@@ -83,13 +86,18 @@ fn a_run_receives_the_one_cache_of_the_node_s_workspace() {
     static OP: NotesTheCache = NotesTheCache {
         workspace_dir: AtomicUsize::new(0),
     };
-    let (mut state, id) = prunable_state();
-    let workspace = state.scene[0].recon().workspace_dir.clone();
+    let workspace = tempfile::tempdir().expect("a temporary directory");
+    let mut node = prunable_node("/runs/run_a.sfmr");
+    node.recon_mut().workspace_dir = workspace.path().to_path_buf();
+    let mut state = AppState::new();
+    state.append_node(node);
+    let id = state.scene[0].id;
+    // Held through the runs, so no other cache can have its address.
+    let kept = state.workspace_cache(workspace.path());
     for _ in 0..2 {
         OP.workspace_dir.store(0, Ordering::Relaxed);
         (state.start_op(id, &ConfiguredOp::at_defaults(&OP))).expect("the prune runs");
         state.finish_background_tasks();
-        let kept = state.workspace_cache(&workspace);
         assert_eq!(OP.workspace_dir.load(Ordering::Relaxed), address(&kept));
         assert_eq!(state.workspace_caches.borrow().len(), 1);
     }
