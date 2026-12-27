@@ -3,6 +3,10 @@
 
 """Tests for pano2rig and insv2rig modules."""
 
+import shutil
+import subprocess
+from pathlib import Path
+
 import numpy as np
 import pytest
 from click.testing import CliRunner
@@ -17,6 +21,9 @@ from sfmtool.rig.pano2rig import (
 )
 from sfmtool.cli import main
 from sfmtool.fileio import read_image_rgb, write_image_rgb
+from sfmtool.rig import insv2rig
+
+from ..conftest import file_bytes, link_directory
 
 
 # =============================================================================
@@ -341,6 +348,271 @@ class TestPano2rigCLI:
         assert (output_dir / "front" / "frame_000000.jpg").exists()
 
 
+def _new_workspace(path: Path) -> Path:
+    from sfmtool._workspace import init_workspace
+
+    path.mkdir()
+    init_workspace(path)
+    return path
+
+
+class TestPano2rigKeepsFiles:
+    """`sfm pano2rig` replaces no file: a face directory that is not empty, or a
+    `cubemap.camrig`, is refused before anything is written."""
+
+    @staticmethod
+    def _run(input_dir, output_dir):
+        args = ["pano2rig", str(input_dir), "-o", str(output_dir), "--face-size", "16"]
+        return CliRunner().invoke(main, args)
+
+    @staticmethod
+    def _panoramas(directory, names):
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            write_image_rgb(directory / name, _make_test_equirect(64, 32))
+
+    @pytest.mark.parametrize("spelling", ["direct", "link", "letter case", ".."])
+    def test_panoramas_in_a_face_directory_are_kept(self, tmp_path, spelling):
+        workspace = _new_workspace(tmp_path / "ws")
+        self._panoramas(workspace / "front", [f"frame_00000{i}.jpg" for i in range(3)])
+        output_dir = workspace
+        if spelling == "link":
+            output_dir = tmp_path / "link"
+            link_directory(workspace, output_dir)
+        elif spelling == "letter case":
+            output_dir = tmp_path / "WS"
+            if not output_dir.exists():
+                pytest.skip("the file system tells letter case apart")
+        elif spelling == "..":
+            output_dir = workspace / "front" / ".."
+        before = file_bytes(workspace)
+
+        result = self._run(workspace / "front", output_dir)
+
+        assert file_bytes(workspace) == before
+        assert result.exit_code == 1
+        assert (
+            "already holds front/ (with frame_000000.jpg and 2 more). "
+            "Nothing was written." in result.output
+        )
+
+    @pytest.mark.parametrize(
+        "held, listed",
+        [
+            ("cubemap.camrig", "cubemap.camrig"),
+            ("bottom/frame_000000.jpg", "bottom/ (with frame_000000.jpg)"),
+            ("left", "left (a file)"),
+        ],
+    )
+    def test_any_file_in_the_way_is_kept(self, tmp_path, held, listed):
+        self._panoramas(tmp_path / "in", ["p.jpg"])
+        workspace = _new_workspace(tmp_path / "ws")
+        (workspace / held).parent.mkdir(exist_ok=True)
+        (workspace / held).write_bytes(b"another capture")
+        before = file_bytes(workspace)
+
+        result = self._run(tmp_path / "in", workspace)
+
+        assert file_bytes(workspace) == before
+        assert result.exit_code == 1
+        assert f"already holds {listed}. Nothing was written." in result.output
+
+    def test_a_failed_run_is_refused_until_what_it_left_is_deleted(self, tmp_path):
+        """The output may hold other files and an empty face directory. The
+        refusal after a failure lists every directory to delete."""
+        self._panoramas(tmp_path / "in", ["p1.jpg", "p2.jpg"])
+        unreadable = tmp_path / "in" / "p2.jpg"
+        readable = unreadable.read_bytes()
+        unreadable.write_bytes(b"not an image")
+        workspace = _new_workspace(tmp_path / "ws")
+        (workspace / "photo.jpg").write_bytes(b"a photograph")
+        (workspace / "front").mkdir()
+        before = file_bytes(workspace)
+
+        assert "Failed to read panorama image" in (
+            self._run(tmp_path / "in", workspace).output
+        )
+        unreadable.write_bytes(readable)
+        result = self._run(tmp_path / "in", workspace)
+        assert result.exit_code == 1
+        faces = ["front", "right", "back", "left", "top", "bottom"]
+        listed = ", ".join(f"{f}/ (with frame_000000.jpg)" for f in faces)
+        assert f"already holds {listed}. Nothing was written." in result.output
+
+        for face in faces:
+            shutil.rmtree(workspace / face)
+        result = self._run(tmp_path / "in", workspace)
+        assert result.exit_code == 0, result.output
+        after = file_bytes(workspace)
+        assert after.keys() - before.keys() == {
+            "cubemap.camrig",
+            *(f"{f}/frame_00000{i}.jpg" for f in faces for i in range(2)),
+        }
+        assert {name: after[name] for name in before} == before
+
+
+@pytest.fixture(scope="module")
+def insv_videos(tmp_path_factory) -> dict[str, Path]:
+    """Two frames in each stream layout, and one whose frames are not 2:1."""
+    folder = tmp_path_factory.mktemp("insv")
+    layouts = {"side by side": ["64x32"], "dual": ["32x32", "32x32"]}
+    layouts["single lens"] = ["32x32"]
+    paths = {}
+    for layout, sizes in layouts.items():
+        path = folder / layout.replace(" ", "_") / "clip.insv"
+        path.parent.mkdir()
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
+        for size in sizes:
+            args += ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=2:duration=1"]
+        for i in range(len(sizes)):
+            args += ["-map", f"{i}:v"]
+        args += ["-c:v", "mpeg4", "-f", "mp4", str(path)]
+        subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
+        paths[layout] = path
+    return paths
+
+
+class TestInsv2rigKeepsFiles:
+    """`sfm insv2rig` replaces and deletes no file it did not write."""
+
+    @staticmethod
+    def _run(video, output_dir):
+        return CliRunner().invoke(main, ["insv2rig", str(video), "-o", str(output_dir)])
+
+    _WRITTEN = {
+        "clip.camrig",
+        *(f"fisheye_{s}/frame_00000{i}.jpg" for s in ("left", "right") for i in (1, 2)),
+    }
+
+    @pytest.mark.parametrize("layout", ["side by side", "dual"])
+    @pytest.mark.parametrize(
+        "held, listed",
+        [
+            ("fisheye_left/frame_000001.jpg", "fisheye_left/ (with frame_000001.jpg)"),
+            ("fisheye_right/other.txt", "fisheye_right/ (with other.txt)"),
+            ("clip.camrig", "clip.camrig"),
+        ],
+    )
+    def test_any_file_in_the_way_is_kept(
+        self, insv_videos, tmp_path, layout, held, listed
+    ):
+        workspace = _new_workspace(tmp_path / "ws")
+        (workspace / held).parent.mkdir(exist_ok=True)
+        (workspace / held).write_bytes(b"another video")
+        before = file_bytes(workspace)
+
+        result = self._run(insv_videos[layout], workspace)
+
+        assert file_bytes(workspace) == before
+        assert result.exit_code == 1
+        assert f"already holds {listed}. Nothing was written." in result.output
+
+    @pytest.mark.parametrize("layout", ["side by side", "dual"])
+    def test_other_files_in_the_output_are_kept_and_not_read(
+        self, insv_videos, tmp_path, layout
+    ):
+        """A `_temp_frames` directory, whose frame is not taken for one of the
+        video, stays, and the run leaves nothing but its output."""
+        workspace = _new_workspace(tmp_path / "ws")
+        (workspace / "_temp_frames").mkdir()
+        write_image_rgb(
+            workspace / "_temp_frames" / "frame_000009.jpg",
+            np.zeros((32, 64, 3), dtype=np.uint8),
+        )
+        before = file_bytes(workspace)
+
+        result = self._run(insv_videos[layout], workspace)
+
+        assert result.exit_code == 0, result.output
+        after = file_bytes(workspace)
+        assert after.keys() - before.keys() == self._WRITTEN
+        assert {name: after.get(name) for name in before} == before
+
+    @pytest.mark.parametrize("layout", ["side by side", "dual"])
+    def test_a_percent_sign_in_the_output_names_no_other_directory(
+        self, insv_videos, tmp_path, layout
+    ):
+        """ffmpeg reads `%%` in an output path as `%`."""
+        workspace = _new_workspace(tmp_path / "ws")
+        other = workspace / "a%b" / "fisheye_left" / "frame_000001.jpg"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"another video")
+
+        result = self._run(insv_videos[layout], workspace / "a%%b")
+
+        assert other.read_bytes() == b"another video"
+        assert result.exit_code == 0, result.output
+        assert file_bytes(workspace / "a%%b").keys() == self._WRITTEN
+
+    def test_a_refused_video_leaves_no_file(self, insv_videos, tmp_path):
+        workspace = _new_workspace(tmp_path / "ws")
+        before = file_bytes(workspace)
+        result = self._run(insv_videos["single lens"], workspace)
+        assert "Expected 2:1 aspect ratio" in result.output
+        assert file_bytes(workspace) == before
+        assert not list(workspace.glob("_insv2rig_frames_*"))
+
+    def test_an_interrupted_run_is_refused_until_what_it_left_is_deleted(
+        self, insv_videos, tmp_path, monkeypatch
+    ):
+        """Ctrl+C while the second frame is written removes the temporary
+        directory and leaves the first frame, which the next run lists."""
+        workspace = _new_workspace(tmp_path / "ws")
+        before = file_bytes(workspace)
+
+        def interrupted_write(path, image):
+            if path.name == "frame_000002.jpg":
+                raise KeyboardInterrupt
+            write_image_rgb(path, image)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(insv2rig, "write_image_rgb", interrupted_write)
+            assert self._run(insv_videos["side by side"], workspace).exit_code == 1
+        sensors = ["fisheye_left", "fisheye_right"]
+        assert file_bytes(workspace).keys() - before.keys() == {
+            f"{s}/frame_000001.jpg" for s in sensors
+        }
+        assert not list(workspace.glob("_insv2rig_frames_*"))
+
+        result = self._run(insv_videos["side by side"], workspace)
+        assert result.exit_code == 1
+        listed = ", ".join(f"{s}/ (with frame_000001.jpg)" for s in sensors)
+        assert f"already holds {listed}. Nothing was written." in result.output
+
+        for sensor in sensors:
+            shutil.rmtree(workspace / sensor)
+        result = self._run(insv_videos["side by side"], workspace)
+        assert result.exit_code == 0, result.output
+        assert file_bytes(workspace).keys() - before.keys() == self._WRITTEN
+
+    def test_an_interrupt_ends_ffmpeg(self, monkeypatch):
+        """Ctrl+C while ffmpeg runs ends it before the temporary directory is
+        deleted, which Windows refuses while ffmpeg has a file in it open."""
+        started = []
+
+        class Popen(subprocess.Popen):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                started.append(self)
+
+        def interrupt_at_progress(message="", **_):
+            if "frame=" in message:
+                raise KeyboardInterrupt
+
+        monkeypatch.setattr(insv2rig.subprocess, "Popen", Popen)
+        monkeypatch.setattr(insv2rig.click, "echo", interrupt_at_progress)
+        # Paced at the video's own speed, so it would run for 20 seconds.
+        source = ["-re", "-f", "lavfi", "-i", "testsrc2=size=16x16:rate=5:duration=20"]
+        args = ["ffmpeg", "-nostdin", "-stats_period", "0.1", *source, "-f", "null"]
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                insv2rig._run_ffmpeg([*args, "-"], label="Extracting frames")
+            assert started[0].poll() is not None
+        finally:
+            started[0].kill()
+            started[0].wait()
+
+
 class TestInsv2rigCLI:
     def test_help(self):
         runner = CliRunner()
@@ -414,3 +686,41 @@ class TestInsv2rigCamrig:
                 translations_xyz=[[0, 0, 0], [0, 0, -0.0307]],
                 baseline_m=0.0307,
             )
+
+
+class TestInsv2rigProbe:
+    """ffprobe now and then prints a description that is cut short."""
+
+    def _cut_short(self, monkeypatch, times):
+        """Cut the end off ffprobe's first `times` descriptions, and return
+        the list that each run is added to."""
+        run = insv2rig.run_for_output
+        runs = []
+
+        def cut(args):
+            result = run(args)
+            runs.append(args)
+            if len(runs) <= times:
+                result.stdout = result.stdout[:-12]
+            return result
+
+        monkeypatch.setattr(insv2rig, "run_for_output", cut)
+        return runs
+
+    def test_a_description_cut_short_is_asked_for_again(self, insv_videos, monkeypatch):
+        runs = self._cut_short(monkeypatch, 1)
+        streams = insv2rig._probe_video_streams(insv_videos["dual"])
+        assert [(s["width"], s["height"]) for s in streams] == [(32, 32), (32, 32)]
+        assert len(runs) >= 2
+
+    def test_no_whole_description_is_an_error(self, insv_videos, tmp_path, monkeypatch):
+        runs = self._cut_short(monkeypatch, 99)
+        workspace = _new_workspace(tmp_path / "ws")
+        before = file_bytes(workspace)
+        result = CliRunner().invoke(
+            main, ["insv2rig", str(insv_videos["dual"]), "-o", str(workspace)]
+        )
+        assert result.exit_code == 1
+        assert "ffprobe printed no readable description" in result.output
+        assert len(runs) == 3
+        assert file_bytes(workspace) == before

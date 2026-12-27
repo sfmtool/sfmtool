@@ -34,6 +34,12 @@ already refuse an output directory that is not empty, the second unless
 - **Risk:** Low. Exporting again to the same directory then needs it deleted
   first.
 
+> _Status (2026-12-26): **Done** — `sfm to-nerfstudio` writes only to an output
+> directory that is new or empty and refuses any other before writing, by the
+> function `sfm undistort` uses. Two images with one file name are refused
+> before anything is written too. Branch
+> `fix-1226-05-rig-outputs-keep-files`._
+
 **`sfm pano2rig` can write the face images over the panoramas**
 
 - **Location:** [`src/sfmtool/rig/pano2rig.py`](../src/sfmtool/rig/pano2rig.py),
@@ -50,6 +56,11 @@ already refuse an output directory that is not empty, the second unless
   itself is often a workspace root, so it need not be empty.
 - **Effort:** Small.
 - **Risk:** Low. A second conversion into one directory is refused.
+
+> _Status (2026-12-26): **Done** — a face directory that is not empty, or an
+> existing `cubemap.camrig`, is refused before anything is written, with a list
+> of everything in the way. Branch
+> `fix-1226-05-rig-outputs-keep-files`._
 
 **`sfm insv2rig` replaces another video's frames and deletes a `_temp_frames` directory**
 
@@ -68,6 +79,13 @@ already refuse an output directory that is not empty, the second unless
   `tempfile.mkdtemp` inside the output.
 - **Effort:** Small.
 - **Risk:** Low. A second extraction into one directory is refused.
+
+> _Status (2026-12-26): **Done** — a sensor directory that is not empty, or an
+> existing `.camrig` of the video's name, is refused before anything is written,
+> and a side-by-side video is extracted through a temporary directory of the
+> run's own. A `%%` in the output path no longer makes ffmpeg write to another
+> directory. Branch
+> `fix-1226-05-rig-outputs-keep-files`._
 
 **`sfm epipolar --pairs-dir` can write its pictures over PNG photographs**
 

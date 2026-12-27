@@ -47,11 +47,15 @@ sensor looks down its local **−Z** with **+X right, +Y up** (see the
 ## Process
 
 1. Probes the `.insv` file with `ffprobe` to detect stream layout (dual-stream or
-   side-by-side)
-2. Extracts frames with `ffmpeg`, named `frame_%06d.jpg`
-3. Splits each frame into left and right fisheye images, under `fisheye_left/`
-   and `fisheye_right/`, each written by `write_image_rgb` as a JPEG at
-   quality 95
+   side-by-side). Some `ffprobe` builds now and then print a description that is
+   cut short, so `ffprobe` is run again when its output does not parse, up to
+   three times in all
+2. Extracts frames with `ffmpeg`, named `frame_%06d.jpg`. A dual-stream file's
+   go straight to `fisheye_left/` and `fisheye_right/`, one stream to each
+3. For a side-by-side file, extracts the whole frames to a temporary directory
+   first, then splits each into left and right fisheye images, under
+   `fisheye_left/` and `fisheye_right/`, each written by `write_image_rgb` as a
+   JPEG at quality 95
    ([reading-and-writing-images.md](../../core/camera/reading-and-writing-images.md))
 4. Writes a `.camrig` camera rig file
 
@@ -74,6 +78,25 @@ with the calibrated baseline. The sensor image patterns are
 
 - Requires `ffmpeg` and `ffprobe` in PATH
 - Output directory must be inside an initialized workspace
+
+### No file is replaced
+
+The output directory may hold other files, but `fisheye_left/` and
+`fisheye_right/` must each be missing or empty, and there must be no
+`<INPUT_STEM>.camrig`. Otherwise the command stops before anything is written
+and lists everything in the way, with the message
+[`sfm pano2rig`](pano2rig-command.md#no-file-is-replaced) gives. A second video
+therefore needs an output directory of its own.
+
+The temporary directory of a side-by-side file is made for the run by
+`tempfile.mkdtemp`, inside the output directory as `_insv2rig_frames_*`, since
+the whole frames can need as much space as the output. It is deleted at the
+end, after a failure and after Ctrl+C, which also ends `ffmpeg` first. Only a
+process that is killed leaves it, and no later run reads or deletes it.
+
+The fisheye images written before a failure or Ctrl+C are left. The next run
+into the same directory is refused until the directories its message lists are
+deleted.
 
 ## Usage Examples
 

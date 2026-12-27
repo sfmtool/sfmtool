@@ -21,6 +21,8 @@ from sfmtool.cli import main
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
 
+from .conftest import file_bytes
+
 
 class TestFrameTransformMatrix:
     def test_identity_pose_yields_identity(self):
@@ -452,6 +454,87 @@ class TestToNerfstudioE2E:
         np.testing.assert_allclose(written, expected[0], rtol=1e-6, atol=1e-5)
         assert np.linalg.norm(written) > 10.0
         assert "Nerfstudio export: materializing 1 point(s)" in capsys.readouterr().out
+
+
+class TestOutputDirectoryIsNewOrEmpty:
+    @pytest.mark.parametrize("place", ["workspace", "unrelated"])
+    def test_a_directory_that_holds_files_is_refused(
+        self, pinhole_sfmr_17_images, tmp_path, place
+    ):
+        """Neither the reconstruction's workspace, whose ``images/`` holds the
+        photographs, nor a directory with files of the names an export writes
+        is written to: every file keeps its bytes."""
+        workspace = pinhole_sfmr_17_images.parent.parent
+        recon = SfmrReconstruction.load(pinhole_sfmr_17_images)
+        names = [f"images/{Path(n).name}" for n in recon.image_names]
+        if place == "workspace":
+            # The photographs in images/, where the export would put its copies.
+            (workspace / Path(recon.image_names[0]).parent).rename(workspace / "images")
+            recon.clone_with_changes(image_names=names).save(pinhole_sfmr_17_images)
+            out = workspace
+        else:
+            out = tmp_path / "other"
+            for name in (names[0], f"images_2/{Path(names[0]).name}"):
+                (out / name).parent.mkdir(parents=True)
+                (out / name).write_bytes(b"another photograph")
+            (out / "transforms.json").write_bytes(b"other transforms")
+        before = file_bytes(out)
+        assert names[0] in before
+
+        result = CliRunner().invoke(
+            main, ["to-nerfstudio", str(pinhole_sfmr_17_images), str(out)]
+        )
+
+        assert file_bytes(out) == before
+        assert result.exit_code == 1
+        assert f"The output directory {out} is not empty: it holds " in result.output
+        assert "Give another directory as OUTPUT_DIR" in result.output
+
+    def test_an_interrupted_and_a_finished_export_are_refused_until_deleted(
+        self, pinhole_sfmr_17_images, tmp_path
+    ):
+        """An existing empty directory is written to. What an export leaves
+        there, interrupted or finished, is refused by the next one."""
+        from sfmtool._to_nerfstudio import export_to_nerfstudio
+
+        recon = SfmrReconstruction.load(pinhole_sfmr_17_images)
+        recon = recon.subset_by_image_indices(np.arange(2, dtype=np.uint32))
+        out = tmp_path / "ns"
+        out.mkdir()
+
+        def cancel_after_one(event):
+            if isinstance(event, Event.Count):
+                progress.cancel()
+
+        progress = Progress(on_event=cancel_after_one)
+        with pytest.raises(InterruptedError):
+            export_to_nerfstudio(recon, out, num_downscales=0, progress=progress)
+        interrupted = file_bytes(out)
+        assert list(interrupted) == [f"images/{Path(recon.image_names[0]).name}"]
+        with pytest.raises(ValueError, match="it holds images/. Nothing was written"):
+            export_to_nerfstudio(recon, out, num_downscales=0)
+        assert file_bytes(out) == interrupted
+
+        shutil.rmtree(out)
+        export_to_nerfstudio(recon, out, num_downscales=0)
+        finished = file_bytes(out)
+        assert len(finished) == 4  # two images, transforms.json, sparse_pc.ply
+        with pytest.raises(ValueError, match="earlier or interrupted run"):
+            export_to_nerfstudio(recon, out, num_downscales=1)
+        assert file_bytes(out) == finished
+
+    def test_two_images_of_one_file_name_are_refused_before_writing(
+        self, pinhole_sfmr_17_images, tmp_path
+    ):
+        """The refusal leaves no directory, which the next run would refuse."""
+        from sfmtool._to_nerfstudio import export_to_nerfstudio
+
+        recon = SfmrReconstruction.load(pinhole_sfmr_17_images)
+        recon = recon.subset_by_image_indices(np.arange(2, dtype=np.uint32))
+        recon = recon.clone_with_changes(image_names=["a/x.jpg", "b/x.jpg"])
+        with pytest.raises(ValueError, match="Duplicate destination filename 'x.jpg'"):
+            export_to_nerfstudio(recon, tmp_path / "ns")
+        assert not (tmp_path / "ns").exists()
 
 
 class TestExportProgress:

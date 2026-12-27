@@ -34,7 +34,7 @@ sfm to-nerfstudio <INPUT.sfmr> [<OUTPUT_DIR>] [OPTIONS...]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `OUTPUT_DIR` (positional) | path | `{stem}_nerfstudio/` next to input | Output dataset directory |
+| `OUTPUT_DIR` (positional) | path | `{stem}_nerfstudio/` next to input | Output dataset directory, [new or empty](#the-output-directory-is-new-or-empty) |
 | `--num-downscales` | int ≥ 0 | 3 | Number of downsampled image pyramid levels (0 disables the pyramid) |
 | `--jpeg-quality` | int 1–100 | 95 | JPEG quality for downsampled pyramid images |
 | `--include-colmap` | flag | off | Also emit a `sparse/` directory with COLMAP `.bin` files |
@@ -82,6 +82,21 @@ before any file is written.
     ├── rigs.bin
     └── frames.bin
 ```
+
+### The output directory is new or empty
+
+The command writes only to a directory that does not exist yet or holds
+nothing, the default one included. Any other is refused before anything is
+written, with the first names in it, by the check `sfm undistort` makes
+([undistort-command.md](../image-processing/undistort-command.md#the-output-directory-is-new-or-empty)).
+`images/<file name>` in the reconstruction's workspace can be the photograph
+itself, and in any other directory it can be another photograph.
+
+What an export that failed or was stopped by Ctrl+C has written is left, and
+so the next run into that directory is refused, as after a finished one, until
+it is deleted. The message says so.
+
+### What nerfstudio reads
 
 The minimum nerfstudio needs to train is `transforms.json` plus `images/`.
 `sparse_pc.ply` seeds initial Gaussians for `splatfacto` and is used for
@@ -247,7 +262,7 @@ dropping any subdirectory prefix).
 If two source images would collapse to the same destination basename
 (e.g., `cam0/img.jpg` and `cam1/img.jpg`), the command errors out. We never
 duplicate files; the duplicate-naming behavior in `ns-process-data`'s
-output is not replicated.
+output is not replicated. The names are checked before anything is written.
 
 Once each image is copied and its pyramid written, the command prints its line,
 `  [<done>/<total>] <image name>`. The exporter, `export_to_nerfstudio` in
@@ -277,6 +292,7 @@ the output smaller.
 |------|----------------|
 | `src/sfmtool/_commands/to_nerfstudio.py` | Click CLI shim (option parsing, .sfmr load, error wrapping) |
 | `src/sfmtool/_to_nerfstudio.py` | Coordinate conversion, `transforms.json` builder, PLY writer, image placement, pyramid generation, top-level `export_to_nerfstudio` orchestrator |
+| `src/sfmtool/_output_directory.py` | `require_new_or_empty_directory`, the check of the output directory |
 | `src/sfmtool/colmap/io.py` (existing) | `save_colmap_binary` is reused for `--include-colmap` |
 | `tests/test_to_nerfstudio.py` | Unit tests for coordinate conversion, PLY writer, filename strategy, plus end-to-end CLI tests (uses `pinhole_sfmr_17_images` fixture: undistort + to-nerfstudio over the seoul_bull dataset) |
 

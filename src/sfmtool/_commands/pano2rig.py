@@ -9,6 +9,7 @@ import click
 
 from .._cli_utils import timed_command
 from ..rig.pano2rig import (
+    _PANO_CAMRIG_NAME,
     _cubemap_rotations,
     convert_panoramas,
     write_pano_camrig,
@@ -24,7 +25,7 @@ from ..workspace import find_workspace_for_path
     "--output",
     "-o",
     "output_dir",
-    type=click.Path(),
+    type=click.Path(file_okay=False),
     required=True,
     help="Output directory for face images (inside a workspace).",
 )
@@ -52,6 +53,9 @@ def pano2rig(input_dir, output_dir, face_size, jpeg_quality):
     <output>/front/, <output>/right/, etc.
 
     The output directory must be inside an initialized workspace (via 'sfm ws init').
+    It may hold other files, but a face directory that is not empty, or a
+    cubemap.camrig, is refused before anything is written, so no existing file is
+    replaced. To convert into the same directory again, delete them first.
 
     Example usage:
 
@@ -86,7 +90,7 @@ def pano2rig(input_dir, output_dir, face_size, jpeg_quality):
             f"(face size: {actual_face_size}x{actual_face_size})"
         )
 
-        camrig_path = output_dir / "cubemap.camrig"
+        camrig_path = output_dir / _PANO_CAMRIG_NAME
         write_pano_camrig(
             camrig_path,
             rig_name="cubemap",

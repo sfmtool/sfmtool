@@ -273,6 +273,26 @@ def cancel_as_called(name: str, progress, call: Callable[[], object]) -> list[st
     return ended
 
 
+def file_bytes(root: Path) -> dict[str, bytes]:
+    """The bytes of every file below ``root``, by its path relative to it."""
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def link_directory(target: Path, link: Path) -> None:
+    """A directory link at ``link``: a junction on Windows, which needs no
+    privilege, and a symlink elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def relabel_camrig(
     path: Path,
     version: int,

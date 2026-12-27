@@ -427,20 +427,22 @@ The command is
 [`_commands/undistort.py`](../../../src/sfmtool/_commands/undistort.py); the
 work is `undistort_reconstruction_images` in
 [`_undistort_images.py`](../../../src/sfmtool/_undistort_images.py), which
-prints everything in [Stdout](#stdout) but the per-image lines. It reports into
-the `sfmtool.progress.Progress` it is given
+prints everything in [Stdout](#stdout) but the per-image lines. The check of
+the output directory is `require_new_or_empty_directory` in
+[`_output_directory.py`](../../../src/sfmtool/_output_directory.py), which `sfm
+to-nerfstudio` calls too. `undistort_reconstruction_images` reports into the
+`sfmtool.progress.Progress` it is given
 ([python-progress.md](../../python-progress.md)): a phase per image, named by
 the image and noting `<w>x<h> -> <w>x<h> (<kept>/<total> features)` once the
 image's files are written, and after each image a count of the `images`
 undistorted. It builds the output reconstruction under a silenced child of the
 `Progress`, which can be cancelled and reports nothing, and saves the `.sfmr`
-under the `Progress` itself. The command
-prints each image's line from its `on_event` handler, pairing the phase's name
-and note with the count that follows it. Cancelling the `Progress` stops the
-run before the next image, or while the output reconstruction is built or
-saved, with `InterruptedError`, and the
-files already written are left, as for any other failure
-([Error behavior](#error-behavior)).
+under the `Progress` itself. The command prints each image's line from its
+`on_event` handler, pairing the phase's name and note with the count that
+follows it. Cancelling the `Progress` stops the run before the next image, or
+while the output reconstruction is built or saved, with `InterruptedError`, and
+the files already written are left, as for any other failure ([Error
+behavior](#error-behavior)).
 
 ## Usage Examples
 
