@@ -566,6 +566,10 @@ which the `sfmtool` and `opencv` SIFT backends, the `.sift` thumbnails, the
 mipmaps and the viewer decode through, and COLMAP's own reader, which the
 `colmap` SIFT backend extracts through.
 
+`sfm sift` leaves out the drawings that `sfm sift --draw` writes, whose names
+have `.sift` before the extension
+([sift-command.md § Drawings](../cli/image-feature/sift-command.md#drawings)).
+
 The commands that expand a directory use a file named directly on the command
 line, rather than found in a directory or a list, whatever its extension.
 
