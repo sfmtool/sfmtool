@@ -275,7 +275,7 @@ index files first, which *Resect Image* goes by ([sift-index.md](sift-index.md)
 image without doubt, no point is drawn as the menu's target (G3).
 The menu closes when its node is closed
 or its image no longer exists, and clicking a greyed entry to read why leaves
-it up, as it does in the other two places.
+it up, as it does in the other three places.
 
 ### Measurements in the view
 
