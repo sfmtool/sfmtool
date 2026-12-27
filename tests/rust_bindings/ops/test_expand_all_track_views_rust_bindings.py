@@ -12,6 +12,8 @@ read in place and never written: a run on it is given the photographs, and such
 a run builds no SIFT index.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -19,6 +21,7 @@ from sfmtool.fileio import read_image_rgb
 from sfmtool.ops import op_help, op_info, parse_op_text, run
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
+from sfmtool.workspace import WorkspaceCache
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
@@ -526,7 +529,8 @@ def test_a_run_builds_the_features_and_the_index_it_reads(
 ):
     """In a workspace with neither, the first run extracts the features and builds
     the index before it decodes a photograph, each in a phase of its own, and the
-    second finds both and gives the same."""
+    second finds both and gives the same. A run whose cache builds nothing writes
+    no file and says why it has no index, and finds the index once it is there."""
     loaded = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     recon, _ = with_shortened_tracks(loaded, POINTS)
 
@@ -540,6 +544,12 @@ def test_a_run_builds_the_features_and_the_index_it_reads(
         done = run(OP, EditedReconstruction(recon), progress=Progress(on_event=note))
         return entered, done.values
 
+    finds_only = WorkspaceCache(recon.workspace_dir, build_missing=False)
+    before = sorted(Path(recon.workspace_dir).rglob("*"))
+    without = run(OP, EditedReconstruction(recon), cache=finds_only)
+    assert without.values["sift_index_skipped"] == "no_features"
+    assert sorted(Path(recon.workspace_dir).rglob("*")) == before
+
     finds = ["find the SIFT index"]
     builds = ["build SIFT features", "build SIFT index"]
     runs = ["decode images", "expand track views", "write back"]
@@ -551,6 +561,8 @@ def test_a_run_builds_the_features_and_the_index_it_reads(
     entered, second = expand()
     assert entered == finds + runs
     assert second == first
+    found = run(OP, EditedReconstruction(recon), cache=finds_only)
+    assert found.values == first
 
 
 def test_a_run_with_the_index_off_opens_no_index_file(indexed):
@@ -567,8 +579,3 @@ def test_a_run_with_the_index_off_opens_no_index_file(indexed):
     finally:
         index.write_bytes(kept)
     assert done.values["sift_index_skipped"] is None
-
-
-def test_the_op_says_it_reads_the_index():
-    assert op_info(OP)["reads"] == {"photographs": "all", "sift_index": True}
-    assert op_info("prune_covered_observations")["reads"] == {}

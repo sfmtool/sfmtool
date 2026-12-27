@@ -13,7 +13,8 @@ use tempfile::TempDir;
 
 use super::super::WorkspaceCacheOptions;
 use super::*;
-use crate::camera::{GetError, PhotographCache, PhotographCacheOptions};
+use crate::camera::image::{Gamma, ImageU8};
+use crate::camera::{GetError, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use crate::progress::{Event, Level};
 
 /// The size of the fixture's photographs: small, so that a test that extracts
@@ -646,4 +647,31 @@ fn a_misnamed_index_is_warned_of_once_and_replaced() {
     let index = present(request(&cache, &both).0);
     assert_eq!(index.index().path, of_both);
     assert_eq!(index.source().forest.image_count(), Some(2));
+}
+
+/// A cache of supplied photographs builds nothing, whichever request asks and
+/// also where the files are there to build from, and finds an index that the
+/// workspace has.
+#[test]
+fn a_cache_of_supplied_photographs_builds_nothing_and_finds_what_is_there() {
+    let (_dir, recon) = scene(2);
+    let supplied = || {
+        let one_pixel = || {
+            let image = ImageU8::new(1, 1, 3, vec![0; 3]).unwrap();
+            TiledPhotograph::from_image(image, Gamma::SRGB)
+        };
+        WorkspaceCache::with_photographs(&recon.workspace_dir, vec![one_pixel(), one_pixel()])
+    };
+    let (answer, reported) = request(&supplied(), &recon);
+    assert_eq!(answer.unwrap().err(), Some(SiftIndexAbsent::NoFeatures));
+    assert_eq!(reported.phases, [FIND_SIFT_INDEX_PHASE]);
+    assert_eq!(written(&recon), []);
+
+    assert!(request(&cache_of(&recon), &recon).0.unwrap().is_ok());
+    let built = written(&recon);
+    let (answer, _) = request(&supplied(), &recon);
+    assert!(answer.unwrap().is_ok(), "the index that is there is found");
+    let refused = supplied().build_sift_index(&recon, &Progress::none());
+    assert!(matches!(refused, Err(WorkspaceCacheError::BuildsNothing)));
+    assert_eq!(written(&recon), built);
 }

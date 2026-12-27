@@ -11,7 +11,7 @@ use sfmtool_core::bench::{
 };
 use sfmtool_progress::Progress;
 
-use crate::context::{AllPhotographs, OpReads, PhotographScope, Photographs, SiftIndex};
+use crate::context::{AllPhotographs, OpContext, OpReads, PhotographScope, Photographs, SiftIndex};
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
 use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
@@ -78,6 +78,7 @@ impl Op for ExpandAllTrackViews {
         inputs: ReconstructionInput,
         params: &ExpandTrackViewsOptions,
         (AllPhotographs(Photographs { images, pool }), sift_index): Self::Resources<'_>,
+        _ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
         Self::check_params(params)?;

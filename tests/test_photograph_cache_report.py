@@ -5,63 +5,47 @@
 `sfm embed-patches`, `sfm xform` and the strips of `sfm compare` and
 `sfm inspect` print after their reads.
 
-The cache is a stand-in that answers `stats` and `layout`, so no photograph is
-read; the commands' own tests read real ones through a small budget."""
-
-from pathlib import Path
-from types import SimpleNamespace
+The cache is a stand-in that answers `stats`, so no photograph is read; the
+commands' own tests read real ones through a small budget."""
 
 from sfmtool._photograph_cache_report import photograph_cache_lines
 
 
 class _Cache:
-    """A cache that decoded its photographs whole ``decodes`` times, those in
-    ``in_core`` in core, those in ``missing`` with no file and the others out
-    of core."""
+    """A cache that was asked for a photograph ``asked`` times and decoded
+    ``photographs`` whole, ``decodes`` times in all."""
 
-    def __init__(self, decodes: int, in_core: set[Path], missing: set[Path] = set()):
-        self.decodes = decodes
-        self.in_core = in_core
-        self.missing = missing
+    def __init__(self, asked: int, photographs: int, decodes: int):
+        self._stats = {
+            "hits": asked - decodes,
+            "misses": decodes,
+            "decodes": decodes,
+            "photographs_decoded": photographs,
+            "mipmaps_made": 0,
+            "budget_bytes": 2**30,
+        }
 
     def stats(self) -> dict:
-        return {"decodes": self.decodes, "mipmaps_made": 0, "budget_bytes": 2**30}
-
-    def layout(self, path):
-        if Path(path) in self.missing:
-            raise FileNotFoundError(path)
-        return SimpleNamespace(out_of_core=Path(path) not in self.in_core)
+        return self._stats
 
 
-def test_no_line_when_each_in_core_photograph_is_decoded_once(tmp_path):
-    paths = [tmp_path / "a.jpg", tmp_path / "b.jpg"]
-
-    lines = photograph_cache_lines(_Cache(2, set(paths)), paths)
-
-    assert lines == [
+def test_no_second_line_when_each_photograph_is_decoded_once():
+    assert photograph_cache_lines(_Cache(2, 2, 2)) == [
         "Photographs: 2 whole decodes, 0 mipmaps made, cache budget 1.0 GiB"
     ]
 
 
-def test_a_line_counts_the_in_core_photographs_decoded_more_than_once(tmp_path):
-    """Only the in-core photographs are counted, each path once, and the line
-    ends after the decodes: no setting puts them out of core."""
-    a, b, c = (tmp_path / name for name in ("a.jpg", "b.jpg", "c.jpg"))
-
-    lines = photograph_cache_lines(_Cache(5, {a, b}), [a, b, c, a])
+def test_a_line_counts_the_photographs_decoded_more_than_once():
+    lines = photograph_cache_lines(_Cache(9, 2, 5))
 
     assert lines[1] == (
         "The cache decoded 2 photographs whole 5 times, since their tiles are "
         "more than its budget."
     )
-    assert len(photograph_cache_lines(_Cache(2, {a, b}), [a, b, c])) == 1
 
 
-def test_a_photograph_that_cannot_be_read_is_not_counted(tmp_path):
-    """The photograph of an image that no point observes need not exist, for a
-    step that reads the observed images only."""
-    a, missing = tmp_path / "a.jpg", tmp_path / "missing.jpg"
-
-    assert len(photograph_cache_lines(_Cache(1, {a}, {missing}), [a, missing])) == 1
-    lines = photograph_cache_lines(_Cache(2, {a}, {missing}), [a, missing])
-    assert lines[1].startswith("The cache decoded 1 photographs whole 2 times")
+def test_a_cache_that_decoded_nothing_has_a_line_where_it_was_asked():
+    """As one whose photographs are all out of core is."""
+    (line,) = photograph_cache_lines(_Cache(3, 0, 0))
+    assert line.startswith("Photographs: 0 whole decodes")
+    assert photograph_cache_lines(_Cache(0, 0, 0)) == []

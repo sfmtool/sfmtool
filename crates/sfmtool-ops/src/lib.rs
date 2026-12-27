@@ -24,8 +24,9 @@
 //! prepares and passes in an [`OpContext`]: the decoded [`Photographs`], and
 //! a workspace's [`SiftIndex`]. An op's type declares the resources it reads
 //! ([`Op::Resources`], [`DynOp::reads`]), and [`DynOp::run_reads`] gives
-//! those that a run at particular params reads. No op reads the SIFT index
-//! yet, and no op's run reads less than its type declares.
+//! those that a run at particular params reads. The context also holds the
+//! workspace's cache ([`OpContext::cache`]), which each op's run receives and
+//! no op reads through.
 //!
 //! `specs/ops.md` describes the crate.
 //!

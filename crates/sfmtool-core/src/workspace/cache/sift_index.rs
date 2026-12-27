@@ -509,20 +509,25 @@ impl WorkspaceCache {
     /// `.sift` file, also where it is there already, and keep it open. It
     /// extracts nothing, and does so whatever
     /// [`WorkspaceCacheOptions::build_missing`](super::WorkspaceCacheOptions::build_missing)
-    /// says. It waits for another build of this cache as [`Self::sift_index`]
+    /// says, but not for a cache made with [`Self::with_photographs`]. It waits
+    /// for another build of this cache as [`Self::sift_index`]
     /// does. `progress` gets the phases of
     /// [`build_sift_index`](crate::bench::build_sift_index).
     ///
     /// # Errors
     ///
     /// [`WorkspaceCacheError::BuildSiftIndex`], another workspace's
-    /// reconstruction, and [`WorkspaceCacheError::Cancelled`].
+    /// reconstruction, [`WorkspaceCacheError::BuildsNothing`] for a cache that was
+    /// given its photographs, and [`WorkspaceCacheError::Cancelled`].
     pub fn build_sift_index(
         &self,
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> Result<FoundSiftIndex, WorkspaceCacheError> {
         self.check_workspace(recon)?;
+        if self.shared.supplied.is_some() {
+            return Err(WorkspaceCacheError::BuildsNothing);
+        }
         let _building = self.shared.sift_indexes.start_building(progress)?;
         Ok(self.build_index(recon, progress)?)
     }

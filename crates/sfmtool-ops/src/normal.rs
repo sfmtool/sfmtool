@@ -22,7 +22,7 @@ use sfmtool_params::{
 };
 use sfmtool_progress::Progress;
 
-use crate::context::{ObservedPhotographs, Photographs};
+use crate::context::{ObservedPhotographs, OpContext, Photographs};
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
 use crate::object::{ObjectType, ObjectValue, OutputValue};
@@ -144,6 +144,7 @@ macro_rules! normal_op {
                 inputs: TrackInputs,
                 params: &$options,
                 ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
+                _ctx: &OpContext<'_>,
                 progress: &Progress<'_>,
             ) -> Result<(TrackOutputs, NormalReport), OpError> {
                 let (track, report) = $step(

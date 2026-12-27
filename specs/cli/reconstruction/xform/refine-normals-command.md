@@ -117,7 +117,7 @@ refines and then bundle-adjusts.
   Only an embedded-patches reconstruction stores the keypoint of each
   observation and the patch frame of each point, which the step reads.
 - **The photographs**, `workspace_dir / image_name`, read by the run through
-  the run's photograph cache
+  the run's workspace cache
   ([xform-command.md § "Photographs"](xform-command.md#photographs)): those of
   the images that a point observes. In core their pixels are those
   `read_image_rgb` decodes

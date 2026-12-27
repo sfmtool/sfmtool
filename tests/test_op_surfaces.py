@@ -88,11 +88,12 @@ def test_an_op_does_the_same_from_xform_as_from_python(
     op_id, capsys, seoul_bull_ground_truth_sfmr
 ):
     """On a copy of the ground truth, since an op that reads the SIFT index
-    writes it to the workspace. The two surfaces read the photographs themselves,
-    where the op reads any."""
+    writes it to the workspace. The two surfaces read the photographs
+    themselves."""
     recon = SfmrReconstruction.load(str(seoul_bull_ground_truth_sfmr))
-    if ops.op_info(op_id)["reads"]:
-        # A few points, since a run on them costs more than a prune of them all.
+    if op_id != "prune_covered_observations":
+        # A few points, since the other ops cost much for each. The prune needs
+        # them all, for one to cover another.
         recon, _ = with_shortened_tracks(recon)
     (step,) = parse_transform_args([XFORM_OPTIONS[op_id]])
     out = step.apply(recon)

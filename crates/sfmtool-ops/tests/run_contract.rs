@@ -28,6 +28,7 @@ use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, PruneCoveredError, PruneCoveredOptions, PruneCoveredReport,
 };
 use sfmtool_core::reconstruction::ObservationSource;
+use sfmtool_core::workspace::cache::WorkspaceCache;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
@@ -63,6 +64,10 @@ fn changed(change: impl FnOnce(&mut SfmrReconstruction)) -> EditedReconstruction
     EditedReconstruction::new(Arc::new(recon))
 }
 
+/// The cache of a context whose run reads no photograph.
+static NO_PHOTOGRAPHS: LazyLock<WorkspaceCache> =
+    LazyLock::new(|| WorkspaceCache::with_photographs(&SOLVE.workspace_dir, Vec::new()));
+
 /// Calls `f` with one placeholder view per image of the solve file.
 fn with_placeholders<R>(f: impl FnOnce(&OpContext<'_>) -> R) -> R {
     with_channels(&[3; IMAGES], f)
@@ -84,7 +89,8 @@ fn with_channels<R>(channels: &[u32; IMAGES], f: impl FnOnce(&OpContext<'_>) -> 
         })
         .collect();
     let pool = RegionPool::for_kernel_call();
-    f(&OpContext::new()
+    let cache = WorkspaceCache::with_photographs(&SOLVE.workspace_dir, sources.to_vec());
+    f(&OpContext::new(&cache)
         .with_photographs(Photographs {
             images: &views,
             pool: &pool,
@@ -125,6 +131,7 @@ fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
             },
             &T::Params::from_value(params).expect("the schema takes the params"),
             T::Resources::from_context(ctx).expect("the context has every resource"),
+            ctx,
             &Progress::none(),
         )
         .map(|_| ())
@@ -360,7 +367,7 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
         let run = op.run(
             &[ObjectValue::new(solve())],
             &json!({}),
-            &OpContext::new(),
+            &OpContext::new(&NO_PHOTOGRAPHS),
             &Progress::to(&count),
         );
         if op.reads().photographs.is_none() {
@@ -387,7 +394,8 @@ fn a_run_without_a_resource_the_op_reads_is_refused() {
             <sfmtool_ops::AllPhotographs<'_> as Resources<'_>>::from_context(with_index)
                 .expect("the context holds the photographs")
                 .0;
-        let photographs_only = OpContext::new().with_photographs(Photographs { images, pool });
+        let photographs_only =
+            OpContext::new(with_index.cache).with_photographs(Photographs { images, pool });
         let inputs = [ObjectValue::new(solve())];
         let refused = expand
             .run(&inputs, &json!({}), &photographs_only, &Progress::none())
@@ -478,7 +486,7 @@ fn prune(edited: &EditedReconstruction, params: Value) -> sfmtool_ops::DynRun {
         .run(
             &[ObjectValue::new(edited.clone())],
             &params,
-            &OpContext::new(),
+            &OpContext::new(&NO_PHOTOGRAPHS),
             &Progress::none(),
         )
         .expect("the prune runs")

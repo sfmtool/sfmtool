@@ -98,7 +98,9 @@ pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
         WorkspaceCacheError::BuildSiftIndex(_) => PyRuntimeError::new_err(e.to_string()),
         WorkspaceCacheError::NoSuchImage { .. }
         | WorkspaceCacheError::Cameras(_)
-        | WorkspaceCacheError::OtherWorkspace { .. } => PyValueError::new_err(e.to_string()),
+        | WorkspaceCacheError::OtherWorkspace { .. }
+        | WorkspaceCacheError::SuppliedPhotographs { .. }
+        | WorkspaceCacheError::BuildsNothing => PyValueError::new_err(e.to_string()),
     }
 }
 
@@ -492,7 +494,8 @@ impl PyPhotographCache {
     ///     entries kept), ``bytes`` (their bytes), ``budget_bytes``, ``hits``
     ///     and ``misses`` (answers that decoded nothing, and decodes and
     ///     builds started), ``decodes`` (whole decodes of photographs in
-    ///     core), ``build_budget_bytes``, ``build_reserved_bytes`` (the
+    ///     core), ``photographs_decoded`` (how many photographs those are,
+    ///     one decoded again counted once), ``build_budget_bytes``, ``build_reserved_bytes`` (the
     ///     estimated bytes of the decodes and builds in progress now) and
     ///     ``mipmaps_made``.
     fn stats(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -504,6 +507,7 @@ impl PyPhotographCache {
         dict.set_item("hits", stats.hits)?;
         dict.set_item("misses", stats.misses)?;
         dict.set_item("decodes", stats.decodes)?;
+        dict.set_item("photographs_decoded", stats.photographs_decoded)?;
         dict.set_item("build_budget_bytes", stats.build_budget_bytes)?;
         dict.set_item("build_reserved_bytes", stats.build_reserved_bytes)?;
         dict.set_item("mipmaps_made", stats.mipmaps_made)?;

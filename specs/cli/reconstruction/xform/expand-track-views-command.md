@@ -91,7 +91,7 @@ another option leaves that option alone.
   observation is a keypoint and not a feature of a `.sift` file, and only an
   embedded-patches reconstruction stores keypoints.
 - **The photographs**, `workspace_dir / image_name`, read by the run through
-  the run's photograph cache
+  the run's workspace cache
   ([xform-command.md § "Photographs"](xform-command.md#photographs)), one
   per image. A missing image is a `FileNotFoundError`.
 

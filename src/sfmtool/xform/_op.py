@@ -28,13 +28,14 @@ class OpTransform:
     reconstruction.
     """
 
+    # `apply_transforms` passes every such step the run's workspace cache.
+    takes_workspace_cache = True
+
     def __init__(self, op_id: str, settings: str = "", setting: str | None = None):
         self.op_id = op_id
         self.setting = setting
         # The settings the text gives; the op's defaults stand for the others.
         self.params = parse_op_text(op_id, settings, setting=setting)
-        # `apply_transforms` passes such a step the run's photograph cache.
-        self.reads_photographs = "photographs" in op_info(op_id)["reads"]
 
     def apply(self, recon: SfmrReconstruction, cache=None) -> SfmrReconstruction:
         # The run echoes what it counts every few seconds and the caches of the

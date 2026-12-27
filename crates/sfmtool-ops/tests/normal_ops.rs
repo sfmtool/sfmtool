@@ -22,6 +22,7 @@ use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::features::optical_flow::DisFlowParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
+use sfmtool_core::workspace::cache::WorkspaceCache;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
@@ -38,6 +39,8 @@ use sfmtool_progress::Progress;
 struct GroundTruth {
     recon: Arc<SfmrReconstruction>,
     sources: Vec<Arc<TiledPhotograph>>,
+    /// The cache of a run's context, given the same photographs.
+    cache: WorkspaceCache,
     poses: Vec<RigidTransform>,
     track: EditableTrack,
     edited: EditedReconstruction,
@@ -91,9 +94,12 @@ impl GroundTruth {
         let views = views_of(&recon, &poses, &sources);
         let track = evaluated(&edited, point, &views);
         drop(views);
+        let given = sources.iter().map(|s| TiledPhotograph::clone(s)).collect();
+        let cache = WorkspaceCache::with_photographs(&recon.workspace_dir, given);
         Self {
             recon,
             sources,
+            cache,
             poses,
             track,
             edited,
@@ -225,7 +231,7 @@ fn assert_op_is_the_step(
     let truth = GroundTruth::get();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext::new().with_photographs(Photographs {
+    let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
         images: &views,
         pool: &pool,
     });
@@ -375,6 +381,7 @@ fn a_normal_op_that_cannot_run_says_why() {
         },
         &GrownPlaneNormalOptions::default(),
         ObservedPhotographs(photographs),
+        &OpContext::new(&truth.cache),
         &Progress::none(),
     );
     assert_eq!(run.map(|_| ()), Err(refused.clone()));
@@ -390,12 +397,12 @@ fn a_normal_op_that_cannot_run_says_why() {
             (member.op.run(&inputs, &json!({}), &ctx, &progress)).map(|_| ())
         };
         assert_eq!(
-            run(OpContext::new(), Progress::none()),
+            run(OpContext::new(&GroundTruth::get().cache), Progress::none()),
             Err(OpError::MissingResource {
                 resource: Resource::Photographs
             })
         );
-        let ctx = OpContext::new().with_photographs(photographs);
+        let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(photographs);
         let progress = Progress::none().cancelled_by(&cancelled);
         assert_eq!(run(ctx, progress), Err(OpError::Cancelled));
     }
@@ -576,7 +583,7 @@ fn refine_through_op(
     let truth = GroundTruth::get();
     let views = truth.views();
     let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext::new().with_photographs(Photographs {
+    let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
         images: &views,
         pool: &pool,
     });
@@ -591,6 +598,7 @@ fn refine_through_op(
             images: &views,
             pool: &pool,
         }),
+        &ctx,
         &Progress::none(),
     )
     .unwrap();
@@ -771,7 +779,7 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
                 "normal": { "op": "grown_plane_normal" },
                 "point_indexes": asked,
             }),
-            &OpContext::new().with_photographs(Photographs {
+            &OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
                 images: &views,
                 pool: &pool,
             }),
@@ -844,7 +852,7 @@ fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
         .run(
             &[ObjectValue::new(edited.clone())],
             &json!({ "normal": { "op": "grown_plane_normal" }, "point_indexes": asked }),
-            &OpContext::new().with_photographs(Photographs {
+            &OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
                 images: &views,
                 pool: &pool,
             }),
@@ -936,6 +944,7 @@ fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
             },
             &RefineAllNormalsOptions::from_value(&params).unwrap(),
             photographs,
+            &OpContext::new(&truth.cache),
             &Progress::none(),
         );
         assert_eq!(run.map(|_| ()), Err(refusal.clone()));

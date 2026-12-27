@@ -10,7 +10,7 @@ use sfmtool_core::EditedReconstruction;
 use sfmtool_params::{OpChoice, ParamPath, Params};
 use sfmtool_progress::Progress;
 
-use crate::context::{ObservedPhotographs, Photographs};
+use crate::context::{ObservedPhotographs, OpContext, Photographs};
 use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
 use crate::op::{Op, OpMeta};
@@ -90,6 +90,7 @@ impl Op for RefineAllNormals {
         inputs: ReconstructionInput,
         params: &RefineAllNormalsOptions,
         ObservedPhotographs(Photographs { images, pool }): ObservedPhotographs<'_>,
+        _ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, RefineNormalsReport), OpError> {
         let step = TrackNormalFamily::build(&params.normal)?;

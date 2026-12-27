@@ -52,7 +52,7 @@ def _expand(value=""):
 def test_parse_without_keys_is_the_defaults(param):
     transform = _expand(param)
     assert transform.params == {}
-    assert transform.reads_photographs
+    assert transform.takes_workspace_cache
     assert op_info(transform.op_id)["defaults"] == {
         "geometry": {
             "enabled": True,

@@ -91,9 +91,12 @@ pub struct Photographs<'a> {
 // which of the reconstruction's images, and the keypoints of each of them.
 pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
 pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
-pub struct OpContext<'a> { /* one optional field per resource */ }
+pub struct OpContext<'a> {
+    pub cache: &'a WorkspaceCache, // sfmtool_core::workspace::cache's
+    /* one optional field per resource */
+}
 impl<'a> OpContext<'a> {
-    pub fn new() -> Self; // no resource
+    pub fn new(cache: &'a WorkspaceCache) -> Self; // no resource
     pub fn with_photographs(self, photographs: Photographs<'a>) -> Self;
     pub fn with_sift_index(self, sift_index: SiftIndex<'a>) -> Self;
 }
@@ -140,7 +143,7 @@ pub trait Op: Send + Sync + 'static {
     // Provided: all that Resources declares.
     fn run_reads(params: &Self::Params) -> OpReads;
     fn run(inputs: Self::Inputs, params: &Self::Params, resources: Self::Resources<'_>,
-        progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
+        ctx: &OpContext<'_>, progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
     fn text(params: &Self::Params, values: &Self::Values) -> OpText;
 }
 
@@ -321,18 +324,29 @@ pub struct SiftIndexViewSourceOptions {
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
   | `PruneCovered` | `NoPatchFrames`, `NoKeypoints`, `NoPosedImages`, `BadFootprintFraction`, `ZeroMinObservations`, and `Rule` for a bad ratio or finest radius | `Rule` for rows that the prune built wrongly, `Cancelled` |
+- **A run is given the workspace's cache.** Every surface passes in
+  `OpContext::cache` the
+  [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
+  op's port, from which a run can ask for photographs or the SIFT index as it works. A
+  caller with photographs in memory makes one with
+  `WorkspaceCache::with_photographs`. Every op's `run` receives the context, and no
+  registered op reads through its cache: each reads the resources below, which the
+  surface prepares from that same cache.
+  [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes that ops read
+  through it instead of declaring resources.
 - **What a run reads besides its ports is a type.** `Op::Resources` names the
-  context resources the op reads, and `run` receives that type and not the
-  context, so an op cannot read a resource it has not declared. `DynOp::reads`
+  context resources the op reads, and `run` receives them as that type. The resources
+  in the context it receives are private, so an op cannot read one it has not declared.
+  `DynOp::reads`
   gives the same declaration as an `OpReads`, from which a caller knows what to
   prepare: no photographs, those of the images that the replaced object
   observes, or every image's; and whether to prepare the SIFT index. For a
   reconstruction `PhotographScope::images` lists the images whose photographs
   a run reads, its pending edits included. The caller puts the resources in an
-  `OpContext`, which starts empty. A run whose context lacks a resource the run
+  `OpContext`, which starts with none. A run whose context lacks a resource the run
   reads is refused with `OpError::MissingResource`, naming it, before any work.
-  `OpReads` and `Resource` are `#[non_exhaustive]` and the fields of `OpContext`
-  are private, so a new resource changes no op and no caller that does not read
+  `OpReads` and `Resource` are `#[non_exhaustive]` and the resources of `OpContext`
+  are private fields, so a new resource changes no op and no caller that does not read
   it. An op that reads two resources names a pair, `(A, B)`, which declares what
   either member declares, so no type is written for a combination.
 - **One run can read less than the type declares.** A run at some settings
@@ -440,7 +454,8 @@ use sfmtool_ops::{registry, ObjectValue, OpContext, OutputValue, Photographs};
 use sfmtool_params::serde_json::json;
 use sfmtool_progress::Progress;
 
-let ctx = OpContext::new().with_photographs(Photographs { images: &views, pool: &pool });
+// `cache` is the WorkspaceCache of the reconstruction's workspace.
+let ctx = OpContext::new(&cache).with_photographs(Photographs { images: &views, pool: &pool });
 let refine = registry::op("refine_all_normals").expect("registered");
 let run = refine.run(
     &[ObjectValue::new(edited)],
@@ -640,24 +655,29 @@ if done.changed:
 - **What the run reads** is `DynOp::run_reads` at the settings, so a
   resource the settings switch off is not prepared: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
+- **The workspace cache** in the run's context is the caller's, given as `cache`, a
+  `sfmtool.workspace.WorkspaceCache` of the reconstruction's workspace, so that calls
+  share the photographs' tiles, the mipmaps and the open index; or one the run makes
+  for itself at the default budgets. A caller that holds the photographs gives them as
+  `images` instead, one decoded image per image or an `ImagePyramidSet`, and the run
+  makes its cache of them (`WorkspaceCache::with_photographs`). Both are taken and
+  checked alike for every op, so a caller need not know what an op reads. Anything else
+  as `cache`, a `PhotographCache` included, is a `TypeError` that names the class.
 - **The photographs** are prepared where the run reads them
   ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
   reads the files `workspace_dir / image_name` of the images in the op's
   `PhotographScope`, in colour, with the workspace cache's `read_views`
-  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)),
-  through a `PhotographCache`: the caller's, given
-  as `cache`, so that calls share the photographs' tiles and mipmaps, or one of
-  the run's own at the default budgets. The file of an image outside the scope
-  need not exist. A caller that holds the photographs gives them as `images`
-  instead, one decoded image per image or an `ImagePyramidSet`. An op that
-  reads none uses neither.
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). The file of
+  an image outside the scope need not exist. Of a run given `images` it takes those,
+  and reads no photograph file.
 - **The SIFT index** is prepared where the run reads it, and the caller names none.
-  The run asks the same `WorkspaceCache` that it reads the photographs through for the
+  The run asks the workspace cache for the
   index of the reconstruction's images, as their `.sift` files are now
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
   Where a `.sift` file or the index is missing, **the run builds it in the workspace**.
   A run that is given `images` builds nothing, since it reads no file of the
-  photographs. The answer is given to the op as `SiftIndex`, `Present` or `Absent` with
+  photographs, and neither does one whose `cache` was made with `build_missing=False`.
+  The answer is given to the op as `SiftIndex`, `Present` or `Absent` with
   the reason. An index file that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `find the SIFT index` where the run reads the index,
   with `build SIFT features` and `build SIFT index` after it for what is built, then
@@ -669,8 +689,9 @@ if done.changed:
   ports ask for more than one reconstruction, before it reads the
   settings; then settings the op refuses, named by their path
   (`params.ratio`); then a reconstruction the op refuses, before it reads a
-  photograph; then `images` and `cache` together, and a photograph that is not
-  its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
+  photograph; then `images` and `cache` together, `images` that are not one per
+  image, a `cache` of another workspace where the run asks it for a file, and a
+  photograph that is not its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
   calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
   caller can tell what the op refused from a photograph of the wrong size.
   `parse_op_text` raises the same type for settings the op does not take. A
@@ -707,14 +728,12 @@ code names one, so an op added to the registry has its function.
 - **`help()` and `inspect.signature`** show the arguments with their defaults.
   The docstring is the op's title and doc, then each argument with its type,
   range, unit, default and doc: a group's settings under it, and for an op
-  choice its ops with what each is good for, whose settings `op_help` gives.
+  choice its ops with what each is good for, whose settings `op_help` gives. What it
+  says of `images`, `cache` and `progress` is the same for every op.
 
 Beside these, `OPS` is the ids in the registry's order. `op_info(op_id)` is a
-dict of an op's `id`, `title`, `doc`, `inputs`, `reads` and `defaults`, every
-setting at its default in the schema's order. `reads` is what a run at some
-settings reads, `DynOp::reads`: `photographs` is `"observed"` or `"all"` for
-an op that reads photographs, `sift_index` is `True` for one that reads the
-SIFT index, and the dict is empty for an op that reads nothing.
+dict of an op's `id`, `title`, `doc`, `inputs` and `defaults`, every
+setting at its default in the schema's order.
 `op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
 `run`, with only the settings the text gives, and checks them. Where one setting
@@ -736,10 +755,10 @@ that is an op, and a Click option for its help:
 | `--expand-track-views` | `expand_all_track_views` | the op's settings, `geometry.min_relative_zncc=0.5` | [expand-track-views-command.md](cli/reconstruction/xform/expand-track-views-command.md) |
 | `--prune-covered-observations` | `prune_covered_observations` | the op's settings, `ratio=3` | [prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md) |
 
-A step whose op reads photographs says so from `op_info`, and gets the run's
-photograph cache. A step whose op reads the SIFT index is given nothing for it: the
-run asks for the index of the images as the steps before left them, so after a
-step that removes images it is another index, which the run builds. The step prints
+Every such step gets the workspace cache of the `sfm xform` run, whichever op it runs
+([xform-command.md § "Photographs"](cli/reconstruction/xform/xform-command.md#photographs)).
+A step whose op reads the SIFT index asks that cache for the index of the images as the steps before left them, so after a
+step that removes images it is another index, which the step builds. The step prints
 `build SIFT features...` and `build SIFT index...` as each build starts, and a warning
 of the run as `Warning: ` and its text. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
@@ -780,8 +799,11 @@ taken. Every surface of the viewer goes through it:
   read refuses the run and names the image. The job runs the op with a region pool
   it makes for the call, and a `read regions` phase after the run notes how its
   reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
-  read photographs"). The SIFT index is the one the workspace has of the node's
-  images, which the job asks the node's workspace cache for on the worker, before the
+  read photographs"). The context of every run holds the node's workspace cache
+  (`AppState::workspace_cache`), the one that a look for the index and *Build Index
+  Files* use. The start takes a handle of it, which reads no file of the workspace. The
+  SIFT index is the one the workspace has of the node's
+  images, which the job asks that cache for on the worker, before the
   photographs, and which that builds where it is missing
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
   That is the answer `sfmtool.ops.run` gets for the same reconstruction. The start
@@ -966,7 +988,8 @@ every registered op's run at its default settings reads its declaration;
 that an op with both resources in an `Option` reads what its params switch on, runs without the
 resource they switch off, is handed only what it reads, and is refused by
 name for a switched-on resource its context lacks; that a context keeps a
-resource when another is added; that the op receives an open index of three
+resource when another is added; that a run is handed the cache of its context,
+whether or not it reads a resource; that the op receives an open index of three
 descriptors, written to a temporary directory, with the keypoints, and each
 of the two reasons for an absent index, none of which is a refusal; and that
 an op's answer names no resource its type does not declare and leaves out
@@ -996,6 +1019,9 @@ sentence, leaves a clean node clean and the selection where it was, and is taken
 back by one Undo; a cancelled run pushes no version; the selection
 follows the op's map from an input with a deleted point; a refusal is the op's
 reason; and an op that takes a track is refused by what it declares.
+[`tests/context.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/context.rs)
+beside it checks that a run's context holds the one cache the state keeps for the
+node's workspace, for an op that reads no file too.
 [`refusals/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/refusals/tests.rs)
 counts the checks behind the refusal: one for the same reconstruction and
 settings however often it is asked, and one more, with the answer it gives, after
@@ -1025,16 +1051,19 @@ checks what `run` gives and refuses, on Prune Covered Observations, and
 `op_info`, `op_help` and `parse_op_text`. On six points of the seoul_bull
 ground truth and the two ops that read photographs, it checks that a run gives
 one answer whether it reads the files itself, through the caller's cache, or is
-given the photographs; that an `OpRefusedError` is raised for each refusal and
+given the photographs; that runs on one cache decode each photograph once; that every
+op takes `images` or `cache` and refuses both together, also one that reads neither;
+that a `PhotographCache` as `cache` is a `TypeError` that names `WorkspaceCache`, and
+a cache of another workspace a `ValueError`; that an `OpRefusedError` is raised for each refusal and
 for no failure; that it decodes the photographs of the op's scope and no
-others, a deleted point's left out; that a missing file, one of another size, and
-`images` with `cache` are refused, and the settings and the reconstruction before
+others, a deleted point's left out; that a missing file and one of another size are
+refused, and the settings and the reconstruction before
 any file is read; and the phase and count of the read, and a cancel in it.
 [`test_op_functions_rust_bindings.py`](../tests/rust_bindings/ops/test_op_functions_rust_bindings.py)
 checks, for the function of every op, that it gives what `run` gives at the same
 settings and at the defaults, that its signature has the schema's settings and
-defaults and no name twice, that its docstring describes each argument, and that
-a refusal names the keyword. The
+defaults and no name twice, that its docstring describes each argument and says the
+same of the run's own arguments as every other, and that a refusal names the keyword. The
 two ops' own tests from Python are
 [`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 and

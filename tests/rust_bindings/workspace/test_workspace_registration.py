@@ -27,6 +27,7 @@ _EXPECTED_CLASSES = (
     "NamedImageLists",
     "NamedImageListMember",
     "NamedImageListSlice",
+    "WorkspaceCache",
 )
 
 _EXPECTED_CONSTANTS = (

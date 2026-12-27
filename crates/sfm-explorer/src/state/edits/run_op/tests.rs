@@ -17,6 +17,7 @@ use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{registry, PruneCoveredObservations};
 
+mod context;
 mod expand_all_track_views;
 mod refine_all_normals;
 

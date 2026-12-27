@@ -18,7 +18,8 @@ a new `sfmtool` workspace's `.sfm-workspace.json` and its one writer;
 `new_workspace_mipmap_options`, the `mipmap_options` object a new workspace
 records, and `read_mipmap_options`, which reads a workspace's object;
 `upgrade_workspace`, which brings a workspace's files to the
-current versions; and `PHOTOGRAPH_EXTENSIONS`, the extensions of a
+current versions; `WorkspaceCache`, which keeps what the ops read from a
+workspace's files for the next call; and `PHOTOGRAPH_EXTENSIONS`, the extensions of a
 photograph's file name.
 
 This module is the public home of the `sfmtool._sfmtool.workspace` bindings.

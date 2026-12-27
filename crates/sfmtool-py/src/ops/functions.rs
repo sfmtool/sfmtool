@@ -202,21 +202,19 @@ fn doc(py: Python<'_>, op: &dyn DynOp) -> PyResult<String> {
          runs on, which is not changed.",
     );
     write_fields(py, &mut out, 0, &op.params_schema())?;
-    let (images, cache) = match op.reads().photographs {
-        None => {
-            let unused = "not used, since the op reads no photograph.";
-            (unused, unused)
-        }
-        Some(_) => (
-            "the photographs, one decoded image per image of the reconstruction or an \
-             :class:`~sfmtool.patches.ImagePyramidSet`, for a caller that holds them; when \
-             ``None``, the run reads the files.",
-            "the :class:`~sfmtool.photographs.PhotographCache` the run reads the files through; \
-             when ``None``, one of its own.",
-        ),
-    };
-    write_wrapped(&mut out, 0, &format!("- ``images``: {images}"));
-    write_wrapped(&mut out, 0, &format!("- ``cache``: {cache}"));
+    write_wrapped(
+        &mut out,
+        0,
+        "- ``images``: the photographs, one decoded image per image of the reconstruction or an \
+         :class:`~sfmtool.patches.ImagePyramidSet`, for a caller that holds them; the run uses \
+         them in place of the photograph files, and builds no SIFT file.",
+    );
+    write_wrapped(
+        &mut out,
+        0,
+        "- ``cache``: the :class:`~sfmtool.workspace.WorkspaceCache` of the reconstruction's \
+         workspace, which the run reads files through; when ``None``, one of its own.",
+    );
     write_wrapped(
         &mut out,
         0,

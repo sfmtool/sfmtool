@@ -243,10 +243,8 @@ def render_inspect_strips(
             ]
         rows.append((labels, ref, strip_img))
 
-    paths = engine.photograph_paths()
-    if paths:
-        for line in photograph_cache_lines(cache, paths):
-            print(f"  --strips: {line}")
+    for line in photograph_cache_lines(cache):
+        print(f"  --strips: {line}")
     if skipped:
         print(f"  --strips: skipped {len(skipped)} point(s) with no observations")
     if not rows:

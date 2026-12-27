@@ -3,8 +3,6 @@
 
 """Convert a sift_files reconstruction to embedded_patches (photometric pipeline)."""
 
-from pathlib import Path
-
 import click
 
 from .._cli_utils import timed_command
@@ -312,10 +310,7 @@ def embed_patches_command(
             # 5 s how far the stage's kernel has got.
             progress=Progress(on_event=_StageEcho(click.echo)),
         )
-        for line in photograph_cache_lines(
-            cache,
-            [Path(recon.workspace_dir) / name for name in recon.image_names],
-        ):
+        for line in photograph_cache_lines(cache):
             click.echo(line)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)

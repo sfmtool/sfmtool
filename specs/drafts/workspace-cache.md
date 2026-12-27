@@ -20,8 +20,10 @@ Image* reads. The declarations would then go away.
 The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
-the index of its images, which it builds where it is missing. This draft proposes the
-rest, that ops receive the cache, and that the cluster patches join it.
+the index of its images, which it builds where it is missing. Every op's run receives
+the cache in its context ([ops.md](../ops.md)), and none reads through it yet. This draft
+proposes the rest, that ops load through the cache in place of their declarations, and
+that the cluster patches join it.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -479,11 +481,11 @@ what a run at given settings reads. These are all their uses outside
 | Use today | Replacement |
 |-----------|-------------|
 | The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asks `run_reads`, lists the images on the GUI thread, and has the worker decode them and read the keypoints before the run | The job gets the cache. The op lists and loads on the worker |
-| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads` and has three branches: nothing read, the index alone, and photographs | One branch, which passes the cache |
-| Python's [`op_info(...)["reads"]`](../../crates/sfmtool-py/src/ops.rs), from `reads` | Removed, or kept as text in the op's doc. See [below](#knowing-in-advance-what-an-op-reads) |
-| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) say whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op |
-| [`OpTransform`](../../src/sfmtool/xform/_op.py) takes `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passes the cache to steps with it | Every op step gets the cache |
-| Python tests that choose an op's arguments or expected reads by `op_info(...)["reads"]` | Pass the cache to every op |
+| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads`, and prepares from the cache what it names | It passes the cache alone |
+| Python's `op_info(...)["reads"]`, from `reads` | Removed. This is built |
+| The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) said whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op. This is built |
+| [`OpTransform`](../../src/sfmtool/xform/_op.py) took `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passed the cache to steps with it | Every op step gets the cache. This is built |
+| Python tests that chose an op's arguments or expected reads by `op_info(...)["reads"]` | Every op gets the same arguments. This is built |
 
 MCP has no use of its own, since its op tools go through the viewer's
 `start_op`.
@@ -612,12 +614,12 @@ silenced `Progress` keeps the cancellation. What was loaded stays in the cache.
 ### Knowing in advance what an op reads
 
 This is given up. After the change nothing outside an op says whether it reads
-photographs. Two things in the tree use that today: `op_info`, and the report
-`sfm xform` prints at the end, which it prints only when a step reads
-photographs. The report would be printed when the cache's `stats` show that a
-photograph was asked for. It also compares the count of decodes with the count
-of photographs the steps were to read, so `stats` would have to count the
-distinct photographs asked for.
+photographs. `op_info` no longer says it, and `sfm xform` prints its report of the
+photographs when the cache's `stats` show that one was asked for (`hits` or `misses`
+over 0). The report compares the count of whole decodes with `photographs_decoded`, the
+count of distinct photographs decoded whole, and not of those asked for: a photograph
+out of core is asked for and never decoded whole, so a count that held it would hide a
+photograph in core that was decoded twice.
 
 A pipeline runner would lose the same fact: with declarations it could find a
 missing photograph for its fifth step before the first runs. `apply_transforms`
@@ -634,19 +636,15 @@ photograph.
 
 Python's `images=` runs an op on arrays the caller decoded, and the tests of
 `sfmtool-ops` run on photographs made in memory. Neither has a file for a
-cache to load. The proposal is a constructor for a cache of supplied
-photographs:
-
-```rust
-/// A cache that answers `read_views` and `read_photograph` with `photographs`,
-/// one per image of the reconstruction in order, and reads no photograph file.
-pub fn with_photographs(workspace_dir: &Path, photographs: Vec<TiledPhotograph>) -> Self;
-```
+cache to load. `WorkspaceCache::with_photographs` makes a cache of supplied
+photographs for them
+([workspace-cache.md](../core/workspace/workspace-cache.md#photographs-that-are-not-files)).
 
 `PhotographCache::insert` is not enough. It exists for test fixtures, and once
 a supplied photograph's tiles are evicted, the cache decodes the file at that
-path. A cache of supplied photographs would build no `.sift` file and no index,
-since those are made from the files. The alternative is to remove `images=` from
+path. A cache of supplied photographs builds no `.sift` file and no index,
+since those are made from the files. `read_photograph`, when it is built, answers from
+the supplied photographs too. The alternative is to remove `images=` from
 `sfmtool.ops` and keep the constructor for tests.
 
 ## Identity and staleness
@@ -1630,8 +1628,8 @@ learn of reconstructions.
 |---------|-------|----------|
 | Viewer | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`, and per node what the last look for its index came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
 | MCP | the viewer's | the viewer's |
-| `sfmtool.ops` | `cache=`, a `PhotographCache`, or one of the run's own; each run makes a `WorkspaceCache` over it, which finds or builds the index | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds the index |
-| `sfm xform` | one `PhotographCache`, made for the first step that reads photographs; each step makes a `WorkspaceCache` over it | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache |
+| `sfmtool.ops` | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds or builds the index | the same |
+| `sfm xform` | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache | the same |
 | A pipeline runner | not built | one `WorkspaceCache` for all steps, in the shared context that [Pipelines](operations.md#pipelines) describes |
 
 **One cache per workspace.** Decided by the maintainer. Not chosen: one cache
@@ -1652,12 +1650,11 @@ way, from the [key](#the-key-of-the-cluster-patches) of the node's cluster
 patches. `AppState::sift_cache`, keyed by a node's image, could be a later kind of
 entry.
 
-**Python.** The class would be
-`WorkspaceCache(workspace_dir, photographs=None, build_missing=True)`.
+**Python.** The class is
+[`WorkspaceCache(workspace_dir, photographs=None, build_missing=True)`](../core/workspace/workspace-cache.md#python-binding).
 Bindings that are not ops, such as `embed_patches`, keep taking a
-`PhotographCache`. The op functions would take only the new class, since
-accepting both would be two interfaces for one thing. A script that passes
-`cache=PhotographCache()` to `sfmtool.ops` would have to change. A run finds
+`PhotographCache`. The op functions take only the new class, since
+accepting both would be two interfaces for one thing. A run finds
 the index itself, and a caller who wants none switches that source off in the
 op's settings.
 
@@ -1701,16 +1698,17 @@ Each step is one PR and leaves every surface working.
    missing is built, though ops still receive prepared resources. The one op that reads
    the index, Expand All Track Views, is in the viewer's slow queue whether it builds or
    not, so no queue changed. The menu entries stay.
-5. **The cache in the context.** Every surface passes a `WorkspaceCache` in
-   `OpContext` beside the resources it prepares, and
-   `Op::run` receives the context beside its resources. `sfm xform` passes the
-   cache to every op step, and its report and the docstrings of
-   `sfmtool.ops` stop depending on `reads`, which step 6 empties.
-   `op_info(...)["reads"]` is removed here too, since after step 6 it would say
-   that an op which reads photographs reads nothing. `cache=` of `sfmtool.ops`
-   takes the new class, and the constructor for supplied photographs is added
-   for `images=` and the tests of `sfmtool-ops`. No op reads through the cache
-   yet.
+5. **The cache in the context.** This is built, as [ops.md](../ops.md) and
+   [workspace-cache.md](../core/workspace/workspace-cache.md#photographs-that-are-not-files)
+   describe: every surface passes a `WorkspaceCache` in `OpContext` beside the resources it
+   prepares, and `Op::run` receives the context beside its resources. No op reads through
+   the cache yet. What was built differs from the sketches here in three points. `stats`
+   counts the distinct photographs decoded whole, and not those asked for
+   ([above](#knowing-in-advance-what-an-op-reads)). `with_photographs` refuses a
+   reconstruction whose count of images is not that of the photographs, and
+   `build_sift_index` on such a cache, with an error of its own each. `images=` and
+   `cache=` of `sfmtool.ops` are checked for every op, where an op that read no photograph
+   ignored them.
 6. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`, at its
    start. A test checks that the results equal the ones before.
@@ -1866,8 +1864,6 @@ What tests cover of the key, the directory and the look for a file is in
 - **Is a shared budget wanted from the start?** The proposal is separate
   budgets, reported together.
 - **Does `images=` stay on `sfmtool.ops`?**
-- **May `cache=` of `sfmtool.ops` stop accepting a `PhotographCache`?** The
-  proposal is a clean break.
 - **Does the switch to `sfmtool` features stay** as an edit of its own, and what
   does a step do for a reconstruction that records another tool?
 - **Is there still a way to build in advance in the viewer**, or is `sfm sift

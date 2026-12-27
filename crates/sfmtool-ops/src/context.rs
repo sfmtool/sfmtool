@@ -1,9 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! What a run reads besides its ports: the resources a caller prepares, the
-//! declaration of which of them an op reads, and the typed form an op's run
-//! takes them in.
+//! What a run reads besides its ports: the workspace's cache, the resources a
+//! caller prepares, the declaration of which of them an op reads, and the typed
+//! form an op's run takes them in.
 
 use std::fmt;
 
@@ -11,7 +11,7 @@ pub use sfmtool_core::bench::SiftIndexAbsent;
 use sfmtool_core::bench::SiftIndexSource;
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::workspace::cache::OpenSiftIndex;
+use sfmtool_core::workspace::cache::{OpenSiftIndex, WorkspaceCache};
 use sfmtool_core::EditedReconstruction;
 
 use crate::error::OpError;
@@ -66,20 +66,37 @@ impl<'a> From<&'a Result<OpenSiftIndex, SiftIndexAbsent>> for SiftIndex<'a> {
     }
 }
 
-/// The resources a caller prepared for a run. It starts with none, and each
+/// What a run reads besides its ports: the cache of the workspace, and the
+/// resources the caller prepared. It starts with no resource, and each
 /// `with_` method adds one, so a caller names only what the run reads
 /// ([`DynOp::run_reads`](crate::DynOp::run_reads), or
 /// [`DynOp::reads`](crate::DynOp::reads) for a run at any settings).
-#[derive(Clone, Copy, Default)]
+///
+/// An op's run is handed the context beside its resources. The resources in it
+/// are read only through [`Op::Resources`](crate::Op::Resources), so a run
+/// reads none that its op does not declare.
+#[derive(Clone, Copy)]
 pub struct OpContext<'a> {
+    /// The cache of the workspace of the reconstruction on the op's port. A
+    /// caller that holds the photographs decoded and has no files to read makes
+    /// one with [`WorkspaceCache::with_photographs`].
+    ///
+    /// No registered op reads through it: each reads the resources that the
+    /// caller prepared.
+    pub cache: &'a WorkspaceCache,
     photographs: Option<Photographs<'a>>,
     sift_index: Option<SiftIndex<'a>>,
 }
 
 impl<'a> OpContext<'a> {
-    /// A context with no resource, for an op that reads only its ports.
-    pub fn new() -> Self {
-        Self::default()
+    /// A context with `cache` and no resource, for an op that reads only its
+    /// ports.
+    pub fn new(cache: &'a WorkspaceCache) -> Self {
+        Self {
+            cache,
+            photographs: None,
+            sift_index: None,
+        }
     }
 
     /// The context with `photographs`.

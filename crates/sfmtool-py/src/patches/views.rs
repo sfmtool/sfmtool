@@ -136,6 +136,14 @@ impl PyramidSet {
             PyramidSet::Shared(a) => a,
         }
     }
+
+    /// The photographs, those of a shared set as clones, which copy no pixel.
+    pub(crate) fn into_vec(self) -> Vec<TiledPhotograph> {
+        match self {
+            PyramidSet::Owned(v) => v,
+            PyramidSet::Shared(a) => a.to_vec(),
+        }
+    }
 }
 
 /// The camera + pose inputs a patch kernel reads, materialized once per call from

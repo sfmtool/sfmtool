@@ -12,6 +12,7 @@ use sfmtool_core::reconstruction::prune_covered::{
 };
 use sfmtool_progress::Progress;
 
+use crate::context::OpContext;
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
 use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
@@ -62,6 +63,7 @@ impl Op for PruneCoveredObservations {
         inputs: ReconstructionInput,
         params: &PruneCoveredOptions,
         (): (),
+        _ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, PruneCoveredReport), OpError> {
         let (next, map, report) =

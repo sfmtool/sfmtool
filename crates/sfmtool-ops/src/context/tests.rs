@@ -5,6 +5,8 @@
 //! here, which have no port and report which resources their run was
 //! handed.
 
+use std::sync::LazyLock;
+
 use sfmtool_core::bench::{SiftIndexRows, SiftIndexSource};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{
@@ -51,6 +53,22 @@ struct Handed {
     descriptors: usize,
     /// The images whose keypoints it was handed, zero without an index.
     keypoint_images: usize,
+    /// The workspace of the cache in the context it was handed.
+    workspace: String,
+}
+
+/// The workspace of [`cache`].
+const WORKSPACE: &str = "a workspace";
+
+/// A cache of the workspace `workspace_dir` that holds no photograph.
+fn cache_at(workspace_dir: &str) -> WorkspaceCache {
+    WorkspaceCache::with_photographs(workspace_dir.as_ref(), Vec::new())
+}
+
+/// The cache of the contexts here.
+fn cache() -> &'static WorkspaceCache {
+    static CACHE: LazyLock<WorkspaceCache> = LazyLock::new(|| cache_at(WORKSPACE));
+    &CACHE
 }
 
 impl Handed {
@@ -69,6 +87,7 @@ impl Handed {
             sift_index: state.to_string(),
             descriptors,
             keypoint_images,
+            workspace: WORKSPACE.to_string(),
         }
     }
 }
@@ -139,10 +158,18 @@ macro_rules! sources_op {
                 _inputs: NoPorts,
                 _params: &SourcesOptions,
                 resources: Self::Resources<'_>,
+                ctx: &OpContext<'_>,
                 _progress: &Progress<'_>,
             ) -> Result<(NoPorts, Handed), OpError> {
                 let handed: fn(Self::Resources<'_>) -> Handed = $handed;
-                Ok((NoPorts, handed(resources)))
+                let workspace = ctx.cache.workspace_dir().display().to_string();
+                Ok((
+                    NoPorts,
+                    Handed {
+                        workspace,
+                        ..handed(resources)
+                    },
+                ))
             }
 
             fn text(_params: &SourcesOptions, _values: &Handed) -> OpText {
@@ -200,6 +227,7 @@ fn handed(op: &dyn DynOp, params: &Value, ctx: &OpContext<'_>) -> Result<Handed,
         sift_index: values["sift_index"].as_str().expect("a string").to_string(),
         descriptors: values["descriptors"].as_u64().expect("a count") as usize,
         keypoint_images: values["keypoint_images"].as_u64().expect("a count") as usize,
+        workspace: values["workspace"].as_str().expect("a string").to_string(),
     })
 }
 
@@ -259,9 +287,9 @@ fn a_run_is_refused_only_for_a_resource_it_reads() {
         pool: &pool,
     };
     let not_built = SiftIndex::Absent(SiftIndexAbsent::NotBuilt);
-    let empty = OpContext::new();
-    let with_photographs = OpContext::new().with_photographs(photographs);
-    let with_index = OpContext::new().with_sift_index(not_built);
+    let empty = OpContext::new(cache());
+    let with_photographs = OpContext::new(cache()).with_photographs(photographs);
+    let with_index = OpContext::new(cache()).with_sift_index(not_built);
     let run = |photographs, sift_index, ctx: &OpContext<'_>| {
         handed(&TwoSources, &params(photographs, sift_index), ctx)
     };
@@ -317,7 +345,7 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
     let rows = SiftIndexRows::in_order(&forest);
     let keypoints = vec![ImageKeypoints::default(); 2];
     let run = |sift_index| {
-        let ctx = OpContext::new().with_sift_index(sift_index);
+        let ctx = OpContext::new(cache()).with_sift_index(sift_index);
         handed(&TwoSources, &params(false, true), &ctx).expect("the run has what it reads")
     };
 
@@ -337,13 +365,14 @@ fn an_op_receives_the_sift_index_or_why_it_is_absent() {
     // The type that holds the index in every run declares it, and takes an
     // absent one too.
     assert_eq!(<SiftIndex<'_> as Resources<'_>>::READS, SIFT_INDEX);
-    let ctx = OpContext::new().with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFeatures));
+    let ctx =
+        OpContext::new(cache()).with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFeatures));
     assert!(matches!(
         SiftIndex::from_context(&ctx),
         Ok(SiftIndex::Absent(SiftIndexAbsent::NoFeatures))
     ));
     assert_eq!(
-        SiftIndex::from_context(&OpContext::new()).err(),
+        SiftIndex::from_context(&OpContext::new(cache())).err(),
         Some(missing(Resource::SiftIndex))
     );
 }
@@ -360,7 +389,7 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
         Ok(OpReads::NONE)
     );
     assert_eq!(
-        handed(&Nothing, &params(true, true), &OpContext::new()),
+        handed(&Nothing, &params(true, true), &OpContext::new(cache())),
         Ok(Handed::of(None, None))
     );
 
@@ -373,7 +402,11 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
         Ok(ALL_PHOTOGRAPHS)
     );
     assert_eq!(
-        handed(&AlwaysPhotographs, &params(false, false), &OpContext::new()),
+        handed(
+            &AlwaysPhotographs,
+            &params(false, false),
+            &OpContext::new(cache())
+        ),
         Err(missing(Resource::Photographs))
     );
     let pool = RegionPool::for_kernel_call();
@@ -381,7 +414,7 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
         images: &[],
         pool: &pool,
     };
-    let ctx = OpContext::new().with_photographs(photographs);
+    let ctx = OpContext::new(cache()).with_photographs(photographs);
     assert_eq!(
         handed(&AlwaysPhotographs, &params(false, false), &ctx),
         Ok(Handed::of(Some(photographs), None))
@@ -407,4 +440,16 @@ fn what_a_run_says_it_reads_cannot_widen_the_declaration() {
             sift_index: true,
         }
     );
+}
+
+/// A run is handed the caller's cache, whether or not it reads a resource, and
+/// adding a resource to a context keeps its cache.
+#[test]
+fn a_run_receives_the_cache_of_its_context() {
+    let other = cache_at("another workspace");
+    let ctx = OpContext::new(&other).with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt));
+    for sift_index in [false, true] {
+        let run = handed(&TwoSources, &params(false, sift_index), &ctx).expect("it runs");
+        assert_eq!(run.workspace, "another workspace");
+    }
 }

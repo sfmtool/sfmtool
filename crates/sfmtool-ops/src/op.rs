@@ -6,7 +6,7 @@
 use sfmtool_params::{first_sentence, Params, Values};
 use sfmtool_progress::Progress;
 
-use crate::context::{OpReads, Resources};
+use crate::context::{OpContext, OpReads, Resources};
 use crate::error::OpError;
 use crate::port::{Inputs, Outputs};
 use crate::text::OpText;
@@ -102,7 +102,8 @@ pub trait Op: Send + Sync + 'static {
         <Self::Resources<'static> as Resources<'static>>::READS
     }
 
-    /// Runs the op.
+    /// Runs the op on `inputs`, with the `resources` it declares and the
+    /// caller's context `ctx`, which holds the workspace's cache.
     ///
     /// # Errors
     ///
@@ -112,6 +113,7 @@ pub trait Op: Send + Sync + 'static {
         inputs: Self::Inputs,
         params: &Self::Params,
         resources: Self::Resources<'_>,
+        ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(Self::Outputs, Self::Values), OpError>;
 

@@ -50,7 +50,7 @@ def _refine(value=""):
 def test_parse_without_keys_is_the_masked_plane(param):
     transform = _refine(param)
     assert transform.params == {"normal": {"op": "masked_plane_normal", "params": {}}}
-    assert transform.reads_photographs
+    assert transform.takes_workspace_cache
     assert transform.description() == "Refine all normals (masked_plane_normal)"
 
 
