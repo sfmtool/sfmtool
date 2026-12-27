@@ -6171,7 +6171,8 @@ version"). The sentence carries the counts of the op's values: the observations
 added, the points that gained one out of the points searched, the candidates,
 what each source added or why the SIFT index was not asked, how many of the
 added the geometry moved, how far, and how many images it refused at the edge
-of its search, and the points skipped by reason. The reply's `values` has them
+of its search, how many the descriptor search moved and how far, and the points
+skipped by reason. The reply's `values` has them
 by name, and `get_op_values` gives what became of each point. A run that adds
 no observation makes a version that holds the same reconstruction, and answers
 `changed: false` with the same sentence. What § "`prune_covered_observations`"
@@ -6247,6 +6248,7 @@ of the op's values schema:
               "added_by_geometry": 40, "added_by_sift_index": 0, "added_by_both": 0,
               "source_disagreements": 0,
               "added_moved": 9, "largest_move_px": 2.4, "refused_at_edge": 12,
+              "added_sift_index_moved": 1, "largest_sift_index_move_px": 3.1,
               "sift_index_skipped": "no_file",   // the node holds no SIFT index
               "skipped": { "no_observations": 0, "no_patch_frame": 0, /* … */ } } }
 ```
@@ -7194,7 +7196,13 @@ The counts are `null` when nothing is open.
 track**, beside the pixel and the point, and the only one that proposes several
 at once: it asks that index which photographs hold the patch around one
 observation and seeds a candidate in each by the affine warp the index
-recovered. It names its `observation`, because the patch it searches from is one
+recovered. At the track stage it then looks for the patch in each of those
+photographs and moves the candidate onto it. Where the warp's place is within
+`max_shift_px` of the patch's projection, it looks that far around the
+projection. Where it is not, or that finds nothing, it looks around the warp's
+place. A candidate found from neither stays at the warp's place. The
+sentence it reports says how many moved, how far, and how many were not found.
+It names its `observation`, because the patch it searches from is one
 sighting's and not the track's; an image the track already names is left alone
 whatever its verdict, and how many those were is in the sentence it reports.
 

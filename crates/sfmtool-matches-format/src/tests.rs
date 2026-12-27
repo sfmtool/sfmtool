@@ -2039,6 +2039,24 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
     }
 }
 
+/// The largest `u32` version, and versions too large for a `u32`, are refused
+/// as unsupported, naming the version the file gives.
+#[test]
+fn a_version_at_or_beyond_the_largest_u32_is_refused_by_its_own_number() {
+    for version in [u64::from(u32::MAX), 1 << 32, u64::MAX] {
+        let metadata = serde_json::json!({ "version": version });
+        match crate::read::parse_metadata(metadata, std::path::Path::new("far.matches")) {
+            Err(MatchesError::InvalidFormat(message)) => assert_eq!(
+                message,
+                format!(
+                    "unsupported .matches format version {version} (this build reads versions 10 to 10)"
+                )
+            ),
+            other => panic!("version {version} gave {other:?}"),
+        }
+    }
+}
+
 /// A current file's `metadata.json` holds both backbone flags; one without
 /// either is refused by every reader and by `verify_matches`, though a value
 /// built in memory may leave them out.

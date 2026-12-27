@@ -1391,6 +1391,9 @@ class TestTheDescriptorSearch:
             "constellation",
             "added",
             "already_in_track",
+            "moved",
+            "largest_move_px",
+            "not_found",
             "sentence",
             "matches",
         }
@@ -1399,6 +1402,10 @@ class TestTheDescriptorSearch:
         assert report["image"] == image
         assert report["constellation"] > 0
         assert report["sentence"].startswith("Searched from observation 0 of")
+        # Given no photographs, it looks for the patch in none.
+        assert (report["moved"], report["not_found"]) == (0, 0)
+        assert report["largest_move_px"] == 0
+        assert all(m["placement"] is None for m in report["matches"])
         # The searched image is never added by its own search.
         assert all(m["image"] != image for m in report["matches"])
         assert report["added"] + report["already_in_track"] == len(report["matches"])
@@ -1433,6 +1440,59 @@ class TestTheDescriptorSearch:
                 np.testing.assert_allclose(
                     added["cluster"]["seed_position"], match["pixel"], atol=1e-9
                 )
+
+    def test_with_the_photographs_each_candidate_is_put_where_it_is_found(
+        self, edited, images, sift_index, long_track_point
+    ):
+        """The query's candidates are the ones of a call with no photographs;
+        each stands where its photograph shows the patch, or, not found,
+        where the warp puts it, and the report's counts are over them."""
+        forest, keypoints = sift_index
+        # Three of the track's observations, so the search has images to add.
+        bench, track = create_track(Bench(), edited, long_track_point)
+        rest = list(range(3, track.observation_count))
+        bench, _ = split(bench, edited, bench.labels[0], rest)
+        track = bench.track(bench.labels[0])
+        xy, affine = keypoints[track.observations[0]["image"]]
+
+        def search(**kwargs):
+            return bench_module.search_descriptors(
+                track, 0, xy, affine, forest, radius_px=40.0, min_inliers=6, **kwargs
+            )
+
+        _, queried = search()
+        progress = Progress()
+        grown, report = search(edited=edited, images=images, progress=progress)
+        assert [p.name for p in progress.collected().phases()] == [
+            "query index",
+            "place candidates",
+        ]
+        assert [m["pixel"] for m in report["matches"]] == [
+            m["pixel"] for m in queried["matches"]
+        ]
+        added = [m for m in report["matches"] if m["found"] == "added"]
+        found = [m for m in added if m["placement"]["found"]]
+        assert found, "test setup: the search finds none"
+        for match in added:
+            row = grown.observations[match["observation"]]
+            at = match["placement"].get("pixel", match["pixel"])
+            np.testing.assert_allclose(row["track"]["keypoint"], at, atol=1e-3)
+        reach = track.thresholds["max_shift_px"]
+        assert {m["placement"]["start"] for m in found} <= {"projection", "warp"}
+        # From the projection, up to the reach away on each side of it.
+        assert all(0 <= m["placement"]["moved_px"] <= 2 * reach for m in found)
+        assert report["not_found"] == len(added) - len(found)
+        assert report["moved"] == sum(m["placement"]["moved_px"] >= 0.5 for m in found)
+        assert report["largest_move_px"] == max(
+            m["placement"]["moved_px"] for m in found
+        )
+        for before, after in zip(track.observations, grown.observations):
+            np.testing.assert_equal(after, before)
+
+        with pytest.raises(ValueError, match="edited and images go together"):
+            search(edited=edited)
+        with pytest.raises(ValueError, match="edited and images go together"):
+            search(images=images)
 
     def test_a_bar_no_image_reaches_leaves_the_track_alone(
         self, edited, sift_index, long_track_point

@@ -26,22 +26,22 @@ use crate::patch::view_selection::{select_patch_views, CandidatePlacement, ViewS
 use crate::patch::{PatchInputError, PatchKernelError};
 
 /// The patch's half-extent: 12.5 px in a view facing the plane.
-const HALF: f64 = 0.25;
+pub(super) const HALF: f64 = 0.25;
 
 /// The image the track does not observe, whose pose the tests turn.
-const CANDIDATE: usize = 3;
+pub(super) const CANDIDATE: usize = 3;
 
 /// The cameras' focal length, which turns an angle into px.
-const FOCAL: f64 = 200.0;
+pub(super) const FOCAL: f64 = 200.0;
 
 /// The plane's normal, toward the cameras.
-fn normal() -> Vector3<f64> {
+pub(super) fn normal() -> Vector3<f64> {
     Vector3::new(0.0, 0.0, -1.0)
 }
 
 /// The plane seen by four cameras, the fourth one's photograph with grain of
 /// `noise` grey levels where the others' have 2.
-fn four_cameras(noise: f64) -> Scene {
+pub(super) fn four_cameras(noise: f64) -> Scene {
     let centers = centres(normal(), 25.0, &[0.0, 90.0, 180.0, 270.0], DISTANCE);
     let clean = plane(normal(), 30.0, 2.0);
     let noisy = plane(normal(), 30.0, noise);
@@ -57,7 +57,7 @@ fn four_cameras(noise: f64) -> Scene {
 
 /// The track of one point at [`WORLD`] that images 0, 1 and 2 of `scene`
 /// observe, on a patch that lies in the plane.
-fn observed(scene: &Scene) -> (EditedReconstruction, EditableTrack) {
+pub(super) fn observed(scene: &Scene) -> (EditedReconstruction, EditableTrack) {
     let patch = OrientedPatch::from_center_normal(
         WORLD,
         normal(),
@@ -67,7 +67,7 @@ fn observed(scene: &Scene) -> (EditedReconstruction, EditableTrack) {
     track_on(scene, WORLD, 1.0, &patch)
 }
 
-fn track_on(
+pub(super) fn track_on(
     scene: &Scene,
     coordinate: Point3<f64>,
     w: f64,
@@ -131,7 +131,7 @@ fn scores_at_projection(scene: &Scene, track: &EditableTrack) -> (Vec<u32>, Vec<
     )
 }
 
-fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(super) fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 

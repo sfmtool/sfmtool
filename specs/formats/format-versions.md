@@ -39,7 +39,10 @@ ones, which its refusal names ([Dropping a version](#dropping-a-version)):
 `.sift`, and `CAMRIG_OLDEST_READ_VERSION` and
 `CAMRIG_LAST_RELEASE_READING_OLDER_VERSIONS` for `.camrig`. `.kdf` holds
 `KDF_OLDEST_READ_VERSION` alone, since no release has read a `.kdf` version
-below it. `.sfmr-patch.json` has had one version, so it holds neither.
+below it. `.sfmr-patch.json` has had one version, so it holds neither. Every
+format crate compares a file's version with its constants through one function,
+`check_read_version`
+([archive-io-crate.md § Versions a reader reads](archive-io-crate.md#versions-a-reader-reads)).
 
 The `.sfmr` readers stop at version 16, the `.matches` readers at version 10
 and the `.sift` and `.camrig` readers at version 2, the versions sfmtool 0.4

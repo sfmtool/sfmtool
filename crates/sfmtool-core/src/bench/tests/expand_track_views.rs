@@ -895,14 +895,14 @@ fn the_index_alone_adds_the_views_the_evaluation_takes_in() {
     );
 
     // The point's own observations sit where they sat, and each added one
-    // where the image's warp carried the reference observation, within a
-    // pixel of the point's projection.
+    // where the photograph shows the patch, which with the poses right is the
+    // patch centre's projection.
     for image in [0, 1] {
         assert_eq!(keypoint_in(&out, 0, image), keypoint_in(&recon, 0, image));
     }
     for image in [2, FIFTH] {
         let off = off_projection(scene, &out, 0, image);
-        assert!(off < 1.0, "image {image} is {off} px off");
+        assert!(off < 0.3, "image {image} is {off} px off");
     }
     let (before, after) = (record_of(&recon, 0), record_of(&out, 0));
     assert_eq!(after.point.position, before.point.position);
@@ -961,6 +961,35 @@ fn the_index_s_rows_are_read_as_the_images_of_the_same_names() {
 }
 
 #[test]
+fn the_index_s_candidate_is_added_where_the_photograph_shows_the_patch() {
+    // The index's keypoints of image 2 are 4 px from where the image shows
+    // them, so its warp puts the patch that far off, and the observation is
+    // added on the patch.
+    let scene = scene();
+    let recon = point_value(scene);
+    let index = five_view_index(Some((2, 4.0)));
+    let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(false, true));
+    assert_eq!(by_source(&report, 0), (0, 2, 0, 0));
+    let off = off_projection(scene, &out, 0, 2);
+    assert!(off < 0.3, "{off} px off");
+    assert_eq!((report.added_moved, report.added_sift_index_moved), (0, 1));
+    let moved = report.largest_sift_index_move_px;
+    assert!((3.0..5.0).contains(&moved), "moved {moved} texels");
+    assert_eq!(
+        report.sift_index_placement_text(),
+        Some(format!("1 moved {moved:.1} texels"))
+    );
+
+    // The geometry finds the same place from the same start, so with both
+    // sources the image has the geometry's candidate alone, and nothing of
+    // the index's own is added.
+    let (both, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
+    assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
+    assert_eq!(report.added_sift_index_moved, 0);
+    assert!(off_projection(scene, &both, 0, 2) < 0.3);
+}
+
+#[test]
 fn an_image_both_sources_propose_is_added_at_the_index_s_place_where_only_that_place_holds() {
     // The fifth camera's pose is wrong by 16 px. At bars of zero the
     // geometry admits the fifth image at the best match within 6 texels of
@@ -1001,10 +1030,9 @@ fn both_sources_add_what_either_finds_and_count_what_they_agree_on() {
     let (out, report) = expand_with(scene, &recon, Ok(&index), &sources(true, true));
     assert_eq!(searched(&report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
-    // An image both propose has a candidate at each source's place. Here
-    // the two places are within a tenth of a pixel and score alike, and the
-    // one taken in is the geometry's, the earlier row: the record is the one
-    // a run of the geometry alone writes.
+    // The index's search starts from the projection too, so it finds the
+    // geometry's places, and the record is the one a run of the geometry alone
+    // writes.
     let (alone, alone_report) = expand_with(scene, &recon, Ok(&index), &sources(true, false));
     assert_eq!(searched(&alone_report, 0), (2, 2, vec![2, FIFTH]));
     assert_eq!(by_source(&alone_report, 0), (2, 0, 0, 0));
@@ -1078,6 +1106,30 @@ fn the_sources_are_apart_by_the_projection_and_not_by_the_place_the_geometry_fou
     let index = five_view_index(Some((FIFTH as usize, 38.0 * past.signum())));
     let (_, report) = expand_with(&turned, &recon, Ok(&index), &sources(true, true));
     assert_eq!(by_source(&report, 0), (1, 0, 1, 1));
+}
+
+#[test]
+fn the_sources_are_apart_by_the_place_the_index_s_search_found_and_not_by_its_warp() {
+    // The fifth camera is turned by 38 px, and the index's keypoints there are
+    // planted 4 px past the patch, away from its projection: the warp's pixel
+    // is 42 px from the projection, over the 40 px the sources may be apart,
+    // and the patch, which the search finds from that pixel, is 38 px from
+    // it. At bars of zero the geometry proposes the image too.
+    let mut turned = five_views();
+    turned.misplace_camera(FIFTH as usize, 0.1877, 0.0);
+    let past = scene().project(FIFTH as usize, WORLD)[0] - turned.project(FIFTH as usize, WORLD)[0];
+    assert!((37.5..38.5).contains(&past.abs()), "{past}");
+    let recon = point_value(&turned);
+    let index = five_view_index(Some((FIFTH as usize, 4.0 * past.signum())));
+    let mut options = sources(true, true);
+    options.geometry.min_relative_zncc = 0.0;
+    options.geometry.min_relative_zncc_long_move = 0.0;
+    let (out, report) = expand_with(&turned, &recon, Ok(&index), &options);
+    // The fifth image is added at the index's place, and counts as both's.
+    assert_eq!(by_source(&report, 0), (0, 0, 2, 0));
+    let off = off_projection(&turned, &out, 0, FIFTH);
+    assert!((37.5..38.5).contains(&off), "the fifth is {off} px off");
+    assert_eq!(report.added_sift_index_moved, 1);
 }
 
 #[test]
@@ -1315,7 +1367,7 @@ const SEAM_LEFT_PX: f64 = 2.0;
 
 /// How far right of where the first panorama shows them [`seam_index`]
 /// plants its keypoints, in px.
-const SEAM_SHIFT_PX: f64 = 5.0;
+const SEAM_SHIFT_PX: f64 = 20.0;
 
 /// Three full panoramas with the textured plane straight behind them, and a
 /// point of the plane. The first camera's seam, where its photograph's left
@@ -1349,12 +1401,15 @@ fn seam_index(scene: &Scene, at: Point3<f64>) -> PlantedIndex {
 fn places_a_few_pixels_apart_across_a_panorama_s_seam_agree() {
     // The point is observed by the second and third panoramas. The geometry
     // finds the first at the point's projection, 2 px inside the
-    // photograph's right edge. The index's keypoints are planted 5 px on,
-    // and the warp fitted to them carries the observation to about 2.5 px
-    // inside the left edge. The two places are about 4.5 px apart the
-    // shorter way round the panorama, as a reprojection error is measured,
-    // and about 1019.5 px apart as a plain difference of pixels, which is
-    // over the 40 px the sources may be apart and agree.
+    // photograph's right edge. The index's keypoints are planted 20 px on,
+    // and the warp fitted to them carries the observation to about 17.5 px
+    // inside the left edge. That is 23 texels from the projection, so the
+    // index's search starts there, and with a reach of 6 texels the best
+    // match it finds, about 13 px inside the left edge, is across the seam
+    // too. The two places are about 15 px apart the shorter way round the
+    // panorama, as a reprojection error is measured, and about 1009 px apart
+    // as a plain difference of pixels, which is over the 40 px the sources may
+    // be apart and agree.
     let (scene, at) = seam_scene();
     let projection = scene.project(0, at);
     let left_of_seam = f64::from(PANORAMA_W) - projection[0];

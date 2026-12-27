@@ -19,6 +19,8 @@ the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
 the image-name rule in
 [sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs),
+the version check in
+[sfmtool-archive-io/src/read_version.rs](../../crates/sfmtool-archive-io/src/read_version.rs),
 the sensor-pose rule in
 [sfmtool-archive-io/src/sensor_pose.rs](../../crates/sfmtool-archive-io/src/sensor_pose.rs),
 and the conversion of older files' cameras in
@@ -34,8 +36,8 @@ The five archive format crates
 writers and verifiers on them. The sixth,
 [sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes one
 JSON text rather than an archive and uses `validate_image_name`,
-`write_atomically` and `parse_hash`. Two other crates use only the hashing
-functions. `sfmtool-core`'s in-memory reconstruction hash in
+`write_atomically`, `parse_hash` and `check_read_version`. Two other crates use
+only the hashing functions. `sfmtool-core`'s in-memory reconstruction hash in
 [reconstruction/edited.rs](../../crates/sfmtool-core/src/reconstruction/edited.rs)
 calls `format_hash` so it spells a digest the way the files do, and both
 `sfmtool-core` and `sfm-explorer` call `parse_hash_bytes` to compare a `.sift`
@@ -307,6 +309,48 @@ writes. Both borrow an array in standard layout, which is every array a reader
 builds and nearly every one a caller does, and copy only the others, so a
 standard-layout write costs nothing extra. They are here because the `.sift`,
 `.sfmr`, `.matches` and `.camrig` writers all need them.
+
+### Versions a reader reads
+
+Each of the six formats has a current version and an oldest version read
+([format-versions.md § Where the versions are](format-versions.md#where-the-versions-are)),
+and every reader and verifier checks a file's version against them with one
+function:
+
+```rust
+/// Check that a reader whose oldest version read is `OLDEST` and whose current
+/// version is `CURRENT` reads a file of `version`.
+pub fn check_read_version<const OLDEST: u32, const CURRENT: u32>(version: u64)
+    -> Result<(), VersionRefusal>;
+
+pub enum VersionRefusal {
+    NoLongerRead { version: u32 },  // from 1 to OLDEST - 1
+    Unsupported,                    // 0, or above CURRENT
+}
+
+// The two messages that `.sfmr`, `.matches`, `.sift` and `.camrig` word alike.
+// `format` is the extension, such as ".sfmr".
+pub fn unsupported_version_message(format: &str, version: u64, oldest: u32, current: u32)
+    -> String;
+pub fn version_no_longer_read_message(path: &Path, format: &str, version: u32, oldest: u32,
+    last_release: &str) -> String;
+```
+
+The two bounds are const parameters because each is a constant of a format
+crate: one whose constants break `1 <= OLDEST <= CURRENT` does not compile
+(`cargo build` and `cargo test` report it; `cargo check` does not). The version
+is a `u64`, as a JSON number is read, so a version from 2^32 to 2^64 - 1, too
+large for the `u32` a format holds, is refused as unsupported, by its own
+number.
+
+The function returns a reason and not an error, because the formats differ in
+what they do with it. `.sfmr`, `.matches`, `.sift` and `.camrig` return
+`VersionNoLongerRead` for the first reason and `InvalidFormat` for the second,
+with the messages above. `CamRigMetadata::validate`, which checks a value that
+has no file to name, gives the unsupported message for both. `.kdf` gives one
+message of its own for both, which says to rebuild the index, since no release
+has read a `.kdf` version below its oldest version read. `.sfmr-patch.json` has
+one version, which its message names alone.
 
 ### Image name order
 
@@ -740,6 +784,12 @@ tests, including, for the `.sift`, `.sfmr` and `.matches` writers, a value whose
 arrays are all out of standard layout, which must write the same section hashes
 as its standard-layout twin.
 
+[read_version/tests.rs](../../crates/sfmtool-archive-io/src/read_version/tests.rs)
+checks a version on each side of each edge of the versions read, and versions
+beyond `u32`, and two doc tests check that bounds out of order, and an oldest
+version of 0, do not compile. Each format crate's tests check the whole refusal
+its own readers give, with its own versions in it.
+
 [stored_camera/tests.rs](../../crates/sfmtool-archive-io/src/stored_camera/tests.rs)
 checks that only the exact former name is converted, that a panorama is
 converted within the tolerance and refused beyond it, and that a list holding a
@@ -759,7 +809,9 @@ checks each rule on a camera's parameters, over every model in the table.
   (`resolve_workspace_dir`) is here for the same reason: every format that
   records a workspace resolves it the same way. So is the image-name rule
   (`validate_image_name`): every format that stores image names refuses the
-  same ones.
+  same ones. So is the comparison of a file's version with the versions a
+  reader reads (`check_read_version`), which each format crate calls with its
+  own constants.
 - **No verification.** Recomputing and comparing digests is each format crate's
   `verify_*` function, since only the format knows its sections and its
   structural constraints.

@@ -399,6 +399,10 @@ fn test_read_rejects_unsupported_versions() {
         (SIFT_FORMAT_VERSION + 1, "sift_test_future_version"),
     ] {
         let (_dir, path) = write_with_version(version, name);
+        let expected = format!(
+            "Invalid format: unsupported .sift format version {version} (this build reads \
+             versions 2 to 2)"
+        );
         for result in [
             read_sift(&path, &Progress::none()).err(),
             read_sift_partial(&path, 2, &Progress::none()).err(),
@@ -410,18 +414,32 @@ fn test_read_rejects_unsupported_versions() {
             read_sift_metadata(&path).err(),
         ] {
             let err = result.unwrap_or_else(|| panic!("version {version} must be rejected"));
-            let msg = err.to_string();
-            assert!(
-                msg.contains("unsupported .sift format version"),
-                "unexpected error: {msg}"
-            );
+            assert!(matches!(err, SiftError::InvalidFormat(_)), "{err:?}");
+            assert_eq!(err.to_string(), expected);
         }
 
         // The hashes are consistent, so the version is the only error.
         let (ok, errors) = verify_sift(&path, &Progress::none()).unwrap();
         assert!(!ok, "version {version} must fail verification");
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].contains("unsupported .sift format version"));
+        assert_eq!(errors, [expected]);
+    }
+}
+
+/// The largest `u32` version, and versions too large for a `u32`, are refused
+/// as unsupported, naming the version the file gives.
+#[test]
+fn a_version_at_or_beyond_the_largest_u32_is_refused_by_its_own_number() {
+    for version in [u64::from(u32::MAX), 1 << 32, u64::MAX] {
+        let metadata = serde_json::json!({ "version": version });
+        match crate::read::parse_metadata(metadata, std::path::Path::new("far.sift")) {
+            Err(SiftError::InvalidFormat(message)) => assert_eq!(
+                message,
+                format!(
+                    "unsupported .sift format version {version} (this build reads versions 2 to 2)"
+                )
+            ),
+            other => panic!("version {version} gave {other:?}"),
+        }
     }
 }
 

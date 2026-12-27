@@ -199,10 +199,15 @@ fn a_point_at_infinity_round_trips_and_holds_no_height() {
 #[test]
 fn another_format_or_version_is_refused() {
     let data = sample();
-    let text = edited_text(&data, |v| v["version"] = 2.into());
-    assert!(invalid(&text).contains("unsupported .sfmr-patch.json format version 2"));
-    let text = edited_text(&data, |v| v["version"] = 0.into());
-    assert!(invalid(&text).contains("version 0"));
+    for version in [0, 2, u64::from(u32::MAX), 1 << 32] {
+        let text = edited_text(&data, |v| v["version"] = version.into());
+        assert_eq!(
+            invalid(&text),
+            format!(
+                "unsupported .sfmr-patch.json format version {version} (this build reads version 1)"
+            )
+        );
+    }
     let text = edited_text(&data, |v| v["format"] = "sfmr".into());
     assert!(invalid(&text).contains("not \"sfmr-patch\""));
     let text = edited_text(&data, |v| {

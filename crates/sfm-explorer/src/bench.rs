@@ -40,7 +40,7 @@ use std::time::Instant;
 use sfmtool_core::bench::{
     self, Bench, BenchItem, ClusterSeed, CreateTrackOptions, EditableTrack, EvaluateOptions,
     FitOptions, GeometrySearchOptions, ImageDeletion, ItemId, NormalEstimate, Observation,
-    ObservationSeed, Provenance, SearchOptions, Stage, StageKind, Thresholds, Verdict,
+    ObservationSeed, Provenance, SearchError, SearchOptions, Stage, StageKind, Thresholds, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::ImageKeypoints;
@@ -223,6 +223,10 @@ pub(crate) fn verdict_color(verdict: Verdict) -> egui::Color32 {
 /// homography about the patch centre and the term it drops grows with the patch
 /// (`specs/core/features/kdf-constellation-query.md`).
 const SEARCH_TARGET_FEATURES: usize = 50;
+
+/// How a descriptor search divides its bar between the index query, the decode
+/// of the photographs its candidates are placed in, and the placement.
+const QUERY_DECODE_AND_PLACE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// Where a seed's position and shape come from.
 ///
@@ -2552,13 +2556,14 @@ impl AppState {
     /// whose hits agree on a warp are found, and each one the track does not
     /// already name becomes a candidate seeded by that warp
     /// (`specs/core/bench/editable-track.md` § "Searching the SIFT
-    /// index").
+    /// index"). At the track stage each is then looked for in its photograph
+    /// and put where the patch is found.
     ///
     /// **What the track, the index and the `.sift` file decide is decided
     /// here**, in the caller's own hand: no index open, an observation with no
     /// place in its photograph, an image whose keypoints cannot be read. The
-    /// worker is left with the forest reads, which are the part that can take a
-    /// while.
+    /// worker is left with the forest reads, and the decode and the searches of
+    /// the photographs they find, which are the parts that can take a while.
     ///
     /// `radius_px` is the constellation's radius in the searched image's own
     /// pixels; `None` takes the radius that holds about fifty of that image's
@@ -2748,7 +2753,10 @@ impl AppState {
     /// reading of the same file per gesture would be a second cache. What
     /// crosses to the worker is that keypoint set, a clone of the track, and a
     /// clone of the handles on the forest and its rows -- the forest owns its own
-    /// query pool and block cache, so the clone is a handle and not a copy.
+    /// query pool and block cache, so the clone is a handle and not a copy. For
+    /// the placement it is also handed the node's value and where each
+    /// photograph is to come from, and it decodes the ones the index's answer
+    /// calls for.
     pub(crate) fn bench_search_job(
         &mut self,
         id: ReconId,
@@ -2781,19 +2789,57 @@ impl AppState {
             ..SearchOptions::default()
         };
         let track = (*track).clone();
+        // Which photographs the placement reads is known once the index has
+        // answered, so the worker is handed where every one is to come from.
+        let node = self
+            .node(id)
+            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+        let edited = node.edited().clone();
+        let every_image: Vec<usize> = (0..node.recon().image_count()).collect();
+        let sources = self.view_sources_for(id, &every_image)?;
         let label = label.to_string();
         Ok(Box::new(move |progress| {
-            match bench::search_descriptors(
+            let [p_query, p_decode, p_place] = progress.split(QUERY_DECODE_AND_PLACE);
+            let stopped = |e: SearchError| match e {
+                SearchError::Cancelled => Finished::Cancelled,
+                e => Finished::Failed(format!("Cannot search {label}: {e}")),
+            };
+            let searched = bench::search_descriptors(
                 &track,
                 observation,
                 &keypoints,
                 &index.forest,
                 &index.rows,
                 &options,
-                progress,
-            ) {
-                Err(sfmtool_core::bench::SearchError::Cancelled) => Finished::Cancelled,
-                Err(e) => Finished::Failed(format!("Cannot search {label}: {e}")),
+                &p_query,
+            );
+            let (grown, report) = match searched {
+                Ok(searched) => searched,
+                Err(e) => return stopped(e),
+            };
+            let images = bench::search_placement_images(&grown, &report);
+            let placed = if images.is_empty() {
+                Ok((grown, report))
+            } else {
+                let decoded = match sources.only(&images).decode(&p_decode) {
+                    Ok(decoded) => decoded,
+                    Err(_) if progress.is_cancelled() => return Finished::Cancelled,
+                    Err(e) => return Finished::Failed(format!("Cannot search {label}: {e}")),
+                };
+                let pool = RegionPool::for_kernel_call();
+                let placed = bench::place_search_candidates(
+                    &grown,
+                    &report,
+                    &edited,
+                    &decoded.views(),
+                    &pool,
+                    &p_place,
+                );
+                note_region_reads(&p_place, &pool);
+                placed
+            };
+            match placed {
+                Err(e) => stopped(e),
                 Ok((grown, report)) => Finished::BenchTrack {
                     // The report is one sentence and it is the whole of what
                     // the step did, so the version wears it as its label and

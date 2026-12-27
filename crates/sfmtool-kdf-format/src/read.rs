@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
-use sfmtool_archive_io::{format_hash, parse_hash};
+use sfmtool_archive_io::{check_read_version, format_hash, parse_hash};
 use sfmtool_progress::Progress;
 use xxhash_rust::xxh3::{xxh3_128, Xxh3};
 use zip::ZipArchive;
@@ -1392,13 +1392,14 @@ fn central_directory_entry_count(mut file: std::fs::File, start: u64) -> Result<
 pub(crate) fn parse_metadata_of_a_read_version(raw: &[u8]) -> Result<Metadata, KdfError> {
     let value: serde_json::Value = serde_json::from_slice(raw)?;
     if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
-        let read = u64::from(KDF_OLDEST_READ_VERSION)..=u64::from(KDF_FORMAT_VERSION);
-        if !read.contains(&version) {
-            return Err(KdfError::InvalidFormat(format!(
-                "this is a version {version} index and this build reads versions \
-                 {KDF_OLDEST_READ_VERSION} to {KDF_FORMAT_VERSION}; rebuild the index"
-            )));
-        }
+        check_read_version::<KDF_OLDEST_READ_VERSION, KDF_FORMAT_VERSION>(version).map_err(
+            |_| {
+                KdfError::InvalidFormat(format!(
+                    "this is a version {version} index and this build reads versions \
+                     {KDF_OLDEST_READ_VERSION} to {KDF_FORMAT_VERSION}; rebuild the index"
+                ))
+            },
+        )?;
     }
     Ok(serde_json::from_value(value)?)
 }

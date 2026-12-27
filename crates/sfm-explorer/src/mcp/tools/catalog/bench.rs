@@ -1592,8 +1592,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           on a single affine warp with at least min_inliers of them is found. That \
                           warp applied to the observation's own pixel and shape is the seed the \
                           new observation takes, so it arrives where and at the size the warp \
-                          says \
-                          the patch is — the evaluation that follows is what scores it. An image the \
+                          says the patch is. At the track stage each photograph is then searched \
+                          for the patch: around the patch's projection where the warp's place is \
+                          within the track's max_shift_px of it, and around the warp's place \
+                          where it is not or that finds nothing. The observation is put where \
+                          the patch is found, or left at the warp's place. The report says how many \
+                          moved, how far, and how many were not found. The evaluation that follows \
+                          is what scores it. An image the \
                           track already has an observation in is left alone whatever its verdict, \
                           and so is the searched image itself. Needs a CURRENT SIFT index: \
                           build_index_files (after build_sift_files when no image of the node \

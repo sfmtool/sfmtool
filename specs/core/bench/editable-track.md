@@ -554,7 +554,8 @@ pub struct ShapeReport {
     pub changed: bool,
 }
 
-// Grow it from a SIFT index, which reads a file and no photograph.
+// Grow it from a SIFT index. The query reads a file and no photograph; at the
+// track stage `place_search_candidates` then moves what it added onto the patch.
 pub fn search_descriptors(
     track: &EditableTrack,
     observation: usize,
@@ -583,6 +584,9 @@ pub struct SearchReport {
 impl SearchReport {
     pub fn added(&self) -> usize;
     pub fn already_in_track(&self) -> usize;
+    pub fn moved(&self) -> usize;          // half a texel or more from the warp's place
+    pub fn largest_move_px(&self) -> f64;
+    pub fn not_found(&self) -> usize;      // looked for, and left at the warp's place
 }
 
 pub struct SearchMatch {
@@ -592,7 +596,31 @@ pub struct SearchMatch {
     pub affine: [[f64; 3]; 2],       // searched image's px to this image's
     pub pixel: [f64; 2],             // where the warp puts the observation
     pub found: Found,
+    pub placement: Option<SearchPlacement>,  // `None` where it was not looked for
 }
+
+/// The images whose photographs `place_search_candidates` reads.
+pub fn search_placement_images(track: &EditableTrack, report: &SearchReport) -> Vec<u32>;
+
+pub fn place_search_candidates(
+    track: &EditableTrack,           // as `search_descriptors` returned it
+    report: &SearchReport,
+    edited: &EditedReconstruction,
+    views: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    progress: &Progress<'_>,
+) -> Result<(EditableTrack, SearchReport), SearchError>;
+
+pub enum SearchPlacement {
+    Found {
+        start: SearchStart,          // where the search that found it began
+        pixel: [f64; 2],             // the candidate's keypoint
+        moved_px: f64,               // from the warp's place, patch-grid px
+    },
+    NotFound,
+}
+
+pub enum SearchStart { Projection, Warp }
 
 pub enum Found {
     Added { observation: usize },
@@ -2703,13 +2731,15 @@ stage's units"), which is what the next evaluation reads at either stage: at the
 cluster stage the refinement registers the seed, and at the track stage the
 new observation's pixel is also its keypoint (§ "Growing and judging") and it is a row
 the reading measures and the thresholds propose a verdict for. The step sets no verdict and moves nothing that was already on the track.
+At the track stage that pixel is then corrected against the photograph
+(§ "Placing a searched candidate").
 
 **Where the search runs from** is one observation, named by index, and its pixel
 is the one everything that draws an observation uses: the track stage's keypoint,
-else the cluster stage's refined position or its seed. There is no third source
--- projecting the track's point would need the reconstruction, which this step
-does not take -- so an observation with neither is refused rather than guessed
-at. The shape falls through the same order `add_observation` does: the
+else the cluster stage's refined position or its seed. There is no third source:
+the query takes no reconstruction to project the track's point with, so an
+observation with neither is refused rather than guessed at. The shape falls
+through the same order `add_observation` does: the
 observation's own, else the cluster's reference's, else the identity.
 
 **An image the track already names is left alone**, whatever the verdict on it.
@@ -2741,6 +2771,66 @@ the query or between the candidates.
 written: it is what the report states a refusal against, and it is written into
 the query's own params so an image the search would discard is never fitted.
 `SearchOptions::constellation.min_inliers` is not read.
+
+#### Placing a searched candidate
+
+A warp is a fit to matched keypoints, and the pixel it gives can be a few texels
+beside the place that shows the patch. The evaluation scores a candidate where
+it stands, so one that far off can fail bars that the photograph meets. On a
+track that holds a patch frame, `place_search_candidates` looks for the patch in
+each added candidate's photograph and moves the candidate onto it. It is the
+search the geometry search places its candidates by (§ "Searching by geometry"),
+with the same references (the observation searched from, then the track's `in`
+observations), the same reach (the track's `max_shift_px`), the same refusal of
+a match on the edge of the search or past the reach, and the same rendering
+through a measured surface.
+
+**It has up to two starts, and the first find is taken.**
+
+1. **The projection** of the patch's centre, where the warp's place is within
+   the reach of it. The matches and the camera's pose then name one place, and
+   the projection is the closer of the two wherever the pose is right.
+2. **The warp's place**, where it is not within the reach, where the centre does
+   not project into the photograph, and where the search from the projection
+   finds nothing. The descriptor search is what finds a photograph whose pose is
+   too wrong for the geometry search, and there the projection says nothing
+   about where the patch is.
+
+**A candidate found from neither keeps the warp's place** and is reported as
+`NotFound`. It stays on the track because the descriptor matches are its
+evidence, and the evaluation judges it as it judges any other. It does not take
+the projection: a search from there that finds nothing within its reach is a
+sign that the pose is wrong. A camera the patch faces away from is
+not searched, since the patch rendered from behind is its own mirror image, nor
+is one whose model cannot project the patch's centre, as with the centre behind
+a pinhole camera; their candidates are `NotFound` too.
+
+**No score is asked of a found place.** The geometry search has its two bars
+because an image it proposes has no evidence but its score. A descriptor
+candidate has its matches, and the evaluation that follows scores every
+candidate against the track's thresholds, so a bar here would only remove rows
+the panel shows beside the number they fail on.
+
+**Nothing is placed**, and `placement` stays `None`, at the cluster stage, whose
+refinement registers the seed itself, on a track with no patch frame, and on a
+track that gives the search nothing to align to, as where fewer than two of its
+observations hold the whole patch in frame. The candidates then stand at the
+warp's places. A direction patch (`w = 0`) is placed as a finite one is.
+
+**It is a call of its own, after the query,** because the query is what says
+which photographs are needed. `search_placement_images` names them, the
+references' and the candidates', so a caller that decodes photographs for the
+step decodes those and not the capture's. A caller of the query alone, as the
+cluster-stage cascades are, passes no reconstruction and no photographs. The
+step reports `place candidates` to its `Progress` with a count, checks it for a
+cancel before each candidate and inside each search, and returns no track when
+cancelled.
+
+**The report's sentence** adds how many candidates stand half a texel or more
+from the warp's place and how far, in the geometry search's words, and then how
+many were looked for and not found: `3 images matched, 3 candidates added, 2
+moved up to 4.2 texels, 1 not found near the matched place`. A part that counts
+none is left out.
 
 ### Searching by geometry
 
@@ -4183,8 +4273,15 @@ keywords beside the constellation query's own; its report is a dict carrying
 `already_in_track`, `sentence` and `matches`, one dict per found image with its
 `image`, `inliers`, `correspondences`, `affine`, `pixel` and `found` --
 `"added"` or `"already_in_track"` with the observation index that goes with it,
-or `"own_image"`. It takes a keyword `progress=None`, a
-`sfmtool.progress.Progress` that receives the `query index` phase and whose
+or `"own_image"` -- and `placement`. Its keywords `edited` and `images`, given
+together, are the reconstruction and the photographs as `search_geometry` takes
+them, and with them the call places what the query added
+(§ "Placing a searched candidate"). `placement` is `None` where the patch was
+not looked for, else a dict of `found` and, where that is true, `start`
+(`"projection"` or `"warp"`), `pixel` and `moved_px`; the report carries
+`moved`, `largest_move_px` and `not_found`. It takes a keyword `progress=None`, a
+`sfmtool.progress.Progress` that receives the `query index` and `place
+candidates` phases and whose
 cancel raises `InterruptedError`, and runs on a thread of its own
 (`Watch::Polled`), so Ctrl+C stops it with or without one.
 
@@ -4642,6 +4739,32 @@ made once and read by every test that uses it.
   and 0.4 px from where the photographs show the place (the worst 0.26)
   and the carried ones under 0.1 px (0.04): the straight fit of the cells
   rounds a crease that crosses its block.
+
+### [bench/tests/descriptor_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/descriptor_search_placement.rs)
+
+On the scene of the geometry search's placement tests, with each warp's place
+chosen by the test:
+
+- A warp 4 px off is placed within half a pixel of where the photograph shows
+  the patch, from the projection with the camera as it was and from the warp's
+  place with the camera turned by 16 px, and the same holds of a bearing.
+- With the camera turned by 8 px and the warp's place within reach of its
+  projection, the search from the projection finds nothing and the one from the
+  warp's place finds the patch.
+- A candidate found from neither start keeps the warp's place and is counted in
+  the sentence, and is found at a larger `max_shift_px`.
+- A centre that projects outside the photograph is searched from the warp's
+  place, and the patch is found.
+- A camera behind the plane is not searched, nor is one turned so that the
+  patch's centre is behind it, with the warp's place under 90 degrees from the
+  centre's direction.
+- At the cluster stage, and on a track whose photographs each cut the patch off,
+  the track and the report come back as they went in, the first with no
+  photograph named or read.
+- In every case the observations before the candidate are unchanged, and the
+  candidate keeps its shape, verdict and provenance.
+- A report naming an observation the track does not hold, and an image past the
+  views, are refused, and a cancel stops the step.
 
 ### [bench/tests/geometry_search_placement.rs](../../../crates/sfmtool-core/src/bench/tests/geometry_search_placement.rs)
 

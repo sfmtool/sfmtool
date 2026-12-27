@@ -13,6 +13,7 @@
 
 mod bulk_budget;
 mod delete_image;
+mod descriptor_search_placement;
 mod expand_track_views;
 mod fill_surface_gaps;
 mod geometry_search_placement;

@@ -241,7 +241,8 @@ impl AppState {
     pub(crate) fn start_bench_stage(&mut self, id: ReconId, label: &str, stage: StageKind)
         -> Result<(), String>;
     /// Ask the node's SIFT index which other photographs hold the patch
-    /// around one observation, and add each, unpinned and `out`.
+    /// around one observation, and add each, unpinned and `out`. At the track
+    /// stage, look for the patch in each one's photograph and put it there.
     pub(crate) fn start_bench_descriptor_search(
         &mut self, id: ReconId, label: &str, observation: usize,
         radius_px: Option<f64>, min_inliers: Option<usize>) -> Result<(), String>;
@@ -1310,7 +1311,8 @@ A fit and a stage change run as **background tasks**
 ([`background-tasks.md`](background-tasks.md)), under `Fit track` and `Set
 track stage`, beside `Geometry search`, which reads
 photographs too, `Search descriptors`, which reads a `.kdf` and a capture's
-`.sift` files rather than photographs, and `Build index files`, which reads
+`.sift` files and, at the track stage, the photographs it places its candidates
+in, and `Build index files`, which reads
 the `.sift` files and then the photographs ([`index-files.md`](index-files.md)),
 and `Create track at pixel`, which reads the photographs and the index files
 (§ "Create Track Here"), and `Find nearby tracks`, which reads the photographs,
@@ -1324,7 +1326,8 @@ All of them are
 **cancellable**: the kernels they run take the `Progress` for their phases and
 poll its flag as well -- between the fit's rounds, between the views the
 localizer or the geometry selector renders, in front of the forest query and
-between the candidates for the descriptor search, between the candidates the
+between the candidates for the descriptor search, whose placement polls inside
+each search, between the candidates the
 geometry search appends, and in every phase of the index-files build
 ([`index-files.md`](index-files.md)) -- so a cancelled step ends as a
 cancellation, pushing no version. The declaration is held to that by the background tests,
@@ -1399,8 +1402,12 @@ photographs' tiles, the reads that reused the regions a view kept from an
 earlier read, and the reads that took the tile path because the pool could not
 hold their regions or they read no pixel. The evaluation, the fit, the stage
 change, the normal steps, the geometry search, *Create track at pixel* and
-*Find nearby tracks* write it; the descriptor search does not, since it reads
-no photograph. A read that fails ends the step as a failure naming the
+*Find nearby tracks* write it, and so does a descriptor search that places its
+candidates. That search learns which photographs it reads from the index, so its
+worker decodes them after the query: those of the track's `in` observations, of
+the one searched from and of the candidates
+([core/bench/editable-track.md § Placing a searched candidate](../core/bench/editable-track.md#placing-a-searched-candidate)).
+At the cluster stage, and where no candidate was added, it reads none. A read that fails ends the step as a failure naming the
 photograph.
 
 **A report lands on the observations it measured.** No bench step renumbers
@@ -2271,6 +2278,9 @@ point's exact projection and a photograph cached for every image:
 - a photometric step the **track** rules out starts no task, pushes no version
   and writes one failed row in its own sentence, which is what says a refusal
   costs no decode;
+- a descriptor search of a track-stage track fails, naming the image, where the
+  photograph of an image it found cannot be read, and runs where one it neither
+  found nor aligns to cannot;
 - a descriptor search with no index open starts no task and writes one failed
   row naming the row that would give it one, and an index build on a node with
   no `.sift` files is refused the same way;

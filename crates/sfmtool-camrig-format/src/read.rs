@@ -9,7 +9,10 @@ use ndarray::Array2;
 use zip::ZipArchive;
 
 use crate::types::*;
-use sfmtool_archive_io::{read_binary_array, read_json_entry};
+use sfmtool_archive_io::{
+    check_read_version, read_binary_array, read_json_entry, unsupported_version_message,
+    VersionRefusal,
+};
 
 /// Refuse a `metadata.version` this build does not read: one below
 /// [`CAMRIG_OLDEST_READ_VERSION`], with [`CamRigError::VersionNoLongerRead`],
@@ -17,20 +20,21 @@ use sfmtool_archive_io::{read_binary_array, read_json_entry};
 /// no writer has ever produced, or newer than [`CAMRIG_FORMAT_VERSION`], whose
 /// layout is unknown so reading it with current-version assumptions would
 /// misparse silently.
-fn check_version(version: u32, path: &Path) -> Result<(), CamRigError> {
-    if (1..CAMRIG_OLDEST_READ_VERSION).contains(&version) {
-        return Err(CamRigError::VersionNoLongerRead {
-            path: path.to_path_buf(),
-            version,
-        });
-    }
-    if !(CAMRIG_OLDEST_READ_VERSION..=CAMRIG_FORMAT_VERSION).contains(&version) {
-        return Err(CamRigError::InvalidFormat(format!(
-            "unsupported .camrig format version {version} (this build reads versions \
-             {CAMRIG_OLDEST_READ_VERSION} to {CAMRIG_FORMAT_VERSION})"
-        )));
-    }
-    Ok(())
+fn check_version(version: u64, path: &Path) -> Result<(), CamRigError> {
+    check_read_version::<CAMRIG_OLDEST_READ_VERSION, CAMRIG_FORMAT_VERSION>(version).map_err(
+        |refusal| match refusal {
+            VersionRefusal::NoLongerRead { version } => CamRigError::VersionNoLongerRead {
+                path: path.to_path_buf(),
+                version,
+            },
+            VersionRefusal::Unsupported => CamRigError::InvalidFormat(unsupported_version_message(
+                ".camrig",
+                version,
+                CAMRIG_OLDEST_READ_VERSION,
+                CAMRIG_FORMAT_VERSION,
+            )),
+        },
+    )
 }
 
 /// Parse `metadata.json` from its JSON value, checking its version with
@@ -41,7 +45,7 @@ pub(crate) fn parse_metadata(
     path: &Path,
 ) -> Result<CamRigMetadata, CamRigError> {
     if let Some(version) = value.get("version").and_then(serde_json::Value::as_u64) {
-        check_version(u32::try_from(version).unwrap_or(u32::MAX), path)?;
+        check_version(version, path)?;
     }
     Ok(serde_json::from_value(value)?)
 }

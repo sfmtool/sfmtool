@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use ndarray::{Array2, Array3, Array4};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3};
-use pyo3::exceptions::{PyInterruptedError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyDictMethods, PyList};
 
@@ -27,8 +27,8 @@ use sfmtool_core::bench::{
     commit as core_commit, create_cluster as core_create_cluster,
     create_track as core_create_track, duplicate as core_duplicate, evaluate as core_evaluate,
     evaluate_rendering_bitmap as core_evaluate_rendering_bitmap, fit as core_fit,
-    pin_verdicts as core_pin_verdicts, resize_patch as core_resize_patch,
-    resize_patch_to_pixel as core_resize_patch_to_pixel,
+    pin_verdicts as core_pin_verdicts, place_search_candidates as core_place_search_candidates,
+    resize_patch as core_resize_patch, resize_patch_to_pixel as core_resize_patch_to_pixel,
     search_descriptors as core_search_descriptors, search_geometry as core_search_geometry,
     set_reference as core_set_reference, set_stage as core_set_stage,
     set_verdict as core_set_verdict, shape_observation as core_shape_observation,
@@ -38,8 +38,9 @@ use sfmtool_core::bench::{
     unpin_verdicts as core_unpin_verdicts, Bench, BenchItem, CellPositionsUse, ClusterSeed,
     CreateTrackOptions, Edge, EditableTrack, EvaluateOptions, EvaluateReport, FitOptions,
     FitReport, Found, GeometrySearchOptions, GeometrySearchReport, Observation, ObservationSeed,
-    Provenance, ResizeReport, SearchError, SearchOptions, SearchReport, SiftIndexRows, StageKind,
-    TiltReport, TrackClassification, Verdict, Viewpoint, DEFAULT_RADIUS_PX,
+    Provenance, ResizeReport, SearchError, SearchOptions, SearchPlacement, SearchReport,
+    SiftIndexRows, StageKind, TiltReport, TrackClassification, Verdict, Viewpoint,
+    DEFAULT_RADIUS_PX,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::features::kdforest::{ConstellationParams, ImageKeypoints};
@@ -2355,8 +2356,18 @@ fn commit(
 ///     min_inliers: Fewest agreeing correspondences an image needs.
 ///     Remaining arguments are the constellation query's, as
 ///     :meth:`LazyKdForest.constellation_query` takes them.
+///     edited: The :class:`EditedReconstruction` ``track`` belongs to, given
+///         with ``images`` to place the candidates.
+///     images: The photographs, one per image of ``edited``, as
+///         :func:`search_geometry` takes them. With both, each candidate added
+///         to a track that holds a patch is looked for in its photograph, as far
+///         as the track's ``max_shift_px`` from the projection of the patch's
+///         centre where the warp's place is within that of it, then from the
+///         warp's place, and is moved onto the patch. One found from neither
+///         keeps the warp's place, which every candidate keeps without the two.
 ///     progress: A :class:`sfmtool.progress.Progress` the search reports
-///         through, in the phase ``query index``, and is cancelled by. The
+///         through, in the phases ``query index`` and ``place candidates``,
+///         and is cancelled by. The
 ///         search runs with the GIL released on a thread of its own, so Ctrl+C
 ///         stops it too, with or without a ``progress``.
 ///
@@ -2364,14 +2375,23 @@ fn commit(
 ///     ``(EditableTrack, report)``. The report carries ``observation``,
 ///     ``observation_count``, ``image``, ``center``, ``constellation`` (how
 ///     many keypoints were asked about), ``added``, ``already_in_track``,
-///     ``sentence`` and ``matches``: one dict per found image with its
-///     ``image``, ``inliers``, ``correspondences``, ``affine``, ``pixel`` and
-///     ``found`` -- ``"added"`` with the index it took, ``"already_in_track"``
-///     with the observation that holds the image, or ``"own_image"``.
+///     ``moved`` (how many of the added stand half a texel or more from the
+///     warp's place), ``largest_move_px``, ``not_found`` (how many were looked
+///     for and not found), ``sentence`` and ``matches``: one dict per found
+///     image with its ``image``, ``inliers``, ``correspondences``, ``affine``,
+///     ``pixel`` (where the warp puts the observation), ``found`` --
+///     ``"added"`` with the index it took, ``"already_in_track"``
+///     with the observation that holds the image, or ``"own_image"`` -- and
+///     ``placement``: ``None`` where the patch was not looked for, else a dict
+///     with ``found``, and where that is true the ``start`` of the search that
+///     found it (``"projection"`` or ``"warp"``), the ``pixel`` the candidate
+///     stands at and ``moved_px``, its distance from the warp's place.
 ///
 /// Raises:
-///     ValueError: the search is refused, with the reason, or ``k`` is above
+///     ValueError: the search is refused, with the reason, one of ``edited``
+///         and ``images`` is given without the other, or ``k`` is above
 ///         1024 or ``iterations`` above 100,000.
+///     RuntimeError: a photograph could not be read.
 ///     InterruptedError: ``progress`` was cancelled.
 #[pyfunction]
 #[pyo3(signature = (track, observation, positions, affine_shapes, forest, *,
@@ -2383,7 +2403,7 @@ fn commit(
                     one_hit_per_image = QUERY_DEFAULTS.one_hit_per_image,
                     same_image_ratio = QUERY_DEFAULTS.same_image_ratio,
                     max_scale = QUERY_DEFAULTS.max_scale, seed = QUERY_DEFAULTS.seed,
-                    progress = None))]
+                    edited = None, images = None, progress = None))]
 #[allow(clippy::too_many_arguments)]
 fn search_descriptors(
     py: Python<'_>,
@@ -2403,10 +2423,25 @@ fn search_descriptors(
     same_image_ratio: f32,
     max_scale: f64,
     seed: u64,
+    edited: Option<&PyEditedReconstruction>,
+    images: Option<&Bound<'_, PyAny>>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<(PyEditableTrack, Py<PyDict>)> {
     let keypoints = read_keypoints(&positions, &affine_shapes)?;
     let rows = SiftIndexRows::in_order(forest.inner());
+    let photographs = match (edited, images) {
+        (None, None) => None,
+        (Some(edited), Some(images)) => {
+            let posed = PosedViews::from_reconstruction(&edited.inner.base);
+            let pyramids = resolve_pyramids(&posed, images)?;
+            Some((&edited.inner, posed, pyramids))
+        }
+        _ => {
+            return Err(PyValueError::new_err(
+                "edited and images go together: the candidates are placed with both or neither",
+            ))
+        }
+    };
     let options = SearchOptions {
         constellation: ConstellationParams {
             k,
@@ -2430,7 +2465,7 @@ fn search_descriptors(
         min_inliers,
     };
     let (next, report) = run(py, progress.as_deref(), Watch::Polled, |progress| {
-        core_search_descriptors(
+        let (grown, report) = core_search_descriptors(
             &track.inner,
             observation,
             &keypoints,
@@ -2438,12 +2473,20 @@ fn search_descriptors(
             &rows,
             &options,
             progress,
-        )
+        )?;
+        match &photographs {
+            None => Ok((grown, report)),
+            Some((edited, posed, pyramids)) => core_place_search_candidates(
+                &grown,
+                &report,
+                edited,
+                &views_of(posed, pyramids),
+                &RegionPool::for_kernel_call(),
+                progress,
+            ),
+        }
     })?
-    .map_err(|e| match e {
-        SearchError::Cancelled => PyInterruptedError::new_err(e.to_string()),
-        other => value_err(other),
-    })?;
+    .map_err(kernel_err::<SearchError>)?;
     let d = search_report_dict(py, &report)?;
     Ok((
         PyEditableTrack {
@@ -2506,6 +2549,24 @@ fn search_report_dict<'py>(py: Python<'py>, report: &SearchReport) -> PyResult<B
             }
             Found::OwnImage => entry.set_item("found", "own_image")?,
         }
+        let placement = found.placement.map(|placement| {
+            let d = PyDict::new(py);
+            match placement {
+                SearchPlacement::Found {
+                    start,
+                    pixel,
+                    moved_px,
+                } => {
+                    d.set_item("found", true)?;
+                    d.set_item("start", start.name())?;
+                    d.set_item("pixel", pixel)?;
+                    d.set_item("moved_px", moved_px)?;
+                }
+                SearchPlacement::NotFound => d.set_item("found", false)?,
+            }
+            Ok::<_, PyErr>(d)
+        });
+        entry.set_item("placement", placement.transpose()?)?;
         matches.append(entry)?;
     }
     let d = PyDict::new(py);
@@ -2516,6 +2577,9 @@ fn search_report_dict<'py>(py: Python<'py>, report: &SearchReport) -> PyResult<B
     d.set_item("constellation", report.constellation)?;
     d.set_item("added", report.added())?;
     d.set_item("already_in_track", report.already_in_track())?;
+    d.set_item("moved", report.moved())?;
+    d.set_item("largest_move_px", report.largest_move_px())?;
+    d.set_item("not_found", report.not_found())?;
     d.set_item("sentence", report.to_string())?;
     d.set_item("matches", matches)?;
     Ok(d)
