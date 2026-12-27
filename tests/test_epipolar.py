@@ -124,6 +124,21 @@ class TestDrawEpipolarLine:
         _draw_epipolar_line(img, line, (255, 255, 255), 1)
         assert img.sum() == 0  # No pixels drawn
 
+    @pytest.mark.parametrize("y, row", [(-0.3, 0), (99.4, 99), (-0.6, None)])
+    def test_line_in_the_outer_half_of_a_border_pixel(self, y, row):
+        img = np.zeros((100, 200, 3), dtype=np.uint8)
+        _draw_epipolar_line(img, np.array([0.0, 1.0, -y]), (255, 255, 255), 1)
+        rows = np.flatnonzero(img[:, :, 0].any(axis=1)).tolist()
+        assert rows == ([] if row is None else [row])
+
+    def test_line_through_a_corner(self):
+        """A line that meets two borders at one corner still reaches the third."""
+        img = np.zeros((100, 200, 3), dtype=np.uint8)
+        line = np.array([1.0, 1.0, -199.6])  # x + y = 199.6
+        _draw_epipolar_line(img, line, (255, 255, 255), 1)
+        assert img[50, 145:155, 0].any()
+        assert np.count_nonzero(img[:, :, 0]) >= 99
+
 
 class TestDrawPolyline:
     def test_draws_polyline(self):
@@ -660,10 +675,10 @@ class TestEpipolarE2E:
         if single_img is not None:
             assert img.shape[1] > single_img.shape[1]
 
-    def test_unreadable_image_on_sweep_path_raises(
+    def test_unreadable_image_on_rectify_path_raises(
         self, seoul_bull_workspace, monkeypatch
     ):
-        """The sweep path reports an unreadable image as a ValueError."""
+        """`--rectify` reports an unreadable image as a ValueError."""
         import pycolmap
 
         from sfmtool.visualization._epipolar_display import draw_epipolar_visualization
@@ -682,5 +697,5 @@ class TestEpipolarE2E:
                 image1_name=image_names[0],
                 image2_name=image_names[1],
                 output_path=str(workspace_dir / "epipolar_unreadable.png"),
-                sweep_max_features=200,
+                rectify=True,
             )

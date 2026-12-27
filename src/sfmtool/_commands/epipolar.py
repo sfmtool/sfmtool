@@ -172,13 +172,15 @@ def _picture_paths(image_names: list[str], pairs_dir: Path) -> dict[str, Path]:
 @click.option(
     "--rectify/--no-rectify",
     default=False,
-    help="Whether to rectify images.",
+    help="Whether to rectify images. Not for fisheye or SFMTOOL_PINHOLE cameras.",
 )
 @click.option(
     "--undistort",
     is_flag=True,
     default=False,
-    help="Remove lens distortion before drawing (mutually exclusive with --rectify).",
+    help="Remove lens distortion before drawing, so that the epipolar lines are "
+    "straight. A fisheye image loses its periphery, and features outside the "
+    "undistorted pictures are left out. Mutually exclusive with --rectify.",
 )
 @click.option(
     "--draw-lines/--no-lines",
