@@ -496,6 +496,23 @@ fn a_menu_that_opens_looks_for_the_index_files() {
         let drawn = texts.iter().any(|t| t.text == entry);
         assert!(drawn, "{name}: the menu does not offer {entry}");
     }
+
+    // The Colour Model panel's rows open the image menu too. This node's model
+    // is the identity, which has no row to click, so what a click reports is
+    // applied here; `colour_model_panel/tests.rs` clicks one.
+    std::fs::rename(&sift, &aside).unwrap();
+    state.look_for_index_files(id);
+    std::fs::rename(&aside, &sift).unwrap();
+    for (menu_opened, index) in [(false, Absent), (true, Current)] {
+        let response = ColourModelResponse {
+            menu_opened,
+            ..Default::default()
+        };
+        with_tabs(&mut state, &mut TrackView::new(), |tabs, ui| {
+            tabs.apply_colour_model_response(ui, id, response)
+        });
+        assert_eq!(state.sift_index_state(id), index, "opened: {menu_opened}");
+    }
 }
 
 /// The toolbar's *Normal With Settings...* opens the settings dialog on the

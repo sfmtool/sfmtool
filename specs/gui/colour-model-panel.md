@@ -133,7 +133,9 @@ By the [interaction rules](interaction-rules.md):
 - **Click a row or a bin**: G1 for an image, through `AppState::click_image`. A
   bin selects its first image by value, and further clicks step through the bin.
 - **Double-click a row**: G2, camera view through the image.
-- **Right-click a row**: G3 and G8, the image menu (`image_menu::show`).
+- **Right-click a row**: G3 and G8, the image menu (`image_menu::show`). As it
+  opens, the viewer looks for the node's index files, which *Resect Image* goes
+  by ([sift-index.md](sift-index.md#when-it-is-looked-for-again)).
 - **Hover a row or a bin**: G6. It sets the hovered image, for a bin the one a
   click would select, and clears the hovered point. The row of an image selected
   or hovered elsewhere is drawn so here.
@@ -161,7 +163,8 @@ the figures of images with and without a record and a known error, and the
 connected sets' order; the identity model's two lines and no row; the header and
 the cells; the order for each kind of heading, with the uncalibrated image last;
 one connected set at a time and the dropdown; a row's click, double-click and
-Ctrl double-click; a click on a bin that leaves the scroll alone, and a selection
+Ctrl double-click, and a right click, which reports the menu opening on that
+frame alone; a click on a bin that leaves the scroll alone, and a selection
 made elsewhere that moves it once; the bins and rows of the selected and the
 hovered image, marked, and no others; and a new version's figures. The histogram's
 own tests, the end bins and the two marks among them, are in

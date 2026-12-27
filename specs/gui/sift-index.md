@@ -161,8 +161,8 @@ There are three moments to ask, by what each can afford:
   they are when it starts, also where the row still shows what the frame before had.
 - **Each menu or tooltip that goes by the index files, once, as it opens**, asks as a
   step does: Track View's row menu, which offers the search or the builds; the image menu
-  of a Scene tree image row, of an Image Browser thumbnail and of a frustum, for *Resect
-  Image*; the menus of the reconstruction row and of the three Index Files rows, for the
+  of a Scene tree image row, of an Image Browser thumbnail, of a frustum and of a Colour
+  Model panel row, for *Resect Image*; the menus of the reconstruction row and of the three Index Files rows, for the
   name of the build entry; and the tooltips of those three rows. The frames that go on
   showing it do not ask again. So `.sift` files that another program wrote or put back,
   such as `sfm sift --extract`, leave no entry out and none greyed, and opening any of
@@ -621,7 +621,8 @@ counts, the build's destination on a node with no index, and the save-first
 sentence on one never saved; the reconstruction row's menu carrying the build
 above *Convert to Embedded Patches*; an unsaved node's build entry greyed; and each menu
 and the tooltip looking as it opens. That Track View's row menu and the image menu of
-the Image Browser and of a frustum look once, as they open, and that Track View then asks
+the Image Browser, of a frustum and of the Colour Model panel look once, as they open, and
+that Track View then asks
 again whether there are `.sift` files to index, is in
 [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs).
 

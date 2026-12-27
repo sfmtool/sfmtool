@@ -1538,6 +1538,13 @@ impl TabContext<'_> {
         if let Some((index, action)) = response.menu_action {
             self.apply_image_menu_action(image(index), action);
         }
+        // As the Image Browser's menu does: its entries go by the index files
+        // as they are when it opens, and are laid out from this look on the
+        // next frame.
+        if response.menu_opened {
+            self.state.look_for_index_files(id);
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Apply what the Scene panel reported: selection, hover, camera view,
