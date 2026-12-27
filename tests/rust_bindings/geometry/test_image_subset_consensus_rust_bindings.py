@@ -39,6 +39,7 @@ def test_the_consensus_places_the_images_and_reports_each_run(seoul_bull):
         assert r["end"] == "placed" and len(r["subset"]) == 16
         assert isinstance(r["to_consensus"], Se3Transform)
         assert r["quaternions_wxyz"].shape == (n_img, 4)
+        assert r["placement_sigma_px"] > r["sigma_px"]
     assert out["reference_run"] in (0, 1, 2)
     assert out["sigma_px"] > 0
     assert list(out["image_runs"]) == [3] * n_img

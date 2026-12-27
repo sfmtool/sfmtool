@@ -149,8 +149,10 @@ inside, the three phases of each nest inside one phase per run so that a
 listener reads them in order, and running them together would hold a copy of
 the state per run at once for no fewer linearized rows. A run **places** an
 image where the image is in its subset and the passes classed it fitting, or
-outside it and its refinement ended fitting. A stuck image is not placed by
-that run: its refinement found a pose its observations do not support ([why
+outside it and its refinement ended fitting, judged at the run's [placement
+noise level](image-subset-adjustment.md#the-placement-noise-level). A stuck
+image is not placed by that run: its refinement found a pose its observations
+do not support ([why
 not refine it at another σ](#the-σ-the-runs-refine-at)).
 
 **2. One frame.** Each run's subset adjustment fixes no gauge, so the runs'
@@ -307,18 +309,21 @@ bull at 6 images and the walking video at 6
 
 ### The σ the runs refine at
 
-A small subset's σ is up to six times below the capture's, so a run's
-refinement calls stuck some images whose poses are near. Two readings were
-compared: the consensus reads a stuck image as not placed by that run (the one
-built), and the run refines its stuck images again at a σ measured over the
-other images' residuals at the poses they reached. The second places more
+A small subset's σ is up to 22 times below the capture's. The runs refine
+the other images at it, and judge them at their placement noise level, σ
+corrected for the short tracks that lower it. Two readings of the images left
+stuck were compared, with the runs judging at σ: the consensus reads a stuck
+image as not placed by that run (the one built), and the run refines its stuck
+images again at a σ measured over the other images' residuals at the poses
+they reached. The second places more
 images, but that σ measures the other images' own errors against points the
 subset placed loosely: up to 31 times the reference's σ at the small subsets
 of the test data, and thousands of times from some subsets of the early solve,
 at which the stuck test passes nearly any pose. With it, 1.8 times as many
-images with a consensus pose are badly placed. `bundle_adjust_image_subset` is
-unchanged: it refines at the subset's σ, and a stuck image is a run that did
-not place it.
+images with a consensus pose are badly placed. `bundle_adjust_image_subset`
+therefore refines at the subset's σ, and a stuck image is a run that did not
+place it. The placement noise level is measured from the subset's own
+residuals and does not read the other images'.
 
 ### Images few runs placed, and the seed count
 
@@ -409,9 +414,11 @@ perturb them:
   a tenth of the extent and four images turned by 20° do not change the
   rotation; two common images, and centres mirrored through a point, give no
   alignment.
-- **The points** of the seoul bull at 6 images: a point with fewer than two
-  observations in images a majority placed is kept as given, and more than 80
-  of the 275 points have two only with the images flagged `TooFewRuns`.
+- **The points** of the seoul bull at 5 images: a point with fewer than two
+  observations in images a majority placed is kept as given. More than 80 of
+  the 275 points have two only with the images flagged `TooFewRuns`, more than
+  60 of those have one in an image a majority placed, and more than 50 points
+  are triangulated.
 - **Order and threads.** The seeds 0, 1, 2 on one thread and 2, 0, 1 on four
   give the same poses, points, residuals and report bit for bit; other seeds
   another consensus.

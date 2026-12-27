@@ -325,6 +325,7 @@ fn whole_run(
             subset_observations: Vec::new(),
             passes: None,
             sigma_px: Some(1.0),
+            placement_sigma_px: Some(1.0),
             refined: Vec::new(),
             points: vec![ImageSubsetPoint::Adjusted; points.len()],
             point_at_infinity: s.at_infinity.clone(),
@@ -411,11 +412,12 @@ fn a_run_in_a_frame_seven_times_the_size_is_aligned_by_its_orientations() {
 
 #[test]
 fn points_are_triangulated_only_from_images_a_majority_placed() {
-    // The seoul bull at 6 images, where one run alone places some images.
+    // The seoul bull at 5 images, where one run alone places some images and a
+    // majority of the runs others.
     let s = scene(SEOUL_BULL);
-    let start = s.perturbed(10, 0.2, 0.005);
+    let start = s.perturbed(14, 0.2, 0.005);
     let mut state = start.clone();
-    let out = run(s, &mut state, 6, &Default::default(), &Progress::none()).unwrap();
+    let out = run(s, &mut state, 5, &Default::default(), &Progress::none()).unwrap();
     let mut by_majority = vec![0; s.points.len()];
     let mut by_any = vec![0; s.points.len()];
     for (&i, &p) in s.obs_img.iter().zip(&s.obs_pt) {
@@ -423,17 +425,28 @@ fn points_are_triangulated_only_from_images_a_majority_placed() {
         by_majority[p as usize] += usize::from(image.by_majority());
         by_any[p as usize] += usize::from(image.placed());
     }
-    let mut only_with_too_few = 0;
+    let (mut only_with_too_few, mut with_one_majority) = (0, 0);
     for p in 0..s.points.len() {
         if by_majority[p] < 2 {
             assert_eq!(out.points[p], ImageSubsetPoint::Kept, "point {p}");
             assert_eq!(state.points[p], start.points[p], "point {p}");
             only_with_too_few += usize::from(by_any[p] >= 2);
+            with_one_majority += usize::from(by_majority[p] == 1 && by_any[p] >= 2);
         }
     }
-    // Measured: 162 of the 275 points, which the images one run placed would
+    // Measured: 159 of the 275 points, which the images one run placed would
     // give two observations.
     assert!(only_with_too_few > 80, "{only_with_too_few} points");
+    // Measured: 119 of them have one observation in an image a majority placed,
+    // so using the other images' observations with it would triangulate them.
+    assert!(with_one_majority > 60, "{with_one_majority} points");
+    // Measured: 101 points are triangulated.
+    let triangulated = out
+        .points
+        .iter()
+        .filter(|&&p| p == ImageSubsetPoint::Triangulated)
+        .count();
+    assert!(triangulated > 50, "{triangulated} points");
 }
 
 #[test]

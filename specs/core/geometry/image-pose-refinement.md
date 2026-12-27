@@ -206,7 +206,12 @@ too far off converges to the nearest minimum, which the soft-L1 loss makes a
 minimum of the cost whether or not the observations agree with it, and a pose
 the passes would class stuck is not one to report as fitting. The words are
 the image classes' (`ImageClass`), each at the same test as there, the
-threshold read at the pose the refinement reached. An image whose
+threshold read at the pose the refinement reached. The image subset
+adjustment reads the inlier counts and this test at a noise level of its own,
+its [placement noise
+level](image-subset-adjustment.md#the-placement-noise-level), since the σ
+its points were placed at understates the noise of the images it refines. An
+image whose
 last solve ran out of its budget is `NotConverged`.
 
 **The report.** `start_cost` and `cost` are one function at two poses: the

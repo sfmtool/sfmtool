@@ -9,7 +9,12 @@ from the images it then has. A small adjustment is cheap where a full one is
 not, since its cost grows with the images and observations it solves over,
 and the placement of each other image is a problem of six parameters solved
 independently of every other. The result is near the minimum of a full
-adjustment, not on it. It is one run of the subset pipeline of
+adjustment, not on it. It is an early-stage step for captures of hundreds to
+tens of thousands of images, where one dense adjustment of the whole capture
+costs too much. It is not a substitute for a full bundle adjustment: a
+reconstruction that is already near its optimum it keeps about as it is
+rather than improving it, and it has not been shown to remove large-scale
+drift. It is one run of the subset pipeline of
 [drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md#a-subset-of-the-images-first),
 whose later steps run it from several random subsets, compare the runs to
 find the images one subset places badly, and polish the result; the report
@@ -54,6 +59,7 @@ pub struct ImageSubsetAdjustment {
     pub subset_observations: Vec<usize>,     // what the adjustment was given; passes index into it
     pub passes: Option<AdjustmentPasses>,    // None where cancelled before it
     pub sigma_px: Option<f64>,               // σ the adjustment ended at
+    pub placement_sigma_px: Option<f64>,     // σ corrected for short tracks; judges `refined`
     pub refined: Vec<ImagePoseRefinement>,   // one per image outside the subset, ascending
     pub points: Vec<ImageSubsetPoint>,       // one per point
     pub point_at_infinity: Vec<bool>,        // the representation each point ended with
@@ -211,9 +217,11 @@ with a σ. σ is the last pass's, read at its solve's residuals.
 
 **3. The rest.** Every image outside the subset is refined by
 `refine_image_poses` at `options.refinement` and that σ, against the
-adjusted points, held, every other row read as unplaced. An image with fewer
-than `min_observations` observations of adjusted finite points keeps its
-pose and is reported `Unconstrained`. Then every point that is not adjusted
+adjusted points, held, every other row read as unplaced, and judged fitting
+or stuck at the [placement noise level](#the-placement-noise-level) σ′. An
+image with fewer than `min_observations` observations of adjusted finite
+points keeps its pose and is reported `Unconstrained`. Then every point that
+is not adjusted
 is triangulated from its observations in the **posed images**: the subset's
 images the passes left fitting and the other images whose refinement ended
 `Fitting`. A stuck, unconstrained or unconverged image's pose is not one to
@@ -244,12 +252,11 @@ have too few observations of the subset's points, are reported
 `Unconstrained` and keep their poses, and most points are kept
 ([image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md#one-run)).
 
-**The σ the other images are refined at** is the subset's. It is smaller
-than the capture's, by up to a factor of six at the smallest subsets
-measured, since the subset's points are fitted to few observations each, so
-at a small subset the refinement calls stuck some images whose poses are
-near. The passes over every image, run from the result, measure σ again
-over every observation.
+**The σ the other images are refined at** is the subset's: it sets the
+refinement's loss scales and its set-aside bounds. It is smaller than the
+capture's, by up to a factor of 22 at the smallest subsets measured, since
+the subset's points are fitted to few observations each. The passes over
+every image, run from the result, measure σ again over every observation.
 
 **Progress.** The call takes 60% of the range for the subset's adjustment,
 under the phase "adjust the image subset", 30% for the refinement under
@@ -259,6 +266,80 @@ cancel is read before the adjustment, by the adjustment and the refinement
 as their own specs say, and after each step; the triangulation does not read
 one. A cancel ends the call `Cancelled` with the state its steps reached,
 running no later step.
+
+## The placement noise level
+
+An image outside the subset took no part in placing the points, so its
+residuals hold the whole noise of its observations, where the subset's own
+residuals hold less: a point moves to fit the observations it is placed
+from, and takes up part of their noise. Judged at the subset's σ, an image at
+its right pose is then called stuck. The **placement noise level** σ′
+(`placement_sigma_px`) is the noise the subset's residuals show once that
+part is given back, and the inlier counts and the test of fitting or stuck of
+every image outside the subset are read at `inlier_sigmas · σ′`.
+
+**The degrees of freedom.** Let every residual component have standard
+deviation `σ` before the points are fitted. A position observed `k` times in
+the subset's last solve is fitted by 3 parameters to `2k` components, so its
+residuals keep `d = 2k − 3` degrees of freedom, and the expected sum of their
+squares is `d·σ²`, not `2k·σ²`: each residual is smaller than the noise by
+`√(d/2k) = √(1 − 3/(2k))` in root mean square, one half at `k = 2`, 0.71 at 3
+and 0.90 at 8. A point at infinity has 2 parameters, so `d = 2k − 2` and the
+factor is `√(1 − 1/k)`. A point with `d ≤ 0` fits its observations exactly
+and says nothing of the noise.
+
+**The median.** σ is not a root mean square: it is the median residual norm
+over `√(2 ln 2)` ≈ 1.1774, the median norm of an isotropic two-dimensional
+Gaussian ([bundle-adjustment.md](bundle-adjustment.md)). Each residual is
+therefore divided by the median norm `m` expected of it at `σ = 1`:
+
+- with `d ≥ 2`, `m = 1.1774·√(d/2k)`, the residual read as isotropic. A
+  simulation of points seen from 3 cameras puts the median 2% to 6% under
+  that and of 4 cameras 1% to 2% under it, by how the cameras are spread,
+  since the noise a position takes up is not the same in every direction;
+- with `d = 1`, a position seen twice, `m = 0.6745·√(1/2) = 0.477`. The two
+  rays can fail to meet in one way only, so each residual lies along one line,
+  and its size is that of a one-dimensional Gaussian, whose median is 0.6745
+  of its spread. This is 0.405 of 1.1774, not one half.
+
+σ′ is the median of `‖r‖ / m` over the residuals σ is read from: those of the
+last solve's observations, in images left fitting. Every group of residuals
+has its median at `σ` after the division, so the median of all of them is `σ`
+whatever the mix of track lengths. σ′ is never under σ, as no `m` is over
+1.1774, so an image that fits at σ fits at σ′.
+
+**What it does not count.** The poses of the subset's images take up noise
+too, 6 parameters per image, which matters only where an image has few
+observations. The points' own errors add to the residuals of an image that
+did not help to place them, most where the image sees a point from a side
+the subset does not. Both leave σ′ under the size of the residuals of a
+rightly placed image, so the test stays on the strict side.
+
+**Why it judges and does not refine.** The pose an image reaches depends on
+σ and not on σ′, so the two rules differ only in which images the report
+calls fitting, and so in which images the other points are triangulated
+from. Refining at a wider noise level was measured in the consensus and
+gives more badly placed images
+([image-subset-consensus-measurements.md](image-subset-consensus-measurements.md#the-σ-the-runs-refine-at)).
+
+**No count of observations is asked beyond `min_observations`.** An image
+judged from few observations is wrongly called fitting more often than one
+judged from many, but no bound on the count, on the share of the image's
+observations that are of adjusted points, or on the displacement its pose's
+covariance predicts was found that follows from what a pose needs and leaves
+the rightly placed images in
+([measurements](image-subset-adjustment-measurements.md#the-evidence-an-image-is-placed-from)).
+The report gives each image's `observations_of_finite_points` and
+`inliers_after`, which a caller can test.
+
+**At a small subset, fitting is weak evidence of a right pose.** The subset is
+loosely held there and its points are off by more than the noise, so σ′
+admits badly placed images with the rightly placed ones. Over the runs
+measured at 3 and 6 images and at 2 and 3 rig frames, 2,702 images are fitting
+at σ′ and 1,867 at σ, and 598 and 271 of them are badly placed, further than 40
+of the full adjustment's σ from where it puts them; at 10 and 16 images and 6
+and 10 frames, 17 of 4,122 and 15 of 4,040 are
+([measurements](image-subset-adjustment-measurements.md#the-placement-noise-level)).
 
 ## Determinism
 
@@ -299,7 +380,8 @@ min_obs=12, passes=None, refinement=None, progress=None)` takes the arrays as
 `translations`, `points` and `point_at_infinity`; `subset`,
 `subset_classes` and `subset_observations`; `passes`, a dict of the passes'
 `end`, `passes`, `consensus_start` and `inclusion` as
-`bundle_adjust_in_passes` returns them; `sigma_px`; `refined`, as
+`bundle_adjust_in_passes` returns them; `sigma_px` and
+`placement_sigma_px`; `refined`, as
 `refine_image_poses` returns it; the points `adjusted`, `triangulated` and
 `kept` as index arrays; `residual_norms`, `inliers` and `end` (`"placed"` or
 `"degenerate"`). No argument is changed. Every
@@ -334,6 +416,14 @@ left fitting, since the subset's adjustment fixes no gauge:
   median image is 0.18° to 0.2° and 0.5% off; more than 70% of every
   observation ends within the inlier bound. The bounds are one and a half
   to two and a half times what was measured.
+- **Images a short-track subset's σ would refuse.** On the dino from its own
+  poses, a random subset of 10 images leaves at least 63 of the other 75
+  fitting, at least 12 of which have under half of their observations within
+  the inlier bound at σ, and each of those is within 0.1° of its place.
+- **The placement noise level.** On seattle with directions added, its pixels
+  its own projections with 0.5 px of noise and every point the subset adjusts
+  seen by two of its images, σ is under 0.35 px and σ′ within 15% of
+  0.5 px. A track that fits its point exactly gives no noise level.
 - **A rig's frames are chosen together.** On Kerry Park's 24 frames of two
   fisheyes a subset of 6 frames is 12 images, both of each chosen frame and
   none of any other; at least 45 of the 48 images end fitting, the median

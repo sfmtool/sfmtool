@@ -94,10 +94,11 @@ pub(crate) fn refinement_options_from_py(
 /// (``bundle_adjust_in_passes``) over the observations among its images of
 /// the points two or more of them observe, every intrinsic held. Every other
 /// image is then refined (``refine_image_poses``) against the points that
-/// adjustment placed, held, at the noise level it ended at, and every other
-/// point is triangulated from its observations in the posed images: the
-/// subset's images the adjustment classed fitting and the other images whose
-/// refinement ended fitting.
+/// adjustment placed, held, at the noise level it ended at, and judged
+/// fitting or stuck at that level corrected for the subset's short tracks.
+/// Every other point is then triangulated from its observations in the posed
+/// images: the subset's images the adjustment classed fitting and the other
+/// images whose refinement ended fitting.
 ///
 /// Args:
 ///     cameras, image_camera, quaternions_wxyz, translations, points, uv,
@@ -137,8 +138,12 @@ pub(crate) fn refinement_options_from_py(
 ///     ``passes`` are positions in; ``passes``, a dict of ``end``,
 ///     ``passes`` (one dict per pass, as ``bundle_adjust_in_passes``
 ///     reports them), ``consensus_start`` and ``inclusion``; ``sigma_px``,
-///     the noise level the subset ended at; ``refined``, one dict per image
-///     outside the subset, as ``refine_image_poses`` reports them;
+///     the noise level the subset ended at; ``placement_sigma_px``, that
+///     level corrected for the subset's short tracks, whose points take up
+///     part of the noise, never under ``sigma_px``; ``refined``, one dict per
+///     image outside the subset, as ``refine_image_poses`` reports them, with
+///     the inlier counts and the end, fitting or stuck, read at
+///     ``placement_sigma_px``;
 ///     ``adjusted``, ``triangulated`` and ``kept`` (int64), the points the
 ///     subset's adjustment placed, those triangulated after it, and those
 ///     placed by neither, which keep their rows; ``residual_norms`` (n_obs,),
@@ -346,6 +351,7 @@ pub(crate) fn report_into<'py>(
     };
     d.set_item("passes", passes_out)?;
     d.set_item("sigma_px", out.sigma_px)?;
+    d.set_item("placement_sigma_px", out.placement_sigma_px)?;
     d.set_item("refined", report_to_py(py, &out.refined)?)?;
     let of = |kind: ImageSubsetPoint| -> Vec<usize> {
         (0..out.points.len())

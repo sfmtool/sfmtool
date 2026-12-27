@@ -343,7 +343,7 @@ pub fn bundle_adjust_solve(
 
 /// The median norm of a two-dimensional Gaussian residual of unit per-axis
 /// spread, `√(2 ln 2)`: a median residual norm divided by it is the per-axis σ.
-const MEDIAN_NORM_PER_SIGMA: f64 = 1.177_410_022_515_474_7;
+pub(super) const MEDIAN_NORM_PER_SIGMA: f64 = 1.177_410_022_515_474_7;
 
 /// How an image's observations fit the points it sees, as
 /// [`classify_images`] last found it. An image is never set aside, only
