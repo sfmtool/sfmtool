@@ -2020,7 +2020,8 @@ other row's position of that place within 10⁻⁶ px, where a search stopped
 at its first step shorter than a cell is 0.06 to 0.09 px off; a row whose
 cells lie on one point or on one line of its photograph has no answer and
 names no place, while a row shrunk until a cell step spans 0.017 px still
-answers and one shrunk to 0.007 px a step does not; and a row past the last, a pixel that is not
+answers and one shrunk to 0.007 px a step does not; and a row past the
+last, a pixel that is not
 finite, rows that are not one per image of every cell, no rows, and a grid
 of fewer than two cells a side have no answer.
 

@@ -4699,7 +4699,8 @@ made once and read by every test that uses it.
   two `in` observations of the track in one image of the fit, no
   observation in the image of the fit's reference, and that observation
   turned `out` with its keypoint 3 px from where the fit read it each give
-  the carried track to the bit with `Ignored` and that reason. The track with its patch
+  the carried track to the bit with `Ignored` and that reason. The track
+  with its patch
   turned a degree or resized by a tenth, with the reference's keypoint 1 px
   or another view's 30 px from where the fit read it, uses the positions
   and places three keypoints, and so does one with a second, `out`
