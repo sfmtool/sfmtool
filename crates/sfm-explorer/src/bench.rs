@@ -1349,7 +1349,7 @@ impl AppState {
         self.focus_put_item(image.recon, &report.label);
         // Putting something on the bench is the moment a search becomes
         // possible, so it is the moment to look for the index that would serve
-        // one. The look is remembered, so the second item costs nothing.
+        // one. What it found is held, so the second item costs one stat.
         self.refresh_index_files(image.recon);
         Ok(Seeded {
             label: report.label,

@@ -135,13 +135,14 @@ changed:
 
 A look that failed is repeated in full by the next step or reply that asks. The states on
 disk are read before what they are the states of, so a file that changes during a
-look is seen by the next one. The one change that is not seen is a `.sift` file
-written again with the same length within one tick of the file system's clock.
+look is seen by the next one. A file whose length and modification time are both as they
+were is taken as unchanged, so a `.sift` file written again with the same length within
+one tick of the file system's clock is not seen to have changed.
 
 There are two moments to ask, by what each can afford:
 
 - **Each frame that shows something of the index** (`refresh_index_files`: the Scene
-  tree, Track View, an image menu) costs one stat for each node, of the file the
+  tree, Track View, an image menu) costs one stat for each node it asks about, of the file the
   key names, or of the workspace's `.sfm-sift-indexes` directory where there is no
   key. That sees the index file built, deleted or replaced, by this viewer or by
   another program. A frame after a version landed also compares the node's image
@@ -420,8 +421,8 @@ impl SiftIndexKey {
     /// Of the images of `recon` that have a `.sift` file; `None` when none has.
     pub fn of(recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> Result<Option<Self>, KdfError>;
-    /// The key to look for an index by, or why there is none to look for, which
-    /// reads no `.sift` file.
+    /// The key to look for an index by, or why there is none to look for. Where
+    /// there is none it reads no `.sift` file.
     pub fn to_look_for(recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> Result<Result<Self, SiftIndexAbsent>, KdfError>;
     /// The index of this key in a workspace, for a caller that still has the
@@ -461,7 +462,6 @@ In the viewer:
 /// One node's SIFT index, as a look found it.
 pub(crate) struct SiftIndex {
     pub(crate) path: PathBuf,
-    pub(crate) key: SiftIndexKey,
     pub(crate) forest: Arc<LazyKdForestU8>,
     pub(crate) rows: Arc<SiftIndexRows>,
     pub(crate) images: usize,
