@@ -338,3 +338,99 @@ fn workspaces_share_one_photograph_cache() {
     b.read_views(&second, &[0, 1], &Progress::none()).unwrap();
     assert_eq!((decodes(&a), decodes(&b), decodes(&a.clone())), (3, 3, 3));
 }
+
+/// A photograph of `size` in memory for each image of `recon`, every byte of its
+/// pixels as [`write_photograph`] writes them.
+fn in_memory(recon: &SfmrReconstruction, size: (u32, u32)) -> Vec<TiledPhotograph> {
+    (0..recon.image_set.images.len())
+        .map(|i| {
+            let pixels = vec![i as u8 + 1; (size.0 * size.1 * 3) as usize];
+            let image = ImageU8::new(size.0, size.1, 3, pixels).unwrap();
+            TiledPhotograph::from_image(image, Gamma::SRGB)
+        })
+        .collect()
+}
+
+/// Supplied photographs answer every request with no file read: the workspace
+/// here has none. The answers are those of files with the same pixels.
+#[test]
+fn supplied_photographs_answer_in_place_of_the_files() {
+    let (_dir, mut recon) = scene();
+    let from_files = cache_of(&recon);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let read = from_files
+        .read_views(&recon, &[5, 1], &Progress::none())
+        .unwrap();
+    let (images, sizes): (Vec<_>, Vec<_>) = sizes_of(&read);
+
+    recon.workspace_dir = elsewhere.path().to_path_buf();
+    let cache = WorkspaceCache::with_photographs(elsewhere.path(), in_memory(&recon, SIZE));
+    let none = Progress::none();
+    let read = cache.read_views(&recon, &[5, 1, 5], &none).unwrap();
+    assert_eq!(sizes_of(&read), (images, sizes));
+    assert_eq!(read_images(&read), [1, 5]);
+    assert_eq!(read.tally().reused, 2);
+    let read = cache.read_available_views(&recon, &[0, 7], &none).unwrap();
+    assert_eq!(read_images(&read), [0, 7]);
+    assert_eq!(cache.check_photographs(&recon, &[0, 7], &none), Ok(()));
+    let stats = cache.stats().photographs;
+    assert_eq!((stats.hits, stats.misses, stats.decodes), (0, 0, 0));
+}
+
+/// The images `read` has a photograph of, and the size of every view's.
+fn sizes_of(read: &ReadViews) -> (Vec<usize>, Vec<(u32, u32)>) {
+    let views = read.views();
+    let sizes = views.iter().map(|view| view.source.layout().level_size(0));
+    (read_images(read), sizes.collect())
+}
+
+/// Photographs that are not one per image match no image, whichever image is
+/// asked for; and an image the reconstruction does not have, another workspace,
+/// a photograph of the wrong size and a cancel are answered as for files.
+#[test]
+fn supplied_photographs_that_do_not_fit_are_refused() {
+    let (dir, mut recon) = scene();
+    let none = Progress::none();
+    let mut seven = in_memory(&recon, SIZE);
+    seven.pop();
+    let short = WorkspaceCache::with_photographs(dir.path(), seven);
+    let refused = Err(WorkspaceCacheError::SuppliedPhotographs {
+        photographs: 7,
+        images: 8,
+    });
+    for images in [&[0][..], &[7]] {
+        assert_eq!(
+            answers(&short, &recon, images, &none),
+            [refused.clone(), refused.clone(), refused.clone()]
+        );
+    }
+
+    let cache = WorkspaceCache::with_photographs(dir.path(), in_memory(&recon, SIZE));
+    let past = Err(WorkspaceCacheError::NoSuchImage {
+        index: 8,
+        image_count: 8,
+    });
+    assert_eq!(
+        answers(&cache, &recon, &[8], &none),
+        [past.clone(), past.clone(), past]
+    );
+    let flag = AtomicBool::new(true);
+    let cancelled = Err(WorkspaceCacheError::Cancelled);
+    assert_eq!(
+        answers(&cache, &recon, &[0], &none.cancelled_by(&flag)),
+        [cancelled.clone(), cancelled.clone(), cancelled]
+    );
+
+    let turned = WorkspaceCache::with_photographs(dir.path(), in_memory(&recon, (12, 16)));
+    let error = refusal(turned.read_views(&recon, &[3], &none));
+    assert!(matches!(
+        error,
+        WorkspaceCacheError::PhotographSize { index: 3, .. }
+    ));
+    let read = turned.read_available_views(&recon, &[3], &none).unwrap();
+    assert_eq!((read_images(&read), read.wrong_size_count()), (vec![], 1));
+
+    recon.workspace_dir = dir.path().join("other");
+    let error = refusal(cache.read_views(&recon, &[0], &none));
+    assert!(matches!(error, WorkspaceCacheError::OtherWorkspace { .. }));
+}

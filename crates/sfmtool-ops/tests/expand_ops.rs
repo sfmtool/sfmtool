@@ -27,6 +27,7 @@ use sfmtool_core::features::kdforest::{
 };
 use sfmtool_core::patch::normal_refine::ProjectedImage;
 use sfmtool_core::reconstruction::PointMap;
+use sfmtool_core::workspace::cache::WorkspaceCache;
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
@@ -50,6 +51,8 @@ const SHORTENED: usize = 3;
 struct Shortened {
     recon: Arc<SfmrReconstruction>,
     sources: Vec<Arc<TiledPhotograph>>,
+    /// The cache of a run's context, given the same photographs.
+    cache: WorkspaceCache,
     poses: Vec<RigidTransform>,
     removed: Vec<u32>,
 }
@@ -122,9 +125,12 @@ impl Shortened {
         }
         let (recon, _) = edited.materialize();
         assert_eq!(recon.point_count(), POINTS);
+        let given = sources.iter().map(|s| TiledPhotograph::clone(s)).collect();
+        let cache = WorkspaceCache::with_photographs(&recon.workspace_dir, given);
         Self {
             recon: Arc::new(recon),
             sources,
+            cache,
             poses,
             removed,
         }
@@ -152,7 +158,7 @@ impl Shortened {
 
 /// A run's context with `photographs` and no SIFT index.
 fn without_index<'a>(photographs: Photographs<'a>) -> OpContext<'a> {
-    OpContext::new()
+    OpContext::new(&Shortened::get().cache)
         .with_photographs(photographs)
         .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt))
 }
@@ -396,6 +402,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             AllPhotographs(photographs),
             Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
         ),
+        &ctx,
         &Progress::none(),
     )
     .expect("the op runs");
@@ -508,6 +515,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             AllPhotographs(photographs),
             Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
         ),
+        &ctx,
         &Progress::none(),
     )
     .expect("the op runs on pending edits");
@@ -583,7 +591,7 @@ fn the_sift_index_of_the_context_reaches_the_run() {
     let op = registry::op("expand_all_track_views").unwrap();
     let inputs = [ObjectValue::new(shortened.edited())];
     let run = |ctx: &OpContext<'_>, params: &Value| op.run(&inputs, params, ctx, &Progress::none());
-    let with_photographs = OpContext::new().with_photographs(photographs);
+    let with_photographs = OpContext::new(&Shortened::get().cache).with_photographs(photographs);
 
     // Each reason for an absent index is in the values and the sentence, and
     // the run is the geometry's.

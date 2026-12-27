@@ -6,8 +6,9 @@
 //! and its settings in the text form. Everything goes through
 //! [`DynOp`], so no op is named here and an op added to the registry needs no
 //! code in this file. What a run reads ([`DynOp::run_reads`]) comes from the
-//! workspace cache that [`photographs`] makes for it, and [`functions`] makes a Python function of each op that
-//! [`run_op`] runs. See `specs/ops.md`.
+//! workspace cache that [`photographs`] gives it, which its context holds, and
+//! [`functions`] makes a Python function of each op that [`run_op`] runs. See
+//! `specs/ops.md`.
 
 use std::sync::Arc;
 
@@ -19,16 +20,17 @@ use pyo3::types::{PyDict, PyTuple};
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpReads, OpText,
-    OutputValue, PhotographScope, Photographs, ReconstructionOutput, SiftIndex,
+    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpText,
+    OutputValue, Photographs, ReconstructionOutput, SiftIndex,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
 
 use crate::helpers::{kernel_err, py_to_json, serde_to_py, value_err};
-use crate::photographs::{workspace_cache_err, PyPhotographCache};
+use crate::photographs::workspace_cache_err;
 use crate::progress::{run, PyProgress, Watch};
 use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
+use crate::workspace::PyWorkspaceCache;
 
 mod functions;
 mod photographs;
@@ -152,15 +154,15 @@ impl PyOpRun {
 /// Each such op is also a function of this module, named by its id, that takes
 /// the settings as keywords: ``prune_covered_observations(edited, ratio=3)``.
 ///
-/// Where the op reads photographs (``op_info(op_id)["reads"]``), the run reads
-/// them from the reconstruction's workspace: those of the images its points
-/// observe, or of every image, as the op declares. ``cache``, a
-/// :class:`~sfmtool.photographs.PhotographCache`, is the cache it reads them
-/// through, so that calls share the photographs' tiles and mipmaps; without one
-/// the run makes a cache of its own. A caller that holds the photographs
-/// already gives ``images`` instead: one decoded image per image of the
-/// reconstruction, or an :class:`~sfmtool.patches.ImagePyramidSet`. An op that
-/// reads no photograph uses neither.
+/// A run reads what it needs besides the reconstruction, photographs or a SIFT
+/// index, from the files of the reconstruction's workspace. ``cache``, a
+/// :class:`~sfmtool.workspace.WorkspaceCache` of that workspace, is the cache it
+/// reads them through, so that calls share the photographs' tiles, the mipmaps
+/// and the open index; without one the run makes a cache of its own. A caller
+/// that holds the photographs already gives ``images`` instead: one decoded
+/// image per image of the reconstruction, or an
+/// :class:`~sfmtool.patches.ImagePyramidSet`, which the run uses in place of the
+/// photograph files. Every op takes either.
 ///
 /// Where the op reads the SIFT index and the settings do not switch that off,
 /// the run looks in the reconstruction's workspace for the index of its images,
@@ -170,10 +172,11 @@ impl PyOpRun {
 /// first run in a workspace can take minutes for it, and later ones find the
 /// files. A ``.sift`` file that is there is not written again. Nothing is
 /// extracted for a reconstruction that records another feature tool, and
-/// nothing is built where ``images`` is given. Where there is no index then,
-/// or the workspace cannot be written, the op is told so and decides: Expand All
-/// Track Views runs on its other source and its ``values`` and ``outcome`` say
-/// why. A run that does not read the index opens no file of it and builds none.
+/// nothing is built where ``images`` is given or the ``build_missing`` of
+/// ``cache`` is ``False``. Where there is no index then, or the workspace cannot
+/// be written, the op is told so and decides: Expand All Track Views runs on its
+/// other source and its ``values`` and ``outcome`` say why. A run that does not
+/// read the index opens no file of it and builds none.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`, receives what the run
 /// reports, and cancelling it stops the run. Where the run reads the index it
@@ -194,11 +197,12 @@ impl PyOpRun {
 /// would need too much memory, which it may know only once the photographs are
 /// read. Raises a plain ``ValueError`` for an id that names no op, listing the
 /// ids; for an op that needs a track, saying so; for ``images`` and ``cache``
-/// together; and for a photograph that is not its camera's size, or ``images``
+/// together; for a ``cache`` of another workspace, when the run asks it for a
+/// file; and for a photograph that is not its camera's size, or ``images``
 /// that are not one per image; and ``OSError`` for a SIFT index that is damaged
 /// or a ``.sift`` file that cannot be read. Raises ``TypeError`` for a value in
-/// ``params``
-/// that has no JSON form, ``FileNotFoundError`` for a photograph that does not
+/// ``params`` that has no JSON form and for a ``cache`` that is no
+/// ``WorkspaceCache``, ``FileNotFoundError`` for a photograph that does not
 /// exist, ``OSError`` for one that cannot be read, ``RuntimeError`` for a
 /// workspace file with an invalid ``mipmap_options`` and for a photograph that
 /// changed while the op read it, ``InterruptedError`` where ``progress`` was
@@ -214,7 +218,7 @@ fn run_op(
     reconstruction: &Bound<'_, PyEditedReconstruction>,
     params: Option<&Bound<'_, PyAny>>,
     images: Option<&Bound<'_, PyAny>>,
-    cache: Option<PyRef<'_, PyPhotographCache>>,
+    cache: Option<PyRef<'_, PyWorkspaceCache>>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<PyOpRun> {
     let op = find(op_id)?;
@@ -236,7 +240,7 @@ fn run_op(
 /// describes them.
 struct RunArguments<'a, 'py> {
     images: Option<&'a Bound<'py, PyAny>>,
-    cache: Option<PyRef<'py, PyPhotographCache>>,
+    cache: Option<PyRef<'py, PyWorkspaceCache>>,
     progress: Option<PyRef<'py, PyProgress>>,
 }
 
@@ -264,49 +268,45 @@ fn run_checked<'py>(
     // What this run reads, which is no more than the op declares and can be
     // less: a resource the settings switch off is not prepared.
     let reads = op.run_reads(params).map_err(op_failed)?;
-    let done = if reads == OpReads::NONE {
-        run(py, progress.as_deref(), Watch::Polled, |progress| {
-            op.run(&inputs, params, &OpContext::new(), progress)
-                .map_err(op_failed)
-        })?
-    } else {
-        // Refuse the reconstruction before a file is read.
-        op.check(&inputs, params).map_err(op_failed)?;
-        let images = images.filter(|_| reads.photographs.is_some());
-        let source = photographs::source(&input.base, images, cache.as_deref())?;
-        run(py, progress.as_deref(), Watch::Polled, |progress| {
-            // The index first: it can take minutes, and a photograph that is not
-            // there fails the request as it fails the decode.
-            let (index, progress) = if reads.sift_index {
-                let (index, rest) = (source.cache)
-                    .sift_index_and_rest(&input.base, progress)
-                    .map_err(workspace_cache_err)?;
-                (Some(index), rest)
-            } else {
-                (None, *progress)
-            };
-            let read;
-            let (views, progress) = match (reads.photographs, &source.given) {
-                (None, _) => (None, progress),
-                (Some(_), Some((posed, given))) => (Some(posed.views(given.as_slice())), progress),
-                (Some(scope), None) => {
-                    let [reading, running] = progress.split(photographs::READ_AND_RUN);
-                    read = photographs::read(&input, scope, &source.cache, &reading)?;
-                    (Some(read.views()), running)
-                }
-            };
-            let pool = RegionPool::for_kernel_call();
-            let mut ctx = OpContext::new();
-            if let Some(images) = &views {
-                let pool = &pool;
-                ctx = ctx.with_photographs(Photographs { images, pool });
+    // Refuse the reconstruction before a file is read.
+    op.check(&inputs, params).map_err(op_failed)?;
+    let source = photographs::source(&input.base, images, cache.as_deref())?;
+    let done = run(py, progress.as_deref(), Watch::Polled, |progress| {
+        // The index first: it can take minutes, and a photograph that is not
+        // there fails the request as it fails the decode.
+        let (index, progress) = if reads.sift_index {
+            let (index, rest) = (source.cache)
+                .sift_index_and_rest(&input.base, progress)
+                .map_err(workspace_cache_err)?;
+            (Some(index), rest)
+        } else {
+            (None, *progress)
+        };
+        let (read, progress) = match reads.photographs {
+            None => (None, progress),
+            Some(scope) => {
+                // Photographs the caller gave take none of the run's bar.
+                let [reading, running] = if source.given {
+                    [progress; 2]
+                } else {
+                    progress.split(photographs::READ_AND_RUN)
+                };
+                let read = photographs::read(&input, scope, &source, &reading)?;
+                (Some(read), running)
             }
-            if let Some(index) = &index {
-                ctx = ctx.with_sift_index(SiftIndex::from(index));
-            }
-            op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
-        })?
-    }?;
+        };
+        let views = read.as_ref().map(|read| read.views());
+        let pool = RegionPool::for_kernel_call();
+        let mut ctx = OpContext::new(&source.cache);
+        if let Some(images) = &views {
+            let pool = &pool;
+            ctx = ctx.with_photographs(Photographs { images, pool });
+        }
+        if let Some(index) = &index {
+            ctx = ctx.with_sift_index(SiftIndex::from(index));
+        }
+        op.run(&inputs, params, &ctx, &progress).map_err(op_failed)
+    })??;
     let Some(OutputValue::Reconstruction(output)) = done.outputs.into_iter().next() else {
         return Err(PyRuntimeError::new_err(format!(
             "the op {} wrote no reconstruction, which its ports declare",
@@ -337,11 +337,6 @@ fn run_checked<'py>(
 /// - ``id``, ``title`` and ``doc``, what it does;
 /// - ``inputs``: the objects it takes, a list of dicts with ``name``,
 ///   ``type`` (``"reconstruction"`` or ``"track"``) and ``doc``;
-/// - ``reads``: what a run at some settings reads besides them, a dict that
-///   is empty for an op that reads nothing. ``photographs`` is
-///   ``"observed"``, those of the images the input observes, or ``"all"``,
-///   and ``sift_index`` is ``True`` for an op that reads the reconstruction's
-///   SIFT index. A run whose settings switch a resource off does not read it;
 /// - ``defaults``: every setting at its default, as :func:`run` takes
 ///   ``params``, in the order :func:`op_help` lists them.
 ///
@@ -350,20 +345,6 @@ fn run_checked<'py>(
 fn op_info(py: Python<'_>, op_id: &str) -> PyResult<Py<PyAny>> {
     let op = find(op_id)?;
     let meta = op.meta();
-    let reads = PyDict::new(py);
-    let declared = op.reads();
-    if let Some(scope) = declared.photographs {
-        reads.set_item(
-            "photographs",
-            match scope {
-                PhotographScope::Observed => "observed",
-                PhotographScope::All => "all",
-            },
-        )?;
-    }
-    if declared.sift_index {
-        reads.set_item("sift_index", true)?;
-    }
     let inputs = op
         .inputs()
         .iter()
@@ -380,7 +361,6 @@ fn op_info(py: Python<'_>, op_id: &str) -> PyResult<Py<PyAny>> {
     info.set_item("title", meta.title)?;
     info.set_item("doc", meta.doc)?;
     info.set_item("inputs", inputs)?;
-    info.set_item("reads", reads)?;
     info.set_item(
         "defaults",
         serde_to_py(py, &op.params_schema().default_value())?,

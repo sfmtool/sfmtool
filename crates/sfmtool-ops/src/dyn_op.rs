@@ -168,7 +168,7 @@ impl<T: Op> DynOp for T {
         let (inputs, params) = read::<T>(inputs, params)?;
         T::check(&inputs, &params)?;
         let resources = T::Resources::for_run(ctx, T::run_reads(&params))?;
-        let (outputs, values) = T::run(inputs, &params, resources, progress)?;
+        let (outputs, values) = T::run(inputs, &params, resources, ctx, progress)?;
         Ok(DynRun {
             text: T::text(&params, &values),
             outputs: outputs.into_values(),

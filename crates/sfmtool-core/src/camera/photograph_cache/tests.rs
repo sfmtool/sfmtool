@@ -375,7 +375,9 @@ fn a_photograph_whose_tiles_were_evicted_is_decoded_again_when_read() {
     assert_eq!(held.held_tiles(), 0);
     assert_eq!(cache.stats().decodes, 2);
     let level = held.whole_level(0).unwrap();
-    assert_eq!(cache.stats().decodes, 3);
+    // Two photographs, one of them twice.
+    let stats = cache.stats();
+    assert_eq!((stats.decodes, stats.photographs_decoded), (3, 2));
     assert_eq!(level.width(), 8);
     assert_eq!(level.get_pixel(3, 5, 0).unwrap(), 3);
     assert_eq!(level.get_pixel(3, 5, 1).unwrap(), 5);

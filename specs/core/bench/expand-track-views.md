@@ -677,9 +677,10 @@ that a run given photographs builds nothing, and with no index there, one beside
 `.sfmr` included, and with no `.sift` file at all, gives the geometry's statuses with
 the reason, and `changed` false with the geometry off; that in a workspace with no
 features a run builds them and the index, each in its phase, and a second run finds both
-and gives the same values; that an index file that is no `.kdf` is an `OSError`
-for a run that reads the index and is not opened by one that does not; and
-`op_info`'s `reads`.
+and gives the same values, while a run whose cache was made with `build_missing=False`
+writes no file and finds the index once it is there; and that an index file that is no
+`.kdf` is an `OSError` for a run that reads the index and is not opened by one that does
+not.
 
 ## Non-goals
 

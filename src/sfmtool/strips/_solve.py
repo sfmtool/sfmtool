@@ -169,10 +169,6 @@ class _SolveStrips:
                     float(kxy[k, 1]),
                 )
 
-    def photograph_paths(self) -> list[Path]:
-        """The paths of the photographs this engine has read."""
-        return [Path(self.workspace) / self.names[i] for i in sorted(self._views)]
-
     def _read(self, recon_or_paths) -> ImagePyramidSet:
         """Read a list of photograph paths, or the reconstruction's photographs
         under this engine's workspace, through the cache."""

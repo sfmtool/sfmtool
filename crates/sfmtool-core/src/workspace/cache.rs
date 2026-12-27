@@ -6,7 +6,8 @@
 //! through the [`PhotographCache`] it is made with, and answers a set of a
 //! reconstruction's images as the views the patch kernels take. It holds open
 //! SIFT indexes too, and answers the one of a reconstruction's images, building
-//! it where it is missing.
+//! it where it is missing. A cache can also be made of photographs that the
+//! caller holds in memory; it reads no photograph file and builds nothing.
 //!
 //! `specs/core/workspace/workspace-cache.md` describes it.
 
@@ -16,8 +17,8 @@ use std::sync::Arc;
 use crate::bench::BuildSiftIndexError;
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{
-    CameraIntrinsics, GetError, GetManyTally, PhotographCache, PhotographCacheStats,
-    TiledPhotograph,
+    CameraIntrinsics, GetError, GetManyTally, PhotographCache, PhotographCacheOptions,
+    PhotographCacheStats, TiledPhotograph,
 };
 use crate::features::kdforest::KdfOpenOptions;
 use crate::features::sift::BuildSiftFilesError;
@@ -96,8 +97,20 @@ pub struct WorkspaceCache {
 struct Shared {
     workspace_dir: PathBuf,
     photographs: Arc<PhotographCache>,
+    /// The photographs of [`WorkspaceCache::with_photographs`], one per image of
+    /// the reconstructions it serves, read in place of the files.
+    supplied: Option<Supplied>,
     options: WorkspaceCacheOptions,
     sift_indexes: SiftIndexes,
+}
+
+struct Supplied(Vec<Arc<TiledPhotograph>>);
+
+/// The count, since a photograph has no `Debug`.
+impl std::fmt::Debug for Supplied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Supplied({} photographs)", self.0.len())
+    }
 }
 
 /// What [`WorkspaceCache::stats`] reports.
@@ -155,6 +168,18 @@ pub enum WorkspaceCacheError {
     SiftFiles(BuildSiftFilesError),
     /// The SIFT index cannot be built.
     BuildSiftIndex(BuildSiftIndexError),
+    /// The cache was made with [`WorkspaceCache::with_photographs`], and the
+    /// reconstruction has another count of images, so which photograph is of
+    /// which image is not known.
+    SuppliedPhotographs {
+        /// How many photographs the cache was given.
+        photographs: usize,
+        /// How many images the reconstruction has.
+        images: usize,
+    },
+    /// The cache was made with [`WorkspaceCache::with_photographs`], and was
+    /// asked to build a file of the workspace.
+    BuildsNothing,
     /// The caller's `Progress` was cancelled.
     Cancelled,
 }
@@ -191,6 +216,18 @@ impl std::fmt::Display for WorkspaceCacheError {
             Self::SiftIndex(error) => write!(f, "{error}"),
             Self::SiftFiles(error) => write!(f, "{error}"),
             Self::BuildSiftIndex(error) => write!(f, "{error}"),
+            Self::SuppliedPhotographs {
+                photographs,
+                images,
+            } => write!(
+                f,
+                "the cache was given {photographs} photographs, one per image, and the \
+                 reconstruction has {images} images"
+            ),
+            Self::BuildsNothing => write!(
+                f,
+                "a cache that was given its photographs builds no file of the workspace"
+            ),
             Self::Cancelled => write!(f, "{Cancelled}"),
         }
     }
@@ -217,7 +254,42 @@ impl WorkspaceCache {
             shared: Arc::new(Shared {
                 workspace_dir: workspace_dir.to_path_buf(),
                 photographs,
+                supplied: None,
                 options,
+                sift_indexes: SiftIndexes::default(),
+            }),
+        }
+    }
+
+    /// A cache for the workspace at `workspace_dir` that answers with
+    /// `photographs`, one per image of the reconstruction in its order, in place
+    /// of the files, for a caller that holds them decoded. It reads no
+    /// photograph file, and a file need not exist.
+    ///
+    /// Each request compares the photographs with the reconstruction it is for:
+    /// one with another count of images is refused with
+    /// [`WorkspaceCacheError::SuppliedPhotographs`], since no photograph can be
+    /// matched to an image then, and one that is not its camera's size is
+    /// treated as one read from a file is.
+    ///
+    /// The cache writes no file: [`WorkspaceCacheOptions::build_missing`] is off,
+    /// and [`Self::build_sift_index`] is refused. [`Self::sift_index`] still
+    /// finds an index that the workspace has. [`Self::photographs`] is a
+    /// photograph cache of its own, which holds none of `photographs`.
+    pub fn with_photographs(workspace_dir: &Path, photographs: Vec<TiledPhotograph>) -> Self {
+        let none = PhotographCache::new(PhotographCacheOptions {
+            budget_bytes: 0,
+            ..PhotographCacheOptions::default()
+        });
+        Self {
+            shared: Arc::new(Shared {
+                workspace_dir: workspace_dir.to_path_buf(),
+                photographs: Arc::new(none),
+                supplied: Some(Supplied(photographs.into_iter().map(Arc::new).collect())),
+                options: WorkspaceCacheOptions {
+                    build_missing: false,
+                    ..WorkspaceCacheOptions::default()
+                },
                 sift_indexes: SiftIndexes::default(),
             }),
         }
@@ -255,8 +327,9 @@ impl WorkspaceCache {
     ///
     /// The first image, by index, whose photograph cannot be read, and
     /// otherwise the first whose photograph is not its camera's size.
-    /// Another workspace's reconstruction, an image index it does not have and
-    /// a camera that cannot be used are refused before a file is looked for.
+    /// Another workspace's reconstruction, an image index it does not have,
+    /// supplied photographs that are not one per image and a camera that cannot
+    /// be used are refused before a file is looked for.
     pub fn read_views(
         &self,
         recon: &SfmrReconstruction,
@@ -267,7 +340,10 @@ impl WorkspaceCache {
         check_cameras(recon)?;
         self.look_for(recon, &images, &progress.silenced())?;
         let paths = photograph_paths(recon, &images);
-        let (found, tally) = get_many(&self.shared.photographs, &paths, progress)?;
+        let (found, tally) = match self.supplied(&images, progress)? {
+            Some(found) => found,
+            None => get_many(&self.shared.photographs, &paths, progress)?,
+        };
         let mut photographs = Vec::with_capacity(images.len());
         for ((&image, path), found) in images.iter().zip(&paths).zip(found) {
             photographs.push(match found {
@@ -309,6 +385,9 @@ impl WorkspaceCache {
     ) -> Result<ReadViews, WorkspaceCacheError> {
         let images = self.images_of(recon, images)?;
         check_cameras(recon)?;
+        if let Some((found, tally)) = self.supplied(&images, progress)? {
+            return Ok(leaving_out_wrong_sizes(recon, &images, found, tally));
+        }
         let photographs = &self.shared.photographs;
         Ok(read_available(recon, photographs, &images, progress)?)
     }
@@ -326,7 +405,8 @@ impl WorkspaceCache {
     ///
     /// [`WorkspaceCacheError::Photograph`] for the first image, by index,
     /// that fails, or [`WorkspaceCacheError::NoSuchImage`],
-    /// [`WorkspaceCacheError::OtherWorkspace`] or
+    /// [`WorkspaceCacheError::OtherWorkspace`],
+    /// [`WorkspaceCacheError::SuppliedPhotographs`] or
     /// [`WorkspaceCacheError::Cancelled`].
     pub fn check_photographs(
         &self,
@@ -356,8 +436,8 @@ impl WorkspaceCache {
         })
     }
 
-    /// `images` ascending, each once, when `recon` is of this workspace and
-    /// has them all.
+    /// `images` ascending, each once, when `recon` is of this workspace, has
+    /// them all, and has a photograph for each where they were supplied.
     fn images_of(
         &self,
         recon: &SfmrReconstruction,
@@ -368,10 +448,41 @@ impl WorkspaceCache {
         images.sort_unstable();
         images.dedup();
         let image_count = recon.image_set.images.len();
+        if let Some(Supplied(supplied)) = &self.shared.supplied {
+            if supplied.len() != image_count {
+                return Err(WorkspaceCacheError::SuppliedPhotographs {
+                    photographs: supplied.len(),
+                    images: image_count,
+                });
+            }
+        }
         match images.iter().find(|&&image| image >= image_count) {
             Some(&index) => Err(WorkspaceCacheError::NoSuchImage { index, image_count }),
             None => Ok(images),
         }
+    }
+
+    /// The supplied photographs of images [`Self::images_of`] answered, as
+    /// [`get_many`] answers those of files, or `None` for a cache of files.
+    fn supplied(
+        &self,
+        images: &[usize],
+        progress: &Progress<'_>,
+    ) -> Result<Option<Found>, Cancelled> {
+        let Some(Supplied(supplied)) = &self.shared.supplied else {
+            return Ok(None);
+        };
+        progress.check_cancel()?;
+        let found = (images.iter())
+            .map(|&image| Some(Arc::clone(&supplied[image])))
+            .collect();
+        let tally = GetManyTally {
+            reused: images.len(),
+            ..GetManyTally::default()
+        };
+        let count = images.len() as u64;
+        progress.count(count, Some(count), "images");
+        Ok(Some((found, tally)))
     }
 
     /// [`Self::check_photographs`] of images [`Self::images_of`] answered.
@@ -386,8 +497,10 @@ impl WorkspaceCache {
             .enumerate()
         {
             progress.check_cancel()?;
-            (self.shared.photographs.check_file(&path))
-                .map_err(|error| photograph_error(recon, image, error))?;
+            if self.shared.supplied.is_none() {
+                (self.shared.photographs.check_file(&path))
+                    .map_err(|error| photograph_error(recon, image, error))?;
+            }
             progress.count(k as u64 + 1, Some(images.len() as u64), "images");
         }
         Ok(())
@@ -507,6 +620,17 @@ pub(crate) fn read_available(
 ) -> Result<ReadViews, Cancelled> {
     let paths = photograph_paths(recon, images);
     let (found, tally) = get_many(photographs, &paths, progress)?;
+    Ok(leaving_out_wrong_sizes(recon, images, found, tally))
+}
+
+/// The views of `recon` with `found`, the photograph of each of `images`,
+/// without those that are not their camera's size.
+fn leaving_out_wrong_sizes(
+    recon: &SfmrReconstruction,
+    images: &[usize],
+    found: Vec<Option<Arc<TiledPhotograph>>>,
+    tally: GetManyTally,
+) -> ReadViews {
     let mut read = ReadViews::of(recon, tally);
     for (&image, photograph) in images.iter().zip(found) {
         let Some(photograph) = photograph else {
@@ -518,7 +642,7 @@ pub(crate) fn read_available(
             read.wrong_size += 1;
         }
     }
-    Ok(read)
+    read
 }
 
 /// The file of each of `images`: `recon`'s workspace directory joined with the
@@ -533,12 +657,15 @@ fn photograph_paths(recon: &SfmrReconstruction, images: &[usize]) -> Vec<PathBuf
         .collect()
 }
 
-#[allow(clippy::type_complexity)]
+/// The photograph of each image asked for, `None` for one that cannot be read,
+/// and how they were found.
+type Found = (Vec<Option<Arc<TiledPhotograph>>>, GetManyTally);
+
 fn get_many(
     photographs: &PhotographCache,
     paths: &[PathBuf],
     progress: &Progress<'_>,
-) -> Result<(Vec<Option<Arc<TiledPhotograph>>>, GetManyTally), Cancelled> {
+) -> Result<Found, Cancelled> {
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
     photographs.get_many(&paths, progress)
 }

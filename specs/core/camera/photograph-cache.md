@@ -289,8 +289,9 @@ pub struct PhotographLayout { pub layout: Arc<PyramidLayout>, pub region_readabl
 
 pub struct PhotographCacheStats {
     pub tiles: usize, pub files: usize, pub bytes: u64, pub budget_bytes: u64, pub hits: u64,
-    pub misses: u64, pub decodes: u64, pub mipmaps_made: u64, pub build_budget_bytes: u64,
-    pub build_reserved_bytes: u64,
+    pub misses: u64, pub decodes: u64,
+    pub photographs_decoded: u64, // those `decodes` counts, one decoded again counted once
+    pub mipmaps_made: u64, pub build_budget_bytes: u64, pub build_reserved_bytes: u64,
 }
 
 /// A quarter of physical memory, clamped to 1-16 GiB; 4 GiB when it cannot

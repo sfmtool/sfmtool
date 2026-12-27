@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .._photograph_cache_report import photograph_cache_lines
 from .._point_correspondence import find_point_correspondences_by_coordinate
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import Se3Transform
@@ -463,12 +464,8 @@ def render_comparison_strips(
                 s2[0] if s2 is not None else None,
             )
         )
-    paths = {*r1.photograph_paths(), *r2.photograph_paths()}
-    if paths:
-        from .._photograph_cache_report import photograph_cache_lines
-
-        for line in photograph_cache_lines(cache, paths):
-            print(f"  --strips: {line}")
+    for line in photograph_cache_lines(cache):
+        print(f"  --strips: {line}")
     if not montage_rows:
         return None
 

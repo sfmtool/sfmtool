@@ -23,6 +23,7 @@ from sfmtool.reconstruction import (
     PointMap,
     SfmrReconstruction,
 )
+from sfmtool.workspace import WorkspaceCache
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
@@ -199,7 +200,7 @@ def test_the_photographs_are_the_same_wherever_they_come_from(few, op_id):
     and given as a set: one answer."""
     recon, _ = few
     arrays = [read_image_rgb(SEOUL_BULL_DIR / name) for name in recon.image_names]
-    cache = PhotographCache()
+    cache = WorkspaceCache(recon.workspace_dir)
     results = [
         ops.run(op_id, EditedReconstruction(recon), READING_OPS[op_id], **source)
         for source in (
@@ -210,7 +211,7 @@ def test_the_photographs_are_the_same_wherever_they_come_from(few, op_id):
         )
     ]
     # The run read through the cache it was given.
-    assert cache.stats()["decodes"] > 0
+    assert cache.photographs.stats()["decodes"] > 0
     first = results[0]
     assert first.changed
     for other in results[1:]:
@@ -229,14 +230,14 @@ def test_an_op_reads_the_photographs_it_declares(few, tmp_path):
     declares every image."""
     recon, unobserved = few
     observed = len(set(recon.track_image_indexes.tolist()))
-    cache = PhotographCache()
+    cache = WorkspaceCache(recon.workspace_dir)
     whole = ops.run(REFINE, EditedReconstruction(recon), READING_OPS[REFINE])
     _photograph(recon, unobserved, tmp_path).unlink()
     done = ops.run(
         REFINE, EditedReconstruction(recon), READING_OPS[REFINE], cache=cache
     )
     assert done.values == whole.values
-    assert cache.stats()["decodes"] == observed < recon.image_count
+    assert cache.photographs.stats()["decodes"] == observed < recon.image_count
     with pytest.raises(FileNotFoundError, match=recon.image_names[unobserved]):
         ops.run(EXPAND, EditedReconstruction(recon))
 
@@ -251,10 +252,11 @@ def test_a_deleted_points_photographs_are_not_read(few):
     kept = int(np.argmin(np.asarray(recon.observation_counts)))
     for point in set(points.tolist()) - {kept}:
         edited.delete_point(point)
-    cache = PhotographCache()
+    cache = WorkspaceCache(recon.workspace_dir)
     ops.run(REFINE, edited, READING_OPS[REFINE], cache=cache)
-    assert cache.stats()["decodes"] == np.count_nonzero(points == kept)
-    assert cache.stats()["decodes"] < len(set(images.tolist()))
+    decodes = cache.photographs.stats()["decodes"]
+    assert decodes == np.count_nonzero(points == kept)
+    assert decodes < len(set(images.tolist()))
 
 
 def test_the_photographs_are_read_after_the_input_is_checked(few, tmp_path):
@@ -282,11 +284,11 @@ def test_a_run_too_large_for_memory_is_refused(few, resolution):
     recon, _ = few
     settings = {"resolution": resolution, "read_half_extents": 8}
     normal = {"op": "masked_plane_normal", "params": settings}
-    cache = PhotographCache()
+    cache = WorkspaceCache(recon.workspace_dir)
     with pytest.raises(ops.OpRefusedError, match="`resolution` is too large"):
         ops.run(REFINE, EditedReconstruction(recon), {"normal": normal}, cache=cache)
     # Each refusal comes from the side of the limit it is here for.
-    assert (cache.stats()["decodes"] > 0) == (resolution == 900)
+    assert (cache.photographs.stats()["decodes"] > 0) == (resolution == 900)
 
 
 def test_only_what_the_op_refuses_is_an_op_refused_error(few, tmp_path):
@@ -306,13 +308,14 @@ def test_only_what_the_op_refuses_is_an_op_refused_error(few, tmp_path):
             refused()
 
     pyramids = ImagePyramidSet.read(recon)
+    cache = WorkspaceCache(recon.workspace_dir)
     image = int(recon.track_image_indexes[0])
     photograph = _photograph(recon, image, tmp_path)
     write_image_rgb(photograph, np.zeros((8, 6, 3), np.uint8))
     for failed, says in (
         (lambda: ops.run("no_such_op", edited), "unknown op"),
         (
-            lambda: ops.run(EXPAND, edited, images=pyramids, cache=PhotographCache()),
+            lambda: ops.run(EXPAND, edited, images=pyramids, cache=cache),
             "not both",
         ),
         (lambda: ops.run(EXPAND, edited), "is 6x8 but its camera is"),
@@ -334,15 +337,55 @@ def test_a_photograph_that_is_not_its_cameras_size_is_refused(few, tmp_path):
             ops.run(op_id, EditedReconstruction(recon))
 
 
-def test_images_and_a_cache_together_are_refused(few):
+@pytest.mark.parametrize("op_id", [*READING_OPS, PRUNE])
+def test_images_and_cache_are_taken_and_refused_alike_by_every_op(few, op_id):
+    """Also by an op that reads neither: no caller has to know which do."""
     recon, _ = few
+    edited = EditedReconstruction(recon)
+    images = ImagePyramidSet.read(recon)
+    cache = WorkspaceCache(recon.workspace_dir)
+    # Without the SIFT index, which a run given `images` does not build.
+    settings = {PRUNE: WIDE, EXPAND: {"sift_index": {"enabled": False}}}.get(
+        op_id, READING_OPS[REFINE]
+    )
+    given = ops.run(op_id, edited, settings, images=images)
+    assert given.values == ops.run(op_id, edited, settings, cache=cache).values
     with pytest.raises(ValueError, match="not both"):
-        ops.run(
-            EXPAND,
-            EditedReconstruction(recon),
-            images=ImagePyramidSet.read(recon),
-            cache=PhotographCache(),
-        )
+        ops.run(op_id, edited, settings, images=images, cache=cache)
+    with pytest.raises(ValueError, match="images"):
+        ops.run(op_id, edited, settings, images=[])
+
+
+def test_a_photograph_cache_is_not_a_workspace_cache(few):
+    recon, _ = few
+    says = "'PhotographCache' object is not an instance of 'WorkspaceCache'"
+    for run in (
+        lambda cache: ops.run(PRUNE, EditedReconstruction(recon), cache=cache),
+        lambda cache: ops.prune_covered_observations(
+            EditedReconstruction(recon), cache=cache
+        ),
+    ):
+        with pytest.raises(TypeError, match=says):
+            run(PhotographCache())
+
+
+def test_a_cache_of_another_workspace_is_refused(few, tmp_path_factory):
+    recon, _ = few
+    cache = WorkspaceCache(tmp_path_factory.mktemp("other"))
+    for op_id, settings in READING_OPS.items():
+        with pytest.raises(ValueError, match="workspace") as raised:
+            ops.run(op_id, EditedReconstruction(recon), settings, cache=cache)
+        assert type(raised.value) is ValueError
+    assert cache.photographs.stats()["misses"] == 0
+
+
+def test_runs_on_one_cache_decode_each_photograph_once(few):
+    recon, _ = few
+    cache = WorkspaceCache(recon.workspace_dir)
+    for op_id, settings in READING_OPS.items():
+        ops.run(op_id, EditedReconstruction(recon), settings, cache=cache)
+    stats = cache.photographs.stats()
+    assert stats["decodes"] == stats["photographs_decoded"] == recon.image_count
 
 
 def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
@@ -395,7 +438,7 @@ def test_an_event_handler_that_raises_stops_the_run(edited):
         ops.run(PRUNE, edited, progress=Progress(on_event=refuse))
 
 
-def test_op_info_says_what_an_op_takes_and_reads():
+def test_op_info_says_what_an_op_takes():
     info = ops.op_info(PRUNE)
     assert info["id"] == PRUNE
     assert info["title"] == "Prune Covered Observations"
@@ -403,17 +446,12 @@ def test_op_info_says_what_an_op_takes_and_reads():
     assert [(i["name"], i["type"]) for i in info["inputs"]] == [
         ("reconstruction", "reconstruction")
     ]
-    assert info["reads"] == {}
+    assert set(info) == {"id", "title", "doc", "inputs", "defaults"}
     assert info["defaults"] == {
         "footprint_fraction": 1.0,
         "ratio": 2.0,
         "min_fine_radius_px": 1.0,
         "min_observations": 2,
-    }
-    assert ops.op_info("refine_all_normals")["reads"] == {"photographs": "observed"}
-    assert ops.op_info("expand_all_track_views")["reads"] == {
-        "photographs": "all",
-        "sift_index": True,
     }
     assert [i["type"] for i in ops.op_info("grown_plane_normal")["inputs"]] == [
         "track",

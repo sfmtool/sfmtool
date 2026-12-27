@@ -59,6 +59,7 @@ def test_build_mipmaps_makes_the_out_of_core_mipmaps_and_reports_each_path(tmp_p
         "hits",
         "mipmaps_made",
         "misses",
+        "photographs_decoded",
     ]
     assert (stats["budget_bytes"], stats["mipmaps_made"], stats["decodes"]) == (0, 1, 0)
     assert stats["build_reserved_bytes"] == 0

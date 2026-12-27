@@ -352,6 +352,10 @@ pub struct PhotographCacheStats {
     /// refused as too large, is a miss but not a decode, and a mipmap's
     /// build is counted in `mipmaps_made` instead.
     pub decodes: u64,
+    /// How many photographs, by path, `decodes` counts. It is less than
+    /// `decodes` where one was decoded again, as when its tiles were evicted
+    /// while they were still read.
+    pub photographs_decoded: u64,
     /// Out-of-core photographs' mipmaps made by this cache's `get` and
     /// `get_many`, whether their files were written or are held in memory.
     /// A build that failed or was cancelled is a miss but is not counted.
@@ -999,6 +1003,9 @@ struct Shared {
     hits: AtomicU64,
     misses: AtomicU64,
     decodes: AtomicU64,
+    /// The paths of the photographs `decodes` counts. Its lock is taken with no
+    /// other lock held.
+    decoded: Mutex<HashSet<PathBuf>>,
     mipmaps_made: AtomicU64,
     /// Estimated bytes of the whole decodes reserved now.
     build_reserved: AtomicU64,
@@ -1134,6 +1141,7 @@ impl PhotographCache {
                 hits: AtomicU64::new(0),
                 misses: AtomicU64::new(0),
                 decodes: AtomicU64::new(0),
+                decoded: Mutex::new(HashSet::new()),
                 mipmaps_made: AtomicU64::new(0),
                 build_reserved: AtomicU64::new(0),
                 workspaces: Mutex::new(HashMap::new()),
@@ -1628,6 +1636,7 @@ impl PhotographCache {
     /// decode counters, the build budget and the bytes reserved on the build
     /// count.
     pub fn stats(&self) -> PhotographCacheStats {
+        let photographs_decoded = self.decoded().len() as u64;
         let inner = self.lock();
         let (mut tiles, mut files) = (0, 0);
         for slot in inner.map.values() {
@@ -1643,6 +1652,7 @@ impl PhotographCache {
             hits: self.shared.hits.load(Ordering::Relaxed),
             misses: self.shared.misses.load(Ordering::Relaxed),
             decodes: self.shared.decodes.load(Ordering::Relaxed),
+            photographs_decoded,
             mipmaps_made: self.shared.mipmaps_made.load(Ordering::Relaxed),
             build_budget_bytes: self.shared.options.build_budget_bytes,
             build_reserved_bytes: self.shared.build_reserved.load(Ordering::Acquire),
@@ -1653,6 +1663,10 @@ impl PhotographCache {
         // Nothing panics while the lock is held except on a broken invariant,
         // and the map is still usable then, so poisoning is ignored.
         self.shared.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn decoded(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        (self.shared.decoded.lock()).unwrap_or_else(|e| e.into_inner())
     }
 
     #[cfg(test)]
@@ -1758,6 +1772,7 @@ impl PhotographCache {
         let totals = PhotographReadTotals::start(progress);
         let image = ImageU8::read_rgb(path).map_err(|e| unreadable(path, e))?;
         self.shared.decodes.fetch_add(1, Ordering::Relaxed);
+        self.decoded().insert(path.to_path_buf());
         let decoded = totals.map(|(totals, started)| {
             totals.whole_decoding.add(started);
             let bytes =

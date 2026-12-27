@@ -68,10 +68,8 @@ def edited(ground_truth):
 
 
 @pytest.mark.parametrize("op_id", FUNCTIONS)
-def test_a_function_gives_what_run_gives(op_id, ground_truth, few_points):
-    recon, images = ground_truth, None
-    if ops.op_info(op_id)["reads"]:
-        recon, images = few_points
+def test_a_function_gives_what_run_gives(op_id, few_points):
+    recon, images = few_points
     edited = EditedReconstruction(recon)
     function = getattr(ops, op_id)
     settings = SETTINGS[op_id]
@@ -151,6 +149,15 @@ def test_the_docstring_describes_the_op_and_each_argument(op_id):
         described = sum(item.startswith(f"- ``{name}``") for item in items)
         assert described == names.count(name), name
     assert max(len(line) for line in text.splitlines()) <= 79
+
+
+def test_the_docstrings_say_the_same_of_the_run_arguments():
+    """No function says whether its op reads photographs."""
+    ends = {
+        getattr(ops, op_id).__doc__.split("- ``images``: ")[1] for op_id in FUNCTIONS
+    }
+    (end,) = ends
+    assert ":class:`~sfmtool.workspace.WorkspaceCache`" in end
 
 
 def test_the_docstring_gives_type_range_unit_default_and_choices():
@@ -243,11 +250,11 @@ def test_the_run_arguments_reach_the_run(edited):
     progress.cancel()
     with pytest.raises(InterruptedError):
         ops.prune_covered_observations(edited, progress=progress)
-    # Read where the op reads photographs, which takes one image per image.
+    # A run takes one image per image.
     with pytest.raises(ValueError, match="images") as given:
         ops.expand_all_track_views(edited, images=[])
     assert not isinstance(given.value, ops.OpRefusedError)
-    with pytest.raises(TypeError, match="not an instance of 'PhotographCache'"):
+    with pytest.raises(TypeError, match="not an instance of 'WorkspaceCache'"):
         ops.expand_all_track_views(edited, cache=3)
 
 

@@ -504,8 +504,8 @@ def test_cluster_patches_through_the_photograph_cache_writes_the_file_the_arrays
     monkeypatch.setattr(patches_module, "ImagePyramidSet", _Arrays)
     from_arrays = runner.invoke(main, [*args, str(tmp_path / "arrays.matches")])
     assert from_arrays.exit_code == 0, from_arrays.output
-    # The arrays reached the kernel: the command's cache decoded nothing.
-    assert "Photographs: 0 whole decodes" in from_arrays.output
+    # The arrays reached the kernel: the command's cache was asked for nothing.
+    assert "Photographs:" not in from_arrays.output
 
     assert (tmp_path / "cache.matches").read_bytes() == (
         tmp_path / "arrays.matches"

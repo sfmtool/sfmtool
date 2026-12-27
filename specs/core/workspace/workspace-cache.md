@@ -23,9 +23,8 @@ a reconstruction which files to ask for and what the answers are views of.
 ## Rust API
 
 The cache is `sfmtool_core::workspace::cache`, in
-[cache.rs](../../../crates/sfmtool-core/src/workspace/cache.rs). It has no
-Python class: the bindings that read a reconstruction's photographs make one
-for the call (see [Who reads through it](#who-reads-through-it)).
+[cache.rs](../../../crates/sfmtool-core/src/workspace/cache.rs). The
+[Python class](#python-binding) is `sfmtool.workspace.WorkspaceCache`.
 
 ```rust
 /// A handle: a clone is the same cache.
@@ -35,6 +34,10 @@ pub struct WorkspaceCache { /* … */ }
 impl WorkspaceCache {
     pub fn new(workspace_dir: &Path, photographs: Arc<PhotographCache>,
         options: WorkspaceCacheOptions) -> Self;
+    /// A cache that answers with these photographs, one per image of the
+    /// reconstruction in order, in place of the files. It builds nothing.
+    pub fn with_photographs(workspace_dir: &Path, photographs: Vec<TiledPhotograph>)
+        -> Self;
     pub fn workspace_dir(&self) -> &Path;
     /// Whether it serves the reconstructions of this directory.
     pub fn is_of(&self, workspace_dir: &Path) -> bool;
@@ -130,6 +133,8 @@ pub enum WorkspaceCacheError {
     SiftIndex(SiftIndexError),           // a .sift file or an index cannot be read
     SiftFiles(BuildSiftFilesError),      // features cannot be extracted
     BuildSiftIndex(BuildSiftIndexError), // the index cannot be built
+    SuppliedPhotographs { photographs: usize, images: usize }, // not one per image
+    BuildsNothing,                       // `build_sift_index` of supplied photographs
     Cancelled,
 }
 ```
@@ -214,6 +219,27 @@ no file behind it while a tile of it is kept, since a read answers it.
 **Cancelling.** Each request polls its `Progress` before each file it looks for
 and as `get_many` does. What was decoded before stays in the photograph cache.
 
+## Photographs that are not files
+
+`with_photographs` makes a cache for a caller that holds the photographs decoded, such as
+one that made them in memory. The photographs are kept for as long as the cache is, under
+no budget, and no request looks at a photograph file, so none need exist. The three
+photograph requests answer from them as from files:
+
+- **The photographs belong to a reconstruction by their count.** A request for one with
+  another count of images is refused with `SuppliedPhotographs`, whichever images it asks
+  for, since which photograph is of which image is not known then. So every image that the
+  reconstruction has, has a photograph, and an index past its last image is `NoSuchImage`.
+- **A size that is not the camera's** fails `read_views` and is left out by
+  `read_available_views`.
+- **The tally** counts every image as `reused`. `photographs()` is a photograph cache of
+  this one's own, which holds none of them, so its counts stay 0.
+
+Such a cache writes no file. `sift_index` finds an index that the workspace has and
+answers `NotBuilt` or `NoFeatures` otherwise, since features extracted from the
+workspace's files would not be of the photographs supplied. `build_sift_index` is refused
+with `BuildsNothing`.
+
 ## The SIFT index
 
 Which file is the index of a reconstruction, and what is in it, is
@@ -294,6 +320,29 @@ photograph stays the reconstruction's own `workspace_dir` joined with the
 image's name, so two spellings of one workspace cost a second decode and are
 never wrong.
 
+## Python binding
+
+`sfmtool.workspace.WorkspaceCache(workspace_dir, photographs=None, build_missing=True)`,
+in [workspace.rs](../../../crates/sfmtool-py/src/workspace.rs), is the cache that
+`sfmtool.ops.run` and the function of each op take as `cache`:
+
+```python
+from sfmtool import ops
+from sfmtool.workspace import WorkspaceCache
+
+cache = WorkspaceCache(recon.workspace_dir)
+done = ops.refine_all_normals(edited, cache=cache)
+done = ops.expand_all_track_views(done.reconstruction, cache=cache)
+print(cache.photographs.stats()["decodes"])  # each photograph once
+```
+
+`photographs` is the `sfmtool.photographs.PhotographCache` to read through, which caches of
+several workspaces can share, or `None` for one at the default budgets. The attribute of
+that name is the object given or made, and a function that takes a `PhotographCache`,
+such as `ImagePyramidSet.read`, takes it. `workspace_dir` and `build_missing` read back
+what was given. The class has no method: an op's run asks the requests. It has no form of
+`with_photographs`, which `sfmtool.ops` offers as `images=`.
+
 ## Who reads through it
 
 | Reader | Read | Phase |
@@ -314,11 +363,15 @@ Index Files*, with `build_sift_index`.
 - **The viewer has one cache for each workspace** of its loaded nodes
   (`AppState::workspace_cache`), all over its one photograph cache, so that its nodes and
   runs share the open indexes. It goes when the last node of the workspace closes.
-- **A binding makes one for the call**, from the reconstruction's own `workspace_dir` and
-  the caller's photograph cache, and so do the Track Table's picks, which read
-  photographs alone. With photographs that the caller supplies in place of the files,
-  `sfmtool.ops.run` makes it with `build_missing` off, since such a call may be for a
-  reconstruction whose files are not there.
+- **`sfmtool.ops` takes the caller's**, or makes one for the run. With photographs that
+  the caller supplies in place of the files it makes one with `with_photographs`.
+- **An `sfm xform` run has one** for all its steps. A step that runs an op is given it, and
+  another step that reads photographs its photograph cache.
+- **An op's run is handed it** in its context (`OpContext::cache`,
+  [ops.md](../../ops.md)) on every surface.
+- **`ImagePyramidSet.read` makes one for the call**, from the reconstruction's own
+  `workspace_dir` and the caller's photograph cache, and so do the Track Table's picks,
+  which read photographs alone.
 - **The core functions call `read_available`**, which takes a `&PhotographCache`
   and reads in the reconstruction's own workspace, so it has no other workspace
   to refuse and fails only when it is cancelled.
@@ -349,6 +402,9 @@ and the viewer's use of the cache is tested in
   one that is not there and an empty one are refused with nothing looked at.
 - An image index or a camera index past the end is an error and no panic.
 - A cancelled request decodes nothing.
+- Supplied photographs answer every photograph request in a workspace with no file, with
+  the views that files of the same pixels give, and those that are not one per image, of
+  another size or for another workspace are refused.
 
 The SIFT index is tested in
 [cache/sift_index/tests.rs](../../../crates/sfmtool-core/src/workspace/cache/sift_index/tests.rs),
@@ -357,7 +413,8 @@ on one to three generated photographs of 96 x 72 pixels:
 - A request builds the `.sift` files and the index that are missing, and nothing that is
   there; the next one builds nothing, opens no second forest and reports only its look.
 - A build has three quarters of the bar, and a request that finds its index none.
-- With `build_missing` off nothing is written, and the answer says why.
+- With `build_missing` off nothing is written, and the answer says why. So it is for a
+  cache of supplied photographs, which finds an index that is there and refuses a build.
 - A cancel while features are extracted, and one while the index is built, leave whole
   files only, and the next request does the rest.
 - Two requests at once build once. The one that waits builds where the first was
@@ -372,7 +429,7 @@ on one to three generated photographs of 96 x 72 pixels:
 ## Non-goals
 
 - **The cluster patches** are not read through the cache, a single photograph cannot be
-  asked for from inside a parallel loop, and ops do not receive the cache: the surface
+  asked for from inside a parallel loop, and ops ask it for nothing: the surface
   that starts a run asks it for what the op declares.
   [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes these.
 - **Nothing is shared between processes.** Each has its own cache in memory;

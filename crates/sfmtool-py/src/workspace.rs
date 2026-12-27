@@ -7,15 +7,19 @@
 //! upward search that finds the workspace a path is in, the number of a
 //! numbered image file and the image name order, the `mipmap_options`
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
-//! the upgrade that brings a workspace's files to the current versions, and
+//! the upgrade that brings a workspace's files to the current versions, the
+//! cache of what is read from its files (`WorkspaceCache`), and
 //! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use pyo3::exceptions::{PyInterruptedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use sfmtool_core::camera::mipmap::MipmapOptions;
+use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::workspace::{
     is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
     split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
@@ -26,6 +30,7 @@ use sfmtool_core::workspace::{
 };
 
 use crate::helpers::{py_to_serde, value_err};
+use crate::photographs::PyPhotographCache;
 use crate::progress::{run, PyProgress, Watch};
 use crate::sift::image_readings::PyImageToGray;
 use crate::PyRangeExpr;
@@ -71,6 +76,92 @@ impl PyNamedImageListMember {
         format!(
             "NamedImageListMember(path={:?}, entry={}, frame={frame})",
             self.path, self.entry
+        )
+    }
+}
+
+/// What has been read from the files of one workspace, kept for the next call:
+/// its photographs, in a :class:`~sfmtool.photographs.PhotographCache`, and the
+/// SIFT indexes it has open.
+///
+/// ``sfmtool.ops.run`` and the function of each op take one as ``cache``. A
+/// script that passes the same cache to its calls decodes each photograph and
+/// opens each index once, and has the index built once where it is missing. A
+/// call on a reconstruction of another workspace raises ``ValueError`` when it
+/// asks the cache for a file.
+///
+/// Args:
+///     workspace_dir: The workspace's directory, a reconstruction's
+///         ``workspace_dir``. Nothing is read from it until a call asks.
+///     photographs: The photograph cache to read through, which a script can
+///         share between the caches of several workspaces, and with the
+///         functions that take a ``PhotographCache``. ``None`` makes one at the
+///         default budgets.
+///     build_missing: Whether a call that needs a SIFT index builds the
+///         ``.sift`` files and the index that the workspace lacks. Where it is
+///         ``False`` the call writes neither, and an op is told that there is
+///         no index. The mipmaps of photographs are made either way.
+#[pyclass(name = "WorkspaceCache", module = "sfmtool.workspace", frozen)]
+pub struct PyWorkspaceCache {
+    pub(crate) inner: WorkspaceCache,
+    photographs: Py<PyPhotographCache>,
+    build_missing: bool,
+}
+
+#[pymethods]
+impl PyWorkspaceCache {
+    #[new]
+    #[pyo3(signature = (workspace_dir, photographs=None, build_missing=true))]
+    fn new(
+        py: Python<'_>,
+        workspace_dir: PathBuf,
+        photographs: Option<Py<PyPhotographCache>>,
+        build_missing: bool,
+    ) -> PyResult<Self> {
+        let photographs = match photographs {
+            Some(photographs) => photographs,
+            None => {
+                let inner = PhotographCache::new(PhotographCacheOptions::default());
+                let inner = Arc::new(inner);
+                Py::new(py, PyPhotographCache { inner })?
+            }
+        };
+        let options = WorkspaceCacheOptions {
+            build_missing,
+            ..WorkspaceCacheOptions::default()
+        };
+        let shared = Arc::clone(&photographs.get().inner);
+        Ok(Self {
+            inner: WorkspaceCache::new(&workspace_dir, shared, options),
+            photographs,
+            build_missing,
+        })
+    }
+
+    /// The workspace's directory, as it was given.
+    #[getter]
+    fn workspace_dir(&self) -> &Path {
+        self.inner.workspace_dir()
+    }
+
+    /// The :class:`~sfmtool.photographs.PhotographCache` it reads photographs
+    /// through, whose ``stats`` say what was read.
+    #[getter]
+    fn photographs(&self, py: Python<'_>) -> Py<PyPhotographCache> {
+        self.photographs.clone_ref(py)
+    }
+
+    /// Whether a call builds the SIFT files that the workspace lacks.
+    #[getter]
+    fn build_missing(&self) -> bool {
+        self.build_missing
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "WorkspaceCache(workspace_dir={:?}, build_missing={})",
+            self.inner.workspace_dir().display().to_string(),
+            if self.build_missing { "True" } else { "False" }
         )
     }
 }
@@ -844,6 +935,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNamedImageLists>()?;
     m.add_class::<PyNamedImageListMember>()?;
     m.add_class::<PyNamedImageListSlice>()?;
+    m.add_class::<PyWorkspaceCache>()?;
     m.add_function(wrap_pyfunction!(feature_prefix_dir_py, m)?)?;
     m.add_function(wrap_pyfunction!(feature_type_for_tool_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_workspace_for_path_py, m)?)?;

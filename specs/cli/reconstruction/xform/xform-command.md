@@ -44,10 +44,13 @@ them with
 steps that run an op, with `sfmtool.ops.run(…, cache=…)`
 ([ops.md](../../../ops.md#the-surfaces)), the
 photographs `workspace_dir / image_name` of the reconstruction as it stands at
-that step, through one `PhotographCache` that `apply_transforms`
+that step, through one
+[workspace cache](../../../core/workspace/workspace-cache.md) that `apply_transforms`
 ([_apply.py](../../../../src/sfmtool/xform/_apply.py)) makes with the default
-budgets for the run and passes to each such step (a step marks itself with
-`reads_photographs` and takes `apply(recon, cache=None)`). They read the
+budgets for the run, when the first step needs it. Every step that runs an op is passed
+the `WorkspaceCache`, whether or not its op reads photographs (`takes_workspace_cache`),
+and every other step that reads them its `PhotographCache` (`reads_photographs`); both
+take `apply(recon, cache=None)`. The steps so share an open SIFT index too. They read the
 photographs as the viewer reads them: the set holds no pixel, and the cache
 keeps the photographs' tiles under its budget, so a photograph one step read
 is there for the next while the budget holds it, and an in-core photograph
@@ -62,8 +65,9 @@ verified `.sift` thumbnail, decodes it whole with `read_image_rgb` outside the
 cache, since a thumbnail written to a file comes from the full-resolution
 photograph however the workspace stores its mipmaps.
 
-After the steps, a run that read photographs prints the cache's whole decodes,
-mipmaps made and budget, and, when it decoded the in-core photographs more
+After the steps, a run whose steps asked the cache for a photograph, by the cache's own
+counts, prints the cache's whole decodes,
+mipmaps made and budget, and, when it decoded photographs whole more
 times than there are of them, the line saying so, both as
 [`sfm cluster-patches`](../../image-feature/cluster-patches-command.md#process)
 prints them:

@@ -216,11 +216,11 @@ impl AppState {
             .transpose()
             .map_err(|why| refused(&label, why))?;
         let base = Arc::clone(&node.history.current().base);
-        let cache = (reads.sift_index).then(|| self.workspace_cache(&base.workspace_dir));
+        let cache = self.workspace_cache(&base.workspace_dir);
         let input = input_of(node);
         let op = op.clone();
         let job: Job = Box::new(move |progress| {
-            let asked = cache.map(|cache| cache.sift_index_and_rest(&base, progress));
+            let asked = (reads.sift_index).then(|| cache.sift_index_and_rest(&base, progress));
             let (sift_index, progress) = match asked.transpose() {
                 Ok(Some((sift_index, rest))) => (Some(sift_index), rest),
                 Ok(None) => (None, *progress),
@@ -246,8 +246,9 @@ impl AppState {
             }
             let images = decoded.as_ref().map(|decoded| decoded.views());
             let pool = RegionPool::for_kernel_call();
-            // Each resource the job prepares goes into the context here.
-            let mut context = OpContext::new();
+            // Each resource the job prepares goes into the context here, beside
+            // the cache of the workspace that a look and a build use.
+            let mut context = OpContext::new(&cache);
             if let Some(images) = &images {
                 let pool = &pool;
                 context = context.with_photographs(Photographs { images, pool });

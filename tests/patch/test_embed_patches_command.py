@@ -143,8 +143,8 @@ def test_embed_patches_through_the_photograph_cache_writes_the_file_the_arrays_g
         main, ["embed-patches", str(src), str(tmp_path / "arrays.sfmr")]
     )
     assert from_arrays.exit_code == 0, from_arrays.output
-    # The arrays reached the kernels: the command's cache decoded nothing.
-    assert "Photographs: 0 whole decodes" in from_arrays.output
+    # The arrays reached the kernels: the command's cache was asked for nothing.
+    assert "Photographs:" not in from_arrays.output
 
     assert _entries(tmp_path / "cache.sfmr") == _entries(tmp_path / "arrays.sfmr")
 

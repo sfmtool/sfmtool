@@ -103,8 +103,8 @@ def test_xform_through_the_photograph_cache_writes_the_file_the_arrays_gave(
         main, ["xform", str(src), str(tmp_path / "arrays.sfmr"), *_STEPS]
     )
     assert from_arrays.exit_code == 0, from_arrays.output
-    # The arrays reached the kernels: the run's cache decoded nothing.
-    assert "Photographs: 0 whole decodes" in from_arrays.output
+    # The arrays reached the kernels: the run's cache was asked for nothing.
+    assert "Photographs:" not in from_arrays.output
 
     assert _entries(tmp_path / "cache.sfmr") == _entries(tmp_path / "arrays.sfmr")
 
@@ -125,3 +125,43 @@ def test_xform_reads_out_of_core_photographs_from_their_mipmaps(
     assert "Photographs: 0 whole decodes, 17 mipmaps made" in result.output
     assert "The cache decoded" not in result.output
     assert SfmrReconstruction.load(out).patch_bitmaps is not None
+
+
+def test_the_steps_of_a_run_share_one_workspace_cache(
+    seoul_bull_workspace: Path, monkeypatch, capsys
+):
+    """Every op step is passed the run's workspace cache, whichever op it runs,
+    and a step of another kind that reads photographs its photograph cache. A
+    chain that asks for no photograph prints no line about them."""
+    from sfmtool.workspace import WorkspaceCache
+    from sfmtool.xform import OpTransform, _op, apply_transforms
+
+    recon = SfmrReconstruction.load(seoul_bull_workspace).to_embedded_patches()
+    passed = []
+
+    class _Reads:
+        reads_photographs = True
+
+        def apply(self, recon, cache=None):
+            passed.append(cache)
+            return recon
+
+        def description(self):
+            return "read photographs"
+
+    run = _op.run
+
+    def noted(*args, cache, **kwargs):
+        passed.append(cache)
+        return run(*args, cache=cache, **kwargs)
+
+    monkeypatch.setattr(_op, "run", noted)
+    prune = OpTransform("prune_covered_observations")
+    apply_transforms(recon, [prune, _Reads(), prune])
+
+    first, photographs, last = passed
+    assert isinstance(first, WorkspaceCache)
+    assert Path(first.workspace_dir).samefile(recon.workspace_dir)
+    assert last is first
+    assert photographs is first.photographs
+    assert "Photographs:" not in capsys.readouterr().out
