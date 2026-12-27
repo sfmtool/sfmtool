@@ -65,7 +65,10 @@ matches a number only as printf writes it with the field (`%04d` matches
 `0007` and `12345`, not `007`), and `*` / `**` respect path-segment
 boundaries. The set of matched files is the sensor's images; every match must
 be an image file, or the command fails and asks the caller to narrow the
-pattern. A pattern the format refuses, such as one with a space-padded frame
+pattern. A pattern matches no [drawing](../image-feature/sift-command.md#drawings)
+that `sfm sift --draw` writes, here and when `sfm solve` applies it, and
+`create` prints how many it left out; a pattern that would match only drawings
+is an error. A pattern the format refuses, such as one with a space-padded frame
 field (`%4d`), stops the command before it reads any image, with the
 format's message.
 
@@ -201,8 +204,10 @@ The conversion is `copy_from_rig_config` in
   relative to it. Beside the `rig_config.json` is the usual place.
 - **Images.** A sensor's images are the image files (`.png`, `.jpg`,
   `.jpeg`, `.tif`, `.tiff` and `.bmp`, the files `sfm solve` takes from a
-  directory) whose path relative
-  to the workspace starts with its `image_prefix`. An image whose path starts
+  directory) whose path relative to the workspace starts with its
+  `image_prefix`. The [drawings](../image-feature/sift-command.md#drawings)
+  that `sfm sift --draw` writes are not among them, and the command prints how
+  many it left out. An image whose path starts
   with the prefixes of several sensors belongs to the first of them in the
   file. A sensor with no images is refused: there is nothing to derive its
   pattern and camera from.

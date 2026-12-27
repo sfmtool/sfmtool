@@ -20,7 +20,8 @@ records, and `read_mipmap_options`, which reads a workspace's object;
 `upgrade_workspace`, which brings a workspace's files to the
 current versions; `WorkspaceCache`, which keeps what the ops read from a
 workspace's files for the next call; and `PHOTOGRAPH_EXTENSIONS`, the extensions of a
-photograph's file name.
+photograph's file name, with `is_sift_drawing_file_name`, which tells the
+drawings of `sfm sift --draw`, which are not photographs, by their name.
 
 This module is the public home of the `sfmtool._sfmtool.workspace` bindings.
 """

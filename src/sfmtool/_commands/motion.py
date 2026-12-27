@@ -8,9 +8,14 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
-from .._filenames import expand_paths
 from .._sequences import sequences_of_files, skipped_images_message
-from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ._range_options import (
+    echo_drawings_left_out,
+    find_images,
+    parse_image_selection,
+    range_option,
+    resolve_list_images,
+)
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 from ._output_path import OutputDirectory, OutputFile
 
@@ -130,9 +135,7 @@ def motion(
 
     # Image sequence mode
     if selection.list_name is not None:
-        image_paths = resolve_list_images(
-            selection, extensions=PHOTOGRAPH_EXTENSIONS
-        ).paths
+        found = resolve_list_images(selection, extensions=PHOTOGRAPH_EXTENSIONS)
     else:
         numbers = None
         if range_expr:
@@ -140,9 +143,8 @@ def motion(
 
             numbers = RangeExpr(range_expr)
 
-        image_paths = expand_paths(
-            paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers
-        )
+        found = find_images(paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers)
+    image_paths = found.paths
     if not image_paths:
         raise click.ClickException("No image files found in the provided paths.")
 
@@ -160,6 +162,7 @@ def motion(
     )
     if outside:
         click.echo(skipped_images_message(outside))
+    echo_drawings_left_out(found.drawings_left_out)
 
     image_sequence_results: list[dict] = []
 

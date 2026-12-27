@@ -16,12 +16,12 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
   in a workspace of 17 images with a `--pairs-dir viz` inside it: `sfm sift
   --extract .` expanded to 34 images. `sfm heatmap` and `sfm render-patches`
   also write PNG files to a directory they are given, not confirmed by running.
-  The drawings of `sfm sift --draw` have a name searches can leave out, and
-  their open finding is in
-  [2026-12-26-findings-fix-1226-03-sift-draw-same-file-name.md](2026-12-26-findings-fix-1226-03-sift-draw-same-file-name.md);
+  The drawings of `sfm sift --draw` have a name that every search leaves out
+  ([workspace.md § Which files are photographs](../specs/workspace/workspace.md#which-files-are-photographs));
   these pictures have none.
-- **Proposed fix:** Decide with that finding on one mark for every directory or
-  file of drawings, and leave them out of the searches with a printed count.
+- **Proposed fix:** Decide on a mark for these pictures too, or one for every
+  directory of drawings, and leave them out of the searches with a printed
+  count.
 - **Effort:** Medium.
 - **Risk:** Low.
 

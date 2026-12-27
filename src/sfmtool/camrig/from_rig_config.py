@@ -12,7 +12,7 @@ file describes.
 - **Images.** A sensor's images are the image files under the folder of the
   `rig_config.json` whose workspace-relative path starts with its
   `image_prefix`, an image taking the first sensor in the file whose prefix it
-  starts with.
+  starts with. The drawings of `sfm sift --draw` are not among them.
 - **Patterns.** Each sensor's images must form one sequence of
   `sfm pick-images` (`collect_sequences`): one folder, names that differ only
   in their file number. The sequence's pattern, relative to the output's
@@ -41,7 +41,12 @@ from pathlib import Path
 
 import numpy as np
 
-from .._filenames import has_extension, under_mipmap_directory
+from .._filenames import (
+    all_drawings_message,
+    has_extension,
+    leave_out_drawings,
+    under_mipmap_directory,
+)
 from .cp import CamrigCpError, _write
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 
@@ -56,10 +61,13 @@ def _names(names: list[str]) -> str:
     return shown
 
 
-def _sensor_images(root: Path, rig_configs: list[dict]) -> dict[tuple, list[str]]:
+def _sensor_images(
+    root: Path, rig_configs: list[dict]
+) -> dict[tuple, tuple[list[str], int]]:
     """The workspace-relative paths of the image files of each `(rig, sensor)`
-    of `rig_configs`, sorted, assigned by `_match_image_to_sensor`. Files under
-    a directory named `.sfm-mipmaps` are not images."""
+    of `rig_configs`, sorted, assigned by `_match_image_to_sensor`, and how
+    many drawings of `sfm sift --draw` were left out of them. Files under a
+    directory named `.sfm-mipmaps` are not images."""
     from ..rig.config import _match_image_to_sensor
 
     candidates: set[str] = set()
@@ -80,7 +88,7 @@ def _sensor_images(root: Path, rig_configs: list[dict]) -> dict[tuple, list[str]
         match = _match_image_to_sensor(rel, rig_configs)
         if match is not None:
             images.setdefault(match, []).append(rel)
-    return images
+    return {match: leave_out_drawings(rels) for match, rels in images.items()}
 
 
 def _camera_from_sensor_entry(sensor: dict, image_path: Path):
@@ -270,7 +278,8 @@ def copy_from_rig_config(
 
     Returns a summary dict: the counts, and per sensor (in output order) its
     `image_prefix`, pattern, image count and camera, whether that camera was
-    inferred from EXIF (no `camera_params`), and the other `.camrig` files that
+    inferred from EXIF (no `camera_params`), how many drawings of `sfm sift
+    --draw` were left out of the rig's images, and the other `.camrig` files that
     already cover some of the rig's images.
     """
     from ..camera.cameras import pycolmap_camera_to_intrinsics
@@ -319,11 +328,23 @@ def copy_from_rig_config(
     order = sorted(
         range(len(sensors)), key=lambda s: (not sensors[s].get("ref_sensor"), s)
     )
-    images_of = _sensor_images(root, rig_configs)
+    found = _sensor_images(root, rig_configs)
+    images_of = {match: rels for match, (rels, _) in found.items() if rels}
+    drawings = sum(found.get((rig_index, s), ([], 0))[1] for s in order)
 
     empty = [
         sensors[s]["image_prefix"] for s in order if (rig_index, s) not in images_of
     ]
+    only_drawings = [
+        all_drawings_message(
+            found[(rig_index, s)][1],
+            f"whose paths start with {sensors[s]['image_prefix']!r}",
+        )
+        for s in order
+        if (rig_index, s) in found and (rig_index, s) not in images_of
+    ]
+    if only_drawings:
+        raise CamrigCpError("\n".join(only_drawings))
     if empty:
         raise CamrigCpError(
             f"no image files under {root} start with the prefix(es) "
@@ -407,6 +428,7 @@ def copy_from_rig_config(
         "sensor_count": len(order),
         "camera_count": len(pool),
         "frame_count": len({frame for _s, frame in assignments.values()}),
+        "drawings_left_out": drawings,
         "image_backed": True,
         "rig_type": "generic",
         "sensors": [

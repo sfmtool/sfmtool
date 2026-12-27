@@ -9,7 +9,8 @@
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
 //! the upgrade that brings a workspace's files to the current versions, the
 //! cache of what is read from its files (`WorkspaceCache`), and
-//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`).
+//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`)
+//! with the test for the drawings of `sfm sift --draw` among them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,10 +22,10 @@ use sfmtool_core::camera::mipmap::MipmapOptions;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::workspace::{
-    is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
-    split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
-    NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
-    NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
+    is_named_image_list_name, is_sift_drawing_file_name, read_mipmap_options,
+    sfmtool_workspace_marker, split_named_image_list_value, write_sfmtool_workspace_marker,
+    NamedImageList, NamedImageListEntry, NamedImageListMember, NamedImageListSlice,
+    NamedImageLists, NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
     NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, PHOTOGRAPH_EXTENSIONS,
     WORKSPACE_VERSION,
 };
@@ -931,6 +932,21 @@ fn record_json(value: &Bound<'_, PyAny>, path: &str, depth: usize) -> PyResult<s
     }
 }
 
+/// Whether the file at `path` is named as a drawing of `sfm sift --draw`:
+/// `.sift` before an extension, compared without regard to case, as in
+/// `frame_01.sift.jpg`.
+///
+/// Such a file is a picture of features and not a photograph, whatever
+/// directory it is in, so no search and no pattern takes it. A `.sift` feature
+/// file, `frame_01.jpg.sift`, is not one. Only the name is read, and the file
+/// need not exist.
+#[pyfunction]
+#[pyo3(name = "is_sift_drawing_file_name")]
+fn is_sift_drawing_file_name_py(path: PathBuf) -> bool {
+    path.file_name()
+        .is_some_and(|name| is_sift_drawing_file_name(&name.to_string_lossy()))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNamedImageLists>()?;
     m.add_class::<PyNamedImageListMember>()?;
@@ -943,6 +959,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(number_from_filename_py, m)?)?;
     m.add_function(wrap_pyfunction!(image_name_order_py, m)?)?;
     m.add_function(wrap_pyfunction!(is_named_image_list_name_py, m)?)?;
+    m.add_function(wrap_pyfunction!(is_sift_drawing_file_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(split_named_image_list_value_py, m)?)?;
     m.add_function(wrap_pyfunction!(tool_image_to_gray_py, m)?)?;
     m.add_function(wrap_pyfunction!(recorded_image_to_gray_py, m)?)?;

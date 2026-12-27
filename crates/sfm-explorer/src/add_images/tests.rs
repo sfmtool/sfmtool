@@ -106,8 +106,9 @@ fn newest(state: &AppState) -> &crate::action_log::Entry {
 // ── The list ────────────────────────────────────────────────────────────
 
 /// The list is the photographs directly in the node's own image directory
-/// that it does not hold, by extension without regard to case, in the image
-/// name order (`f_9` before `f_10`), each with the camera the rule chooses.
+/// that it does not hold, by extension without regard to case and without the
+/// drawings of `sfm sift --draw`, in the image name order (`f_9` before
+/// `f_10`), each with the camera the rule chooses.
 #[test]
 fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_order() {
     let dir = tempfile::tempdir().unwrap();
@@ -115,6 +116,7 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
     assert_eq!(image_directories(&recon), ["frames"]);
     photograph(&dir.path().join("frames/scan.TIF"), W, H);
     photograph(&dir.path().join("frames/scan_b.bmp"), W, H);
+    photograph(&dir.path().join("frames/f_9.sift.jpg"), W, H);
 
     let listed = list_candidates(&recon);
     let mut got = names(&listed);
@@ -129,7 +131,8 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
             "frames/scan.TIF",
             "frames/scan_b.bmp",
         ],
-        "neither a held image, a text file, a subdirectory nor another directory is listed"
+        "neither a held image, a text file, a drawing, a subdirectory nor another directory \
+         is listed"
     );
     let order = names(&listed);
     let at = |name: &str| order.iter().position(|n| *n == name).unwrap();
@@ -172,7 +175,8 @@ fn the_list_is_the_own_directory_s_photographs_the_node_lacks_in_the_image_name_
     );
 }
 
-/// `Browse...` takes a photograph from anywhere in the workspace, and refuses
+/// `Browse...` takes a photograph from anywhere in the workspace, one named
+/// like a drawing of `sfm sift --draw` included, and refuses
 /// one outside it, one the node holds, and a file that is not a photograph.
 #[test]
 fn browse_takes_a_photograph_inside_the_workspace_and_refuses_the_rest() {
@@ -185,6 +189,11 @@ fn browse_takes_a_photograph_inside_the_workspace_and_refuses_the_rest() {
     assert_eq!(
         browsed_name(&recon, &dir.path().join("frames/sub/f_11.jpg")),
         Ok("frames/sub/f_11.jpg".to_string())
+    );
+    photograph(&dir.path().join("frames/f_9.sift.jpg"), W, H);
+    assert_eq!(
+        browsed_name(&recon, &dir.path().join("frames/f_9.sift.jpg")),
+        Ok("frames/f_9.sift.jpg".to_string())
     );
 
     let elsewhere = tempfile::tempdir().unwrap();

@@ -16,6 +16,12 @@ fisheye images with the dual rig and a known distance between them.
 sfm pano2rig <INPUT_DIR> --output <OUTPUT_DIR> [OPTIONS...]
 ```
 
+The panoramas are the photographs directly in `INPUT_DIR`
+([workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs)).
+The command prints how many
+[drawings](../image-feature/sift-command.md#drawings) of `sfm sift --draw` it
+left out of them.
+
 ## Options
 
 | Option | Type | Default | Description |

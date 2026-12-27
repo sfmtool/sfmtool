@@ -25,7 +25,7 @@ field matches a number only as printf writes it with that field and `*` /
 import sys
 from pathlib import Path
 
-from .._filenames import under_mipmap_directory
+from .._filenames import leave_out_drawings, under_mipmap_directory
 from .._sfmtool.fileio import (
     camrig_pattern_frame_index,
     camrig_pattern_matches,
@@ -45,9 +45,16 @@ def match_pattern(root: Path, pattern: str) -> list[Path]:
     `pattern` is globbed loosely, then every hit is confirmed against the
     pattern's exact grammar by the Rust `camrig_pattern_matches` binding so a
     frame field matches a number only as printf writes it. Only files are
-    returned; the result is sorted.
+    returned, and no drawing of `sfm sift --draw`; the result is sorted.
     """
-    return match_pattern_and_padding_misses(root, pattern)[0]
+    return _match(root, pattern)[0]
+
+
+def match_pattern_and_drawings(root: Path, pattern: str) -> tuple[list[Path], int]:
+    """What `match_pattern` returns, and how many drawings of `sfm sift
+    --draw` the pattern would also match."""
+    matches, _misses, drawings = _match(root, pattern)
+    return matches, drawings
 
 
 def match_pattern_and_padding_misses(
@@ -57,8 +64,16 @@ def match_pattern_and_padding_misses(
     returns them, and the files it misses only because their number is padded
     otherwise than its frame field writes it (`cam_007.jpg` for
     `cam_%04d.jpg`), resolved and sorted the same way, from one glob.
-    Files under a directory named `.sfm-mipmaps` are never matched.
     """
+    matches, misses, _drawings = _match(root, pattern)
+    return matches, misses
+
+
+def _match(root: Path, pattern: str) -> tuple[list[Path], list[Path], int]:
+    """The files under `root` that `pattern` matches, those it misses only by
+    the padding of their number, and how many drawings of `sfm sift --draw`
+    were left out of the matches. Files under a directory named
+    `.sfm-mipmaps` are never matched."""
     root = Path(root)
     matches: list[Path] = []
     misses: list[Path] = []
@@ -70,7 +85,9 @@ def match_pattern_and_padding_misses(
             matches.append(hit.resolve())
         elif camrig_pattern_matches_any_padding(pattern, rel, _CASE_INSENSITIVE):
             misses.append(hit.resolve())
-    return sorted(matches), sorted(misses)
+    matches, drawings = leave_out_drawings(matches)
+    misses, _ = leave_out_drawings(misses)
+    return sorted(matches), sorted(misses), drawings
 
 
 def match_pattern_with_frames(root: Path, pattern: str) -> list[tuple[Path, int]]:

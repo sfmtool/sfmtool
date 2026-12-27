@@ -5,15 +5,20 @@ import ntpath
 import os
 import posixpath
 import re
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
-from .workspace import number_from_filename
+from .workspace import is_sift_drawing_file_name, number_from_filename
 
 __all__ = [
+    "FoundFiles",
+    "all_drawings_message",
+    "drawings_left_out_line",
     "expand_paths",
+    "find_files",
     "group_by_directory",
-    "is_sift_drawing",
+    "leave_out_drawings",
     "sift_drawing_name",
     "picture_paths",
     "flat_picture_paths",
@@ -33,7 +38,7 @@ def under_mipmap_directory(path: Path, root: Path) -> bool:
     """Whether `path`, a path below `root`, lies under a directory named
     `.sfm-mipmaps` at or below `root`.
 
-    The searches that walk a directory for image files (`expand_paths`, the
+    The searches that walk a directory for image files (`find_files`, the
     rig-config converter and the `.camrig` pattern matcher) skip such paths,
     so a search from a workspace root never takes a mip level file for an
     image.
@@ -46,7 +51,7 @@ def has_extension(path: Path, extensions: tuple[str, ...]) -> bool:
     `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, each lower case with its
     leading `.`), compared without regard to case.
 
-    This is the test `expand_paths` keeps a directory's files by, and the one
+    This is the test `find_files` keeps a directory's files by, and the one
     a command applies to the members of a named image list, so the two select
     the same image files.
     """
@@ -61,15 +66,41 @@ def sift_drawing_name(image_name: str) -> str:
     return f"{path.stem}.sift{path.suffix}"
 
 
-def is_sift_drawing(path: str | Path) -> bool:
-    """Whether `path`'s file name is one `sift_drawing_name` gives, `.sift`
-    before an extension, compared without regard to case.
+def leave_out_drawings[T: (str, Path)](paths: Iterable[T]) -> tuple[list[T], int]:
+    """`paths`, the files a search or a pattern found, without those
+    `sfmtool.workspace.is_sift_drawing_file_name` holds for, and how many of
+    those there were."""
+    paths = list(paths)
+    kept = [path for path in paths if not is_sift_drawing_file_name(path)]
+    return kept, len(paths) - len(kept)
 
-    Such a file is a drawing of features and not a photograph, whatever
-    directory it is in. A `.sift` feature file, `frame_01.jpg.sift`, is not one.
-    """
-    path = Path(path)
-    return bool(path.suffix) and path.stem.lower().endswith(".sift")
+
+def drawings_left_out_line(count: int) -> str:
+    """The line a command prints about the `count` drawings its search left
+    out, when there are any."""
+    return (
+        f"Left out {count} drawing(s) of `sfm sift --draw`, named with .sift "
+        "before the extension"
+    )
+
+
+def all_drawings_message(count: int, where: str) -> str:
+    """The error for a search that found `count` image files, all of them
+    drawings. `where` says what they are of, such as `in images`."""
+    return (
+        f"The {count} image file(s) {where} are all drawings of `sfm sift "
+        "--draw`, named with .sift before the extension. Give the images they "
+        "were drawn from."
+    )
+
+
+@dataclass(frozen=True)
+class FoundFiles:
+    """The files a search found, and how many drawings of `sfm sift --draw` it
+    left out of them."""
+
+    paths: list[Path]
+    drawings_left_out: int = 0
 
 
 def expand_paths(
@@ -78,12 +109,28 @@ def expand_paths(
     extensions: tuple[str, ...] | None = None,
     numbers: Iterable[int] | None = None,
 ) -> list[Path]:
+    """The files `find_files` finds, without the count of the drawings left
+    out: `paths` with each directory replaced by the files below it."""
+    return find_files(paths, extensions=extensions, numbers=numbers).paths
+
+
+def find_files(
+    paths: Iterable[str | Path],
+    *,
+    extensions: tuple[str, ...] | None = None,
+    numbers: Iterable[int] | None = None,
+) -> FoundFiles:
     """
     Given a list of file and directory paths, keeps all the files and expands
     the directories recursively. If extensions or numbers are not None, they
     filter the list of paths from directories. A directory's expansion skips
     every file under a directory named `.sfm-mipmaps`, where a workspace keeps
     its mip level files.
+
+    A directory's expansion also leaves out the drawings of `sfm sift --draw`,
+    the files `sfmtool.workspace.is_sift_drawing_file_name` holds for, and the
+    result counts them, each once. A drawing that `paths` names itself is kept
+    and not counted.
 
     A file that several of `paths` name, such as a directory and a file in it,
     is listed once, at its first place. It is spelled as the first directory in
@@ -105,6 +152,7 @@ def expand_paths(
     # Each file at its first place, and those a directory's listing gave.
     files: dict[str, Path] = {}
     listed: set[str] = set()
+    drawings: set[str] = set()
 
     for path_item in paths:
         path = Path(path_item)
@@ -132,7 +180,9 @@ def expand_paths(
 
                 for p in dir_contents:
                     k = key(p)
-                    if k not in listed:
+                    if is_sift_drawing_file_name(p):
+                        drawings.add(k)
+                    elif k not in listed:
                         listed.add(k)
                         # A key already there keeps its place in the dict.
                         files[k] = p
@@ -145,7 +195,7 @@ def expand_paths(
                 continue
             files.setdefault(key(path), path)
 
-    return list(files.values())
+    return FoundFiles(list(files.values()), len(drawings - files.keys()))
 
 
 def group_by_directory(

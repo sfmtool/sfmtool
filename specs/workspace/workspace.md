@@ -538,12 +538,16 @@ my_project/
 
 ### Which files are photographs
 
-A file is taken for a photograph by the extension of its name, compared
-without regard to case, so `DSC_0001.JPG` is one. The extensions are `.png`,
-`.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, one rule stated in
-[`workspace/photograph_files.rs`](../../crates/sfmtool-core/src/workspace/photograph_files.rs)
-as `PHOTOGRAPH_EXTENSIONS`, with `is_photograph_file_name` to test a name, and
-bound to Python as `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, a tuple of
+A file is taken for a photograph by its name. The name ends in one of the
+extensions `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, compared
+without regard to case, so `DSC_0001.JPG` is one, and it is not the name of a
+[drawing](../cli/image-feature/sift-command.md#drawings) that `sfm sift --draw`
+writes, which has `.sift` before the extension, in any letter case:
+`DSC_0001.sift.JPG`. The rule is stated once, in
+[`workspace/photograph_files.rs`](../../crates/sfmtool-core/src/workspace/photograph_files.rs):
+`PHOTOGRAPH_EXTENSIONS`, `is_sift_drawing_file_name`, and
+`is_photograph_file_name` for the two together. The first two are bound to
+Python in `sfmtool.workspace`; `PHOTOGRAPH_EXTENSIONS` is there a tuple of
 lower-case extensions with their leading `.`.
 
 Every command and the viewer choose photographs by it. These are the files
@@ -567,12 +571,23 @@ which the `sfmtool` and `opencv` SIFT backends, the `.sift` thumbnails, the
 mipmaps and the viewer decode through, and COLMAP's own reader, which the
 `colmap` SIFT backend extracts through.
 
-`sfm sift` leaves out the drawings that `sfm sift --draw` writes, whose names
-have `.sift` before the extension
-([sift-command.md § Drawings](../cli/image-feature/sift-command.md#drawings)).
+**Drawings.** No search of a directory, no named image list and no image
+pattern of a `.camrig` takes a drawing, whatever directory it is in. A command
+that leaves drawings out of the images it chooses prints how many, as
+``Left out 3 drawing(s) of `sfm sift --draw`, named with .sift before the
+extension``, and stops with an error when the drawings are all it found. The
+viewer's *Add Images...* dialog leaves them out as it does any other file that
+is not a photograph, without a message. A `-r` range filters the files of a
+directory first, and a drawing's name has no file number, so with a range the
+drawings are not counted.
 
 The commands that expand a directory use a file named directly on the command
-line, rather than found in a directory or a list, whatever its extension.
+line, rather than found in a directory or a list, whatever its name, except
+that `sfm sift --draw` refuses a drawing. `Browse...` in the *Add Images...*
+dialog lists a chosen file by its extension alone. So a photograph that happens
+to be named like a drawing can be used by naming it. A pattern on the command
+line that the shell expands, such as `images/*.jpg`, names each of its files
+directly.
 
 ### Reconstruction Output
 

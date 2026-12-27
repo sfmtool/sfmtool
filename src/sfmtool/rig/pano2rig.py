@@ -10,9 +10,16 @@ suitable for rig-aware SfM using a standard 6-face cubemap layout.
 import math
 from pathlib import Path
 
+import click
 import cv2
 import numpy as np
 
+from .._filenames import (
+    FoundFiles,
+    all_drawings_message,
+    drawings_left_out_line,
+    leave_out_drawings,
+)
 from .._sfmtool.fileio import image_dimensions, read_image_rgb, write_image_rgb
 from .._sfmtool.geometry import RotQuaternion
 from .._output_directory import require_no_rig_output
@@ -132,7 +139,7 @@ def default_face_size(pano_width: int) -> int:
     return pano_width // 4
 
 
-def find_panorama_images(input_dir: Path) -> list[Path]:
+def find_panorama_images(input_dir: Path) -> FoundFiles:
     """Find panorama images in a directory.
 
     Takes the files whose extension is one of
@@ -140,7 +147,8 @@ def find_panorama_images(input_dir: Path) -> list[Path]:
     in the image name order of their file names
     (`sfmtool.workspace.image_name_order`), so panoramas numbered past their
     zero padding keep their sequence and the frame numbers
-    `convert_panoramas` gives them follow it.
+    `convert_panoramas` gives them follow it. The drawings of `sfm sift
+    --draw` are left out and counted.
     """
     from ..workspace import PHOTOGRAPH_EXTENSIONS, image_name_order
 
@@ -149,7 +157,9 @@ def find_panorama_images(input_dir: Path) -> list[Path]:
         for p in input_dir.iterdir()
         if p.is_file() and p.suffix.lower() in PHOTOGRAPH_EXTENSIONS
     ]
-    return [images[i] for i in image_name_order([p.name for p in images])]
+    images, drawings = leave_out_drawings(images)
+    order = image_name_order([p.name for p in images])
+    return FoundFiles([images[i] for i in order], drawings)
 
 
 def convert_panoramas(
@@ -173,7 +183,12 @@ def convert_panoramas(
     Returns:
         Tuple of (num_panoramas, face_size, face_names).
     """
-    pano_paths = find_panorama_images(input_dir)
+    found = find_panorama_images(input_dir)
+    pano_paths = found.paths
+    if found.drawings_left_out and not pano_paths:
+        raise ValueError(
+            all_drawings_message(found.drawings_left_out, f"in {input_dir}")
+        )
     if not pano_paths:
         raise ValueError(f"No panorama images found in {input_dir}")
 
@@ -191,6 +206,8 @@ def convert_panoramas(
     require_no_rig_output(
         output_dir, face_names, _PANO_CAMRIG_NAME, command="sfm pano2rig"
     )
+    if found.drawings_left_out:
+        click.echo(drawings_left_out_line(found.drawings_left_out))
 
     # Create output directories
     face_dirs = []

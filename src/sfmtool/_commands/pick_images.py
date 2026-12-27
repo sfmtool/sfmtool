@@ -25,7 +25,13 @@ from .._workspace_init_options import (
     WORKSPACE_INIT_PARAMETERS,
     workspace_init_options,
 )
-from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ._range_options import (
+    echo_drawings_left_out,
+    find_images,
+    parse_image_selection,
+    range_option,
+    resolve_list_images,
+)
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 from ._output_path import OutputFile
 
@@ -293,6 +299,7 @@ def pick_images(
     if selection.list_name is not None:
         listed = resolve_list_images(selection, extensions=PHOTOGRAPH_EXTENSIONS)
         filenames = listed.paths
+        left_out = listed.drawings_left_out
         workspace_dir = listed.workspace_dir
         given = f"Given {selection.describe_list()}"
     else:
@@ -304,9 +311,8 @@ def pick_images(
         numbers = None
         if selection.range_expr is not None:
             numbers = RangeExpr(selection.range_expr)
-        filenames = expand_paths(
-            [Path(p) for p in paths], extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers
-        )
+        found = find_images(paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers)
+        filenames, left_out = found.paths, found.drawings_left_out
         if not filenames:
             raise click.UsageError(
                 "There were no image files to process in the provided directories."
@@ -329,6 +335,7 @@ def pick_images(
         filenames=filenames,
         workspace_dir=Path(workspace_dir),
         given=given,
+        drawings_left_out=left_out,
         write_list=write_list,
         force=force,
         options=options,
@@ -354,6 +361,7 @@ def _run(
     force,
     options,
     json_path,
+    drawings_left_out=0,
     command_times=None,
 ):
     """Collect the sequences, run the walk, print the report, write the list
@@ -431,6 +439,7 @@ def _run(
                 f"frames of {len(sequence.sensors)} sensors ({span})"
             )
         click.echo(density_term_plan_line(sequence, options["max_density_gain"]))
+    echo_drawings_left_out(drawings_left_out)
     saved = "replace" if replacing else "be saved to"
     click.echo(f"Result will {saved} named image list '{write_list}'")
     click.echo("")

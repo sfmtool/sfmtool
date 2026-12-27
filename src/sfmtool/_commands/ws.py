@@ -193,8 +193,8 @@ def mipmaps(paths, check, prune):
     encoded at the JPEG qualities of the workspace's mipmap_options. The
     command makes the mipmap of each out-of-core photograph among the images
     under PATHS (the .png, .jpg, .jpeg, .tif, .tiff and .bmp files sfm sift
-    takes) whose mip level files are missing or stale. A photograph in core
-    is read no further than its header.
+    takes, without the drawings of sfm sift --draw) whose mip level files are
+    missing or stale. A photograph in core is read no further than its header.
 
     --check reports instead, writing nothing: the out-of-core photographs
     whose mipmaps are missing or stale, and the files --prune would delete.
@@ -213,8 +213,9 @@ def mipmaps(paths, check, prune):
 
         sfm ws mipmaps --prune .
     """
-    from .._filenames import expand_paths
+    from .._filenames import drawings_left_out_line
     from ..workspace import PHOTOGRAPH_EXTENSIONS
+    from ._range_options import find_images
     from ..photographs import PhotographCache, check_mipmaps, prune_mipmaps
 
     if check and prune:
@@ -226,7 +227,8 @@ def mipmaps(paths, check, prune):
                 report = prune_mipmaps(list(paths), progress=progress)
             lines, failed = prune_lines(report)
         else:
-            images = expand_paths(paths, extensions=PHOTOGRAPH_EXTENSIONS)
+            found = find_images(paths, extensions=PHOTOGRAPH_EXTENSIONS)
+            images = found.paths
             if not images:
                 raise click.UsageError("There were no image files under the paths.")
             if check:
@@ -243,6 +245,9 @@ def mipmaps(paths, check, prune):
                         images, progress=progress
                     )
                 lines, failed = build_lines(report)
+            if found.drawings_left_out:
+                # After the count of the images.
+                lines.insert(1, drawings_left_out_line(found.drawings_left_out))
     except InterruptedError, KeyboardInterrupt:
         raise click.ClickException(
             "The run was stopped. What it made or deleted before it stopped stays."

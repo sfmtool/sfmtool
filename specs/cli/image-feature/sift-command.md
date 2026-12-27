@@ -208,8 +208,10 @@ server and the share.
 
 **Drawings are left out of the images.** A file whose name has `.sift` before
 its extension, in any letter case, is a drawing, whatever directory it is in and
-whether or not it has a `.sift` file (`is_sift_drawing` in
-[`_filenames.py`](../../../src/sfmtool/_filenames.py)):
+whether or not it has a `.sift` file. The rule, which every command and the
+viewer choose images by, is in
+[workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs)
+(`is_sift_drawing_file_name`). In this command:
 
 - The search of a directory and a named image list leave drawings out, for
   `--draw` and for `--extract`, and the command prints how many. When they leave
