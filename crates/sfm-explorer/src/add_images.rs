@@ -21,7 +21,9 @@ use sfmtool_core::camera::image::image_dimensions;
 use sfmtool_core::reconstruction::add_images::{
     add_images, choose_camera, AddImagesError, CameraChoice, ImageToAdd,
 };
-use sfmtool_core::workspace::{is_photograph_file_name, PHOTOGRAPH_EXTENSIONS};
+use sfmtool_core::workspace::{
+    has_photograph_extension, is_photograph_file_name, PHOTOGRAPH_EXTENSIONS,
+};
 use sfmtool_core::{ObservationSource, SfmrReconstruction};
 
 use crate::background::{Finished, Job, Operation};
@@ -156,8 +158,9 @@ impl Candidate {
 
 /// The photographs in `recon`'s own image directories that it does not hold,
 /// in the image name order: each file directly in one of those directories
-/// whose name [`is_photograph_file_name`] accepts and whose name is an image
-/// name. Reads each one's header, and no pixel.
+/// whose name [`is_photograph_file_name`] accepts, which a drawing of `sfm
+/// sift --draw` is not, and whose name is an image name. Reads each one's
+/// header, and no pixel.
 pub(crate) fn list_candidates(recon: &SfmrReconstruction) -> Vec<Candidate> {
     let present: HashSet<&str> = recon
         .image_set
@@ -197,7 +200,8 @@ pub(crate) fn list_candidates(recon: &SfmrReconstruction) -> Vec<Candidate> {
 /// The image name of the file at `path`, chosen with `Browse...`: its path
 /// relative to `recon`'s workspace directory. Refused for a file outside the
 /// workspace, one that is not a photograph by its extension, a name that is
-/// not an image name, and an image the reconstruction already holds.
+/// not an image name, and an image the reconstruction already holds. A file
+/// named like a drawing of `sfm sift --draw` is taken, since it was chosen.
 pub(crate) fn browsed_name(recon: &SfmrReconstruction, path: &Path) -> Result<String, String> {
     let workspace = &recon.workspace_dir;
     let outside = || {
@@ -220,7 +224,7 @@ pub(crate) fn browsed_name(recon: &SfmrReconstruction, path: &Path) -> Result<St
     let name = parts
         .ok_or_else(|| format!("{} is not a UTF-8 path.", path.display()))?
         .join("/");
-    if !is_photograph_file_name(&name) {
+    if !has_photograph_extension(&name) {
         return Err(format!(
             "{} is not a {} file.",
             path.display(),

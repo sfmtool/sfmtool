@@ -190,17 +190,19 @@ to case, the rule of
 so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
 file. The others are skipped without a message, as a directory listing
 skips them, and a list none of whose members is an image file is an error
-naming the list. `sift` also leaves out the
-[drawings that `sfm sift --draw` writes](image-feature/sift-command.md#drawings),
-and prints how many. A slice indexes the image files that are left, and the
+naming the list. The
+[drawings that `sfm sift --draw` writes](image-feature/sift-command.md#drawings)
+are left out too, and the command prints how many; a list that holds only
+drawings is an error. A slice indexes the image files that are left, and the
 command takes them in the slice's order. `match`, `pick-images` and `solve` use
 the list's workspace as theirs.
 
 **`solve` with a `.matches` file.** A list given with a single `.matches` file
 keeps the file's images that are among the list's images, and the pairs
 between them; no matching runs again. The list is resolved in the workspace
-the `.matches` file resolves to, with the extension test, the range and the
-slice applied as for image paths, so a slice counts positions in the list,
+the `.matches` file resolves to, with the extension test, the drawings left
+out, the range and the slice applied as for image paths, so a slice counts
+positions in the list,
 not among the file's images. The images of the list the file does not hold
 are ignored, and the command prints how many; when the file holds none of
 them, it is an error naming the lists file, the list and the `.matches`
@@ -218,7 +220,9 @@ matched against the reconstruction's image names rather than the filesystem,
 so it works where the image files are absent. It selects the reconstruction's
 images that are members, in the reconstruction's order; members the
 reconstruction does not hold are ignored, and it is an error, naming the list,
-when none are left. A slice indexes the members the reconstruction holds, in
+when none are left. A drawing of `sfm sift --draw` that an earlier solve took
+for an image is not a member either, and the command prints how many it left
+out. A slice indexes the members the reconstruction holds, in
 the list's order, and the images it keeps are then used in the
 reconstruction's order. `--filter-points` keeps its meaning, and accepts a list in
 place of a range. `analyze --metrics` reports which list it used and how many

@@ -12,6 +12,7 @@ _EXPECTED_FUNCTIONS = (
     "find_workspace_for_path",
     "image_name_order",
     "is_named_image_list_name",
+    "is_sift_drawing_file_name",
     "new_workspace_mipmap_options",
     "number_from_filename",
     "read_mipmap_options",

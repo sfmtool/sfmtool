@@ -615,7 +615,7 @@ def _write_camrig(
     for candidate in candidates:
         try:
             stored_pattern = normalize_pattern(candidate)
-            found = find_images(rig_root, stored_pattern)
+            found, _drawings = find_images(rig_root, stored_pattern)
         except CamrigCreateError as e:
             raise click.ClickException(
                 f"{e}\nPass --pattern to name the images this rig describes, "
@@ -896,7 +896,7 @@ def _finish_sequence(
     rig_root = run.camrig_path.parent
     try:
         stored_pattern = normalize_pattern(run.camrig_pattern)
-        found = find_images(rig_root, stored_pattern)
+        found, _drawings = find_images(rig_root, stored_pattern)
     except CamrigCreateError as e:
         run.reason = str(e)
         return

@@ -8,14 +8,16 @@ from pathlib import Path
 import pytest
 
 from sfmtool._filenames import (
+    FoundFiles,
     expand_paths,
+    find_files,
     group_by_directory,
-    is_sift_drawing,
     normalize_workspace_path,
     flat_picture_paths,
     picture_paths,
     sift_drawing_name,
 )
+from sfmtool.workspace import PHOTOGRAPH_EXTENSIONS, is_sift_drawing_file_name
 
 
 def test_expand_paths(tmp_path: Path):
@@ -362,15 +364,31 @@ def test_group_by_directory_reads_past_a_device_prefix():
 
 
 def test_a_sift_drawing_is_known_by_its_name():
-    """Every name `sift_drawing_name` gives is a drawing's, and no name of an
-    image or a feature file is."""
+    """The names `sift_drawing_name` gives are the ones the Rust rule knows, in
+    any directory, and no name of an image or a feature file is."""
     images = ["a.jpg", "a.JPG", "a.b.png", "a.webp", "sift.jpg", "a_sift.jpg"]
     drawings = [sift_drawing_name(name) for name in images]
     assert drawings[:3] == ["a.sift.jpg", "a.sift.JPG", "a.b.sift.png"]
-    assert all(is_sift_drawing(Path("viz") / name) for name in drawings)
-    assert is_sift_drawing("viz/A.SIFT.jpg")
+    assert all(is_sift_drawing_file_name(Path("viz") / name) for name in drawings)
+    assert is_sift_drawing_file_name("viz/A.SIFT.jpg")
     for name in [*images, "a.jpg.sift", "a.sift", "x.sift.d/a.jpg"]:
-        assert not is_sift_drawing(name), name
+        assert not is_sift_drawing_file_name(name), name
+
+
+def test_a_directory_s_drawings_are_left_out_and_counted_once(tmp_path):
+    """A drawing named directly is kept and not counted, one that two
+    directories list counts once, and one the extension or the number filter
+    drops is not counted."""
+    for name in ("a_1.jpg", "v/a_1.sift.jpg", "v/b.SIFT.JPG", "v/c.sift.txt"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).touch()
+    photo, named = tmp_path / "a_1.jpg", tmp_path / "v/b.SIFT.JPG"
+    kinds = {"extensions": PHOTOGRAPH_EXTENSIONS}
+    both = [tmp_path, tmp_path / "v"]
+    assert find_files(both, **kinds) == FoundFiles([photo], 2)
+    assert find_files([named, *both], **kinds) == FoundFiles([named, photo], 1)
+    assert find_files(both, **kinds, numbers=[1]) == FoundFiles([photo], 0)
+    assert expand_paths(both, **kinds) == [photo]
 
 
 def _paths(function, *names: str) -> list[str]:

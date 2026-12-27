@@ -16,6 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 import sfmtool._commands.sift as sift_command
+from sfmtool._filenames import FoundFiles
 from sfmtool.cli import main
 from sfmtool.sift.file import get_sift_path_for_image
 from sfmtool.workspace import NAMED_IMAGE_LISTS_FILE_NAME
@@ -247,7 +248,9 @@ def test_names_that_differ_in_letter_case_do_not_share_a_drawing(tmp_path, monke
     ignores_case = len(list((tmp_path / "in" / "x").glob("*.jpg"))) == 1
     images = [tmp_path / "in" / "x" / name for name in ("a.jpg", "A.jpg")]
     # A search on Windows lists such a pair as one image.
-    monkeypatch.setattr(sift_command, "expand_paths", lambda *_a, **_k: images)
+    monkeypatch.setattr(
+        sift_command, "find_images", lambda *_a, **_k: FoundFiles(images)
+    )
     out = tmp_path / "out"
     result = run_draw(out, tmp_path / "in")
     if ignores_case:

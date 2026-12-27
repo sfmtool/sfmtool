@@ -686,7 +686,7 @@ decodes.
 - sfmtool writes no `.gitignore` and edits none; a user who keeps a workspace
   in git adds `.sfm-mipmaps/` to its own `.gitignore`.
 - Every search for a workspace's images skips any directory named
-  `.sfm-mipmaps`: `expand_paths`, the rig-config converter's sensor search,
+  `.sfm-mipmaps`: `find_files`, the rig-config converter's sensor search,
   the `.camrig` pattern matcher and the named-image-list walk.
 - No reader deletes a file. `sfm ws mipmaps --prune` deletes the orphan
   files, those no photograph would read, and nothing else in it

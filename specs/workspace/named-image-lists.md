@@ -136,19 +136,19 @@ first by a range when one is given, and reduced to what the command uses:
 
 - For `sfm sift`, `sfm match`, `sfm motion`, `sfm pick-images` and
   `sfm solve`, the members that are image files, after the extension test
-  those commands apply ([the commands](#the-commands)), so `walk1[:30]` is 30
-  images whenever the list has 30, even when its patterns also match files
-  that are not images. `sfm solve` with a `.matches` file, and
+  those commands apply, and that are not
+  [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings)
+  ([the commands](#the-commands)), so `walk1[:30]` is 30
+  images whenever the list has 30, even when its patterns also match
+  drawings and files that are not images. `sfm solve` with a `.matches` file, and
   `sfm estimate-intrinsics`, take the same array, resolved in the file's
   workspace, and then keep the images the slice selects that the file holds, so
   `walk1[:30]` means the same 30 images with or without the file and is fewer
-  when the file lacks some of them. `sfm sift` alone also leaves out the
-  [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings),
-  before the slice, so where a list's patterns match drawings a slice can take
-  other images in `sfm sift` than in the other commands.
+  when the file lacks some of them.
 - For `sfm analyze --metrics`, `sfm panorama`, `sfm to-colmap-bin` and
   `sfm to-nerfstudio`, the members among the reconstruction's image names, in
-  the list's order, as `resolve_in_names` returns them. The images the slice
+  the list's order, as `resolve_in_names` returns them, without drawings, which
+  a reconstruction holds when a solve was given them as images. The images the slice
   keeps are then used in the reconstruction's order, as a whole list's are.
   So a slice counts only the images the reconstruction holds: `walk1[:30]`
   against a reconstruction that lacks some of the list's images is not the
@@ -386,20 +386,23 @@ leaves it untouched.
 resolve a list with `resolve`, in the workspace the upward search from the
 current directory finds, and use the list's members in place of image paths.
 They use only the members that are image files, by the same extension test
-their directory expansion applies, and skip the rest; `sfm sift` skips the
+their directory expansion applies, and skip the rest. Every command that takes
+a list leaves the
 [drawings that `sfm sift --draw` writes](../cli/image-feature/sift-command.md#drawings)
-too. `sfm analyze --metrics`,
+out of it, before the slice, and prints how many. `sfm analyze --metrics`,
 `sfm panorama`, `sfm to-colmap-bin` and `sfm to-nerfstudio` resolve a list with
 `resolve_in_names` against the reconstruction's image names, in the
 reconstruction's workspace. A name given with a range is resolved with the
 range as `narrow`. A value with a slice is split into the name and the slice by
 `split_named_image_list_value` before anything is read, and the slice is
 applied with `slice_members` to the images the command takes from the resolved
-list: the image paths after the extension test, or the members
+list: the image paths after the extension test and without drawings, or the
+members without drawings that
 `resolve_in_names` returns, before they are put in the reconstruction's order.
 `sfm solve` given a `.matches` file and a list resolves the list with
 `resolve` in the workspace the `.matches` file resolves to, applies the
-extension test and the slice as for image paths, and then keeps the file's
+extension test, leaves out the drawings and applies the slice as for image
+paths, and then keeps the file's
 images whose names, workspace-relative, are among the images left; it drops
 the other images and every pair that involves one of them
 ([solve-command.md](../cli/reconstruction/solve-command.md#from-a-matches-file)).
@@ -572,8 +575,8 @@ wrong) and `ZeroStep`. `split_named_image_list_value` checks a bare name as
 well as a sliced one, so a caller has one function to read the value with.
 
 **Why the slice is not an argument of the resolvers.** The image-directory
-commands apply their extension test to the resolver's members, and the slice
-must index what that test leaves. So the slice is a step after resolution,
+commands apply their extension test to the resolver's members and leave out the
+drawings, and the slice must index what is left. So the slice is a step after resolution,
 generic over the items so that it takes paths as well as members, while the
 arithmetic and the messages stay in Rust. `NamedImageListSlice`'s fields are
 private, with `new` the only way to build one from parts, so that no caller

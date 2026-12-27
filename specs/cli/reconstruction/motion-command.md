@@ -67,7 +67,7 @@ sfm motion [OPTIONS] PATHS...
 
 | Argument | Description |
 |----------|-------------|
-| `PATHS` | Image paths, directories, or a single `.sfmr` file. An image named more than once, such as by its directory and by its own path, is used once ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax)). |
+| `PATHS` | Image paths, directories, or a single `.sfmr` file. An image named more than once, such as by its directory and by its own path, is used once ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax)). A search of a directory leaves out the [drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw` writes, and the command prints how many. |
 
 ### Options
 
@@ -86,7 +86,8 @@ a value with a letter in it is a name, one name with one range narrows the
 list, and a slice after the name (`'walk1[:30]'`) takes part of the list by
 position. A list replaces `PATHS` (images or a `.sfmr`), and giving both is an
 error; the workspace is the one found from the current directory, and only the
-list's members that are image files are used, in the list's order. They are
+list's members that are image files, without the drawings that `sfm sift
+--draw` writes, are used, in the list's order. They are
 then sorted into sequences as image paths are. The rules and errors are in [the
 shared `-r/--range` option](../README.md#the-shared--r--range-option).
 

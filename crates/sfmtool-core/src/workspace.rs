@@ -24,8 +24,9 @@
 //! [`marker`] writes a new `sfmtool` workspace's `.sfm-workspace.json`
 //! ([`write_sfmtool_workspace_marker`]).
 //! [`photograph_files`] holds the rule for which files are photographs by
-//! the extension of their name, [`PHOTOGRAPH_EXTENSIONS`], with
-//! [`is_photograph_file_name`].
+//! their name: the extensions, [`PHOTOGRAPH_EXTENSIONS`], the drawings of `sfm
+//! sift --draw`, which no search takes, [`is_sift_drawing_file_name`], and the
+//! two together, [`is_photograph_file_name`].
 
 pub mod cache;
 pub mod feature_options;
@@ -59,7 +60,10 @@ pub use named_image_lists::{
     NamedImageLists, NamedImageListsError, NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION,
     WORKSPACE_FILE_NAME,
 };
-pub use photograph_files::{is_photograph_file_name, PHOTOGRAPH_EXTENSIONS};
+pub use photograph_files::{
+    has_photograph_extension, is_photograph_file_name, is_sift_drawing_file_name,
+    PHOTOGRAPH_EXTENSIONS,
+};
 pub use upgrade::{
     upgrade_workspace, UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError,
     UpgradeWorkspaceOptions, UpgradeWorkspaceReport, UpgradedFile,

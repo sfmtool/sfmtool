@@ -41,12 +41,15 @@ prune deletes files, so it searches only where it is told to.
 ## Which photographs
 
 For a build and a check, each path that is a directory is expanded as
-`sfm sift` expands one (`expand_paths` with `PHOTOGRAPH_EXTENSIONS`, `.png`,
+`sfm sift` expands one (`find_images` with `PHOTOGRAPH_EXTENSIONS`, `.png`,
 `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp` without regard to case,
 recursively, skipping every
-directory named `.sfm-mipmaps`), and a path that is a file is taken as it is,
+directory named `.sfm-mipmaps` and the
+[drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw`
+writes), and a path that is a file is taken as it is,
 so the two commands read the same images under the same paths, each once
-however many of the paths name it. A path with
+however many of the paths name it. A line under the count of the images says
+how many drawings were left out. A path with
 no image under it is a usage error. Each photograph belongs to the workspace
 found by the upward search from it, so a path whose tree holds a nested
 workspace reaches that workspace's photographs, whose mipmaps are under the
