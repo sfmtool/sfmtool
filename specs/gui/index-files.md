@@ -75,8 +75,8 @@ until a build writes the workspace's.
 
 ## What reads them
 
-Three steps read the files. Each looks for them as it starts, and one that is not there
-is treated as absent. None of the three builds one.
+Four steps read the files. Each looks for them as it starts, and one that is not there
+is treated as absent. None of the four builds one.
 
 - **The descriptor search** (`search_bench_track_descriptors`, Track View's row
   menu) queries the SIFT index ([sift-index.md](sift-index.md)). With no index
@@ -90,12 +90,14 @@ is treated as absent. None of the three builds one.
   missing, because its transfer and sweep members read neither: the
   member that would have read a file refuses and names what it lacked, and when
   every member refuses, the refusal says which files were missing and ends
-  on what makes them (§ "Naming the first missing step"). *Find Nearby Tracks* reads
-  the clusters in the same way for its clusters source and goes on without them. The
+  on what makes them (§ "Naming the first missing step"). The
   contents are read on the worker, the clusters out of the `.matches` through the
   workspace cache and the keypoints out of the `.sift` files; what the node holds is
   the forest handle and the file's facts, as below. A file that has gone or been
   damaged by the time the worker reads it is a warning in the run's row.
+- **Find Nearby Tracks** ([bench.md](bench.md)) reads both in the same way, the cluster
+  patches for its clusters source and the SIFT index for its constellation source, and
+  goes on without a source whose file is missing.
 - **Resect Image** (the image menu's entry, and `resect_camera_image` on the
   wire) reads the cluster patches, whose clusters it uses beside the tracks as
   correspondences, each cluster as a track of its own
