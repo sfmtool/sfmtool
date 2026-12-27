@@ -220,6 +220,8 @@ workspace's 17, so the planned *Resect Image* on unposed images would have no
 clusters for the images not yet in the reconstruction until the workspace index
 lands.
 
+> _Status (2026-12-26): **Partially done** — the SIFT index is the workspace's, in `.sfm-sift-indexes/` under a key of its images, so a reconstruction saved under another name finds it. The cluster patches are still `<stem>-cluster-patches.matches` beside the `.sfmr` ([`drafts/workspace-cache.md`](../specs/drafts/workspace-cache.md) § "Migration" plans their move), branch `workspace-cache-index-in-workspace`._
+
 ## 5. A fresh `sfm solve` opens nearly read-only
 
 The hand-off from the CLI pipeline to the viewer is where a person meets the

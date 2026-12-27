@@ -4,7 +4,7 @@
 //! `Sort Images by Name` in the viewer: the greyed entry and its reasons, the
 //! one version it pushes with the bench, the image selection and camera view
 //! following their photographs, undo putting the old order back, the menu
-//! entry's place, and the index files going stale.
+//! entry's place, and what becomes of the index files.
 //!
 //! The fixture is the projected embedded demo with its eight images, named
 //! `image_000.jpg` to `image_007.jpg`, in the reverse of the image name order.
@@ -264,11 +264,12 @@ fn the_entry_sits_under_add_images_and_is_dead_on_images_in_order() {
 
 // ── The index files ─────────────────────────────────────────────────────
 
-/// Index files built over the images in one order are stale once the images
-/// are sorted, since each names an image by its row, and current again once
-/// an undo puts the order back.
+/// Sorting the images leaves the node with its SIFT index, whose rows are
+/// matched to them by name. The cluster patches, which name an image by its
+/// row, are stale once the images are sorted, and current again once an undo
+/// puts the order back.
 #[test]
-fn sorting_makes_the_index_files_stale() {
+fn sorting_keeps_the_index_and_makes_the_cluster_patches_stale() {
     use crate::index_files::IndexFileState;
 
     let dir = tempfile::tempdir().unwrap();
@@ -289,16 +290,15 @@ fn sorting_makes_the_index_files_stale() {
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 
+    let held = |state: &AppState| state.sift_index(id).expect("open").clone();
+    let built = held(&state);
+    assert_eq!(built.rows.image(0), Some(7), "the rows are in name order");
+
     state.sort_images_by_name(id).expect("out of order");
     state.refresh_index_files(id);
-    assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+    assert_eq!(held(&state).path, built.path);
+    assert_eq!(held(&state).rows.image(0), Some(0));
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
-    let why = state
-        .sift_index(id)
-        .and_then(|index| index.stale_reason())
-        .expect("stale")
-        .to_string();
-    assert!(why.contains("in its own order"), "{why}");
 
     state.undo(id).expect("a version to undo");
     state.refresh_index_files(id);

@@ -241,11 +241,11 @@ fn a_cancelled_switch_pushes_no_version() {
     state.finish_background_tasks();
 }
 
-/// A SIFT index open beside the node is judged again when a build rewrites a
-/// `.sift` file under it, without being opened again: here a photograph
-/// replaced by another makes its `.sift` file new, so the index goes stale.
+/// The node's SIFT index is looked for again when a build rewrites a `.sift`
+/// file, without being opened again: here a photograph replaced by another
+/// makes its `.sift` file new, and there is no index of that.
 #[test]
-fn an_open_index_is_judged_again_after_a_build() {
+fn the_index_is_looked_for_again_after_a_build() {
     use crate::index_files::IndexFileState;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path(), "sfmtool");
@@ -271,15 +271,14 @@ fn an_open_index_is_judged_again_after_a_build() {
         "{}",
         entry.text
     );
-    assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
 }
 
-/// Undoing the switch moves where the node's `.sift` files are, so an open
-/// index built over the files the switch pointed at is judged again on the
-/// next look: stale after the undo, where no file is, and current after the
-/// redo.
+/// Undoing the switch moves where the node's `.sift` files are, so the index
+/// is looked for again on the next frame: there is none after the undo, where
+/// no `.sift` file is, and the redo finds the one that was built.
 #[test]
-fn undoing_the_switch_judges_an_open_index_again() {
+fn undoing_the_switch_looks_for_the_index_again() {
     use crate::index_files::IndexFileState;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path(), "colmap");
@@ -291,7 +290,7 @@ fn undoing_the_switch_judges_an_open_index_again() {
 
     state.undo(id).expect("the switch is undone");
     state.refresh_index_files(id);
-    assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert!(state.sift_index_search_refusal(id).is_some());
 
     state.redo(id).expect("the switch is redone");

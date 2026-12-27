@@ -71,6 +71,7 @@ pub use search::Neighbor;
 pub use sfmtool_kdf_format::{
     FeatureGeometry, FeatureOrigin, KdfError, KdfImageTable, KdfIoStats, KdfOpenOptions,
     KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata, KdfWriteOptions,
+    KDF_FORMAT_VERSION,
 };
 
 use build::{build_tree, BuildProgress, Node, Tree, PARALLEL_MIN_POINTS};

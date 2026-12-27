@@ -7,7 +7,7 @@
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::progress::{Event, Progress};
@@ -24,7 +24,8 @@ fn unbuilt(dir: &std::path::Path) -> (crate::state::AppState, crate::scene::Reco
 }
 
 /// The entry reads *Build* on a node with neither file and *Rebuild* once
-/// either is there.
+/// either is there. The rebuild of two current files writes both again, each in
+/// its place, over the index that is open.
 #[test]
 fn the_build_entry_reads_build_then_rebuild() {
     let dir = tempfile::tempdir().unwrap();
@@ -34,6 +35,19 @@ fn the_build_entry_reads_build_then_rebuild() {
     state.start_build_index_files(id).expect("it starts");
     state.finish_background_tasks();
     assert_eq!(state.index_files_build_label(id), REBUILD_INDEX_FILES);
+
+    let first = state.sift_index(id).expect("built").clone();
+    state.start_build_index_files(id).expect("it starts");
+    state.finish_background_tasks();
+    let again = state.sift_index(id).expect("rebuilt");
+    assert!(
+        !Arc::ptr_eq(&again.forest, &first.forest),
+        "the open index was kept"
+    );
+    assert_eq!(again.path, first.path);
+    assert_eq!(index_of(dir.path()), first.path);
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
 /// One build makes both files, opens both, and both read current.
@@ -85,18 +99,20 @@ fn a_build_with_a_current_index_keeps_it_and_makes_the_cluster_patches() {
     };
     assert!(index.is_none(), "a current index was built again");
     assert_eq!(cluster_patches.as_deref(), Some(patches.as_path()));
-    assert!(text.contains("already current"), "{text}");
+    assert!(text.contains("already there"), "{text}");
     assert_eq!(std::fs::read(index_of(dir.path())).unwrap(), before);
     state.install_index_files(id, index, cluster_patches);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
-/// With a stale index the build writes both files again, so the cluster
-/// patches are made from the index it has just written.
+/// With features extracted again since the build, the build makes the index of
+/// the features as they are now, beside the one that is there, and the cluster
+/// patches from it.
 #[test]
-fn a_build_with_a_stale_index_rebuilds_both() {
+fn a_build_after_the_features_changed_makes_both() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
+    let first = index_of(dir.path());
     {
         let recon = state.node(id).expect("loaded").recon();
         crate::sift_index::tests::write_sift(
@@ -110,14 +126,18 @@ fn a_build_with_a_stale_index_rebuilds_both() {
     }
     state
         .open_index_files(id, None, None)
-        .expect("both files open again");
-    assert_eq!(state.sift_index_state(id), IndexFileState::Stale);
+        .expect("the cluster patches open again");
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
 
     state.start_build_index_files(id).expect("it starts");
     state.finish_background_tasks();
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
+    let indexes = crate::sift_index::tests::indexes_in(dir.path());
+    assert_eq!(indexes.len(), 2);
+    assert!(indexes.contains(&first));
+    assert_ne!(state.sift_index(id).expect("open").path, first);
 }
 
 /// The bar moves through both halves: fractions inside the index's eighth and
@@ -435,50 +455,20 @@ fn open_and_close_refuse_when_there_is_nothing_to_do() {
 ///
 /// The path is written with `/` and a `.` component: on Windows that mixes
 /// the separators, as a native dialog's or a wire caller's path can, and on
-/// every platform the `.` is a spelling the build never produces. Opening
-/// adopts a stale file, so the files only have to open: a four-descriptor
-/// SIFT index and cluster patches made from the node's tracks.
+/// every platform the `.` is a spelling the build never produces.
 #[test]
 fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
-    use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};
-
     let dir = tempfile::tempdir().unwrap();
-    let mut state = crate::state::AppState::new();
-    let sfmr = dir.path().join("demo.sfmr");
-    state.append_node(crate::scene_graph::tests::resectable_node(
-        sfmr.to_str().expect("a UTF-8 temporary path"),
-    ));
-    let id = state.selected_recon.expect("a selected reconstruction");
-    let built_index = state.sift_index_path(id).expect("a saved node");
-    let built_patches = state.cluster_patches_path(id).expect("a saved node");
+    let (mut state, id, _) = searchable(dir.path());
+    let built_index = state.sift_index(id).expect("built").path.clone();
+    let built_patches = state.cluster_patches(id).expect("built").path.clone();
+    state.close_index_files(id).expect("both are open");
 
-    let descriptors: Vec<u8> = (0..4 * 128).map(|i| (i * 7 % 251) as u8).collect();
-    let forest = KdForestU8::build(
-        &descriptors,
-        4,
-        128,
-        KdForestParams::default(),
-        &Progress::none(),
-    )
-    .expect("not cancelled");
-    forest
-        .write_kdf(
-            &built_index,
-            None,
-            &KdfWriteOptions::default(),
-            &Progress::none(),
-        )
-        .expect("the index is written");
-    crate::resect::tests::write_cluster_patches_like_tracks(
-        state.node(id).expect("loaded").recon(),
-        &built_patches,
-    );
-
-    let spelled = |name: &std::path::Path| {
+    let spelled = |path: &std::path::Path| {
         std::path::PathBuf::from(format!(
             "{}/./{}",
-            dir.path().display(),
-            name.file_name().expect("a file").to_string_lossy()
+            path.parent().expect("a directory").display(),
+            path.file_name().expect("a file").to_string_lossy()
         ))
     };
     let index = spelled(&built_index);
@@ -503,20 +493,9 @@ fn a_file_opened_by_another_spelling_is_kept_as_the_build_spells_it() {
         .take(2)
         .map(|entry| entry.text.as_str())
         .collect();
-    assert!(
-        rows[1].contains(&format!(
-            "of demo: {} -- it is out of date",
-            built_index.display()
-        )),
-        "{rows:?}"
-    );
-    assert!(
-        rows[0].contains(&format!(
-            "of demo: {} -- it is out of date",
-            built_patches.display()
-        )),
-        "{rows:?}"
-    );
+    let named = |path: &std::path::Path| format!("of demo: {}", path.display());
+    assert!(rows[1].contains(&named(&built_index)), "{rows:?}");
+    assert!(rows[0].contains(&named(&built_patches)), "{rows:?}");
 }
 
 /// Every refusal that names the build as its remedy names the first step
@@ -604,85 +583,45 @@ fn the_remedy_names_the_first_missing_step() {
 }
 
 /// Each row's *Open...* dialog opens in the directory of the file of its kind
-/// open beside the node, else beside the node's `.sfmr`, where a build writes
-/// both; a node from no file names no directory.
+/// the node holds open. With none open, the SIFT Index row's opens in the
+/// workspace's index directory once there is one, and beside the node's
+/// `.sfmr` before that, where the Cluster Patches row's does; a node from no
+/// file names no directory.
 #[test]
-fn the_open_dialogs_start_beside_the_open_file_else_beside_the_sfmr() {
-    use sfmtool_core::features::kdforest::{KdForestParams, KdForestU8, KdfWriteOptions};
-    use sfmtool_core::progress::Progress;
-    use sfmtool_sift_format::DESCRIPTOR_DIM;
-
+fn the_open_dialogs_start_where_the_files_are() {
     let dir = tempfile::tempdir().unwrap();
-    let mut state = crate::state::AppState::new();
-    let sfmr = dir.path().join("demo.sfmr");
-    let id = state.append_node(crate::scene_graph::tests::resectable_node(
-        sfmr.to_str().expect("a UTF-8 path"),
-    ));
-    assert!(state.sift_index(id).is_none() && state.cluster_patches(id).is_none());
-    assert_eq!(
-        state.sift_index_dialog_directory(id).as_deref(),
-        Some(dir.path())
-    );
-    assert_eq!(
-        state.cluster_patches_dialog_directory(id).as_deref(),
-        Some(dir.path())
-    );
+    let (state, id) = state_in(dir.path());
+    let beside = Some(dir.path().to_path_buf());
+    assert_eq!(state.sift_index_dialog_directory(id), beside);
+    assert_eq!(state.cluster_patches_dialog_directory(id), beside);
 
-    // With both files beside the `.sfmr`, an index opened by hand from another
-    // directory moves the SIFT Index row's dialog there and leaves the Cluster
-    // Patches row's beside the `.sfmr`. Opening adopts a file whatever its
-    // state, so a SIFT index of four descriptors and cluster patches laid over
-    // the node's tracks do.
-    let index = state.sift_index_path(id).expect("a saved node");
-    let descriptors: Vec<u8> = (0..4u8).flat_map(|i| [i * 60; DESCRIPTOR_DIM]).collect();
-    KdForestU8::build(
-        &descriptors,
-        4,
-        DESCRIPTOR_DIM,
-        KdForestParams::default(),
-        &Progress::none(),
-    )
-    .expect("not cancelled")
-    .write_kdf(&index, None, &KdfWriteOptions::default(), &Progress::none())
-    .expect("the index is written");
-    crate::resect::tests::write_cluster_patches_like_tracks(
-        state.node(id).expect("loaded").recon(),
-        &state.cluster_patches_path(id).expect("a saved node"),
-    );
+    // Each file opened by hand from another directory moves its own row's
+    // dialog there and leaves the other's.
+    let (mut state, id, _) = searchable(dir.path());
+    let indexes = Some(dir.path().join(".sfm-sift-indexes"));
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
-    let moved = elsewhere.join("other-sift-index.kdf");
-    std::fs::copy(&index, &moved).unwrap();
+    let index = elsewhere.join("other.kdf");
+    std::fs::copy(&state.sift_index(id).expect("built").path, &index).unwrap();
+    let patches = elsewhere.join("other.matches");
+    std::fs::copy(&state.cluster_patches(id).expect("built").path, &patches).unwrap();
+    let directories = |state: &crate::state::AppState| {
+        [
+            state.sift_index_dialog_directory(id),
+            state.cluster_patches_dialog_directory(id),
+        ]
+    };
+    let elsewhere = Some(elsewhere);
     state
-        .open_index_files(id, Some(moved), None)
+        .open_index_files(id, Some(index), None)
         .expect("the copy opens");
-    assert_eq!(
-        state.sift_index_dialog_directory(id),
-        Some(elsewhere.clone())
-    );
-    assert!(
-        state.cluster_patches(id).is_some(),
-        "the beside file reopened"
-    );
-    assert_eq!(
-        state.cluster_patches_dialog_directory(id).as_deref(),
-        Some(dir.path())
-    );
-
-    // And the other way about: cluster patches opened from another directory
-    // move only the Cluster Patches row's dialog, the index beside the `.sfmr`
-    // being opened again with them.
-    let moved = elsewhere.join("other-cluster-patches.matches");
-    let patches = state.cluster_patches_path(id).expect("a saved node");
-    std::fs::copy(patches, &moved).unwrap();
+    assert_eq!(directories(&state), [elsewhere.clone(), beside.clone()]);
     state
-        .open_index_files(id, None, Some(moved))
+        .open_index_files(id, None, Some(patches))
         .expect("the copy opens");
-    assert_eq!(
-        state.sift_index_dialog_directory(id).as_deref(),
-        Some(dir.path())
-    );
-    assert_eq!(state.cluster_patches_dialog_directory(id), Some(elsewhere));
+    assert_eq!(directories(&state), [indexes.clone(), elsewhere]);
+    state.close_index_files(id).expect("both are open");
+    assert_eq!(directories(&state), [indexes, beside]);
 
     let mut bare = crate::state::AppState::new();
     let demo = bare.append_node(crate::scene::SceneNode::demo(

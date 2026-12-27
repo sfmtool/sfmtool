@@ -1585,6 +1585,34 @@ def with_shortened_tracks(
     )
 
 
+def sift_index_path(recon: "SfmrReconstruction") -> Path:
+    """Where a run looks for the SIFT index of the images of ``recon``, computed
+    here from the record that specs/gui/sift-index.md gives and not by the code
+    under test. Every image has a ``.sift`` file, and the images are in the image
+    name order."""
+    import json
+
+    import xxhash
+
+    from sfmtool.fileio import read_sift_metadata
+    from sfmtool.sift.file import get_sift_path_for_image
+
+    workspace = Path(recon.workspace_dir)
+    config = json.loads((workspace / ".sfm-workspace.json").read_text())
+    images = []
+    for name in recon.image_names:
+        metadata = read_sift_metadata(get_sift_path_for_image(workspace / name))
+        images.append([name, metadata["content_hash"]["content_xxh128"]])
+    record = {
+        "feature_prefix_dir": config["feature_prefix_dir"],
+        "images": images,
+        "kdf_version": 4,
+    }
+    text = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+    key = xxhash.xxh3_128_hexdigest(text.encode())
+    return workspace / ".sfm-sift-indexes" / f"{key}.kdf"
+
+
 KERRY_PARK_DIR = TEST_DATA_DIR / "images" / "kerry_park"
 KERRY_PARK_GROUND_TRUTH = KERRY_PARK_DIR / "kerry_park_ground_truth_v01.sfmr"
 KERRY_PARK_FRAME_COUNT = 24

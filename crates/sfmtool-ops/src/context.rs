@@ -30,9 +30,8 @@ pub struct Photographs<'a> {
 }
 
 /// The SIFT index of the workspace of the reconstruction on an op's port, or
-/// why the run has none. The surface decides which: it looks for the index
-/// file beside the reconstruction and checks that the index is one of this
-/// reconstruction's images. An op that reads the index receives this value
+/// why the run has none. The surface looks for it
+/// ([`find_sift_index`](sfmtool_core::bench::find_sift_index)). An op that reads the index receives this value
 /// and decides what an absent index means for its run.
 #[derive(Clone, Copy)]
 pub enum SiftIndex<'a> {

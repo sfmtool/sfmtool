@@ -89,33 +89,33 @@ index follows its photograph, by its name:
 `Ctrl+Z` puts the old order back, with the old bench, and the selection and
 camera view follow their photographs back.
 
-The node's index files then list the images in the old order, and the viewer
-already says so: the SIFT index and the cluster patches are compared with the
-node's image table row for row, so both read stale until *Build Index Files*
-builds them again ([../../core/reconstruction/sort-images.md § What else goes
+The node keeps its SIFT index, whose rows are matched to the images by name. Its
+cluster patches list the images in the old order, row for row, so they read stale
+until *Build Index Files* builds them again
+([../../core/reconstruction/sort-images.md § What else goes
 stale](../../core/reconstruction/sort-images.md#what-else-goes-stale)).
 
 ## Testing
 
 Lib tests in
 [sort_images/tests.rs](../../../crates/sfm-explorer/src/state/edits/sort_images/tests.rs),
-over the projected embedded demo with its eight images in the reverse of the
-image name order: the entry's refusals on a rig, on images in order and on a
-busy node, and a busy node's edit pushing nothing and leaving a failed row; one
-version with its label and its row that puts the images in order, the bench
-track observing the same photographs under their new indexes, the selected
-image and camera view on the same photograph at its new index, the selected
-point kept, and an undo putting the order, the bench, the selection and camera
-view back; a pending point deletion folded in first; the entry drawn under
-`Add Images...`, reporting the node its menu was opened on, and dead on a node
-in order; and, over the SIFT index's workspace fixture with its images
-reversed and its index files built over that order, both index files stale
-after the sort, naming the order, and current again after an undo.
-`mcp/tests/edit.rs` checks the tool's version, `images_moved` and camera view,
-and its refusal on images in order.
+over the projected embedded demo with its eight images in the reverse of the image
+name order: the entry's refusals on a rig, on images in order and on a busy node,
+and a busy node's edit pushing nothing and leaving a failed row; one version with
+its label and its row that puts the images in order, the bench track observing the
+same photographs under their new indexes, the selected image and camera view on
+the same photograph at its new index, the selected point kept, and an undo putting
+the order, the bench, the selection and camera view back; a pending point deletion
+folded in first; the entry drawn under `Add Images...`, reporting the node its
+menu was opened on, and dead on a node in order; and, over the SIFT index's
+workspace fixture with its images reversed and its index files built over that
+order, the same index open after the sort with its rows matched to the new order,
+the cluster patches stale, and both current again after an undo.
+`mcp/tests/edit.rs` checks the tool's version, `images_moved` and camera view, and
+its refusal on images in order.
 
 ## Non-goals
 
 It sorts by name only; no other order is offered. It does not sort a rig's
 images, which would have to keep each rig frame's images together. It does not
-rebuild the index files it leaves stale.
+rebuild the cluster patches it leaves stale.

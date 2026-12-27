@@ -27,7 +27,8 @@ use super::search::Checked;
 use super::KdForestParams;
 use super::{KdForest, Neighbor, BATCH_REPORT_EVERY};
 use crate::features::kdforest::{
-    KdfError, KdfImageTable, KdfIoStats, KdfOpenOptions, KdfSiftSources, KdfWriteOptions,
+    KdfError, KdfImageTable, KdfIoStats, KdfOpenOptions, KdfSiftSources, KdfWorkspaceMetadata,
+    KdfWriteOptions,
 };
 use crate::progress::Progress;
 
@@ -460,6 +461,16 @@ where
     /// ([`KdfFile::image_count`]); `None` for a corpus with no source images.
     pub fn image_count(&self) -> Option<usize> {
         self.file.image_count()
+    }
+    /// The workspace the file records ([`KdfFile::workspace`]); `None` for a
+    /// corpus with no source images.
+    pub fn workspace(&self) -> Option<&KdfWorkspaceMetadata> {
+        self.file.workspace()
+    }
+    /// The format version the file was written in
+    /// ([`KdfFile::format_version`]).
+    pub fn format_version(&self) -> u32 {
+        self.file.format_version()
     }
     /// The file's whole-content hash, as its writer recorded it
     /// ([`KdfFile::content_xxh128`]).

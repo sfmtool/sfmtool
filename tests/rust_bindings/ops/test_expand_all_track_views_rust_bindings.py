@@ -21,6 +21,7 @@ from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
+    sift_index_path,
     with_shortened_tracks,
 )
 
@@ -370,22 +371,26 @@ def test_the_help_lists_every_setting_as_the_text_form_reads_it():
 
 @pytest.fixture(scope="module")
 def indexed(seoul_bull_workspace_once, tmp_path_factory):
-    """Six points of the 17-image workspace with ``.sift`` files, as embedded
-    patches with three tracks shortened, and two index files over its images
-    in a temporary directory: one that records each ``.sift`` file's content
-    hash, and one that records none, which is stale."""
+    """Six points of a copy of the 17-image workspace with ``.sift`` files, as
+    embedded patches with three tracks shortened, and the SIFT index of its
+    images. The index is written here, at the path a run looks for it at, with
+    its rows in the reverse of the images' order."""
     import json
+    import shutil
     from pathlib import Path
 
     from sfmtool.fileio import SiftFile, read_sift_metadata, write_kdf
     from sfmtool.sift.file import get_sift_path_for_image
     from sfmtool.spatial import KdForest
 
-    solved = SfmrReconstruction.load(seoul_bull_workspace_once)
+    copy = tmp_path_factory.mktemp("expand_index")
+    shutil.copytree(seoul_bull_workspace_once.parent, copy, dirs_exist_ok=True)
+    solved = SfmrReconstruction.load(copy / seoul_bull_workspace_once.name)
     embedded = solved.to_embedded_patches(normal="mean_viewing", extent_value=5.0)
-    recon, removed = with_shortened_tracks(embedded, POINTS, min_observations=4)
+    recon, _ = with_shortened_tracks(embedded, POINTS, min_observations=4)
     workspace = Path(recon.workspace_dir)
-    names = list(recon.image_names)
+    assert workspace.samefile(copy)
+    names = list(reversed(recon.image_names))
     descriptors, positions, shapes, image_of, feature_of, hashes = (
         [],
         [],
@@ -428,29 +433,24 @@ def indexed(seoul_bull_workspace_once, tmp_path_factory):
         "affine_shapes": np.vstack(shapes),
     }
     forest = KdForest(np.vstack(descriptors), num_trees=4, leaf_size=16, seed=5)
-    directory = tmp_path_factory.mktemp("expand_index")
-    current = directory / "current-sift-index.kdf"
-    write_kdf(forest, str(current), sources=sources)
-    stale = directory / "stale-sift-index.kdf"
-    write_kdf(
-        forest,
-        str(stale),
-        sources={**sources, "sift_content_hashes": [bytes(16)] * len(names)},
-    )
-    return recon, removed, current, stale
+    index = sift_index_path(recon)
+    index.parent.mkdir()
+    write_kdf(forest, str(index), sources=sources)
+    return recon, index
 
 
-def test_the_index_file_is_a_second_source_of_views(indexed):
-    """A run given a current index file asks it, counts what each source
-    added, and adds no fewer observations than the geometry alone."""
-    recon, _, current, _ = indexed
+def test_the_index_is_a_second_source_of_views(indexed):
+    """A run finds the workspace's index of the reconstruction's images, asks
+    it, counts what each source added, and adds no fewer observations than the
+    geometry alone."""
+    recon, _ = indexed
     edited = EditedReconstruction(recon)
     geometry = run(OP, edited, {"sift_index": {"enabled": False}})
     assert geometry.values["sift_index_skipped"] is None
     assert ", all from the geometry" in geometry.outcome
     assert "SIFT index" not in geometry.outcome
 
-    both = run(OP, edited, sift_index_file=current)
+    both = run(OP, edited)
     values = both.values
     assert values["sift_index_skipped"] is None
     assert "from the SIFT index" in both.outcome
@@ -477,7 +477,7 @@ def test_the_index_file_is_a_second_source_of_views(indexed):
 
     # The index alone: every added observation is the index's, and the run of
     # both adds no fewer.
-    alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=current)
+    alone = run(OP, edited, {"geometry": {"enabled": False}})
     assert 0 < alone.values["added"] == alone.values["added_by_sift_index"]
     assert values["added"] >= alone.values["added"]
     assert ", all from the SIFT index; descriptor search: " in alone.outcome
@@ -485,50 +485,54 @@ def test_the_index_file_is_a_second_source_of_views(indexed):
     assert 0.5 <= alone.values["largest_sift_index_move_px"] <= 12.0
 
 
-def test_a_run_without_a_current_index_asks_the_geometry_and_says_why(
-    indexed, tmp_path
-):
-    """No path, a path with no file and a stale index are each reported, and
-    the run is the geometry's; with the geometry off it changes nothing."""
-    recon, _, _, stale = indexed
+def test_a_run_without_an_index_asks_the_geometry_and_says_why(indexed, shortened):
+    """A workspace with no index of the images and images with no ``.sift`` file
+    are each reported, and the run is the geometry's; with the geometry off it
+    changes nothing. An index file beside the ``.sfmr`` is not looked at."""
+    recon, index = indexed
+    absent = "the SIFT index was not asked: "
     edited = EditedReconstruction(recon)
-    geometry = run(OP, edited, {"sift_index": {"enabled": False}})
-    for given, why, says in [
-        (None, "no_file", "there is no index file"),
-        (tmp_path / "absent-sift-index.kdf", "no_file", "there is no index file"),
-        (stale, "stale", "the index file is stale"),
-    ]:
-        done = run(OP, edited, sift_index_file=given)
-        assert done.values["sift_index_skipped"] == why
-        assert done.values["points"] == geometry.values["points"]
-        assert (
-            f"; the SIFT index was not asked: {says}; geometry search: " in done.outcome
-        )
-        alone = run(OP, edited, {"geometry": {"enabled": False}}, sift_index_file=given)
-        assert not alone.changed
-        assert alone.values["candidates"] == 0
-        assert "no source was asked" in alone.outcome
+    beside = index.parent.parent / "seoul_bull-sift-index.kdf"
+    index.rename(beside)
+    try:
+        geometry = run(OP, edited, {"sift_index": {"enabled": False}})
+        done = run(OP, edited)
+        alone = run(OP, edited, {"geometry": {"enabled": False}})
+    finally:
+        beside.rename(index)
+    assert done.values["sift_index_skipped"] == "not_built"
+    assert done.values["points"] == geometry.values["points"]
+    says = "the workspace has no index of these images"
+    assert f"; {absent}{says}; geometry search: " in done.outcome
+    assert not alone.changed
+    assert alone.values["candidates"] == 0
+    assert "no source was asked" in alone.outcome
+    # The run made no index.
+    assert list(index.parent.iterdir()) == [index]
+
+    featureless, _ = shortened
+    done = run(OP, EditedReconstruction(featureless))
+    assert done.values["sift_index_skipped"] == "no_features"
+    says = "no image has a .sift file"
+    assert f"; {absent}{says}; geometry search: " in done.outcome
 
 
-def test_a_run_with_the_index_off_opens_no_index_file(indexed, tmp_path):
+def test_a_run_with_the_index_off_opens_no_index_file(indexed):
     """A file that is no ``.kdf`` fails a run that reads the index, and is not
     opened by a run whose settings switch the index off."""
-    recon, _, _, _ = indexed
+    recon, index = indexed
     edited = EditedReconstruction(recon)
-    junk = tmp_path / "junk-sift-index.kdf"
-    junk.write_bytes(b"not an index")
-    with pytest.raises(OSError):
-        run(OP, edited, sift_index_file=junk)
-    done = run(OP, edited, {"sift_index": {"enabled": False}}, sift_index_file=junk)
+    kept = index.read_bytes()
+    index.write_bytes(b"not an index")
+    try:
+        with pytest.raises(OSError, match=index.name):
+            run(OP, edited)
+        done = run(OP, edited, {"sift_index": {"enabled": False}})
+    finally:
+        index.write_bytes(kept)
     assert done.values["sift_index_skipped"] is None
 
 
-def test_the_op_says_it_reads_the_index_and_where_one_is(tmp_path):
-    from pathlib import Path
-
-    from sfmtool.ops import sift_index_path
-
+def test_the_op_says_it_reads_the_index():
     assert op_info(OP)["reads"] == {"photographs": "all", "sift_index": True}
     assert op_info("prune_covered_observations")["reads"] == {}
-    sfmr = tmp_path / "bull.sfmr"
-    assert Path(sift_index_path(sfmr)) == tmp_path / "bull-sift-index.kdf"

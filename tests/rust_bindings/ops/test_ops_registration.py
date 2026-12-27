@@ -14,7 +14,6 @@ _EXPECTED = {
     "op_info",
     "parse_op_text",
     "run",
-    "sift_index_path",
 }
 
 

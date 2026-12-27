@@ -345,6 +345,7 @@ impl AppState {
             IndexFileState::None => Some(format!(
                 "No {file} is open, so the {member} member had nothing to read."
             )),
+            // Only the cluster patches can be.
             IndexFileState::Stale => Some(format!(
                 "The {file} is out of date, so the {member} member did not read it."
             )),

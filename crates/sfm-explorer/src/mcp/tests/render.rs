@@ -1295,13 +1295,9 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     );
     let index = &bench["index_files"]["sift_index"];
     assert_eq!(index["state"], json!("current"), "{bench}");
-    assert!(
-        index["path"]
-            .as_str()
-            .expect("a path")
-            .ends_with("demo-sift-index.kdf"),
-        "{bench}"
-    );
+    let path = fixture::index_of(dir.path()).display().to_string();
+    assert_eq!(index["path"], json!(path), "{bench}");
+    assert_eq!(index.get("stale_reason"), None, "{bench}");
     assert!(
         index["descriptors"].as_u64().expect("a count") > 0,
         "{bench}"
@@ -1364,8 +1360,7 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     assert!(added["provenance"]["inliers"].is_number(), "{track}");
 
     // Opening the same file again by path is the same index, and pushes no
-    // version: the index files sit beside the workspace, they are not a value.
-    let path = index["path"].as_str().expect("a path").to_string();
+    // version: the index files are files, not a value.
     let before = state.node(id).expect("loaded").history.versions().len();
     let opened = call(
         &mut state,
@@ -1412,7 +1407,7 @@ fn the_index_files_and_the_search_are_on_the_wire() {
         "{error}"
     );
 
-    // Opening with no paths opens the node's own files again.
+    // Opening with no paths looks for the node's own files again.
     let reopened = call(
         &mut state,
         &mut viewer,
@@ -1698,13 +1693,7 @@ fn a_search_with_no_index_is_refused_and_get_bench_names_the_default_path() {
     );
     let files = &bench["index_files"];
     assert_eq!(files["sift_index"]["state"], json!("none"), "{bench}");
-    assert!(
-        files["sift_index"]["path"]
-            .as_str()
-            .expect("the default path is named even when nothing is open")
-            .ends_with("demo-sift-index.kdf"),
-        "{bench}"
-    );
+    assert_eq!(files["sift_index"]["path"], Value::Null, "{bench}");
     assert_eq!(files["sift_index"]["descriptors"], Value::Null);
     assert_eq!(files["cluster_patches"]["state"], json!("none"), "{bench}");
     assert!(

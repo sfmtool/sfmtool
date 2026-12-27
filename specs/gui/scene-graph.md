@@ -71,10 +71,9 @@ Scene (root, implicit)
 │   │   └── IMG_0004@120,90  3 in
 │   ├── Bench Measurements (1)     ← its measurement items, likewise
 │   │   └── distance #0
-│   └── Index Files  1 of 2 current  ← the files beside the .sfmr that a
-│       │                               bench search reads
-│       ├── SIFT Index  1.2M descriptors  ← each current, stale or absent
-│       └── Cluster Patches  3,412 clusters
+│   └── Index Files  1 of 2 current  ← the files that a bench search reads
+│       ├── SIFT Index  1.2M descriptors  ← there or absent
+│       └── Cluster Patches  3,412 clusters  ← there, absent or stale
 ├── Reconstruction "run_b"
 │   └── …
 ```
@@ -604,9 +603,9 @@ fixed-height for virtualization.
   (`AppState::build_sift_files_refusal`). It sits directly above `Build Index
   Files` in every menu that offers that entry, Track View's row menu included
   ([track-view.md](track-view.md)).
-- **`Build Index Files`** builds the node's two index files beside its
-  `.sfmr` and opens them, on a worker thread: the SIFT index over every `.sift`
-  file of the node, then the cluster patches made from that index
+- **`Build Index Files`** builds the node's two index files and opens them, on a
+  worker thread: the SIFT index over every `.sift` file of the node, in the
+  workspace, then the cluster patches made from that index, beside the `.sfmr`
   ([background-tasks.md](background-tasks.md),
   [index-files.md](index-files.md)). It reads *`Rebuild Index Files`* when
   either file is open. It sits above `Convert to Embedded Patches` because it
@@ -1010,26 +1009,26 @@ group rows, open by default, with one child row per file:
       Cluster Patches  stale
 ```
 
-Each child says whether the node has that file and whether it still answers
-for this reconstruction: its size when it is current (descriptors for the
-index, clusters for the cluster patches), `stale` in the warning colour when it
-is not, `none` dimmed when there is no file, and `building...` while the build
-runs. The group row counts how many of the two are current, in the warning
-colour when either is stale and dimmed when neither is there, so the answer
-reads with the group folded. No eye, because nothing here is drawn in the
-viewport, and clicking a row selects nothing. Each row is **one click target
-spanning the row** with its texts drawn non-interactive on top, exactly as the
-reconstruction row is, so the menu and the hover come up over the name and not
-only over the status text. A child's hover carries the file, its counts, and
-the sentence naming the first discrepancy when it is stale; with no file open
-it says so and names where a build would write one. The menus: the group row
-carries `Build Index Files` (reading `Rebuild Index Files` when either file
-is open) and `Close Index Files`; each child carries the same two with an
-`Open...` for its own kind of file between them, and every one of these menus
+Each child says whether the node has that file and whether it still answers for
+this reconstruction: its size when it is current (descriptors for the index,
+clusters for the cluster patches), `stale` in the warning colour for cluster
+patches that do not, `none` dimmed when there is no file, and `building...` while
+the build runs. The group row counts how many of the two are current, in the
+warning colour when the cluster patches are stale and dimmed when neither is
+there, so the answer reads with the group folded. No eye, because nothing here is
+drawn in the viewport, and clicking a row selects nothing. Each row is **one click
+target spanning the row** with its texts drawn non-interactive on top, exactly as
+the reconstruction row is, so the menu and the hover come up over the name and not
+only over the status text. A child's hover carries the file, its counts, and for
+the cluster patches the sentence naming the first discrepancy when they are stale;
+with no file open it says so and names where a build would write one. The menus:
+the group row carries `Build Index Files` (reading `Rebuild Index Files` when
+either file is open) and `Close Index Files`; each child carries the same two with
+an `Open...` for its own kind of file between them, and every one of these menus
 carries `Build SIFT Files` directly above the build. Each entry is greyed with its
 own sentence while the node is busy. `Open...` reports the gesture and nothing
-else, and `dock.rs` puts up the file chooser: that is what keeps the panel a
-pure egui function a headless frame can run. The rows and everything behind them are
+else, and `dock.rs` puts up the file chooser: that is what keeps the panel a pure
+egui function a headless frame can run. The rows and everything behind them are
 [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
 
 ### Panel plumbing
@@ -1855,7 +1854,7 @@ bundle from `retain_nodes` on the next frame.
 - **The Index Files rows**, through the same whole frames: the group row and
   both children are drawn, saying `0 of 2 current` and `none` twice on a node
   with neither file, `2 of 2 current` with the descriptor and cluster counts
-  once both are built, and `stale` twice once the index is out of date; the
+  once both are built, and `none` and `stale` once the features changed; the
   SIFT Index row's menu carries the build, the open and the close, and the
   close reports the node; the Cluster Patches row's `Open...` and the group
   row's build and close are there too; a right-click on the SIFT Index row's

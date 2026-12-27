@@ -1600,7 +1600,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           moved, how far, and how many were not found. The evaluation that follows \
                           is what scores it. An image the \
                           track already has an observation in is left alone whatever its verdict, \
-                          and so is the searched image itself. Needs a CURRENT SIFT index: \
+                          and so is the searched image itself. Needs an open SIFT index: \
                           build_index_files (after build_sift_files when no image of the node \
                           has a .sift file) or open_index_files first, and get_bench reports \
                           its state under index_files.sift_index. Runs on a worker thread and \
@@ -1697,21 +1697,23 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Open one reconstruction's index files: its SIFT index (.kdf), \
                           which search_bench_track_descriptors queries, and its cluster patches \
                           (.matches), the SIFT index's features clustered into tracks and \
-                          refined into patches. Each path omitted is the node's own, \
-                          <stem>-sift-index.kdf or <stem>-cluster-patches.matches beside its \
-                          .sfmr, opened when it is there and reported as state none when it is \
-                          not; a path named has to open or the call is refused. A file that \
-                          opens is adopted whether or not it fits: get_bench reports each \
-                          file's state under index_files, current when it answers for this \
-                          reconstruction as it stands and stale with a stale_reason otherwise. \
-                          The cluster patches are current only when they are over this \
+                          refined into patches. With sift_index_path omitted it looks in the \
+                          workspace's .sfm-sift-indexes/ for the index of the reconstruction's \
+                          images, as their .sift files are now; with cluster_patches_path \
+                          omitted, for <stem>-cluster-patches.matches beside its .sfmr. A file \
+                          that is not there is reported as state none; a path named has to open \
+                          or the call is refused. A SIFT index named has to be one of this \
+                          reconstruction's images as their .sift files are now, or the call is \
+                          refused, so an open one is always current. Cluster patches are \
+                          adopted whether or not they fit: get_bench reports each file's state \
+                          under index_files, and theirs is current when they are over this \
                           reconstruction's images, in its order, and were made from the SIFT \
-                          index that is open, and that index is current. Only a current index \
-                          answers a search. Nothing about the reconstruction or the bench \
-                          moves, so this pushes no version and undo has nothing to take back. \
-                          The viewer opens the node's own files when they are there; this is \
-                          for files somewhere else, or for asking again about files that \
-                          changed on disk.",
+                          index that is open, and stale with a stale_reason otherwise. Nothing \
+                          about the reconstruction or the bench moves, so this pushes no \
+                          version and undo has nothing to take back. The viewer opens these \
+                          files when they are there; this is for files somewhere else, for \
+                          opening them after close_index_files, or for asking again about files \
+                          that changed on disk.",
             kind: Write,
             category: ToolCategory::FilesAndVersions,
             schema: object(
@@ -1721,8 +1723,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                         json!({
                             "type": "string",
                             "description":
-                                "The .kdf to open. Omit for the node's own index path, which \
-                                 get_bench reports under index_files.sift_index.",
+                                "The .kdf to open. Omit for the workspace's index of the \
+                                 reconstruction's images.",
                         }),
                     ),
                     (
@@ -1739,7 +1741,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "Open the SIFT index and cluster patches beside the reconstruction's .sfmr",
+                    "Open the workspace's SIFT index of the reconstruction and the cluster patches beside its .sfmr",
                     json!({ "reconstruction_label": DINO }),
                 ),
             ],
@@ -1776,18 +1778,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "build_index_files",
-            description: "Build one reconstruction's index files beside its .sfmr and open \
-                          them: a SIFT index over every .sift file of the node \
-                          (<stem>-sift-index.kdf), then from that index a cluster-patches file \
-                          (<stem>-cluster-patches.matches) holding its features clustered and \
-                          refined into patches, with the defaults of sfm match --cluster and \
-                          sfm cluster-patches. The index carries one image-table row per image \
-                          of the node, in the node's own order, and records each image's .sift \
-                          content hash so a later re-extraction reads as stale; the cluster \
-                          patches record the content hash of the index they were made from. A \
-                          current SIFT index is kept when the cluster patches are the file that \
-                          is missing or out of date; otherwise both are rebuilt, replacing what \
-                          is there. Refused when the reconstruction has never been saved, and \
+            description: "Build one reconstruction's index files and open them: a SIFT index \
+                          over every .sift file of the node, in its workspace's \
+                          .sfm-sift-indexes/ directory, then from that index a cluster-patches \
+                          file beside its .sfmr (<stem>-cluster-patches.matches) holding its \
+                          features clustered and refined into patches, with the defaults of sfm \
+                          match --cluster and sfm cluster-patches. The index's file name is a \
+                          key of the images and the contents of their .sift files, so \
+                          reconstructions with the same images share it, and another image set \
+                          or another extraction gets an index of its own beside it; the \
+                          cluster patches record the content hash of the index they were made \
+                          from. An open SIFT index is kept when the cluster patches are the \
+                          file that is missing or out of date; otherwise both are built, \
+                          replacing what is there. Refused when the reconstruction has never been saved, and \
                           when no .sift file of the node can be found; build_sift_files makes \
                           them first. It reads every descriptor and photograph of the capture, \
                           so it runs on a worker thread and answers as fit_bench_track does.",
@@ -1796,7 +1799,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
             examples: vec![
                 example(
-                    "Build the SIFT index and cluster patches beside the .sfmr, and open them",
+                    "Build the SIFT index and the cluster patches, and open them",
                     json!({ "reconstruction_label": DINO }),
                 ),
             ],

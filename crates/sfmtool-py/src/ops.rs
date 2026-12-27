@@ -9,7 +9,6 @@
 //! [`photographs`] and [`sift_index`], and [`functions`] makes a Python function of each op that
 //! [`run_op`] runs. See `specs/ops.md`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use pyo3::create_exception;
@@ -165,13 +164,12 @@ impl PyOpRun {
 /// reads no photograph uses neither.
 ///
 /// Where the op reads the SIFT index and the settings do not switch that off,
-/// ``sift_index_file`` is the path of the reconstruction's index file, the
-/// ``.kdf`` that :func:`sift_index_path` names for a ``.sfmr`` file. The run
-/// opens it and checks that it is an index of the reconstruction's images as
-/// they stand, from the ``.sift`` files on disk now. With no path, no file
-/// there, or an index that is stale, the op is told so and decides: Expand
-/// All Track Views runs on its other source and its ``values`` and
-/// ``outcome`` say why. A run that does not read the index opens no file.
+/// the run looks in the reconstruction's workspace for the index of its images,
+/// as their ``.sift`` files are now: a file of ``.sfm-sift-indexes/``, which
+/// SfM Explorer's *Build Index Files* writes. The run builds none. Where there
+/// is none the op is told so and decides: Expand All Track Views runs on its
+/// other source and its ``values`` and ``outcome`` say why. A run that does not
+/// read the index opens no file of it.
 ///
 /// ``progress``, a :class:`sfmtool.progress.Progress`,
 /// receives what the run reports, the phase ``decode images`` with its count of
@@ -190,8 +188,9 @@ impl PyOpRun {
 /// read. Raises a plain ``ValueError`` for an id that names no op, listing the
 /// ids; for an op that needs a track, saying so; for ``images`` and ``cache``
 /// together; and for a photograph that is not its camera's size, or ``images``
-/// that are not one per image; and ``OSError`` for a ``sift_index_file`` that is
-/// no ``.kdf``. Raises ``TypeError`` for a value in ``params``
+/// that are not one per image; and ``OSError`` for a SIFT index that is damaged
+/// or a ``.sift`` file that cannot be read. Raises ``TypeError`` for a value in
+/// ``params``
 /// that has no JSON form, ``FileNotFoundError`` for a photograph that does not
 /// exist, ``OSError`` for one that cannot be read, ``RuntimeError`` for a
 /// workspace file with an invalid ``mipmap_options`` and for a photograph that
@@ -199,8 +198,7 @@ impl PyOpRun {
 /// cancelled, and the exception a signal handler or ``on_event`` raised.
 #[pyfunction(name = "run")]
 #[pyo3(signature = (
-    op_id, reconstruction, params = None, *, images = None, cache = None, sift_index_file = None,
-    progress = None
+    op_id, reconstruction, params = None, *, images = None, cache = None, progress = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_op(
@@ -210,7 +208,6 @@ fn run_op(
     params: Option<&Bound<'_, PyAny>>,
     images: Option<&Bound<'_, PyAny>>,
     cache: Option<PyRef<'_, PyPhotographCache>>,
-    sift_index_file: Option<PathBuf>,
     progress: Option<PyRef<'_, PyProgress>>,
 ) -> PyResult<PyOpRun> {
     let op = find(op_id)?;
@@ -222,7 +219,6 @@ fn run_op(
     let arguments = RunArguments {
         images,
         cache,
-        sift_index_file,
         progress,
     };
     let at = ParamPath::root().key("params");
@@ -234,7 +230,6 @@ fn run_op(
 struct RunArguments<'a, 'py> {
     images: Option<&'a Bound<'py, PyAny>>,
     cache: Option<PyRef<'py, PyPhotographCache>>,
-    sift_index_file: Option<PathBuf>,
     progress: Option<PyRef<'py, PyProgress>>,
 }
 
@@ -251,7 +246,6 @@ fn run_checked<'py>(
     let RunArguments {
         images,
         cache,
-        sift_index_file,
         progress,
     } = arguments;
     op.check_params(params).map_err(|e| op_err(e.under(at)))?;
@@ -266,7 +260,7 @@ fn run_checked<'py>(
     let prepare_sift_index = |progress: &sfmtool_core::progress::Progress<'_>| {
         reads
             .sift_index
-            .then(|| sift_index::prepare(&input.base, sift_index_file.as_deref(), progress))
+            .then(|| sift_index::prepare(&input.base, progress))
             .transpose()
     };
     let done = match reads.photographs {
@@ -510,23 +504,6 @@ fn parse_op_text(
     serde_to_py(py, &params)
 }
 
-/// Where the SIFT index of the reconstruction file ``sfmr_path`` is, as a
-/// ``pathlib.Path``: the ``.sfmr``'s sibling named after its stem,
-/// ``<dir>/<stem>-sift-index.kdf``, which is where SfM Explorer's *Build
-/// Index Files* writes it. The file need not exist. It is what :func:`run`
-/// takes as ``sift_index_file``.
-///
-/// Raises ``ValueError`` for a path with no file name.
-#[pyfunction]
-fn sift_index_path(sfmr_path: PathBuf) -> PyResult<PathBuf> {
-    sfmtool_core::bench::sift_index_path(&sfmr_path).ok_or_else(|| {
-        value_err(format!(
-            "{} has no file name to name an index after",
-            sfmr_path.display()
-        ))
-    })
-}
-
 /// Register `OPS`, `OpRun`, `OpRefusedError`, the functions that take an op's
 /// id and the function of each op on the `sfmtool.ops` submodule.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -535,7 +512,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(op_info, m)?)?;
     m.add_function(wrap_pyfunction!(op_help, m)?)?;
     m.add_function(wrap_pyfunction!(parse_op_text, m)?)?;
-    m.add_function(wrap_pyfunction!(sift_index_path, m)?)?;
     let ids = registry::OPS.iter().map(|op| op.id());
     m.add("OpRefusedError", m.py().get_type::<OpRefusedError>())?;
     m.add("OPS", PyTuple::new(m.py(), ids)?)?;

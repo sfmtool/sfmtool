@@ -243,14 +243,13 @@ photograph's size** (`CameraSize`); or it names no camera and the rule finds
 
 ## What else goes stale
 
-Adding images changes the node's image table, so its index files describe
-another set of images. The viewer's staleness checks already say so: a SIFT
-index is current only when its image table has the node's image count and
-names ([../../gui/sift-index.md § none, current,
-stale](../../gui/sift-index.md#none-current-stale)), and the viewer re-derives
-that when a version changes the image names; the cluster patches test the same
-and are only as current as their index ([../../gui/index-files.md § When the
-cluster patches are stale](../../gui/index-files.md#when-the-cluster-patches-are-stale)).
+A SIFT index is of the images that have a `.sift` file when it is built
+([../../gui/sift-index.md § The key](../../gui/sift-index.md#the-key)). Adding an
+image that has one gives the node another key, so it has no index until one is
+built, and an undo finds the one before again. The cluster patches list the node's
+images row for row and are stale after an image is added
+([../../gui/index-files.md § When the cluster patches are
+stale](../../gui/index-files.md#when-the-cluster-patches-are-stale)).
 
 ## Testing
 

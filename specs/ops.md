@@ -90,7 +90,7 @@ pub struct Photographs<'a> {
 // sfmtool_core::bench::SiftIndexSource: the open index, which of its rows is
 // which of the reconstruction's images, and the keypoints of each of them.
 pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
-pub enum SiftIndexAbsent { NoFile, Stale } // core's, re-exported
+pub enum SiftIndexAbsent { NotBuilt, NoFeatures } // core's, re-exported
 pub struct OpContext<'a> { /* one optional field per resource */ }
 impl<'a> OpContext<'a> {
     pub fn new() -> Self; // no resource
@@ -355,24 +355,24 @@ pub struct SiftIndexViewSourceOptions {
   declaration. Expand All Track Views overrides it, reading the SIFT index
   only where that source is switched on; every other op's run reads what its
   type declares.
-- **The SIFT index is a resource whose absence the op judges.** A
-  workspace's SIFT index is `SiftIndex`: the open index with its rows and the
-  keypoints of each image, from which `search_descriptors` takes the index, the
-  rows and the keypoints of the image it searches from
-  ([core/bench/editable-track.md](core/bench/editable-track.md)), or why
-  there is none, `NoFile` for no index file beside the reconstruction and
-  `Stale` for a file that is not an index of the reconstruction's images as
-  they stand. The surface finds out which, as the viewer does for its own
-  searches ([gui/sift-index.md](gui/sift-index.md)); the crate opens no file
-  and checks no index. An op that reads the index receives the value in both
-  cases, because an op with another source switched on can run without the
-  index, and reports or refuses as its own contract says. What is refused,
-  with `OpError::MissingResource`, is a run that reads the index on a context
-  in which `with_sift_index` was never called: the surface did not prepare
-  what the run reads. The index and the keypoints are borrowed, as the
-  photographs are, so a surface keeps the index open across runs in whatever
-  it holds it in, and `OpContext` stays `Copy`. Expand All Track Views is the
-  op that reads the SIFT index.
+- **The SIFT index is a resource whose absence the op judges.** A workspace's SIFT
+  index is `SiftIndex`: the open index with its rows and the keypoints of each
+  image, from which `search_descriptors` takes the index, the rows and the
+  keypoints of the image it searches from
+  ([core/bench/editable-track.md](core/bench/editable-track.md)), or why there is
+  none, `NotBuilt` where the workspace has no index of the reconstruction's images
+  as their `.sift` files are now, and `NoFeatures` where no image has a `.sift`
+  file. The surface finds out which, as the viewer does for its own searches
+  ([gui/sift-index.md](gui/sift-index.md)); the crate opens no file and checks no
+  index. An op that reads the index receives the value in both cases, because an
+  op with another source switched on can run without the index, and reports or
+  refuses as its own contract says. What is refused, with
+  `OpError::MissingResource`, is a run that reads the index on a context in which
+  `with_sift_index` was never called: the surface did not prepare what the run
+  reads. The index and the keypoints are borrowed, as the photographs are, so a
+  surface keeps the index open across runs in whatever it holds it in, and
+  `OpContext` stays `Copy`. Expand All Track Views is the op that reads the SIFT
+  index.
 - **The photographs and the region pool are a resource, not a port.** The
   normal steps borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the caller
@@ -533,7 +533,7 @@ with that source off reads no index, so a surface that goes by `run_reads`
 opens none for it. An index that is `SiftIndex::Absent` is not a refusal: the
 run asks the geometry alone where that is on, and asks no source and returns
 its input unchanged where it is not, and the values' `sift_index_skipped`
-gives the reason (`no_file` or `stale`). An index that is present and is not
+gives the reason (`not_built` or `no_features`). An index that is present and is not
 of the reconstruction's images fails the run
 (`ExpandTrackViewsError::SiftIndexImages`), which is the surface's mistake
 and not a refusal of the request.
@@ -610,11 +610,10 @@ also passes the masked-plane normal its `warm_start`, which is no param. The
 three step functions of `sfmtool.bench`, such as `grown_plane_normal`, call core
 and take each setting as a keyword.
 
-**Any op by its id** runs from Python with
-`sfmtool.ops.run(op_id, reconstruction, params=None, *, images=None,
-cache=None, sift_index_file=None, progress=None)`
-([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and
-names no op:
+**Any op by its id** runs from Python with `sfmtool.ops.run(op_id, reconstruction,
+params=None, *, images=None, cache=None, progress=None)`
+([ops.rs](../crates/sfmtool-py/src/ops.rs)), which goes through `DynOp` and names
+no op:
 
 ```python
 from sfmtool import ops
@@ -652,22 +651,17 @@ if done.changed:
   instead, one decoded image per image or an `ImagePyramidSet`. An op that
   reads none uses neither.
 - **The SIFT index** is prepared where the run reads it
-  ([ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs)) from
-  `sift_index_file`, the path of the reconstruction's index file. A
-  reconstruction in Python does not know the file it was read from, so the
-  caller names the index; `sift_index_path(sfmr_path)` gives the path beside
-  a `.sfmr`, `<dir>/<stem>-sift-index.kdf`, where the viewer's Build Index
-  Files writes it. With no path, or no file at it, the op is given
-  `SiftIndex::Absent(NoFile)`. A file is opened and checked by
-  `sift_index_staleness`, the rule the viewer checks its own index by
+  ([ops/sift_index.rs](../crates/sfmtool-py/src/ops/sift_index.rs)), and the
+  caller names none: `find_sift_index` looks for the one the reconstruction's
+  workspace has of its images, as their `.sift` files are now, which is where the
+  viewer's Build Index Files writes it and looks for it
   ([gui/sift-index.md](gui/sift-index.md); both call
-  [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)):
-  an index that is not over the reconstruction's images, in its order, from
-  the `.sift` files on disk now is `Absent(Stale)`, and the progress receives
-  a warning with the rule's sentence. A current index is `Present`, with its
-  rows matched to the reconstruction's images by name (`SiftIndexRows`) and
-  every image's `.sift` keypoints read by `read_sift_index_keypoints`. A file
-  that is no `.kdf` is an `OSError`.
+  [bench/sift_index.rs](../crates/sfmtool-core/src/bench/sift_index.rs)). Where
+  there is none the op is given `SiftIndex::Absent` with the reason, and the run
+  builds none. One that is there is `Present`, with its rows matched to the
+  reconstruction's images by name (`SiftIndexRows`) and every image's `.sift`
+  keypoints read by `read_sift_index_keypoints`. An index file that is no `.kdf`
+  is an `OSError`.
 - **The progress** has the phase `decode images`, with its count of `images`,
   where the run reads files, and then the op's own phases. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
@@ -701,12 +695,10 @@ code names one, so an op added to the registry has its function.
   next version out (`edits_one_reconstruction`). A normal step also takes a
   track, so it has no function here.
 - **The arguments** are `reconstruction` and then, by keyword only, the op's
-  settings in the schema's order at the schema's defaults, and `images`,
-  `cache`, `sift_index_file` and `progress`, which are those of `run`, on
-  every function. A group
-  of settings or an op choice is a dict, as in `params`. A setting could not be
-  given if it had the name of one of the other arguments, so a test refuses such
-  a name.
+  settings in the schema's order at the schema's defaults, and `images`, `cache`
+  and `progress`, which are those of `run`, on every function. A group of settings
+  or an op choice is a dict, as in `params`. A setting could not be given if it
+  had the name of one of the other arguments, so a test refuses such a name.
 - **The run** is the code `run` calls, so the `OpRun` and the exceptions are the
   same. A keyword that is no setting of the op is refused as an unknown key in
   `params` is, an `OpRefusedError` that names it and lists the settings, and not
@@ -723,7 +715,6 @@ setting at its default in the schema's order. `reads` is what a run at some
 settings reads, `DynOp::reads`: `photographs` is `"observed"` or `"all"` for
 an op that reads photographs, `sift_index` is `True` for one that reads the
 SIFT index, and the dict is empty for an op that reads nothing.
-`sift_index_path(sfmr_path)` is the path of a `.sfmr` file's SIFT index.
 `op_help(op_id)` is the text that `sfm xform --op-help`
 prints. `parse_op_text(op_id, text)` reads the text form into the `params` of
 `run`, with only the settings the text gives, and checks them. Where one setting
@@ -746,12 +737,9 @@ that is an op, and a Click option for its help:
 | `--prune-covered-observations` | `prune_covered_observations` | the op's settings, `ratio=3` | [prune-covered-observations-command.md](cli/reconstruction/xform/prune-covered-observations-command.md) |
 
 A step whose op reads photographs says so from `op_info`, and gets the run's
-photograph cache. A step whose op reads the SIFT index says so the same way,
-and gets the path of the index file of the command's input,
-`sift_index_path(input)`, which `apply_transforms` takes as
-`sift_index_file`. The file is checked against the reconstruction as the
-steps before left it, so after a step that removes images the index is
-stale. The step prints the op's outcome,
+photograph cache. A step whose op reads the SIFT index is given nothing for it: the
+run looks for the index of the images as the steps before left them, so after a
+step that removes images there may be none. The step prints the op's outcome,
 and its description, which the output's metadata records, is the op's title in
 sentence case with the settings the option gives, as in `Expand all track views
 (geometry.min_relative_zncc=0.5)`. While the run goes, it prints every 5 s how
@@ -769,7 +757,7 @@ taken. Every surface of the viewer goes through it:
 - **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
   this path does not take, by its ports, then the op's own `check` on the value
   at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
-  itself ask it. That the node has no current SIFT index is not among the reasons,
+  itself ask it. That the node has no SIFT index open is not among the reasons,
   since the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
   cost a pass over the observations, so the node keeps the check's answers
@@ -791,12 +779,12 @@ taken. Every surface of the viewer goes through it:
   it makes for the call, and a `read regions` phase after the run notes how its
   reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
   read photographs"). The SIFT index is the one the node holds open
-  ([gui/sift-index.md](gui/sift-index.md)) as the run starts: a current one is
-  `Present`, with every image's `.sift` keypoints read on the worker after the
-  photographs by `read_sift_index_keypoints`; no index is `Absent(NoFile)`, and a
-  stale one `Absent(Stale)`. A `.sift` file that cannot be read fails the run. The
-  start builds no index and opens no index file, and for a run that does not read
-  the index it neither looks at the node's nor reads a keypoint.
+  ([gui/sift-index.md](gui/sift-index.md)) as the run starts: one is `Present`,
+  with every image's `.sift` keypoints read on the worker after the photographs by
+  `read_sift_index_keypoints`; none is `Absent(NotBuilt)`, or `Absent(NoFeatures)`
+  where no image has a `.sift` file. A `.sift` file that cannot be read fails the
+  run. The start builds no index and opens no index file, and for a run that does
+  not read the index it neither looks at the node's nor reads a keypoint.
 - **The run** is a background task of the `background::Operation` that
   `Operation::of_op` gives for the op's id
   ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value

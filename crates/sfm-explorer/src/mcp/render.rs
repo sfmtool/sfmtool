@@ -145,10 +145,11 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // joint calibration, null where no image is. What calibrate_colour_model,
         // calibrate_uncalibrated_images and drop_colour_model change.
         "colour_model": colour_model(recon),
-        // The SIFT index and the cluster patches beside this node's `.sfmr`,
-        // in the shape `get_bench` reports them: the files a bench search
-        // reads are a fact about the reconstruction, so the scene entry is
-        // where an agent finds out whether they are there and still good.
+        // The workspace's SIFT index of this node's images and the cluster
+        // patches beside its `.sfmr`, in the shape `get_bench` reports them:
+        // the files a bench search reads are a fact about the reconstruction,
+        // so the scene entry is where an agent finds out whether they are there
+        // and still good.
         "index_files": index_files,
     })
 }

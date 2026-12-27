@@ -771,9 +771,9 @@ impl Operation {
         quiet: false,
     };
 
-    /// A node's index files built and written beside its `.sfmr`: the SIFT
-    /// index over its `.sift` files, then the cluster-patches file made from
-    /// that index ([`crate::index_files`]).
+    /// A node's index files built and written: the SIFT index over its `.sift`
+    /// files, in its workspace, then the cluster-patches file made from that
+    /// index, beside its `.sfmr` ([`crate::index_files`]).
     ///
     /// Cancellable in every phase. In the index: the read polls the flag
     /// between images, `KdForestU8::build` polls it as each leaf is placed, and
@@ -1214,17 +1214,15 @@ pub(crate) enum Finished {
     /// it wrote and reopened, if it wrote one, and the cluster-patches file, if
     /// it got that far.
     ///
-    /// Not a version: the files sit beside the node's `.sfmr`, and nothing
-    /// about the reconstruction or the bench moved. So the GUI thread installs
-    /// what was written and writes the row, and Undo has nothing to take back.
-    /// A build that wrote its index and then stopped still hands the index
-    /// back, so the node opens the file that is now on disk.
+    /// Not a version: one file is in the node's workspace and the other beside
+    /// its `.sfmr`, and nothing about the reconstruction or the bench moved.
+    /// So the GUI thread installs what was written and writes the row, and Undo
+    /// has nothing to take back. A build that wrote its index and then stopped
+    /// still hands the index back, so the node opens the file that is now on
+    /// disk.
     IndexFiles {
-        /// The `.kdf` that was written, and it opened.
-        index: Option<(
-            std::path::PathBuf,
-            Arc<sfmtool_core::features::kdforest::LazyKdForestU8>,
-        )>,
+        /// The SIFT index that was written.
+        index: Option<crate::index_files::WrittenIndex>,
         /// The `.matches` that was written.
         cluster_patches: Option<std::path::PathBuf>,
         /// How the build ended.
@@ -2535,7 +2533,7 @@ impl AppState {
                     operation.name
                 )),
                 Some(node) => {
-                    let wrote_index = index.as_ref().map(|(path, _)| path.display().to_string());
+                    let wrote_index = index.as_ref().map(|index| index.path.display().to_string());
                     self.install_index_files(node, index, cluster_patches);
                     match end {
                         IndexFilesEnd::Built(text) => Ok(text),

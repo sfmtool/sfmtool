@@ -1314,7 +1314,7 @@ def sift_index(embedded, tmp_path_factory):
     """A `.kdf` over the fixture's own `.sift` files, and those keypoints.
 
     One corpus image row per reconstruction image, in the reconstruction's own
-    order, which is what lets a match name a reconstruction image directly.
+    order.
     """
     import json
     from pathlib import Path
@@ -1372,16 +1372,17 @@ class TestTheDescriptorSearch:
     """`search_descriptors` over a real index of the fixture's own capture."""
 
     def test_the_search_reports_the_images_it_found_and_seeds_each_one(
-        self, edited, sift_index, long_track_point
+        self, edited, embedded, sift_index, long_track_point
     ):
         forest, keypoints = sift_index
+        names = embedded.image_names
         _, track = create_track(Bench(), edited, long_track_point)
         image = track.observations[0]["image"]
         xy, affine = keypoints[image]
         held = {o["image"] for o in track.observations}
 
         grown, report = bench_module.search_descriptors(
-            track, 0, xy, affine, forest, radius_px=40.0, min_inliers=6
+            track, 0, xy, affine, forest, names, radius_px=40.0, min_inliers=6
         )
         assert set(report) == {
             "observation",
@@ -1442,7 +1443,7 @@ class TestTheDescriptorSearch:
                 )
 
     def test_with_the_photographs_each_candidate_is_put_where_it_is_found(
-        self, edited, images, sift_index, long_track_point
+        self, edited, embedded, images, sift_index, long_track_point
     ):
         """The query's candidates are the ones of a call with no photographs;
         each stands where its photograph shows the patch, or, not found,
@@ -1455,9 +1456,17 @@ class TestTheDescriptorSearch:
         track = bench.track(bench.labels[0])
         xy, affine = keypoints[track.observations[0]["image"]]
 
-        def search(**kwargs):
+        def search(names=embedded.image_names, **kwargs):
             return bench_module.search_descriptors(
-                track, 0, xy, affine, forest, radius_px=40.0, min_inliers=6, **kwargs
+                track,
+                0,
+                xy,
+                affine,
+                forest,
+                names,
+                radius_px=40.0,
+                min_inliers=6,
+                **kwargs,
             )
 
         _, queried = search()
@@ -1493,54 +1502,88 @@ class TestTheDescriptorSearch:
             search(edited=edited)
         with pytest.raises(ValueError, match="edited and images go together"):
             search(images=images)
+        other_order = list(reversed(embedded.image_names))
+        with pytest.raises(ValueError, match="image_names are not the names"):
+            search(other_order, edited=edited, images=images)
+
+    def test_the_rows_are_matched_to_the_images_by_name(
+        self, edited, embedded, sift_index, long_track_point
+    ):
+        """Naming two matched images the other way round swaps them in the report,
+        and an image whose name the index lacks is not found."""
+        forest, keypoints = sift_index
+        names = list(embedded.image_names)
+        _, track = create_track(Bench(), edited, long_track_point)
+        image = track.observations[0]["image"]
+        xy, affine = keypoints[image]
+
+        def matched(names):
+            _, report = bench_module.search_descriptors(
+                track, 0, xy, affine, forest, names, radius_px=40.0, min_inliers=6
+            )
+            return {m["image"]: m["inliers"] for m in report["matches"]}
+
+        by_name = matched(names)
+        first, second = list(by_name)[:2]
+        swapped = list(names)
+        swapped[first], swapped[second] = names[second], names[first]
+        moved = {first: second, second: first}
+        assert matched(swapped) == {moved.get(i, i): n for i, n in by_name.items()}
+        renamed = list(names)
+        renamed[first] = "not_in_the_index.jpg"
+        assert set(matched(renamed)) == set(by_name) - {first}
 
     def test_a_bar_no_image_reaches_leaves_the_track_alone(
-        self, edited, sift_index, long_track_point
+        self, edited, embedded, sift_index, long_track_point
     ):
         forest, keypoints = sift_index
+        names = embedded.image_names
         _, track = create_track(Bench(), edited, long_track_point)
         xy, affine = keypoints[track.observations[0]["image"]]
         grown, report = bench_module.search_descriptors(
-            track, 0, xy, affine, forest, radius_px=40.0, min_inliers=10_000
+            track, 0, xy, affine, forest, names, radius_px=40.0, min_inliers=10_000
         )
         assert report["matches"] == []
         assert report["added"] == 0
         assert grown.observation_count == track.observation_count
 
     def test_an_observation_past_the_end_is_refused(
-        self, edited, sift_index, long_track_point
+        self, edited, embedded, sift_index, long_track_point
     ):
         forest, keypoints = sift_index
+        names = embedded.image_names
         _, track = create_track(Bench(), edited, long_track_point)
         xy, affine = keypoints[track.observations[0]["image"]]
         with pytest.raises(ValueError, match="past the"):
-            bench_module.search_descriptors(track, 999, xy, affine, forest)
+            bench_module.search_descriptors(track, 999, xy, affine, forest, names)
 
     def test_too_many_iterations_are_refused_by_name(
-        self, edited, sift_index, long_track_point
+        self, edited, embedded, sift_index, long_track_point
     ):
         forest, keypoints = sift_index
+        names = embedded.image_names
         _, track = create_track(Bench(), edited, long_track_point)
         xy, affine = keypoints[track.observations[0]["image"]]
         with pytest.raises(
             ValueError, match="iterations must be at most 100000, got 100001$"
         ):
             bench_module.search_descriptors(
-                track, 0, xy, affine, forest, iterations=100_001
+                track, 0, xy, affine, forest, names, iterations=100_001
             )
 
     def test_the_search_reports_and_stops_at_a_cancel_and_at_ctrl_c(
-        self, edited, sift_index, long_track_point
+        self, edited, embedded, sift_index, long_track_point
     ):
         """The search names its phase in `progress`, answers as a call with
         none does, and stops at a cancel and, given no `progress`, at Ctrl+C."""
         forest, keypoints = sift_index
+        names = embedded.image_names
         _, track = create_track(Bench(), edited, long_track_point)
         xy, affine = keypoints[track.observations[0]["image"]]
 
         def search(progress=None):
             return bench_module.search_descriptors(
-                track, 0, xy, affine, forest, radius_px=40.0, progress=progress
+                track, 0, xy, affine, forest, names, radius_px=40.0, progress=progress
             )
 
         progress = Progress()

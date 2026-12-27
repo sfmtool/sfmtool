@@ -1,18 +1,19 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The SIFT index of a reconstruction: the `.kdf` a bench search queries, where
-//! it lives, how one is opened, how one is built, and what says it is still
-//! good.
+//! The SIFT index of a reconstruction: the `.kdf` of its workspace that a bench
+//! search queries, how the viewer finds it, and what it holds of it per node.
 //!
-//! See `specs/gui/sift-index.md`. The index is a **node's**, not a panel's: a
-//! bench search is a step on that node's bench and every track on it queries
-//! the same forest, so what is held here is one open forest per loaded node,
-//! beside the node's own `.sfmr` file.
+//! See `specs/gui/sift-index.md`. The index is named by a key of the node's
+//! images and their `.sift` files ([`SiftIndexKey`]), so the file of a node is
+//! there or it is not, and one that is there is an index of the node as it
+//! stands. What is held here is one open forest per loaded node, since a bench
+//! search is a step on that node's bench and every track on it queries the same
+//! forest.
 //!
-//! The viewer never builds one behind the person's back. Opening is free --
+//! The viewer never builds one behind the person's back. Opening is cheap --
 //! a `.kdf` is opened without decoding a tree or a descriptor block
-//! (`specs/core/features/lazy-kdforest-query.md`) -- so the node's index path is
+//! (`specs/core/features/lazy-kdforest-query.md`) -- so the node's index is
 //! opened on sight when the file is there; building one reads every `.sift` of
 //! the capture and is the first half of the background task that builds the
 //! node's index files ([`crate::index_files`]).
@@ -20,37 +21,29 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rayon::prelude::*;
-use sfmtool_archive_io::parse_hash_bytes;
 use sfmtool_core::bench::{
-    sift_index_path, sift_index_staleness as staleness, SiftIndexRows, SiftIndexSource,
+    find_sift_index, SiftIndexKey, SiftIndexRows, SiftIndexSource, SIFT_INDEX_DIR_NAME,
 };
-use sfmtool_core::features::kdforest::{
-    FeatureGeometry, FeatureOrigin, ImageKeypoints, KdForestError, KdForestParams, KdForestU8,
-    KdfError, KdfOpenOptions, KdfSiftSources, KdfWorkspaceContents, KdfWorkspaceMetadata,
-    KdfWriteOptions, LazyKdForestU8,
-};
-use sfmtool_core::progress::Progress;
-use sfmtool_core::{progress_note, SfmrReconstruction};
-use sfmtool_sift_format::DESCRIPTOR_DIM;
+use sfmtool_core::features::kdforest::{ImageKeypoints, KdfOpenOptions, LazyKdForestU8};
+use sfmtool_core::progress::{Event, Level, Progress};
+use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::{Actor, Kind};
-use crate::index_files::{unsaved_refusal, IndexFileState, Stopped};
+use crate::index_files::IndexFileState;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// What a reconstruction's index file is called, after the `.sfmr`'s own stem.
-#[cfg(test)]
-pub(crate) use sfmtool_core::bench::SIFT_INDEX_FILE_SUFFIX as INDEX_FILE_SUFFIX;
-
-/// One node's open SIFT index, and what the node makes of it.
+/// One node's open SIFT index.
 #[derive(Clone)]
 pub(crate) struct SiftIndex {
     /// The `.kdf` it was opened from, as the tree and the wire name it.
     pub(crate) path: PathBuf,
+    /// The key of the images and the features it is of, which were the node's
+    /// when it was opened.
+    pub(crate) key: SiftIndexKey,
     /// The forest itself.
     ///
     /// Behind an [`Arc`] because a search runs on a **worker**: the forest owns
@@ -60,32 +53,31 @@ pub(crate) struct SiftIndex {
     pub(crate) forest: Arc<LazyKdForestU8>,
     /// Which of the forest's rows is which of the node's images, by name. Made
     /// when the file is opened or built, and again when a version lands whose
-    /// image set differs, as [`Self::stale_reason`] is.
+    /// images are in another order.
     pub(crate) rows: Arc<SiftIndexRows>,
-    /// How many images the corpus carries, which is the node's own count when
-    /// the index is current.
+    /// How many images the index has a row for: those with a `.sift` file.
     pub(crate) images: usize,
-    /// Why this index is not an index of the node as it stands, or `None` when
-    /// it is. Derived when the file is opened or built, and again when a
-    /// version lands whose image set differs -- never per frame.
-    stale: Option<String>,
-    /// Fingerprint of the node's image set the state above was derived
-    /// against, which is what says a version has moved the question.
-    node_images: u64,
-    /// The version the state above was derived against, so a frame that pushed
-    /// nothing costs a `u64` comparison.
-    checked_at: u64,
 }
 
 impl SiftIndex {
+    fn new(
+        path: &Path,
+        key: SiftIndexKey,
+        forest: Arc<LazyKdForestU8>,
+        recon: &SfmrReconstruction,
+    ) -> Self {
+        Self {
+            path: normalized(path),
+            key,
+            rows: index_rows(&forest, recon),
+            images: forest.image_count().unwrap_or(0),
+            forest,
+        }
+    }
+
     /// How many descriptors the corpus holds.
     pub(crate) fn feature_count(&self) -> usize {
         self.forest.len()
-    }
-
-    /// Why this index will not do for the node it is open beside, or `None`.
-    pub(crate) fn stale_reason(&self) -> Option<&str> {
-        self.stale.as_deref()
     }
 
     /// The index as a job takes it to a worker.
@@ -93,6 +85,39 @@ impl SiftIndex {
         SiftIndexHandle {
             forest: Arc::clone(&self.forest),
             rows: Arc::clone(&self.rows),
+        }
+    }
+}
+
+/// What the last look for one node's index came to, and what says that it has
+/// to be asked again.
+#[derive(Clone)]
+pub(crate) struct SiftIndexSlot {
+    /// The index, or `None` where the look found none, which is remembered so
+    /// that a panel's every frame is not a look on disk.
+    index: Option<SiftIndex>,
+    /// Whether a person closed the index, so that nothing looks for one until
+    /// they open or build one.
+    closed: bool,
+    /// The node's images and where their `.sift` files are, in any order, as
+    /// the look had them ([`image_set_digest`]).
+    image_set: u64,
+    /// The same in the node's order ([`image_fingerprint`]), which is what
+    /// [`SiftIndex::rows`] is for.
+    node_images: u64,
+    /// The version the slot was last asked about, so a frame that pushed
+    /// nothing costs a `u64` comparison.
+    checked_at: u64,
+}
+
+impl SiftIndexSlot {
+    fn new(index: Option<SiftIndex>, node: &SceneNode) -> Self {
+        Self {
+            index,
+            closed: false,
+            image_set: image_set_digest(node.recon()),
+            node_images: image_fingerprint(node.recon()),
+            checked_at: node.history.current_version().serial.as_u64(),
         }
     }
 }
@@ -117,212 +142,234 @@ impl SiftIndexHandle {
 
 /// Which row of `forest` is which image of `recon`, by name.
 fn index_rows(forest: &LazyKdForestU8, recon: &SfmrReconstruction) -> Arc<SiftIndexRows> {
-    let images = &recon.image_set.images;
-    let names: Vec<&str> = images.iter().map(|image| image.name.as_str()).collect();
-    Arc::new(SiftIndexRows::new(forest, &names))
+    Arc::new(SiftIndexRows::new(forest, &image_names(recon)))
 }
 
-/// Where `node`'s index goes: the `.sfmr`'s sibling, named after its stem,
-/// by core's `sift_index_path`, the rule a run of an op from Python and
-/// `sfm xform` finds it by too.
+/// The directory of `node`'s workspace that its index is in, where a build
+/// writes it.
 ///
-/// `None` for a node with no path on disk -- the demo scene, a value never
-/// saved -- which has nowhere to put one.
-///
-/// **The separators are this platform's, all of them.** A `.sfmr` path the
-/// session was handed can be spelled either way, and a path joined onto it
-/// reads in a hover text, a reply and a log row as two conventions arguing.
-/// Rebuilding the path from its components is what settles it:
-/// `Path::components` splits on both separators and `PathBuf` re-joins with the
-/// platform's own.
-pub(crate) fn index_path(node: &SceneNode) -> Option<PathBuf> {
-    Some(normalized(&sift_index_path(node.path.as_ref()?)?))
+/// **The separators are this platform's, all of them.** A path the session was
+/// handed can be spelled either way, and a path joined onto it reads in a hover
+/// text, a reply and a log row as two conventions arguing. Rebuilding the path
+/// from its components is what settles it: `Path::components` splits on both
+/// separators and `PathBuf` re-joins with the platform's own.
+pub(crate) fn index_directory(node: &SceneNode) -> PathBuf {
+    normalized(&node.recon().workspace_dir.join(SIFT_INDEX_DIR_NAME))
 }
 
 /// `path` spelled with this platform's separator throughout.
 ///
 /// Every path a node keeps goes through it: the node's own `.sfmr` path, set
 /// where a node is made from a file and where a Save As re-points it, the
-/// index-file paths a build writes at, and the paths a caller names to open,
+/// index-file paths it shows, and the paths a caller names to open,
 /// which a native dialog or a wire caller can spell with either separator.
 pub(crate) fn normalized(path: &Path) -> PathBuf {
     path.components().collect()
 }
 
-/// The `.sift` file of every image of `recon` that has one, by image index.
-pub(crate) fn readable_sift_files(recon: &SfmrReconstruction) -> Vec<(u32, PathBuf)> {
-    (0..recon.image_set.images.len())
-        .map(|image| (image as u32, recon.sift_path_for_image(image)))
-        .filter(|(_, path)| path.is_file())
-        .collect()
+/// What looking on disk for a node's index came to.
+pub(crate) struct Looked {
+    /// The index, `None` where the workspace has none of the node's images, or
+    /// why there is no telling, as a `.sift` file that cannot be read.
+    pub(crate) index: Result<Option<SiftIndex>, String>,
+    /// What the look warned of, as an index file under another's name.
+    warnings: Vec<String>,
 }
 
 impl AppState {
-    /// The SIFT index open beside `id`, whatever state it is in, or `None` when
-    /// none is.
+    /// The SIFT index `id` holds open, or `None` when it holds none.
     pub(crate) fn sift_index(&self, id: ReconId) -> Option<&SiftIndex> {
-        self.sift_indexes.get(&id)?.as_ref()
+        self.sift_indexes.get(&id)?.index.as_ref()
     }
 
-    /// Which of the three states `id`'s index is in.
+    /// Which state `id`'s index is in: none, or current. An index is never
+    /// stale, since the key it is found by is of the node's own images.
     pub(crate) fn sift_index_state(&self, id: ReconId) -> IndexFileState {
         match self.sift_index(id) {
             None => IndexFileState::None,
-            Some(index) if index.stale.is_some() => IndexFileState::Stale,
             Some(_) => IndexFileState::Current,
         }
     }
 
-    /// Where `id`'s index goes when nobody names a path.
-    pub(crate) fn sift_index_path(&self, id: ReconId) -> Option<PathBuf> {
-        index_path(self.node(id)?)
-    }
-
-    /// Look for `id`'s index if nothing has yet, and re-derive its state when
-    /// the node's image set has moved since the state was derived.
+    /// Look for `id`'s index if nothing has yet, and again when the node's
+    /// images, or the directory its `.sift` files are in, have moved since.
     ///
     /// Called through [`Self::refresh_index_files`], which is what Track View,
     /// the Scene tree and the first item put on a node's bench call, and which
-    /// asks the same of the cluster-patches file after it. A `.kdf` opens
-    /// without decoding a tree or a descriptor block, so looking costs a stat
-    /// and a read of the header and the image table, and a session that finds
-    /// the file the last one built is a session that can search. It **builds
-    /// nothing** and says nothing when there is no file: an index that is not
-    /// there is the normal state of a workspace, not a refusal.
-    pub(crate) fn refresh_sift_index(&mut self, id: ReconId) {
-        if self.sift_indexes.contains_key(&id) {
-            self.recheck_sift_index(id);
-            return;
-        }
-        let path = self.sift_index_path(id).filter(|p| p.is_file());
-        let Some(path) = path else {
-            // Remembered as a miss, so the panel's every frame is not a stat of
-            // a file the reconstruction does not have beside it.
-            self.sift_indexes.insert(id, None);
-            return;
-        };
-        // **The row this writes is the viewer's.** Nobody asked for it: the look
-        // happens because something was put on the bench or because the tree
-        // drew a row, in the middle of the step that did it. Attributed to
-        // whoever was acting, it would be the last row that step wrote, and a
-        // wire reply that reports the step's own sentence would report this one
-        // instead.
-        let standing = self.action_log.actor();
-        self.action_log.set_actor(Actor::Viewer);
-        let opened = self.open_sift_index(id, path);
-        if let Err(why) = opened {
-            // Said out loud: a file sitting where the index goes and not opening
-            // at all is worth a row, and this is the one chance to write it --
-            // the miss is remembered, so nothing looks again.
-            self.sift_indexes.insert(id, None);
-            self.action_log.fail(Kind::Bench, why);
-        }
-        self.action_log.set_actor(standing);
-    }
-
-    /// Re-derive the state of an open index when the node's image set, or the
-    /// directory its `.sift` files are in, has moved under it.
+    /// asks the same of the cluster-patches file after it. A look reads the
+    /// metadata of each `.sift` file and opens a `.kdf` without decoding a tree
+    /// or a descriptor block. It **builds nothing** and says nothing when there
+    /// is no file: an index that is not there is the normal state of a
+    /// workspace, not a refusal.
     ///
     /// The version serial is the cheap question and the image names and the
     /// `feature_prefix_dir` are the real one: a version that edits geometry
-    /// leaves the corpus's claim about the node exactly as true as it was, and
-    /// only one that adds, removes or renames an image, or moves where its
-    /// `.sift` files are, can change the answer. The `.sift` files on disk are
-    /// **not** re-read outside this; a rebuild and a re-open are the two ways to
-    /// ask about them again.
-    fn recheck_sift_index(&mut self, id: ReconId) {
-        let Some(index) = self.sift_indexes.get(&id).and_then(Option::as_ref) else {
-            return;
-        };
-        let Some(node) = self.node(id) else {
+    /// leaves the node with the index it had, and so does one that puts the
+    /// images in another order, which only changes which row is which image.
+    /// One that adds, removes or renames an image, or moves where its `.sift`
+    /// files are, gives the node another key, and undoing it gives the first
+    /// one back with the file it names. The `.sift` files on disk are **not**
+    /// read again outside this; a build and opening again are the two ways to
+    /// ask about them.
+    pub(crate) fn refresh_sift_index(&mut self, id: ReconId) {
+        let Some(node) = self.scene.iter().find(|node| node.id == id) else {
             return;
         };
         let serial = node.history.current_version().serial.as_u64();
-        if index.checked_at == serial {
-            return;
-        }
-        let fingerprint = image_fingerprint(node.recon());
-        let moved = fingerprint != index.node_images;
-        // Re-derived only when the image set the judgement was about has moved,
-        // which is the read of every `.sift` metadata; otherwise the version is
-        // noted and the verdict stands.
-        let judged = moved.then(|| {
-            (
-                staleness(&index.forest, node.recon(), &index.path),
-                corpus_images(&index.forest),
-                index_rows(&index.forest, node.recon()),
-            )
-        });
-        let index = self
-            .sift_indexes
-            .get_mut(&id)
-            .and_then(Option::as_mut)
-            .expect("just read");
-        if let Some((stale, images, rows)) = judged {
-            index.stale = stale;
-            index.images = images;
-            index.rows = rows;
-            index.node_images = fingerprint;
-        }
-        index.checked_at = serial;
-        if moved {
+        let look = match self.sift_indexes.get_mut(&id) {
+            None => true,
+            Some(slot) if slot.checked_at == serial => return,
+            Some(slot) => {
+                slot.checked_at = serial;
+                let recon = node.recon();
+                let node_images = image_fingerprint(recon);
+                if node_images == slot.node_images {
+                    return;
+                }
+                slot.node_images = node_images;
+                let image_set = image_set_digest(recon);
+                if image_set == slot.image_set {
+                    if let Some(index) = &mut slot.index {
+                        index.rows = index_rows(&index.forest, recon);
+                    }
+                    false
+                } else {
+                    slot.image_set = image_set;
+                    !slot.closed
+                }
+            }
+        };
+        if look {
+            self.look_for_sift_index(id);
+        } else {
             self.recheck_cluster_patches(id);
         }
     }
 
-    /// Open `path` as `id`'s SIFT index, kept spelled with this platform's
-    /// separator whichever way the caller spelled it.
+    /// Look on disk for `id`'s index and hold what is there.
     ///
-    /// **A file that opens is adopted**, current or stale: a person who asked
-    /// for this one wants to see what is in it and why it will not do, and the
-    /// row says which. What a stale index does not do is answer a search --
-    /// [`Self::sift_index_search_refusal`] is the one gate on that, so a search
-    /// answers over exactly the node's images and features.
-    pub(crate) fn open_sift_index(
-        &mut self,
-        id: ReconId,
-        path: PathBuf,
-    ) -> Result<PathBuf, String> {
+    /// **The rows this writes are the viewer's.** Nobody asked for it: the look
+    /// happens because something was put on the bench or because the tree
+    /// drew a row, in the middle of the step that did it. Attributed to
+    /// whoever was acting, it would be the last row that step wrote, and a
+    /// wire reply that reports the step's own sentence would report this one
+    /// instead.
+    pub(crate) fn look_for_sift_index(&mut self, id: ReconId) {
+        let Some(looked) = self.looked_for_sift_index(id) else {
+            return;
+        };
+        let standing = self.action_log.actor();
+        self.action_log.set_actor(Actor::Viewer);
+        self.hold_looked(id, looked);
+        self.action_log.set_actor(standing);
+    }
+
+    /// What is on disk for `id`'s index, holding nothing of it yet. `None` when
+    /// the node is not loaded.
+    pub(crate) fn looked_for_sift_index(&self, id: ReconId) -> Option<Looked> {
+        let node = self.node(id)?;
+        let recon = node.recon();
+        let warnings = Mutex::new(Vec::new());
+        let sink = |event: Event<'_>| {
+            if let Event::Message {
+                level: Level::Warn,
+                text,
+                ..
+            } = event
+            {
+                let mut warnings = warnings.lock().unwrap_or_else(PoisonError::into_inner);
+                warnings.push(text.to_string());
+            }
+        };
+        let index = match find_sift_index(recon, &Progress::to(&sink)) {
+            Ok(Ok(found)) => {
+                let forest = Arc::new(found.forest);
+                Ok(Some(SiftIndex::new(&found.path, found.key, forest, recon)))
+            }
+            Ok(Err(_)) => Ok(None),
+            Err(e) => Err(format!("Cannot open the SIFT index of {}: {e}", node.label)),
+        };
+        let warnings = warnings
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        Some(Looked { index, warnings })
+    }
+
+    /// Hold what a look came to, and say in the Action Log what it opened,
+    /// what it warned of and why it failed. A look that found nothing is
+    /// remembered as one, so the rows' every frame is not another.
+    pub(crate) fn hold_looked(&mut self, id: ReconId, looked: Looked) {
+        for warning in looked.warnings {
+            self.action_log.fail(Kind::Bench, warning);
+        }
+        match looked.index {
+            Ok(Some(index)) => self.hold_opened(id, index),
+            Ok(None) => self.hold_sift_index(id, None),
+            Err(why) => {
+                self.hold_sift_index(id, None);
+                self.action_log.fail(Kind::Bench, why);
+            }
+        }
+    }
+
+    /// Hold `index` as `id`'s, which a person or a look opened, and say so.
+    fn hold_opened(&mut self, id: ReconId, index: SiftIndex) {
+        let label = self.node(id).map_or("", |node| node.label.as_str());
+        let text = format!(
+            "Opened the SIFT index of {label}: {} with {} descriptors",
+            index.path.display(),
+            index.feature_count()
+        );
+        self.hold_sift_index(id, Some(index));
+        self.action_log.record(Kind::Bench, text);
+    }
+
+    /// Hold `index` as `id`'s, or that it has none. The cluster-patches file is
+    /// judged against the index that is open, so it is judged again.
+    pub(crate) fn hold_sift_index(&mut self, id: ReconId, index: Option<SiftIndex>) {
+        let Some(node) = self.node(id) else {
+            return;
+        };
+        let slot = SiftIndexSlot::new(index, node);
+        self.sift_indexes.insert(id, slot);
+        self.recheck_cluster_patches(id);
+    }
+
+    /// Let go of `id`'s index, and look for none until one is opened or built.
+    pub(crate) fn close_sift_index(&mut self, id: ReconId) {
+        self.hold_sift_index(id, None);
+        if let Some(slot) = self.sift_indexes.get_mut(&id) {
+            slot.closed = true;
+        }
+    }
+
+    /// Open the `.kdf` at `path` as `id`'s SIFT index, wherever it is, kept
+    /// spelled with this platform's separator whichever way the caller spelled
+    /// it.
+    ///
+    /// **A file that is not an index of the node is refused**, by the key its
+    /// own contents give ([`SiftIndexKey::of_index`]): one over other images,
+    /// or over features extracted since, would answer a search about them.
+    pub(crate) fn open_sift_index(&mut self, id: ReconId, path: PathBuf) -> Result<(), String> {
         let path = normalized(&path);
         let node = self
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
+        let recon = node.recon();
         let forest = LazyKdForestU8::open(&path, KdfOpenOptions::default())
             .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
-        let stale = staleness(&forest, node.recon(), &path);
-        let label = node.label.clone();
-        let serial = node.history.current_version().serial.as_u64();
-        let fingerprint = image_fingerprint(node.recon());
-        let features = forest.len();
-        let images = corpus_images(&forest);
-        let rows = index_rows(&forest, node.recon());
-        let text = match &stale {
-            None => format!(
-                "Opened the SIFT index of {label}: {} with {features} descriptors",
-                path.display()
-            ),
-            Some(why) => format!(
-                "Opened the SIFT index of {label}: {} -- it is out of date. {why}",
-                path.display()
-            ),
+        let key = SiftIndexKey::of(recon, &Progress::none())
+            .map_err(|e| format!("Cannot tell which SIFT index is {}'s: {e}", node.label))?;
+        let Some(key) = key.filter(|key| SiftIndexKey::of_index(&forest) == Some(*key)) else {
+            return Err(format!(
+                "{} is not a SIFT index of the images of {} as their .sift files are now.",
+                path.display(),
+                node.label
+            ));
         };
-        self.sift_indexes.insert(
-            id,
-            Some(SiftIndex {
-                path: path.clone(),
-                forest: Arc::new(forest),
-                rows,
-                images,
-                stale,
-                node_images: fingerprint,
-                checked_at: serial,
-            }),
-        );
-        self.action_log.record(Kind::Bench, text);
-        // The cluster-patches file is judged against the index that is open,
-        // so a different one open is a different answer for it too.
-        self.recheck_cluster_patches(id);
-        Ok(path)
+        let index = SiftIndex::new(&path, key, Arc::new(forest), recon);
+        self.hold_opened(id, index);
+        Ok(())
     }
 
     /// Why there is nothing to index beside `id`, or `None` when there is.
@@ -357,56 +404,60 @@ impl AppState {
 
     /// Why a search cannot query `id`'s index, or `None` when it can.
     ///
-    /// The one place the three states turn into a yes or a no for the search,
-    /// so the greyed entry, the step and the wire all say it the same way.
+    /// The one place the state turns into a yes or a no for the search, so the
+    /// greyed entry, the step and the wire all say it the same way.
     pub(crate) fn sift_index_search_refusal(&self, id: ReconId) -> Option<String> {
-        match self.sift_index(id) {
-            None => Some(format!(
+        self.sift_index(id).is_none().then(|| {
+            format!(
                 "No SIFT index is open. {}",
                 self.index_files_remedy(id, "one")
-            )),
-            Some(index) => index.stale.as_ref().map(|why| {
-                format!(
-                    "The SIFT index {} is out of date. {why}",
-                    index.path.display()
-                )
-            }),
-        }
+            )
+        })
     }
 
-    /// Install an index a background build produced.
+    /// Install an index a background build wrote for `id`.
     ///
-    /// Classified by the same function an opened file goes through, rather than
-    /// taken as current because the build just made it: one answer to "is this
-    /// an index of this node" means a build that raced an edit cannot leave the
-    /// row claiming something the search would not honour.
+    /// Asked for by its key, as a look on disk is, rather than taken as the
+    /// node's because the build just made it: a build that raced an edit
+    /// leaves the node with the index its images have now, if there is one.
+    ///
+    /// The other nodes of the workspace that a look found no index for look
+    /// again, since the one that was built can be theirs.
     pub(crate) fn install_sift_index(
         &mut self,
         id: ReconId,
-        path: PathBuf,
+        path: &Path,
+        key: SiftIndexKey,
         forest: Arc<LazyKdForestU8>,
     ) {
         let Some(node) = self.node(id) else {
             return;
         };
-        let stale = staleness(&forest, node.recon(), &path);
-        let checked_at = node.history.current_version().serial.as_u64();
-        let node_images = image_fingerprint(node.recon());
-        let images = corpus_images(&forest);
-        let rows = index_rows(&forest, node.recon());
-        self.sift_indexes.insert(
-            id,
-            Some(SiftIndex {
-                path,
-                forest,
-                rows,
-                images,
-                stale,
-                node_images,
-                checked_at,
-            }),
-        );
-        self.recheck_cluster_patches(id);
+        let recon = node.recon();
+        let directory = index_directory(node);
+        match SiftIndexKey::of(recon, &Progress::none()) {
+            Ok(Some(own)) if own == key => {
+                let index = SiftIndex::new(path, key, forest, recon);
+                self.hold_sift_index(id, Some(index));
+            }
+            _ => self.look_for_sift_index(id),
+        }
+        for node in &self.scene {
+            if node.id != id && index_directory(node) == directory {
+                let missed = |slot: &SiftIndexSlot| slot.index.is_none() && !slot.closed;
+                if self.sift_indexes.get(&node.id).is_some_and(missed) {
+                    self.sift_indexes.remove(&node.id);
+                }
+            }
+        }
+    }
+
+    /// Look again for `id`'s index after a build wrote `.sift` files, which
+    /// can give the node another key. A closed index stays closed.
+    pub(crate) fn sift_index_sources_built(&mut self, id: ReconId) {
+        if self.sift_indexes.get(&id).is_some_and(|slot| !slot.closed) {
+            self.look_for_sift_index(id);
+        }
     }
 
     /// Forget the index of a node that has left the scene.
@@ -415,462 +466,36 @@ impl AppState {
     }
 }
 
-/// What the index half of the index-files build writes, and from what.
-///
-/// The corpus carries **one image-table row per image of the node**, in the
-/// node's own order, including the images that have no `.sift` file: an image
-/// with no features contributes no descriptor and still takes its row, which
-/// is what keeps a corpus image index and a node image index the same number.
-///
-/// Everything owned, so the worker holds no reference into the scene.
-pub(crate) struct BuildPlan {
-    /// Where the `.kdf` goes.
-    path: PathBuf,
-    /// The images that have a `.sift` file, by node image index.
-    sources: Vec<(u32, PathBuf)>,
-    /// Every image of the node, in its own order, so a corpus image index is a
-    /// node image index.
-    image_names: Vec<String>,
-    /// The workspace the features were extracted under, which the file records.
-    workspace: KdfWorkspaceMetadata,
-}
-
-impl BuildPlan {
-    /// The plan for `node`'s index, written at the node's own index path.
-    pub(crate) fn of(node: &SceneNode) -> Result<Self, String> {
-        let recon = node.recon();
-        let path = index_path(node).ok_or_else(|| unsaved_refusal(node))?;
-        Ok(Self {
-            path,
-            sources: readable_sift_files(recon),
-            image_names: recon
-                .image_set
-                .images
-                .iter()
-                .map(|image| image.name.clone())
-                .collect(),
-            workspace: workspace_metadata(recon),
-        })
-    }
-}
-
-/// An index the build wrote and opened.
-pub(crate) struct BuiltIndex {
-    /// The `.kdf` that was written.
-    pub(crate) path: PathBuf,
-    /// It, opened the way a lazy open opens one.
-    pub(crate) forest: LazyKdForestU8,
-    /// How many descriptors it holds.
-    pub(crate) descriptors: usize,
-    /// How many images its table has a row for.
-    pub(crate) images: usize,
-}
-
-/// The forest build itself: read, build, write, reopen.
-///
-/// `progress` names three phases: `read descriptors`, `build forest` and
-/// `write index`, each reporting within its own share.
-pub(crate) fn build_index(plan: BuildPlan, progress: &Progress<'_>) -> Result<BuiltIndex, Stopped> {
-    let BuildPlan {
-        path,
-        sources,
-        image_names,
-        workspace,
-    } = plan;
-
-    let images = image_names.len();
-    // How the time divides on a 370-image, 3M-descriptor capture: about 0.2 s
-    // of reading against 3.4 s of forest and some 2 s of writing, or
-    // 0.04 / 0.62 / 0.35. On a 4054-image, 40M-descriptor one the read stays
-    // the smallest of the three at 4.4 s against 46 s and 30 s, or
-    // 0.05 / 0.57 / 0.37, so the two shapes agree to within a sixteenth and
-    // these shares are the sixteenths between them. Exact
-    // sixteenths, because the weights are normalised in `f32` and three that
-    // sum to one only approximately leave the finished bar a hair short of its
-    // end. Each stage reports within its own share -- the read per image, the
-    // forest per leaf, the write per batch of blocks -- so the bar moves
-    // through all three.
-    let [read, forest_share, write] = progress.split([0.0625, 0.5625, 0.375]);
-    let Corpus {
-        descriptors,
-        origins,
-        geometry,
-        feature_tool_hashes,
-        sift_content_hashes,
-    } = read_corpus(&sources, images, &read)?;
-    if origins.is_empty() {
-        return Err(Stopped::Failed(
-            "Every .sift file of this reconstruction is empty, so there is nothing to index."
-                .to_string(),
-        ));
-    }
-
-    let count = origins.len();
-    let forest = {
-        let phase = forest_share.phase("build forest");
-        match KdForestU8::build(
-            &descriptors,
-            count,
-            DESCRIPTOR_DIM,
-            KdForestParams::default(),
-            &phase,
-        ) {
-            Ok(forest) => forest,
-            Err(KdForestError::Cancelled) => return Err(Stopped::Cancelled),
-            Err(e) => return Err(Stopped::Failed(format!("Cannot build the forest: {e}"))),
-        }
-    };
-    // The forest keeps its own copy of the descriptors, so from here the corpus
-    // buffer is a second one nothing reads. On a 40M-descriptor capture that is
-    // 5.2 GB, and the write that follows is the longest stage of the build.
-    drop(descriptors);
-
-    let sources = KdfSiftSources {
-        workspace,
-        image_names,
-        feature_tool_hashes,
-        sift_content_hashes,
-        origins,
-        geometry,
-    };
-    {
-        let phase = write.phase("write index");
-        if let Some(parent) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Err(Stopped::Failed(format!(
-                    "Cannot create {}: {e}",
-                    parent.display()
-                )));
-            }
-        }
-        // Straight at the index path, replacing what is there: a rebuild is the
-        // person asking for this index rather than for a second one. The writer
-        // streams into a temporary sibling and renames over the target at the
-        // end, so the index that is open stays exactly as it was until that
-        // instant -- a rebuild cancelled ten seconds in, or failing on its last
-        // block, leaves the working index standing and nothing beside it.
-        let options = KdfWriteOptions {
-            replace_existing: true,
-            ..KdfWriteOptions::default()
-        };
-        let written = forest.write_kdf(&path, Some(&sources), &options, &phase);
-        if let Err(e) = written {
-            return Err(match e {
-                KdfError::Cancelled(_) => Stopped::Cancelled,
-                e => Stopped::Failed(format!("Cannot write {}: {e}", path.display())),
-            });
-        }
-    }
-
-    let opened = LazyKdForestU8::open(&path, KdfOpenOptions::default()).map_err(|e| {
-        Stopped::Failed(format!(
-            "Wrote {} and then could not open it: {e}",
-            path.display()
-        ))
-    })?;
-    Ok(BuiltIndex {
-        path,
-        forest: opened,
-        descriptors: count,
-        images,
-    })
-}
-
-/// One capture's `.sift` files, read into the arrays the forest and the file
-/// are made of.
-struct Corpus {
-    /// Every descriptor of every image end to end, [`DESCRIPTOR_DIM`] bytes to
-    /// the row, in image order and within an image in feature order.
-    descriptors: Vec<u8>,
-    /// Which image and which of its features each corpus row came from.
-    origins: Vec<FeatureOrigin>,
-    /// Each corpus row's keypoint centre and affine shape.
-    geometry: Vec<FeatureGeometry>,
-    /// Per **node** image, zero for one with no `.sift` file.
-    feature_tool_hashes: Vec<[u8; 16]>,
-    /// Per **node** image, zero for one with no `.sift` file, which is what a
-    /// later staleness check expects to find for one.
-    sift_content_hashes: Vec<[u8; 16]>,
-}
-
-/// The two identities one `.sift` file records, as the image table holds them.
-struct Identities {
-    feature_tool: Option<[u8; 16]>,
-    content: Option<[u8; 16]>,
-}
-
-/// Where one image's features go, handed to whichever worker reads that image.
-///
-/// The two slices are that image's own stretch of the corpus, disjoint from
-/// every other slot's, so the files are read in whatever order the workers take
-/// them and every row still lands where image order puts it.
-struct Slot<'a> {
-    path: &'a Path,
-    /// `features * DESCRIPTOR_DIM` bytes.
-    descriptors: &'a mut [u8],
-    /// `features` rows, which is what says how many the file is expected to
-    /// hold.
-    geometry: &'a mut [FeatureGeometry],
-}
-
-/// What one image's read came back with: the value, `None` for a file the read
-/// skipped because the build is stopping, and `Err` with what to say about it.
-type Outcome<T> = Result<Option<T>, String>;
-
-/// Read every `.sift` file of the capture into one corpus, in image order.
-///
-/// The files are read in parallel -- each is an open, a seek and a zstd expand,
-/// with nothing shared between two of them -- and the order they come back in
-/// is not the order they are placed. **Two passes are what keeps that from
-/// costing a second copy of the corpus.** The first reads each file's metadata,
-/// which is a few hundred bytes and says how many features the file holds; the
-/// counts give every image its offset, so the second pass expands straight into
-/// its own stretch of one buffer sized exactly once. Collecting whole images
-/// and concatenating them afterwards would hold the capture twice over, and on
-/// a 40M-descriptor capture one copy is 5.2 GB.
-///
-/// The two passes are the phases `count features` and `read features`, each
-/// reporting a count per image through a counter its workers share. A cancel is
-/// read before each file, so a stopping build finishes at most one file per
-/// worker and hands back nothing. When several files fail, the one named is the
-/// first in image order, whichever worker reached it first.
-fn read_corpus(
-    sources: &[(u32, PathBuf)],
-    images: usize,
-    progress: &Progress<'_>,
-) -> Result<Corpus, Stopped> {
-    let mut phase = progress.phase("read descriptors");
-    // Counting is a twelfth of the read on a warm cache and rather more on a
-    // cold one, where it is the pass that pays for finding 4054 files at all:
-    // 0.38 s against 3.97 s warm, 1.53 s against 4.11 s cold.
-    let [counting, reading] = phase.split([0.125, 0.875]);
-    let counts = feature_counts(sources, &counting)?;
-    let corpus = read_features(sources, &counts, images, &reading)?;
-    progress_note!(phase, "{} descriptors", corpus.origins.len());
-    Ok(corpus)
-}
-
-/// How many features each source holds, off its metadata alone.
-fn feature_counts(
-    sources: &[(u32, PathBuf)],
-    progress: &Progress<'_>,
-) -> Result<Vec<usize>, Stopped> {
-    let phase = progress.phase("count features");
-    let tally = Tally::new(&phase, sources.len());
-    let counted: Vec<Outcome<usize>> = sources
-        .par_iter()
-        .map(|(_, path)| {
-            if phase.is_cancelled() {
-                return Ok(None);
-            }
-            let count = match sfmtool_sift_format::read_sift_metadata(path) {
-                Ok((_, metadata, _)) => metadata.feature_count as usize,
-                Err(e) => return Err(format!("Cannot read {}: {e}", path.display())),
-            };
-            tally.one();
-            Ok(Some(count))
-        })
-        .collect();
-    settle(counted, &phase)
-}
-
-/// Expand every file's features into one corpus, `counts` having said where
-/// each image's rows go.
-fn read_features(
-    sources: &[(u32, PathBuf)],
-    counts: &[usize],
-    images: usize,
-    progress: &Progress<'_>,
-) -> Result<Corpus, Stopped> {
-    let phase = progress.phase("read features");
-    let rows: usize = counts.iter().sum();
-    let mut descriptors = vec![0u8; rows * DESCRIPTOR_DIM];
-    let mut geometry = vec![[[0.0f32; 2]; 3]; rows];
-    // Which image and which feature a row is depends on the counts alone, so
-    // the column is filled here rather than by the workers.
-    let mut origins = Vec::with_capacity(rows);
-    for ((image, _), count) in sources.iter().zip(counts) {
-        origins.extend((0..*count as u32).map(|feature| FeatureOrigin {
-            image_index: *image,
-            image_feature_index: feature,
-        }));
-    }
-
-    let tally = Tally::new(&phase, sources.len());
-    let mut descriptor_rest = descriptors.as_mut_slice();
-    let mut geometry_rest = geometry.as_mut_slice();
-    let mut slots = Vec::with_capacity(sources.len());
-    for ((_, path), count) in sources.iter().zip(counts) {
-        let (mine, rest) = descriptor_rest.split_at_mut(count * DESCRIPTOR_DIM);
-        descriptor_rest = rest;
-        let (shapes, rest) = geometry_rest.split_at_mut(*count);
-        geometry_rest = rest;
-        slots.push(Slot {
-            path,
-            descriptors: mine,
-            geometry: shapes,
-        });
-    }
-
-    let read: Vec<Outcome<Identities>> = slots
-        .into_par_iter()
-        .map(|slot| {
-            if phase.is_cancelled() {
-                return Ok(None);
-            }
-            // Each read gets the build's cancellation but not its reports,
-            // which the tally of files covers.
-            let data = match sfmtool_sift_format::read_sift_features(slot.path, &phase.silenced()) {
-                Ok(data) => data,
-                Err(sfmtool_sift_format::SiftError::Cancelled(_)) => return Ok(None),
-                Err(e) => return Err(format!("Cannot read {}: {e}", slot.path.display())),
-            };
-            // The file is opened twice, so a file rewritten between the two
-            // reads is the one thing the offsets cannot absorb. It is caught
-            // here rather than trusted, because the alternative is descriptors
-            // landing in another image's rows.
-            if data.positions_xy.len() != slot.geometry.len() {
-                return Err(format!(
-                    "{} holds {} features and held {} a moment ago, so it was written while \
-                     this index was being built. Build it again.",
-                    slot.path.display(),
-                    data.positions_xy.len(),
-                    slot.geometry.len()
-                ));
-            }
-            slot.descriptors.copy_from_slice(&data.descriptors);
-            for ((row, centre), shape) in slot
-                .geometry
-                .iter_mut()
-                .zip(&data.positions_xy)
-                .zip(&data.affine_shapes)
-            {
-                *row = [*centre, shape[0], shape[1]];
-            }
-            tally.one();
-            // The identities the file records, read off the very archive the
-            // descriptors came out of: the staleness test compares these
-            // against the `.sift` on disk, so an index built here and never
-            // touched since reads as current.
-            Ok(Some(Identities {
-                feature_tool: parse_hash_bytes(&data.content_hash.feature_tool_xxh128).ok(),
-                content: parse_hash_bytes(&data.content_hash.content_xxh128).ok(),
-            }))
-        })
-        .collect();
-    let identities = settle(read, &phase)?;
-
-    // Zeros for an image with no `.sift` file at all.
-    let mut feature_tool_hashes = vec![[0u8; 16]; images];
-    let mut sift_content_hashes = vec![[0u8; 16]; images];
-    for ((image, _), identity) in sources.iter().zip(identities) {
-        if let Some(hash) = identity.feature_tool {
-            feature_tool_hashes[*image as usize] = hash;
-        }
-        if let Some(hash) = identity.content {
-            sift_content_hashes[*image as usize] = hash;
-        }
-    }
-    Ok(Corpus {
-        descriptors,
-        origins,
-        geometry,
-        feature_tool_hashes,
-        sift_content_hashes,
-    })
-}
-
-/// What a pass over the files came to, as the job's own answer.
-///
-/// A cancel outranks a failure: a build the person stopped hands back nothing
-/// whatever else it ran into. Otherwise the failure reported is the first in
-/// **image** order rather than the first a worker hit, so two unreadable files
-/// name the same one on every run.
-fn settle<T>(outcomes: Vec<Outcome<T>>, progress: &Progress<'_>) -> Result<Vec<T>, Stopped> {
-    if progress.is_cancelled() {
-        return Err(Stopped::Cancelled);
-    }
-    let mut values = Vec::with_capacity(outcomes.len());
-    for outcome in outcomes {
-        match outcome {
-            Ok(Some(value)) => values.push(value),
-            Ok(None) => return Err(Stopped::Cancelled),
-            Err(message) => return Err(Stopped::Failed(message)),
-        }
-    }
-    Ok(values)
-}
-
-/// The counter the workers of one pass report through.
-///
-/// They finish in whatever order the files come back in, so what moves the bar
-/// is how many are done rather than which one a worker is on -- the same shape
-/// the forest build's own counter has. The count is taken and reported under
-/// one lock, so the counts arrive in increasing order.
-struct Tally<'p, 'a> {
-    progress: &'p Progress<'a>,
-    done: Mutex<u64>,
-    total: u64,
-}
-
-impl<'p, 'a> Tally<'p, 'a> {
-    fn new(progress: &'p Progress<'a>, total: usize) -> Self {
-        Self {
-            progress,
-            done: Mutex::new(0),
-            total: total as u64,
-        }
-    }
-
-    /// Count one file, and say so.
-    fn one(&self) {
-        let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
-        *done += 1;
-        self.progress.count(*done, Some(self.total), "image");
-    }
-}
-
-/// The workspace the `.kdf` records, taken from the reconstruction's own.
-fn workspace_metadata(recon: &SfmrReconstruction) -> KdfWorkspaceMetadata {
-    let workspace = &recon.metadata.workspace;
-    KdfWorkspaceMetadata {
-        absolute_path: workspace.absolute_path.clone(),
-        relative_path: workspace.relative_path.clone(),
-        contents: KdfWorkspaceContents {
-            feature_tool: workspace.contents.feature_tool.clone(),
-            feature_type: workspace.contents.feature_type.clone(),
-            feature_options: workspace.contents.feature_options.clone(),
-            feature_prefix_dir: workspace.contents.feature_prefix_dir.clone(),
-        },
-    }
-}
-
-/// How many images the corpus carries, or `0` when it carries no table.
-fn corpus_images(forest: &LazyKdForestU8) -> usize {
-    forest.image_table().map_or(0, |table| table.names.len())
-}
-
-/// A digest of a reconstruction's image set and of where its `.sift` files
-/// are, as the thing a staleness verdict is about.
+/// A digest of a reconstruction's image names, in its order, and of where its
+/// `.sift` files are.
 ///
 /// Touches no file, so a version that lands on a node costs this and nothing
 /// else: only an image set that has gained, lost, renamed or reordered an
 /// image, or a version that moved the workspace definition's
 /// `feature_prefix_dir` (the switch *Build SIFT Files* makes, and its undo),
-/// can change what the index's three tests answer, and that is exactly what
-/// this value moves on.
+/// moves this value.
 pub(crate) fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
+    digest(recon, image_names(recon))
+}
+
+/// [`image_fingerprint`] with the names in one order whatever the
+/// reconstruction's, so it moves with the images the index is of.
+fn image_set_digest(recon: &SfmrReconstruction) -> u64 {
+    let mut names = image_names(recon);
+    names.sort_unstable();
+    digest(recon, names)
+}
+
+fn image_names(recon: &SfmrReconstruction) -> Vec<&str> {
+    let images = &recon.image_set.images;
+    images.iter().map(|image| image.name.as_str()).collect()
+}
+
+fn digest(recon: &SfmrReconstruction, names: Vec<&str>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    recon
-        .metadata
-        .workspace
-        .contents
-        .feature_prefix_dir
-        .hash(&mut hasher);
-    recon.image_set.images.len().hash(&mut hasher);
-    for image in &recon.image_set.images {
-        image.name.hash(&mut hasher);
-    }
+    let contents = &recon.metadata.workspace.contents;
+    contents.feature_prefix_dir.hash(&mut hasher);
+    names.hash(&mut hasher);
     hasher.finish()
 }

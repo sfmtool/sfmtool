@@ -55,13 +55,11 @@ function is the form for a reconstruction that already stores its patches.
 
 The function, its options, its report and its error are in
 [`bench/expand_track_views.rs`](../../../crates/sfmtool-core/src/bench/expand_track_views.rs)
-and re-exported from `sfmtool_core::bench`. Where a reconstruction's index
-file is, the rule that says whether it is still an index of the
-reconstruction, and the read of every image's keypoints are in
+and re-exported from `sfmtool_core::bench`. The look for the workspace's index of
+a reconstruction's images and the read of every image's keypoints are in
 [`bench/sift_index.rs`](../../../crates/sfmtool-core/src/bench/sift_index.rs)
-(`sift_index_path`, `sift_index_staleness`, `read_sift_index_keypoints`),
-which the viewer and the Python binding both call
-([`../../gui/sift-index.md`](../../gui/sift-index.md)).
+(`find_sift_index`, `read_sift_index_keypoints`), which the viewer and the Python
+binding both call ([`../../gui/sift-index.md`](../../gui/sift-index.md)).
 
 ```rust
 /// The geometry as a source of views.
@@ -118,8 +116,8 @@ impl ExpandTrackViewsOptions {
 /// Why a run has no SIFT index to read.
 #[derive(Values)]
 pub enum SiftIndexAbsent {
-    NoFile, // no index file beside the reconstruction
-    Stale,  // a file that is not an index of the images as they stand
+    NotBuilt,   // the workspace has no index of the reconstruction's images
+    NoFeatures, // no image has a .sift file, so there is nothing to index
 }
 
 pub fn expand_track_views(
@@ -253,20 +251,19 @@ pub fn expand_track_views_preconditions(
   Both are on by default. With every source off there is nothing to ask, and
   the run is refused (`NoSource`) and not answered with a report of points
   that gained nothing.
-- **The SIFT index is an argument that can say it is absent.** A workspace
-  may hold no index file, or one built from other images, and the geometry
-  can still be asked. So the argument is the index or the reason there is
-  none, and a run whose index source is on and whose index is absent is not
-  refused: it asks the geometry where that is on, and no source where it is
-  not, in which case every point is `Searched` with no candidates and the
-  returned value is the copy of the input. `sift_index_skipped` carries the
-  reason in both cases. A run with the index source off does not read the
-  argument, so a caller that knows the switch is off passes any reason
-  without looking for a file. An index that is present and is not of the
-  value's images (another count of keypoint sets, rows matched to another
-  count of images, or a row for none of them) is the caller's mistake and is
-  refused (`SiftIndexImages`); the function cannot tell a stale index of the right
-  size from a current one, which is the caller's check.
+- **The SIFT index is an argument that can say it is absent.** A workspace may
+  hold no index of these images, and the geometry can still be asked. So the
+  argument is the index or the reason there is none, and a run whose index source
+  is on and whose index is absent is not refused: it asks the geometry where that
+  is on, and no source where it is not, in which case every point is `Searched`
+  with no candidates and the returned value is the copy of the input.
+  `sift_index_skipped` carries the reason in both cases. A run with the index
+  source off does not read the argument, so a caller that knows the switch is off
+  passes any reason without looking for a file. An index that is present and is
+  not of the value's images (another count of keypoint sets, rows matched to
+  another count of images, or a row for none of them) is the caller's mistake and
+  is refused (`SiftIndexImages`). The function does not check that the index is of
+  the `.sift` files as they are now, which is what the caller finds one by.
 - **The index's two settings are the descriptor search's.**
   `constellation_target` sets the search radius: `radius_for_feature_count`
   gives the radius around the observation that holds about that many of its
@@ -313,8 +310,8 @@ let (next, report) = expand_track_views(
     &recon,
     &views,
     &RegionPool::for_kernel_call(),
-    // No index file: the geometry alone is asked.
-    Err(SiftIndexAbsent::NoFile),
+    // No index: the geometry alone is asked.
+    Err(SiftIndexAbsent::NotBuilt),
     &ExpandTrackViewsOptions::default(),
     &Progress::none(),
 )?;
@@ -539,7 +536,7 @@ is not measured.
 
 Python runs the op Expand All Track Views, `expand_all_track_views`, through
 [`sfmtool.ops.run`](../../ops.md#the-surfaces), which reads the photographs,
-opens the SIFT index file the caller names, reports to a `Progress`, runs
+finds the SIFT index of the images in the workspace, reports to a `Progress`, runs
 Python's signal handlers and raises the refusals as it does for any op:
 
 ```python
@@ -550,7 +547,6 @@ done = ops.run(
     "expand_all_track_views",
     EditedReconstruction(recon),
     {"geometry": {"min_relative_zncc": 0.5}},
-    sift_index_file=ops.sift_index_path(sfmr_path),
 )
 if done.changed:
     expanded, _ = done.reconstruction.materialize()
@@ -561,11 +557,12 @@ if done.changed:
   `params.geometry.enabled`.
 - **The photographs** the op reads are those of every image, since any image
   may see a patch.
-- **The SIFT index** is the file at `sift_index_file`, opened where
-  `sift_index.enabled` is on and checked against the reconstruction by
-  `bench::sift_index_staleness`. With no path, no file or a stale index, the
-  run asks the geometry alone and `values["sift_index_skipped"]` is
-  `"no_file"` or `"stale"`.
+- **The SIFT index** is the one the workspace has of the reconstruction's images,
+  as their `.sift` files are now, looked for where `sift_index.enabled` is on by
+  `bench::find_sift_index` ([`../../gui/sift-index.md`](../../gui/sift-index.md)).
+  Where there is none, the run asks the geometry alone and
+  `values["sift_index_skipped"]` is `"not_built"`, or `"no_features"` where no
+  image has a `.sift` file. The run builds none.
 - **`values`** is `ExpandTrackViewsReport` as `Values::to_value` writes it:
   `points`, `searched`, `expanded`, `candidates`, `added`,
   `added_by_geometry`, `added_by_sift_index`, `added_by_both`,
@@ -654,31 +651,31 @@ The op's tests are in
 [`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
 runs the op from Python on six points of the seoul_bull ground truth with one
 observation taken out of three of the tracks. It checks that the run adds
-observations, that each one the report lists is in the output and was not in
-the input, and that at least one shortened track gains back its image; that
-the report's totals are the sums of its statuses and the output's
-observation count is the input's plus `added`; that no observation the input
-had is gone or moved, no position moves and the input is unchanged; that
-`changed` says whether an observation was added; that a run which adds none,
-on an input with a point deleted and one replaced, keeps those edits and has one
-status per live point at the index it has there; that the
-geometry's bar reaches the search, with fewer candidates at a bar of 1 and
-more at 0; that settings left out are the defaults; that a setting the op
-does not take and every source off are refused by path, and a value with no
-JSON form is a `TypeError`; that the settings are refused before the
-photographs are read; that the progress receives the two phases and the
-count of points, and a cancelled one stops the run; and the text form and
-the help. For the SIFT index it runs on six points of the 17-image fixture
-workspace that has `.sift` files, with two index files built in a temporary
-directory, and checks that a run given the current one asks it, that the
-counts by source sum to `added` and the points' counts to the totals, and
-that the index proposed an added observation, and that a run of both
-sources adds no fewer observations than either alone; that the index alone
-adds only its own; that no path, a path with no file and an index that records
-no `.sift` hash, which is stale, each give the geometry's statuses with the
-reason, and `changed` false with the geometry off; that a file that is no
-`.kdf` is an `OSError` for a run that reads the index and is not opened by
-one that does not; and `op_info`'s `reads` and `sift_index_path`.
+observations, that each one the report lists is in the output and was not in the
+input, and that at least one shortened track gains back its image; that the
+report's totals are the sums of its statuses and the output's observation count is
+the input's plus `added`; that no observation the input had is gone or moved, no
+position moves and the input is unchanged; that `changed` says whether an
+observation was added; that a run which adds none, on an input with a point
+deleted and one replaced, keeps those edits and has one status per live point at
+the index it has there; that the geometry's bar reaches the search, with fewer
+candidates at a bar of 1 and more at 0; that settings left out are the defaults;
+that a setting the op does not take and every source off are refused by path, and
+a value with no JSON form is a `TypeError`; that the settings are refused before
+the photographs are read; that the progress receives the two phases and the count
+of points, and a cancelled one stops the run; and the text form and the help. For
+the SIFT index it runs on six points of a copy of the 17-image fixture workspace
+that has `.sift` files, with an index written at the path its key names, the key
+computed in the test from the record the spec gives and the index's rows in the
+reverse of the images' order. It checks that a run finds the index and asks it,
+that the counts by source sum to `added` and the points' counts to the totals, and
+that the index proposed an added observation, and that a run of both sources adds
+no fewer observations than either alone; that the index alone adds only its own;
+that with no index there, one beside the `.sfmr` included, and with no `.sift`
+file at all, the run gives the geometry's statuses with the reason, and `changed`
+false with the geometry off; that an index file that is no `.kdf` is an `OSError`
+for a run that reads the index and is not opened by one that does not; and
+`op_info`'s `reads`.
 
 ## Non-goals
 

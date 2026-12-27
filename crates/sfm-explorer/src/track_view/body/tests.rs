@@ -2702,10 +2702,10 @@ fn geometry_search_is_track_stage_only_and_routes_its_own_response() {
     );
 }
 
-/// With a stale one the entry is the rebuild, and choosing it starts the build
-/// and no search.
+/// With no index and cluster patches there the entry is the rebuild, and
+/// choosing it starts the build and no search.
 #[test]
-fn a_row_s_menu_offers_the_rebuild_when_the_index_is_stale_and_starts_it() {
+fn a_row_s_menu_offers_the_rebuild_when_only_the_index_is_missing_and_starts_it() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     cache_photographs(&mut state, id);
@@ -2719,11 +2719,10 @@ fn a_row_s_menu_offers_the_rebuild_when_the_index_is_stale_and_starts_it() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    let path = state.sift_index(id).expect("built").path.clone();
-    state.open_sift_index(id, path).expect("it opens");
+    state.open_index_files(id, None, None).expect("it opens");
     assert_eq!(
         state.sift_index_state(id),
-        crate::index_files::IndexFileState::Stale
+        crate::index_files::IndexFileState::None
     );
 
     let (mut panel, ctx) = settled(&state);
@@ -7141,8 +7140,8 @@ fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     cache_photographs(&mut state, id);
-    // The features of one image, extracted again after the build, so the
-    // index is stale and the row offers the rebuild in place of the search.
+    // The features of one image, extracted again after the build, so there is
+    // no index of them and the row offers the rebuild in place of the search.
     {
         let recon = state.node(id).expect("loaded").recon();
         crate::sift_index::tests::write_sift(
@@ -7152,8 +7151,7 @@ fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
         );
     }
-    let path = state.sift_index(id).expect("built").path.clone();
-    state.open_sift_index(id, path).expect("it opens");
+    state.open_index_files(id, None, None).expect("it opens");
 
     let (mut panel, ctx) = settled(&state);
     let texts = row_menu(&mut panel, &ctx, &state);

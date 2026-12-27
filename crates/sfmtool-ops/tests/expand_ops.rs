@@ -150,11 +150,11 @@ impl Shortened {
     }
 }
 
-/// A run's context with `photographs` and no SIFT index file.
+/// A run's context with `photographs` and no SIFT index.
 fn without_index<'a>(photographs: Photographs<'a>) -> OpContext<'a> {
     OpContext::new()
         .with_photographs(photographs)
-        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NoFile))
+        .with_sift_index(SiftIndex::Absent(SiftIndexAbsent::NotBuilt))
 }
 
 /// Each observation of point `p` of `recon`: its image and its keypoint.
@@ -382,7 +382,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
         &shortened.recon,
         &views,
         &pool,
-        Err(SiftIndexAbsent::NoFile),
+        Err(SiftIndexAbsent::NotBuilt),
         &options,
         &Progress::none(),
     )
@@ -394,7 +394,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
         &options,
         (
             AllPhotographs(photographs),
-            Some(SiftIndex::Absent(SiftIndexAbsent::NoFile)),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
         ),
         &Progress::none(),
     )
@@ -506,7 +506,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
         &options,
         (
             AllPhotographs(photographs),
-            Some(SiftIndex::Absent(SiftIndexAbsent::NoFile)),
+            Some(SiftIndex::Absent(SiftIndexAbsent::NotBuilt)),
         ),
         &Progress::none(),
     )
@@ -600,8 +600,16 @@ fn the_sift_index_of_the_context_reaches_the_run() {
         geometry_only.text.outcome
     );
     for (why, wire, said) in [
-        (SiftIndexAbsent::NoFile, "no_file", "there is no index file"),
-        (SiftIndexAbsent::Stale, "stale", "the index file is stale"),
+        (
+            SiftIndexAbsent::NotBuilt,
+            "not_built",
+            "the workspace has no index of these images",
+        ),
+        (
+            SiftIndexAbsent::NoFeatures,
+            "no_features",
+            "no image has a .sift file",
+        ),
     ] {
         let absent = run(
             &with_photographs.with_sift_index(SiftIndex::Absent(why)),

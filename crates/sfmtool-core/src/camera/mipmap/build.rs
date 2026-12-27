@@ -471,9 +471,10 @@ fn write_mip_level_file(
     })
 }
 
-/// Write `CACHEDIR.TAG` in the mipmap directory unless it is there.
-fn write_cachedir_tag(mipmaps: &Path) -> Result<(), String> {
-    let tag: PathBuf = mipmaps.join("CACHEDIR.TAG");
+/// Write `CACHEDIR.TAG` in `directory`, a cache directory of a workspace such
+/// as the mipmap directory, unless it is there.
+pub(crate) fn write_cachedir_tag(directory: &Path) -> Result<(), String> {
+    let tag: PathBuf = directory.join("CACHEDIR.TAG");
     if tag.is_file() {
         return Ok(());
     }

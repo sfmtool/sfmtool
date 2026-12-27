@@ -245,7 +245,7 @@ fn write_index(path: &Path) {
 /// same index: `metadata.json` with no `chunk_layout` and the version 3, and
 /// the two digests that cover it recomputed, as the `.kdf` reader checks
 /// them at open.
-fn as_kdf_version_3(path: &Path) {
+pub(crate) fn as_kdf_version_3(path: &Path) {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     let metadata = sfmtool_archive_io::read_zst_entry(&mut archive, "metadata.json.zst").unwrap();
     drop(archive);
@@ -260,17 +260,21 @@ fn as_kdf_version_3(path: &Path) {
             let mut hashes: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             hashes["metadata_xxh128"] = sfmtool_archive_io::format_hash(metadata_digest).into();
             // The whole-file digest folds the section digests in the order
-            // the format fixes; this generic index has no images, origins or
-            // geometry sections.
+            // the format fixes, those an index of no `.sift` files does not
+            // have left out.
             let mut sections = sfmtool_archive_io::SectionDigests::new();
             for field in [
                 "metadata_xxh128",
+                "images_xxh128",
+                "origins_xxh128",
                 "storage_rows_xxh128",
                 "descriptors_xxh128",
+                "geometry_xxh128",
                 "trees_xxh128",
             ] {
-                sections
-                    .push(sfmtool_archive_io::parse_hash(hashes[field].as_str().unwrap()).unwrap());
+                if let Some(digest) = hashes[field].as_str() {
+                    sections.push(sfmtool_archive_io::parse_hash(digest).unwrap());
+                }
             }
             hashes["content_xxh128"] = sfmtool_archive_io::format_hash(sections.finish()).into();
             Some((name.to_string(), serde_json::to_vec(&hashes).unwrap()))
@@ -1020,6 +1024,22 @@ fn a_version_3_kdf_is_upgraded_to_the_current_version() {
     let options = sfmtool_kdf_format::KdfOpenOptions::default();
     sfmtool_kdf_format::verify_kdf_counts::<u8>(&v3, options.clone(), &Progress::none()).unwrap();
 
+    // The same file among the SIFT indexes, of this workspace and of one
+    // nested in it: an index there is named by the version it was written in,
+    // so it is neither listed nor rewritten.
+    let nested = fixture.path("nested");
+    write_workspace_file(&nested, 2);
+    let named: Vec<PathBuf> = [&fixture.root, &nested]
+        .map(|root| root.join(crate::bench::SIFT_INDEX_DIR_NAME))
+        .into_iter()
+        .map(|directory| {
+            std::fs::create_dir(&directory).unwrap();
+            let index = directory.join(format!("{}.kdf", "0".repeat(32)));
+            std::fs::copy(&v3, &index).unwrap();
+            index
+        })
+        .collect();
+
     let expected = vec![
         (current.clone(), UpgradeFileKind::Kdf, "already_current"),
         (v3.clone(), UpgradeFileKind::Kdf, "converted"),
@@ -1045,6 +1065,9 @@ fn a_version_3_kdf_is_upgraded_to_the_current_version() {
     );
     assert_eq!(upgraded.content_xxh128(), written.content_xxh128());
     drop((upgraded, written));
+    for index in named {
+        assert_eq!(sfmtool_kdf_format::read_kdf_version(&index).unwrap(), 3);
+    }
 
     let again = run(&fixture, false);
     assert!(again.nothing_to_do(), "{again:?}");

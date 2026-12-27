@@ -97,7 +97,7 @@ pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
 /// refusals ([`DynOp::check`]) asked before the gesture. Whether each
 /// photograph can be read is not asked here, since it reads files and the menu
 /// asks this every frame it is open; the job refuses it on the worker. A node
-/// with no current SIFT index is no refusal either: the op is told, and decides
+/// with no SIFT index open is no refusal either: the op is told, and decides
 /// what a run without one does.
 ///
 /// The op checks once for a reconstruction and settings, and the node keeps
@@ -264,12 +264,13 @@ impl AppState {
     }
 
     /// The SIFT index `id` holds open, with its rows, for a run that reads it,
-    /// or why it has none to ask: no index, or a stale one. It opens no file.
+    /// or why it has none to ask. It opens no file, so a node whose index was
+    /// closed has none.
     fn current_sift_index(&self, id: ReconId) -> Result<SiftIndexHandle, SiftIndexAbsent> {
-        let index = self.sift_index(id).ok_or(SiftIndexAbsent::NoFile)?;
-        match index.stale_reason() {
-            Some(_) => Err(SiftIndexAbsent::Stale),
-            None => Ok(index.handle()),
+        match self.sift_index(id) {
+            Some(index) => Ok(index.handle()),
+            None if self.has_sift_sources(id) => Err(SiftIndexAbsent::NotBuilt),
+            None => Err(SiftIndexAbsent::NoFeatures),
         }
     }
 }

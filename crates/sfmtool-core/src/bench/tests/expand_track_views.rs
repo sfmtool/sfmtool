@@ -116,7 +116,7 @@ fn expand_over(
         recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        Err(SiftIndexAbsent::NoFile),
+        Err(SiftIndexAbsent::NotBuilt),
         options,
         &Progress::none(),
     )
@@ -499,7 +499,7 @@ fn the_run_refuses_what_it_cannot_run() {
             recon,
             views,
             &RegionPool::for_kernel_call(),
-            Err(SiftIndexAbsent::NoFile),
+            Err(SiftIndexAbsent::NotBuilt),
             options,
             &Progress::none(),
         )
@@ -594,7 +594,7 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
         &recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        Err(SiftIndexAbsent::NoFile),
+        Err(SiftIndexAbsent::NotBuilt),
         &ExpandTrackViewsOptions::default(),
         &Progress::to(&sink),
     )
@@ -611,7 +611,7 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
         &recon,
         &scene.views(),
         &RegionPool::for_kernel_call(),
-        Err(SiftIndexAbsent::NoFile),
+        Err(SiftIndexAbsent::NotBuilt),
         &ExpandTrackViewsOptions::default(),
         &Progress::none().cancelled_by(&stop),
     )
@@ -639,7 +639,7 @@ fn the_run_reports_its_stages_and_stops_when_cancelled() {
                 &recon,
                 &scene.views(),
                 &RegionPool::for_kernel_call(),
-                Err(SiftIndexAbsent::NoFile),
+                Err(SiftIndexAbsent::NotBuilt),
                 &ExpandTrackViewsOptions::default(),
                 &Progress::to(&sink).cancelled_by(&stop),
             )
@@ -1139,12 +1139,12 @@ fn a_run_with_no_index_asks_the_geometry_alone_and_says_why() {
     let (off, off_report) = expand_with(
         scene,
         &recon,
-        Err(SiftIndexAbsent::NoFile),
+        Err(SiftIndexAbsent::NotBuilt),
         &sources(true, false),
     );
     assert_eq!(off_report.sift_index_skipped, None);
     assert_eq!(off_report.added, 1);
-    for why in [SiftIndexAbsent::NoFile, SiftIndexAbsent::Stale] {
+    for why in [SiftIndexAbsent::NotBuilt, SiftIndexAbsent::NoFeatures] {
         // With the geometry on, the run is the geometry's.
         let (out, report) = expand_with(scene, &recon, Err(why), &sources(true, true));
         assert_eq!(report.sift_index_skipped, Some(why));
@@ -1174,14 +1174,14 @@ fn a_run_with_no_index_asks_the_geometry_alone_and_says_why() {
     let (_, report) = expand_with(
         scene,
         &recon,
-        Err(SiftIndexAbsent::Stale),
+        Err(SiftIndexAbsent::NoFeatures),
         &sources(true, true),
     );
     let values = report.to_value();
     ExpandTrackViewsReport::schema()
         .check_values(&values)
         .expect("the values fit the schema");
-    assert_eq!(values["sift_index_skipped"], "stale");
+    assert_eq!(values["sift_index_skipped"], "no_features");
     assert_eq!(values["added_by_geometry"], 1);
     assert_eq!(values["points"][0]["outcome"]["added_by_geometry"], 1);
     assert_eq!(values["points"][0]["outcome"]["source_disagreements"], 0);

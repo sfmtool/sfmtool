@@ -23,8 +23,8 @@
 //!   ▾   Measurements (2)       ← stored measurements, when there are any
 //!         Distance #0  12 cm  → 11.94 cm  −0.5%
 //!   ▾   Index Files  1 of 2 current
-//!         SIFT Index       1.2M descriptors   ← current / stale / none
-//!         Cluster Patches  none
+//!         SIFT Index       1.2M descriptors   ← current / none
+//!         Cluster Patches  none               ← current / stale / none
 //! ```
 //!
 //! Expansion state lives in [`egui::collapsing_header::CollapsingState`] under
@@ -779,11 +779,12 @@ pub(super) struct IndexFileRow {
     name: &'static str,
     /// What the hover calls the file when there is none.
     noun: &'static str,
-    /// Which of the three states the file is in.
+    /// Which state the file is in.
     state: IndexFileState,
-    /// The file that is open, or where a build would put one. `None` on a node
-    /// with no path on disk.
+    /// The file that is open.
     path: Option<String>,
+    /// Where a build would put one, as the words after "A build writes".
+    build_writes: String,
     /// What the status text reads when the file is current: its size in the
     /// units that say what it holds.
     current: Option<String>,
@@ -791,8 +792,9 @@ pub(super) struct IndexFileRow {
     counts: Option<String>,
     /// The sentence naming the first discrepancy, when it is stale.
     stale_reason: Option<String>,
-    /// The sentence a node with nowhere to put its files is told, which is also
-    /// the whole of what the hover can say: there is no path to name.
+    /// The sentence a node a build is refused on for want of a `.sfmr` file is
+    /// told, which is also what the hover says in place of where a build
+    /// writes.
     save_first: Option<String>,
 }
 
@@ -804,10 +806,15 @@ impl IndexFilesRows {
             name: "SIFT Index",
             noun: "SIFT index",
             state: state.sift_index_state(id),
-            path: index
-                .map(|index| index.path.clone())
-                .or_else(|| state.sift_index_path(id))
-                .map(|path| path.display().to_string()),
+            path: index.map(|index| index.path.display().to_string()),
+            // Its name is not said, since it depends on what the `.sift` files
+            // hold when the build reads them.
+            build_writes: state.node(id).map_or_else(String::new, |node| {
+                format!(
+                    "one in {}",
+                    crate::sift_index::index_directory(node).display()
+                )
+            }),
             current: index
                 .map(|index| format!("{} descriptors", with_thousands(index.feature_count()))),
             counts: index.map(|index| {
@@ -817,7 +824,7 @@ impl IndexFilesRows {
                     with_thousands(index.images)
                 )
             }),
-            stale_reason: index.and_then(|index| index.stale_reason().map(str::to_string)),
+            stale_reason: None,
             save_first: save_first.clone(),
         };
         let patches = state.cluster_patches(id);
@@ -825,10 +832,10 @@ impl IndexFilesRows {
             name: "Cluster Patches",
             noun: "cluster-patches",
             state: state.cluster_patches_state(id),
-            path: patches
-                .map(|file| file.path.clone())
-                .or_else(|| state.cluster_patches_path(id))
-                .map(|path| path.display().to_string()),
+            path: patches.map(|file| file.path.display().to_string()),
+            build_writes: state
+                .cluster_patches_path(id)
+                .map_or_else(String::new, |path| path.display().to_string()),
             current: patches.map(|file| format!("{} clusters", with_thousands(file.clusters))),
             counts: patches.map(|file| {
                 format!(
@@ -889,8 +896,7 @@ impl IndexFilesRows {
     /// one's state.
     fn hover(&self) -> String {
         format!(
-            "The files a bench search reads, beside the .sfmr.\nSIFT index: {}\nCluster \
-             patches: {}",
+            "The files a bench search reads.\nSIFT index: {}\nCluster patches: {}",
             self.index.state.name(),
             self.patches.state.name()
         )
@@ -914,18 +920,16 @@ impl IndexFileRow {
     /// The path first, because the one question a row of three words cannot
     /// answer is *which file*. It is the file that is open, or, when none is,
     /// where a build would put one, said in words that do not read as a file
-    /// that is there. A node with nowhere to put one has no path to name at
-    /// all, so it gets the sentence its menu entries are greyed with.
+    /// that is there. A node a build is refused on gets the sentence its menu
+    /// entries are greyed with.
     fn hover(&self) -> String {
-        let mut text = match (&self.path, self.state) {
-            (Some(path), IndexFileState::None) => {
-                format!("No {} file is there.\nA build writes {path}", self.noun)
-            }
+        let mut text = match (&self.path, &self.save_first) {
             (Some(path), _) => path.clone(),
-            (None, _) => self
-                .save_first
-                .clone()
-                .unwrap_or_else(|| "This reconstruction came from no file.".to_string()),
+            (None, Some(save_first)) => save_first.clone(),
+            (None, None) => format!(
+                "No {} file is there.\nA build writes {}",
+                self.noun, self.build_writes
+            ),
         };
         if let Some(counts) = &self.counts {
             text.push('\n');

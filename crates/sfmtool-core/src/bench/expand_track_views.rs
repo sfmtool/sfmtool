@@ -153,11 +153,12 @@ pub struct ExpandTrackViewsOptions {
 /// Why a run has no SIFT index to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum SiftIndexAbsent {
-    /// There is no index file beside the reconstruction.
-    NoFile,
-    /// There is an index file, and it is not an index of this
-    /// reconstruction's images as they stand.
-    Stale,
+    /// The workspace has no index of the features the reconstruction's images
+    /// have now.
+    NotBuilt,
+    /// No image of the reconstruction has a `.sift` file, so there is nothing
+    /// to index.
+    NoFeatures,
 }
 
 impl ExpandTrackViewsOptions {
@@ -764,8 +765,8 @@ impl From<RefitPointsError> for ExpandTrackViewsError {
 ///     recon,
 ///     views,
 ///     &sfmtool_core::camera::sampler::RegionPool::for_kernel_call(),
-///     // No index file: the geometry alone is asked.
-///     Err(sfmtool_core::bench::SiftIndexAbsent::NoFile),
+///     // No index: the geometry alone is asked.
+///     Err(sfmtool_core::bench::SiftIndexAbsent::NotBuilt),
 ///     &ExpandTrackViewsOptions::default(),
 ///     &Progress::none(),
 /// )?;
