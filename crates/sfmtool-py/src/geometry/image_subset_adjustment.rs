@@ -95,8 +95,9 @@ pub(crate) fn refinement_options_from_py(
 /// The subset is ``subset_size`` images chosen at random from ``seed``, or,
 /// with ``image_frame``, that many rig frames, each frame's images taken
 /// together; or ``spread_subset_size`` of them that together see every part
-/// of the scene from several directions, as ``choose_spread_image_subset``
-/// chooses them from these arrays; or the images ``subset`` names. It is
+/// of the scene from several directions and are linked by the points they
+/// share, as ``choose_spread_image_subset`` chooses them from these arrays; or
+/// the images ``subset`` names. It is
 /// adjusted by the passes (``bundle_adjust_in_passes``) over the observations
 /// among its images of the points two or more of them observe, every
 /// intrinsic held. Every other
@@ -115,11 +116,9 @@ pub(crate) fn refinement_options_from_py(
 ///         Exactly one of ``subset_size``, ``spread_subset_size`` and
 ///         ``subset`` is given.
 ///     spread_subset_size: How many images, or rig frames, to choose by the
-///         spread choice, whose rest is filled at random once no image has a
-///         part of the scene or a direction to add. The images are not chosen
-///         to share points, so a very small subset can end ``"degenerate"``.
-///     seed: The seed of the random choice, and of the spread choice's fill
-///         (default 0).
+///         spread choice; at or over the count there is, every one.
+///     seed: The seed of the random choice (default 0). The spread choice
+///         does not read it.
 ///     subset: (n,) uint32 indexes of the images to adjust together, each
 ///         once. ``image_frame`` is not read for it.
 ///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
@@ -146,10 +145,11 @@ pub(crate) fn refinement_options_from_py(
 ///     A dict of ``quaternions_wxyz`` (n_img, 4), ``translations``
 ///     (n_img, 3), ``points`` (n_pt, 3) and ``point_at_infinity`` (n_pt,),
 ///     the state the call returned; ``subset`` (int64), the images adjusted
-///     together, ascending, ``spread_units``, how many images or rig frames
-///     the spread choice took before its random fill, ``None`` for another
-///     choice, and ``subset_classes``, each image's class at the end of the
-///     subset's adjustment; ``subset_observations`` (int64), the
+///     together, ascending, ``weakly_linked`` (int64), the images or rig
+///     frames the spread choice took though they share too few points with
+///     those before them, ``None`` for another choice, and
+///     ``subset_classes``, each image's class at the end of the subset's
+///     adjustment; ``subset_observations`` (int64), the
 ///     observations that adjustment was given, which the indexes of
 ///     ``passes`` are positions in; ``passes``, a dict of ``end``,
 ///     ``passes`` (one dict per pass, as ``bundle_adjust_in_passes``
@@ -271,7 +271,7 @@ pub fn bundle_adjust_image_subset<'py>(
     )?;
     let choice = match (subset_size, spread_subset_size, &subset) {
         (Some(size), None, None) => ImageSubset::Random { size, seed },
-        (None, Some(size), None) => ImageSubset::Spread { size, seed },
+        (None, Some(size), None) => ImageSubset::Spread { size },
         (None, None, Some(images)) => ImageSubset::Images(to_contiguous!(images).into_owned()),
         _ => {
             return Err(PyValueError::new_err(
@@ -332,7 +332,10 @@ pub(crate) fn report_into<'py>(
     out: &ImageSubsetAdjustment,
 ) -> PyResult<()> {
     d.set_item("subset", indexes_to_py(py, &out.subset))?;
-    d.set_item("spread_units", out.spread_units)?;
+    d.set_item(
+        "weakly_linked",
+        out.weakly_linked.as_ref().map(|w| units_to_py(py, w)),
+    )?;
     d.set_item(
         "subset_classes",
         out.subset_classes
@@ -397,17 +400,20 @@ pub(crate) fn report_into<'py>(
     Ok(())
 }
 
-/// Choose images, or rig frames, that together see every part of the scene,
-/// and each part from several directions, from the poses, points and
-/// observations alone
+/// Unit indexes, images or rig frames, as an int64 array.
+fn units_to_py<'py>(py: Python<'py>, units: &[u32]) -> Bound<'py, PyArray1<i64>> {
+    let units: Vec<usize> = units.iter().map(|&u| u as usize).collect();
+    indexes_to_py(py, &units)
+}
+
+/// Choose images, or rig frames, that together see every part of the scene
+/// from several directions and are linked by the points they share, from the
+/// poses, points and observations alone
 /// (``specs/core/geometry/image-subset-adjustment.md``).
 ///
 /// It is the choice ``bundle_adjust_image_subset`` makes with
 /// ``spread_subset_size``, for a caller that wants the units in the order they
-/// were chosen, or the capture's saturation point: how many units it takes
-/// until no other sees a part of the scene from a direction they do not.
-/// ``size`` at the number of images gives that point. The units past it are
-/// filled at random.
+/// were chosen. A smaller ``size`` chooses the front of what a larger one does.
 ///
 /// Args:
 ///     quaternions_wxyz: (n_img, 4) float64 world-to-camera rotations.
@@ -418,7 +424,6 @@ pub(crate) fn report_into<'py>(
 ///         observation.
 ///     size: How many images, or rig frames with ``image_frame``, to choose;
 ///         at or over the count there is, every one.
-///     seed: The seed of the random fill (default 0).
 ///     image_frame: Optional (n_img,) uint32 rig frame index of each image.
 ///     point_at_infinity: Optional (n_pt,) bool.
 ///     progress: A ``sfmtool.progress.Progress`` that receives the count of
@@ -427,9 +432,9 @@ pub(crate) fn report_into<'py>(
 ///
 /// Returns:
 ///     A dict of ``units`` (int64), the images or rig frames in the order they
-///     were chosen; ``spread_units``, how many of them, from the front, were
-///     chosen for what they add, the rest being the random fill; and
-///     ``images`` (int64), the images of ``units``, ascending.
+///     were chosen; ``weakly_linked`` (int64), those of them taken though they
+///     share too few points with those before them, no unit left sharing
+///     enough; and ``images`` (int64), the images of ``units``, ascending.
 ///
 /// Raises:
 ///     ValueError: For an array of the wrong shape or not as long as what it is
@@ -450,7 +455,6 @@ pub(crate) fn report_into<'py>(
     obs_point,
     *,
     size,
-    seed = 0,
     image_frame = None,
     point_at_infinity = None,
     progress = None,
@@ -464,7 +468,6 @@ pub fn choose_spread_image_subset<'py>(
     obs_image: PyReadonlyArray1<'py, u32>,
     obs_point: PyReadonlyArray1<'py, u32>,
     size: usize,
-    seed: u64,
     image_frame: Option<PyReadonlyArray1<'py, u32>>,
     point_at_infinity: Option<PyReadonlyArray1<'py, bool>>,
     progress: Option<PyRef<'py, PyProgress>>,
@@ -491,7 +494,6 @@ pub fn choose_spread_image_subset<'py>(
             at_infinity.as_deref(),
             frames.as_deref(),
             size,
-            seed,
             progress,
         )
     })?
@@ -499,10 +501,9 @@ pub fn choose_spread_image_subset<'py>(
         SpreadImageSubsetError::Cancelled => cancelled_err(Cancelled),
         e => value_err(e),
     })?;
-    let units: Vec<usize> = out.units.iter().map(|&u| u as usize).collect();
     let d = PyDict::new(py);
-    d.set_item("units", indexes_to_py(py, &units))?;
-    d.set_item("spread_units", out.spread_units)?;
+    d.set_item("units", units_to_py(py, &out.units))?;
+    d.set_item("weakly_linked", units_to_py(py, &out.weakly_linked))?;
     d.set_item("images", indexes_to_py(py, &out.images))?;
     Ok(d)
 }

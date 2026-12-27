@@ -737,7 +737,6 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
         Some(&s.at_infinity),
         None,
         10,
-        4,
         &Progress::none(),
     )
     .unwrap();
@@ -747,7 +746,7 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
             phases.lock().unwrap().push(phase.to_string());
         }
     };
-    let spread = ImageSubset::Spread { size: 10, seed: 4 };
+    let spread = ImageSubset::Spread { size: 10 };
     let mut state = start.clone();
     let out = s
         .run(
@@ -760,7 +759,7 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
     assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
     assert_report_shape(s, &out);
     assert_eq!(out.subset, choice.images);
-    assert_eq!(out.spread_units, Some(choice.spread_units));
+    assert_eq!(out.weakly_linked, Some(choice.weakly_linked));
     assert_eq!(phases.lock().unwrap()[0], "choose the image subset");
     assert_eq!(phases.lock().unwrap().len(), 4);
 
@@ -771,7 +770,7 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
         .run(&mut named, &given, &Default::default(), &Progress::none())
         .unwrap();
     assert_eq!(state, named);
-    assert_eq!(again.spread_units, None);
+    assert_eq!(again.weakly_linked, None);
 
     // A cancel during the choice ends the run with nothing chosen or moved.
     let flag = AtomicBool::new(false);
@@ -790,8 +789,31 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
         )
         .unwrap();
     assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
-    assert!(out.subset.is_empty() && out.spread_units.is_none() && out.passes.is_none());
+    assert!(out.subset.is_empty() && out.weakly_linked.is_none() && out.passes.is_none());
     assert_eq!(state, start);
+}
+
+#[test]
+fn a_spread_subset_of_three_images_shares_enough_points_to_be_adjusted() {
+    // The seoul bull's ends see few points in common, and three images chosen
+    // for what each sees alone share three.
+    let s = scene(SEOUL_BULL);
+    for seed in 0..12 {
+        let mut state = s.perturbed(seed, 0.2, 0.005);
+        let out = s
+            .run(
+                &mut state,
+                &ImageSubset::Spread { size: 3 },
+                &Default::default(),
+                &Progress::none(),
+            )
+            .unwrap();
+        assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed, "start {seed}");
+        assert_eq!(out.subset.len(), 3);
+        let shared: std::collections::BTreeSet<u32> =
+            (out.subset_observations.iter().map(|&o| s.obs_pt[o])).collect();
+        assert!(shared.len() >= 48, "start {seed}: {} points", shared.len());
+    }
 }
 
 #[test]
@@ -930,7 +952,7 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     for subset in [
         ImageSubset::Images(vec![3]),
         ImageSubset::Random { size: 1, seed: 0 },
-        ImageSubset::Spread { size: 1, seed: 0 },
+        ImageSubset::Spread { size: 1 },
     ] {
         let mut state = start.clone();
         let e = s.run(&mut state, &subset, &Default::default(), &Progress::none());
