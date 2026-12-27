@@ -250,8 +250,9 @@ operation is building. The look is in a phase of its own, `find the SIFT index`.
 
 **Features of another tool are not extracted.** Where the reconstruction records another
 feature tool than `sfmtool`, or settings that no `.sift` file is written from any more,
-the images without a file are left out of the index. A warning says how many, and names
-the command that extracts them. The reconstruction's record is not changed. Where no
+the images without a file are left out of the index. A warning says how many and why, and
+for `colmap` and `opencv` names the command that extracts them. The reconstruction's
+record is not changed. Where no
 image has a file, the answer is `NoFeatures`.
 
 **A workspace that cannot be written** answers `NotWritable`, with a warning that names

@@ -20,6 +20,26 @@ use crate::progress::{Event, Level};
 /// features takes hundredths of a second for each.
 const SIZE: (u32, u32) = (96, 72);
 
+/// How long a test whose requests wait for each other may take before it is
+/// taken to hang, far above the second it needs.
+const HANG: Duration = Duration::from_secs(120);
+
+/// Run `test`, which waits for another request or for a cancel, on a thread of
+/// its own, so that a wait that never ends is a failure.
+fn ends(test: impl FnOnce() + Send + 'static) {
+    let (done, ended) = mpsc::channel();
+    let running = std::thread::spawn(move || {
+        test();
+        let _ = done.send(());
+    });
+    if ended.recv_timeout(HANG) == Err(mpsc::RecvTimeoutError::Timeout) {
+        panic!("a request still waits after {HANG:?}");
+    }
+    if let Err(panicked) = running.join() {
+        std::panic::resume_unwind(panicked);
+    }
+}
+
 /// A reconstruction of `count` images that records the `sfmtool` feature tool,
 /// its photographs written in a directory of its own, which is its workspace.
 /// Each photograph is noise of its own, so it has features of its own.
@@ -261,37 +281,39 @@ fn a_cache_that_may_not_build_writes_nothing_and_says_why() {
 /// extracts the rest alone.
 #[test]
 fn a_request_cancelled_while_it_extracts_is_taken_up_by_the_next() {
-    let (_dir, recon) = scene(3);
-    let cache = cache_of(&recon);
-    let (flag, started) = (AtomicBool::new(false), AtomicBool::new(false));
-    let sink = |event: Event<'_>| match event {
-        // Every photograph but the first to start waits here for the cancel.
-        Event::Status { text } if text.starts_with("Extracting") => {
-            if started.swap(true, Ordering::SeqCst) {
-                while !flag.load(Ordering::SeqCst) {
-                    std::thread::yield_now();
+    ends(|| {
+        let (_dir, recon) = scene(3);
+        let cache = cache_of(&recon);
+        let (flag, started) = (AtomicBool::new(false), AtomicBool::new(false));
+        let sink = |event: Event<'_>| match event {
+            // Every photograph but the first to start waits here for the cancel.
+            Event::Status { text } if text.starts_with("Extracting") => {
+                if started.swap(true, Ordering::SeqCst) {
+                    while !flag.load(Ordering::SeqCst) {
+                        std::thread::yield_now();
+                    }
                 }
             }
-        }
-        Event::Count {
-            done: 1,
-            unit: "image",
-            ..
-        } => {
-            flag.store(started.load(Ordering::SeqCst), Ordering::SeqCst);
-        }
-        _ => {}
-    };
-    let answer = cache.sift_index(&recon, &Progress::to(&sink).cancelled_by(&flag));
-    assert_eq!(failure(answer), WorkspaceCacheError::Cancelled);
-    let (features, indexes) = features_and_indexes(&recon);
-    assert_eq!((features.len(), indexes), (1, 0));
-    assert_eq!(written(&recon).len(), 1, "a partial file is left");
+            Event::Count {
+                done: 1,
+                unit: "image",
+                ..
+            } => {
+                flag.store(started.load(Ordering::SeqCst), Ordering::SeqCst);
+            }
+            _ => {}
+        };
+        let answer = cache.sift_index(&recon, &Progress::to(&sink).cancelled_by(&flag));
+        assert_eq!(failure(answer), WorkspaceCacheError::Cancelled);
+        let (features, indexes) = features_and_indexes(&recon);
+        assert_eq!((features.len(), indexes), (1, 0));
+        assert_eq!(written(&recon).len(), 1, "a partial file is left");
 
-    let (answer, reported) = request(&cache, &recon);
-    assert_eq!(present(answer).source().keypoints.len(), 3);
-    let extracted = |status: &&String| status.starts_with("Extracting");
-    assert_eq!(reported.statuses.iter().filter(extracted).count(), 2);
+        let (answer, reported) = request(&cache, &recon);
+        assert_eq!(present(answer).source().keypoints.len(), 3);
+        let extracted = |status: &&String| status.starts_with("Extracting");
+        assert_eq!(reported.statuses.iter().filter(extracted).count(), 2);
+    });
 }
 
 #[test]
@@ -366,46 +388,52 @@ fn two_requests(
 
 #[test]
 fn two_requests_for_one_missing_index_build_it_once() {
-    let (_dir, recon) = scene(2);
-    let cache = cache_of(&recon);
-    let [(first, _), (second, waited)] = two_requests(&cache, &recon, false);
-    assert_eq!(waited.phases, ["find the SIFT index"]);
-    assert_eq!(waited.statuses.last().unwrap(), "");
-    let (first, second) = (present(first), present(second));
-    assert!(Arc::ptr_eq(&first.index().forest, &second.index().forest));
+    ends(|| {
+        let (_dir, recon) = scene(2);
+        let cache = cache_of(&recon);
+        let [(first, _), (second, waited)] = two_requests(&cache, &recon, false);
+        assert_eq!(waited.phases, ["find the SIFT index"]);
+        assert_eq!(waited.statuses.last().unwrap(), "");
+        let (first, second) = (present(first), present(second));
+        assert!(Arc::ptr_eq(&first.index().forest, &second.index().forest));
+    });
 }
 
 #[test]
 fn a_waiting_request_builds_when_the_first_is_cancelled() {
-    let (_dir, recon) = scene(2);
-    let cache = cache_of(&recon);
-    let [(first, _), (second, waited)] = two_requests(&cache, &recon, true);
-    assert_eq!(failure(first), WorkspaceCacheError::Cancelled);
-    present(second);
-    assert_eq!(waited.phases.last().unwrap(), BUILD_SIFT_INDEX_PHASE);
+    ends(|| {
+        let (_dir, recon) = scene(2);
+        let cache = cache_of(&recon);
+        let [(first, _), (second, waited)] = two_requests(&cache, &recon, true);
+        assert_eq!(failure(first), WorkspaceCacheError::Cancelled);
+        present(second);
+        assert_eq!(waited.phases.last().unwrap(), BUILD_SIFT_INDEX_PHASE);
+    });
 }
 
 /// A request that waits stops when its own caller cancels it, and a look does
 /// not wait.
 #[test]
 fn a_request_that_waits_can_be_cancelled_and_a_look_does_not_wait() {
-    let (_dir, recon) = scene(1);
-    let cache = cache_of(&recon);
-    let _building = (cache.shared.sift_indexes)
-        .start_building(&Progress::none())
-        .unwrap();
-    let look = cache.look_for_sift_index(&recon, &Progress::none());
-    assert_eq!(look.found.unwrap().err(), Some(SiftIndexAbsent::NoFeatures));
+    ends(|| {
+        let (_dir, recon) = scene(1);
+        let cache = cache_of(&recon);
+        let _building = (cache.shared.sift_indexes)
+            .start_building(&Progress::none())
+            .unwrap();
+        let look = cache.look_for_sift_index(&recon, &Progress::none());
+        assert_eq!(look.found.unwrap().err(), Some(SiftIndexAbsent::NoFeatures));
 
-    let flag = AtomicBool::new(false);
-    let sink = |event: Event<'_>| {
-        if matches!(event, Event::Status { text } if text.starts_with("Waiting")) {
-            flag.store(true, Ordering::SeqCst);
-        }
-    };
-    let answer = cache.sift_index(&recon, &Progress::to(&sink).cancelled_by(&flag));
-    assert_eq!(failure(answer), WorkspaceCacheError::Cancelled);
-    assert!(written(&recon).is_empty());
+        let flag = AtomicBool::new(false);
+        let sink = |event: Event<'_>| {
+            if matches!(event, Event::Status { text } if text.starts_with("Waiting")) {
+                flag.store(true, Ordering::SeqCst);
+            }
+        };
+        let answer = cache.sift_index(&recon, &Progress::to(&sink).cancelled_by(&flag));
+        assert_eq!(failure(answer), WorkspaceCacheError::Cancelled);
+        assert!(written(&recon).is_empty());
+    });
 }
 
 /// A reconstruction whose features this library cannot extract gets the index of

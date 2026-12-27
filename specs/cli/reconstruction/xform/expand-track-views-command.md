@@ -107,10 +107,10 @@ features can so take much longer than the step itself.
 
 `sift_index.enabled=off` builds nothing and opens no index file, for a workspace that
 must stay as it is. Features that another tool than `sfmtool` extracts are not extracted:
-the step prints a warning that names `sfm sift --extract`. Where there is then no index,
-or the workspace cannot be written, the step asks the geometry alone and its outcome line
-says why the index was not asked. With `geometry.enabled=off` as well, it then asks no
-source and adds nothing.
+the step prints a warning, which for `colmap` and `opencv` names `sfm sift --extract`.
+Where there is then no index, or the workspace cannot be written, the step asks the
+geometry alone and its outcome line says why the index was not asked. With
+`geometry.enabled=off` as well, it then asks no source and adds nothing.
 
 A reconstruction the op refuses, as one with no posed image is too, is a usage
 error with the refusal's sentence: `sfm xform` exits with status 2 and writes

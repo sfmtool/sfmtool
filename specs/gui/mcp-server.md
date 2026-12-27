@@ -6146,9 +6146,9 @@ the op is an argument of the tool with no change here.
 
 Both sources are on by default, so a call that names neither asks the node's SIFT
 index as well as the geometry. The index is the one the workspace has of the node's
-images ([sift-index.md](sift-index.md)); the tool builds none. Where there is none, the
-run asks the geometry alone and its sentence says the index
-was not asked and why. A call with both `"geometry": { "enabled": false }` and
+images ([sift-index.md](sift-index.md)), which the run builds where it is missing. Where
+it cannot, as with features of another tool than `sfmtool` and no `.sift` file, the run
+asks the geometry alone and its sentence says the index was not asked and why. A call with both `"geometry": { "enabled": false }` and
 `"sift_index": { "enabled": false }` leaves no source on and is refused.
 
 **A refusal of a setting names it by its path**, at the parse, so `sfm
