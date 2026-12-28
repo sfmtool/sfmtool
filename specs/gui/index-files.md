@@ -260,8 +260,8 @@ records another one (`colmap`, `opencv`, or `none`, which `SfmrReconstruction::d
 sphere records), a step uses the `.sift` files that tool made, where they are there, and
 builds the index and the cluster patches from them. Images without one are left out, with
 a warning. Where no image has one, a step that needs the features fails, naming the tool
-(§ "Naming the first missing step"), and a person does one of two things: extracts them
-with that tool, outside the viewer, or switches the node to `sfmtool`.
+(§ "Naming the first missing step"), and a person makes that tool's files outside
+the viewer, where a command does that, or switches the node to `sfmtool`.
 
 *Switch SIFT Extraction to sfmtool* is that switch, an edit of its own in the
 reconstruction row's menu ([scene-graph.md](scene-graph.md) § "Context menus"), drawn only
@@ -308,8 +308,12 @@ and the run could extract none, what it says ends on the reason and what a perso
   xform` say the same: *"No image has a .sift file of the feature tool 'colmap', which the
   reconstruction records, and only sfmtool's features are extracted here. Extract them
   with that tool, as `sfm sift --extract` does in a workspace that names it, or use Switch
-  SIFT Extraction to sfmtool in SfM Explorer."* Where the observations are feature
-  indexes, which the switch is refused for, it ends after the first of the two.
+  SIFT Extraction to sfmtool in SfM Explorer."* For `opencv` it says the same. For
+  `sfmtool-undistort`, whose files only `sfm undistort` writes, the last sentence is *"Run
+  `sfm undistort` again to write them, or use Switch SIFT Extraction to sfmtool in SfM
+  Explorer."* For any other tool, `none` included, it names no command: *"Use Switch SIFT
+  Extraction to sfmtool in SfM Explorer."* Where the observations are feature indexes,
+  which the switch is refused for, the switch is left out.
 - **There is nothing to extract from**, or the settings are version 1 ones
   (`AppState::sift_files_remedy`): a node with no images, one whose workspace directory is
   not there, which comes before the tool, and the version 1 sentence of § "Switching the

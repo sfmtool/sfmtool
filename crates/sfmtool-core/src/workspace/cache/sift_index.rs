@@ -698,6 +698,15 @@ pub(super) fn images_without_features(recon: &SfmrReconstruction) -> Vec<usize> 
         .collect()
 }
 
+/// Whether `sfm sift --extract` extracts the features of `tool`, a feature tool
+/// other than `sfmtool`. It does not for `sfmtool-undistort`, whose files only
+/// `sfm undistort` writes, nor for `none`.
+pub(super) fn extracted_by_command(tool: &str) -> bool {
+    [COLMAP_TOOL, OPENCV_TOOL]
+        .iter()
+        .any(|other| tool.eq_ignore_ascii_case(other))
+}
+
 /// How the `.sift` files of `recon` are extracted, by what it records, or why
 /// they cannot be here.
 fn extraction_of(recon: &SfmrReconstruction) -> Result<BuildSiftFilesOptions, String> {
@@ -705,11 +714,7 @@ fn extraction_of(recon: &SfmrReconstruction) -> Result<BuildSiftFilesOptions, St
     let tool = &contents.feature_tool;
     if !tool.eq_ignore_ascii_case(SFMTOOL_FEATURE_TOOL) {
         let mut why = format!("the reconstruction records the feature tool '{tool}'");
-        let by_command = [COLMAP_TOOL, OPENCV_TOOL];
-        if by_command
-            .iter()
-            .any(|other| tool.eq_ignore_ascii_case(other))
-        {
+        if extracted_by_command(tool) {
             why.push_str("; `sfm sift --extract` extracts with the workspace's settings");
         }
         return Err(why);

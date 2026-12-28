@@ -5539,7 +5539,7 @@ The reconstruction row's `Switch SIFT Extraction to sfmtool`
 `sfmtool` feature tool, with its default options and their folder, in the workspace
 definition the node holds, as its next version. It extracts nothing and writes no file,
 and `undo` puts the old definition back. A step that needs the features of a node of
-another tool fails until they have been extracted with that tool or this one is called. It
+another tool fails until that tool's `.sift` files are there or this one is called. It
 runs on the GUI thread and replies with the version and its `report`. It refuses a busy
 node, a node that records `sfmtool` already and a node whose observations are `.sift`
 feature indexes.

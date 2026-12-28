@@ -498,8 +498,7 @@ fn a_node_of_another_tool_without_features_fails_the_run() {
         why,
         "Resect image of run_a refused: no image has a .sift file of the feature tool 'none', \
          which the reconstruction records, and only sfmtool's features are extracted here. \
-         Extract them with that tool, as `sfm sift --extract` does in a workspace that names it, \
-         or use Switch SIFT Extraction to sfmtool in SfM Explorer"
+         Use Switch SIFT Extraction to sfmtool in SfM Explorer"
     );
     assert_eq!(state.scene[0].history.versions().len(), 1);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);

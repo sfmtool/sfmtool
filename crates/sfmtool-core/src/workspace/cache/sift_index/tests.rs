@@ -468,20 +468,33 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
     wrong["octave_layers"] = "three".into();
     let wrong = with("sfmtool", wrong);
     let undistort = with("sfmtool-undistort", sift_options);
+    let error = |tool: &str, observations_index_them| WorkspaceCacheError::FeaturesOfAnotherTool {
+        tool: tool.into(),
+        observations_index_them,
+    };
+    // The switch is refused where the observations are feature indexes, so the
+    // sentence names it only where they are not. Only the tools `sfm sift
+    // --extract` runs are extracted with it.
+    let extract = ". Extract them with that tool, as `sfm sift --extract` does in a workspace \
+                   that names it";
+    let undistort_again = ". Run `sfm undistort` again to write them";
+    for (tool, remake, or_use) in [
+        ("colmap", extract, ", or use"),
+        ("opencv", extract, ", or use"),
+        ("sfmtool-undistort", undistort_again, ", or use"),
+        ("none", "", ". Use"),
+    ] {
+        let start = format!(
+            "no image has a .sift file of the feature tool '{tool}', which the reconstruction \
+             records, and only sfmtool's features are extracted here{remake}"
+        );
+        assert_eq!(error(tool, true).to_string(), start);
+        let with_switch = format!("{start}{or_use} {SWITCH_SIFT_EXTRACTION} in SfM Explorer");
+        assert_eq!(error(tool, false).to_string(), with_switch);
+    }
+    // The observations of these are feature indexes.
     for (recon, tool) in [(&colmap, "colmap"), (&undistort, "sfmtool-undistort")] {
-        // The switch is refused where the observations are feature indexes, as
-        // here, so the sentence names it only where they are not.
-        let error = |observations_index_them| WorkspaceCacheError::FeaturesOfAnotherTool {
-            tool: tool.into(),
-            observations_index_them,
-        };
-        for indexes in [true, false] {
-            let said = error(indexes).to_string();
-            assert!(said.contains(&format!("'{tool}'")), "{said}");
-            assert!(said.contains("`sfm sift --extract`"), "{said}");
-            assert_eq!(said.contains(SWITCH_SIFT_EXTRACTION), !indexes, "{said}");
-        }
-        let error = error(true);
+        let error = error(tool, true);
         let (cache, none) = (cache_of(recon), Progress::none());
         assert_eq!(failure(cache.sift_index(recon, &none)), error);
         assert_eq!(cache.cluster_patches(recon, &none).err(), Some(error));

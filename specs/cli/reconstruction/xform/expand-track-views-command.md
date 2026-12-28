@@ -111,8 +111,10 @@ must stay as it is.
 **Features that another tool than `sfmtool` extracts are not extracted.** For an input that
 records such a tool, `colmap` or `opencv` for example, the step uses the `.sift` files the
 tool made. An input with none of them fails the step, status 1, with a message that
-names the tool and says how to get the features: with that tool, as `sfm sift --extract`
-does in a workspace that names it, or by SfM Explorer's *Switch SIFT Extraction to sfmtool*.
+names the tool and says how to get the features. For `colmap` and `opencv` that is with that
+tool, as `sfm sift --extract` does in a workspace that names it; for `sfmtool-undistort`, by
+running `sfm undistort` again; for any other tool it names no command. For each of them it
+also names SfM Explorer's *Switch SIFT Extraction to sfmtool*.
 With `sift_index.enabled=off` the step needs none and runs. Where only some images have a
 file, the step prints a warning and uses those.
 

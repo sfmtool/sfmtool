@@ -26,7 +26,7 @@ use crate::features::sift::BuildSiftFilesError;
 use crate::geometry::RigidTransform;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
-use crate::workspace::WorkspaceConfigError;
+use crate::workspace::{WorkspaceConfigError, UNDISTORT_TOOL};
 use crate::SfmrReconstruction;
 
 mod cluster_patches;
@@ -36,7 +36,7 @@ use cluster_patches::ClusterPatchesFiles;
 pub use cluster_patches::{
     ClusterPatchesLook, BUILD_CLUSTER_PATCHES_PHASE, FIND_CLUSTER_PATCHES_PHASE,
 };
-use sift_index::SiftIndexes;
+use sift_index::{extracted_by_command, SiftIndexes};
 pub use sift_index::{
     OpenSiftIndex, SiftIndexError, SiftIndexLook, BUILD_SIFT_FEATURES_PHASE,
     BUILD_SIFT_INDEX_PHASE, FIND_SIFT_INDEX_PHASE,
@@ -261,14 +261,28 @@ impl std::fmt::Display for WorkspaceCacheError {
                 write!(
                     f,
                     "no image has a .sift file of the feature tool '{tool}', which the \
-                     reconstruction records, and only sfmtool's features are extracted here. \
-                     Extract them with that tool, as `sfm sift --extract` does in a workspace \
-                     that names it"
+                     reconstruction records, and only sfmtool's features are extracted here"
                 )?;
-                if !observations_index_them {
-                    write!(f, ", or use {SWITCH_SIFT_EXTRACTION} in SfM Explorer")?;
+                let remake = if extracted_by_command(tool) {
+                    Some(
+                        "Extract them with that tool, as `sfm sift --extract` does in a \
+                         workspace that names it",
+                    )
+                } else if tool.eq_ignore_ascii_case(UNDISTORT_TOOL) {
+                    Some("Run `sfm undistort` again to write them")
+                } else {
+                    None
+                };
+                // The switch is refused where the observations index the files.
+                match (remake, observations_index_them) {
+                    (Some(remake), false) => write!(
+                        f,
+                        ". {remake}, or use {SWITCH_SIFT_EXTRACTION} in SfM Explorer"
+                    ),
+                    (Some(remake), true) => write!(f, ". {remake}"),
+                    (None, false) => write!(f, ". Use {SWITCH_SIFT_EXTRACTION} in SfM Explorer"),
+                    (None, true) => Ok(()),
                 }
-                Ok(())
             }
             Self::SiftFiles(error) => write!(f, "{error}"),
             Self::BuildSiftIndex(error) => write!(f, "{error}"),

@@ -1442,7 +1442,8 @@ is an [open question](#open-questions):
   and `switch_sift_extraction_to_sfmtool` in MCP
   ([gui/index-files.md](../gui/index-files.md#switching-the-sift-extraction)). No step
   switches the tool, and one that needs features that the other tool has not extracted
-  fails, naming the tool, the extraction with it and the switch.
+  fails, naming the tool, the command that makes its files where there is one, and the
+  switch.
 - **Preparing in advance.** A person could start the builds and work on while
   they ran. Without the entries the first step that needs the index waits for it.
 - **Opening and closing a file by hand.** Nobody opens or closes the SIFT index. The

@@ -323,12 +323,19 @@ operation is building. The look is in a phase of its own, `find the SIFT index`.
 
 **Features of another tool are not extracted.** Where the reconstruction records another
 feature tool than `sfmtool`, a request uses the `.sift` files that tool made. Where no
-image has one, it fails with `FeaturesOfAnotherTool`, whose message names the tool and the
-two ways on: to extract them with that tool, as `sfm sift --extract` does in a workspace
-that names it, or SfM Explorer's *Switch SIFT Extraction to sfmtool*
-([gui/index-files.md](../../gui/index-files.md#switching-the-sift-extraction)). The second
-is left out where the observations are feature indexes into that tool's files. A request
-never changes what the reconstruction records.
+image has one, it fails with `FeaturesOfAnotherTool`, whose message names the tool and what
+a person can do:
+
+- Get that tool's files. For `colmap` and `opencv` the message says to extract them with
+  that tool, as `sfm sift --extract` does in a workspace that names it. For
+  `sfmtool-undistort` it says to run `sfm undistort` again, the only command that writes
+  those files. For any other tool, `none` included, it names no command.
+- Use SfM Explorer's *Switch SIFT Extraction to sfmtool*
+  ([gui/index-files.md](../../gui/index-files.md#switching-the-sift-extraction)), for every
+  tool. This is left out where the observations are feature indexes into that tool's files,
+  since the switch is refused there.
+
+A request never changes what the reconstruction records.
 
 **Images are left out** of the index where they have no file and others do, for another
 tool, and where the record holds `sfmtool` settings that no `.sift` file is written from
@@ -540,7 +547,8 @@ on one to three generated photographs of 96 x 72 pixels:
 - Two requests at once build once. The one that waits builds where the first was
   cancelled, and can be cancelled itself, and a look does not wait.
 - Features of another tool are not extracted: the files that are there are used, with a
-  warning of the images without one, and with none both requests fail, naming the tool.
+  warning of the images without one, and with none both requests fail, naming the tool
+  and what a person can do for that tool.
   Features of old settings are not extracted either and are warned of.
 - A missing photograph fails the request with nothing extracted, and a workspace that
   cannot be written is `NotWritable` with a warning.

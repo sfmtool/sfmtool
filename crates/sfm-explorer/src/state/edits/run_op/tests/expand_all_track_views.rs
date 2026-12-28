@@ -338,11 +338,12 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     assert!(entry.failed, "{}", entry.text);
     for said in [
         "no image has a .sift file of the feature tool 'none'",
-        "`sfm sift --extract`",
         crate::sift_files::SWITCH_SIFT_EXTRACTION,
     ] {
         assert!(entry.text.contains(said), "{}", entry.text);
     }
+    // No command extracts for `none`.
+    assert!(!entry.text.contains("sfm sift"), "{}", entry.text);
     assert_eq!(versions(&state), before);
 
     let mut recon = state.node(id).expect("loaded").recon().clone();

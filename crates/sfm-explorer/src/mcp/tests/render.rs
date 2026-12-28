@@ -1620,7 +1620,8 @@ fn a_search_that_cannot_have_an_index_fails_and_get_bench_names_no_path() {
         error.contains("No image has a .sift file of the feature tool 'none'"),
         "{error}"
     );
-    assert!(error.contains("`sfm sift --extract`"), "{error}");
+    // No command extracts for `none`.
+    assert!(!error.contains("sfm sift"), "{error}");
     assert!(
         error.contains(crate::sift_files::SWITCH_SIFT_EXTRACTION),
         "{error}"
