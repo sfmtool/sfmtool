@@ -335,7 +335,7 @@ pub(crate) fn edge_decimals(edges: &[f64]) -> usize {
 
 /// An edge or tick: `0` for a value that rounds to zero, and a negative one
 /// with the minus the panel's other numbers print (U+2212).
-fn edge_text(value: f64, decimals: usize) -> String {
+pub(crate) fn edge_text(value: f64, decimals: usize) -> String {
     let text = format!("{:.decimals$}", value.abs());
     if text.chars().all(|c| c == '0' || c == '.') {
         "0".to_string()

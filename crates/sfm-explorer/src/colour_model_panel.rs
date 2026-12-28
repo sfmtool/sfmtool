@@ -7,8 +7,11 @@
 //!
 //! - this file — the panel's state, its header, the *Images* section and what
 //!   the pointer did, which `dock.rs` applies.
+//! - [`cameras`] — the *Cameras* section: each camera's vignetting and
+//!   response, plotted.
 //! - [`figures`] — the numbers: each image's record, the connected sets and
-//!   their histograms, which the MCP tools report too.
+//!   their histograms, and each camera's curves, which the MCP tools report
+//!   too.
 //!
 //! The histograms are [`crate::histogram`]'s, and the table sorts by the rule
 //! of [`crate::table_sort`].
@@ -25,12 +28,13 @@ use crate::table_sort::{
     paint_sort_triangle, sort_name, SortRule, TableSort, SORT_TRIANGLE_HALF_WIDTH,
 };
 
+mod cameras;
 pub(crate) mod figures;
 
 #[cfg(test)]
 mod tests;
 
-use figures::{ConnectedSet, ImageFigures, COMPONENTS};
+use figures::{CameraFigures, ConnectedSet, ImageFigures, COMPONENTS};
 
 /// The height of a row and of the headings.
 const ROW_HEIGHT: f32 = 20.0;
@@ -209,15 +213,18 @@ struct View {
     images: Vec<ImageFigures>,
     /// The connected sets, the largest first.
     sets: Vec<ConnectedSet>,
+    cameras: Vec<CameraFigures>,
 }
 
 impl View {
     fn of(node: &SceneNode) -> Self {
-        let images = figures::image_figures(&node.recon().image_set.colour_model_in_step());
+        let model = node.recon().image_set.colour_model_in_step();
+        let images = figures::image_figures(&model);
         Self {
             node: node.id,
             document: node.history.current_version().document_serial,
             sets: figures::connected_sets(&images),
+            cameras: figures::camera_figures(&model),
             images,
         }
     }
@@ -276,15 +283,21 @@ impl View {
 }
 
 /// What the pointer did in the panel this frame, for the dock to apply. Each
-/// image is an index into the shown reconstruction's.
+/// image and each camera is an index into the shown reconstruction's.
 #[derive(Debug, Default)]
 pub(crate) struct ColourModelResponse {
     /// The image a clicked row shows, or a clicked bin gives.
     pub(crate) select_image: Option<usize>,
-    /// Which of rule G1's clicks `select_image` was made with.
+    /// The camera whose title was clicked.
+    pub(crate) select_camera: Option<usize>,
+    /// Which of rule G1's clicks `select_image` or `select_camera` was made
+    /// with.
     pub(crate) click: Click,
     /// The image whose row was double-clicked without Ctrl held.
     pub(crate) request_camera_view: Option<usize>,
+    /// The camera whose title was double-clicked without Ctrl held, whose
+    /// images are to be framed in the 3D view.
+    pub(crate) zoom_to_camera: Option<usize>,
     /// The image of the row under the pointer, or the one a click on the bin
     /// under it would select.
     pub(crate) hovered_image: Option<usize>,
@@ -332,13 +345,15 @@ impl ColourModelPanel {
     }
 
     /// Show the colour model of `node`, with the bins and rows of its images
-    /// `highlight` marked. `menu` gives the node's image menu, and is asked
-    /// only while a row's menu is up.
+    /// `highlight` marked and the title of `selected_camera` drawn as selected.
+    /// `menu` gives the node's image menu, and is asked only while a row's menu
+    /// is up.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         node: &SceneNode,
         highlight: Highlight,
+        selected_camera: Option<usize>,
         menu: &dyn Fn() -> Option<ImageMenu>,
     ) -> ColourModelResponse {
         let panel = ui.available_rect_before_wrap();
@@ -376,6 +391,7 @@ impl ColourModelPanel {
                     node,
                     &view,
                     highlight,
+                    selected_camera,
                     scrolled,
                     menu,
                     &mut response,
@@ -394,8 +410,8 @@ impl ColourModelPanel {
         response
     }
 
-    /// The header and the *Images* section, the table's columns `scrolled`
-    /// sideways; the width of the table, or zero with none on show.
+    /// The header and the *Images* and *Cameras* sections, the table's columns
+    /// `scrolled` sideways; the width of the table, or zero with none on show.
     #[allow(clippy::too_many_arguments)]
     fn show_contents(
         &mut self,
@@ -403,6 +419,7 @@ impl ColourModelPanel {
         node: &SceneNode,
         view: &View,
         highlight: Highlight,
+        selected_camera: Option<usize>,
         scrolled: f32,
         menu: &dyn Fn() -> Option<ImageMenu>,
         response: &mut ColourModelResponse,
@@ -410,7 +427,7 @@ impl ColourModelPanel {
         if !show_header(ui, node, view) {
             return 0.0;
         }
-        egui::CollapsingHeader::new("Images")
+        let table_width = egui::CollapsingHeader::new("Images")
             .id_salt("colour_model_images")
             .default_open(true)
             .show_unindented(ui, |ui| {
@@ -424,7 +441,14 @@ impl ColourModelPanel {
                 self.show_table(ui, node, view, highlight, scrolled, menu, response)
             })
             .body_returned
-            .unwrap_or(0.0)
+            .unwrap_or(0.0);
+        egui::CollapsingHeader::new("Cameras")
+            .id_salt("colour_model_cameras")
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                cameras::show_cameras(ui, node, &view.cameras, selected_camera, response);
+            });
+        table_width
     }
 
     /// The four histograms of one connected set, under a chooser of the set

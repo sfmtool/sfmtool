@@ -1148,6 +1148,102 @@ fn the_colour_model_panels_gestures_go_through_the_shared_paths() {
     assert_eq!(images.len(), 4);
 }
 
+/// A click on a camera's title in the Colour Model tab selects the camera and
+/// a double-click frames its images in the 3D view, as in the Scene tree. The
+/// title of the selected camera is drawn as selected and no other is. The
+/// pointer over a title clears the hover another panel left, and a Ctrl-click
+/// clears the selection.
+#[test]
+fn the_colour_model_tabs_camera_titles_select_and_frame() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+    let mut recon = calibrated_demo().clone();
+    let camera = recon.image_set.cameras[0].clone();
+    recon.image_set.cameras.push(camera);
+    recon.image_set.images[4].camera_index = 1;
+    let images: Vec<Option<usize>> = (0..recon.image_set.images.len()).map(Some).collect();
+    let model = recon.colour_model().rearranged(&images, &[Some(0), None]);
+    recon.set_colour_model(model.unwrap()).unwrap();
+    let (mut state, id) = colour_state_of(recon);
+
+    let mut panels = Panels::default();
+    panels.ctx.enable_accesskit();
+    panels.viewer_3d.panel_size = [640, 480];
+    let mut time = 0.0;
+    let mut frame = |state: &mut AppState, events: Vec<egui::Event>| {
+        time += 0.02;
+        let input = egui::RawInput {
+            time: Some(time),
+            events,
+            ..frame_input()
+        };
+        let mut track_view = TrackView::new();
+        panels.output(state, &mut track_view, input, |tabs, ui| {
+            tabs.show_colour_model(ui);
+        })
+    };
+    // Each title's middle, and whether it is drawn as selected.
+    let titles = |output: &egui::FullOutput| -> Vec<(egui::Pos2, bool)> {
+        let update = output.platform_output.accesskit_update.as_ref();
+        let nodes = update.expect("AccessKit is on").nodes.iter();
+        let title = nodes.filter(|(_, node)| {
+            node.label()
+                .is_some_and(|label| label.starts_with("Camera #"))
+        });
+        title
+            .map(|(_, node)| {
+                let at = node.bounds().expect("a title has a rectangle");
+                let middle = egui::vec2((at.x0 + at.x1) as f32, (at.y0 + at.y1) as f32) / 2.0;
+                (
+                    middle.to_pos2(),
+                    node.toggled() == Some(egui::accesskit::Toggled::True),
+                )
+            })
+            .collect()
+    };
+    let selected = |output: &egui::FullOutput| -> Vec<bool> {
+        titles(output).into_iter().map(|(_, on)| on).collect()
+    };
+    frame(&mut state, Vec::new());
+    let output = frame(&mut state, Vec::new());
+    assert_eq!(selected(&output), [false, false]);
+    let at = titles(&output)[1].0;
+    let press = |pressed, modifiers| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers,
+    };
+
+    state.own_hover(Some(ImageRef::new(id, 0)), None);
+    frame(&mut state, vec![egui::Event::PointerMoved(at)]);
+    assert_eq!(state.hovered_image, None);
+    let plain = egui::Modifiers::default();
+    let framed = |state: &AppState| {
+        let entries = state.action_log.entries();
+        entries
+            .filter(|entry| entry.text == "Framed camera #1 of demo")
+            .count()
+    };
+    for (clicks, framings) in [(1, 0), (2, 1)] {
+        for pressed in [true, false] {
+            frame(&mut state, vec![press(pressed, plain)]);
+        }
+        assert_eq!(state.selected_camera, Some(CameraRef::new(id, 1)));
+        assert_eq!(framed(&state), framings, "after {clicks} clicks");
+    }
+    let output = frame(&mut state, Vec::new());
+    assert_eq!(selected(&output), [false, true]);
+
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    frame(&mut state, vec![egui::Event::ModifiersChanged(ctrl)]);
+    for pressed in [true, false] {
+        frame(&mut state, vec![press(pressed, ctrl)]);
+    }
+    assert_eq!(state.selected_camera, None);
+    let output = frame(&mut state, Vec::new());
+    assert_eq!(selected(&output), [false, false]);
+}
+
 /// The images whose bins and rows a panel marks are the selected and the
 /// hovered one of the reconstruction asked for, and none of another's.
 #[test]

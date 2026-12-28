@@ -9,7 +9,9 @@
 use serde_json::{json, Map, Value};
 
 use super::{read::MAX_LIMIT, JsonReply};
-use crate::colour_model_panel::figures::{connected_sets, image_figures, COMPONENTS};
+use crate::colour_model_panel::figures::{
+    camera_figures, connected_sets, image_figures, COMPONENTS,
+};
 use crate::state::AppState;
 
 /// The key of each of [`COMPONENTS`]' histograms.
@@ -53,17 +55,15 @@ pub(super) fn get_colour_model(
                 "point_count": term.point_count,
             })
         });
-    let cameras: Vec<Value> = model
-        .model()
-        .vignetting()
+    let cameras: Vec<Value> = camera_figures(&model)
         .iter()
-        .zip(model.model().response())
         .enumerate()
-        .map(|(index, (vignetting, response))| {
+        .map(|(index, camera)| {
+            let (vignetting, response) = (camera.vignetting, camera.response);
             json!({
                 "camera_intrinsics_index": index,
                 "vignetting": {
-                    "kept": !vignetting.is_zero(),
+                    "kept": camera.vignetting_kept(),
                     "coefficients_rgb": vignetting.coefficients_rgb,
                     "covered_radius": vignetting.covered_radius,
                 },

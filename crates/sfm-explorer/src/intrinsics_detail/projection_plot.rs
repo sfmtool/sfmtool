@@ -53,13 +53,17 @@
 //! observation rug puts one tick at the incidence angle of each observation of
 //! the camera's images, under the current camera.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke};
 use sfmtool_core::camera::refit_intrinsics::spline_domain_deg;
 use sfmtool_core::camera::report;
 use sfmtool_core::camera::CameraIntrinsics;
 
 use super::derived::{ChangeProfile, Derived, ProfileSample};
-use crate::plot::{ticks, Palette, Scale, DASH, SMALL_FONT};
+use crate::plot::{
+    draw_frame, draw_rules, draw_x_axis, draw_zero_line, paint_labels, solid_then_dotted,
+    zero_including_scale, Palette, PlotLabel, Rule, Scale, DASH, LABEL_FONT, LABEL_ROW, SMALL_FONT,
+    Y_MARGIN,
+};
 
 /// Width reserved left of the plots for their y-axis labels.
 const LEFT_GUTTER: f32 = 52.0;
@@ -82,33 +86,15 @@ const RUG_HEIGHT: f32 = 14.0;
 /// Vertical gap between two plots, over and above the lower one's title.
 const PLOT_GAP: f32 = 8.0;
 
-/// Roughly how many ticks each axis aims for before the 1/2/5 ladder rounds
-/// the step to something a person would have chosen.
-const X_TICKS: usize = 8;
-const Y_TICKS: usize = 4;
-
 /// Headroom past the frame's corner angle, so the last sample is not painted
 /// on the plot's own border.
 const X_MARGIN: f64 = 1.05;
-
-/// Headroom above the largest plotted value.
-const Y_MARGIN: f64 = 1.06;
 
 /// Two labelled edge rules closer together than this are one edge rule: on a
 /// square frame with a centred principal point the horizontal and vertical
 /// mid-edges are the same angle, and two rules on one line reading `h edge`
 /// and `v edge` would be a drawing artefact rather than a fact about the lens.
 const EDGE_MERGE_DEG: f64 = 0.1;
-
-/// Font size of the plots' titles and the extrapolated regions' labels.
-const LABEL_FONT: f32 = 10.0;
-
-/// Line height of a row of rule labels.
-const LABEL_ROW: f32 = 13.0;
-
-/// Rows of rule labels the upper plot holds before a label that fits on none
-/// of them is left off, its rule still drawn.
-const LABEL_ROWS: usize = 6;
 
 /// What the plot draws beside the current camera while a proposal with a
 /// fitted camera is open on it.
@@ -144,26 +130,6 @@ struct Curve<'a> {
     /// as a grey edge either side of the blue rather than vanishing under it.
     width: f32,
     band: Color32,
-}
-
-/// A label of the plots, laid out and placed, waiting to be painted after the
-/// curves so none of them runs over it.
-struct PlotLabel {
-    /// Its top-left corner.
-    at: Pos2,
-    galley: std::sync::Arc<egui::Galley>,
-    color: Color32,
-}
-
-/// Paint the plots' labels over everything else in them, each on a plate of
-/// the panel's own colour, so a curve that passes under a label does not cut
-/// through its glyphs.
-fn paint_labels(painter: &egui::Painter, labels: Vec<PlotLabel>, plate: Color32) {
-    for label in labels {
-        let rect = Rect::from_min_size(label.at, label.galley.size()).expand(1.5);
-        painter.rect_filled(rect, 2.0, plate);
-        painter.galley(label.at, label.galley, label.color);
-    }
 }
 
 /// An extrapolated region: where it starts and how it is coloured and named.
@@ -318,9 +284,11 @@ pub(super) fn show_projection_plot(
         scales.push(change_scale(c.change, change_bound, &change_rect));
     }
     for ((plot, y), title) in plots.iter().zip(&scales).zip(&titles) {
-        draw_frame(&painter, plot, y, &palette, title);
+        draw_frame(&painter, plot, y, &palette, title, &format_tick);
     }
-    draw_x_axis(&painter, &plots, &bottom, &x, &palette);
+    draw_x_axis(&painter, &plots, &x, &palette, "θ off-axis", &|value| {
+        format!("{value:.0}°")
+    });
 
     let mut washes = Vec::new();
     match (compare.is_some(), limit) {
@@ -386,11 +354,17 @@ pub(super) fn show_projection_plot(
         label_top += LABEL_ROW;
     }
 
-    labels.extend(draw_markers(
+    let rules: Vec<Rule> = markers
+        .iter()
+        .map(|marker| Rule {
+            at: marker.theta_deg,
+            label: format!("{} {:.1}°", marker.label, marker.theta_deg),
+        })
+        .collect();
+    labels.extend(draw_rules(
         &painter,
-        &markers,
+        &rules,
         &plots,
-        &upper,
         &x,
         &palette,
         label_top + 3.0,
@@ -481,105 +455,6 @@ fn change_scale(change: &ChangeProfile, bound: Option<f64>, plot: &Rect) -> Scal
     zero_including_scale(values, plot)
 }
 
-/// A y range over `values` that always includes zero, padded by the margin.
-fn zero_including_scale(values: impl IntoIterator<Item = f64>, plot: &Rect) -> Scale {
-    let mut lo = 0.0_f64;
-    let mut hi = 0.0_f64;
-    for value in values {
-        if value.is_finite() {
-            lo = lo.min(value);
-            hi = hi.max(value);
-        }
-    }
-    // A model with no distortion collapses to a point; give it a symmetric
-    // range so the zero line lands in the middle rather than on a border.
-    if hi - lo < 1e-9 {
-        lo = -1.0;
-        hi = 1.0;
-    }
-    let pad = (hi - lo) * (Y_MARGIN - 1.0);
-    Scale {
-        lo: lo - pad,
-        hi: hi + pad,
-        screen_lo: plot.bottom(),
-        screen_hi: plot.top(),
-    }
-}
-
-/// Border, horizontal gridlines with their labels, and the y-axis title.
-fn draw_frame(painter: &egui::Painter, plot: &Rect, y: &Scale, palette: &Palette, title: &str) {
-    painter.rect_stroke(
-        *plot,
-        0.0,
-        Stroke::new(1.0, palette.axis),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        Pos2::new(plot.left(), plot.top() - 2.0),
-        Align2::LEFT_BOTTOM,
-        title,
-        FontId::proportional(LABEL_FONT),
-        palette.text,
-    );
-
-    for value in ticks(y.lo, y.hi, Y_TICKS) {
-        let py = y.at(value);
-        if py < plot.top() || py > plot.bottom() {
-            continue;
-        }
-        painter.line_segment(
-            [Pos2::new(plot.left(), py), Pos2::new(plot.right(), py)],
-            Stroke::new(1.0, palette.grid),
-        );
-        painter.text(
-            Pos2::new(plot.left() - 4.0, py),
-            Align2::RIGHT_CENTER,
-            format_tick(value),
-            FontId::proportional(SMALL_FONT),
-            palette.text,
-        );
-    }
-}
-
-/// The shared x axis: one ladder of degree ticks, gridded on every plot and
-/// labelled once, under the lowest one.
-///
-/// A tick label that would run into the axis's own title, at the right end,
-/// is left off; its gridline is still drawn.
-fn draw_x_axis(
-    painter: &egui::Painter,
-    plots: &[Rect],
-    bottom: &Rect,
-    x: &Scale,
-    palette: &Palette,
-) {
-    let font = FontId::proportional(SMALL_FONT);
-    let title = painter.layout_no_wrap("θ off-axis".to_string(), font.clone(), palette.text);
-    let title_rect = Rect::from_min_size(
-        Pos2::new(bottom.right() - title.size().x, bottom.bottom() + 2.0),
-        title.size(),
-    );
-    for value in ticks(x.lo, x.hi, X_TICKS) {
-        let px = x.at(value);
-        if px < bottom.left() || px > bottom.right() {
-            continue;
-        }
-        for plot in plots {
-            painter.line_segment(
-                [Pos2::new(px, plot.top()), Pos2::new(px, plot.bottom())],
-                Stroke::new(1.0, palette.grid),
-            );
-        }
-        let label = painter.layout_no_wrap(format!("{value:.0}°"), font.clone(), palette.text);
-        let at = Pos2::new(px - label.size().x / 2.0, bottom.bottom() + 2.0);
-        if Rect::from_min_size(at, label.size()).intersects(title_rect.expand(3.0)) {
-            continue;
-        }
-        painter.galley(at, label, palette.text);
-    }
-    painter.galley(title_rect.min, title, palette.text);
-}
-
 /// The labelled rules: the frame's own edges and corner, a spline model's
 /// domain end, and the 90° a perspective model's projective divide runs into.
 fn markers(camera: &CameraIntrinsics, derived: &Derived, x_max: f64) -> Vec<Marker> {
@@ -663,84 +538,6 @@ fn comparison_markers(compare: &Comparison<'_>, x_max: f64) -> Vec<Marker> {
     markers
 }
 
-/// Where a label of `size` goes beside the rule at `px`: on the first of
-/// [`LABEL_ROWS`] rows from `top` where it overlaps no label placed before it,
-/// right of the rule unless that runs past `bounds`, then left of it. `None`
-/// when no row has room.
-fn place_label(
-    placed: &mut Vec<Rect>,
-    size: Vec2,
-    px: f32,
-    top: f32,
-    bounds: (f32, f32),
-) -> Option<Pos2> {
-    let mut x0 = px + 3.0;
-    if x0 + size.x > bounds.1 - 2.0 {
-        x0 = px - 3.0 - size.x;
-    }
-    let x0 = x0.max(bounds.0 + 2.0);
-    for row in 0..LABEL_ROWS {
-        let at = Pos2::new(x0, top + row as f32 * LABEL_ROW);
-        let rect = Rect::from_min_size(at, size);
-        if placed
-            .iter()
-            .all(|other| !other.expand(2.0).intersects(rect))
-        {
-            placed.push(rect);
-            return Some(at);
-        }
-    }
-    None
-}
-
-/// Draw the rules across every plot, and return their labels, placed in the
-/// upper plot from `label_top` down, for [`paint_labels`] to paint last.
-fn draw_markers(
-    painter: &egui::Painter,
-    markers: &[Marker],
-    plots: &[Rect],
-    upper: &Rect,
-    x: &Scale,
-    palette: &Palette,
-    label_top: f32,
-) -> Vec<PlotLabel> {
-    let mut placed = Vec::new();
-    let mut labels = Vec::new();
-    for marker in markers {
-        let px = x.at(marker.theta_deg);
-        if px < upper.left() || px > upper.right() {
-            continue;
-        }
-        for plot in plots {
-            painter.extend(Shape::dashed_line(
-                &[Pos2::new(px, plot.top()), Pos2::new(px, plot.bottom())],
-                Stroke::new(1.0, palette.axis),
-                3.0,
-                3.0,
-            ));
-        }
-        let galley = painter.layout_no_wrap(
-            format!("{} {:.1}°", marker.label, marker.theta_deg),
-            FontId::proportional(SMALL_FONT),
-            palette.text,
-        );
-        if let Some(at) = place_label(
-            &mut placed,
-            galley.size(),
-            px,
-            label_top,
-            (upper.left(), upper.right()),
-        ) {
-            labels.push(PlotLabel {
-                at,
-                galley,
-                color: palette.text,
-            });
-        }
-    }
-    labels
-}
-
 /// The family's ideal map, dashed, on the upper plot.
 fn draw_ideal(
     painter: &egui::Painter,
@@ -760,17 +557,6 @@ fn draw_ideal(
         DASH.0,
         DASH.1,
     ));
-}
-
-/// A plot's zero line: the thing it is read against.
-fn draw_zero_line(painter: &egui::Painter, plot: &Rect, y: &Scale, palette: &Palette) {
-    painter.with_clip_rect(*plot).line_segment(
-        [
-            Pos2::new(plot.left(), y.at(0.0)),
-            Pos2::new(plot.right(), y.at(0.0)),
-        ],
-        Stroke::new(1.0, palette.axis),
-    );
 }
 
 /// One camera's band and curve, on the radial plot and the residual.
@@ -856,28 +642,6 @@ fn draw_band(
             fill,
             Stroke::NONE,
         ));
-    }
-}
-
-/// A polyline solid over its first `trusted` points and dotted after them,
-/// the dotted half restarting on the last solid point so the two join.
-fn solid_then_dotted(
-    painter: &egui::Painter,
-    points: &[Pos2],
-    trusted: usize,
-    color: Color32,
-    width: f32,
-) {
-    let split = trusted.min(points.len());
-    if split >= 2 {
-        painter.add(Shape::line(
-            points[..split].to_vec(),
-            Stroke::new(width, color),
-        ));
-    }
-    let tail = &points[split.saturating_sub(1)..];
-    if tail.len() >= 2 {
-        painter.extend(Shape::dotted_line(tail, color, 3.0, 1.0));
     }
 }
 
