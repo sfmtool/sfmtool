@@ -1191,7 +1191,10 @@ edge's default label is, given that a measurement's is `measurement N`.
     through a pixel a short step along the tangent are each met with that
     plane, and the arrow runs from the first place toward the second. The
     driver's right in the image, `(-ty, tx)`, is carried the same way, and
-    the left is the opposite direction in the plane.
+    the left is the opposite direction in the plane. Open: what is drawn
+    where the vertex's image sees that plane nearly edge-on. The second ray
+    then meets the plane far from the vertex, or behind the camera, and a
+    small error in the normal turns the arrow by a large angle.
   - *The small surfaces.* Proposed: for each flagged side a small flat piece
     in that plane, beside the vertex on the carried left or right of the
     arrow, with nothing drawn on a side that is not flagged.
