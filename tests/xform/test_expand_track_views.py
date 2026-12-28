@@ -316,7 +316,12 @@ def test_cli_extracts_no_features_of_another_tool(seoul_bull_ground_truth_sfmr):
     def run(value):
         return CliRunner().invoke(
             main,
-            ["xform", str(input_sfmr), str(output_sfmr), f"--expand-track-views{value}"],
+            [
+                "xform",
+                str(input_sfmr),
+                str(output_sfmr),
+                f"--expand-track-views{value}",
+            ],
         )
 
     failed = run("")

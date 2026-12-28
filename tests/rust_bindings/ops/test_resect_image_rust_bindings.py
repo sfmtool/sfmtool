@@ -86,7 +86,9 @@ def test_features_of_another_tool_are_a_failure(solve, tmp_path):
     record_feature_tool(path, "colmap")
     before = sorted(tmp_path.rglob("*"))
     recon = EditedReconstruction(SfmrReconstruction.load(str(path)))
-    with pytest.raises(ValueError, match="feature tool 'colmap'.*Switch SIFT") as raised:
+    with pytest.raises(
+        ValueError, match="feature tool 'colmap'.*Switch SIFT"
+    ) as raised:
         ops.resect_image(recon, image_index=IMAGE)
     assert type(raised.value) is ValueError
     assert sorted(tmp_path.rglob("*")) == before

@@ -578,7 +578,9 @@ def test_features_of_another_tool_are_a_failure(seoul_bull_ground_truth_sfmr):
     record_feature_tool(seoul_bull_ground_truth_sfmr, "colmap")
     recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     before = sorted(Path(recon.workspace_dir).rglob("*"))
-    with pytest.raises(ValueError, match="feature tool 'colmap'.*Switch SIFT") as raised:
+    with pytest.raises(
+        ValueError, match="feature tool 'colmap'.*Switch SIFT"
+    ) as raised:
         run(OP, EditedReconstruction(recon))
     assert type(raised.value) is ValueError
     assert sorted(Path(recon.workspace_dir).rglob("*")) == before
