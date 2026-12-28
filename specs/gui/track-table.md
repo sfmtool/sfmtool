@@ -1143,7 +1143,8 @@ shows `0`; and `list_largest` replaces the bounds and the order, turns *Seen in
 selected image* off, shows its column and leaves the others. In panels 420 px
 and 668 px wide, narrower than their columns, it brings the heading, both boxes
 and a value of its column into view from past either edge, the Point column
-staying put; a click on the heading does not; and a scroll back stands.
+staying put; a click on the heading does not; and a scroll back stands. A query
+left while the rows are out of date scrolls nothing until the new ones are drawn.
 
 The MCP tests hold that a `find_points` call ordered by `max_ray_angle_deg`
 answers in the frame from the column the panel's job computed, and that a

@@ -7,6 +7,7 @@
 use sfmtool_core::analysis::track_table::TrackTableColumn;
 
 use super::{frame, input, shown, viewer_context};
+use crate::scene::PointRef;
 use crate::state::edits::colour_model_tests::{
     calibrated_demo, colour_state_of, with_direction_terms,
 };
@@ -249,4 +250,40 @@ fn a_query_from_another_panel_brings_its_column_into_view_once() {
         let back = scroll(&mut panel, &mut state, 250.0);
         assert_eq!(track(&output_text_rects(&back)), unscrolled, "{width}");
     }
+}
+
+/// A query left while the rows are out of date scrolls nothing until the new
+/// version's rows are drawn, and is not lost.
+#[test]
+fn a_query_left_while_the_rows_are_out_of_date_scrolls_once_they_are_not() {
+    let (mut state, id) = colour_state_of(with_direction_terms(calibrated_demo(), &TERMS));
+    let ctx = viewer_context();
+    ctx.enable_accesskit();
+    let mut panel = TrackTablePanel::new();
+    panel.query.set_shown(SIZE, true);
+    let run = |panel: &mut TrackTablePanel, state: &mut AppState, time: f64| {
+        size_column(&narrow_frame(&ctx, panel, state, (420.0, time, 0.0)))
+    };
+    run(&mut panel, &mut state, 0.1);
+    state.settle_track_table_columns();
+    let before = run(&mut panel, &mut state, 0.2);
+    assert!(
+        before[2].is_none_or(|max| max.right() > 420.0),
+        "{before:?}"
+    );
+
+    let deleted = PointRef {
+        recon: id,
+        point: 0,
+    };
+    state.delete_point(deleted).expect("deletable");
+    (state.track_table_query).list_largest(SIZE, [Some(0.0), None]);
+    run(&mut panel, &mut state, 0.3);
+    assert_eq!(run(&mut panel, &mut state, 0.4)[..3], before[..3]);
+
+    state.settle_track_table_columns();
+    run(&mut panel, &mut state, 0.5);
+    let listed = run(&mut panel, &mut state, 0.6);
+    let max = listed[2].expect("the maximum box is drawn");
+    assert!(max.right() <= 420.0, "{listed:?}");
 }
