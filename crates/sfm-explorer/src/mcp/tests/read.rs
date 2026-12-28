@@ -235,6 +235,101 @@ fn get_point_takes_both_id_shapes() {
     assert!(row.get("reproj_error").is_some(), "{row}");
 }
 
+/// A `sift_files` reconstruction with a `.sift` file per image, where feature
+/// `f` of image `i` sits at `(100 + f, 200 + i)`, after image 0's file was
+/// deleted and image 1's replaced by another extraction. Point `p` is feature
+/// `p` of its images. `inline` says whether the reconstruction carries the
+/// keypoints too, as a current file does.
+fn with_unusable_sift_files(dir: &std::path::Path, inline: bool) -> (AppState, Viewer3D) {
+    let (source, _) = crate::state::edits::tests::convertible_state(dir);
+    let mut recon = source.scene[0].recon().clone();
+    if inline {
+        recon.fill_keypoints_from_sift(&sfmtool_core::progress::Progress::none());
+    }
+    assert_eq!(recon.keypoints_xy().is_some(), inline);
+    std::fs::remove_file(recon.sift_path_for_image(0)).expect("remove image 0's file");
+    std::fs::copy(recon.sift_path_for_image(2), recon.sift_path_for_image(1))
+        .expect("replace image 1's file");
+
+    let mut state = AppState::new();
+    state.append_node(SceneNode::from_path(&dir.join("run_a.sfmr"), recon));
+    state.select_recon(state.scene[0].id);
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    (state, viewer)
+}
+
+/// The reconstruction's own keypoint is the observation's pixel, so a `.sift`
+/// file that is missing or another extraction changes nothing in the reply.
+#[test]
+fn get_point_reports_the_inline_keypoint_whatever_became_of_the_sift_file() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, mut viewer) = with_unusable_sift_files(dir.path(), true);
+
+    // Point 8 is seen in image 0, whose file is gone, and image 1, whose file
+    // is another extraction.
+    let reply = call(&mut state, &mut viewer, "get_point", json!({ "point": 8 }));
+    let track = reply["track"].as_array().expect("a track");
+    assert_eq!(track.len(), 2, "{reply}");
+    let node = &state.scene[0];
+    let view = node.edited().point(8).expect("a live point");
+    for (image, row) in track.iter().enumerate() {
+        assert_eq!(row["camera_image_index"], image, "{row}");
+        assert_eq!(row["xy"], json!([108.0, 200.0 + image as f64]), "{row}");
+        assert!(row.get("xy_unavailable_reason").is_none(), "{row}");
+        let recon = node.recon();
+        let (error, _) = crate::metrics::compute_observation_metrics(
+            view.point(),
+            &recon.image_set.images[image],
+            &recon.image_set.image_intrinsics(image),
+            [108.0, 200.0 + image as f32],
+        );
+        assert_eq!(row["reproj_error"], json!(error), "{row}");
+    }
+}
+
+/// Without the inline column the pixel is the `.sift` feature's, and where
+/// that file cannot be used the reply gives no pixel and no error, and says
+/// which file and why. Image Detail's `point` target refuses with the same
+/// reason rather than centring a place nothing was seen at.
+#[test]
+fn an_observation_with_no_readable_pixel_is_null_and_says_why() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, mut viewer) = with_unusable_sift_files(dir.path(), false);
+    let name = |image: usize| state.scene[0].recon().image_set.images[image].name.clone();
+    let missing = format!("No .sift file could be read for {}.", name(0));
+    let other = format!(
+        "The .sift file of {} is not the one the reconstruction was built from.",
+        name(1)
+    );
+
+    let reply = call(&mut state, &mut viewer, "get_point", json!({ "point": 8 }));
+    for (row, reason) in [(0, &missing), (1, &other)] {
+        let row = &reply["track"][row];
+        assert_eq!(row["xy"], Value::Null, "{row}");
+        assert_eq!(row["reproj_error"], Value::Null, "{row}");
+        assert_eq!(row["xy_unavailable_reason"], json!(reason), "{row}");
+    }
+
+    // Point 9 is seen in images 1 and 2, and image 2's file is the right one.
+    let reply = call(&mut state, &mut viewer, "get_point", json!({ "point": 9 }));
+    assert_eq!(reply["track"][0]["xy"], Value::Null, "{reply}");
+    let read = &reply["track"][1];
+    assert_eq!(read["xy"], json!([109.0, 202.0]), "{read}");
+    assert!(read["reproj_error"].is_f64(), "{read}");
+    assert!(read.get("xy_unavailable_reason").is_none(), "{read}");
+
+    for (image, reason) in [(0, &missing), (1, &other)] {
+        let error = refused_call(
+            &mut state,
+            &mut viewer,
+            "set_image_detail_view",
+            json!({ "camera_image": image, "point": 8 }),
+        );
+        assert!(error.0.contains(reason.as_str()), "{}", error.0);
+    }
+}
+
 // ── The selection invariants, across the boundary ───────────────────────
 
 #[test]

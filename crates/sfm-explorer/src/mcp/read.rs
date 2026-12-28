@@ -9,11 +9,11 @@
 //! [`super::layout::get_window_layout`], which needs a window host.)
 //!
 //! Each takes `&mut AppState` rather than `&AppState`, which for a read looks
-//! wrong and is not: resolving a `.sfmr` observation to a pixel means reading
-//! the `.sift` file it points into, and the viewer memoizes that in
-//! `AppState::sift_cache`. Reading through the cache is what makes the number
-//! reported here the same number Track View shows, rather than a
-//! second implementation of it.
+//! wrong and is not: resolving an observation of a reconstruction without
+//! inline keypoints to a pixel means reading the `.sift` file it points into,
+//! and the viewer memoizes that in `AppState::sift_cache`. The pixel reported
+//! here and the one the 3D view's track ray is cast through are one
+//! function's, [`observation_xy`].
 
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ use crate::action_log::{ActionLog, Actor, Breakdown};
 use crate::background::{BackgroundTask, FinishedTask, Queue, TaskState, WaitingTask};
 use crate::progress::{Count, Detail};
 use crate::scene::{point_id, ImageRef};
-use crate::state::{ensure_sift_cached, AppState};
+use crate::state::{cache_track_sift, observation_xy, AppState};
 
 /// How many camera images one `list_camera_images` call will return, whatever
 /// it asked for.
@@ -753,12 +753,19 @@ pub(super) fn get_point(state: &mut AppState, query: &crate::goto_point::PointQu
     let point_index = point_ref.index();
     let recon_id = point_ref.recon;
 
-    // The per-observation pixel lives in the `.sift` file for a `sift_files`
-    // reconstruction, so the track is read through the same cache the Point
-    // Track panel fills. Warmed before the immutable borrow below, one image at
-    // a time, because `ensure_sift_cached` needs `&mut` on the cache while the
-    // reconstruction it reads is borrowed out of the same `AppState`.
-    warm_track_sift_cache(state, point_ref);
+    // The pixels of a reconstruction without inline keypoints are read through
+    // the cache the 3D view's track rays fill. Warmed before the immutable
+    // borrow below, because the cache is `&mut` while the reconstruction it
+    // reads is borrowed out of the same `AppState`. No progress: this answers
+    // one agent's query rather than drawing a frame.
+    {
+        let AppState {
+            scene, sift_cache, ..
+        } = &mut *state;
+        if let Some(node) = crate::scene::node_by_id(scene, recon_id) {
+            cache_track_sift(sift_cache, node.edited(), point_ref, &Progress::none());
+        }
+    }
     // A call earlier in the same batch may have moved the selection, and the
     // panel only asks for the viewed track when it draws.
     if state.viewed_track_shown() {
@@ -771,11 +778,11 @@ pub(super) fn get_point(state: &mut AppState, query: &crate::goto_point::PointQu
     let recon = node.recon();
     // The point and its track come through the overlay, so an agent is told
     // what the panels show; the images and cameras are the base's.
-    let view = node.edited().point(point_ref.point).ok_or_else(|| {
+    let edited = node.edited();
+    let view = edited.point(point_ref.point).ok_or_else(|| {
         ToolError::new("That point is not in this version of the reconstruction.")
     })?;
     let point = view.point();
-    let feature_indexes = view.feature_indexes();
 
     let track: Vec<Value> = view
         .observations()
@@ -785,24 +792,22 @@ pub(super) fn get_point(state: &mut AppState, query: &crate::goto_point::PointQu
             let image_index = observation.image_index as usize;
             let image = &recon.image_set.images[image_index];
             let camera = recon.image_set.image_intrinsics(image_index);
-            let xy = observation_xy(
-                state,
-                recon_id,
-                image_index,
-                feature_indexes.map(|f| f[k] as usize),
-                view.keypoint_xy(k),
-            );
-            let (reproj_error, _) =
-                crate::metrics::compute_observation_metrics(point, image, &camera, xy);
+            let xy = observation_xy(&state.sift_cache, edited, point_ref, &view, k);
+            let reproj_error = xy.as_ref().ok().map(|&xy| {
+                crate::metrics::compute_observation_metrics(point, image, &camera, xy).0
+            });
             let mut entry = json!({
                 "camera_image_index": image_index,
                 "name": image.name,
-                "xy": [xy[0], xy[1]],
+                "xy": xy.as_ref().ok(),
                 // NaN where the point falls behind this camera, which JSON
                 // cannot carry — reported as null, which is the honest shape
                 // for "this observation has no reprojection error".
-                "reproj_error": reproj_error.is_finite().then_some(reproj_error),
+                "reproj_error": reproj_error.filter(|error| error.is_finite()),
             });
+            if let Err(reason) = xy {
+                entry["xy_unavailable_reason"] = json!(reason);
+            }
             if let Some(readings) = view.observation_readings() {
                 entry["stored_reading"] = stored_reading_json(&readings[k]);
             }
@@ -898,91 +903,26 @@ fn viewed_evaluation(state: &AppState, point: crate::scene::PointRef) -> Option<
     }))
 }
 
-/// Read every `.sift` file this point's track touches into `AppState`'s cache.
-///
-/// A no-op for an `embedded_patches` reconstruction, whose keypoints are in the
-/// file already, and for a track whose features are cached from a previous
-/// call or from the panel having shown the same point.
-fn warm_track_sift_cache(state: &mut AppState, point: crate::scene::PointRef) {
-    let Some(node) = state.node(point.recon) else {
-        return;
-    };
-    if node.recon().feature_indexes().is_none() {
-        return;
-    }
-    let images: Vec<usize> = node.edited().track_image_indices(point.point);
-    for image_index in images {
-        let read_count = state
-            .node(point.recon)
-            .map(|node| node.recon().point_set.max_track_feature_index[image_index] as usize + 1)
-            .unwrap_or(0);
-        // Split the borrow: the cache is `&mut` while the reconstruction it
-        // reads from is `&`, which is exactly why `ensure_sift_cached` is a free
-        // function over the two rather than a method.
-        let AppState {
-            scene, sift_cache, ..
-        } = state;
-        let Some(node) = crate::scene::node_by_id(scene, point.recon) else {
-            return;
-        };
-        // No progress: this warms the cache for one agent's query rather than
-        // for a frame, and the tool's own entry is a `<1 ms` row that nothing
-        // expands.
-        ensure_sift_cached(
-            sift_cache,
-            node.recon(),
-            ImageRef::new(point.recon, image_index),
-            read_count,
-            &Progress::none(),
-        );
-    }
-}
-
-/// Where `point`'s observation in `image` sits, in that image's own pixels, or
-/// `None` when its track holds no sighting there.
+/// Where `point`'s observation in `image` sits, in that image's own pixels;
+/// `None` when its track holds no sighting there, and the reason where the
+/// sighting's pixel cannot be read.
 ///
 /// The same reading [`get_point`] reports each row of a track at, so a pixel a
 /// caller asks the Image Detail panel to look at is the pixel that tool named.
 pub(super) fn point_observation_xy(
-    state: &AppState,
+    state: &mut AppState,
     point: crate::scene::PointRef,
     image: ImageRef,
-) -> Option<[f32; 2]> {
-    let node = state.node(point.recon)?;
-    let view = node.edited().point(point.point)?;
-    let feature_indexes = view.feature_indexes();
+) -> Option<Result<[f32; 2], String>> {
+    let AppState {
+        scene, sift_cache, ..
+    } = state;
+    let edited = crate::scene::node_by_id(scene, point.recon)?.edited();
+    let view = edited.point(point.point)?;
     let k = view
         .observations()
         .iter()
         .position(|observation| observation.image_index as usize == image.index())?;
-    Some(observation_xy(
-        state,
-        point.recon,
-        image.index(),
-        feature_indexes.map(|f| f[k] as usize),
-        view.keypoint_xy(k),
-    ))
-}
-
-/// The pixel one observation sits at, from whichever source this
-/// reconstruction stores it in.
-///
-/// `(0, 0)` when the `.sift` file could not be read, so an unreadable feature
-/// reads as one fixed place rather than as whatever the cache last held.
-fn observation_xy(
-    state: &AppState,
-    recon: crate::scene::ReconId,
-    image_index: usize,
-    feature_index: Option<usize>,
-    keypoint_xy: Option<[f32; 2]>,
-) -> [f32; 2] {
-    if let Some(feature) = feature_index {
-        return state
-            .sift_cache
-            .get(&ImageRef::new(recon, image_index))
-            .and_then(|sift| sift.positions_xy.get(feature))
-            .copied()
-            .unwrap_or([0.0, 0.0]);
-    }
-    keypoint_xy.unwrap_or([0.0, 0.0])
+    cache_track_sift(sift_cache, edited, point, &Progress::none());
+    Some(observation_xy(sift_cache, edited, point, &view, k))
 }

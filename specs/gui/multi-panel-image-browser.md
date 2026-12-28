@@ -158,7 +158,9 @@ This derived set drives the cross-panel highlighting described below.
     orientation) is read from the `.sift` file for that image. A file that is not
     [the one the reconstruction was built from](../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
     gives no features and a warning in the log, as a missing one does; it is
-    opened again only once its length or modification time changes.
+    opened again only once its length or modification time changes. The
+    keypoint is then the one the reconstruction stores inline (§ "Data
+    Loading").
   - If the selected image is not in the track set, no feature highlighting is shown.
 
 **Selection input**:
@@ -1212,6 +1214,12 @@ When an overlay mode is active and `selected_image` changes, load:
    - `affine_shapes: Array3<f32>` (N×2×2) — oriented affine shape matrices
    - Read count: `max_features.unwrap_or(total_feature_count)`
    - Descriptors are not needed for visualization and can be discarded.
+   - For an image of a `sift_files` reconstruction whose `.sift` file gives nothing
+     (missing, unreadable, or not the one the reconstruction was built from), and for every
+     image of an `embedded_patches` one, the features are the image's observations at the
+     reconstruction's inline keypoints, all of them tracked. Each one's affine shape is its
+     point's patch frame projected into the image; an observation of a point with no patch
+     frame has only its center dot. The size filters and `max_features` apply to these too.
    - Cache per image index: `HashMap<usize, (Vec<[f32; 2]>, Vec<[[f32; 2]; 2]>)>`
      keyed by `(image_index, read_count)`. Invalidate if `max_features` increases
      beyond the cached read count.
@@ -1525,8 +1533,9 @@ so one gesture is one code path wherever it was made. What it needs is a
 opened at. Which features those are is what the observations are backed by: an
 `embedded_patches` node keeps a keypoint per observation, so every feature it
 draws belongs to a point; a `sift_files` node draws the `.sift` keypoints, and
-one the solve matched to nothing is a feature with no point behind it. Both ways
-of having nothing to stage grey the entry rather than hide it, in words that say
+one the solve matched to nothing is a feature with no point behind it (where the
+image's `.sift` file cannot be used it draws its observations only, as an
+`embedded_patches` node does). Both ways of having nothing to stage grey the entry rather than hide it, in words that say
 which it was -- there is no feature here, or that feature belongs to no 3D
 point. The hit test is the one a left click selects by, so the entry offers the
 point a click there would have selected.

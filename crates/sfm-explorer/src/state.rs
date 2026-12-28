@@ -37,10 +37,13 @@ pub(crate) use photograph_requests::{
     PhotographRequests, PhotographSource, BUILDING_MIPMAP_LABEL, UNREADABLE_PHOTOGRAPH,
 };
 pub(crate) mod build_mipmaps;
+mod observation_xy;
 mod ops;
 mod photograph_requests;
 mod save;
 pub(crate) mod thumbnail_fills;
+
+pub(crate) use observation_xy::{cache_track_sift, observation_xy};
 
 /// The window title with no file loaded, and the start of every other title.
 pub(crate) const WINDOW_TITLE_BASE: &str = "SfM Explorer";

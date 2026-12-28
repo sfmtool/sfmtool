@@ -456,7 +456,7 @@ fn the_embedded_overlay_skips_a_deleted_point_and_shows_an_addition() {
     // whose fate we change is seen in.
     let image = loaded.track_image_indices(3)[0];
     let features_in = |edited: &sfmtool_core::EditedReconstruction| -> Vec<u32> {
-        super::embedded_image_features(edited, image)
+        super::inline_image_features(edited, image)
             .iter()
             .map(|f| f.point_index)
             .collect()
@@ -544,7 +544,7 @@ fn deleting_a_point_takes_its_features_out_of_the_overlay() {
             .collect()
     };
 
-    overlay_frame(&mut detail, &ctx, &node, &sift, &image, &display);
+    overlay_frame(&mut detail, &ctx, &node, Some(&sift), &image, &display);
     assert!(
         offered(&detail).contains(&point),
         "the point is in the overlay before it is deleted",
@@ -555,7 +555,7 @@ fn deleting_a_point_takes_its_features_out_of_the_overlay() {
     node.history
         .push(next, PointMap::Removed(vec![point]), "deleted".to_string());
 
-    overlay_frame(&mut detail, &ctx, &node, &sift, &image, &display);
+    overlay_frame(&mut detail, &ctx, &node, Some(&sift), &image, &display);
     assert!(
         !offered(&detail).contains(&point),
         "the deleted point is still offered by the overlay: {:?}",
@@ -571,7 +571,7 @@ fn overlay_frame(
     detail: &mut ImageDetail,
     ctx: &egui::Context,
     node: &SceneNode,
-    sift: &crate::state::CachedSiftFeatures,
+    sift: Option<&crate::state::CachedSiftFeatures>,
     image: &ImageU8,
     feature_display: &FeatureDisplaySettings,
 ) {
@@ -593,13 +593,74 @@ fn overlay_frame(
             super::BenchMenu::default(),
             &[],
             &crate::platform::ScrollInput::default(),
-            Some(sift),
+            sift,
             Some(crate::test_support::HeldPhotograph::new(image).source()),
             feature_display,
             &mut intrinsics_display,
             None,
         );
     });
+}
+
+/// An image of a `sift_files` reconstruction whose `.sift` file gives no
+/// features still shows the features its tracks observe, at the keypoints the
+/// reconstruction carries, in every overlay mode; without those keypoints it
+/// shows none.
+#[test]
+fn an_image_without_a_usable_sift_file_shows_its_inline_keypoints() {
+    use crate::state::OverlayMode;
+
+    let recon = sfmtool_core::SfmrReconstruction::demo(24);
+    assert!(recon.feature_indexes().is_some(), "a sift_files value");
+    let keypoints = recon.keypoints_xy().expect("inline keypoints");
+    let mut expected: Vec<(u32, [f32; 2])> = recon
+        .point_set
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, observation)| observation.image_index == 0)
+        .map(|(row, observation)| {
+            (
+                observation.point_index,
+                [keypoints[[row, 0]], keypoints[[row, 1]]],
+            )
+        })
+        .collect();
+    expected.sort_by_key(|&(point, _)| point);
+    assert!(!expected.is_empty());
+
+    let image = pixels(1920, 1080);
+    let shown = |recon: sfmtool_core::SfmrReconstruction, overlay_mode: OverlayMode| {
+        let node = SceneNode::from_path(std::path::Path::new("/runs/inline.sfmr"), recon);
+        let display = FeatureDisplaySettings {
+            overlay_mode,
+            ..Default::default()
+        };
+        let mut detail = ImageDetail::new();
+        overlay_frame(
+            &mut detail,
+            &egui::Context::default(),
+            &node,
+            None,
+            &image,
+            &display,
+        );
+        let overlay = detail
+            .feature_overlay
+            .expect("a frame prepared the overlay");
+        let mut features: Vec<_> = overlay
+            .features
+            .iter()
+            .map(|f| (f.point_index, f.position))
+            .collect();
+        features.sort_by_key(|&(point, _)| point);
+        features
+    };
+    for mode in [OverlayMode::None, OverlayMode::Features] {
+        assert_eq!(shown(recon.clone(), mode), expected, "{mode:?}");
+        let keypointless = crate::test_support::without_inline_keypoints(recon.clone());
+        assert_eq!(shown(keypointless, mode), [], "{mode:?}");
+    }
 }
 
 // ── The context menu's two bench entries ────────────────────────────────
@@ -3582,7 +3643,7 @@ fn a_click_on_a_handle_over_a_feature_of_another_point_selects_no_point() {
     let (unseen, feature) = (0..node.edited().image_count())
         .filter(|&i| track.observations.iter().all(|o| o.image as usize != i))
         .find_map(|i| {
-            super::embedded_image_features(node.edited(), i)
+            super::inline_image_features(node.edited(), i)
                 .into_iter()
                 .find(|f| f.is_tracked() && f.point_index != track_point)
                 .map(|f| (i, f))

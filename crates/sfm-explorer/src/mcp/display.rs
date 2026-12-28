@@ -511,12 +511,18 @@ fn resolve_target(
         ImageDetailTarget::Point(query) => {
             let image = selected_image(state, id, named)?;
             let point = super::resolve_point_in(state, id, query)?;
-            let pixel =
-                super::read::point_observation_xy(state, point, image).ok_or_else(|| {
+            let pixel = super::read::point_observation_xy(state, point, image)
+                .ok_or_else(|| {
                     ToolError::new(format!(
                         "{} has no observation of point {} -- there is nothing of it to look at in \
                      that photograph. get_point lists the camera images its track holds.",
                         state.image_name(image),
+                        point.index(),
+                    ))
+                })?
+                .map_err(|reason| {
+                    ToolError::new(format!(
+                        "The pixel of point {}'s observation cannot be read: {reason}",
                         point.index(),
                     ))
                 })?;
