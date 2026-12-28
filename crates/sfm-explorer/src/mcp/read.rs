@@ -290,7 +290,7 @@ fn finished_task(task: &FinishedTask) -> Value {
         "running": false,
         "finished": true,
         "operation": task.operation.name,
-        "queue": task.operation.queue.name(),
+        "queue": task.queue.name(),
         "reconstruction_label": task.label,
         "operation_id": task.id,
         // The same field as a running operation's, which is what makes one
@@ -345,7 +345,7 @@ fn waiting_task(task: &WaitingTask) -> Value {
         "running": true,
         "waiting": true,
         "operation": task.operation.name,
-        "queue": task.operation.queue.name(),
+        "queue": task.queue.name(),
         "reconstruction_label": task.label,
         "operation_id": task.id,
     })
@@ -359,7 +359,7 @@ fn task_summary(task: &BackgroundTask) -> Value {
         // an agent sees about one operation are read the same way.
         "running": true,
         "operation": task.operation.name,
-        "queue": task.operation.queue.name(),
+        "queue": task.queue.name(),
         "reconstruction_label": task.label,
         "operation_id": task.id,
         "elapsed_s": task.started.elapsed().as_secs_f64(),

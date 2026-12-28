@@ -13,6 +13,7 @@ use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::SfmrReconstruction;
 
 use crate::action_log::Entry;
+use crate::resect::tests::resect;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{PointGesture, RetriangulateFit};
 use crate::state::AppState;
@@ -954,9 +955,7 @@ fn resecting_pushes_a_version_whose_base_is_new_and_whose_images_stay_put() {
         .camera_center();
     let moved = centre_offset(&state, 1, truth);
 
-    state
-        .resect_image(id, 1)
-        .expect("the ring corroborates image 1");
+    resect(&mut state, id, 1).expect("the ring corroborates image 1");
 
     let node = &state.scene[0];
     assert_eq!(node.history.versions().len(), 2);
@@ -980,9 +979,7 @@ fn resecting_pushes_a_version_whose_base_is_new_and_whose_images_stay_put() {
 fn the_action_log_carries_one_entry_naming_the_image_and_the_version() {
     let (mut state, id) = resectable_state();
     let entries = texts(&state).len();
-    state
-        .resect_image(id, 1)
-        .expect("the ring corroborates image 1");
+    resect(&mut state, id, 1).expect("the ring corroborates image 1");
     let logged = texts(&state);
     assert_eq!(logged.len(), entries + 1, "{logged:?}");
     let last = logged.last().expect("one entry");
@@ -1010,9 +1007,7 @@ fn an_undo_puts_the_stored_pose_and_the_selection_back() {
     let stored = state.scene[0].recon().image_set.images[1].camera_center();
     state.selected_point = Some(PointRef::new(id, 9));
 
-    state
-        .resect_image(id, 1)
-        .expect("the ring corroborates image 1");
+    resect(&mut state, id, 1).expect("the ring corroborates image 1");
     let selected = state.selected_point.expect("the point survived the edit");
     assert_eq!(selected.recon, id);
     assert!(
@@ -1044,12 +1039,9 @@ fn a_resection_that_cannot_be_attempted_pushes_no_version_and_logs_a_failure() {
     }
     std::fs::write(&path, bytes).expect("it writes");
 
-    let why = state
-        .resect_image(id, 1)
-        .expect_err("a file that does not read");
+    let why = resect(&mut state, id, 1).expect_err("a file that does not read");
 
-    assert!(why.contains("refused"), "{why}");
-    assert!(why.contains("cannot read the cluster patches: "), "{why}");
+    assert!(why.starts_with("Resect image of run_a refused: "), "{why}");
     assert!(why.contains(&path.display().to_string()), "{why}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
     let last = state.action_log.entries().last().expect("one entry");
@@ -1100,9 +1092,7 @@ fn resecting_an_unposed_image_registers_it_and_an_undo_takes_the_pose_away() {
     let points = state.scene[0].recon().point_set.points.len();
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
 
-    state
-        .resect_image(id, 1)
-        .expect("the clusters place image 1");
+    resect(&mut state, id, 1).expect("the clusters place image 1");
 
     let truth = crate::scene_graph::tests::resectable_node("/runs/truth.sfmr")
         .recon()
@@ -1161,9 +1151,7 @@ fn a_refused_estimate_pushes_no_version_and_logs_a_failure() {
     // either.
     crate::resect::tests::give_cluster_patches(&mut state, id);
 
-    let why = state
-        .resect_image(id, 1)
-        .expect_err("nothing corroborates that pose");
+    let why = resect(&mut state, id, 1).expect_err("nothing corroborates that pose");
 
     assert!(why.contains("refused"), "{why}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
@@ -1908,8 +1896,8 @@ fn an_undo_of_a_move_puts_the_pose_back() {
 
 /// The four stages every bulk edit has, over the one that is not the
 /// adjustment: the overlay fold, the kernel, the row map read off its two
-/// values, and the version push, after the resection's own read of the
-/// cluster-patches file.
+/// values, and the version push, after the resection's own look for the
+/// cluster patches.
 #[test]
 fn a_bulk_edit_names_the_fold_the_kernel_the_map_and_the_push() {
     let (mut state, id) = adjustable_state();
@@ -1920,16 +1908,14 @@ fn a_bulk_edit_names_the_fold_the_kernel_the_map_and_the_push() {
         .delete_point(PointRef::new(id, 7))
         .expect("a live point");
 
-    state
-        .resect_image(id, 1)
-        .expect("the fixture's image 1 resects from its own observations");
+    resect(&mut state, id, 1).expect("the fixture's image 1 resects from its own observations");
 
     let entry = newest(&state);
     assert!(!entry.failed, "{}", entry.text);
     assert_eq!(
         phase_rows(&entry.detail),
         [
-            ("read cluster patches", 0, 1),
+            ("find the cluster patches", 0, 1),
             ("materialise", 0, 1),
             ("resect", 0, 1),
             ("row map", 0, 1),

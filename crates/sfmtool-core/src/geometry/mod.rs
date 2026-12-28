@@ -85,9 +85,9 @@ pub use relative_pose::{
 };
 pub use reprojection::{inlier_fraction, reprojection_residuals, ReprojectionInputError};
 pub use resect_images::{
-    resect_image_in_place, resect_images, ResectImageError, ResectImageOptions, ResectImageReport,
-    ResectInPlaceError, ResectSource, ResectTotals, ResectedImages,
-    DEFAULT_MAX_CLUSTER_RESIDUAL_PX, MIN_BEARINGS, MIN_OTHER_POSED_IMAGES,
+    resect_image_in_place, resect_images, resect_images_preconditions, ResectImageError,
+    ResectImageOptions, ResectImageReport, ResectInPlaceError, ResectSource, ResectTotals,
+    ResectedImages, DEFAULT_MAX_CLUSTER_RESIDUAL_PX, MIN_BEARINGS, MIN_OTHER_POSED_IMAGES,
 };
 pub use resect_pose::{resect_pose, PoseResection, ResectPoseError, ResectPoseOptions};
 pub use resect_translation::{resect_translation, TranslationResection};

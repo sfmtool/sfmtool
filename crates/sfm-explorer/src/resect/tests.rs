@@ -1,23 +1,28 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Resect Image`'s need of the workspace's cluster patches: the sentence that
-//! says there are none, or why they do not read, and the step that refuses with
-//! it. Also the fixture the other resection tests give a node its file with.
+//! *Resect Image* started from the viewer: its refusals, the queue a run is given,
+//! what a run builds, and its Action Log row. Also the fixture the other resection
+//! tests give a node its cluster patches with. What the op does is tested with it
+//! (`crates/sfmtool-ops/tests/resect_ops.rs`).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc};
 
 use sfmtool_core::bench::{ClusterPatchesKey, SiftIndexKey, CLUSTER_PATCHES_KEY_OPTION};
 use sfmtool_core::progress::Progress;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::SfmrReconstruction;
 use sfmtool_matches_format::{
     ClusterMemberStatus, ClusterPatchData, ClustersData, MatchesContentHash, MatchesData,
     MatchesMetadata, WorkspaceContents, WorkspaceMetadata,
 };
 
-use crate::scene::{ImageRef, ReconId};
+use crate::background::{Finished, Operation, Queue, TaskState};
+use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::state::AppState;
+use crate::test_support::phase_rows;
 
 /// A cluster-patches file over `recon` with one cluster per point, its kept
 /// members at the point's observations: clusters that say what the tracks say.
@@ -207,9 +212,14 @@ pub(crate) fn take_cluster_patches(state: &mut AppState, id: ReconId, path: &Pat
     assert_eq!(state.cluster_patches(id), None);
 }
 
-/// How the refusal of a node with no cluster patches starts.
-const NONE: &str = "Resect Image reads the cluster patches, and the workspace has none of the \
-                    images of run_a. ";
+/// Resect image `image` of node `id` through [`AppState::start_resect_image`], and
+/// wait for the run to land: the refusal to begin or the failure, or nothing.
+pub(crate) fn resect(state: &mut AppState, id: ReconId, image: usize) -> Result<(), String> {
+    let task = state.start_resect_image(ImageRef::new(id, image))?;
+    state.finish_background_task(task);
+    let finished = state.finished_task(task).expect("it is over");
+    finished.outcome.clone().map(|_| ())
+}
 
 /// A resectable node, image 1 moved off its pose, whose workspace has no cluster
 /// patches.
@@ -224,90 +234,35 @@ fn resectable() -> (AppState, ReconId) {
     (state, id)
 }
 
+/// The step refuses to begin in the words that grey the entry, which are the op's
+/// own, and logs that as one failed row. An unposed image needs three others as any
+/// does, and is not one of them.
 #[test]
-fn with_no_file_the_step_refuses_saying_so_and_naming_the_build() {
+fn too_few_posed_images_refuse_the_step_in_the_entry_s_words() {
     let (mut state, id) = resectable();
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 1))
-        .expect("there is no file");
-    assert!(refusal.starts_with(NONE), "{refusal}");
-    // What the remedy says on each kind of node is
-    // `index_files::tests::the_remedy_names_the_first_missing_step`'s.
-    assert!(
-        refusal.ends_with(&state.index_files_remedy(id, "them")),
-        "{refusal}"
+    for image in &mut state.scene[0].recon_mut().image_set.images[3..] {
+        image.translation_xyz.x = f64::NAN;
+    }
+    // Images 0, 1 and 2 are posed: each has two others.
+    let refusal = state.resect_image_refusal(ImageRef::new(id, 0));
+    assert_eq!(
+        refusal.as_deref(),
+        Some(crate::image_menu::TOO_FEW_POSED_HINT)
     );
-
-    let why = state.resect_image(id, 1).expect_err("the file is missing");
-    assert!(why.ends_with(&refusal), "{why}");
-    assert!(
-        why.starts_with("Resect image_001.jpg in run_a refused: "),
-        "{why}"
+    let rows = state.action_log.entries().len();
+    let why = resect(&mut state, id, 0).expect_err("two others are posed");
+    assert_eq!(
+        why,
+        format!("Resect image of run_a refused: {}", refusal.unwrap())
     );
     assert_eq!(state.scene[0].history.versions().len(), 1);
+    assert_eq!(state.action_log.entries().len(), rows + 1);
     let last = state.action_log.entries().last().expect("a row");
     assert!(last.failed);
     assert_eq!(last.text, why);
-}
 
-/// The step looks for itself: a file deleted since the last look, and features
-/// extracted again since the build, leave it with none to read, and a file that
-/// is damaged is refused naming it. None pushes a version.
-#[test]
-fn the_step_goes_by_the_files_as_they_are_when_it_runs() {
-    let (mut state, id) = resectable();
-    let path = give_cluster_patches(&mut state, id);
-    let refused = |state: &mut AppState, want: &str| {
-        let live = state.resect_image_refusal(ImageRef::new(id, 1));
-        assert_eq!(live, None, "the menu goes by the last look");
-        let why = state.resect_image(id, 1).expect_err("nothing to read");
-        assert!(why.contains(want), "{why}");
-        assert_eq!(state.scene[0].history.versions().len(), 1);
-    };
-
-    std::fs::remove_file(&path).unwrap();
-    refused(&mut state, NONE);
-
-    give_cluster_patches(&mut state, id);
-    let recon = state.scene[0].recon();
-    let (sift, name) = (
-        recon.sift_path_for_image(3),
-        &recon.image_set.images[3].name,
-    );
-    crate::sift_index::tests::write_sift(&sift, name, &[vec![9u8; 128]], &[[5.0, 5.0]]);
-    refused(&mut state, NONE);
-
-    let path = give_cluster_patches(&mut state, id);
-    std::fs::write(&path, b"no archive").unwrap();
-    let file = path.display().to_string();
-    refused(&mut state, &file);
-    let why = state.resect_cluster_patches_refusal(id).expect("damaged");
-    assert!(
-        why.starts_with("Cannot look for the cluster patches of run_a: "),
-        "{why}"
-    );
-}
-
-#[test]
-fn the_image_s_own_reasons_come_before_the_file_s() {
-    // With no file, an image short of three other posed images is told
-    // that first; an unposed image counts none of its own.
-    let (mut state, id) = resectable();
-    let images = state.scene[0].image_count();
-    for image in 3..images {
-        state.scene[0].recon_mut().image_set.images[image].translation_xyz =
-            nalgebra::Vector3::new(f64::NAN, 0.0, 0.0);
-    }
-    // Images 0, 1 and 2 are posed: each has two others.
-    assert_eq!(
-        state.resect_image_refusal(ImageRef::new(id, 0)).as_deref(),
-        Some(crate::image_menu::TOO_FEW_POSED_HINT)
-    );
     // An unposed image has all three.
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 3))
-        .expect("there is no file");
-    assert!(refusal.starts_with(NONE), "{refusal}");
+    assert_eq!(state.resect_image_refusal(ImageRef::new(id, 3)), None);
 }
 
 #[test]
@@ -316,9 +271,7 @@ fn with_the_file_at_the_key_s_path_the_log_line_splits_the_correspondences_by_so
     give_cluster_patches(&mut state, id);
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
 
-    state
-        .resect_image(id, 1)
-        .expect("the ring corroborates image 1");
+    resect(&mut state, id, 1).expect("the ring corroborates image 1");
     let last = state.action_log.entries().last().expect("a row");
     assert!(!last.failed, "{}", last.text);
     assert!(
@@ -338,59 +291,192 @@ fn with_the_file_at_the_key_s_path_the_log_line_splits_the_correspondences_by_so
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
 }
 
-/// A report of an accepted resection of a posed image that moved it by
-/// `translation` in the reconstruction's own units, with `translation_scene`
-/// as given.
-fn moved_report(translation_scene: Option<f64>) -> super::ResectImageReport {
-    super::ResectImageReport {
-        image_index: 1,
-        image_name: "image_001.jpg".into(),
-        source: "test",
-        rotation_only: translation_scene.is_none(),
-        correspondences: 10,
-        track_correspondences: 6,
-        bearing_correspondences: 2,
-        cluster_correspondences: 4,
-        inliers: 9,
-        track_inliers: 5,
-        bearing_inliers: 2,
-        cluster_inliers: 4,
-        clusters_considered: 7,
-        clusters_skipped: 1,
-        clusters_untracked: 1,
-        clusters_failed: 0,
-        clusters_inconsistent: 1,
-        inlier_fraction: 0.9,
-        accepted: true,
-        registered: false,
-        refusal: None,
-        rotation_deg: 1.5,
-        translation: 0.25,
-        translation_scene,
-        scene_scale: translation_scene.map(|s| 0.25 / s),
-        held_out_points: 6,
-        retriangulated: 3,
-        removed_points: 0,
+/// seoul_bull's checked-in solve file, cut to its first images, in a workspace of
+/// its own that holds their photographs and nothing else, and another node to hold
+/// a queue with.
+struct Unbuilt {
+    _dir: tempfile::TempDir,
+    state: AppState,
+    id: ReconId,
+    other: ReconId,
+}
+
+/// Enough images for a resection and for the clusters to corroborate it.
+const IMAGES: usize = 6;
+
+fn unbuilt() -> Unbuilt {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../test-data/images/seoul_bull_sculpture/\
+         seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr",
+    );
+    let recon = SfmrReconstruction::load(&path, &Progress::none()).expect("it loads");
+    let kept: Vec<u32> = (0..IMAGES as u32).collect();
+    let mut recon = recon
+        .subset_by_image_indices(&kept, true)
+        .expect("a subset");
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = path.parent().expect("a directory");
+    for image in &recon.image_set.images {
+        let to = dir.path().join(&image.name);
+        std::fs::create_dir_all(to.parent().expect("a directory")).unwrap();
+        std::fs::copy(source.join(&image.name), to).unwrap();
+    }
+    recon.workspace_dir = dir.path().to_path_buf();
+    let mut state = AppState::new();
+    let load = Path::new("/runs/run_a.sfmr");
+    state.append_node(SceneNode::from_path(load, recon));
+    state.append_node(SceneNode::demo(SfmrReconstruction::demo(16)));
+    let (id, other) = (state.scene[0].id, state.scene[1].id);
+    Unbuilt {
+        _dir: dir,
+        state,
+        id,
+        other,
     }
 }
 
-#[test]
-fn the_summary_gives_the_move_in_scene_scale_units_or_in_the_reconstruction_s_own() {
-    let rest = "re-triangulated; clusters 7 considered, 1 skipped, 1 untracked, 0 failed to \
-                triangulate, 1 inconsistent";
-    assert_eq!(
-        super::outcome_summary(&moved_report(Some(0.125))),
-        format!(
-            "10 pts (4 finite tracks, 2 tracks at infinity, 4 clusters), inliers 9/10 (0.90; 3 \
-             finite tracks, 2 tracks at infinity, 4 clusters), rotation 1.50°, translation \
-             0.125 (scene-scale), 3 {rest}"
+impl Unbuilt {
+    /// Delete the cluster patches, as another program might: with no look.
+    fn delete_cluster_patches(&self) {
+        let patches = self.state.cluster_patches(self.id).expect("they are there");
+        std::fs::remove_file(&patches.path).unwrap();
+    }
+
+    fn versions(&self) -> usize {
+        self.state.node(self.id).unwrap().history.versions().len()
+    }
+
+    /// Start the resection of image 2, and return the task and its queue.
+    fn start(&mut self) -> (u64, Queue) {
+        let image = ImageRef::new(self.id, 2);
+        let task = self.state.start_resect_image(image).expect("it starts");
+        let queue = match self.state.task(task) {
+            Some(TaskState::Running(task)) => task.queue,
+            Some(TaskState::Waiting(task)) => task.queue,
+            _ => panic!("it is running or waiting"),
+        };
+        (task, queue)
+    }
+
+    /// Hold the queue of `operation` with a task on the other node, until the
+    /// sender is dropped.
+    fn hold(&mut self, operation: Operation) -> mpsc::Sender<()> {
+        let (open, held) = mpsc::channel::<()>();
+        let job = move |_: &Progress<'_>| {
+            let _ = held.recv();
+            Finished::Cancelled
+        };
+        let started = self
+            .state
+            .start_background_task(operation, self.other, Box::new(job));
+        started.expect("the queue is idle");
+        open
+    }
+
+    /// Wait for `task`, and return its queue and the phases at its top.
+    fn finish(&mut self, task: u64) -> (Queue, Vec<String>) {
+        self.state.finish_background_task(task);
+        let finished = self.state.finished_task(task).expect("it is over");
+        let phases = phase_rows(&finished.detail).into_iter();
+        let top = phases.filter(|(_, depth, _)| *depth == 0);
+        (
+            finished.queue,
+            top.map(|(name, ..)| name.to_owned()).collect(),
         )
+    }
+}
+
+/// A run in a workspace that has only the photographs builds all three kinds of
+/// file from the slow queue, and the node's rows have them. The queue is chosen as
+/// the run is started and kept: with the files there it is the fast queue, where a
+/// run whose file has gone by the time it starts builds that, and a run that a
+/// missing file put in the slow queue builds nothing when the file has come back.
+/// A cancelled run pushes no version.
+#[test]
+fn a_run_that_builds_is_given_the_slow_queue_and_any_other_the_fast_one() {
+    let mut unbuilt = unbuilt();
+    let find = "find the cluster patches";
+    let build = "build cluster patches";
+    let resection = ["resect", "row map", "push version"];
+
+    let (task, queue) = unbuilt.start();
+    assert_eq!(queue, Queue::Slow);
+    let (queue, phases) = unbuilt.finish(task);
+    assert_eq!(queue, Queue::Slow);
+    let builds = [find, "build SIFT features", "build SIFT index", build];
+    assert_eq!(phases, [&builds[..], &resection].concat());
+    assert_eq!(unbuilt.versions(), 2);
+    let (state, id) = (&unbuilt.state, unbuilt.id);
+    assert!(state.sift_index(id).is_some() && state.cluster_patches(id).is_some());
+
+    let (task, queue) = unbuilt.start();
+    assert_eq!(queue, Queue::Fast);
+    let (_, phases) = unbuilt.finish(task);
+    assert_eq!(phases, [&[find][..], &resection].concat());
+    assert_eq!(unbuilt.versions(), 3);
+
+    // Behind a task of the fast queue when the file goes. The rows see it go, and
+    // see what the run builds as it ends.
+    let open = unbuilt.hold(Operation::BENCH_FIT);
+    let (task, queue) = unbuilt.start();
+    assert_eq!(queue, Queue::Fast);
+    unbuilt.delete_cluster_patches();
+    unbuilt.state.look_for_index_files(id);
+    assert_eq!(unbuilt.state.cluster_patches(id), None);
+    drop(open);
+    let (queue, phases) = unbuilt.finish(task);
+    assert_eq!(queue, Queue::Fast);
+    assert!(unbuilt.state.cluster_patches(id).is_some());
+    assert_eq!(phases, [&[find, build][..], &resection].concat());
+    assert_eq!(unbuilt.versions(), 4);
+
+    // Behind a task of the slow queue when the file comes back.
+    let path = unbuilt.state.cluster_patches(id).unwrap().path.clone();
+    let kept = std::fs::read(&path).unwrap();
+    unbuilt.delete_cluster_patches();
+    let open = unbuilt.hold(Operation::BUNDLE_ADJUST);
+    let (task, queue) = unbuilt.start();
+    assert_eq!(queue, Queue::Slow);
+    std::fs::write(&path, kept).unwrap();
+    drop(open);
+    let (queue, phases) = unbuilt.finish(task);
+    assert_eq!(queue, Queue::Slow);
+    assert_eq!(phases, [&[find][..], &resection].concat());
+    assert_eq!(unbuilt.versions(), 5);
+
+    unbuilt.delete_cluster_patches();
+    let (task, _) = unbuilt.start();
+    unbuilt.state.cancel_background_task(task);
+    unbuilt.finish(task);
+    assert!(unbuilt.state.finished_task(task).unwrap().cancelled);
+    assert_eq!(unbuilt.versions(), 5);
+    let text = &unbuilt.state.action_log.entries().last().unwrap().text;
+    assert_eq!(text, "Resect image of run_a cancelled");
+}
+
+/// Where the viewer may not build, a run without cluster patches fails with that
+/// reason and pushes no version.
+#[test]
+fn a_run_that_may_not_build_fails_saying_so() {
+    let (mut state, id) = resectable();
+    let path = give_cluster_patches(&mut state, id);
+    take_cluster_patches(&mut state, id, &path);
+    let directory = state.scene[0].recon().workspace_dir.clone();
+    let options = WorkspaceCacheOptions {
+        build_missing: false,
+        ..Default::default()
+    };
+    let photographs = Arc::clone(&state.photographs);
+    let caches = state.workspace_caches.get_mut();
+    caches.clear();
+    caches.push(WorkspaceCache::new(&directory, photographs, options));
+
+    let why = resect(&mut state, id, 1).expect_err("there are none");
+    assert_eq!(
+        why,
+        "Resect image of run_a refused: The workspace has no cluster patches of these images: \
+         they are not built, and this run may not build them."
     );
-    // With no camera-to-structure distance to divide by, the translation is in
-    // the reconstruction's own units and says no scale.
-    let own = super::outcome_summary(&moved_report(None));
-    assert!(
-        own.contains("), rotation 1.50°, translation 0.250, 3 re-triangulated;"),
-        "{own}"
-    );
+    assert_eq!(state.scene[0].history.versions().len(), 1);
+    assert_eq!(state.last_finished_task().unwrap().queue, Queue::Fast);
 }

@@ -1251,7 +1251,8 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
 
 /// Every registered op has a tool, or is the choice of one: the tool of an op
 /// `AppState::start_op` takes is named by its id and gives the op's doc and its
-/// settings. Two tools have a description written for them, and
+/// settings. Resect Image's is `resect_camera_image`. Two tools have a description
+/// written for them, and
 /// `refine_all_normals` takes a normal step in place of its op's settings
 /// (`specs/ops.md` § "The surfaces").
 #[test]
@@ -1268,6 +1269,15 @@ fn every_op_has_a_tool() {
             let normal = &tool("fit_bench_track_normal").schema["properties"]["normal"];
             let ids = normal["properties"]["op"]["enum"].as_array();
             assert!(ids.expect("a list").contains(&json!(id)), "{id}: {normal}");
+            continue;
+        }
+        // Named and described as the other tools of one camera image are, and no
+        // tool has the op's own id.
+        if id == "resect_image" {
+            assert_eq!(tool("resect_camera_image").kind, ToolKind::Write);
+            let arguments = json!({ "reconstruction_label": "run_a", "image_index": 1 });
+            let error = tools::parse(id, arguments.as_object()).expect_err("no such tool");
+            assert!(error.0.starts_with("There is no tool named"), "{error}");
             continue;
         }
         let spec = tool(id);

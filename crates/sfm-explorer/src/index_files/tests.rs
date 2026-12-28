@@ -454,11 +454,6 @@ fn the_remedy_names_the_first_missing_step() {
          {row} make it."
     );
     assert_eq!(state.index_files_remedy(id, "it"), chain);
-    let resect = state.resect_cluster_patches_refusal(id).expect("none");
-    assert!(
-        resect.ends_with(&state.index_files_remedy(id, "them")),
-        "{resect}"
-    );
     // The build's own greyed entry names the step before it.
     let build = state
         .build_index_files_refusal(id)
@@ -504,9 +499,8 @@ fn the_remedy_names_the_first_missing_step() {
     crate::sift_index::tests::write_sift(&path, "a.jpg", &[vec![7; 128]], &[[1.0, 1.0]]);
     let plain = format!("{BUILD_INDEX_FILES} {row} makes it.");
     assert_eq!(state.index_files_remedy(id, "it"), plain);
-    let resect = state.resect_cluster_patches_refusal(id).expect("none");
     let them = format!("{BUILD_INDEX_FILES} {row} makes them.");
-    assert!(resect.ends_with(&them), "{resect}");
+    assert_eq!(state.index_files_remedy(id, "them"), them);
     assert_eq!(state.build_index_files_refusal(id), None);
     crate::resect::tests::give_cluster_patches(&mut state, id);
     let search = state.sift_index_search_refusal(id).expect("no index");

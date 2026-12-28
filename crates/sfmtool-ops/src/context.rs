@@ -15,8 +15,8 @@ pub struct OpContext<'a> {
     /// caller that holds the photographs decoded and has no files to read makes
     /// one with [`WorkspaceCache::with_photographs`].
     ///
-    /// Every registered op that reads a photograph or the SIFT index reads it
-    /// through this, and builds through it what the workspace is missing, where
+    /// Every registered op that reads a photograph, the SIFT index or the cluster
+    /// patches reads it through this, and builds through it what the workspace is missing, where
     /// the cache may.
     pub cache: &'a WorkspaceCache,
 }

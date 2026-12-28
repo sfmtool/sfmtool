@@ -685,11 +685,11 @@ fn the_finished_tasks_are_kept_in_a_ring() {
     );
 }
 
-/// Each operation's declared queue, lock and quiet value are the ones the
+/// Each operation's declared queue rule, lock and quiet value are the ones the
 /// spec's table gives (`specs/gui/background-tasks.md` § "Two queues").
 #[test]
-fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
-    use super::Queue::{Fast, Slow};
+fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
+    use super::QueueRule::{Fast, Slow, SlowToBuildClusterPatches};
     let table = [
         ("Bundle adjust", Slow, true, false),
         ("Convert to embedded patches", Slow, true, false),
@@ -712,6 +712,7 @@ fn each_operation_declares_the_spec_s_queue_lock_and_quiet_value() {
         ("Expand all track views", Slow, true, false),
         ("Switch camera model", Slow, true, false),
         ("Prune covered observations", Slow, true, false),
+        ("Resect image", SlowToBuildClusterPatches, true, false),
         ("Add image to tracks", Slow, true, false),
         ("Add images", Slow, true, false),
         ("Build SIFT files", Slow, true, false),
@@ -1205,6 +1206,29 @@ fn real_task(operation: Operation) -> RealTask {
                 _workspace: None,
             }
         }
+        // Resect Image, over its own fixture, whose workspace has the cluster
+        // patches; a cancel of each build is core's to test.
+        "Resect image" => {
+            let mut state = AppState::new();
+            state.append_node(crate::scene_graph::tests::resectable_node(
+                "/runs/run_a.sfmr",
+            ));
+            let id = state.scene[0].id;
+            crate::resect::tests::give_cluster_patches(&mut state, id);
+            let op = crate::state::edits::ConfiguredOp::new(
+                &sfmtool_ops::ResectImage,
+                sfmtool_params::serde_json::json!({ "image_index": 1 }),
+            );
+            let (_, job) = state
+                .op_job(id, &op.expect("the op takes an image"))
+                .expect("three others are posed");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
         // Add Image to Tracks, over the plane capture with image 0's
         // observations taken out: it decodes the photographs and measures
         // every point against them.
@@ -1661,7 +1685,7 @@ const NOT_CANCELLABLE: Operation = Operation {
     name: "Fake solve",
     cancellable: false,
     kind: crate::action_log::Kind::Edit,
-    queue: super::Queue::Slow,
+    queue: super::QueueRule::Slow,
     locks: true,
     quiet: false,
 };
@@ -1670,12 +1694,19 @@ const NOT_CANCELLABLE: Operation = Operation {
 /// of the operation, and the operation again once the build is over.
 #[test]
 fn a_running_line_names_the_cache_that_is_being_built() {
-    use sfmtool_core::workspace::cache::{BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE};
+    use sfmtool_core::workspace::cache::{
+        BUILD_CLUSTER_PATCHES_PHASE, BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE,
+    };
     let (mut state, id) = adjustable();
     let (go, gate) = mpsc::channel::<()>();
     let (said, heard) = mpsc::channel();
     let job: Job = Box::new(move |progress| {
-        for phase in [BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE, "run"] {
+        for phase in [
+            BUILD_SIFT_FEATURES_PHASE,
+            BUILD_SIFT_INDEX_PHASE,
+            BUILD_CLUSTER_PATCHES_PHASE,
+            "run",
+        ] {
             let _open = progress.phase(phase);
             said.send(()).expect("the test is listening");
             let _ = gate.recv();
@@ -1685,11 +1716,17 @@ fn a_running_line_names_the_cache_that_is_being_built() {
     state
         .start_background_task(Operation::BUNDLE_ADJUST, id, job)
         .expect("nothing else is running");
-    for line in ["SIFT features", "SIFT index", "Bundle adjust"] {
+    let lines = [
+        "SIFT features",
+        "SIFT index",
+        "cluster patches",
+        "Bundle adjust",
+    ];
+    for line in lines {
         heard.recv().expect("the worker reported");
         state.poll_background_tasks();
         let texts = painted(&mut state);
-        for name in ["SIFT features", "SIFT index", "Bundle adjust"] {
+        for name in lines {
             assert_eq!(texts.iter().any(|t| t == name), name == line, "{texts:?}");
         }
         // The title of the phase list is the operation's all the while.

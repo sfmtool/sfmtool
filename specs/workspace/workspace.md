@@ -531,7 +531,7 @@ my_project/
 ├── .sfm-sift-indexes/                   # SIFT indexes (built when needed)
 │   ├── CACHEDIR.TAG
 │   └── 5d1f0c27a3e94b6d8f20c41b7e6a9d53.kdf
-├── .sfm-cluster-patches/                # Cluster patches (SfM Explorer's Build Index Files)
+├── .sfm-cluster-patches/                # Cluster patches (built when needed)
 │   ├── CACHEDIR.TAG
 │   └── b81e6f02d47c4a95a3d06e1f98c27b34.matches
 ├── tvg-matches/                         # Matches with two-view geometries
@@ -730,8 +730,9 @@ settings, the workspace's `mipmap_options` and the `.matches` format version
 ```
 
 It is a cache directory as the SIFT index's is: it holds a `CACHEDIR.TAG`, can be
-deleted at any time, and is not entered by `sfm ws upgrade`. Only SfM Explorer's *Build
-Index Files* writes a file there, and its *Resect Image*, *Create Track Here* and *Find
+deleted at any time, and is not entered by `sfm ws upgrade`. SfM Explorer's *Build
+Index Files* writes a file there, and so does a run of *Resect Image*, there or from
+Python, that finds none. *Create Track Here* and *Find
 Nearby Tracks* read one. `sfm cluster-patches` writes its output where it is told to and
 neither reads nor writes this directory.
 

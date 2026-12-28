@@ -6,7 +6,9 @@
 use std::fmt;
 
 use sfmtool_core::analysis::covered_by_finer::CoveredByFinerError;
-use sfmtool_core::bench::{EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError};
+use sfmtool_core::bench::{
+    EvaluateError, ExpandTrackViewsError, NormalError, RefineNormalsError, SiftIndexAbsent,
+};
 use sfmtool_core::reconstruction::prune_covered::PruneCoveredError;
 use sfmtool_core::workspace::cache::WorkspaceCacheError;
 use sfmtool_params::{ParamPath, ParamsError};
@@ -47,6 +49,47 @@ pub enum OpError {
         /// The index given.
         point: u32,
     },
+    /// Resect Image was given no image to resect.
+    NoImageGiven {
+        /// The path of the image's index in the params, `image_index`.
+        path: ParamPath,
+    },
+    /// A param names an image by an index past the input's last.
+    NoSuchImage {
+        /// The path of the index in the params, `image_index`.
+        path: ParamPath,
+        /// The input port whose object the index numbers.
+        port: &'static str,
+        /// The index given.
+        image: usize,
+        /// How many images the object has.
+        image_count: usize,
+    },
+    /// Resect Image was asked for an image with fewer than
+    /// [`MIN_OTHER_POSED_IMAGES`](sfmtool_core::geometry::MIN_OTHER_POSED_IMAGES)
+    /// other posed images.
+    TooFewPosedImages {
+        /// How many others are posed.
+        others: usize,
+    },
+    /// Resect Image made no pose for the image that it accepts.
+    ResectionRefused {
+        /// The image's name.
+        image: String,
+        /// Why.
+        reason: String,
+    },
+    /// Resect Image could not read what the resection needs, such as the
+    /// `.sift` file of an observation.
+    ResectionFailed {
+        /// The image's name.
+        image: String,
+        /// What went wrong.
+        problem: String,
+    },
+    /// The workspace has no cluster patches of the reconstruction's images, and
+    /// the run could not build them.
+    NoClusterPatches(SiftIndexAbsent),
     /// The workspace's cache could not answer what the op asked it for, such
     /// as a photograph that is not there. Never
     /// [`WorkspaceCacheError::Cancelled`], which converts to
@@ -83,7 +126,10 @@ impl OpError {
     pub fn setting(&self) -> Option<(ParamPath, String)> {
         let path = match self {
             OpError::Params(e) => e.path().clone(),
-            OpError::NoSuchPoint { path, .. } | OpError::NoViewSource { path } => path.clone(),
+            OpError::NoSuchPoint { path, .. }
+            | OpError::NoImageGiven { path }
+            | OpError::NoSuchImage { path, .. }
+            | OpError::NoViewSource { path } => path.clone(),
             OpError::PruneCovered(PruneCoveredError::BadFootprintFraction(_)) => {
                 ParamPath::root().key("footprint_fraction")
             }
@@ -115,8 +161,15 @@ impl OpError {
             | OpError::PortCount { .. }
             | OpError::WrongObjectType { .. }
             | OpError::NoSuchPoint { .. }
+            | OpError::NoImageGiven { .. }
+            | OpError::NoSuchImage { .. }
+            | OpError::TooFewPosedImages { .. }
+            | OpError::ResectionRefused { .. }
             | OpError::NoViewSource { .. } => true,
-            OpError::WorkspaceCache(_) | OpError::Cancelled => false,
+            OpError::WorkspaceCache(_)
+            | OpError::NoClusterPatches(_)
+            | OpError::ResectionFailed { .. }
+            | OpError::Cancelled => false,
             OpError::Normal(e) => match e {
                 NormalError::ClusterStage
                 | NormalError::NoPatchFrame
@@ -188,6 +241,20 @@ impl OpError {
                 port,
                 point,
             },
+            OpError::NoImageGiven { path } => OpError::NoImageGiven {
+                path: at.join(&path),
+            },
+            OpError::NoSuchImage {
+                path,
+                port,
+                image,
+                image_count,
+            } => OpError::NoSuchImage {
+                path: at.join(&path),
+                port,
+                image,
+                image_count,
+            },
             OpError::NoViewSource { path } => OpError::NoViewSource {
                 path: at.join(&path),
             },
@@ -212,6 +279,42 @@ impl fmt::Display for OpError {
             OpError::NoSuchPoint { path, port, point } => write!(
                 f,
                 "`{path}`: the reconstruction on port `{port}` has no point {point}"
+            ),
+            OpError::NoImageGiven { path } => {
+                write!(f, "`{path}`: no image is given; give the index of one")
+            }
+            OpError::NoSuchImage {
+                path,
+                port,
+                image,
+                image_count,
+            } => write!(
+                f,
+                "`{path}`: the reconstruction on port `{port}` has {image_count} images and no \
+                 image {image}"
+            ),
+            OpError::TooFewPosedImages { .. } => write!(
+                f,
+                "fewer than three other images of this reconstruction are posed. Two cameras \
+                 fix structure only up to their own degenerate freedoms, so re-estimating a pose \
+                 against them would measure the pair rather than the scene"
+            ),
+            OpError::ResectionRefused { image, reason } => {
+                write!(f, "no new pose for {image}: {reason}")
+            }
+            OpError::ResectionFailed { image, problem } => {
+                write!(f, "cannot resect {image}: {problem}")
+            }
+            OpError::NoClusterPatches(why) => write!(
+                f,
+                "the workspace has no cluster patches of these images: {}",
+                match why {
+                    SiftIndexAbsent::NotBuilt =>
+                        "they are not built, and this run may not build them",
+                    SiftIndexAbsent::NoFeatures => "no image has SIFT features to make them from",
+                    SiftIndexAbsent::NotWritable =>
+                        "the files they are made from cannot be written in it",
+                }
             ),
             OpError::WorkspaceCache(e) => e.fmt(f),
             OpError::Cancelled => write!(

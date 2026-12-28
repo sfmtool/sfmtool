@@ -3,7 +3,8 @@
 
 //! The cluster patches in the workspace cache: the look for the file of a
 //! reconstruction's images, which reads again only what has changed; the loaded
-//! files that requests share; and the build of one from the SIFT index.
+//! files that requests share; the build of one from the SIFT index; and the
+//! request that builds what is missing.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -11,14 +12,34 @@ use std::sync::{Arc, Mutex};
 
 use sfmtool_matches_format::MatchesData;
 
-use super::sift_index::{lock, stamp, Stamp};
+use super::sift_index::{
+    images_without_features, lock, needs_extraction, stamp, Stamp, BUILD_SHARE,
+};
 use super::{WorkspaceCache, WorkspaceCacheError};
 use crate::bench::{
-    build_cluster_patches, BuildClusterPatchesError, BuiltClusterPatches, ClusterPatchesKey,
-    FoundClusterPatches, FoundSiftIndex, SiftIndexAbsent, CLUSTER_PATCHES_DIR_NAME,
+    build_cluster_patches, make_and_write_cluster_patches, BuildClusterPatchesError,
+    BuiltClusterPatches, ClusterPatchesKey, FoundClusterPatches, FoundSiftIndex, SiftIndexAbsent,
+    CLUSTER_PATCHES_DIR_NAME,
 };
 use crate::progress::Progress;
-use crate::SfmrReconstruction;
+use crate::{progress_status, progress_warn, SfmrReconstruction};
+
+/// The phase of [`WorkspaceCache::cluster_patches`] that builds the file of the
+/// cluster patches that is not there, open only while that is done.
+pub const BUILD_CLUSTER_PATCHES_PHASE: &str = "build cluster patches";
+
+/// The phase of [`WorkspaceCache::cluster_patches`] that looks for the file and
+/// reads it, which every request opens.
+pub const FIND_CLUSTER_PATCHES_PHASE: &str = "find the cluster patches";
+
+/// How a build that makes the SIFT index too divides its part of the bar between
+/// the index and the cluster patches. On 17 images of 270 x 480 the index is about
+/// a tenth of the two. Exact in `f32`, so that a finished bar reaches its end.
+const INDEX_AND_PATCHES: [f32; 2] = [0.125, 0.875];
+
+/// The same where the build extracts features first, which take about seven times
+/// as long as the index, as the cluster patches do.
+const FEATURES_AND_PATCHES: [f32; 2] = [0.5, 0.5];
 
 /// How many files' metadata are remembered. One is a path and a few numbers, so
 /// this bounds only what a workspace whose files keep changing would add up to.
@@ -130,16 +151,25 @@ impl WorkspaceCache {
     /// `.sift` file, read whole, or why there are none. The file is the one that
     /// [`Self::look_for_cluster_patches`] finds.
     ///
-    /// It builds nothing, whatever
-    /// [`WorkspaceCacheOptions::build_missing`](super::WorkspaceCacheOptions::build_missing)
-    /// says; [`Self::build_cluster_patches`] does. The answer is shared with every
-    /// other holder, and is read again only once the file has changed or
+    /// Where [`WorkspaceCacheOptions::build_missing`](super::WorkspaceCacheOptions::build_missing)
+    /// is on, what is missing is built first: the `.sift` files as
+    /// [`Self::sift_index`] extracts them, then the SIFT index, then the cluster
+    /// patches made from it. Where the file is there and every image that can have a
+    /// `.sift` file has one, nothing is built, also where the index is gone. One
+    /// request of a cache builds at a time, as [`Self::sift_index`] says.
+    ///
+    /// The answer is shared with every other holder, and is read again only once the
+    /// file has changed or
     /// [`WorkspaceCacheOptions::loaded_cluster_patches`](super::WorkspaceCacheOptions::loaded_cluster_patches)
     /// others have been asked for since. Its image table is the SIFT index's and
     /// not `recon`'s, so a reader matches its images by name.
     ///
-    /// `progress` is polled for cancellation before the file is read. The read
-    /// itself does not report and cannot be cancelled.
+    /// `progress` gets [`FIND_CLUSTER_PATCHES_PHASE`], and
+    /// [`BUILD_SIFT_FEATURES_PHASE`](super::BUILD_SIFT_FEATURES_PHASE),
+    /// [`BUILD_SIFT_INDEX_PHASE`](super::BUILD_SIFT_INDEX_PHASE) and
+    /// [`BUILD_CLUSTER_PATCHES_PHASE`] for what is built. A cancelled request keeps
+    /// the files that it finished and leaves no partial one. The read of the file
+    /// does not report and cannot be cancelled.
     ///
     /// ```no_run
     /// # use sfmtool_core::progress::Progress;
@@ -158,14 +188,154 @@ impl WorkspaceCache {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::look_for_cluster_patches`], a file that is damaged, and
-    /// [`WorkspaceCacheError::Cancelled`].
+    /// Those of [`Self::read_cluster_patches`], and of the builds: those of
+    /// [`Self::sift_index`] and [`WorkspaceCacheError::BuildClusterPatches`], which
+    /// a photograph that cannot be read is. A workspace that cannot be written is no
+    /// error. Without the index the answer is [`SiftIndexAbsent::NotWritable`]; where
+    /// only the file of the cluster patches cannot be written, it is the cluster
+    /// patches just made, which are not kept. Either comes with a warning that names
+    /// the file.
     pub fn cluster_patches(
         &self,
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError> {
+        Ok(self.request_cluster_patches(recon, progress, 1.0)?.0)
+    }
+
+    /// [`Self::cluster_patches`], and what is left of `progress`'s range for the
+    /// work that follows, as [`Self::sift_index_and_rest`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::cluster_patches`].
+    #[allow(clippy::type_complexity)]
+    pub fn cluster_patches_and_rest<'p>(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'p>,
+    ) -> Result<(Result<Arc<MatchesData>, SiftIndexAbsent>, Progress<'p>), WorkspaceCacheError>
+    {
+        self.request_cluster_patches(recon, progress, BUILD_SHARE)
+    }
+
+    /// [`Self::cluster_patches_and_rest`], with `share` of the range for a build.
+    #[allow(clippy::type_complexity)]
+    fn request_cluster_patches<'p>(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'p>,
+        share: f32,
+    ) -> Result<(Result<Arc<MatchesData>, SiftIndexAbsent>, Progress<'p>), WorkspaceCacheError>
+    {
+        let found = {
+            // The look counts files, which must not move the bar.
+            let [finding, _] = progress.split([0.0, 1.0]);
+            let phase = finding.phase(FIND_CLUSTER_PATCHES_PHASE);
+            self.read_found(self.look_for_cluster_patches(recon, &phase), &phase)?
+        };
+        let builds = self.shared.options.build_missing
+            && (needs_extraction(recon, progress)
+                || matches!(found, Err(SiftIndexAbsent::NotBuilt)));
+        if !builds {
+            return Ok((found, *progress));
+        }
+        let [building, rest] = progress.split([share, 1.0 - share]);
+        let made = self.build_missing_cluster_patches(recon, &building)?;
+        // Nothing of the build's says what the run does next.
+        progress_status!(building, "");
+        Ok((made, rest))
+    }
+
+    /// Whether [`Self::cluster_patches`] would build something for `recon` as the
+    /// workspace is now, for a caller that decides where to run the request. It
+    /// costs a [`Self::look_for_cluster_patches`] and one stat for each image. An
+    /// error of the look is none of this answer's: the request meets it at once.
+    pub fn would_build_cluster_patches(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> bool {
+        self.shared.options.build_missing
+            && (needs_extraction(recon, &Progress::none())
+                || matches!(
+                    self.look_for_cluster_patches(recon, progress).found,
+                    Ok(Err(SiftIndexAbsent::NotBuilt))
+                ))
+    }
+
+    /// The `.sift` files, the index and the cluster patches of `recon` that are not
+    /// there, built in that order unless another request has meanwhile.
+    fn build_missing_cluster_patches(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError> {
+        let silent = progress.silenced();
+        let guard = self.shared.sift_indexes.start_building(progress)?;
+        let extracts = needs_extraction(recon, &silent);
+        if !extracts {
+            if let Ok(data) = self.read_cluster_patches(recon, &silent)? {
+                return Ok(Ok(data));
+            }
+        }
+        let shares = if extracts {
+            FEATURES_AND_PATCHES
+        } else if matches!(self.look_for_sift_index(recon, &silent).found, Ok(Ok(_))) {
+            [0.0, 1.0]
+        } else {
+            INDEX_AND_PATCHES
+        };
+        let [p_index, p_patches] = progress.split(shares);
+        let index = match self.build_missing_index(recon, &p_index, &guard)? {
+            Ok(index) => index,
+            Err(absent) => return Ok(Err(absent)),
+        };
+        if extracts {
+            // The new `.sift` files changed the key, and a file may have it.
+            if let Ok(data) = self.read_cluster_patches(recon, &silent)? {
+                return Ok(Ok(data));
+            }
+        }
+        let phase = p_patches.phase(BUILD_CLUSTER_PATCHES_PHASE);
+        let images = recon.image_set.images.len() - images_without_features(recon).len();
+        let s = if images == 1 { "" } else { "s" };
+        progress_status!(phase, "Building the cluster patches of {images} image{s}");
+        let (_, data, written) =
+            make_and_write_cluster_patches(recon, &index, &self.shared.photographs, &phase)?;
+        match written {
+            Ok(()) => self.read_cluster_patches(recon, &silent),
+            Err(error) => {
+                progress_warn!(progress, "The cluster patches are not kept: {error}");
+                Ok(Ok(Arc::new(data)))
+            }
+        }
+    }
+
+    /// [`Self::cluster_patches`] of what is there, building nothing and waiting for
+    /// no build, whatever
+    /// [`WorkspaceCacheOptions::build_missing`](super::WorkspaceCacheOptions::build_missing)
+    /// says. `progress` is polled for cancellation before the file is read.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::look_for_cluster_patches`], a file that is damaged, and
+    /// [`WorkspaceCacheError::Cancelled`].
+    pub fn read_cluster_patches(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError> {
         let look = self.look_for_cluster_patches(recon, &progress.silenced());
+        self.read_found(look, progress)
+    }
+
+    /// The file `look` found, read whole.
+    fn read_found(
+        &self,
+        look: ClusterPatchesLook,
+        progress: &Progress<'_>,
+    ) -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError> {
         let file = match look.found? {
             Ok(file) => file,
             Err(absent) => return Ok(Err(absent)),

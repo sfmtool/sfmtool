@@ -28,21 +28,29 @@ impl VersionLabel {
     /// The label that reads `before`, the name, then `after`, a space
     /// between each two that are not empty.
     pub(crate) fn around(before: impl Into<String>, after: impl Into<String>) -> Self {
+        let after: String = after.into();
         Self {
-            before: before.into(),
-            after: after.into(),
+            before: before.into() + " ",
+            after: if after.is_empty() {
+                after
+            } else {
+                format!(" {after}")
+            },
+        }
+    }
+
+    /// The label that reads `before`, then the name in parentheses.
+    pub(crate) fn then_name_in_parentheses(before: impl std::fmt::Display) -> Self {
+        Self {
+            before: format!("{before} ("),
+            after: ")".to_string(),
         }
     }
 
     /// The label with `name` in its place: "Refined the normals of bull with
     /// the grown-plane normal".
     pub fn with_name(&self, name: &str) -> String {
-        let mut label = format!("{} {name}", self.before);
-        if !self.after.is_empty() {
-            label.push(' ');
-            label.push_str(&self.after);
-        }
-        label
+        format!("{}{name}{}", self.before, self.after)
     }
 }
 

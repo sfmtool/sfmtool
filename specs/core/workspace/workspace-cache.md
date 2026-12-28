@@ -13,9 +13,10 @@ It also answers the workspace's [SIFT index](../../gui/sift-index.md) of a
 reconstruction's images, a file with every SIFT descriptor of those images, by
 which an operation finds the images that show a patch. Where the index, or the
 `.sift` feature files it is made from, are not in the workspace yet, the request
-builds them there first. And it finds and reads the workspace's
-[cluster patches](../../gui/index-files.md) of the images, the index's features grouped
-into candidate tracks, and builds them when it is told to.
+builds them there first. It answers the workspace's
+[cluster patches](../../gui/index-files.md) of the images in the same way: the index's
+features grouped into candidate tracks, built where they are missing, with the index and
+the feature files that they are made from.
 
 The photographs themselves are kept by the
 [photograph cache](../camera/photograph-cache.md), which knows files and not
@@ -78,9 +79,22 @@ impl WorkspaceCache {
         -> Result<FoundSiftIndex, WorkspaceCacheError>;
 
     /// The workspace's cluster patches of the reconstruction's images, read whole,
-    /// or why there are none. Builds nothing.
+    /// or why there are none. Builds what is missing, unless `build_missing` is off.
     pub fn cluster_patches(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError>;
+
+    /// The same, with what is left of `progress`'s range for the caller's work.
+    pub fn cluster_patches_and_rest<'p>(&self, recon: &SfmrReconstruction,
+        progress: &Progress<'p>)
+        -> Result<(Result<Arc<MatchesData>, SiftIndexAbsent>, Progress<'p>), WorkspaceCacheError>;
+
+    /// Those that are there, read whole. Builds nothing and waits for no build.
+    pub fn read_cluster_patches(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
+        -> Result<Result<Arc<MatchesData>, SiftIndexAbsent>, WorkspaceCacheError>;
+
+    /// Whether `cluster_patches` would build something, by the files as they are now.
+    pub fn would_build_cluster_patches(&self, recon: &SfmrReconstruction,
+        progress: &Progress<'_>) -> bool;
 
     /// Whether they are there now, by the file's metadata.
     pub fn look_for_cluster_patches(&self, recon: &SfmrReconstruction,
@@ -132,6 +146,8 @@ impl ClusterPatchesLook {
 pub const FIND_SIFT_INDEX_PHASE: &str = "find the SIFT index";
 pub const BUILD_SIFT_FEATURES_PHASE: &str = "build SIFT features";
 pub const BUILD_SIFT_INDEX_PHASE: &str = "build SIFT index";
+pub const FIND_CLUSTER_PATCHES_PHASE: &str = "find the cluster patches";
+pub const BUILD_CLUSTER_PATCHES_PHASE: &str = "build cluster patches";
 
 #[derive(Clone)]
 pub struct ReadViews { /* … */ }
@@ -216,10 +232,14 @@ Why it is shaped this way:
 - **An absent index is an answer and not an error**, because an operation with
   another source goes on without one. What the caller cannot do anything about,
   such as a damaged file, is an error.
+- **`would_build_cluster_patches` is a question of its own**, because the viewer gives a
+  run that builds another queue than one that does not, before the run starts
+  ([background-tasks.md](../../gui/background-tasks.md#two-queues)).
 - **A look and a request are two methods.** A panel that shows whether there is an
   index must not build one and must not wait for a build, and an operation that
   reads it must have it.
-- **`sift_index_and_rest` divides the progress bar itself**, because only the look
+- **`sift_index_and_rest` and `cluster_patches_and_rest` divide the progress bar
+  themselves**, because only the look
   tells whether anything is built, and the caller cannot divide its range before
   that. Where something is built, the build has three quarters of the range and the
   caller the last one; where nothing is, the caller has all of it.
@@ -269,7 +289,7 @@ photograph requests answer from them as from files:
 Such a cache writes no file. `sift_index` finds an index that the workspace has and
 answers `NotBuilt` or `NoFeatures` otherwise, since features extracted from the
 workspace's files would not be of the photographs supplied. `cluster_patches` finds a
-file that is there too. `build_sift_index` and `build_cluster_patches` are refused with
+file that is there too, and builds none. `build_sift_index` and `build_cluster_patches` are refused with
 `BuildsNothing`.
 
 ## The SIFT index
@@ -330,7 +350,7 @@ put in its place only once it is whole, so the next request does the rest.
 **With `build_missing` off** a request writes no `.sift` file and no index, and answers
 `NotBuilt` or `NoFeatures`. It does not change what the photograph cache does about
 mipmaps. A build uses the rayon pool, so neither `sift_index` nor `build_sift_index` may
-be called from inside a parallel loop.
+be called from inside a parallel loop. The same holds of `cluster_patches`.
 
 ## The cluster patches
 
@@ -364,14 +384,33 @@ does for the index, reads the workspace's `mipmap_options` and stats the file th
 names. The file's metadata is read once for each state of the file. The index's file is
 not looked at, so cluster patches are found also where the index has been deleted.
 
-**What a request reads.** It looks, and then reads the whole file, unless the cache still
+**What a request reads.** It looks, in the phase `find the cluster patches`, and then reads the whole file, unless the cache still
 holds it as it is on disk. The cache holds the `loaded_cluster_patches` files asked for
 last, so resecting one image after another reads the file once. The file's image table is
 the index's and not the reconstruction's, so a reader matches its images by name.
 
-**No request builds them**, whatever `build_missing` says: a missing file is `NotBuilt`,
-or `NoFeatures` where no image has a `.sift` file. `build_cluster_patches` does, for the
-viewer's *Build Index Files*. It waits for a running build of the cache as a request for
+**What a request builds.** Where an image has no `.sift` file, or the workspace has no
+cluster patches of the images that have one, `cluster_patches` builds what is missing, in
+this order: the `.sift` files and the SIFT index, as a request for the index does and in
+its phases, and then the cluster patches, in the phase `build cluster patches`, whose
+status is *"Building the cluster patches of N images"*. Where the cluster patches are
+there and every image that can have a `.sift` file has one, nothing is built, also where
+the index has been deleted. A cancel keeps the files that are finished, so a request
+cancelled while it makes the cluster patches keeps the index. Of the part of the bar that
+a build has, the index takes an eighth where it is built from features that are there, and
+the features and the index a half where features are extracted.
+
+**A workspace that cannot be written.** Where the index cannot be, the answer is
+`NotWritable`, with a warning that names the file. Where only the file of the cluster
+patches cannot be, the answer is the cluster patches just made, with the warning *"The
+cluster patches are not kept: ..."*, and the next request makes them again.
+
+**`read_cluster_patches` builds nothing**, whatever `build_missing` says: a missing file is
+`NotBuilt`, or `NoFeatures` where no image has a `.sift` file. It opens no phase. The
+viewer's steps that do without cluster patches read them with it.
+
+**`build_cluster_patches`** makes them from an index the caller has, for the viewer's
+*Build Index Files*. It waits for a running build of the cache as a request for
 the index does, and refuses an index whose features are not those of the `.sift` files as
 they are now. A cancel leaves no partial file. It uses the rayon pool, so it may not be
 called from inside a parallel loop.
@@ -436,9 +475,11 @@ steps that read the index, which look and build nothing
 ([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)); and by *Build
 Index Files*, with `build_sift_index`.
 
-The cluster patches are read through it by *Resect Image*, *Create Track Here* and *Find
-Nearby Tracks*, with `cluster_patches`; by the viewer's rows, which look; and *Build Index
-Files* builds them with `build_cluster_patches`.
+The cluster patches are read through it by the runs of
+[*Resect Image*](../../gui/edits/resect-image.md), in the viewer and from Python, with
+`cluster_patches_and_rest`; by *Create Track Here* and *Find Nearby Tracks*, with
+`read_cluster_patches`; by the viewer's rows, which look; and *Build Index Files* builds
+them with `build_cluster_patches`.
 
 - **The viewer has one cache for each workspace** of its loaded nodes
   (`AppState::workspace_cache`), all over its one photograph cache, so that its nodes and
@@ -449,7 +490,7 @@ Files* builds them with `build_cluster_patches`.
   another step that reads photographs its photograph cache.
 - **An op's run is handed it** in its context (`OpContext::cache`,
   [ops.md](../../ops.md)) on every surface, and every registered op that reads
-  photographs or the index loads them through it inside its run.
+  photographs, the index or the cluster patches loads them through it inside its run.
 - **`ImagePyramidSet.read` makes one for the call**, from the reconstruction's own
   `workspace_dir` and the caller's photograph cache, and so do the Track Table's picks,
   which read photographs alone.
@@ -464,8 +505,8 @@ Files* builds them with `build_cluster_patches`.
 
 The bindings raise `get_err`'s exception for `Photograph` (`FileNotFoundError`,
 `OSError` or `RuntimeError`), `InterruptedError` for `Cancelled`, what the binding of the
-same read or build raises for `SiftIndex`, `SiftFiles` and `BuildSiftIndex`, and
-`ValueError` for the rest. No binding asks for the cluster patches.
+same read or build raises for `SiftIndex`, `SiftFiles`, `BuildSiftIndex`,
+`ClusterPatches` and `BuildClusterPatches`, and `ValueError` for the rest.
 
 ## Testing
 
@@ -513,13 +554,21 @@ and
 [bench/cluster_patches/tests.rs](../../../crates/sfmtool-core/src/bench/cluster_patches/tests.rs),
 as [gui/index-files.md § Testing](../../gui/index-files.md#testing) lists: the file found
 by the features and by nothing else of the reconstruction, the loaded file shared until
-the file changes, a request for missing ones that writes nothing, and the key and the
-build.
+the file changes, and the key and the build. Of the requests:
+
+- One builds the features, the index and the cluster patches that are missing, each in its
+  phase and in that order, and nothing that is there, and `would_build_cluster_patches`
+  says beforehand whether it does.
+- With `build_missing` off, and by `read_cluster_patches`, nothing is written.
+- A cancel in each of the builds keeps the files that were finished and no partial one,
+  and the next request builds the rest.
+- A workspace where only the cluster patches cannot be written gives those just made, and
+  one where the index cannot be is `NotWritable`, each with one warning.
+- A build has three quarters of the bar, and a request that finds the file none.
 
 ## Non-goals
 
-- **No request builds the cluster patches**, and a single photograph cannot
-  be asked for from inside a parallel loop.
-  [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes both.
+- **A single photograph cannot be asked for from inside a parallel loop.**
+  [workspace-cache.md](../../drafts/workspace-cache.md) in the drafts proposes it.
 - **Nothing is shared between processes.** Each has its own cache in memory;
   they share the files.

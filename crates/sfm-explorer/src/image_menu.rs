@@ -19,7 +19,7 @@
 
 use eframe::egui;
 
-use crate::scene::{ImageRef, ReconId};
+use crate::scene::ReconId;
 use crate::state::AppState;
 use sfmtool_core::geometry::MIN_OTHER_POSED_IMAGES;
 
@@ -68,8 +68,9 @@ pub(crate) struct ImageMenu {
     posed: Vec<bool>,
     /// How many images of the node are posed.
     posed_count: usize,
-    /// Why a resection has no cluster patches to read, or `None` when it has.
-    cluster_patches: Option<String>,
+    /// The operation that keeps the node from being edited, as a sentence, or
+    /// `None` when none does.
+    busy: Option<String>,
     /// Why `Add Image to Tracks` cannot run on any image of the node, or
     /// `None`: an operation running on it, or the node's own reasons
     /// ([`crate::add_image_to_tracks::node_refusal`]).
@@ -97,11 +98,15 @@ impl ImageMenu {
     /// Why `Resect Image` is unavailable for image `index`, or `None` when it
     /// is available.
     ///
-    /// The image's own reason first, since it holds whatever the node's
-    /// files say: too few other posed images, then the cluster-patches file.
-    /// An image with no pose is resected as any other, and is given one.
+    /// An open proposal, then an operation running on the node, then too few other
+    /// posed images. That the workspace has no cluster patches is no reason: the
+    /// run builds what is missing. An image with no pose is resected as any other,
+    /// and is given one.
     pub(crate) fn resect_refusal(&self, index: usize) -> Option<&str> {
         if let Some(why) = self.proposal.as_deref() {
+            return Some(why);
+        }
+        if let Some(why) = self.busy.as_deref() {
             return Some(why);
         }
         // A posed target is one of the posed images, an unposed one is not.
@@ -109,7 +114,7 @@ impl ImageMenu {
         if self.posed_count - own < MIN_OTHER_POSED_IMAGES {
             return Some(TOO_FEW_POSED_HINT);
         }
-        self.cluster_patches.as_deref()
+        None
     }
 
     /// Why `Move Camera` is unavailable for image `index`, or `None` when it
@@ -154,7 +159,7 @@ pub(crate) const MOVE_CAMERA_NOT_POSED_HINT: &str =
     "This image is not posed, so there is no camera to look through or move.";
 
 /// Why `Resect Image` is greyed on a node with too little of a reconstruction
-/// to hold anything out from.
+/// to hold anything out from: the op's own refusal, as a sentence.
 pub(crate) const TOO_FEW_POSED_HINT: &str =
     "Fewer than three other images of this reconstruction are posed. Two cameras fix \
      structure only up to their own degenerate freedoms, so re-estimating a pose \
@@ -163,11 +168,6 @@ pub(crate) const TOO_FEW_POSED_HINT: &str =
 impl AppState {
     /// The image menu's view of node `id` as it stands, or `None` when the node
     /// is not loaded.
-    ///
-    /// Reads the cluster-patches state the node holds, without looking: each
-    /// panel refreshes the node's index files once per frame before it asks
-    /// and looks for them once as the menu opens, and the step looks before it
-    /// asks again.
     pub(crate) fn image_menu(&self, id: ReconId) -> Option<ImageMenu> {
         let node = self.node(id)?;
         let posed: Vec<bool> = node
@@ -191,13 +191,14 @@ impl AppState {
                 }
             })
             .collect();
-        let add_to_tracks = self.busy_refusal(id).or_else(|| {
+        let busy = self.busy_refusal(id);
+        let add_to_tracks = busy.clone().or_else(|| {
             crate::add_image_to_tracks::node_refusal(node.history.current()).map(str::to_string)
         });
         Some(ImageMenu {
             posed_count: posed.iter().filter(|&&p| p).count(),
             posed,
-            cluster_patches: self.resect_cluster_patches_refusal(id),
+            busy,
             add_to_tracks,
             proposal: self.proposal_refusal(id),
             photographs,
@@ -206,9 +207,10 @@ impl AppState {
 
     /// Why `Resect Image` cannot run on `image`, or `None` when it can.
     ///
-    /// The one sentence the greyed entry's hover, the step and the wire all
-    /// refuse with.
-    pub(crate) fn resect_image_refusal(&self, image: ImageRef) -> Option<String> {
+    /// The one sentence the greyed entry's hover shows, and the reason the step
+    /// and the wire refuse with.
+    #[cfg(test)]
+    pub(crate) fn resect_image_refusal(&self, image: crate::scene::ImageRef) -> Option<String> {
         let Some(menu) = self.image_menu(image.recon) else {
             return Some(crate::state::NOT_LOADED.to_string());
         };
@@ -243,7 +245,9 @@ pub(crate) fn show(
             "Re-estimate this image's pose against structure re-triangulated without it, \
              from the tracks and the clusters of the workspace's cluster patches, and keep the \
              answer as a version of this reconstruction. An image with no pose is given \
-             one. Undo (Ctrl+Z) puts the stored pose back, or takes the new one away.",
+             one. Runs in the background, and first builds the SIFT features, the SIFT index \
+             and the cluster patches that the workspace is missing, which can take minutes. \
+             Undo (Ctrl+Z) puts the stored pose back, or takes the new one away.",
         );
     mark(RESECT, &resect);
     if resect.clicked() {

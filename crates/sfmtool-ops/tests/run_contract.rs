@@ -32,7 +32,7 @@ use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
     OutputValue, PhotographScope, PruneCoveredObservations, ReconstructionInput,
-    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, SiftIndexAbsent,
+    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -106,10 +106,20 @@ fn reconstruction_ops() -> Vec<&'static dyn DynOp> {
         [
             "refine_all_normals",
             "expand_all_track_views",
-            "prune_covered_observations"
+            "prune_covered_observations",
+            "resect_image"
         ]
     );
     ops
+}
+
+/// The params that `op` runs with here: its defaults, and an image for the op that
+/// has to be given one.
+fn params_of(op: &dyn DynOp) -> Value {
+    match op.id() {
+        ResectImage::ID => json!({ "image_index": 1 }),
+        _ => json!({}),
+    }
 }
 
 /// The refusal of `T`'s run called directly, which asks no [`Op::check`] first.
@@ -139,6 +149,7 @@ fn run_refusal_of(id: &str, edited: &EditedReconstruction, params: &Value) -> Op
         RefineAllNormals::ID => run_refusal::<RefineAllNormals>(edited, params),
         ExpandAllTrackViews::ID => run_refusal::<ExpandAllTrackViews>(edited, params),
         PruneCoveredObservations::ID => run_refusal::<PruneCoveredObservations>(edited, params),
+        ResectImage::ID => run_refusal::<ResectImage>(edited, params),
         other => panic!("no typed run of {other} here; add it"),
     }
 }
@@ -227,20 +238,22 @@ fn the_check_refuses_each_input_the_run_refuses() {
         ("no posed image", &no_pose),
     ] {
         for op in reconstruction_ops() {
+            // A resection needs no frame, and reads a feature's position from its
+            // `.sift` file.
+            if op.id() == ResectImage::ID && what != "no posed image" {
+                continue;
+            }
+            let params = params_of(op);
             let refused = op
-                .check(&[ObjectValue::new(input.clone())], &json!({}))
+                .check(&[ObjectValue::new(input.clone())], &params)
                 .expect_err(what);
-            assert_eq!(
-                refused,
-                run_refusal_of(op.id(), input, &json!({})),
-                "{what}"
-            );
+            assert_eq!(refused, run_refusal_of(op.id(), input, &params), "{what}");
         }
     }
     // What is left passes the check of each.
     for op in reconstruction_ops() {
         assert_eq!(
-            op.check(&[ObjectValue::new(solve())], &json!({})),
+            op.check(&[ObjectValue::new(solve())], &params_of(op)),
             Ok(()),
             "{}",
             op.id()
@@ -363,20 +376,27 @@ fn a_context_that_holds_only_the_cache_serves_every_op() {
         };
         let run = op.run(
             &[ObjectValue::new(solve())],
-            &json!({}),
+            &params_of(op),
             &OpContext::new(&NO_PHOTOGRAPHS),
             &Progress::to(&sink),
         );
         let loads: &[&str] = match op.id() {
             RefineAllNormals::ID => &["decode images"],
             ExpandAllTrackViews::ID => &["find the SIFT index", "decode images"],
+            // It ends without the cluster patches, which this cache does not build.
+            ResectImage::ID => &["find the cluster patches"],
             _ => {
                 assert!(run.is_ok(), "{}: {:?}", op.id(), run.err());
                 continue;
             }
         };
         let error = run.map(|_| ()).unwrap_err();
-        assert!(matches!(error, OpError::WorkspaceCache(_)), "{error:?}");
+        match op.id() {
+            ResectImage::ID => {
+                assert_eq!(error, OpError::NoClusterPatches(SiftIndexAbsent::NotBuilt))
+            }
+            _ => assert!(matches!(error, OpError::WorkspaceCache(_)), "{error:?}"),
+        }
         assert!(!error.is_refusal());
         assert_eq!(entered.into_inner().unwrap(), loads);
     }
@@ -418,7 +438,7 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
                 with_channels(&[3; IMAGES], |ctx| {
                     op.run(
                         &[ObjectValue::new(input.clone())],
-                        &json!({}),
+                        &params_of(op),
                         ctx,
                         progress,
                     )

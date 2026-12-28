@@ -375,8 +375,8 @@ photographs and never written: the test gives the workspace a cache that builds 
 
 ## Non-goals
 
-- **Building the cluster patches.** The run reads none. *Build Index Files* makes them
-  ([../index-files.md](../index-files.md)).
+- **Building the cluster patches.** The run reads none. *Build Index Files* and *Resect Image*
+  make them ([../index-files.md](../index-files.md)).
 - **Extracting features of another tool than `sfmtool`.** The run says what is left out,
   and *Build SIFT Files* offers the switch
   ([../index-files.md](../index-files.md)).

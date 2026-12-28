@@ -48,6 +48,10 @@ RUN_ARGUMENTS = [
 
 FUNCTIONS = [op_id for op_id in ops.OPS if hasattr(ops, op_id)]
 
+# The ops a run of which needs no setting and no built file. Resect Image needs
+# both and has a test module of its own.
+RUN_AT_DEFAULTS = [op_id for op_id in FUNCTIONS if op_id != "resect_image"]
+
 
 @pytest.fixture(scope="module")
 def ground_truth():
@@ -67,7 +71,7 @@ def edited(ground_truth):
     return EditedReconstruction(ground_truth)
 
 
-@pytest.mark.parametrize("op_id", FUNCTIONS)
+@pytest.mark.parametrize("op_id", RUN_AT_DEFAULTS)
 def test_a_function_gives_what_run_gives(op_id, few_points):
     recon, images = few_points
     edited = EditedReconstruction(recon)

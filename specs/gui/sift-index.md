@@ -156,21 +156,18 @@ There are three moments to ask, by what each can afford:
   for each image.
 - **Each step that reads the index, and each reply on the wire that reports it**
   (`look_for_index_files`) stats every `.sift` file too: a descriptor search, *Create
-  Track Here*, *Find Nearby Tracks*, *Resect Image* (for the cluster patches, whose key
-  holds the index's), the build of the index
+  Track Here*, *Find Nearby Tracks*, the build of the index
   files, and `get_bench`, `get_scene` and the other replies with an `index_files`
   object. *Build SIFT Files* asks when it ends, and so does a run of an op that asked for
-  the index, however it ended, so the row has an index that the run built. So a step goes by the `.sift` files as
+  the index or the cluster patches, however it ended, so the rows have what the run built. So a step goes by the `.sift` files as
   they are when it starts, also where the row still shows what the frame before had.
 - **Each menu or tooltip that goes by the index files, once, as it opens**, asks as a
-  step does: Track View's row menu, which offers the search or the builds; the image menu
-  of a Scene tree image row, of an Image Browser thumbnail, of a frustum and of a Colour
-  Model panel row, for *Resect Image*; the menus of the reconstruction row and of the
-  three Index Files rows, for the name of the build entry; and the tooltips of those
-  three rows. The frames that go on showing it do not ask again. So `.sift` files that
-  another program wrote or put back, such as `sfm sift --extract`, leave no entry out
-  and none greyed, and opening any of these corrects the row. A row's text alone, with
-  no menu or tooltip opened, is as the last look had it.
+  step does: Track View's row menu, which offers the search or the builds; the menus of the reconstruction row and of the three Index Files rows, for the
+  name of the build entry; and the tooltips of those three rows. The frames that go on
+  showing it do not ask again. So `.sift` files that another program wrote or put back,
+  such as `sfm sift --extract`, leave no entry out and none greyed, and opening any of
+  these corrects the row. A row's text alone, with no menu or tooltip opened, is as the
+  last look had it.
 
 **A run of an op asks on its worker, as it runs**, and not when it is started
 ([../ops.md](../ops.md#the-surfaces)). It can wait in its queue behind the build of the
@@ -625,13 +622,9 @@ counts, the build's destination on a node with no index, and no destination on o
 with no workspace directory; the reconstruction row's menu carrying the build
 above *Convert to Embedded Patches*; the build entry greyed on a node with no `.sift`
 file; and each menu
-and the tooltip looking as it opens. That Track View's row menu and the image menu of
-the Image Browser and of a frustum look once, as they open, that the dock looks when
-the Colour Model panel reports its image menu opening, and that Track View then asks
+and the tooltip looking as it opens. That Track View's row menu looks once, as it opens, and that Track View then asks
 again whether there are `.sift` files to index, is in
-[dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs). That the Colour Model
-panel reports the opening once is in
-[colour_model_panel/tests.rs](../../crates/sfm-explorer/src/colour_model_panel/tests.rs).
+[dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs).
 
 The search entry's labels are in
 [track_view/body/tests.rs](../../crates/sfm-explorer/src/track_view/body/tests.rs), with

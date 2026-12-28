@@ -80,8 +80,9 @@ until a build writes the workspace's.
 
 ## What reads them
 
-Four steps read the files. Each looks for them as it starts, and one that is not there
-is treated as absent. None of the four builds one.
+Four steps read the files. Each looks for them as it starts. *Resect Image* builds the
+ones it is missing, and the other three build none: to them a file that is not there is
+absent.
 
 - **The descriptor search** (`search_bench_track_descriptors`, Track View's row
   menu) queries the SIFT index ([sift-index.md](sift-index.md)). With no index
@@ -106,12 +107,11 @@ is treated as absent. None of the four builds one.
 - **Resect Image** (the image menu's entry, and `resect_camera_image` on the
   wire) reads the cluster patches, whose clusters it uses beside the tracks as
   correspondences, each cluster as a track of its own
-  ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file: with none,
-  the entry is greyed and the step refused with
-  one sentence that says so and ends on
-  what makes one (§ "Naming the first missing step"). It runs on the GUI thread and
-  waits there for the read of the whole `.matches`, which the workspace cache keeps for
-  the next run, and which the threads of the looks do. The SIFT index is not read.
+  ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file, and where there
+  is none its run builds one, with the `.sift` files and the index it is made from where
+  they are missing too. The run is a background task, and the workspace cache keeps the
+  `.matches` it read for the next run. The SIFT index is not read where the cluster patches
+  are there. When the run ends, the node's rows look for what it built.
 
 ## none and current
 
@@ -157,8 +157,9 @@ elsewhere is not read.
 
 A file that is there and does not read is not a third state: the node reads `none`
 for it, one failed Action Log row names the file and what the reader
-said about it, and the row's hover and the refusal of *Resect Image* say the same:
-*"Cannot look for the cluster patches of ‹label›: ‹why›"*. A build replaces it.
+said about it, and the row's hover says the same:
+*"Cannot look for the cluster patches of ‹label›: ‹why›"*. *Build Index Files* replaces it.
+*Resect Image* does not: its run fails, naming the file.
 
 ## Building them
 
@@ -325,9 +326,9 @@ The index files are made at the end of a chain of steps: the node's
 images get `.sift` files, and the index files are built from those. A
 refusal that wants the index files ends on one sentence that names the
 **first** step of that chain still missing, so the entry it names is one a
-person can take (`AppState::index_files_remedy`). *Resect Image*, *Create Track
-Here*'s refusal when every member refuses, and the descriptor search with no
-index all end on it:
+person can take (`AppState::index_files_remedy`). *Create Track
+Here*'s refusal when every member refuses and the descriptor search with no
+index both end on it:
 
 - On a node none of whose images has a `.sift` file, *"No .sift file of
   ‹label› could be found to index: Build SIFT Files and then Build Index Files
@@ -340,8 +341,8 @@ index all end on it:
 - Otherwise, *"Build Index Files (the Index Files row in the Scene tree) makes
   it."*, under the entry's present name.
 
-The last words say what the build makes for that refusal: *them* for Resect
-Image's cluster patches, *both* for Create Track Here's two files, *one* for
+The last words say what the build makes for that refusal: *both* for Create Track Here's
+two files, *one* for
 the search's index. A busy node is not a missing step: the entry it greys says
 so itself, and a refusal that ends on the remedy names the step to take once
 the node is free.
@@ -413,8 +414,6 @@ impl AppState {
     /// Why the last look could not tell, or `None` when it could.
     pub(crate) fn cluster_patches_look_error(&self, id: ReconId) -> Option<String>;
     pub(crate) fn cluster_patches_handle(&self, id: ReconId) -> Option<ClusterPatchesHandle>;
-    /// The clusters themselves, for *Resect Image*.
-    pub(crate) fn read_cluster_patches(&self, id: ReconId) -> Result<Arc<MatchesData>, String>;
 }
 ```
 
@@ -532,7 +531,7 @@ photograph per image.
   saved built as any other; fractions in both halves under all eight phases, ending at the
   end; a cancel in the cluster half handing back the index it wrote and writing no cluster
   patches; and a missing photograph failing the cluster half naming the file.
-- **The remedy:** on a node with no `.sift` file, Resect Image's refusal, the search's and
+- **The remedy:** on a node with no `.sift` file, the search's refusal and
   Create Track Here's note naming the `.sift` build before the index build, and the index
   build's own refusal ending on the `.sift` build; on version 1 `sfmtool` settings, naming
   neither build; and with a `.sift` file, the build alone, as *Rebuild* once the workspace

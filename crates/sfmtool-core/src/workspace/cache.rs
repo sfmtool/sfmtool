@@ -6,8 +6,8 @@
 //! through the [`PhotographCache`] it is made with, and answers a set of a
 //! reconstruction's images as the views the patch kernels take. It holds open
 //! SIFT indexes too, and answers the one of a reconstruction's images, building
-//! it where it is missing; and it finds, loads and builds the cluster patches of
-//! those images. A cache can also be made of photographs that the
+//! it where it is missing; and it does the same with the cluster patches of those
+//! images. A cache can also be made of photographs that the
 //! caller holds in memory; it reads no photograph file and builds nothing.
 //!
 //! `specs/core/workspace/workspace-cache.md` describes it.
@@ -33,7 +33,9 @@ mod cluster_patches;
 mod sift_index;
 
 use cluster_patches::ClusterPatchesFiles;
-pub use cluster_patches::ClusterPatchesLook;
+pub use cluster_patches::{
+    ClusterPatchesLook, BUILD_CLUSTER_PATCHES_PHASE, FIND_CLUSTER_PATCHES_PHASE,
+};
 use sift_index::SiftIndexes;
 pub use sift_index::{
     OpenSiftIndex, SiftIndexError, SiftIndexLook, BUILD_SIFT_FEATURES_PHASE,
@@ -53,10 +55,10 @@ pub struct WorkspaceCacheOptions {
     /// read, the least recently asked for dropped first. One takes about 45
     /// bytes for each member of a cluster.
     pub loaded_cluster_patches: usize,
-    /// Whether a request builds the `.sift` files and the index it finds
-    /// missing. `false` writes neither, and the request answers why there is no
-    /// index. It says nothing of mipmaps, which the photograph cache makes, or
-    /// of the cluster patches, which no request builds.
+    /// Whether a request builds the `.sift` files, the index and the cluster
+    /// patches it finds missing. `false` writes none of them, and the request
+    /// answers why there is no index or are no cluster patches. It says nothing of
+    /// mipmaps, which the photograph cache makes.
     pub build_missing: bool,
 }
 

@@ -65,8 +65,8 @@ pub(crate) fn report_to_py<'py>(
     d.set_item("refused", !r.accepted)?;
     d.set_item("registered", r.registered)?;
     d.set_item("refusal", r.refusal.clone())?;
-    d.set_item("rotation_deg", r.rotation_deg)?;
-    d.set_item("translation", r.translation)?;
+    d.set_item("rotation_deg", r.rotation_deg.unwrap_or(f64::NAN))?;
+    d.set_item("translation", r.translation.unwrap_or(f64::NAN))?;
     d.set_item("translation_scene", r.translation_scene)?;
     d.set_item("scene_scale", r.scene_scale)?;
     d.set_item("held_out_points", r.held_out_points)?;

@@ -269,9 +269,7 @@ the menu opens at the click's place once it arrives
 (`context_menu::once_decided`). The image is latched (`MenuTarget::Image`),
 since the pointer may have moved by the time an entry is chosen; the dock hands the
 viewport the image menu of the latched node each frame
-(`Viewer3D::image_menu_node`), and on the frame it opens looks for the node's
-index files first, which *Resect Image* goes by ([sift-index.md](sift-index.md)
-§ "When it is looked for again"). Since a frustum names its
+(`Viewer3D::image_menu_node`). Since a frustum names its
 image without doubt, no point is drawn as the menu's target (G3).
 The menu closes when its node is closed
 or its image no longer exists, and clicking a greyed entry to read why leaves

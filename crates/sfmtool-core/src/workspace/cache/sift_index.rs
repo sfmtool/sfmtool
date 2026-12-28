@@ -40,10 +40,11 @@ pub const BUILD_SIFT_INDEX_PHASE: &str = "build SIFT index";
 /// every request opens.
 pub const FIND_SIFT_INDEX_PHASE: &str = "find the SIFT index";
 
-/// The part of the bar that [`WorkspaceCache::sift_index_and_rest`] gives a
-/// build. No run has been timed for it: extracting the features of a capture
-/// takes longer than most runs over them.
-const BUILD_SHARE: f32 = 0.75;
+/// The part of the bar that [`WorkspaceCache::sift_index_and_rest`] and
+/// [`WorkspaceCache::cluster_patches_and_rest`] give a build. No run has been
+/// timed for it: extracting the features of a capture takes longer than most runs
+/// over them.
+pub(super) const BUILD_SHARE: f32 = 0.75;
 
 /// How a build that extracts features too divides its part of the bar between
 /// them and the index. On 17 images of 270 x 480 the index is about a tenth of
@@ -413,19 +414,13 @@ impl WorkspaceCache {
             self.look_for_sift_index(recon, &phase).found?
         };
         let mut rest = *progress;
-        if self.shared.options.build_missing {
-            let extracts = match extraction_of(recon) {
-                Ok(_) => !images_without_features(recon).is_empty(),
-                Err(why) => {
-                    warn_of_images_left_out(recon, &why, progress);
-                    false
-                }
-            };
-            if extracts || matches!(found, Err(SiftIndexAbsent::NotBuilt)) {
-                let [building, left] = progress.split([share, 1.0 - share]);
-                found = self.build_missing(recon, &building)?;
-                rest = left;
-            }
+        let builds = self.shared.options.build_missing
+            && (needs_extraction(recon, progress)
+                || matches!(found, Err(SiftIndexAbsent::NotBuilt)));
+        if builds {
+            let [building, left] = progress.split([share, 1.0 - share]);
+            found = self.build_missing(recon, &building)?;
+            rest = left;
         }
         let index = match found {
             Ok(index) => index,
@@ -581,7 +576,17 @@ impl WorkspaceCache {
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> Result<Result<FoundSiftIndex, SiftIndexAbsent>, WorkspaceCacheError> {
-        let _building = self.shared.sift_indexes.start_building(progress)?;
+        let building = self.shared.sift_indexes.start_building(progress)?;
+        self.build_missing_index(recon, progress, &building)
+    }
+
+    /// [`Self::build_missing`], for the holder of [`Building`].
+    pub(super) fn build_missing_index(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+        _building: &Building<'_>,
+    ) -> Result<Result<FoundSiftIndex, SiftIndexAbsent>, WorkspaceCacheError> {
         let mut unwritable = None;
         let mut for_index = *progress;
         if let Ok(options) = extraction_of(recon) {
@@ -653,8 +658,21 @@ fn image_names(recon: &SfmrReconstruction) -> impl Iterator<Item = &str> {
     (recon.image_set.images.iter()).map(|image| image.name.as_str())
 }
 
+/// Whether a request extracts `.sift` files of `recon` before anything else: an
+/// image has none, and they can be extracted here. Where they cannot, `progress`
+/// gets the warning that says so.
+pub(super) fn needs_extraction(recon: &SfmrReconstruction, progress: &Progress<'_>) -> bool {
+    match extraction_of(recon) {
+        Ok(_) => !images_without_features(recon).is_empty(),
+        Err(why) => {
+            warn_of_images_left_out(recon, &why, progress);
+            false
+        }
+    }
+}
+
 /// The images of `recon` that have no `.sift` file, at one stat for each image.
-fn images_without_features(recon: &SfmrReconstruction) -> Vec<usize> {
+pub(super) fn images_without_features(recon: &SfmrReconstruction) -> Vec<usize> {
     (0..recon.image_set.images.len())
         .filter(|&image| !recon.sift_path_for_image(image).is_file())
         .collect()

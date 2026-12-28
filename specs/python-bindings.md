@@ -1097,7 +1097,7 @@ Paths in the *Source* column are relative to
 
 | Source | Exposes | Spec |
 |--------|---------|------|
-| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs), [ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs) | `run`, which runs a registered op by its id, reading the photographs and finding, or building where it is missing, the workspace's SIFT index that the run at its settings reads, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text`, and a function per op that `run` runs, made from the registry and named by the op's id, such as `prune_covered_observations`, which takes the op's settings as keywords | [ops.md](ops.md) § "The surfaces" |
+| [ops.rs](../crates/sfmtool-py/src/ops.rs), [ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs), [ops/functions.rs](../crates/sfmtool-py/src/ops/functions.rs) | `run`, which runs a registered op by its id, reading the photographs and finding, or building where it is missing, the workspace's SIFT index and cluster patches that the run at its settings reads, and returns an `OpRun`, `OpRefusedError`, the `ValueError` it raises for what the op refuses, `OPS`, `op_info`, `op_help`, `parse_op_text`, and a function per op that `run` runs, made from the registry and named by the op's id, such as `prune_covered_observations`, which takes the op's settings as keywords | [ops.md](ops.md) § "The surfaces" |
 
 ### `matching`
 

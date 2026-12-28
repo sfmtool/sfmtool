@@ -37,7 +37,9 @@
 
 use std::time::Duration;
 
-use sfmtool_core::workspace::cache::{BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE};
+use sfmtool_core::workspace::cache::{
+    BUILD_CLUSTER_PATCHES_PHASE, BUILD_SIFT_FEATURES_PHASE, BUILD_SIFT_INDEX_PHASE,
+};
 
 use crate::action_log::{detail_row, detail_text, ActionLog, Breakdown};
 use crate::background::{Ended, FinishedTask, Queue, TaskState};
@@ -402,6 +404,7 @@ pub(crate) fn cache_being_built(live: &Live) -> Option<&'static str> {
     open.into_iter().find_map(|phase| match phase {
         BUILD_SIFT_FEATURES_PHASE => Some("SIFT features"),
         BUILD_SIFT_INDEX_PHASE => Some("SIFT index"),
+        BUILD_CLUSTER_PATCHES_PHASE => Some("cluster patches"),
         _ => None,
     })
 }

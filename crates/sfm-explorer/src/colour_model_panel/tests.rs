@@ -615,10 +615,10 @@ fn the_selected_and_the_hovered_images_are_marked() {
     assert_eq!(filled(hover), [hovered]);
 }
 
-/// A right click on a row reports the image menu opening, on that frame alone,
-/// and selects nothing.
+/// A right click on a row selects nothing, on the press, the release or the
+/// frame after.
 #[test]
-fn a_right_click_on_a_row_reports_the_menu_opening_once() {
+fn a_right_click_on_a_row_selects_nothing() {
     let mut fixture = Fixture::new(five());
     let at = fixture.row(2);
     let button = |pressed| egui::Event::PointerButton {
@@ -628,15 +628,10 @@ fn a_right_click_on_a_row_reports_the_menu_opening_once() {
         modifiers: egui::Modifiers::default(),
     };
     fixture.frame(vec![egui::Event::PointerMoved(at)]);
-    let opened: Vec<bool> = [vec![button(true)], vec![button(false)], Vec::new()]
-        .into_iter()
-        .map(|events| {
-            let response = fixture.frame(events).1;
-            assert_eq!(response.select_image, None);
-            response.menu_opened
-        })
-        .collect();
-    assert_eq!(opened, [false, true, false]);
+    for events in [vec![button(true)], vec![button(false)], Vec::new()] {
+        let response = fixture.frame(events).1;
+        assert_eq!(response.select_image, None);
+    }
 }
 
 /// A click on a greyed entry of a row's image menu, made to read its reason,
@@ -647,8 +642,8 @@ fn a_greyed_entry_of_the_image_menu_leaves_it_up() {
     let mut state = crate::state::AppState::new();
     state.append_node(five());
     let menu = state.image_menu(state.scene[0].id).expect("loaded");
-    // The node has no cluster patches file to resect from.
-    assert!(menu.resect_refusal(2).is_some());
+    // The demo scene has no patch frames to add an image's observations to.
+    assert!(menu.add_to_tracks_refusal(2).is_some());
 
     let mut fixture = Fixture::new(five());
     fixture.menu = Some(menu);
@@ -667,7 +662,7 @@ fn a_greyed_entry_of_the_image_menu_leaves_it_up() {
         entries.find(|(key, _)| *key == wanted).expect("listed").1
     };
     let (greyed, live) = (
-        label(crate::image_menu::RESECT),
+        label(crate::image_menu::ADD_TO_TRACKS),
         label(crate::image_menu::DELETE_IMAGE),
     );
 

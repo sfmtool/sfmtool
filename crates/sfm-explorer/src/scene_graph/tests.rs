@@ -3505,17 +3505,9 @@ fn the_resect_entry_is_on_image_rows_and_not_on_the_reconstruction_row() {
     );
 }
 
-/// [`shared_shoot`] whose node's workspace has its cluster patches.
-pub(crate) fn resectable_shoot() -> AppState {
-    let mut state = shared_shoot(1);
-    let id = state.scene[0].id;
-    crate::resect::tests::give_cluster_patches(&mut state, id);
-    state
-}
-
 #[test]
 fn choosing_resect_image_reports_the_image() {
-    let mut state = resectable_shoot();
+    let mut state = shared_shoot(1);
     let (mut panel, ctx, id) = with_image_list(&mut state);
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_2"));
@@ -3526,28 +3518,37 @@ fn choosing_resect_image_reports_the_image() {
     );
 }
 
+/// The entry runs without cluster patches, since the run builds them, and is
+/// greyed with the reason while an operation holds the node.
 #[test]
-fn resect_is_greyed_without_cluster_patches() {
+fn resect_is_live_without_cluster_patches_and_greyed_on_a_busy_node() {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
+    assert_eq!(state.cluster_patches(id), None);
     let (mut panel, ctx, _) = with_image_list(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
+    let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_0"));
+    assert_eq!(
+        response.image_menu,
+        Some((ImageRef::new(id, 0), ImageMenuAction::Resect))
+    );
 
-    // No file at all. Hovered before it is clicked: egui puts no tooltip up
-    // over a widget clicked more recently than the pointer moved.
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 0))
-        .expect("there is no file");
-    assert_greyed_with(&mut panel, &ctx, &mut state, &refusal);
-
-    // A damaged one.
-    let path = crate::resect::tests::give_cluster_patches(&mut state, id);
-    std::fs::write(&path, b"no archive").unwrap();
-    state.look_for_index_files(id);
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 0))
-        .expect("the file does not read");
-    assert!(refusal.contains(&path.display().to_string()), "{refusal}");
-    assert_greyed_with(&mut panel, &ctx, &mut state, &refusal);
+    let (open, held) = std::sync::mpsc::channel::<()>();
+    let job = move |_: &sfmtool_core::progress::Progress<'_>| {
+        let _ = held.recv();
+        crate::background::Finished::Cancelled
+    };
+    state
+        .start_background_task(
+            crate::background::Operation::BUNDLE_ADJUST,
+            id,
+            Box::new(job),
+        )
+        .expect("nothing else is running");
+    let busy = state.busy_refusal(id).expect("it runs");
+    assert_greyed_with(&mut panel, &ctx, &mut state, &busy);
+    drop(open);
+    state.finish_background_tasks();
 }
 
 /// [`hover_texts_at`] shortly after a click, such as the right click that
@@ -3611,8 +3612,6 @@ fn resect_is_greyed_on_a_reconstruction_with_too_few_posed_images() {
     let mut state = AppState::new();
     // Three images: the target plus two others, one short of the floor.
     state.append_node(file_node("/runs/thin.sfmr", 3, "IMG"));
-    let id = state.scene[0].id;
-    crate::resect::tests::give_cluster_patches(&mut state, id);
     let (mut panel, ctx, id) = with_image_list(&mut state);
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
@@ -3626,8 +3625,8 @@ fn resect_is_greyed_on_a_reconstruction_with_too_few_posed_images() {
 #[test]
 fn resect_is_live_on_an_image_that_is_not_posed() {
     // Resect Image is how an unposed image is given a pose, so it needs only
-    // what any target needs: three other posed images and cluster patches.
-    let mut state = resectable_shoot();
+    // what any target needs: three other posed images.
+    let mut state = shared_shoot(1);
     state.scene[0].recon_mut().image_set.images[1].translation_xyz =
         Vector3::new(f64::NAN, 0.0, 0.0);
     let (mut panel, ctx, id) = with_image_list(&mut state);
@@ -3638,13 +3637,6 @@ fn resect_is_live_on_an_image_that_is_not_posed() {
         response.image_menu,
         Some((ImageRef::new(id, 1), ImageMenuAction::Resect))
     );
-
-    // Without cluster patches it is greyed.
-    let path = state.cluster_patches(id).expect("given").path.clone();
-    crate::resect::tests::take_cluster_patches(&mut state, id, &path);
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_1"));
-    let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_1"));
-    assert_eq!(response.image_menu, None, "it was resected with no file");
 }
 
 #[test]
@@ -3652,8 +3644,6 @@ fn resect_is_live_on_an_embedded_patches_node() {
     // A resectable node carries embedded patches: clusters are used as tracks
     // of their own and need no feature index, so nothing greys it.
     let mut state = resectable_scene();
-    let id = state.scene[0].id;
-    crate::resect::tests::give_cluster_patches(&mut state, id);
     let (mut panel, ctx, id) = with_image_list(&mut state);
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
@@ -5016,8 +5006,8 @@ fn the_prune_entry_is_greyed_without_patch_frames_and_while_busy() {
 
 /// Every registered op has an entry on the reconstruction row's menu, or this
 /// test says why not (`specs/ops.md` § "The surfaces"). An op `start_op` takes
-/// has a row keyed by its id; an op with a path of its own is listed here
-/// with why it has none.
+/// has a row keyed by its id, or an entry in the image menu when it takes an image
+/// of the node; an op with a path of its own is listed here with why it has none.
 #[test]
 fn every_op_is_on_the_menu_or_says_why_not() {
     const ONE_TRACK: &str = "it turns one track on the bench, from Track View's toolbar";
@@ -5034,6 +5024,12 @@ fn every_op_is_on_the_menu_or_says_why_not() {
     let mut listed = 0;
     for op in sfmtool_ops::registry::OPS {
         let op_id = op.id();
+        if op_id == "resect_image" {
+            assert!(!drawn(op_id), "it is on the image menu");
+            let on_images = crate::image_menu::ENTRIES.map(|(_, label)| label);
+            assert!(on_images.contains(&op.meta().title));
+            continue;
+        }
         let own = own_path.iter().find(|(id, _)| *id == op_id);
         listed += usize::from(own.is_some());
         let taken = crate::state::edits::operation_of(*op).is_ok();
@@ -5153,20 +5149,12 @@ fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
     let aside = sift.with_extension("aside");
     for (row, tooltip) in [
         ("node_label", false),
-        ("image_0", false),
         ("index_files_row", false),
         ("sift_index", false),
         ("cluster_patches", false),
         ("sift_index", true),
     ] {
-        // The open image list would push the Index Files rows out of view.
-        let (mut panel, ctx) = match row {
-            "image_0" => {
-                let (panel, ctx, _) = with_image_list(&mut state);
-                (panel, ctx)
-            }
-            _ => settled(&mut state),
-        };
+        let (mut panel, ctx) = settled(&mut state);
         std::fs::rename(&sift, &aside).unwrap();
         state.look_for_index_files(id);
         std::fs::rename(&aside, &sift).unwrap();

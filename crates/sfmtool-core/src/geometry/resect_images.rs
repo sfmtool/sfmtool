@@ -39,6 +39,7 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use rayon::prelude::*;
 
 use sfmtool_matches_format::MatchesData;
+use sfmtool_params::Values;
 
 use crate::camera::report::angle_between;
 use crate::camera::CameraIntrinsics;
@@ -164,7 +165,7 @@ impl Default for ResectImageOptions {
 /// Every count is *this target's* share: the points it observes, the pairs its
 /// own estimate saw. Points two targets share are counted in both reports, and
 /// once each in [`ResectTotals`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Values)]
 pub struct ResectImageReport {
     /// Index of the resected image in the source reconstruction.
     pub image_index: usize,
@@ -225,19 +226,19 @@ pub struct ResectImageReport {
     /// the set proceeds.
     pub accepted: bool,
     /// Whether this image had no pose before the call and the accepted
-    /// estimate gave it one. The deltas below need a stored pose, so for an
-    /// image that had none they are NaN and `None`.
+    /// estimate gave it one. The deltas below need a stored pose, so an image
+    /// that had none has none of them.
     pub registered: bool,
     /// Why the estimate was refused, when it was.
     pub refusal: Option<String>,
     /// Angle between the stored and resected world-to-camera rotations,
-    /// degrees; NaN for an image that had no stored pose.
-    pub rotation_deg: f64,
+    /// degrees; unset for an image that had no stored pose.
+    pub rotation_deg: Option<f64>,
     /// Distance between the stored and resected camera centres, in the
-    /// reconstruction's own units; NaN for an image that had no stored pose.
-    pub translation: f64,
+    /// reconstruction's own units; unset for an image that had no stored pose.
+    pub translation: Option<f64>,
     /// [`ResectImageReport::translation`] in units of
-    /// [`ResectImageReport::scene_scale`]; `None` when the scale is
+    /// [`ResectImageReport::scene_scale`]; unset when the scale is
     /// undefined (a rotation-only reconstruction has no camera-to-structure
     /// distance) or the image had no stored pose.
     pub translation_scene: Option<f64>,
@@ -380,6 +381,41 @@ impl From<ReconstructionError> for ResectImageError {
     }
 }
 
+/// Whether `image_indexes` can be the target set of a [`resect_images`] over
+/// `recon`: what that call refuses by the images alone, before it reads an
+/// observation.
+///
+/// # Errors
+///
+/// [`ResectImageError::NoTargets`], [`ResectImageError::ImageOutOfRange`],
+/// [`ResectImageError::DuplicateTarget`] and
+/// [`ResectImageError::TooFewPosedImages`].
+pub fn resect_images_preconditions(
+    recon: &SfmrReconstruction,
+    image_indexes: &[usize],
+) -> Result<(), ResectImageError> {
+    let count = recon.image_set.images.len();
+    if image_indexes.is_empty() {
+        return Err(ResectImageError::NoTargets);
+    }
+    let mut is_target = vec![false; count];
+    for &t in image_indexes {
+        if t >= count {
+            return Err(ResectImageError::ImageOutOfRange { index: t, count });
+        }
+        if std::mem::replace(&mut is_target[t], true) {
+            return Err(ResectImageError::DuplicateTarget(t));
+        }
+    }
+    let others = (recon.image_set.images.iter().zip(&is_target))
+        .filter(|(image, &target)| image.is_posed() && !target)
+        .count();
+    if others < MIN_OTHER_POSED_IMAGES {
+        return Err(ResectImageError::TooFewPosedImages(others));
+    }
+    Ok(())
+}
+
 /// Re-estimate the poses of `image_indexes` against structure held out from all
 /// of them, and return the result as a new reconstruction.
 ///
@@ -430,10 +466,8 @@ pub fn resect_images(
     source: ResectSource<'_>,
     options: &ResectImageOptions,
 ) -> Result<ResectedImages, ResectImageError> {
+    resect_images_preconditions(recon, image_indexes)?;
     let count = recon.image_set.images.len();
-    if image_indexes.is_empty() {
-        return Err(ResectImageError::NoTargets);
-    }
     let posed: Vec<bool> = recon
         .image_set
         .images
@@ -442,16 +476,7 @@ pub fn resect_images(
         .collect();
     let mut is_target = vec![false; count];
     for &t in image_indexes {
-        if t >= count {
-            return Err(ResectImageError::ImageOutOfRange { index: t, count });
-        }
-        if std::mem::replace(&mut is_target[t], true) {
-            return Err(ResectImageError::DuplicateTarget(t));
-        }
-    }
-    let others = (0..count).filter(|&i| posed[i] && !is_target[i]).count();
-    if others < MIN_OTHER_POSED_IMAGES {
-        return Err(ResectImageError::TooFewPosedImages(others));
+        is_target[t] = true;
     }
     // The non-target posed images, as the mask every hold-out and every join
     // reads: "posed, and not one of the images being questioned".
@@ -716,17 +741,17 @@ pub fn resect_images(
                 (stored.quaternion_wxyz, stored.translation_xyz)
             };
             // An unposed target has no stored pose to measure a move from.
-            let (rotation_deg, centre_delta) = if posed[t] {
-                (
-                    rotation
-                        .rotation_to(&stored.quaternion_wxyz)
-                        .angle()
-                        .to_degrees(),
-                    (world_centre(&rotation, &translation) - stored.camera_center()).norm(),
-                )
-            } else {
-                (f64::NAN, f64::NAN)
-            };
+            let (rotation_deg, centre_delta) = posed[t]
+                .then(|| {
+                    (
+                        rotation
+                            .rotation_to(&stored.quaternion_wxyz)
+                            .angle()
+                            .to_degrees(),
+                        (world_centre(&rotation, &translation) - stored.camera_center()).norm(),
+                    )
+                })
+                .unzip();
             let mine = &observed[&t];
             let from_clusters = cluster_support
                 .as_ref()
@@ -761,11 +786,7 @@ pub fn resect_images(
                 }),
                 rotation_deg,
                 translation: centre_delta,
-                translation_scene: if posed[t] {
-                    scale.map(|s| centre_delta / s)
-                } else {
-                    None
-                },
+                translation_scene: centre_delta.zip(scale).map(|(delta, s)| delta / s),
                 scene_scale: scale,
                 held_out_points: distinct(mine, |p| held_out.contains_key(&p)),
                 retriangulated: distinct(mine, |p| retriangulated.contains(&p)),

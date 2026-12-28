@@ -829,10 +829,11 @@ order:
    reconstruction, from the tracks and the clusters of the workspace's
    cluster patches of its images, and keeps the answer as a version of it -- see
    [edits/resect-image.md](edits/resect-image.md), which owns it. On an
-   unposed image it gives the image a pose. Greyed, with the reason as its
-   hover text, for a node with fewer than three posed images besides this one,
-   or a node whose workspace has no cluster patches of its images; that last reason
-   offers `Build Index Files`.
+   unposed image it gives the image a pose. It runs on the background worker, which
+   builds the cluster patches and the files they are made from where they are missing.
+   Greyed, with the reason as its
+   hover text, for a node an operation is running on, or one with fewer than three posed
+   images besides this one.
 2. `Add Image to Tracks` looks for every point this image does not observe in
    its photograph and adds the sightings that agree with the point's other
    observations, as a version of the reconstruction, on the background worker
@@ -856,7 +857,7 @@ re-posed image wants next: the pose is new, and the tracks it now sees are not
 yet its own. `Move Camera` sits between those and the deletion because it is the
 third answer to "this pose is wrong": re-estimate it from correspondences, place
 it by hand, or take the image out. The menu's view of a node (which images are
-posed, how many, and why there are no cluster patches to read) is
+posed, how many, and the operation running on it) is
 `AppState::image_menu`, read once per node and frame before any place draws.
 
 **Points group row** — `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then on a
@@ -1845,8 +1846,8 @@ bundle from `retain_nodes` on the next frame.
 - **The image menu**, through the same whole frames: `Resect Image` sits on
   image rows and not on the reconstruction row, reports the image it was chosen
   on, and is greyed -- with the refusal as its hover text -- for too few posed
-  images and for no cluster patches, while live on an
-  embedded-patches node with cluster patches and on an unposed image with them. The same menu
+  images and on a busy node, while live on a node without cluster patches, on an
+  embedded-patches node and on an unposed image. The same menu
   opened on an Image Browser thumbnail lays out the same entries in the same
   order, an entry chosen there reports the action the tree reports, its greyed
   `Resect Image` hovers the tree's reason, `Add Image to Tracks` sits between

@@ -874,11 +874,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           it, and install the answer as the reconstruction's next version; a \
                           camera image with no pose is given one. The \
                           correspondences are the reconstruction's tracks and the clusters of \
-                          the workspace's cluster patches of its images. A workspace that has \
-                          none is refused, and build_index_files makes them, after \
-                          build_sift_files when no image of the node has a .sift file. A bulk edit: the points the image observes are re-triangulated \
-                          and the surviving ones are renumbered, while the image set stays \
-                          put. A refused estimate pushes no version.",
+                          the workspace's cluster patches of its images. The run first builds \
+                          what the workspace is missing of the files they are made from: the \
+                          .sift files, the SIFT index and the cluster patches, which can take \
+                          minutes and writes them in the workspace. A bulk edit: the points \
+                          the image observes are re-triangulated and the surviving ones are \
+                          renumbered, while the image set stays put. Runs on a worker thread, \
+                          so one still going after 200 ms replies with running: true and an \
+                          operation_id instead of the version. cancel_background_tasks stops \
+                          it, which leaves the reconstruction as it was and keeps the files \
+                          already built. The version's reply carries values, what the resection \
+                          reported: among others correspondences and inliers, by source, and \
+                          rotation_deg and translation, how far the camera moved, null for an \
+                          image that had no pose. A refused estimate pushes no version, and \
+                          neither does a run that cannot build the files it needs.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(

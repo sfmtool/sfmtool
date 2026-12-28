@@ -403,7 +403,6 @@ fn show_camera_image_rows(
             // The image menu, which the Image Browser strip shows on a
             // thumbnail too (`crate::image_menu`).
             if let Some(menu) = menu {
-                out.note_index_menu(node.id, &row);
                 crate::context_menu::on_secondary_click(&row)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
