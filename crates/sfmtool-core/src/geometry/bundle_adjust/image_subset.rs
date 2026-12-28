@@ -168,10 +168,13 @@ pub struct ImageSubsetAdjustment {
     /// the carried one: those outside the subset whose refinement did not end
     /// fitting, but for the few that keep the pose it reached. The carried pose
     /// is the one an image was given, moved as the subset's adjustment moved
-    /// the subset's images nearest it. Empty where the call did not end
-    /// [`ImageSubsetAdjustmentEnd::Placed`], and where the adjustment left no
+    /// the subset's images nearest it. Empty where the adjustment left no
     /// image of the subset fitting, so that there is no motion to carry by and
-    /// those images have the pose they were given.
+    /// those images have the pose they were given. Empty too where the call
+    /// ended before these poses were chosen, by a cancel or
+    /// [`ImageSubsetAdjustmentEnd::Degenerate`]: no image then has a carried
+    /// pose. A call cancelled after the choice returns the poses chosen and
+    /// lists them here.
     pub carried: Vec<usize>,
     /// Of `carried`, ascending, those whose pose was refined from the carried
     /// one, so that their own observations placed them; the others' did not.
@@ -623,33 +626,47 @@ pub fn bundle_adjust_image_subset(
                 trans: &*trans,
             };
             let units = image_units(n_img, image_frame);
-            let first: Vec<_> = images.iter().map(|&i| (q[i], t[i])).collect();
-            let has_motion =
-                carry::carry_poses(&before, &mut q, &mut t, &images, &anchors, &placed, &units);
-            if has_motion {
+            // The carried poses are written to the state only as they are
+            // chosen, so that a cancel before that leaves the first
+            // refinement's, which is what the report then describes.
+            let (mut q_carried, mut t_carried) = (q.clone(), t.clone());
+            let has_motion = carry::carry_poses(
+                &before,
+                &mut q_carried,
+                &mut t_carried,
+                &images,
+                &anchors,
+                &placed,
+                &units,
+            );
+            if !has_motion {
+                (q, t) = (q_carried, t_carried);
+            } else {
                 let phase = p_again.phase("refine the carried images");
                 let after = Poses {
-                    quats: &q,
-                    trans: &t,
+                    quats: &q_carried,
+                    trans: &t_carried,
                 };
                 let reach = carry::carry_reach(&before, &after, &anchors, &placed, &units);
-                let (mut q_again, mut t_again) = (q.clone(), t.clone());
+                let (mut q_again, mut t_again) = (q_carried.clone(), t_carried.clone());
                 let targets: Vec<u32> = images.iter().map(|&i| i as u32).collect();
                 let again = refine(&mut q_again, &mut t_again, &targets, &phase)?;
                 drop(phase);
                 if !progress.is_cancelled() {
-                    for (((&k, &i), first), again) in
-                        unfitted.iter().zip(&images).zip(&first).zip(again)
-                    {
+                    for ((&k, &i), again) in unfitted.iter().zip(&images).zip(again) {
+                        let pose_carried = (q_carried[i], t_carried[i]);
                         let pose_again = (q_again[i], t_again[i]);
                         match carry::choose_pose(
-                            &(q[i], t[i]),
-                            (first, &refined[k]),
+                            &pose_carried,
+                            (&(q[i], t[i]), &refined[k]),
                             (&pose_again, &again),
                             reach.as_ref(),
                         ) {
-                            carry::Chosen::First => (q[i], t[i]) = *first,
-                            carry::Chosen::Carried => carried.push(i),
+                            carry::Chosen::First => {}
+                            carry::Chosen::Carried => {
+                                (q[i], t[i]) = pose_carried;
+                                carried.push(i);
+                            }
                             carry::Chosen::Again => {
                                 (q[i], t[i]) = pose_again;
                                 refined[k] = again;

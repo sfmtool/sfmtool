@@ -354,9 +354,10 @@ fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
     }
 }
 
-/// Of each image outside the subset, the share of its observations of adjusted
-/// points whose residual is within `inlier_sigmas · sigma_px` at the end.
-fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f64> {
+/// Of each image outside the subset, how many of its observations of adjusted
+/// points have a residual within `inlier_sigmas · sigma_px` at the end, and how
+/// many it has.
+fn counts_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<(usize, usize)> {
     let bound = ImagePoseRefinementOptions::default().inlier_sigmas * sigma_px;
     let mut read = vec![0usize; s.n_img()];
     let mut within = vec![0usize; s.n_img()];
@@ -368,8 +369,37 @@ fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f
     }
     out.refined
         .iter()
-        .map(|r| within[r.image] as f64 / read[r.image].max(1) as f64)
+        .map(|r| (within[r.image], read[r.image]))
         .collect()
+}
+
+/// [`counts_within`] as shares.
+fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f64> {
+    counts_within(s, out, sigma_px)
+        .iter()
+        .map(|&(within, read)| within as f64 / read.max(1) as f64)
+        .collect()
+}
+
+/// Asserts that each refined image whose returned pose is the one its entry in
+/// `refined` describes agrees there with as many observations as the entry
+/// says: all but those whose pose is the carried one itself. Returns how many
+/// of them did not end fitting and are not in `carried`, which have the pose of
+/// the first refinement.
+fn assert_poses_are_those_reported(s: &Scene, out: &ImageSubsetAdjustment) -> usize {
+    let within = counts_within(s, out, out.placement_sigma_px.unwrap());
+    let mut kept_first = 0;
+    for (r, (within, _)) in out.refined.iter().zip(within) {
+        let carried = out.carried.contains(&r.image);
+        if r.end == ImagePoseRefinementEnd::Unconstrained
+            || carried && !out.refined_from_carried.contains(&r.image)
+        {
+            continue;
+        }
+        assert_eq!(within, r.inliers_after, "image {}: {:?}", r.image, r.end);
+        kept_first += usize::from(!r.fits() && !carried);
+    }
+    kept_first
 }
 
 #[test]
@@ -408,8 +438,8 @@ fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
         }
         // The placement test reads the placement noise level.
         if !r.fits() {
-            // The image is carried, so the residuals at the end are not those
-            // the test read.
+            // An image that is carried has other residuals at the end than
+            // the test read, so its entry is read.
             assert!(2 * r.inliers_after < r.observations_of_finite_points);
             continue;
         }
@@ -425,6 +455,9 @@ fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
         "{admitted} of {fits} fitting images are stuck at the subset's σ"
     );
     assert!(worst < 0.1, "an admitted image is {worst}° off");
+    // An image that does not fit and is not carried has the first refinement's
+    // pose. Measured: two.
+    assert!(assert_poses_are_those_reported(s, &out) >= 1);
 }
 
 #[test]
@@ -1154,32 +1187,6 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
         ["adjust the image subset", "place the other images"]
     );
 
-    // Cancelled as the images that did not come to fit are refined again: they
-    // are reported as the first refinement left them.
-    let flag = AtomicBool::new(false);
-    let sink = |e: Event<'_>| {
-        if let Event::Enter { phase, depth: 0 } = e {
-            if phase == "refine the carried images" {
-                flag.store(true, Ordering::Relaxed);
-            }
-        }
-    };
-    let out = s
-        .run(
-            &mut start.clone(),
-            &subset,
-            &Default::default(),
-            &Progress::to(&sink).cancelled_by(&flag),
-        )
-        .unwrap();
-    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
-    assert!(out.carried.is_empty() && out.refined_from_carried.is_empty());
-    assert!(out
-        .refined
-        .iter()
-        .all(|r| r.end != ImagePoseRefinementEnd::Cancelled));
-    assert_eq!(out.triangulated(), 0);
-
     // Uncancelled, each step is a phase, in order.
     phases.lock().unwrap().clear();
     let flag = AtomicBool::new(false);
@@ -1205,6 +1212,61 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
             "triangulate the other points"
         ]
     );
+}
+
+#[test]
+fn a_cancel_leaves_no_carried_pose_that_the_report_does_not_name() {
+    // The dino from a start whose images are 2° and 2% of the extent off, one
+    // by one, and a random subset of 10. Measured: the whole run carries 11
+    // images.
+    let s = scene(DINO);
+    let start = s.perturbed(1, 2.0, 0.02);
+    let run = |cancel_at: &str| {
+        let flag = AtomicBool::new(false);
+        let sink = |e: Event<'_>| {
+            if let Event::Enter { phase, depth: 0 } = e {
+                if phase == cancel_at {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let mut state = start.clone();
+        let out = s
+            .run(
+                &mut state,
+                &ImageSubset::Random { size: 10, seed: 1 },
+                &Default::default(),
+                &Progress::to(&sink).cancelled_by(&flag),
+            )
+            .unwrap();
+        (state, out)
+    };
+    let (whole_state, whole) = run("no phase");
+    assert_eq!(whole.end, ImageSubsetAdjustmentEnd::Placed);
+    assert!(whole.carried.len() >= 5, "{:?}", whole.carried);
+    assert_poses_are_those_reported(s, &whole);
+
+    // Before the poses are chosen: every image has the first refinement's.
+    let (state, out) = run("refine the carried images");
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.carried.is_empty() && out.refined_from_carried.is_empty());
+    assert_eq!(out.triangulated(), 0);
+    assert_poses_are_those_reported(s, &out);
+    for &i in &whole.carried {
+        assert_ne!(
+            (state.quats[i], state.trans[i]),
+            (whole_state.quats[i], whole_state.trans[i]),
+            "image {i} has the pose the whole run carries it to"
+        );
+    }
+
+    // After it: the chosen poses, and the lists that name them.
+    let (state, out) = run("triangulate the other points");
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert_eq!(out.carried, whole.carried);
+    assert_eq!(out.refined_from_carried, whole.refined_from_carried);
+    assert_eq!(state.quats, whole_state.quats);
+    assert_eq!(state.trans, whole_state.trans);
 }
 
 #[test]

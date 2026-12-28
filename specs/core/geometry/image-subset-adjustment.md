@@ -413,8 +413,13 @@ rig.
 **When there is little to carry by.** With one neighbour the image moves
 rigidly with it. Where no positive scale maps the centres, as with a single
 fitting image, `s` is 1. Where no image of the subset ended fitting there is no
-motion: the images have the pose they were given, and `carried` is empty. A
-cancelled call carries nothing.
+motion: the images have the pose they were given, and `carried` is empty.
+
+**A cancel** never leaves a carried pose that the report does not name. The
+poses are chosen, below, once the second refinement has ended, and only then
+written. A call cancelled before that returns the poses of the first refinement
+with `carried` empty, and one cancelled after it, during the triangulation,
+returns the poses chosen with `carried` and `refined_from_carried` naming them.
 
 **Why these choices.** Leaving the given pose untouched is simpler, but the
 median image is then 1.2 and 1.4 times as far off on two draws of a drift over a
@@ -822,9 +827,18 @@ left fitting, since the subset's adjustment fixes no gauge:
 - **Cancellation and phases.** Cancelled before the call, nothing moves;
   cancelled as the other images' placement opens, only the subset's images
   have moved, no point is triangulated and every other image is reported
-  cancelled; cancelled as the second refinement opens, no image is reported
-  carried and no point is triangulated; uncancelled, the four phases open in
-  order.
+  cancelled; uncancelled, the four phases open in order.
+- **A cancel among the carried poses.** On the dino from a start 2° off, image by
+  image, where the whole run carries at least five images: cancelled as the
+  second refinement opens, no image is reported carried, no image has the
+  carried run's pose for it, and each refined image's observations agree with
+  its returned pose in the number its entry gives; cancelled as the
+  triangulation opens, the poses and both lists are the whole run's.
+- **An image that keeps the first refinement's pose.** On the dino from its own
+  poses, at least one image that does not end fitting is not in `carried`, and
+  for each such image, and each in `refined_from_carried`, the observations
+  within the bound at the returned pose are as many as its entry's
+  `inliers_after`.
 - **Refusals**, each variant, with nothing written.
 
 [spread/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/spread/tests.rs)
