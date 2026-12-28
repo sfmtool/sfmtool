@@ -93,6 +93,15 @@ fn the_patch_shader_declares_the_gain_this_module_mirrors() {
     ] {
         assert_eq!(count(line), 2, "`{line}`");
     }
+    // Each is given the patch's centre and half-vectors in that order.
+    let words = SHADER.split_whitespace().collect::<Vec<_>>().join(" ");
+    for frame in ["centre, u_halfvec, v_halfvec,", "centre, u, v,"] {
+        let call = format!(
+            "out.gain = view_direction_gain( in.view_direction_term, \
+             in.view_direction_bounds, {frame} );"
+        );
+        assert_eq!(words.matches(&call).count(), 1, "`{call}`");
+    }
     // A surfel at infinity leaves `place` before the gain is worked out, with
     // the 1 it started with.
     let place = &SHADER[SHADER.find("fn place(").expect("place")..];
