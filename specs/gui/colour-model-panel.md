@@ -264,9 +264,10 @@ alone; the bins and rows of the selected and the
 hovered image, marked, and no others; and a new version's figures. Of the
 cameras: a camera with both curves beside one with neither, the lines solid to
 the covered range and dotted past it, and the names; a title's click,
-double-click and Ctrl double-click; the plots side by side and stacked, which a
-sideways scroll does not move; and only the blocks on screen drawn. The curves'
-samples and the names' heights are tested in
+double-click and Ctrl double-click; the hover text of the lines above the plots,
+and a click on one, which selects nothing; the plots side by side and stacked,
+which a sideways scroll does not move; and only the blocks on screen drawn. The
+curves' samples and the names' heights are tested in
 [cameras/tests.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras/tests.rs).
 The histogram's
 own tests, the end bins and the two marks among them, are in
