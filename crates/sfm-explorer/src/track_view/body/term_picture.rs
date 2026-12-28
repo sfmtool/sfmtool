@@ -258,7 +258,9 @@ impl TermView {
         if let Some(stops) = self.prediction(observation) {
             let against = match self.mean {
                 Some(_) => "against the mean of the views",
-                None => "from the term's zero, with no calibrated view to take a mean of",
+                None => {
+                    "from the term's zero, with no calibrated view in the track to take a mean of"
+                }
             };
             lines.push(format!(
                 "Predicted: {} stops {against}",
@@ -302,7 +304,7 @@ impl TermView {
             }
             (Some(_), None) => {
                 "The colour is the brightness the view-direction term predicts from a direction, \
-                 in stops, and is faint, since no photograph of the track is calibrated."
+                 in stops, and is faint, since the track has no view of a calibrated image."
             }
         }
     }

@@ -220,12 +220,14 @@ fn no_text_speaks_of_a_mean_there_is_none_of() {
         view.mark_lines(1),
         [
             "Viewing angle: 36.9\u{b0}",
-            "Predicted: +1.10 stops from the term's zero, with no calibrated view to take a \
-             mean of",
+            "Predicted: +1.10 stops from the term's zero, with no calibrated view in the track to \
+             take a mean of",
             uncalibrated,
             "Not in the track"
         ]
     );
+    let faint = "since the track has no view of a calibrated image.";
+    assert!(view.colour_hover().ends_with(faint));
     assert!(!view.colour_hover().contains("mean"));
     view.term = None;
     assert_eq!(

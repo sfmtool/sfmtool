@@ -1225,8 +1225,8 @@ hemisphere of directions in front of the patch, seen along its normal.
   patch surface's heights are drawn on (`colormap::DIVERGING_COLORMAP`), blue
   where the patch is predicted darker, pale grey at the mean and red where it is
   brighter. With no such view the pale grey is the term's own zero: the scale
-  and a mark's hover text say so, and the picture's hover text says that no
-  photograph of the track is calibrated. The ramp's ends are equal and opposite,
+  and a mark's hover text say so, and the picture's hover text says that the
+  track has no view of a calibrated image. The ramp's ends are equal and opposite,
   at the largest magnitude the shade takes anywhere on the disc, so the whole
   ramp is used and nothing is clamped; the scale prints both and the zero.
 - **Strength.** The shade is opaque within the convex hull of the marks of the
