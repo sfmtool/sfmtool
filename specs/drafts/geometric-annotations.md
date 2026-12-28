@@ -1,16 +1,20 @@
 # Geometric annotations: edges drawn in the photographs
 
-**Status:** Draft. Step 1 of the [step plan](#step-plan) is built: the
-`.sfmr` file has the `annotations/edge/` section, a reconstruction in
+**Status:** Draft. Steps 1 and 2 of the [step plan](#step-plan) are built:
+the `.sfmr` file has the `annotations/edge/` section, a reconstruction in
 memory holds it, and every command that changes the images or rewrites a
-reconstruction keeps the stored edges valid or says what it dropped. Its
+reconstruction keeps the stored edges valid or says what it dropped
+(step 1); Python reads the section from a reconstruction, `sfm inspect`
+counts the edges, and `sfm merge` merges its inputs' edges (step 2). Their
 text is in
-[formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21)
+[formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
+[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md)
 and
-[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md);
-the step's entry under § "[The steps](#the-steps)" lists what it took for
+[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations);
+each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Nothing else here is built: no edge can be
-made or edited but by writing the columns, and nothing draws or reads one.
+made or edited but by writing the columns, nothing draws one, and nothing
+reads a vertex as a 3D position.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -1036,6 +1040,13 @@ addition.
 
 ## 5. What reads the edges
 
+*Steps 1 and 2 built the first, second and fourth points of this list*: the
+Python surface is in
+[core/reconstruction/stored-annotations.md § "Python bindings"](../core/reconstruction/stored-annotations.md#python-bindings),
+and the line of `sfm inspect` in
+[cli/reconstruction/inspect-command.md § "Default Summary"](../cli/reconstruction/inspect-command.md#default-summary).
+What `sfm inspect` leaves open below stays open.
+
 **In the first version**, by the measurements' example:
 
 - **The format crate and `sfmtool.fileio`**: read, write and verify the
@@ -1471,8 +1482,11 @@ edge's default label is, given that a measurement's is `measurement N`.
 and command does to the stored edges today is in
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md).
 A vertex in a dropped image is dropped there with no other image looked for;
-the switch to another image below is step 10, and `sfm merge`'s rule is
-step 2.
+the switch to another image below is step 10. Step 2 built `sfm merge`'s
+rule in the form this section describes below, the test that leaves out only
+an exact copy
+([core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations));
+whether the merge should also treat two edges that differ as one stays open.
 
 **A file without annotations reads as before.** The section is optional. A
 file of an older version has none, and no reader of annotations is on the
@@ -2704,6 +2718,61 @@ can carry the edges.
    *Waits on:* `sfm merge`'s rule for one edge in two inputs (question 8);
    what `sfm inspect` prints (question 6); and the Python names (question
    1).
+
+   *Built*, but for `sfm densify`, which still leaves the edges out. The
+   Python surface and what each command does are in
+   [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
+   the merge of the edges in
+   [core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)
+   and
+   [cli/reconstruction/merge-command.md § "Edges"](../cli/reconstruction/merge-command.md#edges),
+   and the line of `sfm inspect` in
+   [cli/reconstruction/inspect-command.md § "Default Summary"](../cli/reconstruction/inspect-command.md#default-summary).
+   For each point the step waited on, it took this draft's proposal, and
+   where the draft proposes nothing it did what the distance measurements
+   do in the same place. Each stays the maintainer's to change:
+
+   - *`sfm merge`'s rule for one edge in two inputs* (question 8): the test
+     § 7 describes. An edge of a later input is left out when an earlier
+     input holds an edge with the same vertices in the same order, each in
+     the same merged image with the same pixel, tangent and flags, the
+     `float32` values compared exactly. It leaves out only an exact copy:
+     two inputs that hold one polyline in opposite orders, with other
+     tangents or flags, or one with further vertices, both keep their edge.
+     Not proposed by the draft and taken from the measurements: the labels
+     are not compared and the earlier edge keeps its label, and the edges of
+     one input are not compared with each other.
+   - *A vertex whose image the merge leaves out.* `sfm merge` keeps every
+     image, so it has none. `merge_annotations` takes any image mapping, and
+     for one that leaves an image out it drops the vertex, and an edge left
+     with fewer than two, as the image subset does, and returns both counts,
+     which `sfm merge` would print.
+   - *What `sfm inspect` prints* (question 6): the proposal of § 5, one line
+     with the edges, their vertices and the number of images the vertices
+     are in, no tangent and no flag. It does not count the vertices by their
+     flags, and the measurements get no line, both of which § 5 leaves open.
+     Not proposed by the draft: the line is in both the default and the
+     verbose report, and a file that stores no edge has no line, as a file
+     with no rig has no `Rigs` line.
+   - *The Python names* (question 1): the getter is
+     `SfmrReconstruction.annotations`, the word of the key and the keyword
+     of step 1, beside `measurements`; the count per kind is step 1's
+     `annotation_edge_count`. Not named by the draft: the merge is
+     `sfmtool.analysis.merge_annotations`, beside `merge_measurements`, with
+     the keys `annotations`, `repeated`, `dropped_vertices` and
+     `dropped_edges` in what it returns.
+   - *`sfm densify`*, checked against the code: its output's photographs
+     are its input's, and its images are not always in its input's order.
+     `pycolmap_to_rust_sfmr` lists the output's images in the image name
+     order, and an input lists its images in whatever order it holds them,
+     which is another order after images were added and for rig frames. So
+     the command still leaves the edges out and says so
+     ([cli/reconstruction/densify-command.md § "Edges"](../cli/reconstruction/densify-command.md#edges)).
+     Carrying them needs each vertex's image found in the output by its
+     name, which this step did not build. The command leaves out its
+     input's distance measurements too, which the same mapping by name
+     would carry
+     ([`reports/2026-12-28-findings-annotations-draft-decisions.md`](../../reports/2026-12-28-findings-annotations-draft-decisions.md)).
 3. **The editable edge in core.** The item beside the editable track and
    the editable measurement, every step of § 6 with its refusals, the
    commit and its preconditions, the direct delete with its row map, what

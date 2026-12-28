@@ -3071,6 +3071,21 @@ impl PySfmrReconstruction {
         crate::measurements::measurements_to_py(py, &self.inner.image_set.measurements)
     }
 
+    /// The annotations as a dict of kinds, or None when there are none.
+    ///
+    /// When present, returns a fresh dict built on each read with a key for
+    /// each kind present. The one kind is ``"edge"``: a dict with
+    /// ``vertex_counts`` (``(N,)`` uint32, the vertices of each edge),
+    /// ``image_indexes`` (``(V,)`` uint32), ``vertices_xy`` and
+    /// ``vertex_tangents_xy`` (``(V, 2)`` float32),
+    /// ``vertex_sides_left_right`` (``(V, 2)`` uint8) and ``labels``
+    /// (``list[str]`` of length ``N``). A kind that is absent has no key. Set
+    /// or clear with ``clone_with_changes(annotations=...)``.
+    #[getter]
+    fn annotations<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        crate::annotations::annotations_to_py(py, &self.inner.image_set.annotations)
+    }
+
     /// World space unit string, or None.
     #[getter]
     fn world_space_unit(&self) -> Option<String> {

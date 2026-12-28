@@ -16,7 +16,8 @@ merged.
 The kernel lives in
 [point_correspondence.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence.rs),
 bound as `sfmtool.analysis.find_point_correspondences` and
-`merge_points_and_tracks`, and `merge_measurements` beside it
+`merge_points_and_tracks`, and `merge_measurements` and `merge_annotations`
+beside it
 ([analysis/core.rs](../../../crates/sfmtool-py/src/analysis/core.rs)). The Python
 side wraps it twice: [_point_correspondence.py](../../../src/sfmtool/_point_correspondence.py)
 for the pairwise finders, and
@@ -275,6 +276,58 @@ of `image_mapping` out of range is the `MergePointsAndTracksError` that
 `merge/reconstructions.py` prints the counts and the conflicts
 ([merge-command.md](../../cli/reconstruction/merge-command.md#distance-measurements)).
 
+## Merging edges (`merge_annotations`)
+
+`merge_annotations(reconstructions, image_mapping)`, in
+[point_correspondence/annotations.rs](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/annotations.rs)
+and bound as `sfmtool.analysis.merge_annotations`, gives the
+[edges](../../formats/sfmr-file-format.md#edges-annotationsedge) of a merge:
+the first input's edges, then the edges each later input adds, each vertex's
+image index mapped through the `image_mapping` that `merge_points_and_tracks`
+takes. It reads no point and no pose.
+
+```rust
+pub fn merge_annotations(
+    reconstructions: &[&SfmrReconstruction],
+    image_mapping: &[Vec<(usize, u32)>],
+) -> Result<MergedAnnotations, MergePointsAndTracksError>;
+
+pub struct MergedAnnotations {
+    pub annotations: AnnotationsData, // no kind present when no edge is kept
+    pub repeated: usize,         // edges left out: an earlier input holds the same edge
+    pub dropped_vertices: usize, // vertices in an image the mapping leaves out
+    pub dropped_edges: usize,    // edges left with fewer than two vertices
+}
+```
+
+A vertex keeps its pixel, its tangent and its side flags: they are stated in
+its image's own pixel axes, and a merged image is the photograph it was in its
+input. A vertex in an image that `image_mapping` leaves out is dropped, and an
+edge left with fewer than two vertices is dropped whole, the rule of an image
+subset
+([stored-annotations.md](stored-annotations.md#what-each-operation-does-to-the-edges));
+`sfm merge` maps every image. `dropped_vertices` counts the vertices in
+unmapped images only, not the mapped vertices of an edge dropped whole.
+
+Two edges are the same edge when they have the same vertices in the same
+order: each vertex in the same merged image, with the same pixel and tangent,
+their `float32` values compared exactly, and the same side flags. The labels
+are not compared. Exact equality is right for the reason it is for a
+measurement: an edge reaches a second file by being copied, and two people
+who draw one edge of the scene place its vertices at different pixels. A
+later input's edge that an earlier input holds is a **repeat**: it is left
+out and counted, and the earlier edge keeps its label. An edge is compared as
+it is after its unmapped vertices are dropped. Every other edge is added. In
+particular the merge does not join two edges that hold one polyline in
+opposite orders, with other tangents or flags, or one with further vertices
+in other images: it keeps both. Edges are compared between inputs, never
+within one. An entry of `image_mapping` out of range is the
+`MergePointsAndTracksError` that `merge_points_and_tracks` gives for it.
+
+`merge/reconstructions.py` passes the merged annotations to the merged
+reconstruction and prints the counts
+([merge-command.md](../../cli/reconstruction/merge-command.md#edges)).
+
 ## Consumers
 
 | Consumer | Path |
@@ -296,6 +349,10 @@ normal and confidence, and of an observation's keypoint and readings, and the
 `point_correspondence/measurements/tests.rs` covers the merge of the distance
 measurements: the image mapping, repeats in either endpoint order and unit,
 conflicts, an absent length and an absent endpoint.
+`point_correspondence/annotations/tests.rs` covers the merge of the edges:
+the image mapping, a repeat, an edge that differs in one part of one vertex or
+in the order of its vertices, edges of one input, a vertex in an unmapped
+image and an edge left with too few, and columns that disagree in length.
 `point_correspondence/by_coordinate/tests.rs` covers the keypoint-position
 matcher: the threshold, mutual nearest keypoints, vote counting, the
 one-to-one resolution and its tie orders, non-finite positions, and agreement

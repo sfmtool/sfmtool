@@ -93,7 +93,13 @@ parts its images adjust: `focal`, `principal_point`, `radial_bspline` or
 
 The result is built from the reconstruction pycolmap returns, which holds no
 [edges](../../formats/sfmr-file-format.md#edges-annotationsedge), so the
-output stores none. When the input stores any, the command says so before
+output stores none. The output's photographs are the input's, but its images
+are listed in the image name order
+([sort-images.md](../../core/reconstruction/sort-images.md)), which the
+input's need not be in: a reconstruction that had images added, or one with
+rig frames, lists them in another order. So a vertex's image index does not
+always name the same image in the output, and the command does not copy the
+edges over. When the input stores any, the command says so before
 `Densification complete!`:
 
 ```

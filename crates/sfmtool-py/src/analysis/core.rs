@@ -483,6 +483,59 @@ pub fn merge_measurements_py(
     Ok(dict.unbind())
 }
 
+/// Merge the edges several reconstructions store.
+///
+/// Each vertex's image index is mapped through ``image_mapping``. A vertex
+/// whose image ``image_mapping`` does not name is dropped, and an edge left
+/// with fewer than two vertices is dropped whole. An edge of a later input is
+/// left out when an earlier input holds the same edge: the same vertices in
+/// the same order, each in the same merged image with the same pixel, tangent
+/// and side flags. The labels are not compared, and the earlier edge keeps
+/// its label.
+///
+/// Args:
+///     reconstructions: List of SfmrReconstruction objects.
+///     image_mapping: Dict mapping image name -> list of (recon_idx, old_img_idx),
+///         in the merged image order.
+///
+/// Returns:
+///     Dict with keys: annotations, in the form ``clone_with_changes`` takes,
+///     or None when no edge is kept; repeated, the number of edges left out as
+///     already held; dropped_vertices, the number of vertices dropped for an
+///     image that image_mapping does not name; and dropped_edges, the number
+///     of edges dropped because fewer than two of their vertices were left.
+///
+/// Raises:
+///     ValueError: image_mapping names a reconstruction or an image that does
+///         not exist.
+#[pyfunction]
+#[pyo3(name = "merge_annotations")]
+pub fn merge_annotations_py(
+    py: Python<'_>,
+    reconstructions: &Bound<'_, PyList>,
+    image_mapping: &Bound<'_, PyDict>,
+) -> PyResult<Py<PyDict>> {
+    let recon_refs = borrow_reconstructions(reconstructions)?;
+    let inner_refs: Vec<&sfmtool_core::SfmrReconstruction> =
+        recon_refs.iter().map(|r| r.inner()).collect();
+    let mapping = image_mapping_from_py(image_mapping)?;
+    let merged = sfmtool_core::reconstruction::point_correspondence::merge_annotations(
+        &inner_refs,
+        &mapping,
+    )
+    .map_err(value_err)?;
+
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "annotations",
+        crate::annotations::annotations_to_py(py, &merged.annotations)?,
+    )?;
+    dict.set_item("repeated", merged.repeated)?;
+    dict.set_item("dropped_vertices", merged.dropped_vertices)?;
+    dict.set_item("dropped_edges", merged.dropped_edges)?;
+    Ok(dict.unbind())
+}
+
 // ── Registration ──────────────────────────────────────────────────────────
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -495,5 +548,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(merge_points_and_tracks_py, m)?)?;
     m.add_function(wrap_pyfunction!(merge_measurements_py, m)?)?;
+    m.add_function(wrap_pyfunction!(merge_annotations_py, m)?)?;
     Ok(())
 }

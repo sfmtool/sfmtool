@@ -7,8 +7,9 @@
 //! shared feature observations across images: by feature index with
 //! [`find_point_correspondences`], or by keypoint position with
 //! [`find_point_correspondences_by_coordinate`]. [`merge_points_and_tracks`]
-//! merges the corresponding points of several reconstructions into one, and
-//! [`merge_measurements`] their distance measurements. See
+//! merges the corresponding points of several reconstructions into one,
+//! [`merge_measurements`] their distance measurements and
+//! [`merge_annotations`] their edges. See
 //! `specs/core/reconstruction/point-correspondence.md`.
 
 use std::collections::{HashMap, HashSet};
@@ -16,9 +17,11 @@ use std::collections::{HashMap, HashSet};
 use crate::reconstruction::{ObservationReading, ObservationReadingOptions, ObservationReadings};
 use crate::SfmrReconstruction;
 
+mod annotations;
 mod by_coordinate;
 mod measurements;
 
+pub use annotations::{merge_annotations, MergedAnnotations};
 pub use by_coordinate::{
     find_point_correspondences_by_coordinate, CoordinateCorrespondenceOptions,
 };
@@ -699,7 +702,8 @@ fn merged_image_indexes(
     Ok(merged)
 }
 
-/// Why [`merge_points_and_tracks`] or [`merge_measurements`] refused its input.
+/// Why [`merge_points_and_tracks`], [`merge_measurements`] or
+/// [`merge_annotations`] refused its input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MergePointsAndTracksError {
     /// An entry of `argument` (`"image_mapping"` or

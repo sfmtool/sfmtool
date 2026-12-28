@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
-from sfmtool.fileio import LENGTH_UNIT_NAMES, read_sfmr, verify_sfmr
+from sfmtool.fileio import LENGTH_UNIT_NAMES, verify_sfmr
 from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import RangeExpr
 from sfmtool.merge.reconstructions import merge_reconstructions
@@ -879,22 +879,39 @@ class TestMergeMeasurements:
             ],
             world_space_unit="mm",
         )
-        # Each input stores edges, which the merge does not carry: the first
-        # input's would name its own image indexes in the merged file.
-        a = a.clone_with_changes(annotations=edges_in([[0, 9], [3, 3]], ["a", "b"]))
-        b = b.clone_with_changes(annotations=edges_in([[11, 2, 0]], ["c"]))
+        # Each input stores edges. The second input's first edge is the first
+        # input's, in images 5 and 9 of the whole, under another label.
+        a = a.clone_with_changes(annotations=edges_in([[5, 9], [3, 3]], ["a", "b"]))
+        b_edges = edges_in([[0, 4], [11, 2, 0]], ["a again", "c"])
+        b = b.clone_with_changes(annotations=b_edges)
 
         merged = merge_reconstructions([a, b], input_names=["a.sfmr", "b.sfmr"])
         out = capsys.readouterr().out
-        assert merged.annotation_edge_count == 0
         merged.save(tmp_path / "merged.sfmr", operation="merge_test")
         assert verify_sfmr(tmp_path / "merged.sfmr") == (True, [])
-        assert read_sfmr(tmp_path / "merged.sfmr")["annotations"] is None
-        assert (
-            "  Note: `sfm merge` does not carry edges over, so the output leaves "
-            "out the 3 edges stored in the inputs.\n"
-        ) in out
         merged = SfmrReconstruction.load(tmp_path / "merged.sfmr")
+        whole = SfmrReconstruction.load(seoul_bull_workspace_once).image_names
+        names = merged.image_names
+
+        # The first input's edges, then the one the second adds, each vertex
+        # in the merged file's image with its pixel, tangent and flags.
+        assert (merged.annotation_edge_count, merged.edge_vertex_count) == (3, 7)
+        edges = merged.annotations["edge"]
+        assert edges["labels"] == ["a", "b", "c"]
+        assert edges["vertex_counts"].tolist() == [2, 2, 3]
+        assert [names[i] for i in edges["image_indexes"]] == [
+            whole[i] for i in (5, 9, 3, 3, 16, 7, 5)
+        ]
+        a_edges = a.annotations["edge"]
+        for column in ("vertices_xy", "vertex_tangents_xy", "vertex_sides_left_right"):
+            np.testing.assert_array_equal(edges[column][:4], a_edges[column])
+            np.testing.assert_array_equal(
+                edges[column][4:], b_edges["edge"][column][2:]
+            )
+        assert (
+            "  Edges: 3, of the 4 the inputs store\n"
+            "    Left out 1 that an earlier reconstruction also holds\n"
+        ) in out
 
         distance = merged.measurements["distance"]
         assert distance["labels"] == ["shelf", "table", "door"]
@@ -902,8 +919,6 @@ class TestMergeMeasurements:
             distance["distances"], np.float32([0.42, 1.5, 12.5])
         )
         assert distance["units"].tolist() == [metre, metre, cm]
-        whole = SfmrReconstruction.load(seoul_bull_workspace_once).image_names
-        names = merged.image_names
         assert [[names[i] for i in row] for row in distance["image_indexes"]] == [
             [whole[5], whole[6]],
             [whole[0], whole[7]],
@@ -940,8 +955,40 @@ class TestMergeMeasurements:
         assert merged.world_space_unit == "m"
         assert "Merge complete" in out
         assert "measurement" not in out
-        assert "edge" not in out
+        assert merged.annotations is None
+        assert "Edges:" not in out
         assert "World-space unit" not in out
+
+
+def test_the_merge_says_what_it_dropped_of_the_edges(capsys):
+    """`sfm merge` maps every image, so only a caller of `merge_annotations`
+    with a narrower mapping has a vertex dropped; the report still says it."""
+    from sfmtool.merge.reconstructions import _report_edges
+
+    class Edges:
+        def __init__(self, count):
+            self.annotation_edge_count = count
+
+    dropped = {"repeated": 0, "dropped_vertices": 3, "dropped_edges": 1}
+    _report_edges(Edges(2), dropped, [Edges(1), Edges(2)])
+    assert capsys.readouterr().out == (
+        "  Edges: 2, of the 3 the inputs store\n"
+        "    Dropped 3 vertices in an image the merged reconstruction does not "
+        "hold, and 1 edge left with fewer than two vertices\n"
+    )
+    one = {"repeated": 2, "dropped_vertices": 1, "dropped_edges": 0}
+    _report_edges(Edges(0), one, [Edges(2), Edges(0)])
+    assert capsys.readouterr().out == (
+        "  Edges: 0, of the 2 the inputs store\n"
+        "    Left out 2 that an earlier reconstruction also holds\n"
+        "    Dropped 1 vertex in an image the merged reconstruction does not "
+        "hold, and 0 edges left with fewer than two vertices\n"
+    )
+    nothing = {"repeated": 0, "dropped_vertices": 0, "dropped_edges": 0}
+    _report_edges(Edges(1), nothing, [Edges(1), Edges(0)])
+    assert capsys.readouterr().out == "  Edges: 1, of the 1 the inputs store\n"
+    _report_edges(Edges(0), nothing, [Edges(0), Edges(0)])
+    assert capsys.readouterr().out == ""
 
 
 # ---------------------------------------------------------------------------

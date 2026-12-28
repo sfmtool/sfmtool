@@ -12,6 +12,7 @@ _EXPECTED_FUNCTIONS = (
     "find_point_correspondences",
     "find_point_correspondences_by_coordinate",
     "pair_images",
+    "merge_annotations",
     "merge_measurements",
     "merge_points_and_tracks",
     "triangulate_batch",

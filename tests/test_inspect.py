@@ -255,6 +255,46 @@ def test_inspect_sfmr_image_readings(seoul_bull_workspace):
     assert block[7:12] == [f"    {sharpness[i]:.4g}  {names[i]}" for i in order]
 
 
+def test_inspect_sfmr_counts_the_stored_edges(seoul_bull_ground_truth_sfmr, capsys):
+    """A .sfmr that stores edges gets an `Edges` line, in both reports, with
+    the edges, their vertices and the images the vertices are in; one that
+    stores none gets no such line."""
+    from sfmtool.analyze.summary import print_reconstruction_summary
+
+    from .test_stored_edges_in_commands import edges_in
+
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    # Seven vertices in images 0, 3, 5 and 9, and then one edge in one image.
+    cases = [
+        (
+            edges_in([[0, 9, 3], [5, 5], [3, 0]], "abc"),
+            "3 edges, 7 vertices in 4 images",
+        ),
+        (edges_in([[4, 4]], "a"), "1 edge, 2 vertices in 1 image"),
+    ]
+    for i, (annotations, text) in enumerate(cases):
+        with_edges = recon.clone_with_changes(annotations=annotations)
+        path = seoul_bull_ground_truth_sfmr.with_name(f"with_edges_{i}.sfmr")
+        with_edges.save(path, operation="xform")
+        result = CliRunner().invoke(main, ["inspect", str(path)])
+        assert result.exit_code == 0, result.output
+        assert _row_value(result.output, "Edges") == text
+        labels = [line.split(":")[0] for line in result.output.splitlines()]
+        assert labels[labels.index("Edges") + 1] == "Integrity"
+
+    capsys.readouterr()
+    print_reconstruction_summary(with_edges, recon_name="with_edges.sfmr")
+    lines = capsys.readouterr().out.splitlines()
+    at = lines.index("  Edges: 1 edge, 2 vertices in 1 image")
+    assert lines[at - 1].startswith("  Mean observations per point:")
+
+    result = CliRunner().invoke(main, ["inspect", str(seoul_bull_ground_truth_sfmr)])
+    assert result.exit_code == 0, result.output
+    assert "Edges" not in result.output
+    print_reconstruction_summary(recon, recon_name="no_edges.sfmr")
+    assert "Edges" not in capsys.readouterr().out
+
+
 def test_the_verbose_summary_of_a_reconstruction_without_readings_says_none(
     seoul_bull_ground_truth_sfmr, capsys
 ):
