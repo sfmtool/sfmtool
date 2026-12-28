@@ -872,6 +872,16 @@ other bound and turns *Seen in selected image* off. It shows the column it
 bounds, and leaves the other columns and *Filter the 3D view* as they are. Like
 the panel's own boxes and headings, it writes no Action Log row for the query.
 
+**It also brings the column it lists by into view.** A column shown last can lie
+past the panel's right edge. So the first frame that draws up-to-date rows after
+such a query scrolls the table sideways by the least that shows the column's
+heading, both its boxes and its values whole and clear of the pinned columns,
+and not at all where they are so already. In a panel too narrow for the pinned
+columns and that column side by side, its right end shows, where the values
+are. It happens once for each click of the control, so a sideways scroll made
+afterwards stands. A heading clicked, a box edited or a column ticked in the
+table itself, and `set_track_table_query`, scroll nothing sideways.
+
 ## Computing the columns
 
 The panel reads the **track table cache** that `find_points` reads: one core
@@ -1128,7 +1138,10 @@ three points: neither is shown by default, neither is offered where no point
 has a term, and the first click on each sorts the largest first; a point with
 no term shows `-` and sorts last in both orders, where one whose term is zero
 shows `0`; and `list_largest` replaces the bounds and the order, turns *Seen in
-selected image* off, shows its column and leaves the others.
+selected image* off, shows its column and leaves the others. In panels 420 px
+and 668 px wide, narrower than their columns, it brings the heading, both boxes
+and a value of its column into view from past either edge, the Point column
+staying put; a click on the heading does not; and a scroll back stands.
 
 The MCP tests hold that a `find_points` call ordered by `max_ray_angle_deg`
 answers in the frame from the column the panel's job computed, and that a

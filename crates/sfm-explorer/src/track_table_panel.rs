@@ -576,6 +576,9 @@ pub(crate) struct PublishedQuery {
     query: TrackTableQuery,
     /// Whether one has written `query` since the panel last took it.
     is_new: bool,
+    /// The column another panel's control listed the points by, for the panel
+    /// to scroll sideways to; `None` once the panel has taken it.
+    into_view: Option<TrackTableColumn>,
 }
 
 impl PublishedQuery {
@@ -586,7 +589,9 @@ impl PublishedQuery {
     /// Every other bound is cleared and *Seen in selected image* is turned
     /// off, since either would leave out points that were asked for. `column`
     /// is shown, so that it does not filter or order the rows unseen; the
-    /// other columns shown and *Filter the 3D view* stay as they are.
+    /// other columns shown and *Filter the 3D view* stay as they are. The
+    /// table scrolls sideways once to bring `column` into view, since a column
+    /// shown last can lie past the panel's edge.
     pub(crate) fn list_largest(&mut self, column: TrackTableColumn, bounds: [Option<f64>; 2]) {
         let query = &mut self.query;
         query.bounds = std::array::from_fn(|_| BoundText::default());
@@ -599,6 +604,7 @@ impl PublishedQuery {
         query.seen_in_selected_image = false;
         query.set_shown(column, true);
         self.is_new = true;
+        self.into_view = Some(column);
     }
 }
 
@@ -875,6 +881,9 @@ pub(crate) struct TrackTablePanel {
     /// Whether rows computed again while the panel was hidden put other rows
     /// first, so the panel scrolls to the top when it next draws.
     scroll_to_top: bool,
+    /// The column the next frame that draws up-to-date rows scrolls sideways
+    /// to, once ([`PublishedQuery::list_largest`]).
+    into_view: Option<TrackTableColumn>,
     /// A row's double-click, kept for `app.rs` to apply after the dock is back
     /// in the state. See [`Self::take_point_open`].
     point_open: Option<PointRef>,
@@ -1074,6 +1083,7 @@ impl TrackTablePanel {
         if std::mem::take(&mut published.is_new) {
             self.query = published.query.clone();
         }
+        self.into_view = published.into_view.take().or(self.into_view);
     }
 
     /// Publish the query to `AppState`, where the wire reads it.
@@ -1288,6 +1298,9 @@ impl TrackTablePanel {
         let heading_band = reserve_band(ui, heading_height(ui));
         let bounds_band = reserve_band(ui, bounds_height(ui));
         let mut left = heading_band.left();
+        // Kept while the rows are out of date, since the new version's table
+        // can have other columns; dropped where no row is there to scroll.
+        let into_view = if stale { None } else { self.into_view.take() };
         if self.rows.rows.is_empty() {
             ui.label(egui::RichText::new("No point passes the bounds.").weak());
         } else {
@@ -1317,6 +1330,7 @@ impl TrackTablePanel {
             let shown = rows.show(
                 ui,
                 scroll_to,
+                into_view,
                 self.scroll,
                 &mut self.motion,
                 &mut self.pictures,
@@ -1774,6 +1788,14 @@ struct ColumnLayout {
 }
 
 impl ColumnLayout {
+    /// The left edge and the width of value column `column`, `None` where it
+    /// is not drawn.
+    fn value_column(&self, column: TrackTableColumn) -> Option<(f32, f32)> {
+        (self.slots.iter())
+            .find(|(slot, _, _)| *slot == Slot::Value(column))
+            .map(|&(_, x, width)| (x, width))
+    }
+
     /// The Point column, then each picture column of `pictures` at
     /// `picture_size`, then each shown column `edited` can supply, each value
     /// column wide enough for its heading, its sort triangle and its two bound
@@ -1883,13 +1905,37 @@ struct RowsShown {
 type DrawnPicture = (PictureColumn, egui::Rect, CellPicture);
 
 impl RowsView<'_> {
-    /// Draw the visible rows, scrolling row `scroll_to` into view. With no
-    /// row to scroll to and a row height other than the last frame's
-    /// (`last_scroll`, the height and offset it was drawn at), the offset is
-    /// scaled to the new height, so the same rows stay at the top. A click
-    /// and a hover go into `asked`. The pinned cells are drawn at the
-    /// viewport's left edge rather than the rows', so they stay there while
-    /// the rest scrolls sideways. The pictures of the drawn rows come from
+    /// Ask the rows' scroll area, whose contents `ui` draws, to scroll
+    /// sideways by the least that shows the value column at `left`, `width`
+    /// wide, whole and clear of the pinned columns; not at all where it is
+    /// shown so already. In a panel too narrow for both, its right end shows,
+    /// where the values are.
+    fn scroll_to_column(&self, ui: &egui::Ui, left: f32, width: f32) {
+        let view = ui.clip_rect();
+        let right = left + width;
+        let past_right = right - view.right();
+        let under_pinned = view.left() + self.layout.pinned_width - left;
+        let by = if past_right > 0.0 {
+            -past_right
+        } else {
+            under_pinned.clamp(0.0, -past_right)
+        };
+        if by != 0.0 {
+            ui.scroll_with_delta_animation(
+                egui::vec2(by, 0.0),
+                egui::style::ScrollAnimation::none(),
+            );
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Draw the visible rows, scrolling row `scroll_to` into view, and column
+    /// `into_view` from the next frame on. With no row to scroll to and a row
+    /// height other than the last frame's (`last_scroll`, the height and
+    /// offset it was drawn at), the offset is scaled to the new height, so the
+    /// same rows stay at the top. A click and a hover go into `asked`. The
+    /// pinned cells are drawn at the viewport's left edge rather than the
+    /// rows', so they stay there while the rest scrolls sideways. The pictures of the drawn rows come from
     /// `pictures`, which makes the ones it lacks for rows that are up to
     /// date. `motion` says whether the rows drawn have stopped changing; until
     /// they have, a crop asks for no photograph and no pick, and a repaint is
@@ -1898,6 +1944,7 @@ impl RowsView<'_> {
         &self,
         ui: &mut egui::Ui,
         scroll_to: Option<usize>,
+        into_view: Option<TrackTableColumn>,
         last_scroll: Option<(f32, f32)>,
         motion: &mut ScrollMotion,
         pictures: &mut PictureTextures,
@@ -1928,6 +1975,9 @@ impl RowsView<'_> {
             let top = ui.max_rect().top();
             let left = ui.max_rect().left();
             drawn_left = left;
+            if let Some((x, width)) = into_view.and_then(|c| self.layout.value_column(c)) {
+                self.scroll_to_column(ui, left + x, width);
+            }
             if let Some(wait) = motion.observe(range.clone(), now) {
                 settled = false;
                 ui.ctx()

@@ -282,11 +282,13 @@ By the [interaction rules](interaction-rules.md):
   the largest first, and raises that panel through `AppState::show_panel_beside`
   once the frame has the dock back (`ColourModelPanel::take_term_list`)
   ([track-table.md](track-table.md#the-query-is-panel-state) says what it does
-  to the rest of the query). Its hover text says which points those are. The
-  Track Table's bounds include both ends, while a bin leaves out its upper edge.
-  So where the next bin holds a size exactly on that edge, the maximum set is
-  the largest size in the clicked bin (`Histogram::inclusive_bounds`). The bin is
-  forgotten when the panel shows another version, since its bins are others.
+  to the rest of the query). That table scrolls sideways where it has to, so
+  that the whole of *Dir. term* is in view. The control's hover text says which
+  points it lists. The Track Table's bounds include both ends, while a bin
+  leaves out its upper edge. So where the next bin holds a size exactly on that
+  edge, the maximum set is the largest size in the clicked bin
+  (`Histogram::inclusive_bounds`). The bin is forgotten when the panel shows
+  another version, since its bins are others.
 
 A selection made in another panel scrolls to its row once, where the row is not
 already on screen. A click in this panel never scrolls it: a click on a bin

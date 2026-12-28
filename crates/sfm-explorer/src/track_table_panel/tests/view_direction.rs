@@ -6,14 +6,16 @@
 
 use sfmtool_core::analysis::track_table::TrackTableColumn;
 
-use super::{frame, input, shown};
+use super::{frame, input, shown, viewer_context};
 use crate::state::edits::colour_model_tests::{
     calibrated_demo, colour_state_of, with_direction_terms,
 };
+use crate::state::AppState;
 use crate::table_sort::{SortRule, TableSort};
-use crate::test_support::painted_texts;
+use crate::test_support::{output_text_rects, painted_texts, PaintedText};
 use crate::track_table_panel::{
-    cell_text, column_title, offered, sort_hover, BoundText, DEFAULT_COLUMNS,
+    cell_text, column_title, offered, sort_hover, BoundText, TrackTablePanel, CELL_PAD,
+    DEFAULT_COLUMNS,
 };
 
 const SIZE: TrackTableColumn = TrackTableColumn::ViewDirectionTermSizeStops;
@@ -109,4 +111,139 @@ fn a_query_from_another_panel_replaces_the_bounds_and_the_order() {
     let painted = painted_texts(&ctx, input(1200.0), |ui| panel.show(ui, &mut state));
     let heading = painted.iter().any(|t| t == "Dir. term (stops)");
     assert!(heading, "{painted:?}");
+}
+
+/// One frame in a window `width` wide at `time`, with the wheel turned
+/// sideways by `wheel` over the rows, and what it painted and listed.
+fn narrow_frame(
+    ctx: &egui::Context,
+    panel: &mut TrackTablePanel,
+    state: &mut AppState,
+    (width, time, wheel): (f32, f64, f32),
+) -> egui::FullOutput {
+    let mut raw = input(600.0);
+    raw.screen_rect = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(width, 600.0),
+    ));
+    raw.time = Some(time);
+    if wheel != 0.0 {
+        raw.events = vec![
+            egui::Event::PointerMoved(egui::pos2(width / 2.0, 200.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(wheel, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+    }
+    let mut output = ctx.run_ui(raw, |ui| panel.show(ui, state));
+    output.textures_delta.clear();
+    output
+}
+
+/// The heading, the two bound boxes and the largest cell of *Dir. term*, each
+/// where it is laid out, and `None` for one wholly out of view, which egui
+/// does not paint or list.
+fn size_column(output: &egui::FullOutput) -> [Option<egui::Rect>; 4] {
+    let texts = output_text_rects(output);
+    let text = |wanted: &str| texts.iter().find(|t| t.text == wanted).map(|t| t.rect);
+    let update = output.platform_output.accesskit_update.as_ref();
+    let nodes = &update.expect("AccessKit is on").nodes;
+    let bound = |label: &str| {
+        let node = (nodes.iter()).find(|(_, node)| node.label() == Some(label))?;
+        let b = node.1.bounds()?;
+        Some(egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32, b.y0 as f32),
+            egui::pos2(b.x1 as f32, b.y1 as f32),
+        ))
+    };
+    [
+        text("Dir. term (stops)"),
+        bound("minimum Dir. term (stops)"),
+        bound("maximum Dir. term (stops)"),
+        text("1.20"),
+    ]
+}
+
+/// In a panel narrower than its columns, the query another panel's control
+/// leaves scrolls the table sideways until the whole of the column it lists by
+/// is in view, right of the pinned columns, whichever side it was past; and
+/// once, so that a scroll the person makes afterwards stands. A heading the
+/// person clicks scrolls nothing sideways.
+#[test]
+fn a_query_from_another_panel_brings_its_column_into_view_once() {
+    let (mut state, _) = colour_state_of(with_direction_terms(calibrated_demo(), &TERMS));
+    let ctx = viewer_context();
+    ctx.enable_accesskit();
+    let mut panel = TrackTablePanel::new();
+    let mut time = 0.0;
+    let mut run = |panel: &mut TrackTablePanel, state: &mut AppState, width: f32, wheel: f32| {
+        time += 0.1;
+        narrow_frame(&ctx, panel, state, (width, time, wheel))
+    };
+    // Columns past the one listed by, so that it can lie past either edge.
+    panel
+        .query
+        .set_shown(TrackTableColumn::ConditionNumber, true);
+    panel.query.set_shown(SIZE, true);
+    panel.query.set_shown(RANGE, true);
+    run(&mut panel, &mut state, 420.0, 0.0);
+    state.settle_track_table_columns();
+    let output = run(&mut panel, &mut state, 420.0, 0.0);
+    let painted = output_text_rects(&output);
+    let track = |texts: &[PaintedText]| {
+        let track = texts.iter().find(|t| t.text == "Track");
+        track.expect("the first value column").rect.left()
+    };
+    let unscrolled = track(&painted);
+    // The first Point cell painted, whichever point the order puts there.
+    let point_cell = |texts: &[PaintedText]| {
+        let cell = texts.iter().find(|t| t.text.starts_with('#'));
+        cell.expect("a Point cell").rect.left()
+    };
+    let point_left = point_cell(&painted);
+
+    let whole = |output: &egui::FullOutput, width: f32, pinned: f32| {
+        (size_column(output).iter())
+            .all(|r| r.is_some_and(|r| r.left() >= pinned && r.right() <= width))
+    };
+    let pinned = unscrolled - CELL_PAD;
+    for (width, toward_end) in [(420.0, false), (420.0, true), (668.0, false)] {
+        // To one end, with frames after the wheel for its motion to run out.
+        let mut scroll = |panel: &mut TrackTablePanel, state: &mut AppState, wheel: f32| {
+            for k in 0..30 {
+                run(panel, state, width, if k < 10 { wheel } else { 0.0 });
+            }
+            run(panel, state, width, 0.0)
+        };
+        let end = if toward_end { -100.0 } else { 100.0 };
+        let before = scroll(&mut panel, &mut state, end);
+        assert!(!whole(&before, width, pinned), "{width} {toward_end}");
+        panel.query.click_heading(SIZE);
+        let clicked = scroll(&mut panel, &mut state, 0.0);
+        assert_eq!(
+            size_column(&clicked)[..3],
+            size_column(&before)[..3],
+            "a click on the heading scrolled the table"
+        );
+
+        state
+            .track_table_query
+            .list_largest(SIZE, [Some(0.0), None]);
+        let listed = scroll(&mut panel, &mut state, 0.0);
+        let column = size_column(&listed);
+        assert!(whole(&listed, width, pinned), "{width}: {column:?}");
+        assert_eq!(
+            point_cell(&output_text_rects(&listed)),
+            point_left,
+            "the Point column is pinned"
+        );
+
+        // The person scrolls back, and the table stays there.
+        let back = scroll(&mut panel, &mut state, 100.0);
+        assert_eq!(track(&output_text_rects(&back)), unscrolled, "{width}");
+    }
 }
