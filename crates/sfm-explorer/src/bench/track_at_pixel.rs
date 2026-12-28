@@ -280,7 +280,7 @@ impl AppState {
             }
             let (index_files, rest) = match index_files.both_and_rest(progress) {
                 Ok(found) => found,
-                Err(finished) => return finished,
+                Err(finished) => return *finished,
             };
             let [p_decode, p_work] = rest.split(DECODE_AND_STEP);
             let decoded = match views.decode(&p_decode) {

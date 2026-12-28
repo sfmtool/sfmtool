@@ -148,7 +148,7 @@ impl IndexFilesRequest {
     pub(crate) fn sift_index_and_rest<'p>(
         &self,
         progress: &Progress<'p>,
-    ) -> Result<(OpenSiftIndex, Progress<'p>), Finished> {
+    ) -> Result<(OpenSiftIndex, Progress<'p>), Box<Finished>> {
         let why = match self.cache.sift_index_and_rest(&self.recon, progress) {
             Ok((Ok(index), rest)) => return Ok((index, rest)),
             Ok((Err(absent), _)) => {
@@ -159,10 +159,10 @@ impl IndexFilesRequest {
                 }
                 text
             }
-            Err(WorkspaceCacheError::Cancelled) => return Err(Finished::Cancelled),
+            Err(WorkspaceCacheError::Cancelled) => return Err(Box::new(Finished::Cancelled)),
             Err(error) => crate::state::edits::refusal_sentence(error),
         };
-        Err(Finished::Failed(why))
+        Err(Box::new(Finished::Failed(why)))
     }
 
     /// Both files and what is left of `progress`, for a step that can do without
@@ -176,9 +176,9 @@ impl IndexFilesRequest {
     pub(crate) fn both_and_rest<'p>(
         &self,
         progress: &Progress<'p>,
-    ) -> Result<(IndexFiles, Progress<'p>), Finished> {
+    ) -> Result<(IndexFiles, Progress<'p>), Box<Finished>> {
         let warned = |what: &str, error: WorkspaceCacheError| match error {
-            WorkspaceCacheError::Cancelled => Err(Finished::Cancelled),
+            WorkspaceCacheError::Cancelled => Err(Box::new(Finished::Cancelled)),
             error => {
                 progress_warn!(progress, "The run has no {what}: {error}");
                 Ok(error.to_string())

@@ -2781,8 +2781,10 @@ impl AppState {
             let failed = |why: String| Finished::Failed(format!("Cannot search {label}: {why}"));
             let (index, rest) = match index_files.sift_index_and_rest(progress) {
                 Ok(found) => found,
-                Err(Finished::Failed(why)) => return failed(why),
-                Err(finished) => return finished,
+                Err(finished) => match *finished {
+                    Finished::Failed(why) => return failed(why),
+                    finished => return finished,
+                },
             };
             let source = index.source();
             let recon = index_files.recon();

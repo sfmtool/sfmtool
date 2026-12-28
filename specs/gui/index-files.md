@@ -401,10 +401,10 @@ impl IndexFilesRequest {
     pub(crate) fn recon(&self) -> &SfmrReconstruction;
     /// For a step that needs the index: the task's end where there is none.
     pub(crate) fn sift_index_and_rest<'p>(&self, progress: &Progress<'p>)
-        -> Result<(OpenSiftIndex, Progress<'p>), Finished>;
+        -> Result<(OpenSiftIndex, Progress<'p>), Box<Finished>>;
     /// For a step that can do without either file. Only a cancel ends it.
     pub(crate) fn both_and_rest<'p>(&self, progress: &Progress<'p>)
-        -> Result<(IndexFiles, Progress<'p>), Finished>;
+        -> Result<(IndexFiles, Progress<'p>), Box<Finished>>;
 }
 
 /// Each file, or why the run goes without it.
