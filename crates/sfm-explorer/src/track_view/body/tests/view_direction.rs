@@ -963,20 +963,21 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
     let x = ColumnLayout::new(BodyMode::Edited).heights_x().unwrap();
     let cell = egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
     // The discs drawn in the row's *Heights* cell.
-    let discs = |panel: &mut TrackBody| -> Vec<(egui::Pos2, f32, egui::Color32)> {
-        let mut output = ctx.run_ui(input(Vec::new()), |ui| {
-            panel.show(ui, &state);
-        });
-        output.textures_delta.clear();
-        (output.shapes.iter())
-            .filter(|s| s.clip_rect.contains(cell) && s.clip_rect.width() < TILE_SIZE + 1.0)
-            .filter_map(|s| match &s.shape {
-                egui::Shape::Circle(c) => Some((c.center, c.radius, c.fill)),
-                _ => None,
-            })
-            .collect()
-    };
-    let before = discs(&mut panel);
+    let discs =
+        |panel: &mut TrackBody, state: &AppState| -> Vec<(egui::Pos2, f32, egui::Color32)> {
+            let mut output = ctx.run_ui(input(Vec::new()), |ui| {
+                panel.show(ui, state);
+            });
+            output.textures_delta.clear();
+            (output.shapes.iter())
+                .filter(|s| s.clip_rect.contains(cell) && s.clip_rect.width() < TILE_SIZE + 1.0)
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Circle(c) => Some((c.center, c.radius, c.fill)),
+                    _ => None,
+                })
+                .collect()
+        };
+    let before = discs(&mut panel, &state);
     assert_eq!(before.len(), 2, "a disc per matched cell: {before:?}");
     assert_ne!(before[0].2, before[1].2, "red above the plane, blue below");
 
@@ -987,7 +988,7 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
         colours(&panel)[row],
         TileColour::CorrectedToReferenceDirection
     );
-    assert_eq!(discs(&mut panel), before);
+    assert_eq!(discs(&mut panel, &state), before);
 
     let bullets = hover_bullets(&mut panel, &ctx, &state, cell);
     let of_cells = panel.cell_marks(row).expect("the row's marks").caption();
@@ -1009,5 +1010,5 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
     frames(&mut panel, &ctx, &state, &mut Uploaded::new());
     let of_row = panel.rows().iter().find(|r| r.observation == row).unwrap();
     assert!(of_row.colour.text.starts_with("+0.90"));
-    assert_eq!(discs(&mut panel), before);
+    assert_eq!(discs(&mut panel, &state), before);
 }

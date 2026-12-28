@@ -770,7 +770,7 @@ pub fn score_bitmap(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     options: &EvaluateOptions,
-        progress: &Progress<'_>,
+    progress: &Progress<'_>,
 ) -> Result<EditableTrack, EvaluateError>;
 
 // Read the colour residual of every row of a track-stage track as it stands,

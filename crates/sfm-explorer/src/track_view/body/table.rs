@@ -9,7 +9,8 @@
 //! Edited mode the masked-plane cells under *Heights*, and the verdict cell.
 //! After them come the stage's own photometric numbers, the ZNCC
 //! and then the self-similarity, whose column opens with its surface plot,
-//! and the colour residual; then the reprojection error, the shift, the zoom the tile gives the
+//! and the colour residual; then the reprojection error, the shift, the zoom
+//! the tile gives the
 //! photograph at its centre, what the reference-view rule decided about the
 //! row, the kernel's status, in Edited mode where the observation came from,
 //! and last the image's name.
@@ -31,7 +32,8 @@
 //! The rows are in increasing order of *Img* until a heading is clicked. A
 //! click on a heading orders them by that column, worst first where a bar
 //! judges the column and increasing where none does, but for *Colour*, whose
-//! largest residuals come first; a second click on the same heading reverses the order; the heading the rows
+//! largest residuals come first; a second click on the same heading reverses
+//! the order; the heading the rows
 //! are ordered by carries a triangle pointing up for increasing and down for
 //! decreasing. A row with no reading in the column sorts after every row with
 //! one, either way, and rows that tie stay in increasing order of image.
