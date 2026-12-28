@@ -1177,7 +1177,9 @@ colour, with its option `view_direction_term` on as by default, reads which poin
 and the figures they were fitted under, and solves each point's coefficients
 again without the view it judges
 ([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
-No other operation reads them.
+The two functions below describe a term to a person, and the
+[track table](../analysis/track-table.md#the-columns) has a column for each.
+No other operation reads the terms.
 
 The file holds the terms in the colour model's section. In memory they are
 in two places:
@@ -1205,6 +1207,61 @@ let model = calibrated.colour_model().with_view_direction_figures(Some(figures))
 let mut out = calibrated.with_colour_model(model)?;
 out.set_view_direction_terms(&columns)?;
 ```
+
+**The size and the range of a term** are the two numbers a point's term is
+described by:
+
+```rust
+pub fn view_direction_term_size_stops(coefficients: [f32; 3]) -> f32;
+
+pub struct ViewDirectionTermValue { pub stops: f64, pub image_calibrated: bool }
+/// One entry per observation of the point, in their stored order.
+pub fn view_direction_term_values(
+    image_set: &ImageSet, intrinsics: &[Cow<CameraIntrinsics>], view: &PointView,
+) -> Option<Vec<Option<ViewDirectionTermValue>>>;
+pub fn view_direction_term_range_stops(
+    values: &[Option<ViewDirectionTermValue>],
+) -> Option<f32>;
+```
+
+```rust
+let intrinsics = image_set.all_image_intrinsics();   // once, for many points
+let range = view_direction_term_values(image_set, &intrinsics, &view)
+    .and_then(|values| view_direction_term_range_stops(&values));
+```
+
+- **The size** is the length of the coefficients, `√(b_u² + b_v² + b_n²)`. It
+  is the largest value `b · d` takes over all directions and does not depend on
+  which way the patch's `u` points. Two directions differ by at most twice the
+  size.
+- **The range over the views** is the largest less the smallest `b · d_j` over
+  the point's views `j`. A term can be large along a direction no photograph
+  was taken from, and the range says how much of it the photographs show.
+
+`view_direction_term_values` gives the `b · d_j`, from which the range is
+taken. `d_j` is the direction a calibration fits the term by
+([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)), from one
+function, `direction_to_camera`: from the centre of the patch slid onto the
+observation's stored keypoint to the camera centre. An observation with no
+keypoint is read at the patch centre.
+
+- **A view of an image that is not calibrated** has a value, since its
+  direction is known, with `image_calibrated` false, and the range leaves it
+  out: a calibration fits no term to such a view, so it is no evidence of the
+  term. The range of a point none of whose images is calibrated is `None`, and
+  that of a point with one calibrated view is 0.
+- **An image with no pose** gives no direction, so its observation's entry is
+  `None`, and so is that of an image the set does not hold.
+- **A point with no term, one at infinity and one with no patch frame** have no
+  values: the function returns `None`. A term fitted at zero has a value of 0
+  in every view.
+
+`PointSet::can_have_view_direction_term` says whether a calibration can fit a
+point a term, given enough views: the point is finite, its frame gives a normal
+and no constraint holds or ranges it. The calibration chooses its points by it,
+and the Colour Model panel uses it to count the points that have none for want
+of views
+([gui/colour-model-panel.md](../../gui/colour-model-panel.md#points)).
 
 **What an edit does to a term.** `carry_view_direction_term` is the one rule,
 given the point's patch frame before and after the edit and the kind of edit

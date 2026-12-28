@@ -693,6 +693,7 @@ addressable. No arguments.
       "colour_model": {                   // what the colour model holds (calibrate_colour_model)
         "calibrated_images": 17,          //   the images it holds as calibrated
         "cameras_with_response": 0,       //   the cameras whose response it holds as calibrated
+        "points_with_view_direction_term": 0, //  the points that have a view-direction term
         "held_out_leftover_stops_rgb": [0.086, 0.075, 0.113]  // the last joint calibration's; null where none is
       },
       "index_files": {                   // the files a bench search of this node reads
@@ -948,6 +949,9 @@ looking at is the one at the cursor, and this block reports it.
                    "normal": [0.0, -0.8, 0.6],
                    "half_extent": [0.004, 0.004] }, // null with no patch frame
   "normal_confidence": 212,                         // null without the column
+  "view_direction_term": {                          // null for a point with none
+    "coefficients_stops": [0.12, -0.04, 0.3],       // along the patch's u, v and normal
+    "size_stops": 0.326, "range_stops": 0.11 },     // the range is null with no calibrated view
   "track": [ { "camera_image_index": 3, "name": "images/IMG_0042.jpg",
                "xy": [131.4, 208.9], "reproj_error": 0.44,
                // with the file's observation readings only; null where not
@@ -1224,7 +1228,12 @@ point, and the refusal says that rather than quoting a count.
       "exposure_offset_stops": { "mean": 0.0, "edges": [/* … */], "counts": [/* … */] },
       "channel_offset_r_stops": { /* … */ },
       "channel_offset_g_stops": { /* … */ },
-      "channel_offset_b_stops": { /* … */ } } } ] }
+      "channel_offset_b_stops": { /* … */ } } } ],
+  "points": {
+    "with_view_direction_term": 316, "without_view_direction_term": 64,
+    "with_too_few_calibrated_views": 12, // of those without; null where no min_views is stored
+    "histograms": {                      // null where no point has a term
+      "view_direction_term_size_stops": { "mean": 0.31, "edges": [/* … */], "counts": [/* … */] } } } }
 
 // get_colour_records { "reconstruction_label": "kerry_park", "limit": 1 }
 { "reconstruction_label": "kerry_park", "total": 48, "offset": 0,
@@ -1238,17 +1247,21 @@ point, and the refusal says that rather than quoting a count.
 
 The numbers above are illustrations. Both tools report what the Colour Model
 panel shows ([colour-model-panel.md](colour-model-panel.md)), from the same
-functions, `image_figures`, `camera_figures` and `connected_sets` in
+functions, `image_figures`, `camera_figures`, `connected_sets` and
+`point_figures` in
 [figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs), and
 read only what the reconstruction stores, no photograph.
 
-`get_colour_model`'s histograms are of one connected set each, since the
-exposure of one set relative to another is unknown. `edges` is one longer than
-`counts`. Over 400 images the first or last bin can be an end bin, which holds
-every value past that end and runs to the step past the farthest one, so it can
-be wider than the others, though the panel draws it as wide as they are. With
-the identity model `calibration` is `null` and `connected_sets` is empty. A
-camera whose vignetting was not kept has `kept` false and coefficients of zero.
+`get_colour_model`'s histograms of the images are of one connected set each,
+since the exposure of one set relative to another is unknown. That of the
+points' view-direction terms is of every point with a term, and `find_points`
+lists the points of a bin by `view_direction_term_size_stops`. `edges` is one
+longer than `counts`. Over 400 images, or points, the first or last bin can be
+an end bin, which holds every value past that end and runs to the step past the
+farthest one, so it can be wider than the others, though the panel draws it as
+wide as they are. With the identity model `calibration` is `null` and
+`connected_sets` is empty. A camera whose vignetting was not kept has `kept`
+false and coefficients of zero.
 The panel draws these curves; the reply gives what the file stores of them, and
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-model)
 gives the formulas.
@@ -1322,7 +1335,8 @@ cache and the operation it starts are in
   `max_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_elongation`, `max_ray_angle_deg`,
-  `max_viewing_angle_deg`, `condition_number` and `inverse_depth_z`, each
+  `max_viewing_angle_deg`, `condition_number`, `inverse_depth_z`,
+  `view_direction_term_size_stops` and `view_direction_term_range_stops`, each
   defined in [core/analysis/track-table.md](../core/analysis/track-table.md)
   § "The columns". The tool's description names them all, with a sentence on
   each column a reader could take for another: `back_facing_observations` is a
@@ -1359,13 +1373,15 @@ cache and the operation it starts are in
   infinity has `null` for `x`, `y`, `z`, `condition_number` and
   `inverse_depth_z` and `0` for `max_ray_angle_deg`, as the core table defines
   them, a track no observation of which was measured has `null` for
-  `min_zncc`, and a point with no patch frame has `null` for
-  `max_viewing_angle_deg` and `back_facing_observations`. JSON has no infinity either, so the `+∞` a point at infinity
-  has for `centroid_distance` is sent as the string `"inf"`, which is a value,
-  not "no value". A count and a byte (`track_length`, `repeat_observations`,
-  `back_facing_observations`, `normal_confidence`) are integers. The positions are the `f64`
-  the table holds; every other value goes through its shortest `f32` spelling,
-  so a stored `0.82` reads `0.82` rather than `0.8199999928474426`.
+  `min_zncc`, a point with no patch frame has `null` for
+  `max_viewing_angle_deg` and `back_facing_observations`, and a point with no
+  view-direction term has `null` for its size and its range. JSON has no
+  infinity either, so the `+∞` a point at infinity has for `centroid_distance`
+  is sent as the string `"inf"`, which is a value, not "no value". A count and
+  a byte (`track_length`, `repeat_observations`, `back_facing_observations`,
+  `normal_confidence`) are integers. The positions are the `f64` the table
+  holds; every other value goes through its shortest `f32` spelling, so a
+  stored `0.82` reads `0.82` rather than `0.8199999928474426`.
 - **The columns come from the track table cache.** The viewer keeps one core
   `TrackTable` per reconstruction for the version at its cursor, keyed by the
   reconstruction and its document serial
@@ -3733,7 +3749,12 @@ frames, the same `egui::Event`s `egui_winit` makes from a real mouse:
 2. The pointer moves to the point, and one frame is drawn. egui resolves a
    press against the widget rectangles of the frame before it, and the 3D
    viewport's pick read-back also needs a frame over the point, so a press
-   without this frame would miss.
+   without this frame would miss. With `widget`, a widget that this frame no
+   longer draws under the pointer has moved since the frame it was aimed in,
+   as the title below a folding section does for about a fifth of a second.
+   This step then runs again, aimed at the widget's centre in the frame just
+   drawn, until the pointer is on the widget, at most 60 times
+   (`input::MAX_FOLLOW_FRAMES`).
 3. Press and release, in one frame. For `count: 2`, a second press and release
    follows in the same frame. egui counts a click as a double click when it
    comes within its double-click interval (0.3 s) of the frame time of the
@@ -3787,7 +3808,8 @@ through: a person could not click the widget there either. A widget that
 cannot be clicked drawn over it, such as a Scene row's label, does not cover
 it. A widget's rectangle can reach past its panel's body (a Scene row's label
 runs past a narrow Scene panel), so a caller aiming with `at_px` in a panel
-aims at a part of the widget inside the body.
+aims at a part of the widget inside the body. The call is also refused when the
+widget is still moving after the 60 frames of step 2.
 
 **The reply**:
 
@@ -3816,14 +3838,16 @@ would for a person.
 **Refusals**: a point outside the target, naming the target's size; a panel
 that is closed or behind another tab (the check `screenshot` makes, in words
 about pointing: *"… so there is nothing of it to point at"*, *"… so the pointer
-would land on Image Detail instead"*); a minimized window; a covered widget; and
-a `widget` id that is not in the frame. For that last one the refusal gives the
+would land on Image Detail instead"*); a minimized window; a covered widget; a
+widget that is still moving after 60 frames; and a `widget` id that is not in
+the frame. For that last one the refusal gives the
 name the id had when a listing reported it and the ids that carry that name now
 (*"It was named "Quit" when it was listed, and nothing named "Quit" is drawn
 now"*), or says no listing reported the id. Each refusal is one failed Action
 Log row, `{tool} failed: {reason}`, whether it is reached when the call is
-applied or in the frame that aims it. Nothing has been delivered by then, so no
-refusal leaves a command half done.
+applied or in the frame that aims it. By then at most the pointer has moved, to
+where a widget that has since moved was, so no refusal leaves a command half
+done.
 
 **In the Action Log** a click is recorded as actor `MCP`, kind `Input`, with
 its target, e.g. `click right scene 140,75 on "demo"`, written in the frame
@@ -3834,9 +3858,10 @@ topmost named widget drawn over the point. `click` is followed by ` right` or
 ` middle` for another button and ` twice` for a double click, and the
 modifiers follow the point as ` with Ctrl+Shift`, in egui's names for the keys
 on the platform. A `hover` is `hover {target} {x},{y}` with the same
-` on "…"`, written in the frame the pointer moves. `{target}` is a panel's wire
-name or `window`; with `widget` it is `window` and the point is the widget's
-centre. `hover` with `leave: true` is `hover off the window`.
+` on "…"`, written in the frame after the pointer arrives, so a `hover` that
+follows a moving widget writes one row, for where it ended. `{target}` is a
+panel's wire name or `window`; with `widget` it is `window` and the point is the
+widget's centre. `hover` with `leave: true` is `hover off the window`.
 
 #### Mechanics
 
@@ -3960,7 +3985,8 @@ on macOS, where it is `command`), and `alt` is the viewport's target push and pu
 
 1. A frame is drawn with no input, and the target is resolved against it, as
    for `click`.
-2. The pointer moves to the point.
+2. The pointer moves to the point, and follows a `widget` that is moving, as
+   for `click`.
 3. One `egui::Event::MouseWheel` is delivered there, the event `egui_winit`
    makes from a `winit` `MouseWheel`: `MouseWheelUnit::Line` for
    `delta_lines`, `MouseWheelUnit::Point` for `delta_px`, with phase `Move`
@@ -3989,7 +4015,7 @@ tool that reports it: `get_scene`'s `view` for the viewport,
 `get_image_detail_view` for Image Detail, and `get_widgets` or `screenshot`
 for a list.
 
-**Refusals** are `click`'s, each one failed Action Log row before anything is
+**Refusals** are `click`'s, each one failed Action Log row before the scroll is
 delivered; the parse refuses no target, two targets, no delta, both deltas, a
 zero delta and a delta that is not two numbers.
 
@@ -4048,8 +4074,8 @@ egui's `Text` events per call, which is what an input method delivers when it
 commits. The two roles it types into are `text_input` and `spin_button`; a
 number box is egui's `DragValue`, which a click opens for typing as a text
 field that keeps the `spin_button` role. With `widget`, it clicks the widget
-first to focus it, and refuses if the widget has neither role, naming both, or
-if the click did not give it focus. The click does what a person's does. On a
+first to focus it, following it as `click` does when it is moving, and refuses if
+the widget has neither role, naming both, or if the click did not give it focus. The click does what a person's does. On a
 text input it puts the cursor where it lands, so a field that opened with its
 text selected (Go to Point, prefilled with the selected point's id) is typed
 onto the end rather than over the selection; `type_text` without `widget`
@@ -7673,7 +7699,7 @@ pub(crate) enum Deferred {
               frame: Option<Arc<widgets::WidgetFrame>> },
     /// An input command, which the drain hands to `App::mcp_input` rather than
     /// holding with the others (§ "Threading").
-    Input(input::PendingInput),
+    Input(Box<input::PendingInput>),
     /// A background operation, answered with its result or with a handle,
     /// whichever the clock reaches first (§ "The bench family").
     Background(BackgroundReply),
@@ -8518,8 +8544,11 @@ where a test hands no host over.
   `submenu` owned by it with no `panel_name` on the owner; a menu bar button
   opens its menu and a click on its `Go to Point...` item runs it, the reply
   listing the dialog and no menu; a click on a widget under an open menu is
-  refused naming the menu; `count: 2` is one frame with a click and a double click
-  and no triple click, also when every frame takes half a second; `command` + `Z` undoes through the menu bar's shortcut, the MCP
+  refused naming the menu; a click on the title of a section straight after the
+  section above it was folded lands on that title, which is sliding up, and a
+  hover there ends on it with one row; a click on a widget that moves in every
+  frame is refused and presses nothing; `count: 2` is one frame with a click
+  and a double click and no triple click, also when every frame takes half a second; `command` + `Z` undoes through the menu bar's shortcut, the MCP
   row before the person's `Undo:` row; Escape closes Go to Point and the reply
   no longer lists it; `I` over Image Detail toggles its intrinsics layer and
   elsewhere does not; `type_text` fills the Go to Point field's `value`, a

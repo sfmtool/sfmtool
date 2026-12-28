@@ -299,7 +299,8 @@ refused:`.
   the largest channel's held-out leftover, and its menu holds the three entries
   ([../scene-graph.md](../scene-graph.md#tree-rows)).
 - **The Colour Model panel** lists each image's offsets and standard errors,
-  with histograms, and plots each camera's vignetting and response
+  with histograms, plots each camera's vignetting and response, and shows a
+  histogram of the points' view-direction terms
   ([../colour-model-panel.md](../colour-model-panel.md)).
 - **The Image Browser's tooltip** ends an image's third line with `, colour
   calibrated` for an image the model holds as calibrated

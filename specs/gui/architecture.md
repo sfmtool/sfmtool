@@ -163,7 +163,7 @@ sfmtool/
 │   │       │   ├── input.rs          # Pan / zoom / hover dispatch
 │   │       │   └── overlay.rs        # Feature + reprojection overlays
 │   │       ├── colour_model_panel.rs # Colour Model: the header and the images' table and histograms
-│   │       ├── colour_model_panel/   # The cameras' plots (cameras.rs), and the figures (figures.rs) the MCP tools read too
+│   │       ├── colour_model_panel/   # The cameras' plots (cameras.rs), the points' histogram (points.rs), and the figures (figures.rs) the MCP tools read too
 │   │       ├── histogram.rs          # The histogram Camera Intrinsics, Colour Model and the measurement scale dialog draw
 │   │       ├── plot.rs               # The palette, scale, axes, rules and curve strokes the hand-painted plots share
 │   │       ├── track_table_panel.rs  # Track Table: every point as a row, its query and row list

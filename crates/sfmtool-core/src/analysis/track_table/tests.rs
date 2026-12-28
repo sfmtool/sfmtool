@@ -19,6 +19,7 @@ use crate::reconstruction::{
 };
 
 mod observation_quality;
+mod view_direction_terms;
 
 /// The demo reconstruction of `n` points, each seen by two adjacent cameras
 /// of an arc of eight, without inline keypoints, which a test that reads them
@@ -86,7 +87,8 @@ fn the_computed_columns_are_the_ones_that_project_triangulate_or_read() {
             TrackTableColumn::MaxRayAngleDeg,
             TrackTableColumn::MaxViewingAngleDeg,
             TrackTableColumn::ConditionNumber,
-            TrackTableColumn::InverseDepthZ
+            TrackTableColumn::InverseDepthZ,
+            TrackTableColumn::ViewDirectionTermRangeStops
         ]
     );
     // The enum's order is ALL's, which the slots are indexed by.

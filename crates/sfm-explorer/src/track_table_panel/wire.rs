@@ -381,7 +381,7 @@ impl PublishedQuery {
         query.apply(tool, change)?;
         let rows = query.changes_from(&self.query);
         self.query = query;
-        self.set_over_wire = true;
+        self.is_new = true;
         Ok(rows)
     }
 }

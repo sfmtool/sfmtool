@@ -83,6 +83,11 @@ pub(crate) struct Widget {
 }
 
 impl Widget {
+    /// Whether a point of the window, in points, is in the widget's rectangle.
+    pub(crate) fn contains(&self, point: egui::Pos2) -> bool {
+        self.rect.contains(point)
+    }
+
     /// The widget's name, if it has one: its AccessKit label, or the text of
     /// the labels it is labelled by (`Tree::name`).
     pub(crate) fn name(&self) -> Option<&str> {

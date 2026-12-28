@@ -10,8 +10,9 @@ use serde_json::{json, Map, Value};
 
 use super::{read::MAX_LIMIT, JsonReply};
 use crate::colour_model_panel::figures::{
-    camera_figures, connected_sets, image_figures, COMPONENTS,
+    camera_figures, connected_sets, image_figures, point_figures, COMPONENTS,
 };
+use crate::histogram::Histogram;
 use crate::state::AppState;
 
 /// The key of each of [`COMPONENTS`]' histograms.
@@ -81,14 +82,7 @@ pub(super) fn get_colour_model(
             let histograms: Map<String, Value> = HISTOGRAM_KEYS
                 .iter()
                 .zip(&set.histograms)
-                .map(|(key, histogram)| {
-                    let shown = json!({
-                        "mean": histogram.mean,
-                        "edges": histogram.edges,
-                        "counts": histogram.counts(),
-                    });
-                    (key.to_string(), shown)
-                })
+                .map(|(key, shown)| (key.to_string(), histogram(shown)))
                 .collect();
             json!({
                 "connected_set": set.set,
@@ -97,6 +91,7 @@ pub(super) fn get_colour_model(
             })
         })
         .collect();
+    let points = point_figures(node.edited());
     Ok(json!({
         "reconstruction_label": node.label,
         "camera_images": figures.len(),
@@ -105,7 +100,24 @@ pub(super) fn get_colour_model(
         "view_direction_term": view_direction_term,
         "camera_intrinsics": cameras,
         "connected_sets": sets,
+        "points": {
+            "with_view_direction_term": points.with_term,
+            "without_view_direction_term": points.without_term,
+            "with_too_few_calibrated_views": points.too_few_views.map(|(count, _)| count),
+            "histograms": {
+                "view_direction_term_size_stops": points.sizes.as_ref().map(histogram),
+            },
+        },
     }))
+}
+
+/// A histogram as both kinds of the reply give one.
+fn histogram(histogram: &Histogram) -> Value {
+    json!({
+        "mean": histogram.mean,
+        "edges": histogram.edges,
+        "counts": histogram.counts(),
+    })
 }
 
 pub(super) fn get_colour_records(

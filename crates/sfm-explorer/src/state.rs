@@ -2154,6 +2154,15 @@ impl AppState {
         }
     }
 
+    /// The points of `recon` a histogram marks the bins of: the selected one
+    /// and the hovered one.
+    pub(crate) fn highlighted_points(&self, recon: ReconId) -> crate::histogram::Highlight {
+        crate::histogram::Highlight {
+            selected: self.selected_point_in(recon),
+            hovered: self.hovered_point_in(recon),
+        }
+    }
+
     /// The hovered point's local index, when it belongs to `recon`.
     pub(crate) fn hovered_point_in(&self, recon: ReconId) -> Option<usize> {
         self.hovered_point?.index_in(recon)

@@ -1621,7 +1621,8 @@ fn read_view(
         let stored = [0, 1, 2].map(|c| tile.samples[[y, x, if colour { c } else { 0 }]]);
         slope2[k] = encoded_slope2(record, stored, position);
     }
-    let direction = direction_to_camera(patch, tile.patch_frame.center.coords, view);
+    let centre = tile.patch_frame.center.coords;
+    let direction = direction_to_camera(patch, centre, view.cam_from_world);
     Ok(View {
         row,
         read,

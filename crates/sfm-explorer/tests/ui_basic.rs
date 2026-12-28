@@ -2823,6 +2823,55 @@ fn a_double_click_on_the_colour_model_row_raises_its_panel() {
     viewer.wait_for(json!({}), "the raised tab stayed out of view", tab);
 }
 
+/// *List in Track Table* in the Colour Model panel opens the Track Table in
+/// front of the 3D viewer it is grouped with, on the points that have a
+/// view-direction term. The raise is a layout operation, which a tab body
+/// cannot make while the frame holds the dock, so only a whole window shows
+/// that it happened.
+#[test]
+fn list_in_track_table_brings_the_track_table_to_the_front() {
+    let viewer = seoul_bull_in_the_3d_viewer();
+    let scene = viewer.ok("get_scene", json!({}));
+    let label = &scene["scene"][0]["label"];
+    viewer.ok(
+        "calibrate_colour_model",
+        json!({ "reconstruction_label": label }),
+    );
+    viewer.ok("show_panel", json!({ "panel_name": "colour_model" }));
+    // The sections above are folded, so that the Points section is in view.
+    for section in ["Images", "Cameras"] {
+        let title = viewer.wait_for(
+            json!({ "panel_name": "colour_model" }),
+            "the Colour Model panel never drew the calibrated model",
+            |listing| find_widget(listing, "disclosure_triangle", section).cloned(),
+        );
+        // Folding Images slides the Cameras title up for a few frames, and the
+        // click has to follow it.
+        let reply = viewer.click(json!({ "widget": title["widget"] }));
+        assert_eq!(
+            reply["hit"]["widget"], title["widget"],
+            "{section}: {reply}"
+        );
+    }
+    let list = viewer.wait_for(
+        json!({ "panel_name": "colour_model" }),
+        "the Points section never offered its control",
+        |listing| find_widget(listing, "button", "List in Track Table").cloned(),
+    );
+    let table = |viewer: &McpViewer| {
+        viewer.ok("get_window_layout", json!({}))["panels"]["track_table"]["active"].clone()
+    };
+    assert_ne!(table(&viewer), true);
+    viewer.click(json!({ "widget": list["widget"] }));
+    assert_eq!(table(&viewer), true);
+    let query = viewer.ok("get_track_table_query", json!({}));
+    assert_eq!(
+        query["track_table_query"]["bounds"],
+        json!([{ "column": "view_direction_term_size_stops", "min": 0.0 }]),
+        "{query}"
+    );
+}
+
 // --- Measurement View ---
 
 /// A copy of the seoul bull ground truth with two artificial distance
