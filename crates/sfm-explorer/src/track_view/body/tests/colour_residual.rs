@@ -15,14 +15,16 @@ use sfmtool_core::reconstruction::colour_model::{srgb_decode, srgb_encode};
 use sfmtool_core::reconstruction::inconsistent_colour::{ColourResidual, NoColourResidualReason};
 use sfmtool_core::reconstruction::{view_direction_in_patch_frame, view_direction_term_stops};
 
+use super::super::colour_residual::{colour_cell, shows_readings};
 use super::super::table::{SortColumn, TableSort};
 use super::super::term_picture::{
-    largest_shade, shade_colour, MARK_FILL, MARK_RADIUS, NOT_IN_STRENGTH,
+    largest_shade, shade_colour, TermView, MARK_FILL, MARK_RADIUS, NOT_IN_STRENGTH,
 };
 use super::super::{BodyMode, TrackBody};
 use super::colour_correction::{image_of, on_the_bench, other_than_reference, track};
 use super::view_direction::{install, point, termed, viewing, Driven, TERM};
 use super::{at_pointer, input, row_y, run_frame};
+use crate::bench::live::Evaluation;
 use crate::scene::ReconId;
 use crate::state::edits::colour_model_tests::{calibrated_demo, exposed_photograph};
 use crate::state::AppState;
@@ -265,6 +267,25 @@ fn a_view_with_no_residual_says_why() {
     state.finish_background_tasks();
     assert_eq!(cells(&mut panel, &ctx, &state)[0], "-");
     assert_eq!(hover(&panel, 0), None);
+}
+
+/// The readings of a track that could not be evaluated are of another track,
+/// so its cells print `-` and its marks are not filled by them.
+#[test]
+fn a_refused_evaluation_shows_no_residual() {
+    let (state, id, label) = on_the_bench(termed());
+    let read = with_residuals(&track(&state, id, &label), &[residual(0.5, 0.07)]);
+    let refused = Evaluation::Refused("no photographs".to_string());
+    for (evaluation, shown) in [(Evaluation::Current, true), (refused, false)] {
+        let cell = colour_cell(&read.observations[0], StageKind::Track, &evaluation);
+        assert_eq!(cell.text != "-", shown, "{cell:?}");
+        assert_eq!(cell.hover.is_some(), shown, "{cell:?}");
+        assert_eq!(shows_readings(&evaluation), shown);
+        let edited = state.node(id).unwrap().edited();
+        let view = TermView::of(edited, &read, shows_readings(&evaluation)).unwrap();
+        let name = view.mark_name(0, 0, "a.jpg");
+        assert_eq!(name.contains("residual"), shown, "{name}");
+    }
 }
 
 /// Of a reconstruction whose colour model has no calibrated image every view

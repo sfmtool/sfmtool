@@ -45,6 +45,9 @@
 //! of behind it. The step itself calls its own, so the two answers cannot
 //! drift.
 //!
+//! [`read_colour_residuals`] reads the photographs too, for one more reading
+//! of a track's rows that no bar judges, after the evaluation that clears it.
+//!
 //! Three functions run bench steps over a whole reconstruction rather than one
 //! track: [`refit_points`](refit_points::refit_points()), which fits every
 //! point as a track put on the bench from it and writes each answer a commit
