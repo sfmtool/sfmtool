@@ -249,8 +249,9 @@ to the transform reaches the run, which adds nothing at a bar of 1; that the
 command writes that output with the step in its metadata, builds the `.sift` files and
 the index that are missing and says so, and builds nothing when run again; that over a
 workspace with `.sift` files and no index it builds the index alone, and a file beside the
-input named `<stem>-sift-index.kdf` is not opened; that with features of another tool it
-warns and extracts none; that a file at the index's own path that is no `.kdf` fails the step,
+input named `<stem>-sift-index.kdf` is not opened; that with no features of
+another tool there the step fails, status 1, and writes nothing, and runs with
+`sift_index.enabled=off`; that a file at the index's own path that is no `.kdf` fails the step,
 status 1, and is not opened with `sift_index.enabled=off`; a bare option before another; and the refusal of a `sift_files` input. The
 op's tests from Python are in
 [`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)
