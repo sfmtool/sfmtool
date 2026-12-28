@@ -407,7 +407,8 @@ impl<S: KdfScalar> KdfFile<S> {
     ///
     /// The image table of a file with SIFT sources is read here, so a file
     /// whose image names break the image name rule or repeat is refused at
-    /// open, with [`KdfError::InvalidFormat`], and no query checks them again.
+    /// open, with [`KdfError::InvalidFormat`] in the [`KdfError::InFile`] that
+    /// names the file, and no query checks them again.
     ///
     /// The options are checked before the file is touched: a `query_workers`
     /// that is 0 or above [`KdfOpenOptions::MAX_QUERY_WORKERS`] is

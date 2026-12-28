@@ -194,7 +194,8 @@ fn read_image_names(
 /// `cluster_starts`, members within the image and feature counts, member
 /// geometry free of `NaN`, and each cluster's reference and kept members as
 /// the format defines them. A file that breaks one is refused with the first
-/// finding as [`MatchesError::InvalidFormat`].
+/// finding as [`MatchesError::InvalidFormat`], in the [`MatchesError::InFile`]
+/// that names the file.
 pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
     with_archive(path, |archive| read_all(archive, path))
 }

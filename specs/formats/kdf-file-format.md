@@ -652,10 +652,10 @@ in the shape every format crate has: it takes a path and a `Progress`, reads
 the scalar type from the metadata, runs `verify_kdf_counts` under the default
 open options and returns `(true, [])`, or `(false, [message])` for an
 `InvalidFormat`, `ShapeMismatch` or `Integrity` failure; a file it cannot read
-at all (`Io`, `Zip`, `Json`, `ResourceLimit`) is an error, and so is a cancel
-(`Cancelled`). A zstd frame that
+at all (`IoPath`, or `Zip`, `Json` or `ResourceLimit` in an `InFile`) is an
+error, and so is a cancel (`Cancelled`). A zstd frame that
 does not decode, whether a single-frame `.zst` entry or one block of a
-`.frames` corpus entry, is such an `Io` error, of kind `InvalidData` and naming
+`.frames` corpus entry, is such an `IoPath` error, of kind `InvalidData` and naming
 the entry or the block, as an entry that does not decode is an error for the
 other formats' verifiers
 ([python-bindings.md § Format errors](../python-bindings.md#format-errors)).
@@ -668,7 +668,7 @@ A frame that decodes to more or fewer bytes than its entry's name or its block's
 row count gives is a `ShapeMismatch`, so it is a verdict too. A JSON entry's name
 gives no length, and one that decodes to more bytes than its limit is a
 `ResourceLimit` error, from the summary as from an open. A frame that is too
-long and needs a window over 128 MiB is an `Io` error instead, since the decoder
+long and needs a window over 128 MiB is an `IoPath` error instead, since the decoder
 that tells the two apart does not accept it.
 
 Every error about the file names it once, from an open, a summary, a

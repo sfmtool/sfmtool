@@ -36,9 +36,10 @@ use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verificat
 ///
 /// [`KdfError`] when the file cannot be checked at all: it cannot be read or
 /// holds a zstd frame that does not decode, whether a single-frame entry or
-/// one block of a corpus (`Io`), is not a ZIP archive or holds JSON that does
-/// not parse (`Zip`, `Json`), or needs more memory than the default limits
-/// allow (`ResourceLimit`); `Cancelled` when `progress` is cancelled.
+/// one block of a corpus (`IoPath`), is not a ZIP archive or holds JSON that
+/// does not parse (`Zip`, `Json`), or needs more memory than the default limits
+/// allow (`ResourceLimit`), the last three in the `InFile` that names the file;
+/// `Cancelled` when `progress` is cancelled.
 pub fn verify_kdf(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<String>), KdfError> {
     let checked = read_metadata_only(path)
         .and_then(|metadata| stored_scalar_type(&metadata).map_err(|e| e.in_file(path)))

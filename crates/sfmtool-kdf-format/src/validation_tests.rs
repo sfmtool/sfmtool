@@ -414,10 +414,31 @@ fn assert_invalid_data(error: KdfError, message: &str) {
 }
 
 fn open_error(path: &Path) -> KdfError {
-    match KdfFile::<u8>::open(path, roomy()) {
-        Ok(_) => panic!("malformed KDF unexpectedly opened: {}", path.display()),
-        Err(error) => error,
-    }
+    open_error_with(path, roomy())
+}
+
+/// An error a caller finds in a tree chunk it visits is about the file and
+/// names it; one about the caller's own query does not.
+#[test]
+fn an_error_found_in_a_visited_tree_chunk_names_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
+    let visit = |error: KdfError| {
+        file.with_tree_chunk::<()>(0, 0, |_| Err(error))
+            .unwrap_err()
+    };
+    let found = visit(KdfError::InvalidFormat("a wrong child".into())).to_string();
+    assert_eq!(
+        found.matches(path.to_str().unwrap()).count(),
+        1,
+        "{found:?}"
+    );
+    assert!(found.contains("a wrong child"), "{found:?}");
+    assert!(matches!(
+        visit(KdfError::InvalidQuery("k".into())),
+        KdfError::InvalidQuery(_)
+    ));
 }
 
 #[test]

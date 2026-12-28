@@ -726,14 +726,15 @@ def test_source_verifier_uses_the_extracted_seoul_bull_sift(
     np.testing.assert_array_equal(geometry[:, 0], sources["positions"][[3, 0, 3]])
     np.testing.assert_array_equal(geometry[:, 1:], sources["affine_shapes"][[3, 0, 3]])
 
-    with pytest.raises(OSError, match="SIFT identity mismatch"):
-        verify_sift_sources(str(wrong_hash))
-    with pytest.raises(OSError, match="image_feature_index out of range"):
-        verify_sift_sources(str(out_of_bounds))
-    with pytest.raises(OSError, match="source descriptor differs"):
-        verify_sift_sources(str(descriptor_mismatch))
-    with pytest.raises(OSError, match="source feature geometry differs"):
-        verify_sift_sources(str(geometry_mismatch))
+    for bad, message in [
+        (wrong_hash, "SIFT identity mismatch"),
+        (out_of_bounds, "image_feature_index out of range"),
+        (descriptor_mismatch, "source descriptor differs"),
+        (geometry_mismatch, "source feature geometry differs"),
+    ]:
+        with pytest.raises(OSError, match=message) as raised:
+            verify_sift_sources(str(bad))
+        assert str(raised.value).count(str(bad)) == 1
 
     missing = sift_path.with_suffix(sift_path.suffix + ".missing")
     shutil.move(sift_path, missing)

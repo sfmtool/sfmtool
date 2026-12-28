@@ -935,7 +935,7 @@ the variants one format adds, such as `.sift`'s `InvalidMetadata` and
 [`fileio/kdf.rs`](../crates/sfmtool-py/src/fileio/kdf.rs) and hand the
 shared ones to the same table. The `InFile` of the five archive formats, which
 adds the path of the file to another error, is classified as that error is, so
-every message about a file that does not read names it
+every message about a file of those formats that does not read names it
 ([archive-io-crate.md § Naming the file in an error](formats/archive-io-crate.md#naming-the-file-in-an-error)). The split is by
 who is at fault:
 
