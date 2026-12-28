@@ -366,6 +366,22 @@ than it reads. A camera of that name in a version 16 to 20 file reads as a
 Python API. The name has never stood for another projection, so there is nothing
 to misread and the file is not refused.
 
+The `annotations/` section joined version 21 in place as well: a new optional
+section and a change to what `content_xxh128` covers each change the version,
+and no release writes this one and no file under `test-data/` holds an
+annotation
+([format-versions.md](format-versions.md#when-a-formats-version-changes)).
+sfmtool 0.4.1 refuses a version 21 file as newer than it reads, so it drops
+no edge on a re-save. A file of version 16 to 20 has no annotations: a reader
+and a verifier refuse one that carries `annotation_edge_count`,
+`annotations_xxh128` or any entry under `annotations/`, since no writer of
+those versions wrote one. A version 21 file without the section is valid, and
+its metadata and its `content_hash.json` then carry no annotation key, so a
+version 21 file written before the section joined reads as it did. A
+development build from before the change does not know the section and would
+not keep it on a re-save, so a file that holds one is for builds from the
+change on.
+
 ## Coordinate System Conventions
 
 All geometric data in a `.sfmr` file — camera poses, 3D point positions,
@@ -6203,22 +6219,6 @@ both scales it and sets the field.
 
 **Display:** The GUI and CLI inspection tools can use this field to display coordinates with
 appropriate units (e.g., "xyz: (1234.0, -567.0, 2891.0) mm" instead of bare numbers).
-
-The `annotations/` section joined version 21 in place as well: a new optional
-section and a change to what `content_xxh128` covers each change the version,
-and no release writes this one and no file under `test-data/` holds an
-annotation
-([format-versions.md](format-versions.md#when-a-formats-version-changes)).
-sfmtool 0.4.1 refuses a version 21 file as newer than it reads, so it drops
-no edge on a re-save. A file of version 16 to 20 has no annotations: a reader
-and a verifier refuse one that carries `annotation_edge_count`,
-`annotations_xxh128` or any entry under `annotations/`, since no writer of
-those versions wrote one. A version 21 file without the section is valid, and
-its metadata and its `content_hash.json` then carry no annotation key, so a
-version 21 file written before the section joined reads as it did. A
-development build from before the change does not know the section and would
-not keep it on a re-save, so a file that holds one is for builds from the
-change on.
 
 ## Version History
 

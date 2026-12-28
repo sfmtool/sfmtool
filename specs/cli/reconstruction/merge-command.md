@@ -215,7 +215,7 @@ input stores any, the command prints, in its last step, how many the inputs
 store together:
 
 ```
-  Note: `sfm merge` does not carry edges over, so the output leaves out the 3 edges stored in the input.
+  Note: `sfm merge` does not carry edges over, so the output leaves out the 3 edges stored in the inputs.
 ```
 
 It prints nothing about edges otherwise.

@@ -162,7 +162,9 @@ def merge_reconstructions(
     # The merged images are renumbered and the edges are not merged, so the
     # result holds none: say how many the inputs store.
     note = edges_left_out_note(
-        sum(recon.annotation_edge_count for recon in reconstructions), "sfm merge"
+        sum(recon.annotation_edge_count for recon in reconstructions),
+        "sfm merge",
+        source="the inputs",
     )
     if note is not None:
         click.echo(f"  {note}")

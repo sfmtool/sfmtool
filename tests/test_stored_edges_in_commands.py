@@ -53,6 +53,9 @@ def test_the_notes_count_what_was_dropped_and_say_nothing_of_nothing():
         "the 1 edge stored in the input."
     )
     assert "the 4 edges stored" in edges_left_out_note(4, "sfm densify")
+    assert edges_left_out_note(3, "sfm merge", source="the inputs").endswith(
+        "the 3 edges stored in the inputs."
+    )
 
 
 def test_an_image_filter_says_what_it_dropped_of_the_edges(

@@ -36,12 +36,15 @@ def dropped_edges_note(
     )
 
 
-def edges_left_out_note(edge_count: int, command: str) -> str | None:
+def edges_left_out_note(
+    edge_count: int, command: str, source: str = "the input"
+) -> str | None:
     """The sentence for a command whose output holds none of the
-    ``edge_count`` edges its input stores. ``None`` when the input has none."""
+    ``edge_count`` edges stored in ``source``, its input or, for a command
+    with several, its inputs together. ``None`` when there are none."""
     if edge_count == 0:
         return None
     return (
         f"Note: `{command}` does not carry edges over, so the output leaves "
-        f"out the {_count(edge_count, 'edge', 'edges')} stored in the input."
+        f"out the {_count(edge_count, 'edge', 'edges')} stored in {source}."
     )

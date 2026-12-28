@@ -65,7 +65,7 @@ pub fn validate_annotations(
 ) -> Result<(), String>;
 
 pub struct ImageSet { /* … */ pub annotations: AnnotationsData }
-impl ImageSet {            // and the same three on SfmrReconstruction
+impl ImageSet {            // and the same two on SfmrReconstruction
     pub fn annotation_edge_count(&self) -> usize;
     pub fn edge_vertex_count(&self) -> usize;
 }

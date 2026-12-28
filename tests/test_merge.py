@@ -892,7 +892,7 @@ class TestMergeMeasurements:
         assert read_sfmr(tmp_path / "merged.sfmr")["annotations"] is None
         assert (
             "  Note: `sfm merge` does not carry edges over, so the output leaves "
-            "out the 3 edges stored in the input.\n"
+            "out the 3 edges stored in the inputs.\n"
         ) in out
         merged = SfmrReconstruction.load(tmp_path / "merged.sfmr")
 
