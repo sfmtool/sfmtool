@@ -32,7 +32,9 @@ use crate::geometry::RigidTransform;
 use crate::numeric::splitmix64;
 use crate::patch::stored_bitmap::render_patch_bitmap;
 use crate::progress::Event;
-use crate::reconstruction::colour_model::{ColourCalibrationOptions, ColourTestNullSource};
+use crate::reconstruction::colour_model::{
+    ColourCalibration, ColourCalibrationOptions, ColourTestNullSource,
+};
 use crate::reconstruction::data::default_demo_scene;
 
 // ---- Constructed tiles ----
@@ -1554,13 +1556,13 @@ fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
     let pixels = with_block(OTHER_ROW, 12, 235);
     // One test, stored as read with the terms and as read without them, so
     // that the runs differ in what a view is compared through alone.
-    let plain = with_test_at(demo(), &pixels, &off);
+    let plain = with_test_at(few(), &pixels, &off);
     let test = *plain.colour_model().colour_test().unwrap();
     assert!(!test.options.view_direction_term);
     let mut with_term = test;
     with_term.options.view_direction_term = true;
     let stored = |figures, b, without: &[usize]| {
-        with_model_test(&with_terms(demo(), figures, b, without), with_term)
+        with_model_test(&with_terms(few(), figures, b, without), with_term)
     };
     let (_, by_level) = run(&plain, &pixels, &off);
     let flagged = |report: &ClearInconsistentColourReport, p: usize| {
@@ -1575,11 +1577,11 @@ fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
     let (_, report) = run(&every, &pixels, &on);
     assert_eq!(report.bar, by_level.bar);
     let term = report.view_direction_term.unwrap();
-    assert_eq!(term.point_count, demo().point_count());
+    assert_eq!(term.point_count, few().point_count());
     assert_eq!(term.coefficient_spread_stops, 0.4);
     // The common leftover is the calibration's view spread without the
     // errors of its half fits' records, times the stored `η / η₀`.
-    let record = demo().colour_model().calibration().unwrap();
+    let record = few().colour_model().calibration().unwrap();
     let ratio = record.held_out_record_variance_ratio_common.unwrap();
     let whole = record.held_out_view_spread_common_stops.unwrap() / (1.0 + ratio).sqrt();
     assert!((term.leftover_common_stops / whole * 3.0 - 1.0).abs() < 1e-5);
@@ -1594,8 +1596,8 @@ fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
     // before.
     let (_, but_one) = run(&stored(FIGURES, [0.0; 3], &[POINT]), &pixels, &on);
     let count = but_one.view_direction_term.unwrap().point_count;
-    assert_eq!(count, demo().point_count() - 1);
-    for p in 0..demo().point_count() {
+    assert_eq!(count, few().point_count() - 1);
+    for p in 0..few().point_count() {
         let want = if p == POINT { &by_level } else { &report };
         assert_eq!(flagged(&but_one, p), flagged(want, p), "point {p}");
     }
@@ -1615,7 +1617,7 @@ fn the_step_compares_the_points_that_store_a_term_under_the_stored_figures() {
 #[test]
 fn a_test_is_stored_and_taken_back_with_whether_it_was_read_through_terms() {
     let [off, on] = term_off_and_on();
-    let recon = with_terms(demo(), FIGURES, [0.0; 3], &[]);
+    let recon = with_terms(few(), FIGURES, [0.0; 3], &[]);
     let stored = with_test_at(&recon, &demo_pixels(), &on);
     let test = *stored.colour_model().colour_test().unwrap();
     assert!(test.options.view_direction_term);
@@ -1650,18 +1652,19 @@ fn a_test_is_stored_and_taken_back_with_whether_it_was_read_through_terms() {
 fn in_a_reconstruction_that_stores_no_term_the_option_changes_nothing() {
     let [off, on] = term_off_and_on();
     assert_eq!(demo().view_direction_figures(), None);
-    let stored = with_test_at(demo(), &demo_pixels(), &on);
+    // The test stored was asked for at the defaults, which have the option on.
+    assert_eq!(on, ClearInconsistentColourOptions::default());
+    let stored = demo_with_test();
     // The test records that no view was compared through a term.
     let test = stored.colour_model().colour_test().unwrap();
     assert!(!test.options.view_direction_term);
     // Photographs that differ from those the stored test was read from, so
     // that judging by it differs from reading the test again.
     let pixels = with_cover(OTHER_ROW, 235);
-    let (_, by_stored) = run(&stored, &pixels, &off);
-    let (_, read) = run(demo(), &pixels, &off);
-    assert_ne!(by_stored.bar, read.bar);
+    let (_, by_stored) = run(stored, &pixels, &off);
+    assert_ne!(by_stored.bar, covered_report().bar);
     assert_eq!(by_stored.view_direction_term, None);
-    let (_, mut with_term) = run(&stored, &pixels, &on);
+    let (_, mut with_term) = run(stored, &pixels, &on);
     let term = with_term.view_direction_term.take().unwrap();
     assert_eq!((term.point_count, term.coefficient_spread_stops), (0, 0.0));
     let record = demo().colour_model().calibration().unwrap();
@@ -1677,7 +1680,7 @@ fn in_a_reconstruction_that_stores_no_term_the_option_changes_nothing() {
 #[test]
 fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
     let [_, on] = term_off_and_on();
-    let photographs = Photographs::new(demo(), &demo_pixels());
+    let photographs = Photographs::new(few(), &demo_pixels());
     let views = photographs.views();
     let largest = ViewDirectionTermFigures {
         leftover_stops: f32::MAX,
@@ -1700,7 +1703,7 @@ fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
         ..least
     };
     for figures in [largest, least, free] {
-        let recon = with_terms(demo(), figures, [0.0; 3], &[]);
+        let recon = with_terms(few(), figures, [0.0; 3], &[]);
         let (_, report) = clear_inconsistent_colour_at_views(
             &recon,
             &views,
@@ -1710,9 +1713,10 @@ fn stored_figures_at_the_ends_of_their_ranges_give_a_report() {
             &Progress::none(),
         )
         .unwrap();
+        assert!(report.noise_floors_fitted, "{figures:?}");
         assert!(!report.bar.is_nan(), "{figures:?}");
         let term = report.view_direction_term.unwrap();
-        assert_eq!(term.point_count, demo().point_count(), "{figures:?}");
+        assert_eq!(term.point_count, few().point_count(), "{figures:?}");
     }
     // A point with one view, the fewest the figures allow, has no other to
     // fit a term to.
@@ -1817,6 +1821,22 @@ pub(crate) fn painted(
     pixels
 }
 
+/// The photograph of image `image` made of `pixels`. The demo scene's own are
+/// tiled once, and a test that paints in one photograph tiles that one.
+fn tiled(image: usize, (w, h, data): &Pixels) -> TiledPhotograph {
+    static UNPAINTED: OnceLock<Vec<TiledPhotograph>> = OnceLock::new();
+    let scene = default_demo_scene();
+    match scene.photographs().get(image) {
+        Some(own) if (own.width(), own.height(), own.data()) == (*w, *h, data.as_slice()) => {
+            UNPAINTED.get_or_init(|| scene.tiled_photographs())[image].clone()
+        }
+        _ => {
+            let pixels = ImageU8::new(*w, *h, 3, data.clone()).unwrap();
+            TiledPhotograph::from_image(pixels, Gamma::SRGB)
+        }
+    }
+}
+
 /// A reconstruction's cameras and poses with photographs for them.
 pub(crate) struct Photographs {
     cameras: Vec<crate::camera::CameraIntrinsics>,
@@ -1836,14 +1856,8 @@ impl Photographs {
                     RigidTransform::from_wxyz_translation([q.w, q.i, q.j, q.k], [t.x, t.y, t.z])
                 })
                 .collect(),
-            sources: pixels
-                .iter()
-                .map(|(w, h, data)| {
-                    TiledPhotograph::from_image(
-                        ImageU8::new(*w, *h, 3, data.clone()).unwrap(),
-                        Gamma::SRGB,
-                    )
-                })
+            sources: (pixels.iter().enumerate())
+                .map(|(image, pixels)| tiled(image, pixels))
                 .collect(),
         }
     }
@@ -1869,7 +1883,17 @@ impl Photographs {
 pub(crate) fn demo() -> &'static SfmrReconstruction {
     static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
     RECON.get_or_init(|| {
-        let recon = demo_with_full_scene_test();
+        let (recon, _) = demo_calibration();
+        let five: Vec<bool> = (recon.point_set.observation_offsets.windows(2))
+            .map(|of_point| of_point[1] - of_point[0] == 5)
+            .collect();
+        let recon = recon.filter_points_by_mask(&five);
+        assert_eq!(
+            (recon.point_count(), recon.point_set.tracks.len()),
+            (79, 395)
+        );
+        // The test of the calibration was read over every point of the scene.
+        assert!(recon.colour_model().colour_test().is_some());
         let model = recon.colour_model().with_colour_test(None).unwrap();
         assert!(model.colour_test().is_none());
         recon.with_colour_model(model).unwrap()
@@ -1897,41 +1921,51 @@ pub(crate) fn with_stored_test(
     recon.with_colour_model(model).unwrap()
 }
 
-/// The demo scene's five-view points as [`demo`], with the colour test the
-/// calibration of the whole scene stored, which was read over every point of
-/// the scene.
-fn demo_with_full_scene_test() -> SfmrReconstruction {
-    let recon = default_demo_scene()
-        .reconstruction(&Progress::none())
-        .unwrap();
-    let photographs = Photographs::new(&recon, &demo_pixels());
-    let (recon, calibration) = recon
-        .calibrate_colour_model(
-            &photographs.views(),
-            None,
-            test_pool(),
-            &ColourCalibrationOptions::default(),
-            &Progress::none(),
-        )
-        .unwrap();
-    assert!(calibration.model.images().iter().all(|r| r.calibrated));
-    let offsets = &recon.point_set.observation_offsets;
-    let five: Vec<bool> = (0..recon.point_count())
-        .map(|p| offsets[p + 1] - offsets[p] == 5)
-        .collect();
-    let recon = recon.filter_points_by_mask(&five);
-    assert_eq!(
-        (recon.point_count(), recon.point_set.tracks.len()),
-        (79, 395)
-    );
-    assert!(recon.colour_model().colour_test().is_some());
-    recon
+/// The whole demo scene calibrated on its photographs at the default options,
+/// and the calibration's report, run once.
+pub(crate) fn demo_calibration() -> &'static (SfmrReconstruction, ColourCalibration) {
+    static CALIBRATED: OnceLock<(SfmrReconstruction, ColourCalibration)> = OnceLock::new();
+    CALIBRATED.get_or_init(|| {
+        let recon = default_demo_scene()
+            .reconstruction(&Progress::none())
+            .unwrap();
+        let photographs = Photographs::new(&recon, &demo_pixels());
+        let (recon, calibration) = recon
+            .calibrate_colour_model(
+                &photographs.views(),
+                None,
+                test_pool(),
+                &ColourCalibrationOptions::default(),
+                &Progress::none(),
+            )
+            .unwrap();
+        assert!(calibration.model.images().iter().all(|r| r.calibrated));
+        (recon, calibration)
+    })
 }
 
-/// [`demo`] holding patch surfaces, every point measured with a flat surface
+/// [`demo`] with one in three of its points, [`POINT`] among them, 27 points
+/// and 135 observations: for the tests of what is decided for the views of
+/// one or a few points, where the others only have to be enough for the noise
+/// floors and the bars to be read from them.
+fn few() -> &'static SfmrReconstruction {
+    static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
+    RECON.get_or_init(|| {
+        let demo = demo();
+        let third: Vec<bool> = (0..demo.point_count()).map(|p| p % 3 == POINT).collect();
+        let recon = demo.filter_points_by_mask(&third);
+        assert_eq!(
+            (recon.point_count(), recon.point_set.tracks.len()),
+            (27, 135)
+        );
+        recon
+    })
+}
+
+/// [`few`] holding patch surfaces, every point measured with a flat surface
 /// that every observation sees all of.
 fn measured() -> SfmrReconstruction {
-    let mut recon = demo().to_patch_surfaces(&Progress::none()).unwrap();
+    let mut recon = few().to_patch_surfaces(&Progress::none()).unwrap();
     let mut surface = (**recon.point_set.patch_surface.as_ref().unwrap()).clone();
     surface
         .status
@@ -1976,6 +2010,36 @@ fn run(
         &Progress::none(),
     )
     .unwrap()
+}
+
+/// The report of a run of the step on [`demo`], which stores no colour test,
+/// run once.
+type SharedReport = OnceLock<ClearInconsistentColourReport>;
+
+/// The report on the scene's own photographs at the default options.
+fn default_report() -> &'static ClearInconsistentColourReport {
+    static REPORT: SharedReport = OnceLock::new();
+    REPORT.get_or_init(|| run(demo(), &demo_pixels(), &Default::default()).1)
+}
+
+/// The report on the scene's own photographs under [`wide`].
+fn wide_report() -> &'static ClearInconsistentColourReport {
+    static REPORT: SharedReport = OnceLock::new();
+    REPORT.get_or_init(|| run(demo(), &demo_pixels(), &wide()).1)
+}
+
+/// The report at the default options on the photographs with
+/// `with_cover(OTHER_ROW, 235)`.
+fn covered_report() -> &'static ClearInconsistentColourReport {
+    static REPORT: SharedReport = OnceLock::new();
+    REPORT.get_or_init(|| run(demo(), &with_cover(OTHER_ROW, 235), &Default::default()).1)
+}
+
+/// [`demo`] with the test of the scene's own photographs at the default
+/// options stored, as [`with_stored_test`] stores it, made once.
+fn demo_with_test() -> &'static SfmrReconstruction {
+    static RECON: OnceLock<SfmrReconstruction> = OnceLock::new();
+    RECON.get_or_init(|| with_stored_test(demo(), &demo_pixels()))
 }
 
 /// The point the tests paint over: the first, whose views are its rows 0 to
@@ -2056,7 +2120,7 @@ fn a_block_in_one_photograph_is_flagged_in_that_view_only_brighter_or_darker() {
             out.point_set.reference_observation_row(POINT),
             Some(REFERENCE_ROW)
         );
-        assert_eq!(report.surface.judged, 395);
+        assert_eq!(report.surface.judged, 135);
         assert_eq!(report.flat.judged, 0);
         assert_eq!(
             (0..5).map(|i| report.images[i].flagged()).sum::<usize>(),
@@ -2068,7 +2132,7 @@ fn a_block_in_one_photograph_is_flagged_in_that_view_only_brighter_or_darker() {
 
 #[test]
 fn a_texel_over_a_channel_at_0_is_read_and_one_over_a_channel_at_255_is_not() {
-    let recon = demo();
+    let recon = few();
     let image = recon.point_set.tracks[OTHER_ROW].image_index as usize;
     let (x, y) = keypoint_pixel(recon, OTHER_ROW);
     // The view's photograph with blue at `value` in a square of 12 pixels
@@ -2092,7 +2156,7 @@ fn a_texel_over_a_channel_at_0_is_read_and_one_over_a_channel_at_255_is_not() {
 
 #[test]
 fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
-    for recon in [demo().clone(), measured()] {
+    for recon in [few().clone(), measured()] {
         let (out, report) = run(&recon, &with_cover(OTHER_ROW, 235), &wide());
         let view = report.observations[OTHER_ROW];
         assert_eq!(view.decision, ColourDecision::Retired);
@@ -2102,7 +2166,7 @@ fn a_view_covered_by_a_block_is_retired_on_a_flat_and_on_a_measured_point() {
         assert_eq!(set.observation_offsets[POINT + 1], 4);
         let images: Vec<u32> = set.tracks[0..4].iter().map(|t| t.image_index).collect();
         assert_eq!(images, [1, 2, 3, 4]);
-        assert_eq!(set.tracks.len(), 395 - report.counts.retired);
+        assert_eq!(set.tracks.len(), 135 - report.counts.retired);
         assert!(report.counts.retired >= 1);
         let point = report.points[POINT];
         assert_eq!(
@@ -2131,16 +2195,16 @@ fn a_flat_point_is_judged_at_the_flat_limit_with_or_without_patch_surfaces() {
         max_flagged_share_surface: 0.0,
         ..wide()
     };
-    let (out, report) = run(demo(), &pixels, &options);
+    let (out, report) = run(few(), &pixels, &options);
     let view = report.observations[OTHER_ROW];
     assert_eq!(view.decision, ColourDecision::KeptWhole);
     assert!((50..=180).contains(&view.flagged_texels), "{view:?}");
     assert_eq!(view.direction, Some(ColourDirection::Brighter));
     assert!(out.point_set.patch_surface().is_none());
-    assert_eq!(out.point_set.tracks.len(), 395 - report.counts.retired);
-    assert_eq!((report.flat.judged, report.surface.judged), (395, 0));
+    assert_eq!(out.point_set.tracks.len(), 135 - report.counts.retired);
+    assert_eq!((report.flat.judged, report.surface.judged), (135, 0));
 
-    let unmeasured = demo().to_patch_surfaces(&Progress::none()).unwrap();
+    let unmeasured = few().to_patch_surfaces(&Progress::none()).unwrap();
     let (out, held) = run(&unmeasured, &pixels, &options);
     assert_eq!(held.observations, report.observations);
     out.point_set.validate_patch_surface().unwrap();
@@ -2255,18 +2319,18 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
         assert_eq!(o.decision, ColourDecision::NotJudged(reason));
         assert_eq!((o.read_texels, o.flagged_texels, o.direction), (0, 0, None));
     }
-    assert_eq!(report.counts.not_judged, [79, 0, 0, 0, 0, 0]);
-    assert_eq!(report.counts.judged, 316);
+    assert_eq!(report.counts.not_judged, [27, 0, 0, 0, 0, 0]);
+    assert_eq!(report.counts.judged, 108);
     assert_eq!(
         report.counts.clean + report.counts.flagged() + report.counts.not_judged_total(),
-        395
+        135
     );
     assert_eq!(
         (report.images[2].judged, report.images[2].clean),
         (0, 0),
         "a view not judged is not counted as clean"
     );
-    assert_eq!(report.images[2].not_judged_total(), 79);
+    assert_eq!(report.images[2].not_judged_total(), 27);
     assert_eq!(report.points[POINT].judged, 4);
     // The observation and its bits are as they were.
     assert_eq!(out.point_set.observation_offsets[POINT + 1], 5);
@@ -2288,8 +2352,8 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
         &Progress::none(),
     )
     .unwrap();
-    assert_eq!(report.counts.not_judged, [79, 79, 0, 0, 0, 0]);
-    assert_eq!(report.counts.judged, 237);
+    assert_eq!(report.counts.not_judged, [27, 27, 0, 0, 0, 0]);
+    assert_eq!(report.counts.judged, 81);
     for o in report.observations.iter().filter(|o| o.image == 3) {
         let reason = NotJudgedReason::NoPhotograph;
         assert_eq!(o.decision, ColourDecision::NotJudged(reason));
@@ -2299,12 +2363,12 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
     // is judged, nothing is flagged and nothing changes.
     let one = calibrated_only(&recon, [true, false, false, false, false]);
     let (out, report) = run(&one, &pixels, &wide());
-    assert_eq!(report.counts.not_judged, [316, 0, 0, 0, 79, 0]);
+    assert_eq!(report.counts.not_judged, [108, 0, 0, 0, 27, 0]);
     assert_eq!((report.counts.judged, report.null_view_count), (0, 0));
     assert!(report.bar.is_infinite() && !report.noise_floors_fitted);
     assert!(!report.changed);
     assert_eq!(stored_bits(&out, ROW).unwrap(), before);
-    assert_eq!(out.point_set.tracks.len(), 395);
+    assert_eq!(out.point_set.tracks.len(), 135);
     // With none, there is no colour to judge by.
     let none = recon
         .with_colour_model(crate::reconstruction::colour_model::StoredColourModel::identity(5, 1))
@@ -2325,7 +2389,7 @@ fn a_view_that_is_not_judged_keeps_its_observation_and_bits_and_is_reported_as_n
 
 #[test]
 fn a_flagged_reference_view_is_replaced_by_the_rule_s_choice_among_the_unflagged_views() {
-    let recon = demo();
+    let recon = few();
     let pixels = with_block(REFERENCE_ROW, 12, 235);
     let (out, report) = run(recon, &pixels, &wide());
     let view = report.observations[REFERENCE_ROW];
@@ -2479,11 +2543,11 @@ fn where_every_view_is_flagged_the_least_flagged_becomes_the_reference() {
 
 #[test]
 fn the_step_gives_the_same_result_on_one_thread_as_on_four() {
-    // The scene's five-view points, with a cover over a view so that views
-    // are flagged and retired, cleared on a pool of one thread and on one of
-    // four. The model stores no test, so each run reads the noise floors,
+    // A third of the scene's five-view points, with a cover over a view so
+    // that views are flagged and retired, cleared on a pool of one thread and
+    // on one of four. The model stores no test, so each run reads the noise floors,
     // the null views of the near-identical pairs and the bars itself.
-    let recon = demo();
+    let recon = few();
     assert!(recon.colour_model().colour_test().is_none());
     let pixels = with_cover(OTHER_ROW, 235);
     let run_on = |threads: usize| {
@@ -2526,7 +2590,7 @@ fn a_second_run_on_a_result_with_no_view_retired_makes_the_same_decisions_and_ch
         (report.bar, report.min_region_texels)
     );
     assert!(!again.changed && again.reference_changes.is_empty());
-    assert_eq!(second.point_set.tracks.len(), 395);
+    assert_eq!(second.point_set.tracks.len(), 135);
 }
 
 #[test]
@@ -2567,7 +2631,7 @@ fn the_bars_come_from_near_identical_pairs_and_from_every_view_where_there_are_t
     let pixels = demo_pixels();
     // The scene's five cameras are far more than 5° apart: no pair, and the
     // bars are read from all 395 views.
-    let (_, fallback) = run(recon, &pixels, &ClearInconsistentColourOptions::default());
+    let fallback = default_report();
     assert_eq!(fallback.null, NullSource::AllViews);
     assert_eq!(
         (fallback.null_pair_count, fallback.null_view_count),
@@ -2575,7 +2639,7 @@ fn the_bars_come_from_near_identical_pairs_and_from_every_view_where_there_are_t
     );
     assert!(fallback.noise_floors_fitted);
     // With any angle allowed each view pairs with its nearest.
-    let (_, pairs) = run(recon, &pixels, &wide());
+    let pairs = wide_report();
     assert_eq!(pairs.null, NullSource::NearIdenticalPairs);
     assert!(
         (100..395).contains(&pairs.null_pair_count),
@@ -2609,23 +2673,23 @@ fn the_bars_come_from_near_identical_pairs_and_from_every_view_where_there_are_t
 #[test]
 fn the_step_judges_by_the_test_the_colour_model_stores_where_it_was_read_at_its_settings() {
     // The test stored is the one read from the scene's own photographs.
-    let stored = with_stored_test(demo(), &demo_pixels());
+    let stored = demo_with_test();
     let test = *stored.colour_model().colour_test().unwrap();
     let default = ClearInconsistentColourOptions::default();
-    let (_, read) = run(demo(), &demo_pixels(), &default);
+    let read = default_report();
     assert_eq!(test.bar.map(f32::to_bits), Some(read.bar.to_bits()));
     assert_eq!(test.min_region_texels as usize, read.min_region_texels);
-    let (_, from_stored) = run(&stored, &demo_pixels(), &default);
-    assert_eq!(from_stored, read);
+    let (_, from_stored) = run(stored, &demo_pixels(), &default);
+    assert_eq!(&from_stored, read);
 
     // With photographs that differ from those it was read from, a value
     // that stores no test reads another, and one that stores it judges by
     // it: the bar, the minimum region, the null and the floors are the
     // stored ones.
     let pixels = with_cover(OTHER_ROW, 235);
-    let (_, read_again) = run(demo(), &pixels, &default);
+    let read_again = covered_report();
     assert_ne!(read_again.bar, read.bar);
-    let (out, judged) = run(&stored, &pixels, &default);
+    let (out, judged) = run(stored, &pixels, &default);
     assert_eq!(
         (judged.bar, judged.min_region_texels, judged.null),
         (read.bar, read.min_region_texels, read.null)
@@ -2639,9 +2703,9 @@ fn the_step_judges_by_the_test_the_colour_model_stores_where_it_was_read_at_its_
     assert_eq!(out.colour_model().colour_test(), Some(&test));
 
     // At other settings the test is read again.
-    let (_, wide_stored) = run(&stored, &demo_pixels(), &wide());
-    let (_, wide_read) = run(demo(), &demo_pixels(), &wide());
-    assert_eq!(wide_stored, wide_read);
+    let (_, wide_stored) = run(stored, &demo_pixels(), &wide());
+    let wide_read = wide_report();
+    assert_eq!(&wide_stored, wide_read);
     assert_eq!(wide_read.null, NullSource::NearIdenticalPairs);
     assert_ne!(test.null_source, ColourTestNullSource::NearIdenticalPairs);
 
@@ -2655,14 +2719,14 @@ fn the_step_judges_by_the_test_the_colour_model_stores_where_it_was_read_at_its_
         .unwrap();
     let elsewhere = stored.with_colour_model(model).unwrap();
     assert_eq!(ColourTest::of_stored(&elsewhere, &default), None);
-    assert!(ColourTest::of_stored(&stored, &default).is_some());
+    assert!(ColourTest::of_stored(stored, &default).is_some());
     let (_, read_at_its_resolution) = run(&elsewhere, &pixels, &default);
-    assert_eq!(read_at_its_resolution, read_again);
+    assert_eq!(&read_at_its_resolution, read_again);
 }
 
 #[test]
 fn bad_views_and_a_cancelled_call_are_errors_and_the_phases_are_reported_in_order() {
-    let recon = demo();
+    let recon = few();
     let photographs = Photographs::new(recon, &demo_pixels());
     let views = photographs.views();
     let call = |recon: &SfmrReconstruction,
