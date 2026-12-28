@@ -1085,7 +1085,7 @@ impl TabContext<'_> {
         self.cache_track_view_sift();
         // The node's index files, looked for in either mode: a `.kdf` opens
         // without decoding a tree or a descriptor block and the
-        // cluster-patches file is read for its image table alone, so a session
+        // cluster-patches file is read for its metadata alone, so a session
         // that finds the files the last one built is a session that can
         // search. What the look found is held, so a frame in which nothing
         // moved costs one stat.
@@ -1727,25 +1727,6 @@ impl TabContext<'_> {
             // A refusal to begin is logged by the starter, in the words its own
             // gate uses.
             let _ = self.state.start_build_index_files(id);
-        }
-        // The chooser lives here rather than in the panel, so the panel stays
-        // a pure egui function a headless frame can run: it reports the
-        // *gesture*, and the file it needs is found out here.
-        if let Some(id) = response.open_cluster_patches {
-            let mut dialog = rfd::FileDialog::new().add_filter("Cluster patches", &["matches"]);
-            if let Some(directory) = self.state.cluster_patches_dialog_directory(id) {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(path) = dialog.pick_file() {
-                if let Err(why) = self.state.open_cluster_patches(id, Some(path)) {
-                    self.state.action_log.fail(Kind::Bench, why);
-                }
-            }
-        }
-        if let Some(id) = response.close_cluster_patches {
-            if let Err(why) = self.state.close_cluster_patches(id) {
-                self.state.action_log.fail(Kind::Bench, why);
-            }
         }
         if let Some(id) = response.close_node {
             // Closing a node is a step away from a camera held in hand on it,

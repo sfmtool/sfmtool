@@ -86,8 +86,10 @@ The command then runs these phases in order.
    not enter a symbolic link or junction to a directory, whose target may lie
    outside the tree or lead back into it; the report lists each one. It does not
    enter a directory named `.sfm-sift-indexes`
-   ([sift-index.md](../../gui/sift-index.md#where-the-file-lives)): the name of an
-   index there holds the format version it was written at, so a rewritten one would
+   ([sift-index.md](../../gui/sift-index.md#where-the-file-lives)) or
+   `.sfm-cluster-patches`
+   ([index-files.md](../../gui/index-files.md#where-the-files-live)): the name of a
+   file there holds the format version it was written at, so a rewritten one would
    not be found, and SfM Explorer builds another.
 2. **Decide what to do with each file.** It reads the metadata and the image
    names of a `.sfmr` or `.matches` file, a `.camrig` file whole, and of a

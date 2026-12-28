@@ -1297,25 +1297,24 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     assert_eq!(index["state"], json!("current"), "{bench}");
     let path = fixture::index_of(dir.path()).display().to_string();
     assert_eq!(index["path"], json!(path), "{bench}");
-    assert_eq!(index.get("stale_reason"), None, "{bench}");
     assert!(
         index["descriptors"].as_u64().expect("a count") > 0,
         "{bench}"
     );
     let patches = &bench["index_files"]["cluster_patches"];
     assert_eq!(patches["state"], json!("current"), "{bench}");
-    assert!(
-        patches["path"]
-            .as_str()
-            .expect("a path")
-            .ends_with("demo-cluster-patches.matches"),
+    let built = crate::cluster_patches::tests::patches_of(dir.path());
+    assert_eq!(
+        patches["path"],
+        json!(built.display().to_string()),
         "{bench}"
     );
     assert!(
         patches["clusters"].as_u64().expect("a count") > 0,
         "{bench}"
     );
-    assert_eq!(patches["stale_reason"], Value::Null, "{bench}");
+    assert_eq!(index.get("stale_reason"), None, "{bench}");
+    assert_eq!(patches.get("stale_reason"), None, "{bench}");
     // The scene description carries the same object.
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(
@@ -1359,55 +1358,6 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     assert_eq!(added["provenance"]["kind"], json!("search"), "{track}");
     assert!(added["provenance"]["inliers"].is_number(), "{track}");
 
-    // The cluster patches are let go of and opened again, and the index is in
-    // the reply throughout: it is found, whatever is open. No version: the
-    // index files are files, not a value.
-    let before = state.node(id).expect("loaded").history.versions().len();
-    let closed = call(
-        &mut state,
-        &mut viewer,
-        "close_cluster_patches",
-        json!({ "reconstruction_label": label }),
-    );
-    let files = &closed["index_files"];
-    assert_eq!(files["sift_index"]["state"], json!("current"), "{closed}");
-    assert_eq!(files["cluster_patches"]["state"], json!("none"), "{closed}");
-    let command = tools::parse(
-        "close_cluster_patches",
-        Some(
-            &json!({ "reconstruction_label": label })
-                .as_object()
-                .cloned()
-                .expect("an object"),
-        ),
-    )
-    .expect("a valid call");
-    let error = refused(&mut state, &mut viewer, command);
-    assert!(
-        error
-            .to_string()
-            .contains("No cluster patches file is open"),
-        "{error}"
-    );
-    let reopened = call(
-        &mut state,
-        &mut viewer,
-        "open_cluster_patches",
-        json!({ "reconstruction_label": label }),
-    );
-    let files = &reopened["index_files"];
-    assert_eq!(files["sift_index"]["state"], json!("current"), "{reopened}");
-    assert_eq!(
-        files["cluster_patches"]["state"],
-        json!("current"),
-        "{reopened}"
-    );
-    assert_eq!(
-        state.node(id).expect("loaded").history.versions().len(),
-        before,
-        "the index files are not a version"
-    );
-
     // Each read of the files says what is on disk: features extracted again
     // have no index, though no frame and no other call has asked.
     {
@@ -1422,26 +1372,30 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     let files = &scene["scene"][0]["index_files"];
     assert_eq!(files["sift_index"]["state"], json!("none"), "{scene}");
-    assert_eq!(files["cluster_patches"]["state"], json!("stale"), "{scene}");
+    let none = json!({
+        "state": "none", "path": null, "clusters": null, "members": null, "images": null
+    });
+    assert_eq!(files["cluster_patches"], none, "{scene}");
 }
 
-/// The tools and the argument that opened and closed a SIFT index are gone,
-/// with no name standing for them.
+/// The tools that opened and closed an index file are gone, with no name
+/// standing for them.
 #[test]
-fn no_tool_opens_or_closes_a_sift_index() {
+fn no_tool_opens_or_closes_an_index_file() {
     let parse = |tool: &str, arguments: Value| {
         let arguments = arguments.as_object().cloned().expect("an object");
         tools::parse(tool, Some(&arguments)).map(|_| ())
     };
     let label = json!({ "reconstruction_label": "alpha" });
-    for tool in ["open_index_files", "close_index_files"] {
+    for tool in [
+        "open_index_files",
+        "close_index_files",
+        "open_cluster_patches",
+        "close_cluster_patches",
+    ] {
         let error = parse(tool, label.clone()).expect_err("the tool is gone");
         assert!(error.to_string().contains(tool), "{error}");
     }
-    parse("open_cluster_patches", label).expect("its path can be left out");
-    let named = json!({ "reconstruction_label": "alpha", "sift_index_path": "a.kdf" });
-    let error = parse("open_cluster_patches", named).expect_err("it takes no index");
-    assert!(error.to_string().contains("sift_index_path"), "{error}");
 }
 
 /// `build_sift_files` over the wire: a node whose workspace definition names
@@ -1497,8 +1451,7 @@ fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
         .path
         .clone();
     let index_before = std::fs::read(fixture::index_of(dir.path())).expect("built");
-    std::fs::remove_file(&patches).unwrap();
-    state.close_cluster_patches(id).expect("they are open");
+    crate::resect::tests::take_cluster_patches(&mut state, id, &patches);
     let mut viewer = Viewer3D::new();
     viewer.panel_size = [1280, 720];
 
@@ -1685,7 +1638,7 @@ fn search_bench_track_geometry_needs_no_index_and_reports_as_itself() {
 /// one, and the search is refused in the step's own sentence rather than
 /// deferring to a worker that could never answer.
 #[test]
-fn a_search_with_no_index_is_refused_and_get_bench_names_the_default_path() {
+fn a_search_with_no_index_is_refused_and_get_bench_names_no_path() {
     use crate::sift_index::tests as fixture;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1714,13 +1667,7 @@ fn a_search_with_no_index_is_refused_and_get_bench_names_the_default_path() {
     assert_eq!(files["sift_index"]["path"], Value::Null, "{bench}");
     assert_eq!(files["sift_index"]["descriptors"], Value::Null);
     assert_eq!(files["cluster_patches"]["state"], json!("none"), "{bench}");
-    assert!(
-        files["cluster_patches"]["path"]
-            .as_str()
-            .expect("the default path is named even when nothing is open")
-            .ends_with("demo-cluster-patches.matches"),
-        "{bench}"
-    );
+    assert_eq!(files["cluster_patches"]["path"], Value::Null, "{bench}");
     assert_eq!(files["cluster_patches"]["clusters"], Value::Null);
 
     let command = tools::parse(

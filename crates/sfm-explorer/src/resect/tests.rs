@@ -1,12 +1,15 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Resect Image`'s need of a current cluster-patches file: the sentence that
-//! says why a missing or stale one will not do, and the step that refuses with
+//! `Resect Image`'s need of the workspace's cluster patches: the sentence that
+//! says there are none, or why they do not read, and the step that refuses with
 //! it. Also the fixture the other resection tests give a node its file with.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+use sfmtool_core::bench::{ClusterPatchesKey, SiftIndexKey, CLUSTER_PATCHES_KEY_OPTION};
+use sfmtool_core::progress::Progress;
 use sfmtool_core::SfmrReconstruction;
 use sfmtool_matches_format::{
     ClusterMemberStatus, ClusterPatchData, ClustersData, MatchesContentHash, MatchesData,
@@ -19,9 +22,14 @@ use crate::state::AppState;
 /// A cluster-patches file over `recon` with one cluster per point, its kept
 /// members at the point's observations: clusters that say what the tracks say.
 ///
-/// Needs inline keypoints, which every resectable fixture carries.
-pub(crate) fn write_cluster_patches_like_tracks(recon: &SfmrReconstruction, path: &Path) {
-    let keypoints = recon.keypoints_xy().expect("an embedded fixture");
+/// A value with no inline keypoints gets a file with no cluster. It records
+/// `key_of`, what its key is of.
+fn write_cluster_patches_like_tracks(
+    recon: &SfmrReconstruction,
+    path: &Path,
+    key_of: serde_json::Value,
+) {
+    let keypoints = recon.keypoints_xy();
     let n = recon.image_set.images.len();
     let mut starts = vec![0u32];
     let mut member_images = Vec::new();
@@ -30,9 +38,19 @@ pub(crate) fn write_cluster_patches_like_tracks(recon: &SfmrReconstruction, path
     let mut status = Vec::new();
     let mut per_image = vec![0u32; n];
     for p in 0..recon.point_set.points.len() {
-        let rows =
-            recon.point_set.observation_offsets[p]..recon.point_set.observation_offsets[p + 1];
-        for (k, row) in rows.enumerate() {
+        let Some(keypoints) = &keypoints else {
+            break;
+        };
+        // A fixture cut down to fewer images keeps its tracks, and a cluster has
+        // two members or more.
+        let rows: Vec<usize> = (recon.point_set.observation_offsets[p]
+            ..recon.point_set.observation_offsets[p + 1])
+            .filter(|&row| (recon.point_set.tracks[row].image_index as usize) < n)
+            .collect();
+        if rows.len() < 2 {
+            continue;
+        }
+        for (k, row) in rows.into_iter().enumerate() {
             let image = recon.point_set.tracks[row].image_index as usize;
             member_images.push(image as u32);
             member_features.push(per_image[image]);
@@ -59,7 +77,7 @@ pub(crate) fn write_cluster_patches_like_tracks(recon: &SfmrReconstruction, path
             matching_method: "cluster".into(),
             matching_tool: "test".into(),
             matching_tool_version: "0".into(),
-            matching_options: Default::default(),
+            matching_options: [(CLUSTER_PATCHES_KEY_OPTION.to_string(), key_of)].into(),
             workspace: WorkspaceMetadata {
                 absolute_path: String::new(),
                 relative_path: ".".into(),
@@ -136,17 +154,65 @@ pub(crate) fn write_cluster_patches_like_tracks(recon: &SfmrReconstruction, path
     sfmtool_matches_format::write_matches(path, &data, 3).expect("the fixture writes");
 }
 
-/// Give node `id` a current cluster-patches file whose clusters say what its
-/// tracks say, written to a directory that outlives the test's state.
+thread_local! {
+    /// The workspaces [`give_cluster_patches`] made for this thread's test.
+    static WORKSPACES: RefCell<Vec<tempfile::TempDir>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Give node `id`'s workspace the cluster patches of its images as they stand,
+/// at the path their key names, with clusters that say what its tracks say, and
+/// look for them.
+///
+/// A node whose workspace is not on disk is given one, which is deleted when the
+/// test's thread ends, and which needs a node that has not been edited. A node none
+/// of whose images has a `.sift` file is given one for each, since the key is of
+/// those.
 pub(crate) fn give_cluster_patches(state: &mut AppState, id: ReconId) -> PathBuf {
-    let dir = tempfile::tempdir().expect("a temp dir").keep();
-    let path = dir.join("run-cluster-patches.matches");
-    write_cluster_patches_like_tracks(state.node(id).expect("loaded").recon(), &path);
-    state.adopt_current_cluster_patches(id, path.clone());
+    let index = state.scene.iter().position(|node| node.id == id);
+    let node = &mut state.scene[index.expect("loaded")];
+    if !node.recon().workspace_dir.is_dir() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        node.recon_mut().workspace_dir = dir.path().to_path_buf();
+        WORKSPACES.with_borrow_mut(|made| made.push(dir));
+    }
+    let recon = node.recon();
+    let sift: Vec<PathBuf> = (0..recon.image_set.images.len())
+        .map(|image| recon.sift_path_for_image(image))
+        .collect();
+    if !sift.iter().any(|path| path.is_file()) {
+        for (image, path) in recon.image_set.images.iter().zip(&sift) {
+            std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
+            let descriptor = vec![7u8; 128];
+            crate::sift_index::tests::write_sift(path, &image.name, &[descriptor], &[[1.0, 1.0]]);
+        }
+    }
+    let none = Progress::none();
+    let index = SiftIndexKey::of(recon, &none).expect("every .sift file reads");
+    let index = index.expect("an image has a .sift file");
+    let path = ClusterPatchesKey::of(index, None).file_path(&recon.workspace_dir);
+    std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
+    write_cluster_patches_like_tracks(recon, &path, ClusterPatchesKey::record(index, None));
+    state.look_for_index_files(id);
+    let found = state
+        .cluster_patches(id)
+        .expect("the file at the key's path");
+    assert_eq!(found.path, path);
     path
 }
 
-/// A resectable node, image 1 moved off its pose, with no cluster-patches file.
+/// Delete the cluster patches of node `id` at `path`, and look for them.
+pub(crate) fn take_cluster_patches(state: &mut AppState, id: ReconId, path: &Path) {
+    std::fs::remove_file(path).expect("the file is there");
+    state.look_for_index_files(id);
+    assert_eq!(state.cluster_patches(id), None);
+}
+
+/// How the refusal of a node with no cluster patches starts.
+const NONE: &str = "Resect Image reads the cluster patches, and the workspace has none of the \
+                    images of run_a. ";
+
+/// A resectable node, image 1 moved off its pose, whose workspace has no cluster
+/// patches.
 fn resectable() -> (AppState, ReconId) {
     let mut state = AppState::new();
     state.append_node(crate::scene_graph::tests::resectable_node(
@@ -159,16 +225,16 @@ fn resectable() -> (AppState, ReconId) {
 }
 
 #[test]
-fn with_no_file_the_step_refuses_naming_the_state_and_the_build() {
+fn with_no_file_the_step_refuses_saying_so_and_naming_the_build() {
     let (mut state, id) = resectable();
     let refusal = state
         .resect_image_refusal(ImageRef::new(id, 1))
-        .expect("no file is open");
-    assert!(refusal.contains("none is open"), "{refusal}");
+        .expect("there is no file");
+    assert!(refusal.starts_with(NONE), "{refusal}");
     // What the remedy says on each kind of node is
     // `index_files::tests::the_remedy_names_the_first_missing_step`'s.
     assert!(
-        refusal.ends_with(&state.index_files_remedy(id, "it")),
+        refusal.ends_with(&state.index_files_remedy(id, "them")),
         "{refusal}"
     );
 
@@ -184,44 +250,47 @@ fn with_no_file_the_step_refuses_naming_the_state_and_the_build() {
     assert_eq!(last.text, why);
 }
 
+/// The step looks for itself: a file deleted since the last look, and features
+/// extracted again since the build, leave it with none to read, and a file that
+/// is damaged is refused naming it. None pushes a version.
 #[test]
-fn with_a_stale_file_the_step_refuses_naming_the_state_and_the_reason() {
+fn the_step_goes_by_the_files_as_they_are_when_it_runs() {
     let (mut state, id) = resectable();
+    let path = give_cluster_patches(&mut state, id);
+    let refused = |state: &mut AppState, want: &str| {
+        let live = state.resect_image_refusal(ImageRef::new(id, 1));
+        assert_eq!(live, None, "the menu goes by the last look");
+        let why = state.resect_image(id, 1).expect_err("nothing to read");
+        assert!(why.contains(want), "{why}");
+        assert_eq!(state.scene[0].history.versions().len(), 1);
+    };
+
+    std::fs::remove_file(&path).unwrap();
+    refused(&mut state, NONE);
+
     give_cluster_patches(&mut state, id);
-    state.mark_cluster_patches_stale(id, "It covers other images.");
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 1))
-        .expect("the file is stale");
-    assert!(refusal.contains("out of date"), "{refusal}");
-    assert!(refusal.contains("It covers other images."), "{refusal}");
-    assert!(
-        refusal.ends_with(&state.index_files_remedy(id, "it")),
-        "{refusal}"
+    let recon = state.scene[0].recon();
+    let (sift, name) = (
+        recon.sift_path_for_image(3),
+        &recon.image_set.images[3].name,
     );
+    crate::sift_index::tests::write_sift(&sift, name, &[vec![9u8; 128]], &[[5.0, 5.0]]);
+    refused(&mut state, NONE);
 
-    let why = state.resect_image(id, 1).expect_err("the file is stale");
-    assert!(why.ends_with(&refusal), "{why}");
-    assert_eq!(state.scene[0].history.versions().len(), 1);
-}
-
-#[test]
-fn an_unsaved_node_is_told_to_save_first() {
-    let mut state = AppState::new();
-    state.append_node(crate::scene::SceneNode::demo(
-        crate::scene_graph::tests::resectable_node("/runs/run_a.sfmr")
-            .recon()
-            .clone(),
-    ));
-    let id = state.scene[0].id;
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 1))
-        .expect("no file is open");
-    assert!(refusal.contains("Save"), "{refusal}");
+    let path = give_cluster_patches(&mut state, id);
+    std::fs::write(&path, b"no archive").unwrap();
+    let file = path.display().to_string();
+    refused(&mut state, &file);
+    let why = state.resect_cluster_patches_refusal(id).expect("damaged");
+    assert!(
+        why.starts_with("Cannot look for the cluster patches of run_a: "),
+        "{why}"
+    );
 }
 
 #[test]
 fn the_image_s_own_reasons_come_before_the_file_s() {
-    // With no file open, an image short of three other posed images is told
+    // With no file, an image short of three other posed images is told
     // that first; an unposed image counts none of its own.
     let (mut state, id) = resectable();
     let images = state.scene[0].image_count();
@@ -237,12 +306,12 @@ fn the_image_s_own_reasons_come_before_the_file_s() {
     // An unposed image has all three.
     let refusal = state
         .resect_image_refusal(ImageRef::new(id, 3))
-        .expect("no file is open");
-    assert!(refusal.contains("none is open"), "{refusal}");
+        .expect("there is no file");
+    assert!(refusal.starts_with(NONE), "{refusal}");
 }
 
 #[test]
-fn with_a_current_file_the_log_line_splits_the_correspondences_by_source() {
+fn with_the_file_at_the_key_s_path_the_log_line_splits_the_correspondences_by_source() {
     let (mut state, id) = resectable();
     give_cluster_patches(&mut state, id);
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
@@ -265,7 +334,7 @@ fn with_a_current_file_the_log_line_splits_the_correspondences_by_source() {
         "{}",
         last.text
     );
-    // The file is still current after the version: a resection moves no image.
+    // The file is still the node's after the version: a resection moves no image.
     assert_eq!(state.resect_image_refusal(ImageRef::new(id, 1)), None);
 }
 

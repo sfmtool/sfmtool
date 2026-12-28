@@ -137,12 +137,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Build a track at one pixel of a posed camera image and commit it as a \
                           new point: what Create Track Here does at the window, from Image \
                           Detail's context menu or a Ctrl+Shift click. The track-at-pixel \
-                          cascade tries its four members in order, clusters (the node's \
-                          cluster patches file), transfer (the neighbouring points' own \
+                          cascade tries its four members in order, clusters (the \
+                          workspace's cluster patches of the node's images), transfer (the neighbouring points' own \
                           keypoints), sweep (a plane through the neighbours) and constellation \
                           (the node's SIFT index), and keeps the first track that passes its \
                           gates. Only index files that get_bench reports as current are read; a \
-                          member whose file is missing or stale refuses and names it, and \
+                          member whose file is missing refuses and names it, and \
                           build_index_files makes both, after build_sift_files when no image \
                           of the node has a .sift file. A track that is built is put on the \
                           bench and focused (one version) and committed (a second), so \
@@ -1693,45 +1693,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
-            name: "open_cluster_patches",
-            description: "Open one reconstruction's cluster patches (.matches), the SIFT \
-                          index's features clustered into tracks and refined into patches. With \
-                          cluster_patches_path omitted it opens \
-                          <stem>-cluster-patches.matches beside the .sfmr, and is refused when \
-                          that file is not there; a path named has to open or the call is \
-                          refused. The file is adopted whether or not it fits: get_bench \
-                          reports its state under index_files.cluster_patches, current when it \
-                          is over this reconstruction's images, in its order, and was made \
-                          from the SIFT index the workspace has of them, and stale with a \
-                          stale_reason otherwise. The SIFT index is not opened by any tool: \
-                          every step and reply that needs it finds it in the workspace. \
-                          Nothing about the reconstruction or the bench moves, so this pushes \
-                          no version and undo has nothing to take back. The viewer opens the \
-                          file beside the .sfmr when it is there; this is for a file somewhere \
-                          else, for opening it after close_cluster_patches, or for asking \
-                          again about a file that changed on disk.",
-            kind: Write,
-            category: ToolCategory::FilesAndVersions,
-            schema: object(
-                &[(
-                    "cluster_patches_path",
-                    json!({
-                        "type": "string",
-                        "description":
-                            "The cluster-patches .matches to open. Omit for the node's own, \
-                             which get_bench reports under index_files.cluster_patches.",
-                    }),
-                )],
-                &[("reconstruction_label", edited_label_schema())],
-            ),
-            examples: vec![
-                example(
-                    "Open the cluster patches beside the reconstruction's .sfmr",
-                    json!({ "reconstruction_label": DINO }),
-                ),
-            ],
-        },
-        ToolSpec {
             name: "build_sift_files",
             description: "Build the .sift file of every image of one reconstruction in its \
                           workspace, at <image dir>/<feature_prefix_dir>/<image name>.sift, \
@@ -1763,21 +1724,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "build_index_files",
-            description: "Build one reconstruction's index files: a SIFT index \
-                          over every .sift file of the node, in its workspace's \
-                          .sfm-sift-indexes/ directory, then from that index a cluster-patches \
-                          file beside its .sfmr (<stem>-cluster-patches.matches) holding its \
-                          features clustered and refined into patches, with the defaults of sfm \
-                          match --cluster and sfm cluster-patches. The index's file name is a \
-                          key of the images and the contents of their .sift files, so \
-                          reconstructions with the same images share it, and another image set \
-                          or another extraction gets an index of its own beside it; the \
-                          cluster patches record the content hash of the index they were made \
-                          from. Every step that reads the files finds them once the build is \
-                          done. A SIFT index that is there is kept when the cluster patches \
-                          are the file that is missing or out of date; otherwise both are \
-                          built, replacing what is there. Refused when the reconstruction has \
-                          never been saved, and when no .sift file of the node can be found; \
+            description: "Build one reconstruction's index files in its workspace: a SIFT \
+                          index over every .sift file of the node, in .sfm-sift-indexes/, \
+                          then from that index the cluster patches, a .matches file in \
+                          .sfm-cluster-patches/ holding its features clustered and refined \
+                          into patches, with the defaults of sfm match --cluster and sfm \
+                          cluster-patches. The index's file name is a key of the images and \
+                          the contents of their .sift files, and the cluster patches' name is \
+                          a key of that one and of the build's settings, so reconstructions \
+                          with the same images share both files, and another image set or \
+                          another extraction gets files of its own beside them. Every step \
+                          that reads the files finds them once the build is done; no tool \
+                          opens one. A SIFT index that is there is kept when only the cluster \
+                          patches are missing; otherwise both are built, replacing what is \
+                          there. Refused when no .sift file of the node can be found; \
                           build_sift_files makes them first. It reads every descriptor and photograph of the capture, \
                           so it runs on a worker thread and answers as fit_bench_track does.",
             kind: Write,
@@ -1786,22 +1746,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             examples: vec![
                 example(
                     "Build the SIFT index and the cluster patches",
-                    json!({ "reconstruction_label": DINO }),
-                ),
-            ],
-        },
-        ToolSpec {
-            name: "close_cluster_patches",
-            description: "Let go of the cluster patches open beside one reconstruction, leaving \
-                          the file where it is. get_bench then reports them as state none, and \
-                          what reads them does without until they are built or opened again. \
-                          Refused when none are open.",
-            kind: Write,
-            category: ToolCategory::FilesAndVersions,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
-            examples: vec![
-                example(
-                    "Close the cluster patches open for the reconstruction",
                     json!({ "reconstruction_label": DINO }),
                 ),
             ],

@@ -1024,14 +1024,18 @@ fn a_version_3_kdf_is_upgraded_to_the_current_version() {
     let options = sfmtool_kdf_format::KdfOpenOptions::default();
     sfmtool_kdf_format::verify_kdf_counts::<u8>(&v3, options.clone(), &Progress::none()).unwrap();
 
-    // The same file among the SIFT indexes, of this workspace and of one
-    // nested in it: an index there is named by the version it was written in,
-    // so it is neither listed nor rewritten.
+    // The same file among the SIFT indexes and among the cluster patches, of this
+    // workspace and of one nested in it: a file there is named by the version it
+    // was written in, so it is neither listed nor rewritten.
     let nested = fixture.path("nested");
     write_workspace_file(&nested, 2);
+    let directories = [
+        crate::bench::SIFT_INDEX_DIR_NAME,
+        crate::bench::CLUSTER_PATCHES_DIR_NAME,
+    ];
     let named: Vec<PathBuf> = [&fixture.root, &nested]
-        .map(|root| root.join(crate::bench::SIFT_INDEX_DIR_NAME))
         .into_iter()
+        .flat_map(|root| directories.map(|name| root.join(name)))
         .map(|directory| {
             std::fs::create_dir(&directory).unwrap();
             let index = directory.join(format!("{}.kdf", "0".repeat(32)));

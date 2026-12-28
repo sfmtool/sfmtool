@@ -1725,6 +1725,22 @@ impl PhotographCache {
         WorkspaceSetting { root, options }
     }
 
+    /// The `mipmap_options` that the photographs in `directory` are read under,
+    /// or `None` where it is in no workspace. A photograph in a workspace nested
+    /// in it is read under that one's. It costs a stat, or a read of the
+    /// workspace file where that has changed.
+    ///
+    /// # Errors
+    ///
+    /// A workspace file that cannot be read or whose `mipmap_options` are
+    /// invalid.
+    pub(crate) fn mipmap_options_of(
+        &self,
+        directory: &Path,
+    ) -> Result<Option<MipmapOptions>, WorkspaceConfigError> {
+        self.setting_for(directory).options
+    }
+
     /// Whether `setting` is still its root's: the root's `mipmap_options`
     /// are the same now. A photograph outside every workspace stays so for
     /// its slot's life.

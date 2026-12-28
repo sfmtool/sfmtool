@@ -115,10 +115,8 @@ pub(super) fn get_bench(state: &mut AppState, label: &str) -> JsonReply {
 /// them: one object per file.
 ///
 /// `state` is the fact a caller acts on -- `current` is the one a search runs
-/// against -- and `path` is the file. For the cluster patches it is the node's
-/// own path when nothing is open, so an agent can see where a build would put
-/// one. The SIFT index's name depends on what the `.sift` files hold when a
-/// build reads them, so its path is null while there is none.
+/// against -- and `path` is the file. A file's name depends on what the `.sift`
+/// files hold when a build reads them, so the path is null while there is none.
 ///
 /// It reports what the last look came to, so a reply calls
 /// [`AppState::look_for_index_files`] before it.
@@ -135,15 +133,10 @@ pub(super) fn index_files(state: &AppState, id: ReconId) -> Value {
         },
         "cluster_patches": {
             "state": state.cluster_patches_state(id).name(),
-            "path": shown(
-                patches
-                    .map(|file| file.path.clone())
-                    .or_else(|| state.cluster_patches_path(id))
-            ),
+            "path": shown(patches.map(|file| file.path.clone())),
             "clusters": patches.map(|file| file.clusters),
             "members": patches.map(|file| file.members),
             "images": patches.map(|file| file.images),
-            "stale_reason": patches.and_then(|file| file.stale_reason()),
         },
     })
 }
@@ -1501,40 +1494,6 @@ pub(super) fn look_for_every_index(state: &mut AppState) {
     }
 }
 
-/// `open_cluster_patches`: the node's cluster patches, or a file of the
-/// caller's naming, adopted for one node.
-///
-/// Not an edit and not a version: nothing about the reconstruction or the
-/// bench moves. So the reply is the index files rather than a version, and
-/// there is nothing for `undo` to take back. A file that is not this node's
-/// opens all the same and reports `state: "stale"` with the sentence saying
-/// why.
-pub(super) fn open_cluster_patches(
-    state: &mut AppState,
-    label: &str,
-    path: Option<&str>,
-) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(label))?;
-    state
-        .open_cluster_patches(id, path.map(std::path::PathBuf::from))
-        .map_err(ToolError::new)?;
-    Ok(json!({
-        "reconstruction_label": node_label(state, id),
-        "index_files": index_files(state, id),
-    }))
-}
-
-/// `close_cluster_patches`: the file let go of, left where it is.
-pub(super) fn close_cluster_patches(state: &mut AppState, label: &str) -> JsonReply {
-    let id = resolve_reconstruction(state, Some(label))?;
-    state.close_cluster_patches(id).map_err(ToolError::new)?;
-    state.look_for_index_files(id);
-    Ok(json!({
-        "reconstruction_label": node_label(state, id),
-        "index_files": index_files(state, id),
-    }))
-}
-
 /// `build_sift_files`: the `.sift` files of the node's images, built in its
 /// workspace on a worker thread, after a switch of its workspace definition to
 /// the sfmtool feature tool when it names another.
@@ -1551,8 +1510,8 @@ pub(super) fn build_sift_files(state: &mut AppState, label: &str) -> Outcome {
     }
 }
 
-/// `build_index_files`: the node's SIFT index, written in its workspace, and
-/// its cluster patches, written beside its `.sfmr`, on a worker thread.
+/// `build_index_files`: the node's SIFT index and its cluster patches, written
+/// in its workspace, on a worker thread.
 pub(super) fn build_index_files(state: &mut AppState, label: &str) -> Outcome {
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,

@@ -12,7 +12,7 @@ been loaded from a workspace's files. A run is given the cache and
 asks it for a photograph or the index when it needs one, which loads it on the
 first request and keeps it for the next. A SIFT index that is not there yet, and
 the `.sift` files it is made from, are built by that request, as a
-photograph's mipmap is. So would be the cluster-patches file, which holds the
+photograph's mipmap is. So would be the cluster patches, a file which holds the
 index's features grouped into candidate tracks and which the viewer's *Resect
 Image* reads. The cache replaced declarations: an op declared which of these files a
 run reads, and the surface that started the run loaded them first and passed them in.
@@ -20,10 +20,11 @@ run reads, and the surface that started the run loaded them first and passed the
 The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
-the index of its images, which it builds where it is missing. Every op's run receives
+the index of its images, which it builds where it is missing, and for the cluster patches
+of its images, which it finds and does not build unless told to. Every op's run receives
 the cache in its context ([ops.md](../ops.md)), every op that reads photographs or the
 index loads them through it, and the declarations are gone. This draft
-proposes the rest, that the cluster patches join the cache.
+proposes the rest, that a step which reads the cluster patches builds them.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -34,13 +35,11 @@ The draft would change these specs when built:
 - [operations.md](operations.md): [Images as a port](operations.md#images-as-a-port)
   and the context a pipeline shares.
 - [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md): the
-  requests for one photograph, for the index and for the cluster patches, and
-  who holds a cache.
+  request for one photograph, and that a request for the cluster patches builds them.
 - [gui/sift-index.md](../gui/sift-index.md),
   [gui/index-files.md](../gui/index-files.md) and [workspace.md § "The SIFT
-  Index"](../workspace/workspace.md#the-sift-index): who builds the index and who
-  holds it open. In the second, also where the cluster-patches file is and how it
-  is found.
+  Index"](../workspace/workspace.md#the-sift-index): who builds the index and the
+  cluster patches.
 - [gui/edits/resect-image.md](../gui/edits/resect-image.md): *Resect Image* would
   run on a worker and build the cluster-patches file where it is missing.
 - [gui/background-tasks.md](../gui/background-tasks.md): the phases that a run
@@ -51,9 +50,6 @@ The draft would change these specs when built:
   [gui/scene-graph.md](../gui/scene-graph.md) and
   [gui/mcp-server.md](../gui/mcp-server.md): the bench steps that build, and the
   entries and tools that are removed.
-- [cli/workspace/ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md):
-  the command would leave the cluster patches' directory alone, as it does the
-  index's.
 - A new spec under `specs/cli/workspace/` for the command that
   [removes old entries](#growth-and-cleanup), with its row in
   [cli/README.md](../cli/README.md).
@@ -74,7 +70,9 @@ The module is `sfmtool_core::workspace::cache`. Its
 What is built differs from the listing below in this: `is_of`, `look_for_sift_index` and
 `build_sift_index` are there for the viewer; `sift_index_and_rest` also answers what is
 left of the caller's progress bar; an index that cannot be built has an error of its own,
-`BuildSiftIndex`; and `loaded_cluster_patches` comes with the cluster patches. The listing
+`BuildSiftIndex`, and cluster patches have `BuildClusterPatches`, `ClusterPatches` with the
+file's path, and `MipmapOptions`; `cluster_patches` builds nothing yet, and
+`look_for_cluster_patches` and `build_cluster_patches` are there beside it. The listing
 is the whole that this draft proposed:
 
 ```rust
@@ -163,25 +161,9 @@ The key an index is found by, `SiftIndexKey`, is in core's `bench::sift_index`,
 with `find_sift_index` and `build_sift_index`
 ([gui/sift-index.md](../gui/sift-index.md#the-interface)).
 
-The key of a cluster-patches file would be beside the build, which would move from
-the viewer to core ([The key of the cluster patches](#the-key-of-the-cluster-patches)):
-
-```rust
-/// Names one cluster-patches file of a workspace, by the SIFT index it is made
-/// from, the settings it is made with and the `.matches` format version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClusterPatchesKey(u128);
-
-impl ClusterPatchesKey {
-    /// The key of the file made from the index `index` with the build's fixed
-    /// settings and the workspace's `mipmap_options`. Needs no index file.
-    pub fn of(index: SiftIndexKey, mipmap_options: &MipmapOptions) -> Self;
-
-    /// Where the file with this key is:
-    /// `<workspace_dir>/.sfm-cluster-patches/<key>.matches`.
-    pub fn file_path(&self, workspace_dir: &Path) -> PathBuf;
-}
-```
+The key of a cluster-patches file, `ClusterPatchesKey`, is in core's
+`bench::cluster_patches`, with `build_cluster_patches`
+([core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches)).
 
 In `sfmtool-ops`, the context holds the cache and nothing else, and `Op::run` takes
 `&OpContext<'_>` beside its inputs and params ([ops.md](../ops.md#rust-api)). This is
@@ -413,41 +395,35 @@ block cache of its own in the
 
 ### The cluster-patches file
 
-**What it is.** The viewer's second index file, `<stem>-cluster-patches.matches`
-beside the `.sfmr` ([gui/index-files.md](../gui/index-files.md)). It is an ordinary
+**What it is.** The viewer's second index file, `.sfm-cluster-patches/<key>.matches` in
+the workspace ([gui/index-files.md](../gui/index-files.md)). It is an ordinary
 `.matches` file with a clusters and a cluster-patches section, the format that
 `sfm cluster-patches` writes. It holds groups of SIFT features that
 probably show one point of the scene, each member with a position and a shape
 refined on the photographs, and a status that says whether the member is kept.
 
-**What it is made from.** The build is the second half of *Build Index Files*, in
-the viewer's
-[`cluster_patches.rs`](../../crates/sfm-explorer/src/cluster_patches.rs):
+**What it is made from.** The build is the second half of *Build Index Files*, core's
+[`build_cluster_patches`](../../crates/sfmtool-core/src/bench/cluster_patches/build.rs):
 
 | Input | What the build takes from it |
 |-------|------------------------------|
-| The node's SIFT index | the descriptors, which it clusters, and each member's detected position and shape |
+| The SIFT index of the images | the descriptors, which it clusters, and each member's detected position and shape |
 | Each `.sift` file's metadata | the feature count, the image size and two hashes. No keypoint and no descriptor |
-| Every image's photograph, through the photograph cache | the pixels the members are refined on. The reduced levels among them depend on the gamma in the workspace's `mipmap_options`, and for a photograph over 1536 px, which is read from its mipmap, on the JPEG qualities there too |
+| The photograph of every image in the index, through the photograph cache | the pixels the members are refined on. The reduced levels among them depend on the gamma in the workspace's `mipmap_options`, and for a photograph over 1536 px, which is read from its mipmap, on the JPEG qualities there too |
 | Settings | fixed in the code: the defaults of `sfm match --cluster` and of `sfm cluster-patches` |
-| The reconstruction | its image names in order, the workspace it records, and the camera's size for an image without a `.sift` file. No pose, point or track |
+| The reconstruction | where the photographs and `.sift` files of the index's images are, and the workspace settings it records. No pose, point or track |
 
 It reads no other `.matches` file. `sfm cluster-patches` starts from a clusters
 file that `sfm match --cluster` wrote, while this build makes the clusters itself,
 from the index.
 
-**What makes it stale.** Its image table must be the node's, row for row, and the
-content hash of the index that it records must be that of the index the workspace has
-of the node's images
-([gui/index-files.md](../gui/index-files.md#when-the-cluster-patches-are-stale)).
-With no index it is stale. The settings and the photographs are not compared,
-so a file made with other settings by an earlier release reads as current. A file
-that the command line made records no index hash and reads as stale.
+**How it is found.** By its [key](../gui/index-files.md#the-key-of-the-cluster-patches), so
+it is there or it is not, and never out of date.
 
-**Who reads it.** Three steps of the viewer, each reading the whole file on every
-run, and only while it is current:
+**Who reads it.** Three steps of the viewer, each through the workspace cache, which
+keeps the last file read. None builds one:
 
-| Step | Thread | Without a current file |
+| Step | Thread | Without the file |
 |------|--------|------------------------|
 | *Resect Image* (`resect_camera_image` in MCP), `resect_image_inner` in [`edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) | the GUI thread | the entry is greyed and the step refused |
 | *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | a worker | runs without this source |
@@ -992,63 +968,52 @@ The rest of this section is a proposal, except where it says otherwise.
 
 ### The key of the cluster patches
 
-The key would be the XXH3-128 of a compact JSON record, as the
-[index's key](#the-key) is:
-
-```json
-{"clustering":{"alpha":0.8,"d":10,"max_leaf_checks":128,"min_size":2},
- "matches_version":10,
- "mipmap_options":{"...":"the workspace's"},
- "refinement":{"patch_size":12.0,"resolution":25,"...":"the other settings"},
- "sift_index":"<key of the index>"}
-```
+The key is built as
+[gui/index-files.md § "The key of the cluster patches"](../gui/index-files.md#the-key-of-the-cluster-patches)
+describes: the hash of the index's key, the build's settings, the workspace's
+`mipmap_options` and the `.matches` format version, which is in it
+[as the maintainer decided](#the-format-version-in-the-keys). It differs from what this
+draft proposed in two points. The refinement's settings are every field of
+`ClusterRefineParams` under its own name, so the size of the patch is `radius` 6 and not
+`patch_size` 12. And `mipmap_options` is `null` where the photographs are in no workspace,
+which have no mipmap.
 
 - **The index's key** stands for the images, their `.sift` files and the feature
   settings. A `.sift` file's content hash covers the hash of the photograph it was
-  extracted from, so it stands for the photographs too. The key can be computed
-  without an index file, so a cluster-patches file is found and used where the
-  index it was made from has been deleted.
-- **The build's settings**: those of the clustering, which the file already records
-  under `matching_options`, and every field of `ClusterRefineParams`. The file's
-  `refine_options` leave some of these out today: the window, the iteration and
-  convergence limits, and the piecewise stage, which is off. The settings are all
-  constants, so they change the key only when a release changes a default. Today a
-  file made with the old default still reads as current.
-- **The workspace's `mipmap_options`.** The refinement reads reduced levels, which
-  are averaged through the gamma set there, and the mip level files of a large
-  photograph are JPEGs of the qualities set there. Changing the options would build
-  the cluster patches again.
-- **The `.matches` format version**, as the maintainer decided
-  ([The format version in the keys](#the-format-version-in-the-keys)).
+  extracted from, so it stands for the photographs too.
+- **The settings** are all constants, so they change the key only when a release changes
+  a default.
+- **The workspace's `mipmap_options`** are in it because the refinement reads reduced
+  levels, which are averaged through the gamma set there, and the mip level files of a
+  large photograph are JPEGs of the qualities set there. Changing the options has the
+  cluster patches built again.
 
 Not in the key:
 
 - **Poses, points and tracks**, which the build does not read. An edit of these
   keeps the file, and so does a save under a new name.
-- **The index's content hash**, by which the file is judged today. That hash covers
+- **The index's content hash**, by which the file was judged before. That hash covers
   the workspace's recorded path, so an index built again after the workspace was
-  moved has the same key and another content hash. The hash would stay in the file
+  moved has the same key and another content hash. The hash stays in the file
   as a record.
 - **The settings the index's forest was built with**, which the index's key does not
   cover either. The neighbour search is approximate, so an index with the same key
   and another forest can give slightly different clusters.
 - **The code of the clustering and the refinement.** A release that changes a
-  result, and neither a setting nor the format version, would find the old files and
-  use them, as the viewer does today. The maintainer has accepted that
+  result, and neither a setting nor the format version, finds the old files and
+  uses them. The maintainer has accepted that
   [for now](#the-format-version-in-the-keys).
-- **A photograph changed since its features were extracted.** The refinement would
-  read the new pixels at the old positions, and the key would not say so. Today's
-  test does not notice this either.
+- **A photograph changed since its features were extracted.** The refinement
+  reads the new pixels at the old positions, and the key does not say so.
 
-**Present or absent, never stale**, as for the index. The build would write the
+**Present or absent, never stale**, as for the index. The build writes the
 record into `matching_options`, whose contents the format leaves to the method, and
-the cache would compare its hash with the file's name when it loads the file. On a
-difference it would take the file as missing, and a build would replace it.
+a look compares its hash with the file's name. On a
+difference it takes the file as missing, and a build replaces it.
 
-**Rows.** The image table would be the index's: sorted by name, without the images
-that have no `.sift` file. The readers need no change for this, since they map
-images by name. The build would no longer decode the photographs of the images left
-out, which it does today though no cluster can have a member in them.
+**Rows.** The image table is the index's: sorted by name, without the images
+that have no `.sift` file. The readers map
+images by name.
 
 ### Which images an entry serves
 
@@ -1066,34 +1031,34 @@ each set of images that a run asks for costs a build and leaves a file.
 
 `<workspace>/.sfm-cluster-patches/<key>.matches`, with the key as 32 hex digits. The
 name is [decided by the maintainer](#where-it-lives), with that of the index's
-directory. It would be a cache directory by the
+directory. It is built, and is a cache directory by the
 [rules of the index's](#where-it-lives): a `CACHEDIR.TAG`, safe to delete at any
 time, no `.gitignore` written, and listed in this repository's own. The recorded
-`relative_path` to the workspace would be `..`.
+`relative_path` to the workspace is `..`.
 
 **Growth** is as for the index: each new set of images, extraction or format version
 leaves an old file, as does each change of the settings in the key.
 [The command that removes old indexes](#growth-and-cleanup) removes these too.
 
 **Existing files are ignored.** sfmtool 0.3, 0.4 and 0.4.1 write
-`<stem>-cluster-patches.matches`. As with the old index files, nothing would look
-for one, move it or delete it. The `.matches` format does not change, so
+`<stem>-cluster-patches.matches`. As with the old index files, nothing looks
+for one, moves it or deletes it. The `.matches` format does not change, so
 [format-versions.md](../formats/format-versions.md) asks for no conversion.
-`sfm ws upgrade` would skip the directory, as it would the
+`sfm ws upgrade` skips the directory, as it does the
 [index's](#format-and-versions).
 
 ### The command line's cluster-patches files
 
 `sfm cluster-patches` stays as it is. It writes the same format and not the same
 file: its input is a clusters file that the caller names, its settings are the
-caller's, and the output goes where the caller says or beside the input. The cache would neither look
-for such a file nor write one, so no file has two homes. The Python functions that
+caller's, and the output goes where the caller says or beside the input. The cache neither looks
+for such a file nor writes one, so no file has two homes. The Python functions that
 take `cluster_patches_path=` stay as they are too.
 
 What the ruling leaves open is whether a person can still give a node a file of
-their own, as *Open...* on the *Cluster Patches* row does today
-([proposed](#menu-entries-to-remove) to go with the move). A file that the command
-line made opens as stale today, so *Resect Image* refuses it.
+their own. *Open...* on the *Cluster Patches* row, which opened any `.matches` file, is
+[gone](#menu-entries-to-remove). A file that the command
+line made opened as stale there, so *Resect Image* refused it already.
 [hand-driven-reconstruction.md § 2](hand-driven-reconstruction.md#2-a-reconstructions-clusters-file)
 proposes the opposite, a clusters file that the person chooses for each node and
 that *Resect Image* reads. The ruling settles which file *Resect Image* uses, and
@@ -1452,7 +1417,7 @@ writes it there too, from the viewer or from `sfm xform`, as mipmaps are written
   temporary directory, switch that source off, give the photographs themselves, or use a
   cache with `build_missing` off.
 - **`.gitignore`** lists `.sfm-mipmaps/`, `.sfm-sift-indexes/` and the `features/` folders
-  under `test-data/`. It would list `.sfm-cluster-patches/` with the cluster patches.
+  under `test-data/`, and `.sfm-cluster-patches/`.
 - **The rule in AGENTS.md** names these runs too.
 
 Whether a workspace can say for itself that nothing is to be built in it is an
@@ -1496,11 +1461,11 @@ two are [open questions](#open-questions):
   closes an index, and every step finds the workspace's
   ([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)). A way to run
   an operation with a specific index would come later, as an input of the operation.
-  The cluster patches still have *Open...* and *Close Cluster Patches* on their row, with
-  `open_cluster_patches` and `close_cluster_patches` in MCP, because they are looked for
-  by a name beside the `.sfmr` and not by a key. **Proposed, and not part of the
-  ruling's words:** those go in the same way in [step 8](#migration), when the cluster
-  patches move to the workspace.
+  The ruling's words name the SIFT index. The cluster patches had *Open...* and *Close
+  Cluster Patches* on their row, with `open_cluster_patches` and `close_cluster_patches`
+  in MCP, and those went in the same way in [step 8](#migration), when the cluster patches
+  moved to the workspace. That is **proposed and built, and not yet confirmed by the
+  maintainer**.
 - **Writing again what is there.** *Build SIFT Files* also replaces a `.sift` file
   older than its photograph, and *Rebuild Index Files* a damaged index. For the
   first, `sfm sift --extract` remains, and for the second, deleting the file.
@@ -1514,10 +1479,9 @@ when they have to build
 *Resect Image* runs on the GUI thread, which must not wait for a build, so it has to
 [move to a worker](#resect-image-builds-on-a-miss) first.
 
-*Build Index Files* is the only thing that makes the cluster patches today, so it
-could not go while nothing said where they would be instead. The ruling on
-[the cluster patches](#the-cluster-patches-per-workspace) answers that: a run would
-make them. What is left before the entry can go is to build it.
+*Build Index Files* is the only thing that makes the cluster patches today. By the
+ruling on [the cluster patches](#the-cluster-patches-per-workspace) a run would
+make them, which has to be built before the entry can go.
 
 **The command line keeps its commands.** The ruling names only the viewer's menu.
 `sfm sift --extract` stays, for preparing a workspace, for COLMAP's and OpenCV's
@@ -1540,7 +1504,7 @@ that part of its plan falls away.
 | Blocks being decoded, for each open file | `max_in_flight_bytes`: 64 MiB |
 | An open index's row map, held while it is open | up to `max_address_map_bytes`: 768 MiB, a limit that refuses the file and does not evict |
 | The keypoints of a run | none. Each keypoint is 24 bytes, a position and a 2×2 shape in `f32` |
-| The cluster patches of a run | none. The file is read whole for each run and dropped after it, 45 bytes for each member of a cluster |
+| The cluster patches | the last file read stays in memory (`loaded_cluster_patches`), 45 bytes for each member of a cluster |
 
 Over its budget the photograph cache drops tiles never read before tiles that
 were, the least recently asked for first, and finer levels before coarser. The
@@ -1557,8 +1521,8 @@ proposes to show them in the viewer.
 
 Each kind keeps the budget it has. `WorkspaceCacheOptions::open_sift_indexes`
 bounds how many forests a workspace keeps open, and an index's keypoints are dropped with
-it. `loaded_cluster_patches` bounds how many cluster-patches files stay in memory,
-which saves reading the file again for each image that a person resects in turn.
+it. `loaded_cluster_patches` bounds how many cluster-patches files stay in memory, 1 by
+default, which saves reading the file again for each image that a person resects in turn.
 `WorkspaceCacheStats` would hold `PhotographCacheStats`, the
 open indexes with the `KdfIoStats` and the keypoint bytes of each, and the bytes of
 each loaded cluster-patches file.
@@ -1608,7 +1572,7 @@ learn of reconstructions.
 
 | Surface | Today | Proposed |
 |---------|-------|----------|
-| Viewer | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`, and per node what the last look for its index came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
+| Viewer | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`, and per node what the last looks for its index and its cluster patches came to | one `WorkspaceCache` for each workspace directory among the open nodes, all sharing the application's one `PhotographCache`. Nodes with the same images share an open index |
 | MCP | the viewer's | the viewer's |
 | `sfmtool.ops` | `cache=`, a `WorkspaceCache`, or one of the run's own, which finds or builds the index | the same |
 | `sfm xform` | one `WorkspaceCache` for all steps. Steps that are not ops get its photograph cache | the same |
@@ -1627,9 +1591,8 @@ when something first asks for it and dropped with the workspace's last node. A n
 the outcome of its last look, which its row shows, `none` or `current`, and the open
 forest is the cache's. No node holds an index that a person chose
 ([decided](#menu-entries-to-remove)). `none` then means that no run has needed
-an index yet. The *Cluster Patches* row would show `none` or `current` in the same
-way, from the [key](#the-key-of-the-cluster-patches) of the node's cluster
-patches. `AppState::sift_cache`, keyed by a node's image, could be a later kind of
+an index yet. The *Cluster Patches* row shows `none` or `current` in the same
+way. `AppState::sift_cache`, keyed by a node's image, could be a later kind of
 entry.
 
 **Python.** The class is
@@ -1722,16 +1685,17 @@ Each step is one PR and leaves every surface working.
    and the glossary's row **resource**. An op declares nothing in their place, not
    even `()`, and `Op::run` has no argument for it.
    `PhotographScope` stays, as the way an op lists the images it reads.
-8. **The cluster patches move to the workspace.** Add `ClusterPatchesKey` and
-   `cluster_patches`, and move the build to core. In the same PR *Build Index Files*
-   writes the file through the cache, and *Resect Image*, *Create Track Here* and
-   *Find Nearby Tracks* look for it at the key's path, so that none of them looks
-   where the build does not write. A missing file is still answered as today: the
+8. **The cluster patches move to the workspace.** This is built, as
+   [gui/index-files.md](../gui/index-files.md) and
+   [workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches)
+   describe: `ClusterPatchesKey`, the build in core, *Build Index Files* writing the file
+   through the cache, and *Resect Image*, *Create Track Here* and *Find Nearby Tracks*
+   reading it at the key's path. A missing file is answered as before: the
    first refuses, and the others leave out the source. *Open...* and *Close Cluster
-   Patches*, with their two MCP tools, go here too, as they did for the SIFT index
-   ([proposed](#menu-entries-to-remove)). The staleness test
-   goes, `sfm ws upgrade` skips `.sfm-cluster-patches/`, and `.gitignore` lists it.
-   This needs step 4.
+   Patches* are gone with their two MCP tools
+   ([proposed](#menu-entries-to-remove), to be confirmed), and so are the staleness test
+   and the refusal to build for a node with no `.sfmr` file. `sfm ws upgrade` skips
+   `.sfm-cluster-patches/`, and `.gitignore` lists it.
 9. ***Resect Image* on a worker**, as an op that takes the cluster patches from the
    cache and so builds them on a miss, without a prompt, with the phase `build cluster
    patches`. In the same PR a task gets a queue of its own beside its operation's, chosen
@@ -1767,14 +1731,14 @@ and no preparation code.
 ## Testing
 
 What tests cover of the key, the directory and the look for a file is in
-[gui/sift-index.md](../gui/sift-index.md#testing). The later steps add:
+[gui/sift-index.md](../gui/sift-index.md#testing), and for the cluster patches in
+[gui/index-files.md](../gui/index-files.md#testing). The later steps add:
 
 - An index is opened once for two runs, and again after it is rebuilt.
 - Two reconstructions with the same images in another order share one open index,
   and a hit names the right image in each.
 - An index of the older `.kdf` version that the reader still reads, under the name its
-  own version gives, is not used, and a request builds a new one beside it. `sfm ws
-  upgrade` leaves the cluster patches' directory as it is.
+  own version gives, is not used, and a request builds a new one beside it.
 - A kept key changes when a `.sift` file does.
 - An index over more images than the reconstruction's is not used, and neither is a
   cluster-patches file over more images.
@@ -1789,11 +1753,6 @@ What tests cover of the key, the directory and the look for a file is in
 - A request for a reconstruction that records `colmap` and has no `.sift` files
   answers `NoFeatures` and does not change the record.
 - Opening a reconstruction in the viewer writes no `.sift` file and no index.
-- A `<stem>-cluster-patches.matches` beside the `.sfmr` is neither read nor changed.
-- The key of the cluster patches changes with the index's key, with each setting of
-  the build, with the workspace's `mipmap_options` and with the `.matches` format
-  version. It does not change when a pose
-  or a point does, or when the reconstruction is saved under another name.
 - A request for cluster patches in a workspace with no `.sift` files writes these, the
   index and the cluster patches. A second request writes nothing. With only the index
   deleted, a request answers the file that is there and builds no index.
@@ -1824,8 +1783,6 @@ What tests cover of the key, the directory and the look for a file is in
   `.sift` file, a `.sfmr` file, a file with another name in a cache directory or what a
   link leads to. With a `.sfmr` file that cannot be read, no index and no cluster-patches
   file is deleted, and the run warns.
-- The file the cache builds equals, array for array, what the two command-line steps
-  give over the same index, as today's test asserts of the viewer's build.
 - *Resect Image* gives the same version from the file in the cache directory as from
   one with the same clusters whose image table is in the reconstruction's order.
 - *Resect Image* with `build_missing` off and no file fails with the reason and
@@ -1883,7 +1840,7 @@ What tests cover of the key, the directory and the look for a file is in
   ([Growth and cleanup](#growth-and-cleanup)).
 - **Is *Resect Image* an op or a background task of its own?** The proposal is an op.
 - **Can a person give a node a cluster-patches file of their own**, such as one made
-  by `sfm cluster-patches` with other settings
+  by `sfm cluster-patches` with other settings, now that *Open...* is gone
   ([The command line's cluster-patches files](#the-command-lines-cluster-patches-files))?
 - **Which kinds come next?** Candidates are descriptors, and the viewer's `.sift`
   features for each image. The code gives no order.

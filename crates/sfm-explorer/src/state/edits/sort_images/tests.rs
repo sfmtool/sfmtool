@@ -264,12 +264,10 @@ fn the_entry_sits_under_add_images_and_is_dead_on_images_in_order() {
 
 // ── The index files ─────────────────────────────────────────────────────
 
-/// Sorting the images leaves the node with its SIFT index, whose rows are
-/// matched to them by name. The cluster patches, which name an image by its
-/// row, are stale once the images are sorted, and current again once an undo
-/// puts the order back.
+/// Sorting the images leaves the node with its index files, whose images are
+/// matched to its own by name, and so does an undo that puts the order back.
 #[test]
-fn sorting_keeps_the_index_and_makes_the_cluster_patches_stale() {
+fn sorting_keeps_both_index_files() {
     use crate::index_files::IndexFileState;
 
     let dir = tempfile::tempdir().unwrap();
@@ -292,13 +290,14 @@ fn sorting_keeps_the_index_and_makes_the_cluster_patches_stale() {
 
     let held = |state: &AppState| state.sift_index(id).expect("open").clone();
     let built = held(&state);
+    let patches = state.cluster_patches(id).expect("built").clone();
     assert_eq!(built.rows.image(0), Some(7), "the rows are in name order");
 
     state.sort_images_by_name(id).expect("out of order");
     state.refresh_index_files(id);
     assert_eq!(held(&state).path, built.path);
     assert_eq!(held(&state).rows.image(0), Some(0));
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Stale);
+    assert_eq!(state.cluster_patches(id), Some(&patches));
 
     state.undo(id).expect("a version to undo");
     state.refresh_index_files(id);

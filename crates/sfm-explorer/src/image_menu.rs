@@ -68,8 +68,7 @@ pub(crate) struct ImageMenu {
     posed: Vec<bool>,
     /// How many images of the node are posed.
     posed_count: usize,
-    /// Why the node's cluster-patches file will not do for a resection, or
-    /// `None` when it is current.
+    /// Why a resection has no cluster patches to read, or `None` when it has.
     cluster_patches: Option<String>,
     /// Why `Add Image to Tracks` cannot run on any image of the node, or
     /// `None`: an operation running on it, or the node's own reasons
@@ -242,7 +241,7 @@ pub(crate) fn show(
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Re-estimate this image's pose against structure re-triangulated without it, \
-             from the tracks and the clusters of the cluster patches file, and keep the \
+             from the tracks and the clusters of the workspace's cluster patches, and keep the \
              answer as a version of this reconstruction. An image with no pose is given \
              one. Undo (Ctrl+Z) puts the stored pose back, or takes the new one away.",
         );

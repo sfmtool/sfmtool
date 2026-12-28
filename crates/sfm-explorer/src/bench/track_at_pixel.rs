@@ -9,18 +9,17 @@
 //! run on a worker through the background machinery. What this module adds is
 //! what the viewer owns around it:
 //!
-//! - **the sources**: the node's index files, read only when they are
-//!   `current`, so a member whose file is missing or stale refuses and names
-//!   what it lacked;
+//! - **the sources**: the node's index files, as its workspace has them, so a
+//!   member whose file is missing refuses and names what it lacked;
 //! - **the landing**: the track put on the bench as the focused item (one bench
 //!   version), and then committed by [`AppState::commit_bench_track`], the step
 //!   Track View's *Commit* button takes (one edit version), so an Undo takes
 //!   back the point first and leaves the track on the bench;
 //! - **the refusal**: one failed Action Log row in one sentence, the last
 //!   member's stage and reason, with every member's refusal among the row's
-//!   detail lines and the index files named when they were missing or stale.
+//!   detail lines and the index files named when they were missing.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
@@ -32,7 +31,7 @@ use sfmtool_core::progress::Progress;
 
 use crate::action_log::{version_step_text, Actor, Kind};
 use crate::background::{Finished, Job, Operation};
-use crate::index_files::IndexFileState;
+use crate::cluster_patches::ClusterPatchesHandle;
 use crate::scene::{ImageRef, ReconId};
 use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
@@ -234,10 +233,9 @@ impl AppState {
     /// test that holds the operation's cancellable declaration to its claim
     /// runs the real work.
     ///
-    /// **Only a `current` index file is handed over.** A file that is missing
-    /// or stale is left out, so the member that reads it refuses and names what
-    /// it lacked, and the note saying which files those were is taken now, as
-    /// the run starts, for the refusal's sentence.
+    /// **An index file that is missing is left out**, so the member that reads it
+    /// refuses and names what it lacked, and the note saying which files those
+    /// were is taken now, as the run starts, for the refusal's sentence.
     pub(crate) fn create_track_at_pixel_job(
         &mut self,
         image: ImageRef,
@@ -264,12 +262,8 @@ impl AppState {
         // are the node's as it stands.
         self.look_for_index_files(id);
         let index_note = self.index_files_note(id);
-        let sift_index = (self.sift_index_state(id) == IndexFileState::Current)
-            .then(|| self.sift_index(id).map(SiftIndex::handle))
-            .flatten();
-        let cluster_patches = (self.cluster_patches_state(id) == IndexFileState::Current)
-            .then(|| self.cluster_patches(id).map(|file| file.path.clone()))
-            .flatten();
+        let sift_index = self.sift_index(id).map(SiftIndex::handle);
+        let cluster_patches = self.cluster_patches_handle(id);
 
         let node = self
             .node(id)
@@ -350,14 +344,17 @@ impl AppState {
                     .to_string(),
             ),
         };
-        let patches = match self.cluster_patches_state(id) {
-            IndexFileState::Current => None,
-            IndexFileState::None => Some(
-                "No cluster patches file is open, so the clusters member had nothing to read."
-                    .to_string(),
-            ),
-            IndexFileState::Stale => Some(
-                "The cluster patches file is out of date, so the clusters member did not read it."
+        let patches = match (
+            self.cluster_patches(id),
+            self.cluster_patches_look_error(id),
+        ) {
+            (Some(_), _) => None,
+            (None, Some(why)) => Some(format!(
+                "{why}. The clusters member had no cluster patches to read."
+            )),
+            (None, None) => Some(
+                "The workspace had no cluster patches of these images when the run started, so \
+                 the clusters member had nothing to read."
                     .to_string(),
             ),
         };
@@ -492,12 +489,12 @@ struct Plan {
     image_stem: String,
     label: Option<String>,
     index_note: Option<String>,
-    /// The SIFT index, when it is current.
+    /// The SIFT index, when the workspace has it.
     sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order, when there is an index.
     sift_files: Vec<PathBuf>,
-    /// The cluster-patches file, when it is current.
-    cluster_patches: Option<PathBuf>,
+    /// The cluster patches, when the workspace has them.
+    cluster_patches: Option<ClusterPatchesHandle>,
     /// Every image's name, in the node's order, which the clusters are
     /// indexed onto.
     image_names: Vec<String>,
@@ -537,30 +534,28 @@ pub(super) fn split_reads_and_step<'a>(
     ])
 }
 
-/// The clusters of the cluster-patches file at `path`, indexed onto the images
-/// named `image_names`, or `None`, with a warning, when it does not read.
+/// The clusters of the `cluster_patches`, indexed onto the images named
+/// `image_names`, or `None`, with a warning, when they do not read.
 ///
 /// The reader reports nothing of its own, so the end of `progress`'s range is
 /// reported here once the read is over.
 pub(super) fn read_cluster_patches(
-    path: &Path,
+    cluster_patches: &ClusterPatchesHandle,
     image_names: &[String],
     progress: &Progress<'_>,
 ) -> Option<MatchesClusters> {
     let phase = progress.phase("read cluster patches");
     let names: Vec<&str> = image_names.iter().map(String::as_str).collect();
-    let read = sfmtool_matches_format::read_matches(path)
-        .map_err(|e| e.to_string())
+    let read = cluster_patches
+        .read(&phase)
         .and_then(|data| MatchesClusters::new(&data, &names).map_err(|e| e.to_string()));
     phase.set_fraction(1.0);
     match read {
         Ok(clusters) => Some(clusters),
         Err(e) => {
-            sfmtool_core::progress_warn!(
-                progress,
-                "Cannot read the cluster patches {}: {e}",
-                path.display()
-            );
+            if !progress.is_cancelled() {
+                sfmtool_core::progress_warn!(progress, "Cannot read the cluster patches: {e}");
+            }
             None
         }
     }
@@ -620,7 +615,7 @@ fn run(
     let clusters = plan
         .cluster_patches
         .as_ref()
-        .and_then(|path| read_cluster_patches(path, &plan.image_names, &p_clusters));
+        .and_then(|patches| read_cluster_patches(patches, &plan.image_names, &p_clusters));
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }

@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-eight tools. Thirty-two read -- thirty-one that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-six
+One hundred and thirty-six tools. Thirty-two read -- thirty-one that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- ninety-four
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -198,10 +198,8 @@ spelling").
 | `jump_to_version` | write | Move its cursor straight to a version |
 | `save_reconstruction` | write file | Write the version at the cursor to disk, or with `minimal` a minimal copy of it, with `workspace_path` stating the workspace path it records |
 | `save_point_patch` | write file | Write one point of the version at the cursor as a patch file (`.sfmr-patch.json`) at a path, as the point menus' *Save Patch...* does |
-| `open_cluster_patches` | write | Open one reconstruction's cluster patches, those a build wrote or a file the caller names |
 | `build_sift_files` | write | Build the `.sift` file of every image of one reconstruction in its workspace with the sfmtool feature tool, after switching its recorded feature tool to sfmtool in the viewer only when it names another, on a worker thread |
-| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, the first in its workspace and the second beside its `.sfmr`, on a worker thread |
-| `close_cluster_patches` | write | Let go of the cluster patches open beside one reconstruction |
+| `build_index_files` | write | Build one reconstruction's SIFT index and, from it, its cluster patches, both in its workspace, on a worker thread |
 
 **Camera images, intrinsics and points**
 
@@ -363,12 +361,12 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the twenty-eight reads and `screenshot` carry
-`readOnlyHint: true`, the ninety-six writes `destructiveHint: false` (none of them
+`readOnlyHint: true`, the ninety-four writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
 undo. Two of them do write files on disk: `build_index_files` writes the node's
-SIFT index in its workspace and its cluster patches beside its `.sfmr`, replacing
+SIFT index and its cluster patches in its workspace, replacing
 the ones there, and `build_sift_files` writes the images' `.sift` files in the
 workspace, rewriting only those older than their photographs. Every one of these
 files can be built again from the photographs), and every one of them
@@ -704,10 +702,9 @@ addressable. No arguments.
           "descriptors": 20413, "images": 17
         },
         "cluster_patches": {
-          "state": "current",             // or "stale", or "none"
-          "path": "C:/work/seoul_bull-cluster-patches.matches",
-          "clusters": 3412, "members": 9120, "images": 17,
-          "stale_reason": null            // the first discrepancy, when stale
+          "state": "current",             // or "none"
+          "path": "C:/work/.sfm-cluster-patches/b81e6f02d47c4a95a3d06e1f98c27b34.matches",
+          "clusters": 3412, "members": 9120, "images": 17
         }
       }
     }
@@ -4885,17 +4882,17 @@ not move, so image indexes and the selections keyed by them still mean what they
 meant; the points the image observes are re-triangulated, so point indexes do
 not. A refused *estimate* pushes no version.
 
-**It reads the node's cluster-patches file.** The correspondences are the
-reconstruction's tracks and the clusters of the node's current cluster-patches
-index file ([index-files.md](index-files.md)), as they are for the image menu's
-`Resect Image`, and the tool is that entry's step. With the file missing or
-stale the state refuses in the greyed entry's own words -- *"…refused: Resect
-Image reads this reconstruction's cluster patches file, and none is open. Build
-Index Files (the Index Files row in the Scene tree) makes it."* -- and
-`build_index_files` is the call that makes it. On a node none of whose images
+**It reads the workspace's cluster patches.** The correspondences are the
+reconstruction's tracks and the clusters of the cluster patches of its images
+([index-files.md](index-files.md)), as they are for the image menu's
+`Resect Image`, and the tool is that entry's step. With none
+the state refuses in the greyed entry's own words -- *"…refused: Resect
+Image reads the cluster patches, and the workspace has none of the images of
+‹label›. Build Index Files (the Index Files row in the Scene tree) makes them."* -- and
+`build_index_files` is the call that makes them. On a node none of whose images
 has a `.sift` file the sentence names the step before it, *"…No .sift file of
 ‹label› could be found to index: Build SIFT Files and then Build Index Files
-(the Index Files row in the Scene tree) make it."*, and `build_sift_files`
+(the Index Files row in the Scene tree) make them."*, and `build_sift_files`
 comes first ([index-files.md](index-files.md) § "Naming the first missing
 step"). The image menu itself is not on
 the wire: its four entries are the tools `resect_camera_image`,
@@ -6388,7 +6385,7 @@ op. The run's values are kept with the version it made
 
 ### The bench family
 
-Forty-four tools that read and work the **bench** beside a node
+Forty-two tools that read and work the **bench** beside a node
 ([bench.md](bench.md)): the place where a track or a measurement is held and
 judged before it is written into the reconstruction. Every one of them is one `AppState` call from
 `crate::bench` -- the same call a Track View gesture or the Image
@@ -7112,7 +7109,7 @@ walk is accepted with `sight_bench_observation`**, passing `walked_to` as the
 the observation and drops the measurements read at the seed. No tool of its own
 carries it, because what it writes is exactly what that tool writes.
 
-**Eight of the forty-four are the patch a track is**, and they are the
+**Eight of the forty-two are the patch a track is**, and they are the
 wire's half of the handles the two panels offer
 ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "The bench
 layer"). **Each is named for the part it acts on** -- the patch, one sighting,
@@ -7224,22 +7221,19 @@ creates one, which is what it must do; otherwise the second commit would delete
 what the first wrote. The copy is the focused item and the reply names it, as a
 split's does.
 
-**Four of the forty-four are about the index files**, the node's SIFT index and
+**Two of the forty-two are about the index files**, the node's SIFT index and
 its cluster patches, which are the node's rather than any track's:
 `build_index_files` builds the index out of the node's `.sift`
-files and the cluster patches out of that index, the first in the node's workspace
-and the second beside its `.sfmr`, keeping the index that is there when the cluster
-patches are the file that is missing or out of date; `open_cluster_patches` opens the
-cluster patches, those a build wrote or a `cluster_patches_path` of the caller's;
-`close_cluster_patches` lets go of them; and `get_bench` reports them under
-`index_files`, with the path a build would write the cluster patches to even when none
-are open. None of the three pushes a version -- they are files, and nothing about the
+files and the cluster patches out of that index, both in the node's workspace,
+keeping the index that is there when only the cluster
+patches are missing; and `get_bench` reports them under
+`index_files`. The build pushes no version -- they are files, and nothing about the
 reconstruction or the bench moves -- so `undo` has nothing to take back and the reply
-is the `index_files` object rather than a version. No tool opens or closes a SIFT
-index: every step and reply that needs it finds it in the workspace
-([sift-index.md](sift-index.md) § "When it is looked for again"). These are the only
-names the operations have on the wire: the names they had before, `open_index_files`
-and `close_index_files` among them, are refused as unknown tools, with no alias, as
+is the `index_files` object rather than a version. No tool opens or closes either
+file: every step and reply that needs one finds it in the workspace
+([sift-index.md](sift-index.md) § "When it is looked for again"). The names such tools
+had, `open_index_files`, `close_index_files`, `open_cluster_patches` and
+`close_cluster_patches`, are refused as unknown tools, with no alias, as
 `point_track` is (§ "`panel`").
 
 **One more of the family makes the `.sift` files the index files are read
@@ -7251,14 +7245,10 @@ viewer only, to sfmtool with its default options, and pushes the switch as a
 version once every file is built; the reply is the version, as every edit's
 is, with `changed: true` only then.
 
-**The reply says which state each file is in**, as they are on disk when it is made. The
-index is `current` when the workspace has one of this node's images, and `none`
-otherwise; a search needs one. The cluster patches are `current` when they are over this
-node's images in its order and were made from that index, `stale` with
-a `stale_reason` naming the first discrepancy when they are not, because any
-cluster-patches file that opens is adopted, and `none` when none is open
-([sift-index.md](sift-index.md), [index-files.md](index-files.md)). The counts are
-`null` when there is no file.
+**The reply says which state each file is in**, as they are on disk when it is made:
+`current` when the workspace has one of this node's images, and `none`
+otherwise ([sift-index.md](sift-index.md), [index-files.md](index-files.md)). A search
+needs the index. The path and the counts are `null` when there is no file.
 
 **`search_bench_track_descriptors` is the third way an observation reaches a
 track**, beside the pixel and the point, and the only one that proposes several
@@ -7873,8 +7863,8 @@ outside the machine.
    writes an `.sfmr` over the node's own file or to a path it is given
    (§ "`save_reconstruction`"), `save_point_patch` writes one point's patch
    file to a path it is given (§ "`save_point_patch`"),
-   `build_index_files` writes a reconstruction's SIFT index in its workspace and
-   its cluster patches beside its `.sfmr`, and `build_sift_files` writes the images'
+   `build_index_files` writes a reconstruction's SIFT index and
+   its cluster patches in its workspace, and `build_sift_files` writes the images'
    `.sift` files in the node's workspace. Nothing
    else in this surface writes a file, though an input tool can click File ▸
    Save as a person can (§ "The tool surface"). `close_reconstruction` unloads
@@ -8208,7 +8198,7 @@ where a test hands no host over.
   run reads the pose the hand left.
 - **A refused edit pushes no version and is logged once**: an out-of-range
   camera image leaves one failed row, and a resection of a node with no
-  cluster-patches file leaves one failed row that is the **state's** sentence
+  cluster patches leaves one failed row that is the **state's** sentence
   rather than the drain's `{tool} failed: …` wrapper.
 - **The cursor moves answer with the version now showing**, undo then redo then
   a jump by serial, with no `report` on any of them; the ends refuse in the
@@ -8454,7 +8444,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-eight tools**, thirty-two of them reads, six of the
+- **The catalog is one hundred and thirty-six tools**, thirty-two of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

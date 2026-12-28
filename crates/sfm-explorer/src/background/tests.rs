@@ -1311,7 +1311,7 @@ fn real_task(operation: Operation) -> RealTask {
         }
         // The index-files build, over the search's workspace fixture: it reads
         // every `.sift` file and photograph of the node and writes a `.kdf`
-        // in its workspace and a `.matches` beside its `.sfmr`.
+        // in its workspace and a `.matches` made from it.
         "Build index files" => {
             let workspace = tempfile::tempdir().expect("a temporary directory");
             let (state, id) = crate::sift_index::tests::state_in(workspace.path());

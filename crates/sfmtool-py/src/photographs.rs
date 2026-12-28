@@ -20,7 +20,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use sfmtool_core::bench::BuildSiftIndexError;
+use sfmtool_core::bench::{BuildClusterPatchesError, BuildSiftIndexError};
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::mipmap::{
     check_mipmaps, prune_mipmaps, PruneMipmapsOptions, PHOTOGRAPH_TILE_SIZE,
@@ -74,10 +74,10 @@ pub(crate) fn get_err(e: GetError) -> PyErr {
 
 /// The Python exception for a workspace cache's answer that is no photographs:
 /// [`get_err`]'s for a photograph that cannot be read, `InterruptedError` for a
-/// cancelled request, that of the file for a `.sift` file or a SIFT index that
-/// cannot be read or written, `RuntimeError` for a forest that cannot be built,
-/// and `ValueError` for the rest, a photograph that is not its camera's size
-/// among them.
+/// cancelled request, that of the file for a `.sift` file, a SIFT index or
+/// cluster patches that cannot be read or written, `RuntimeError` for a forest or
+/// cluster patches that cannot be built, and `ValueError` for the rest, a
+/// photograph that is not its camera's size among them.
 pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
     match e {
         WorkspaceCacheError::Photograph { error, .. } => get_err(error),
@@ -95,9 +95,21 @@ pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
             | BuildSiftIndexError::Write { .. }
             | BuildSiftIndexError::Reopen { .. },
         ) => PyIOError::new_err(e.to_string()),
-        WorkspaceCacheError::BuildSiftIndex(_) => PyRuntimeError::new_err(e.to_string()),
+        WorkspaceCacheError::ClusterPatches { .. }
+        | WorkspaceCacheError::BuildClusterPatches(
+            BuildClusterPatchesError::SiftFile { .. }
+            | BuildClusterPatchesError::Index { .. }
+            | BuildClusterPatchesError::Write { .. },
+        ) => PyIOError::new_err(e.to_string()),
+        WorkspaceCacheError::BuildClusterPatches(BuildClusterPatchesError::Photograph(error)) => {
+            get_err(error)
+        }
+        WorkspaceCacheError::BuildSiftIndex(_) | WorkspaceCacheError::BuildClusterPatches(_) => {
+            PyRuntimeError::new_err(e.to_string())
+        }
         WorkspaceCacheError::NoSuchImage { .. }
         | WorkspaceCacheError::Cameras(_)
+        | WorkspaceCacheError::MipmapOptions(_)
         | WorkspaceCacheError::OtherWorkspace { .. }
         | WorkspaceCacheError::SuppliedPhotographs { .. }
         | WorkspaceCacheError::BuildsNothing => PyValueError::new_err(e.to_string()),

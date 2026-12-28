@@ -89,11 +89,10 @@ index follows its photograph, by its name:
 `Ctrl+Z` puts the old order back, with the old bench, and the selection and
 camera view follow their photographs back.
 
-The node keeps its SIFT index, whose rows are matched to the images by name. Its
-cluster patches list the images in the old order, row for row, so they read stale
-until *Build Index Files* builds them again
-([../../core/reconstruction/sort-images.md § What else goes
-stale](../../core/reconstruction/sort-images.md#what-else-goes-stale)).
+The node keeps its SIFT index and its cluster patches, whose images are matched to its
+own by name
+([../../core/reconstruction/sort-images.md § The index
+files](../../core/reconstruction/sort-images.md#the-index-files)).
 
 ## Testing
 
@@ -110,12 +109,11 @@ folded in first; the entry drawn under `Add Images...`, reporting the node its
 menu was opened on, and dead on a node in order; and, over the SIFT index's
 workspace fixture with its images reversed and its index files built over that
 order, the same index held after the sort with its rows matched to the new order,
-the cluster patches stale, and both current again after an undo.
+the same cluster patches held, and both held after an undo.
 `mcp/tests/edit.rs` checks the tool's version, `images_moved` and camera view, and
 its refusal on images in order.
 
 ## Non-goals
 
 It sorts by name only; no other order is offered. It does not sort a rig's
-images, which would have to keep each rig frame's images together. It does not
-rebuild the cluster patches it leaves stale.
+images, which would have to keep each rig frame's images together.

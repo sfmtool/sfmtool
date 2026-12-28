@@ -25,7 +25,7 @@
 //!         Distance #0  12 cm  → 11.94 cm  −0.5%
 //!   ▾   Index Files  1 of 2 current
 //!         SIFT Index       1.2M descriptors   ← current / none
-//!         Cluster Patches  none               ← current / stale / none
+//!         Cluster Patches  none               ← clusters / none
 //! ```
 //!
 //! Expansion state lives in [`egui::collapsing_header::CollapsingState`] under
@@ -85,7 +85,7 @@ use cameras::{show_camera_images_group, show_camera_intrinsics_group};
 use colour_model::show_colour_model_row;
 use measurements::show_measurements_group;
 pub(crate) use menus::SWITCH_CAMERA_MODEL;
-use menus::{cluster_patches_menu, index_files_menu, node_context_menu};
+use menus::{index_files_menu, node_context_menu};
 use widgets::{counts_text, eye_toggle, glyph_toggle, point_style_selector, with_thousands};
 
 /// Height of one tree row. Fixed so the image list can be virtualized, and so
@@ -316,12 +316,6 @@ pub(crate) struct SceneGraphResponse {
     /// file and photograph of the node, so `AppState::start_build_index_files`
     /// sends it to a worker after the frame.
     pub(crate) build_index_files: Option<ReconId>,
-    /// `Open...` chosen on the Cluster Patches row, which asks the dock for a
-    /// `.matches` chooser. The panel names no path: a chooser is not an egui
-    /// widget, so it lives where the other file questions do.
-    pub(crate) open_cluster_patches: Option<ReconId>,
-    /// `Close Cluster Patches` chosen on the Cluster Patches row.
-    pub(crate) close_cluster_patches: Option<ReconId>,
     /// `Close` chosen from a reconstruction's context menu.
     pub(crate) close_node: Option<ReconId>,
     /// A Bench row was double-clicked: focus that item, select its node,
@@ -802,13 +796,12 @@ fn show_node(ui: &mut egui::Ui, node: &mut SceneNode, ctx: &NodeContext, out: &m
 /// What one node's Index Files rows say, taken off `AppState` before the tree
 /// walk borrows the scene.
 ///
-/// Rows rather than a question asked while drawing, because each file's state
-/// is derived when it is opened or built and when a version moves the image
-/// set, never per frame (`specs/gui/index-files.md`).
+/// Rows rather than a question asked while drawing, because each file is what
+/// the last look found (`specs/gui/index-files.md`).
 pub(super) struct IndexFilesRows {
     /// The SIFT index's row.
     pub(super) index: IndexFileRow,
-    /// The cluster-patches file's row.
+    /// The cluster patches' row.
     pub(super) patches: IndexFileRow,
     /// What the build entry is called: a first build or a rebuild.
     pub(super) build_label: &'static str,
@@ -823,9 +816,6 @@ pub(super) struct IndexFilesRows {
     pub(super) sift_record_change: crate::sift_files::RecordChange,
     /// Why the `.sift` build cannot start, or `None` when it can.
     pub(super) sift_build_refusal: Option<String>,
-    /// Why closing the cluster patches would do nothing, or `None` when they
-    /// are open.
-    pub(super) close_refusal: Option<String>,
     /// Whether the build is the operation running right now.
     pub(super) building: bool,
 }
@@ -842,24 +832,25 @@ pub(super) struct IndexFileRow {
     path: Option<String>,
     /// Why nothing could tell whether there is one.
     look_error: Option<String>,
-    /// Where a build would put one, as the words after "A build writes".
-    build_writes: String,
+    /// The directory a build would put one in, `None` for a node with no
+    /// workspace directory.
+    build_directory: Option<String>,
     /// What the status text reads when the file is current: its size in the
     /// units that say what it holds.
     current: Option<String>,
     /// The counts line of the hover, when there is a file.
     counts: Option<String>,
-    /// The sentence naming the first discrepancy, when it is stale.
-    stale_reason: Option<String>,
-    /// The sentence a node a build is refused on for want of a `.sfmr` file is
-    /// told, which is also what the hover says in place of where a build
-    /// writes.
-    save_first: Option<String>,
 }
 
 impl IndexFilesRows {
     fn of(state: &AppState, id: ReconId) -> Self {
-        let save_first = state.index_files_home_refusal(id);
+        // A file's name is not said, since it depends on what the `.sift` files
+        // hold when the build reads them.
+        let within = |directory: fn(&SceneNode) -> std::path::PathBuf| {
+            let node = state.node(id)?;
+            let has_workspace = !node.recon().workspace_dir.as_os_str().is_empty();
+            has_workspace.then(|| directory(node).display().to_string())
+        };
         let index = state.sift_index(id);
         let index_row = IndexFileRow {
             name: "SIFT Index",
@@ -867,14 +858,7 @@ impl IndexFilesRows {
             state: state.sift_index_state(id),
             path: index.map(|index| index.path.display().to_string()),
             look_error: state.sift_index_look_error(id),
-            // Its name is not said, since it depends on what the `.sift` files
-            // hold when the build reads them.
-            build_writes: state.node(id).map_or_else(String::new, |node| {
-                format!(
-                    "one in {}",
-                    crate::sift_index::index_directory(node).display()
-                )
-            }),
+            build_directory: within(crate::sift_index::index_directory),
             current: index
                 .map(|index| format!("{} descriptors", with_thousands(index.feature_count()))),
             counts: index.map(|index| {
@@ -884,19 +868,15 @@ impl IndexFilesRows {
                     with_thousands(index.images)
                 )
             }),
-            stale_reason: None,
-            save_first: save_first.clone(),
         };
         let patches = state.cluster_patches(id);
         let patches_row = IndexFileRow {
             name: "Cluster Patches",
-            noun: "cluster-patches",
+            noun: "cluster patches",
             state: state.cluster_patches_state(id),
             path: patches.map(|file| file.path.display().to_string()),
-            look_error: None,
-            build_writes: state
-                .cluster_patches_path(id)
-                .map_or_else(String::new, |path| path.display().to_string()),
+            look_error: state.cluster_patches_look_error(id),
+            build_directory: within(crate::cluster_patches::cluster_patches_directory),
             current: patches.map(|file| format!("{} clusters", with_thousands(file.clusters))),
             counts: patches.map(|file| {
                 format!(
@@ -906,12 +886,7 @@ impl IndexFilesRows {
                     with_thousands(file.images)
                 )
             }),
-            stale_reason: patches.and_then(|file| file.stale_reason().map(str::to_string)),
-            save_first,
         };
-        let close_refusal = patches
-            .is_none()
-            .then(|| "No cluster patches file is open beside this reconstruction.".to_string());
         Self {
             index: index_row,
             patches: patches_row,
@@ -920,7 +895,6 @@ impl IndexFilesRows {
             sift_build_label: state.sift_files_build_label(id),
             sift_record_change: state.sift_record_change(id),
             sift_build_refusal: state.build_sift_files_refusal(id),
-            close_refusal,
             building: state.building_index_files(id),
         }
     }
@@ -941,16 +915,12 @@ impl IndexFilesRows {
             .count()
     }
 
-    /// The group row's status is in the warning colour when either file is
-    /// stale, dimmed when neither is there, and plain otherwise.
+    /// The group row's status is dimmed when neither file is there, and plain
+    /// otherwise.
     fn state(&self) -> IndexFileState {
-        let states = [self.index.state, self.patches.state];
-        if states.contains(&IndexFileState::Stale) {
-            IndexFileState::Stale
-        } else if states.iter().all(|state| *state == IndexFileState::None) {
-            IndexFileState::None
-        } else {
-            IndexFileState::Current
+        match self.current_count() {
+            0 => IndexFileState::None,
+            _ => IndexFileState::Current,
         }
     }
 
@@ -982,36 +952,33 @@ impl IndexFileRow {
     /// The path first, because the one question a row of three words cannot
     /// answer is *which file*. It is the file there is, or, when there is none,
     /// where a build would put one, said in words that do not read as a file
-    /// that is there. A look that failed says why instead, and a node a build is
-    /// refused on gets the sentence its menu entries are greyed with.
+    /// that is there. A look that failed says why instead.
     fn hover(&self) -> String {
-        let instead = self.look_error.as_ref().or(self.save_first.as_ref());
-        let mut text = match (&self.path, instead) {
+        let mut text = match (&self.path, &self.look_error) {
             (Some(path), _) => path.clone(),
-            (None, Some(instead)) => instead.clone(),
-            (None, None) => format!(
-                "No {} file is there.\nA build writes {}",
-                self.noun, self.build_writes
-            ),
+            (None, Some(why)) => why.clone(),
+            (None, None) => {
+                let mut text = format!("No {} file is there.", self.noun);
+                if let Some(directory) = &self.build_directory {
+                    text.push_str("\nA build writes one in ");
+                    text.push_str(directory);
+                }
+                text
+            }
         };
         if let Some(counts) = &self.counts {
             text.push('\n');
             text.push_str(counts);
         }
-        if let Some(why) = &self.stale_reason {
-            text.push('\n');
-            text.push_str(why);
-        }
         text
     }
 }
 
-/// The status text in the colour its state is told apart by: the warning
-/// colour when stale, dimmed when there is nothing, plain when current.
-fn status_text(ui: &egui::Ui, text: String, state: IndexFileState) -> egui::RichText {
+/// The status text as its state is told apart: dimmed when there is nothing,
+/// plain when current.
+fn status_text(text: String, state: IndexFileState) -> egui::RichText {
     let status = egui::RichText::new(text).small();
     match state {
-        IndexFileState::Stale => status.color(ui.visuals().warn_fg_color),
         IndexFileState::None => status.weak(),
         IndexFileState::Current => status,
     }
@@ -1057,7 +1024,7 @@ fn index_files_row(
 /// they belong to.
 ///
 /// Last among the group rows, after Points and after Patches: they are the one
-/// part of a node that is *files beside it* rather than something the node
+/// part of a node that is *files of its workspace* rather than something the node
 /// holds. No eye, because nothing here is drawn in the viewport, and clicking
 /// a row selects nothing. Open by default, so the two states read without a
 /// click; the group row's own count says as much when it is folded.
@@ -1076,7 +1043,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
         // The blank eye column, allocated as Camera Intrinsics allocates it,
         // so this label sits on the same x as the group rows that have an eye.
         ui.allocate_exact_size(egui::vec2(TOGGLE_WIDTH, ROW_HEIGHT), egui::Sense::hover());
-        let status = status_text(ui, rows.status(), rows.state());
+        let status = status_text(rows.status(), rows.state());
         index_files_row(
             ui,
             id,
@@ -1095,7 +1062,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
         ] {
             ui.horizontal(|ui| {
                 ui.set_height(ROW_HEIGHT);
-                let status = status_text(ui, row.status(rows.building), row.state);
+                let status = status_text(row.status(rows.building), row.state);
                 index_files_row(
                     ui,
                     id,
@@ -1104,10 +1071,7 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
                     status,
                     row.hover(),
                     out,
-                    |ui, out| match key {
-                        "sift_index" => index_files_menu(ui, id, rows, out),
-                        _ => cluster_patches_menu(ui, id, rows, out),
-                    },
+                    |ui, out| index_files_menu(ui, id, rows, out),
                 );
             });
         }

@@ -1604,7 +1604,7 @@ share one), and the job builders of the other tasks, are removed.
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
-| Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file beside its `.sfmr` |
+| Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file of its workspace |
 | Track Table Columns, Track Table Reference Picks, Build Mipmaps (3) | **internal ops**: they implement `DynOp` and run through the same queues, but are registered as internal, hidden from MCP, Python and the menus. A registration test checks that every internal op is run only quietly |
 
 ## Pipelines

@@ -394,11 +394,13 @@ empty-handed". Name the thing and say what it does.
   `kerry_park_workspace` fixtures triangulate at these poses rather than
   solving; only the tests of a solve itself use `kerry_park_solve_once` /
   `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
-  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, or an op that
+  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, the
+  viewer's *Build SIFT Files* or *Build Index Files*, or an op that
   reads the SIFT index (Expand All Track Views, from the viewer, `sfm xform` or
   Python) in any of these four directories: the marker would put their output in
-  `test-data`, and such an op extracts the features and builds the index that are
-  missing. Run it on a copy of the directory, or with `sift_index.enabled` off; a
+  `test-data`. *Build Index Files* (`build_index_files` over MCP) writes the SIFT
+  index and the cluster patches there, and such an op extracts the features and
+  builds the index that are missing. Run it on a copy of the directory, or with `sift_index.enabled` off; a
   test can also pass the photographs (`images=`) or a `WorkspaceCache` whose
   `build_missing` is off.
 - `reports/` — dated snapshots from the audit skills (`audit-hygiene`,

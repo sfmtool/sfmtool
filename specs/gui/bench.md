@@ -393,11 +393,9 @@ impl AppState {
     /// that reads them as it starts.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn look_for_index_files(&mut self, id: ReconId);
-    pub(crate) fn open_cluster_patches(&mut self, id: ReconId, path: Option<PathBuf>)
-        -> Result<(), String>;
-    pub(crate) fn close_cluster_patches(&mut self, id: ReconId) -> Result<(), String>;
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
-    pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<(), String>;
+    pub(crate) fn start_build_index_files(&mut self, id: ReconId)
+        -> Result<Option<u64>, String>;
 }
 ```
 
@@ -1455,12 +1453,11 @@ cancellable. What crosses to the worker is what a photometric step's worker gets
 them, and a clone of the value at the cursor), plus what the members read beside
 the photographs: the SIFT index's forest handle and rows and every image's `.sift`
 path, read there into the keypoints the constellation member queries with, and the
-cluster-patches `.matches` path, read there into the clusters the clusters member
-searches. **An index file is handed over only when it is `current`**
-([`index-files.md`](index-files.md)). One that is missing, and stale cluster
-patches, are left out, and the member that reads it refuses and names what it
+workspace cache, which reads the cluster patches there into the clusters the clusters
+member searches ([`index-files.md`](index-files.md)). An index file that is missing is
+left out, and the member that reads it refuses and names what it
 lacked; the transfer and sweep members read neither and run as usual. The node's
-files are looked for and judged again when the run starts
+files are looked for when the run starts
 (`look_for_index_files`), so the states it reads are the node's as it stands.
 
 **The track arrives with its bitmap.** `build_track_at_pixel` renders the
@@ -1495,9 +1492,9 @@ cannot have them yet:
 
 > Cannot create a track at (135.0, 6.0) in IMG_0042.jpg: every member refused;
 > the last, constellation, at constellation: no indexed keypoint sits within 30
-> px of the observation, out of 2352 in the image. No cluster patches file is
-> open, so the clusters member had nothing to read. Build Index Files (the
-> Index Files row in the Scene tree) makes both.
+> px of the observation, out of 2352 in the image. The workspace had no cluster
+> patches of these images when the run started, so the clusters member had nothing
+> to read. Build Index Files (the Index Files row in the Scene tree) makes both.
 
 Every member's refusal is one of the row's detail lines, `clusters refused at
 clusters: no cluster has a member within 16 px of the pixel` and so on in the
@@ -1541,7 +1538,8 @@ clamped.
 **It runs on a worker** as the background operation `Find nearby tracks`,
 cancellable. It gets what *Create Track Here*'s worker gets -- `ViewSources`
 for every image, a clone of the value at the cursor, the SIFT index's forest
-handle and the cluster-patches path **only when each is `current`** -- and
+handle and the workspace cache that reads the cluster patches, each where the
+workspace has the file -- and
 every image's `.sift` path, which it reads there with core's `read_sift_files`,
 when every image has one, into the keypoints and descriptors guided matching
 reads and the keypoints the constellation source queries the index with. A
@@ -1901,8 +1899,6 @@ when the focused item was already what the call asked for.
 // The index files, which are the node's rather than any track's, and the
 // search through its SIFT index, which is one observation's.
 // build_index_files              { "reconstruction_label": "bull" }
-// open_cluster_patches           { "reconstruction_label": "bull" }
-// close_cluster_patches          { "reconstruction_label": "bull" }
 // search_bench_track_descriptors  { "reconstruction_label": "bull", "observation": 0 }
 //
 // The other search, which asks the reconstruction's geometry rather than an
@@ -2116,12 +2112,10 @@ through the counts for whichever row is new. So `undo`, `redo` and
 `jump_to_version` need no bench variant: the history they walk already holds the
 bench steps.
 
-**The three index-files tools push no version.** The index files are files and not
-part of the value, so `build_index_files`, `open_cluster_patches` and
-`close_cluster_patches` change neither the reconstruction nor the bench, and their
-reply is the `index_files` object -- per file its path, its state, its counts, and
-for the cluster patches the sentence saying why they are stale -- rather than a
-version. `get_bench` reports the same object under `index_files`; its paths are
+**`build_index_files` pushes no version.** The index files are files and not
+part of the value, so the build changes neither the reconstruction nor the bench, and its
+reply is the `index_files` object -- per file its path, its state and its counts --
+rather than a version. `get_bench` reports the same object under `index_files`; its paths are
 spelled in one convention, the platform's own. A search with no index is
 refused with what makes one ([`sift-index.md`](sift-index.md),
 [`index-files.md`](index-files.md)). The search itself is an ordinary bench step

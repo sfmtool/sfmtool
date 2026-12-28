@@ -3505,14 +3505,11 @@ fn the_resect_entry_is_on_image_rows_and_not_on_the_reconstruction_row() {
     );
 }
 
-/// [`shared_shoot`] with its node's cluster-patches file current.
+/// [`shared_shoot`] whose node's workspace has its cluster patches.
 pub(crate) fn resectable_shoot() -> AppState {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
-    state.adopt_current_cluster_patches(
-        id,
-        std::path::PathBuf::from("/runs/run_0-cluster-patches.matches"),
-    );
+    crate::resect::tests::give_cluster_patches(&mut state, id);
     state
 }
 
@@ -3530,7 +3527,7 @@ fn choosing_resect_image_reports_the_image() {
 }
 
 #[test]
-fn resect_is_greyed_without_a_current_cluster_patches_file() {
+fn resect_is_greyed_without_cluster_patches() {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
     let (mut panel, ctx, _) = with_image_list(&mut state);
@@ -3539,16 +3536,17 @@ fn resect_is_greyed_without_a_current_cluster_patches_file() {
     // over a widget clicked more recently than the pointer moved.
     let refusal = state
         .resect_image_refusal(ImageRef::new(id, 0))
-        .expect("no file is open");
+        .expect("there is no file");
     assert_greyed_with(&mut panel, &ctx, &mut state, &refusal);
 
-    // A stale one.
-    state.adopt_current_cluster_patches(id, std::path::PathBuf::from("/runs/x.matches"));
-    state.mark_cluster_patches_stale(id, "It is over other images.");
+    // A damaged one.
+    let path = crate::resect::tests::give_cluster_patches(&mut state, id);
+    std::fs::write(&path, b"no archive").unwrap();
+    state.look_for_index_files(id);
     let refusal = state
         .resect_image_refusal(ImageRef::new(id, 0))
-        .expect("the file is stale");
-    assert!(refusal.contains("It is over other images."), "{refusal}");
+        .expect("the file does not read");
+    assert!(refusal.contains(&path.display().to_string()), "{refusal}");
     assert_greyed_with(&mut panel, &ctx, &mut state, &refusal);
 }
 
@@ -3614,7 +3612,7 @@ fn resect_is_greyed_on_a_reconstruction_with_too_few_posed_images() {
     // Three images: the target plus two others, one short of the floor.
     state.append_node(file_node("/runs/thin.sfmr", 3, "IMG"));
     let id = state.scene[0].id;
-    state.adopt_current_cluster_patches(id, std::path::PathBuf::from("/runs/thin.matches"));
+    crate::resect::tests::give_cluster_patches(&mut state, id);
     let (mut panel, ctx, id) = with_image_list(&mut state);
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
@@ -3628,7 +3626,7 @@ fn resect_is_greyed_on_a_reconstruction_with_too_few_posed_images() {
 #[test]
 fn resect_is_live_on_an_image_that_is_not_posed() {
     // Resect Image is how an unposed image is given a pose, so it needs only
-    // what any target needs: three other posed images and a current file.
+    // what any target needs: three other posed images and cluster patches.
     let mut state = resectable_shoot();
     state.scene[0].recon_mut().image_set.images[1].translation_xyz =
         Vector3::new(f64::NAN, 0.0, 0.0);
@@ -3641,15 +3639,12 @@ fn resect_is_live_on_an_image_that_is_not_posed() {
         Some((ImageRef::new(id, 1), ImageMenuAction::Resect))
     );
 
-    // Without a current file it is greyed, with the file's reason.
-    state.mark_cluster_patches_stale(id, "It covers other images.");
-    let refusal = state
-        .resect_image_refusal(ImageRef::new(id, 1))
-        .expect("the file is stale");
-    assert!(refusal.contains("out of date"), "{refusal}");
+    // Without cluster patches it is greyed.
+    let path = state.cluster_patches(id).expect("given").path.clone();
+    crate::resect::tests::take_cluster_patches(&mut state, id, &path);
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_1"));
     let response = click(&mut panel, &ctx, &mut state, row_id(id, "resect_1"));
-    assert_eq!(response.image_menu, None, "a stale file was resected from");
+    assert_eq!(response.image_menu, None, "it was resected with no file");
 }
 
 #[test]
@@ -3658,7 +3653,7 @@ fn resect_is_live_on_an_embedded_patches_node() {
     // of their own and need no feature index, so nothing greys it.
     let mut state = resectable_scene();
     let id = state.scene[0].id;
-    state.adopt_current_cluster_patches(id, std::path::PathBuf::from("/runs/run_a.matches"));
+    crate::resect::tests::give_cluster_patches(&mut state, id);
     let (mut panel, ctx, id) = with_image_list(&mut state);
 
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "image_0"));
@@ -5121,10 +5116,10 @@ fn the_index_files_rows_count_what_current_files_hold() {
     }
 }
 
-/// With features extracted again there is no index of them, and the cluster
-/// patches made from the one before are stale; each row says which.
+/// With features extracted again there are no index files of them, and each row
+/// says so.
 #[test]
-fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
+fn the_index_files_rows_say_none_when_the_features_changed() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
     // One image's features extracted again after the build.
@@ -5141,9 +5136,9 @@ fn the_index_files_rows_say_none_and_stale_when_the_features_changed() {
 
     let (mut panel, ctx) = settled(&mut state);
     let texts = index_row_texts(&mut panel, &ctx, &mut state);
-    for state in ["0 of 2 current", "none", "stale"] {
+    for (state, rows) in [("0 of 2 current", 1), ("none", 2)] {
         let drawn = texts.iter().filter(|t| *t == state).count();
-        assert_eq!(drawn, 1, "{state:?} is not on one row: {texts:?}");
+        assert_eq!(drawn, rows, "{state:?}: {texts:?}");
     }
 }
 
@@ -5214,14 +5209,14 @@ fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
     }
 }
 
-/// The SIFT Index row's and the group row's menus carry the builds, reading
-/// *Rebuild* once there are files, and nothing that opens or closes a file:
-/// the index is found, and the cluster patches have a row of their own.
+/// The menus of the group row and of its two files' rows carry the builds,
+/// reading *Rebuild* once there are files, and nothing that opens or closes a
+/// file, since each is found.
 #[test]
-fn the_sift_index_and_group_rows_offer_the_builds_alone() {
+fn the_index_files_rows_offer_the_builds_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
-    for row in ["sift_index", "index_files_row"] {
+    for row in ["index_files_row", "sift_index", "cluster_patches"] {
         // A panel of its own, so that no menu is open over the row.
         let (mut panel, ctx) = settled(&mut state);
         open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
@@ -5237,39 +5232,6 @@ fn the_sift_index_and_group_rows_offer_the_builds_alone() {
             "{row}: {texts:?}"
         );
     }
-}
-
-/// The Cluster Patches row's menu offers the build, the open and the close,
-/// and each is reported to the dock.
-#[test]
-fn the_cluster_patches_row_offers_the_build_the_open_and_the_close() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = indexed(dir.path());
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
-    let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-    for entry in [
-        super::menus::CLOSE_CLUSTER_PATCHES,
-        "Open...",
-        crate::index_files::REBUILD_INDEX_FILES,
-    ] {
-        assert!(
-            texts.iter().any(|t| t == entry),
-            "{entry} is not in the row's menu: {texts:?}"
-        );
-    }
-    // Drawn once more at the width the click runs at: the long `.sift`
-    // build entry widens the menu, which moves with the panel's width.
-    run_frame(&mut panel, &ctx, &mut state, Vec::new());
-    let open = row_id(id, "open_cluster_patches");
-    let response = click(&mut panel, &ctx, &mut state, open);
-    assert_eq!(response.open_cluster_patches, Some(id));
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "cluster_patches"));
-    let close = row_id(id, "close_cluster_patches");
-    let response = click(&mut panel, &ctx, &mut state, close);
-    assert_eq!(response.close_cluster_patches, Some(id));
 }
 
 /// On a node with neither file the same entry reads *Build*, and choosing it
@@ -5386,6 +5348,8 @@ fn hovering_the_sift_index_row_names_the_file_and_counts_it() {
 fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
+    let dir = tempfile::tempdir().unwrap();
+    state.scene[0].recon_mut().workspace_dir = dir.path().to_path_buf();
     let directory = crate::sift_index::index_directory(&state.scene[0]);
     assert!(directory.ends_with(".sfm-sift-indexes"), "{directory:?}");
     let (mut panel, ctx) = settled(&mut state);
@@ -5402,10 +5366,10 @@ fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
     );
 }
 
-/// A node with nowhere to put its files has no path to name, so the hover is
-/// the sentence its menu entries are greyed with.
+/// A node with no workspace directory has nowhere for a build to write, so the
+/// hover names no directory.
 #[test]
-fn hovering_an_unsaved_node_s_sift_index_row_says_to_save_first() {
+fn hovering_a_node_with_no_workspace_names_no_directory() {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(
         crate::state::edits::tests::projected_embedded_demo(12),
@@ -5415,19 +5379,17 @@ fn hovering_an_unsaved_node_s_sift_index_row_says_to_save_first() {
 
     let on_the_name = on_the_index_label(&panel, id);
     let hovered = hover_texts_at(&mut panel, &ctx, &mut state, on_the_name);
+    let expected = "No SIFT index file is there.".to_string();
     assert!(
-        hovered
-            .iter()
-            .any(|t| t.starts_with("Save demo first: the cluster patches are written beside")),
-        "the hover did not say to save the node first: {hovered:?}"
+        hovered.contains(&expected),
+        "{expected:?} was not the tooltip: {hovered:?}"
     );
 }
 
-/// A node that has never been saved has nowhere to put its files, and the
-/// menus say which thing to do about it rather than offering a build that
-/// would fail.
+/// A node with no `.sift` file gives a build nothing to index, so the menus
+/// grey the entry and say so rather than offering a build that would fail.
 #[test]
-fn an_unsaved_node_s_build_entry_is_greyed_with_the_save_first_sentence() {
+fn the_build_entry_of_a_node_with_no_sift_file_is_greyed_with_why() {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(
         crate::state::edits::tests::projected_embedded_demo(12),
@@ -5444,12 +5406,15 @@ fn an_unsaved_node_s_build_entry_is_greyed_with_the_save_first_sentence() {
     );
     assert_eq!(
         response.build_index_files, None,
-        "the entry was live on a node with nowhere to write"
+        "the entry was live on a node with nothing to index"
     );
     let why = state
         .build_index_files_refusal(id)
-        .expect("nowhere to write it");
-    assert!(why.starts_with("Save demo first"), "{why}");
+        .expect("nothing to index");
+    assert!(
+        why.starts_with("No .sift file of demo could be found"),
+        "{why}"
+    );
 }
 
 // ── The Camera Intrinsics rows' menu ────────────────────────────────────

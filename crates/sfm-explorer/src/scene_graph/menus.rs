@@ -13,9 +13,8 @@
 //! convert to embedded patches, convert to and drop patch surfaces,
 //! calibrate and drop the colour model, clear inconsistent colour, close),
 //! the three
-//! Index Files rows' ([`index_files_menu`], [`cluster_patches_menu`]) carry the
-//! builds of a node's index files, and the last row's the ways to open and let
-//! go of its cluster patches. The image row's menu is not here: it is the image menu of
+//! Index Files rows' ([`index_files_menu`]) carry the builds of a node's index
+//! files. The image row's menu is not here: it is the image menu of
 //! [`crate::image_menu`], which the Image Browser strip shows as well. They are
 //! together because a menu is the one place in the panel where an item is
 //! *described* rather than drawn:
@@ -216,9 +215,7 @@ fn show_add_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutp
 /// as one version.
 ///
 /// Directly under `Add Images...`, which appends the images it adds after the
-/// existing ones, and above `Build SIFT Files` and `Build Index Files`, whose
-/// cluster patches list the images in the node's order, so that sorting before
-/// building them builds them once. Greyed rather than hidden when it cannot
+/// existing ones. Greyed rather than hidden when it cannot
 /// run, on the gate the wire and the edit ask too
 /// (`state::edits::sort_images_refusal`): a busy node and an open camera model
 /// proposal first, on their own sentences, then a rig, in the core edit's
@@ -233,9 +230,8 @@ fn show_sort_images_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Put this reconstruction's images in the order of their names, as one version, \
-             with every point, observation and measurement following its image. The SIFT \
-             index and the cluster patches then list the images in the old order and have \
-             to be built again. Undo (Ctrl+Z) puts the old order back.",
+             with every point, observation and measurement following its image. The \
+             reconstruction keeps its index files. Undo (Ctrl+Z) puts the old order back.",
         );
     if out
         .hit(row_id(node.id, "sort_images_by_name"), entry)
@@ -818,10 +814,9 @@ fn show_build_index_files_entry(
         .on_disabled_hover_text(refusal.unwrap_or_default())
         .on_hover_text(
             "Index every .sift file of this reconstruction into a SIFT index, cluster its \
-             features and refine the clusters into patches. The index is written in the \
-             workspace and the cluster patches beside its .sfmr. What a bench search reads. A \
-             SIFT index that is there is kept when only the cluster patches are missing or out \
-             of date. Runs on a worker thread.",
+             features and refine the clusters into patches. Both are written in the workspace, \
+             where every reconstruction with the same images finds them. A SIFT index that is \
+             there is kept when only the cluster patches are missing. Runs on a worker thread.",
         );
     if out.hit(row_id(id, "build_index_files"), entry).clicked() {
         out.response.build_index_files = Some(id);
@@ -829,51 +824,8 @@ fn show_build_index_files_entry(
     }
 }
 
-/// What the entry that lets go of a node's cluster patches is called, in the
-/// menu and in the tests that aim at it.
-pub(crate) const CLOSE_CLUSTER_PATCHES: &str = "Close Cluster Patches";
-
-/// `Close Cluster Patches`: let go of the file, leaving it on disk.
-fn show_close_cluster_patches_entry(
-    ui: &mut egui::Ui,
-    id: ReconId,
-    rows: &IndexFilesRows,
-    out: &mut TreeOutput,
-) {
-    let busy = out.busy_refusal(id).map(str::to_string);
-    let close = rows.close_refusal.clone().or(busy);
-    let entry = ui
-        .add_enabled(close.is_none(), egui::Button::new(CLOSE_CLUSTER_PATCHES))
-        .on_disabled_hover_text(close.unwrap_or_default())
-        .on_hover_text("Let go of the open cluster patches, leaving the file where it is.");
-    if out
-        .hit(row_id(id, "close_cluster_patches"), entry)
-        .clicked()
-    {
-        out.response.close_cluster_patches = Some(id);
-        ui.close();
-    }
-}
-
-/// `Open...`: a cluster-patches `.matches` of the person's choosing.
-fn show_open_cluster_patches_entry(ui: &mut egui::Ui, id: ReconId, out: &mut TreeOutput) {
-    let busy = out.busy_refusal(id).map(str::to_string);
-    let open = ui
-        .add_enabled(busy.is_none(), egui::Button::new("Open..."))
-        .on_disabled_hover_text(busy.unwrap_or_default())
-        .on_hover_text(
-            "Open a cluster-patches .matches of your own choosing. One that is not over this \
-             reconstruction's images, or not made from its SIFT index, opens all the same, and \
-             the row says why it will not do.",
-        );
-    if out.hit(row_id(id, "open_cluster_patches"), open).clicked() {
-        out.response.open_cluster_patches = Some(id);
-        ui.close();
-    }
-}
-
-/// The menu of the Index Files group row and of the SIFT Index row: the
-/// builds. The index has no *Open...* and no close, since it is found in the
+/// The menu of the Index Files group row and of the rows of its two files: the
+/// builds. Neither file has an *Open...* or a close, since each is found in the
 /// workspace whenever it is needed.
 pub(super) fn index_files_menu(
     ui: &mut egui::Ui,
@@ -882,19 +834,6 @@ pub(super) fn index_files_menu(
     out: &mut TreeOutput,
 ) {
     show_build_entries(ui, id, rows, out);
-}
-
-/// The Cluster Patches row's menu: the builds, a `.matches` of the person's
-/// choosing, and letting go of the one that is open.
-pub(super) fn cluster_patches_menu(
-    ui: &mut egui::Ui,
-    id: ReconId,
-    rows: &IndexFilesRows,
-    out: &mut TreeOutput,
-) {
-    show_build_entries(ui, id, rows, out);
-    show_open_cluster_patches_entry(ui, id, out);
-    show_close_cluster_patches_entry(ui, id, rows, out);
 }
 
 /// `Tint ▸`: `Original`, then the palette.

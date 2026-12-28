@@ -1358,7 +1358,7 @@ fn every_operation_names_at_least_one_stage() {
             state
         }),
         ("resect image", |_| {
-            let (mut state, id) = adjustable_scene();
+            let (mut state, id) = crate::state::edits::tests::adjustable_state();
             crate::resect::tests::give_cluster_patches(&mut state, id);
             state
                 .resect_image(id, 1)

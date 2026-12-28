@@ -5001,6 +5001,7 @@ dependencies = [
  "criterion",
  "half",
  "image",
+ "jiff",
  "jpeg-decoder",
  "jpeg-encoder",
  "kiddo",

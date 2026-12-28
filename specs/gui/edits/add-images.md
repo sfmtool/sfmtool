@@ -134,9 +134,8 @@ that belongs in the middle of its sequence is left after the last one;
 *Sort Images by Name*, the entry under this one, puts every image in the image
 name order ([sort-images.md](sort-images.md)).
 
-The node's index files then describe another set of images, and the viewer
-says so: once an added image has a `.sift` file, the workspace has no SIFT index of
-the node's images until one is built, and the cluster patches are stale
+Once an added image has a `.sift` file, the workspace has no SIFT index and no
+cluster patches of the node's images until they are built, and the viewer says so
 ([../../core/reconstruction/add-images.md § What else goes
 stale](../../core/reconstruction/add-images.md#what-else-goes-stale)).
 

@@ -1031,23 +1031,26 @@ fn an_undo_puts_the_stored_pose_and_the_selection_back() {
 #[test]
 fn a_resection_that_cannot_be_attempted_pushes_no_version_and_logs_a_failure() {
     let (mut state, id) = resectable_state();
-    // A current file the estimate cannot read clusters from: the call itself
-    // is refused, rather than one target's estimate.
+    // A file damaged after its metadata, which is all that a look reads: the
+    // call itself is refused, rather than one target's estimate.
     let path = state
         .cluster_patches(id)
         .map(|file| file.path.clone())
-        .expect("a file is open");
-    let mut data = sfmtool_matches_format::read_matches(&path).expect("the fixture reads");
-    data.cluster_patches = None;
-    data.metadata.has_cluster_patches = false;
-    sfmtool_matches_format::write_matches(&path, &data, 3).expect("it writes");
+        .expect("the workspace has them");
+    let mut bytes = std::fs::read(&path).expect("the fixture reads");
+    let middle = bytes.len() / 2;
+    for byte in &mut bytes[middle..middle + 64] {
+        *byte = !*byte;
+    }
+    std::fs::write(&path, bytes).expect("it writes");
 
     let why = state
         .resect_image(id, 1)
-        .expect_err("a file with no cluster patches section");
+        .expect_err("a file that does not read");
 
     assert!(why.contains("refused"), "{why}");
-    assert!(why.contains("cluster patches section"), "{why}");
+    assert!(why.contains("cannot read the cluster patches: "), "{why}");
+    assert!(why.contains(&path.display().to_string()), "{why}");
     assert_eq!(state.scene[0].history.versions().len(), 1);
     let last = state.action_log.entries().last().expect("one entry");
     assert!(last.failed, "the refusal was logged as a success");
@@ -1910,12 +1913,12 @@ fn an_undo_of_a_move_puts_the_pose_back() {
 #[test]
 fn a_bulk_edit_names_the_fold_the_kernel_the_map_and_the_push() {
     let (mut state, id) = adjustable_state();
+    crate::resect::tests::give_cluster_patches(&mut state, id);
     // A point edit first, so there is an overlay to fold and the fold is one of
     // the rows rather than a stage that did not run.
     state
         .delete_point(PointRef::new(id, 7))
         .expect("a live point");
-    crate::resect::tests::give_cluster_patches(&mut state, id);
 
     state
         .resect_image(id, 1)

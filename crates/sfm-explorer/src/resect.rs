@@ -11,9 +11,9 @@
 //! set, so the GUI and any offline caller resect an image exactly the same way.
 //! See `specs/gui/edits/resect-image.md`.
 //!
-//! The viewer always resects from the tracks and the node's cluster-patches
-//! file together, so the action needs that file to be current. What stays here
-//! is the viewer's own share: the sentence that says why the file will not do,
+//! The viewer always resects from the tracks and the workspace's cluster patches
+//! of the node's images together, so the action needs that file to be there. What
+//! stays here is the viewer's own share: the sentence that says there is none,
 //! and the status-line text the outcome is reported in. Landing the answer
 //! (reading the file, materialising the current value, pushing the version,
 //! following the selection) is [`crate::state::AppState::resect_image`]'s job.
@@ -22,7 +22,6 @@ pub(crate) use sfmtool_core::geometry::{
     resect_image_in_place, ResectImageOptions, ResectImageReport, ResectSource,
 };
 
-use crate::index_files::IndexFileState;
 use crate::scene::ReconId;
 use crate::state::AppState;
 
@@ -78,8 +77,8 @@ pub(crate) fn outcome_summary(report: &ResectImageReport) -> String {
 /// `Resect IMG_0007.jpg in run_a refused: <reason>`.
 ///
 /// Covers every refusal: an estimate that missed its acceptance gate, one that
-/// could not be attempted at all, and a node whose cluster-patches file is
-/// missing or out of date. None pushes a version.
+/// could not be attempted at all, and a node whose workspace has no cluster
+/// patches of its images. None pushes a version.
 pub(crate) fn failure_message(image: &str, node: &str, reason: &str) -> String {
     format!("Resect {image} in {node} refused: {reason}")
 }
@@ -91,29 +90,24 @@ pub(crate) fn basename(name: &str) -> &str {
 }
 
 impl AppState {
-    /// Why `Resect Image` cannot read `id`'s cluster-patches file, or `None`
-    /// when the file is current.
+    /// Why `Resect Image` cannot read `id`'s cluster patches, or `None` when the
+    /// workspace has them.
     ///
-    /// Reads the states as they stand; the caller refreshes them first where a
-    /// version may have moved them. The sentence names the file's state and
-    /// ends with what makes a current one, the first step missing
-    /// ([`AppState::index_files_remedy`]).
+    /// Goes by the last look; the caller looks first where a version or a file
+    /// may have moved since. The sentence ends with what makes them, the first
+    /// step missing ([`AppState::index_files_remedy`]).
     pub(crate) fn resect_cluster_patches_refusal(&self, id: ReconId) -> Option<String> {
-        let state = match self.cluster_patches_state(id) {
-            IndexFileState::Current => return None,
-            IndexFileState::None => "none is open.".to_string(),
-            IndexFileState::Stale => {
-                let why = self
-                    .cluster_patches(id)
-                    .and_then(|file| file.stale_reason())
-                    .unwrap_or_default();
-                format!("the one open is out of date. {why}")
-            }
-        };
-        let remedy = self.index_files_remedy(id, "it");
-        Some(format!(
-            "Resect Image reads this reconstruction's cluster patches file, and {state} {remedy}"
-        ))
+        if self.cluster_patches(id).is_some() {
+            return None;
+        }
+        Some(self.cluster_patches_look_error(id).unwrap_or_else(|| {
+            let label = self.node(id).map_or("", |node| node.label.as_str());
+            let remedy = self.index_files_remedy(id, "them");
+            format!(
+                "Resect Image reads the cluster patches, and the workspace has none of the images \
+                 of {label}. {remedy}"
+            )
+        }))
     }
 }
 

@@ -542,19 +542,11 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha", "observation": 0 }),
         ),
         (
-            "open_cluster_patches",
-            json!({ "reconstruction_label": "alpha" }),
-        ),
-        (
             "build_sift_files",
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
             "build_index_files",
-            json!({ "reconstruction_label": "alpha" }),
-        ),
-        (
-            "close_cluster_patches",
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
@@ -1663,15 +1655,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Thirty-one JSON reads, the one read that hands back a picture,
-    // ninety-six writes, six input tools, the two that write a file, the one
+    // ninety-four writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 138, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 136, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        96
+        94
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads
@@ -1799,14 +1791,12 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
     // `create_track_at_pixel` and `find_nearby_tracks` are of the family
     // without the word: what they produce is points, and the bench is where
     // the tracks wait on them. So is `build_sift_files`, which makes the
-    // `.sift` files the index files are read from, and so are the tools that
-    // open and close the cluster patches.
+    // `.sift` files the index files are read from.
     let bench = catalog
         .iter()
         .filter(|spec| {
             spec.name.contains("bench")
                 || spec.name.contains("index_files")
-                || spec.name.contains("cluster_patches")
                 || spec.name == "build_sift_files"
                 || spec.name == "create_track_at_pixel"
                 || spec.name == "find_nearby_tracks"

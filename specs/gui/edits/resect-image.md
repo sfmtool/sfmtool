@@ -3,8 +3,8 @@
 An action of the image menu that re-estimates one image's pose against the rest
 of its reconstruction and installs the answer as that reconstruction's next
 **version**, which an undo steps back out of. Its 2D-3D correspondences are the
-reconstruction's tracks and, beside them, the clusters of the node's
-cluster-patches index file, each cluster used as a track of its own. On an
+reconstruction's tracks and, beside them, the clusters of the
+workspace's cluster patches of its images, each cluster used as a track of its own. On an
 image with no pose, such as one Add Images added
 ([add-images.md](add-images.md)), the same action gives the image its first
 pose (§ "An unposed target").
@@ -16,8 +16,8 @@ set.
 
 Related specs: [../scene-graph.md](../scene-graph.md) (nodes, context
 menus, `Align to…` as the template for a per-node action),
-[../index-files.md](../index-files.md) (the cluster-patches file and its
-none / current / stale state),
+[../index-files.md](../index-files.md) (the cluster-patches file and how
+it is found),
 [../../core/geometry/batch-resection.md](../../core/geometry/batch-resection.md)
 (`resect_images_batch`, the registration primitive whose consensus floor,
 refinement schedule and 3 px bound the finite path shares),
@@ -54,27 +54,26 @@ strip and on a camera frustum in the 3D view
 reconstruction is the source node; the image is the target. Over MCP the same
 step is `resect_camera_image` ([../mcp-server.md](../mcp-server.md)).
 
-The action needs the node's **current** cluster-patches file
-(`<stem>-cluster-patches.matches`, [../index-files.md](../index-files.md)). The
-entry is greyed out, with a hover explanation, for the first of these that
+The action needs the cluster patches that the workspace has of the node's images
+([../index-files.md](../index-files.md)). The entry is greyed out, with a hover explanation, for the first of these that
 holds:
 
 1. the source has fewer than three posed images other than this one;
-2. the node's cluster-patches file is missing (state `none`) or out of date
-   (state `stale`). The explanation names the state, gives the stale file's own
-   reason, and ends with what makes a current file, the first step of the
+2. the workspace has no cluster patches of the node's images. The explanation is
+   *"Resect Image reads the cluster patches, and the workspace has none of the images of
+   ‹label›."* and ends with what makes them, the first step of the
    chain still missing ([../index-files.md](../index-files.md) § "Naming the
-   first missing step"): that a node with no path on disk has to be saved
-   first; `Build SIFT Files` and then `Build Index Files` on a node none of
+   first missing step"): `Build SIFT Files` and then `Build Index Files` on a node none of
    whose images has a `.sift` file, or why its `.sift` files cannot be built;
    and otherwise the Index Files entry under its present name (`Build Index
-   Files` or `Rebuild Index Files`).
+   Files` or `Rebuild Index Files`). Where the look for the file failed, as on one that
+   does not read, the explanation is that failure, naming the file.
 
 An unposed image is not greyed: the action is how it gets a pose. The step and
 the MCP tool refuse with the same sentence
 (`AppState::resect_image_refusal` in
-[image_menu.rs](../../../crates/sfm-explorer/src/image_menu.rs)). A missing or
-stale file is never replaced by the tracks alone: the rule is the same for every
+[image_menu.rs](../../../crates/sfm-explorer/src/image_menu.rs)). Missing
+cluster patches are never replaced by the tracks alone: the rule is the same for every
 node, whether its observations carry feature indexes or embedded patches.
 
 ---
@@ -85,7 +84,7 @@ Everything below `## Invocation` lives in `sfmtool-core` as one function,
 `geometry::resect_images` in
 [resect_images.rs](../../../crates/sfmtool-core/src/geometry/resect_images.rs); the
 GUI wraps it in [resect.rs](../../../crates/sfm-explorer/src/resect.rs), which adds
-the refusal for a missing or stale file, the version and the status line. The
+the refusal for missing cluster patches, the version and the status line. The
 same function is what an offline caller uses, with as many targets as it wants
 to hold out, through the `sfmtool.geometry.resect_images` binding. Every ray it
 casts and every pixel it projects to, for a target or a held-out image, goes
@@ -105,8 +104,10 @@ pub fn resect_images(
     options: &ResectImageOptions,
 ) -> Result<ResectedImages, ResectImageError>;
 
-// The viewer's call: one image, the node's cluster-patches file.
-let data = sfmtool_matches_format::read_matches(&cluster_patches_path)?;
+// The viewer's call: one image, the workspace's cluster patches.
+let Ok(data) = cache.cluster_patches(&recon, progress)? else {
+    return refuse();
+};
 let (next, report) = resect_image_in_place(
     &recon,
     image,
@@ -279,9 +280,9 @@ version is a whole new base with an empty overlay.
 
 The viewer's wrapper is `AppState::resect_image` in
 [state/edits.rs](../../../crates/sfm-explorer/src/state/edits.rs), which
-re-derives the node's index-file states, refuses with
+looks for the node's index files, refuses with
 `AppState::resect_image_refusal` when the entry would be greyed, reads the
-cluster-patches file, materialises the current value when its overlay is not
+cluster patches, materialises the current value when its overlay is not
 empty, runs the core function over it with `TracksAndClusters`, and pushes the
 result with the row map `RowMap::by_scan` reads
 off that call's input and output: the resection may drop a point it can neither
@@ -535,9 +536,10 @@ points the target set observes (hundreds to a few thousand rows for one
 target). The finite path scores each of at most 2000 minimal samples against
 every pair of its target, and the targets run in parallel. The viewer's
 single-target action runs synchronously in tens of milliseconds on the
-reconstructions the viewer targets. It reads the cluster-patches file on every
-run, as *Create Track Here* does, so the file on disk is always the one used;
-the read is its own row (`read cluster patches`) in the entry's timing. The
+reconstructions the viewer targets. It asks the workspace cache for the cluster patches on every
+run, as *Create Track Here* does. The cache keeps the last file it read and reads it
+again only when it has changed, so the file on disk is always the one used;
+the request is its own row (`read cluster patches`) in the entry's timing. The
 cluster pass is one walk over the file's members, one triangulation per
 cluster that passes the member rules, and one reprojection per non-target
 member of each cluster that triangulates. The current value is materialised first
@@ -627,20 +629,21 @@ estimate moving that image alone while the value it came from stands.
 Explorer (`sfm-explorer` lib tests, headless egui):
 
 - The entry is on image rows and not on the reconstruction row, reports the
-  image it was chosen on, and is greyed for too few posed images and a missing
-  or stale cluster-patches file, with the refusal as its hover text; it is live
-  on an embedded-patches node with a current file, and on an unposed image
-  with one. The
+  image it was chosen on, and is greyed for too few posed images and for
+  cluster patches that are missing or do not read, with the refusal as its hover text; it
+  is live on an embedded-patches node with cluster patches, and on an unposed image
+  with them. The
   Image Browser strip's copy of the menu is compared with the tree's
   (`image_menu/tests.rs`).
-- The refusal names the file's state and the build entry, or tells an unsaved
-  node to save first; an image's own reason comes first, and an unposed image
+- The refusal says there are none and names the build entry; the step looks for itself,
+  so a file deleted, damaged or of features since extracted again is refused though the
+  entry was live; an image's own reason comes first, and an unposed image
   does not count itself among the posed (`resect/tests.rs`).
 - The version pushed and its new base, the image set standing still, the pose
   recovered from a perturbation, one Action Log entry naming the image, the
   source split and the serials, an undo putting the pose and the selection
   back, and the refusals -- one the call could not attempt, one the estimate
-  declined, and a missing or stale file -- pushing no version and logging a
+  declined, and missing cluster patches -- pushing no version and logging a
   failure. An unposed image with no observations is registered near its true
   pose with no point moved, its Action Log row says `registered`, and an undo
   takes the pose away. Over MCP, `resect_camera_image` without a file is

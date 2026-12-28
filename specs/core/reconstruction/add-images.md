@@ -246,10 +246,9 @@ photograph's size** (`CameraSize`); or it names no camera and the rule finds
 A SIFT index is of the images that have a `.sift` file when it is built
 ([../../gui/sift-index.md § The key](../../gui/sift-index.md#the-key)). Adding an
 image that has one gives the node another key, so it has no index until one is
-built, and an undo finds the one before again. The cluster patches list the node's
-images row for row and are stale after an image is added
-([../../gui/index-files.md § When the cluster patches are
-stale](../../gui/index-files.md#when-the-cluster-patches-are-stale)).
+built, and an undo finds the one before again. So it is for the cluster patches, whose
+key holds the index's
+([../../gui/index-files.md](../../gui/index-files.md#the-key-of-the-cluster-patches)).
 
 ## Testing
 

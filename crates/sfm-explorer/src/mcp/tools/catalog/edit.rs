@@ -874,10 +874,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           it, and install the answer as the reconstruction's next version; a \
                           camera image with no pose is given one. The \
                           correspondences are the reconstruction's tracks and the clusters of \
-                          its cluster patches file, so that file must be current; a missing or \
-                          stale one is refused with the reason, and build_index_files makes \
-                          it, after build_sift_files when no image of the node has a .sift \
-                          file. A bulk edit: the points the image observes are re-triangulated \
+                          the workspace's cluster patches of its images. A workspace that has \
+                          none is refused, and build_index_files makes them, after \
+                          build_sift_files when no image of the node has a .sift file. A bulk edit: the points the image observes are re-triangulated \
                           and the surviving ones are renumbered, while the image set stays \
                           put. A refused estimate pushes no version.",
             kind: Write,
@@ -1028,9 +1027,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           images in the same version, each in its place. The reply's \
                           images_moved counts the images that took a new index. Refused for a \
                           rig reconstruction and for one whose images are in that order \
-                          already. The node keeps its SIFT index. Its cluster patches list the \
-                          images in the old order, so they read stale until built again. Undo \
-                          puts the old order back.",
+                          already. The node keeps its index files. Undo puts the old order \
+                          back.",
             kind: Write,
             category: ToolCategory::Editing,
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
