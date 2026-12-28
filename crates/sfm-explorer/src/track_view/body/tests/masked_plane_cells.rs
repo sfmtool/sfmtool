@@ -16,6 +16,7 @@ use super::super::{BodyMode, TrackBody};
 use super::{at_pointer, painted, row_y, run_frame};
 use crate::bench::geometry::PatchEdit;
 use crate::bench::masked_plane_states::{CellRow, MaskedPlaneCells};
+use crate::click::RowClick;
 use crate::normal_step::NormalStep;
 use crate::state::AppState;
 
@@ -355,6 +356,13 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_in_the_heights_column() {
     assert!(
         !over_patch.iter().any(|t| t.contains("Cells:")),
         "the Patch tile's hover view has a bullet for the cells: {over_patch:?}"
+    );
+    // The cell's hover region takes no click: a click there is the row's.
+    let clicked = at_pointer(&mut panel, &ctx, &state, in_cell(heights_x), true);
+    assert_eq!(
+        clicked.pick_row.map(|pick| (pick.observation, pick.click)),
+        Some((hovered, RowClick::Select)),
+        "a click on the Heights cell did not pick the row"
     );
 
     // Viewed mode draws none: with the item no longer focused the panel

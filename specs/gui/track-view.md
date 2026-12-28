@@ -2048,6 +2048,7 @@ that is not there prints a bare `-`, with no unit.
 |---|---|---|
 | Crop | the photograph around the observation's parallelogram, with the parallelogram over it; hovering it shows it in context, with the patch's two axes in pixels | the photograph around the patch's outline as Image Detail draws it, with the outline over it; hovering it shows it in context, with the projection and the patch's two axes in pixels |
 | Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection; with *Colour Correction* ticked, in the reference photograph's colours where the row's image is calibrated, as rendered on the reference's own row, and marked `not calibrated` where the row's image is not calibrated (§ "Colour Correction") |
+| Heights (Edited) | the empty frame: no *Masked Plane Normal* runs on a cluster | the cells the track's last *Masked Plane Normal* read, each where this photograph shows it, on the table's faint ground; hovering a cell that holds marks shows them over the tile's hover view; the empty frame on a row that draws none (§ "The masked-plane cells") |
 | Keep (Edited) | a switch, on for `in` and off for `out`, then a pushpin, solid on a verdict set by hand and a faint outline otherwise; each takes clicks over the whole height of the row; the cell is tinted by what the bars propose | same |
 | Verdict (Viewed) | absent: a cluster has no Viewed mode | `in` or `out`, the verdict the read-only bars give the row, with the number of bars an `out` row fails in brackets (`out (2)`), in a cell tinted green or red by it; `-` untinted where nothing has measured the row, or on the pinned reference row the bars cannot judge until the bitmap is rendered again |
 | Img | the image's index; hovering it shows the file name whole, as hovering *Name* does | the same |
@@ -3213,7 +3214,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   its *Heights* cell, the reference's each as far from the middle of its
   picture as its cell's centre is from the middle of the read square;
   hovering a row's *Heights* cell shows the tile's hover view with the
-  cells' bullet, and hovering its *Patch* tile shows that view without it; in
+  cells' bullet, hovering its *Patch* tile shows that view without it, and a
+  click on the *Heights* cell picks the row; in
   Viewed mode, with the item no longer
   focused, there is no *Heights* heading and no marks; after one sighting is
   moved that row alone draws none, and its empty cell has no hover view; and
