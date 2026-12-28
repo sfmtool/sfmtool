@@ -357,7 +357,7 @@ impl TermView {
 
     /// The accessible name of `observation`'s mark, for the image `image`
     /// named `name`: it states what the mark's hover does.
-    fn mark_name(&self, observation: usize, image: usize, name: &str) -> String {
+    pub(super) fn mark_name(&self, observation: usize, image: usize, name: &str) -> String {
         let angle = self.viewing_angle_deg(observation).unwrap_or(f64::NAN);
         let mut text = format!("View direction of image {image} {name}: {angle:.1}\u{b0}");
         if let Some(stops) = self.prediction(observation) {
