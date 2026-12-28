@@ -593,20 +593,19 @@ rewritten for this change.
 **Decided: one rule, and that rule made more liberal.** A vertex's image and
 pixel are read as a 3D position by the rule that reads a measurement
 endpoint's, and that one rule is to be made more liberal, for a measurement
-endpoint and a vertex alike. The maintainer: "Let's change it so it's the
-same rule as the measurement endpoint's, but make that rule emore liberal".
-What more liberal means is the maintainer's earlier direction, which stands
-with its details open: "For these vertexes, we'll
-likely need to be a bit more liberal about how we map the image-and-pixel
-data to a 3D position. Currently I believe we're very strict about that.
-We'll want to look at the nearest keypoint(s) on the image in question, and
-extend their square or surface by a few texels, extrapolating to get the 3D
-point." This section says how strict the rule is today, why that does not
-suit a place on an edge, what the change to the rule would be, and what it
-changes for measurements. The
-file stores a vertex's image and pixel only (§ 1, § 3). The position is a
-reading taken against the reconstruction as it stands and taken again after
-every edit, as an endpoint's is.
+endpoint and a vertex alike. The maintainer: "Let's change it so it's the same
+rule as the measurement endpoint's, but make that rule emore liberal". What
+more liberal means is the maintainer's earlier direction, which stands with
+its details open: "For these vertexes, we'll likely need to be a bit more
+liberal about how we map the image-and-pixel data to a 3D position. Currently
+I believe we're very strict about that. We'll want to look at the nearest
+keypoint(s) on the image in question, and extend their square or surface by a
+few texels, extrapolating to get the 3D point." This section says how strict
+the rule is today, why that does not suit a place on an edge, what the change
+to the rule would be, and what it changes for measurements. The file stores a
+vertex's image and pixel only (§ 1, § 3). The position is a reading taken
+against the reconstruction as it stands and taken again after every edit, as
+an endpoint's is.
 
 The rule is built, and this draft changes neither its code nor its spec.
 "What it would change in the standing specs" below names the sections the
@@ -690,11 +689,11 @@ measurement's endpoint and an edge's vertex:
    reason the rule reads the point's own patch today.
 4. Past the allowed extension the rule refuses, with a reason.
 
-For a flat square the extension is the patch's plane, and the system the
-rule already solves gives `(s, t)` for any pixel whose ray meets
-that plane in front of the camera; only the test on `|s|` and `|t|` changes.
-The square of a point at infinity is a set of directions met by the same
-system, so it extends by the same test, and its answer stays a direction.
+For a flat square the extension is the patch's plane, and the system the rule
+already solves gives `(s, t)` for any pixel whose ray meets that plane in
+front of the camera; only the test on `|s|` and `|t|` changes. The square of a
+point at infinity is a set of directions met by the same system, so it extends
+by the same test, and its answer stays a direction.
 
 The steps are stated for one surface. At a cliff a far surface's square can
 hold the pixel where the near surface's square ends just short of it (§ 3),
@@ -795,7 +794,7 @@ is open.
 
 **Whether a measurement says that an endpoint was extrapolated.** The rule's
 answer would carry it ("What the rule reports" below), so no reader has to
-infer it from `(s, t)`. Whether Measurement View's resolution block, the
+infer it from `(s, t)`. Whether Measurement View's endpoint blocks, the
 measurement scale's report and the measurement tools show it, and whether an
 extrapolated endpoint is drawn differently in Image Detail and the 3D view,
 is open.
@@ -811,15 +810,14 @@ is open.
 | Patch half-extents | a share of the patch's size, the unit `(s, t)` is already in | none in code; `k` texels is `2k / R` half-extents, so the two are one setting where `R` is known |
 | Photograph pixels | how far the person's click is from the square as drawn | depends on the view: the same extension is more scene on a patch seen obliquely or from afar |
 
-Recommended: state the limit in the patch's own coordinates, as a setting
-of the rule, and give its default in texels where the reconstruction has
-a patch resolution. The plane is extrapolated in the patch's frame, so the
-error of the extrapolation grows with the distance in that frame and not
-with the distance in the photograph. A limit of `0` is the rule as it is
-today. The default's value is open; nothing
-measured sets it. Beyond the limit the rule refuses and reports the
-nearest observation and how far past its border the pixel is, so a caller
-can say how much further it would have had to reach.
+Recommended: state the limit in the patch's own coordinates, as a setting of
+the rule, and give its default in texels where the reconstruction has a patch
+resolution. The plane is extrapolated in the patch's frame, so the error of
+the extrapolation grows with the distance in that frame and not with the
+distance in the photograph. A limit of `0` is the rule as it is today. The
+default's value is open; nothing measured sets it. Beyond the limit the rule
+refuses and reports the nearest observation and how far past its border the
+pixel is, so a caller can say how much further it would have had to reach.
 
 **What "nearest" is measured in, and whether one observation answers.**
 
@@ -907,23 +905,22 @@ nothing silently and keeps the disagreement visible.
 
 *At a cliff* the vertex is on the border of the near surface, the one that
 ends. A reader of the edge would take only candidates of that surface, and
-not the far surface's, though they may lie as close in the
-photograph, and though one of them may hold the pixel where no near square
-does. To know which is which it has what the rule gives each candidate
-today: its `depth` along the pixel's ray, and the front layer,
-the candidates within `layer_depth_factor` times the nearest candidate's
-patch half-size of the nearest depth
+not the far surface's, though they may lie as close in the photograph, and
+though one of them may hold the pixel where no near square does. To know
+which is which it has what the rule gives each candidate today: its `depth`
+along the pixel's ray, and the front layer, the candidates within
+`layer_depth_factor` times the nearest candidate's patch half-size of the
+nearest depth
 ([core/reconstruction/measurement-endpoint.md § "Occlusion at an edge"](../core/reconstruction/measurement-endpoint.md#occlusion-at-an-edge)).
 For an extended square the depth is that of the ray's meeting with the
 extended plane. Taking the front layer among all the candidates, extended
-ones included, gives
-the near surface without knowing which side of the polyline it is on. It
-fails where the near surface has no observation near the vertex in this
-image, since the far surface's candidates are then the front layer. The
-question of § 2, whether a cliff says which side is the near surface, bears
-on this: with a stored side the reader takes only candidates whose
-keypoints lie on that side of the polyline, and can report that there is
-none. Whether depth alone is enough is open.
+ones included, gives the near surface without knowing which side of the
+polyline it is on. It fails where the near surface has no observation near
+the vertex in this image, since the far surface's candidates are then the
+front layer. The question of § 2, whether a cliff says which side is the
+near surface, bears on this: with a stored side the reader takes only
+candidates whose keypoints lie on that side of the polyline, and can report
+that there is none. Whether depth alone is enough is open.
 
 **Open: the rule's own pick where a far square holds the pixel.** A
 measurement endpoint placed on a rim meets the cliff's case with no type to
@@ -953,15 +950,14 @@ open question on that reader.
 
 #### What the rule reports, its names and its readers
 
-**What the rule reports.** So that a reader can tell an extrapolated
-position from one inside a square, each candidate carries what it carries
-today, the point and the observation, `(s, t)`, the position, the depth and
-its standing, and in addition: how far past the border it went, in the
-unit of the limit, `0` inside a square, with `(s, t)` outside `[−1, 1]`
-where it is extended; and whether a measured surface was continued and by
-which rule. A refusal for a pixel past the limit names the
-nearest observation and its distance past the border. A crease's two
-answers are two of the candidates.
+**What the rule reports.** So that a reader can tell an extrapolated position
+from one inside a square, each candidate carries what it carries today, the
+point and the observation, `(s, t)`, the position, the depth and its standing,
+and in addition: how far past the border it went, in the unit of the limit,
+`0` inside a square, with `(s, t)` outside `[−1, 1]` where it is extended; and
+whether a measured surface was continued and by which rule. A refusal for a
+pixel past the limit names the nearest observation and its distance past the
+border. A crease's two answers are two of the candidates.
 
 **Names.** None is proposed. The limit would be a field of
 `MeasurementEndpointOptions`, and the new parts of a candidate and of the
