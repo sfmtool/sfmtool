@@ -2574,6 +2574,7 @@ fn the_additions_atlas_is_one_of_the_atlases_the_frame_writes_uniforms_for() {
         0.0,
         1.0,
         0.1,
+        false,
         1.0,
         false,
     );
@@ -2771,6 +2772,8 @@ fn patch_liveness_marks_the_slots_of_deleted_points() {
         height_max: 0.0,
         measured: 0,
         _pad0: 0,
+        view_direction_term: [0.0; 4],
+        view_direction_bounds: [0.0; 2],
     };
     let instances = [instance(40), instance(41), instance(42)];
     let deleted: std::collections::HashSet<u32> = [3, 40].into_iter().collect();
@@ -4377,6 +4380,7 @@ fn the_hidden_outline_pass_waits_for_a_drawn_surfel_to_be_highlighted() {
             0.0,
             1.0,
             0.0,
+            false,
             1.0,
             false,
         );
@@ -4665,3 +4669,4 @@ fn the_patches_style_alone_marches_the_measured_surfaces() {
 // ── the patch atlas in the common colour space ─────────────────────────
 
 mod patch_colour;
+mod patch_view_direction;

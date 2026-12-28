@@ -675,6 +675,13 @@ pub(crate) struct AppState {
     /// `specs/gui/patch-rendering.md` § "Colour Correction".
     pub(crate) patch_colour_correction: bool,
 
+    /// The HUD's *View Direction* box: draw each patch at the brightness its
+    /// point's view-direction term gives for the direction the 3D camera sees
+    /// it from, rather than the one its bitmap holds. Off by default, since it
+    /// draws a prediction in place of the stored colours. See
+    /// `specs/gui/patch-rendering.md` § "View Direction".
+    pub(crate) patch_view_direction: bool,
+
     /// Every action taken in this session, by whoever took it.
     ///
     /// A field of the state rather than a panel's own, so that every method
@@ -1169,6 +1176,7 @@ impl AppState {
             patch_size_log2: 0.0,
             patch_alpha_cutoff: 0.0,
             patch_colour_correction: false,
+            patch_view_direction: false,
             action_log: ActionLog::new(),
             point_size_log2: 0.0,
             show_points_at_infinity: true,

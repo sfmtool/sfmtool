@@ -23,6 +23,7 @@ pub(super) use overlay::{
     MASK_UNDER_BRUSH,
 };
 mod patch_colour;
+mod patch_view_direction;
 pub(super) use patch_colour::ColouredThrough;
 mod patches;
 pub(crate) use patches::marched_codes;

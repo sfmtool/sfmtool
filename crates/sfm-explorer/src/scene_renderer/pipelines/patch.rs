@@ -197,6 +197,16 @@ pub(in crate::scene_renderer) fn create(device: &wgpu::Device) -> PatchPipelineR
                     offset: 56,
                     shader_location: 12, // measured
                 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 64,
+                    shader_location: 13, // view_direction_term
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x2,
+                    offset: 80,
+                    shader_location: 14, // view_direction_bounds
+                },
             ],
         }),
         // Slot 2: per-patch liveness (per-instance), the deleted mask's
@@ -384,3 +394,6 @@ mod tests;
 
 #[cfg(test)]
 mod march_tests;
+
+#[cfg(test)]
+mod view_direction_tests;

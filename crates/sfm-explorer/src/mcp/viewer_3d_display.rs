@@ -239,6 +239,15 @@ fn description(field: Field) -> &'static str {
              photograph, is drawn as stored, and so is every patch of a reconstruction with no \
              calibrated image. Only the drawing changes."
         }
+        Field::PatchViewDirection => {
+            "Draw each patch at the brightness its point's view-direction term predicts for the \
+             direction the 3D camera sees it from, held within the range the term takes over the \
+             point's own calibrated photographs and its reference photograph (View Direction). \
+             Off by default. A patch is unchanged from its reference photograph's direction, and \
+             from every direction where its point has no term or its bitmap is not the render of \
+             one photograph. With it on, two screenshots from different positions differ in \
+             brightness as well as in viewpoint. Only the drawing changes."
+        }
         Field::MaintainZUp => {
             "Turn the view back to +Z up whenever it is not looking through a camera (Maintain \
              Z-up). Turning it on eases a rolled view back to level over the next frames."

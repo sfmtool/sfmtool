@@ -613,6 +613,7 @@ fn get_viewer_3d_display_returns_the_defaults() {
     assert_eq!(document["show_fps"], true);
     assert_eq!(document["show_mcp_status_line"], true);
     assert_eq!(document["patch_colour_correction"], false);
+    assert_eq!(document["patch_view_direction"], false);
 }
 
 /// `patch_colour_correction` goes over the wire and back, writes the state the
@@ -647,6 +648,29 @@ fn patch_colour_correction_goes_over_the_wire_and_back() {
     );
     assert_eq!(reply["patch_colour_correction"], false);
     assert!(!state.patch_colour_correction);
+}
+
+/// `patch_view_direction` goes over the wire and back, writes the state the
+/// frame hands the renderer and no other box's, and records the HUD box's
+/// words.
+#[test]
+fn patch_view_direction_goes_over_the_wire_and_back() {
+    let (mut state, mut viewer) = two_reconstructions();
+    for (on, text) in [(true, "View Direction on"), (false, "View Direction off")] {
+        let reply = set_viewer_3d(
+            &mut state,
+            &mut viewer,
+            json!({ "patch_view_direction": on }),
+        );
+        assert_eq!(reply["patch_view_direction"], on);
+        assert_eq!(reply["patch_colour_correction"], false);
+        assert_eq!(state.patch_view_direction, on);
+        let read = viewer_3d_display(&mut state, &mut viewer);
+        assert_eq!(read["patch_view_direction"], on);
+        let entries = state.action_log.entries();
+        let newest = entries.rev().find(|e| e.kind == Kind::Display);
+        assert_eq!(newest.map(|e| e.text.as_str()), Some(text));
+    }
 }
 
 /// `show_mcp_status_line` goes over the wire and back, and off it empties the
@@ -1055,6 +1079,7 @@ fn every_viewer_3d_display_field_records_the_hud_s_words() {
             "Patch size 1.0",
             "Patch edge cutoff 1.00",
             "Colour Correction off",
+            "View Direction off",
             "Maintain Z-up off",
             "EDL width 1.0",
             "Frustum size 1.00",

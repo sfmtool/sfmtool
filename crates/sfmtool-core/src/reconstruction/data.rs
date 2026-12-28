@@ -91,8 +91,9 @@ pub use readings::{
 pub use sfmtool_sfmr_format::patch_frame_is_stored;
 pub use sift_keypoints::SiftKeypointFill;
 pub use view_direction_terms::{
-    carry_view_direction_term, view_direction_term_range_stops, view_direction_term_size_stops,
-    view_direction_term_values, ViewDirectionTermValue,
+    carry_view_direction_term, view_direction_term_bounds, view_direction_term_range_stops,
+    view_direction_term_size_stops, view_direction_term_values, ViewDirectionTermBounds,
+    ViewDirectionTermValue,
 };
 
 // Re-exported at the old path: `analysis::infinity::discover` imports it as

@@ -1,4 +1,4 @@
-# The Colour Model Panel's Residuals Section, and the Colour Model in Track View and the 3D View
+# The Colour Model Panel's Residuals Section, and the Colour Model in Track View
 
 **Status:** Draft. The panel, its Images, Cameras and Points sections, the Scene
 tree's row, `get_colour_model` and `get_colour_records` are built and described
@@ -6,9 +6,11 @@ in [gui/colour-model-panel.md](../gui/colour-model-panel.md), and the size and
 the range of a point's view-direction term, as two Track Table columns and in
 `get_point`, in
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms)
-and [gui/track-table.md](../gui/track-table.md). Nothing proposed here is built.
-The colour model, its calibration and its storage are, and so are
-the *Colour Correction* boxes of Track View and of the 3D view's HUD.
+and [gui/track-table.md](../gui/track-table.md), and the 3D view's *View
+Direction* box in
+[gui/patch-rendering.md](../gui/patch-rendering.md#view-direction). Nothing
+proposed here is built. The colour model, its calibration and its storage are,
+and so are the *Colour Correction* boxes of Track View and of the 3D view's HUD.
 
 Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
 the panel shows the images' records, the cameras' curves and the sizes of the
@@ -19,7 +21,6 @@ points' terms only and links this draft. If built, it also changes
 [gui/cross-panel-hover.md](../gui/cross-panel-hover.md),
 [gui/background-tasks.md](../gui/background-tasks.md),
 [gui/patch-rendering.md](../gui/patch-rendering.md),
-[gui/viewport-hud.md](../gui/viewport-hud.md),
 [gui/mcp-server.md](../gui/mcp-server.md) and
 [core/analysis/track-table.md](../core/analysis/track-table.md).
 
@@ -35,9 +36,8 @@ Model panel, with a histogram of the sizes of the points' terms. A person cannot
 see in which directions a point's term brightens it, or how one view of a point
 compares with what the model predicts for it.
 
-This draft proposes one more section for that panel, three additions to
-Track View for the point it shows, and a display setting of the 3D view that
-brightens or darkens each patch by its view-direction term as the user orbits.
+This draft proposes one more section for that panel and three additions to
+Track View for the point it shows.
 
 ## What is stored and what has to be computed
 
@@ -229,185 +229,27 @@ directions in front of the patch, seen along its normal.
 
 ## The 3D view
 
-This draft proposes that the 3D view can draw each patch at the brightness its
-point's view-direction term gives for the viewer's own position, so that the
-patches brighten and darken as the user orbits. It needs only the stored
-coefficients, the cameras' positions and the position of the 3D camera's eye:
-no photograph and no residual.
+The HUD's *View Direction* box is built, and described in
+[gui/patch-rendering.md § View Direction](../gui/patch-rendering.md#view-direction).
+Two things about it are not.
 
-**What is drawn.** The light of every texel of the patch is multiplied by one
-gain, the same for the three channels:
-
-```
-d_eye = unit direction from the patch centre to the 3D camera's eye
-d_ref = unit direction from the patch centre to the reference photograph's camera centre
-lo, hi = the smallest and largest b · d_j over the point's calibrated views and d_ref
-gain  = 2^( clamp(b · d_eye, lo, hi) − b · d_ref )
-```
-
-`b · d` is the term as
-[the format defines it](../formats/sfmr-file-format.md#the-view-direction-term):
-`b_u d_u + b_v d_v + b_n d_n`, in stops, with the direction taken along the
-patch's unit `u`, unit `v` and outward normal. It applies to both ways a patch
-is drawn, the flat square (`fs_main` in
-[patch.wgsl](../../crates/sfm-explorer/src/shaders/patch.wgsl)) and the
-ray-marched patch surface (`fs_surface`). Both take the direction from the
-patch centre, as the fit did, and not from the texel. The gain multiplies the
-texel before the node's tint and the patch opacity. It does not touch the
-outline, the eraser brush's reds, the depth or the pick id. Only the drawing
-changes.
-
-**The gain is 1 at the reference photograph's direction.** The stored bitmap is
-the render of the point's reference observation, in that photograph's own
-colours, with no view-direction term applied
-([patch-rendering.md § Colour Correction](../gui/patch-rendering.md#colour-correction)),
-so it already holds the brightness seen from `d_ref`. With the eye at that
-camera's centre, or anywhere on the line from the patch through it, the patch
-is drawn as it is without the gain. The HUD's *Colour Correction* takes out the
-photograph's exposure, colour balance and vignetting and not the direction, so
-the zero is the same with it on. The gain does not need the reference
-photograph to be calibrated, since its exposure multiplies every texel of the
-bitmap alike and is in no direction.
-
-**How far the gain can go.** `b · d` is linear in a unit direction, so without
-the clamp its change from the reference is at most the length of `d_eye −
-d_ref` times the size of the term, and so at most twice the size. That can be
-large: on `seattle_backyard` one coefficient has a standard deviation of 0.98
-stops between points
-([colour-model.md § The view-direction terms in the fit](../core/reconstruction/colour-model.md#the-view-direction-terms-in-the-fit)),
-so a term of 0.98 on each of the three axes has a size of 1.7. It could change
-a patch surface seen from behind by 3.4 stops, a factor of ten, and a flat
-square, which is seen only from in front, by 3.1, at a direction no photograph
-was taken from. The term says nothing of such directions. The clamp therefore
-holds the term within the values it takes over the point's own views, whose
-width is the term's *range over the views*
-([colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)),
-as the vignetting curve is held past its covered radius. It is read from each
-point's data and has no constant to choose. It limits the brightness and not the
-direction: a direction far from every view can still give a value inside the
-range, which nothing has checked.
-
-**Where nothing changes.** The gain is 1 for:
-
-- a point with no term, which includes every point at infinity;
-- a point whose reference observation is `-1`, since its bitmap is not the
-  render of one of its observations and there is no `d_ref`. *Colour
-  Correction* leaves the same patches as stored.
-
-**Directions behind the patch.** A flat square is not drawn from behind, apart
-from the outline of a highlighted one, so `d_n > 0` wherever its texels show. A
-patch surface is drawn from every side, since a steep part of it can face an
-eye that is behind the square; the same formula and the same clamp hold there.
-An eye exactly at the patch centre takes the normal as its direction.
-
-**The projection.** The 3D camera has a perspective projection and no
-orthographic one, so the direction is always the one to the eye. A change of
-the field of view changes no gain. Looking through a calibrated photograph's
-camera, each patch that photograph observes has the brightness its term
-predicts for that photograph's direction.
-
-**The control.** A check box *View Direction* after *Colour Correction* in the
-[HUD's Patches section](../gui/viewport-hud.md#sections), with the name of
-Track View's box for the same term. The two HUD boxes are independent, and with
-both on the gain multiplies the corrected texel. It is one entry of
-`viewer_3d::display::Field`, stored in `AppState::patch_view_direction`,
-recorded as `View Direction on` or `off`, and read and written over MCP as
-`patch_view_direction`. Like the other HUD settings it lasts for the session
-and is not saved. It is **off when the viewer starts**
-([decision 9](#decisions)): it draws a prediction in place of the stored
-colours, it changes how every patch with a term looks, and with it on two
-screenshots from different positions differ in brightness as well as in
-viewpoint. Where no point has a term the box stays
-enabled and changes nothing, as *Colour Correction* does with no calibrated
-image, and its hover text says so.
-
-**What is uploaded.** The shader has the frame's `u` and `v` half-vectors and
-the centre per patch, and the eye as `PatchUniforms::camera_pos`. It lacks the
-following:
-
-- **Per patch, six `f32`**: the three coefficients, `b · d_ref`, `lo` and `hi`,
-  all zero where the gain is 1. They join `PatchInstance`, which is 64 bytes
-  now, and add 24 bytes a patch, 2.4 MB at 100,000 patches. `d_ref` and the
-  `d_j` are computed on the CPU. `view_direction_term_values`
-  ([colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms))
-  gives the `b · d_j` by the calibration's own rule, one per observation, of
-  which `b · d_ref` is the reference observation's and `lo` and `hi` are the
-  smallest and the largest of a calibrated image, in one pass over the
-  observations of the points with a term. The surfel pipelines use 14 vertex
-  attributes of wgpu's default limit of 16, and these fill the two that are
-  left (a `Float32x4` and a `Float32x2`).
-- **Per frame, one flag** in `PatchUniforms`: the box.
-
-The vertex stage computes the gain, after the node's transform, and passes it
-flat to the fragment stage. The instances are uploaded whether or not the box
-is ticked, so ticking it and orbiting write nothing but the uniforms.
-
-A calibration, a drop of the model and any other bulk edit give the node a new
-base, and a new base rewrites its instances while it keeps the bitmap atlas
-where the bitmaps are the same
-([document-model.md § Change detection by identity](../gui/document-model.md#change-detection-by-identity)).
-So a changed term costs one instance buffer and no texel. A point edit rewrites
-only the overlay's additions, whose instances carry their own points' values.
-While a camera model proposal's preview moves a patch, `d_eye` is taken from
-the centre as drawn, and `b · d_ref`, `lo` and `hi` stay those of the stored
-position.
-
-**The points drawn as dots** keep their stored colour. A point's colour does
-not record the direction it was seen from, so there is no `d_ref` to measure
-from ([decision 11](#decisions)).
-
-**The other proposal for these patches.**
+**With the other proposal for these patches.**
 [view-direction-term-stored.md § Part A](view-direction-term-stored.md#part-a-reading-the-stored-terms) proposes
 that *Colour Correction* bring each patch to the mean direction of its views,
-to make neighbouring patches match. That is a fixed direction and this is the
-eye's. If both are built, a patch that *Colour Correction* has brought to `d̄`
-takes `b · d̄` in place of `b · d_ref` here, so that the term is not counted
-twice.
+to make neighbouring patches match. That is a fixed direction and the box's is
+the eye's. If that is built, a patch that *Colour Correction* has brought to `d̄`
+takes `b · d̄` in place of `b · d_ref` in the box's gain, so that the term is
+not counted twice.
 
-### Linear light and stored levels
+### Linear light
 
-- **The file** holds the reference photograph's own 8-bit levels, as its camera
-  encoded them: the render samples the photograph and copies the sampled levels
-  (`bitmap_from_tile` in
-  [stored_bitmap.rs](../../crates/sfmtool-core/src/patch/stored_bitmap.rs)).
-  They are neither linear light nor corrected by the colour model.
-- **The renderer** holds them in an `Rgba8UnormSrgb` texture. A read applies
-  the plain sRGB decode, the shader works on the result, and the
-  `Rgba8UnormSrgb` colour target applies the sRGB encode. With *Colour
-  Correction* on, the texels are rewritten first, but encoded again through the
-  patch's own camera's response, so they are still levels as that camera stores
-  them.
-- **So the shader's value is** `E · w_k(m)`: the light `E` the camera recorded
-  times its [response](../core/reconstruction/colour-model.md#the-response) at
-  the pixel's brightest level `m`. `w_k` is 1 at and below level 128, and at
-  every level for a camera with no calibrated response.
-
-The displayed light therefore changes by exactly the gain. For a camera with no
-calibrated response, and wherever the texel's level is at most 128 both before
-and after, the result is also what the camera would have stored for light
-changed by the gain. Elsewhere it differs from that by the change of `log2 w_k
-= b_k q²` between the two levels. (`b_k` is the camera's response coefficient,
-not the point's term.) That difference is never more than `|log2 w_k|` at the
-covered level and, for a `b_k` below zero, always less than the gain. At the
-worst level, for the responses a calibration fits on copies of two ground
-truths, which hold none as checked in
-([colour-model.md § The held-out leftover](../core/reconstruction/colour-model.md#the-held-out-leftover)):
-
-| Camera | `b_k`, covered level | Gain ±0.3 stops | Gain ±1 stop | Limit for any gain |
-|---|---|---|---|---|
-| `dino_dog_toy` | −1.788, 236 | 0.19 stops | 0.59 stops | 1.29 stops |
-| `kerry_park` second, camera 0 | −4.488, 227 | 0.24 stops | 0.77 stops | 2.73 stops |
-
-With these cameras the shader changes a highlight by more than the camera would
-have. The worst case for one stop darker on `kerry_park` is a texel at level
-227: the camera would store 212 and the shader shows 167. For 0.3 stops darker
-it would store 223 and the shader shows 207. A gain that takes a channel past
-white is drawn white, as *Colour Correction* draws it.
+The gain multiplies the sRGB-decoded texel, which differs from what the
+patch's camera would have stored where that camera has a calibrated response
+([patch-rendering.md § Linear light and stored levels](../gui/patch-rendering.md#linear-light-and-stored-levels)).
 
 **Decided by the maintainer: this difference is accepted for now, and the
 viewport moves to plain sRGB when the colour model has a solved transfer
-function.** So the stored bitmap format does not change, and the gain is
-multiplied in the fragment shader on the sRGB-decoded texel.
+function.** So the stored bitmap format does not change.
 
 **Later, and not in this draft's build order.** Today's model has no full
 transfer function for a camera: it takes the sRGB curve as exact at and below
@@ -461,7 +303,6 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 | `get_bench_track` | Per observation, `colour_residual`: `null`, or `level_stops`, `chroma_stops`, their uncertainties and `stops_rgb` |
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
 | `find_points` | The residual's column. A query that names it while the cache has none is refused with a sentence naming `get_colour_residuals` |
-| `get_viewer_3d_display`, `set_viewer_3d_display` | `patch_view_direction`, a boolean: the 3D view's *View Direction* box |
 
 Each bin, mark and box is a named widget, so `get_widgets` lists it and `click`
 presses it. The two Track View settings are read and set that way, as *Colour
@@ -517,8 +358,7 @@ Each step is a pull request that is useful without the ones after it.
 3. The term's size and range as Track Table columns and in `get_point`, and the
    Points section. Built.
 4. The 3D view's *View Direction* box, with its HUD control and its
-   `patch_view_direction` field. It takes the term's values over the views from
-   step 3 and needs nothing else of the steps before it.
+   `patch_view_direction` field. Built.
 5. The picture of the term in Track View, its marks filled in one plain colour,
    and the *View Direction* box.
 6. The core residual function and its binding, the *Colour* column in Track
