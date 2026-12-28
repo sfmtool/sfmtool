@@ -262,15 +262,18 @@ fn a_step_that_can_have_no_features_fails_before_it_reads_a_photograph() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
-/// An index or cluster patches that are there and do not read fail each step that
-/// reads them, naming the file.
+/// Cluster patches, an index or a `.sift` file that is there and does not read
+/// fails each step that reads it, naming the file.
 #[test]
 fn a_step_fails_over_a_file_that_does_not_read() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, track) = searchable(dir.path());
     let patches = crate::cluster_patches::tests::patches_of(dir.path());
     let index = crate::sift_index::tests::index_of(dir.path());
-    for (path, steps) in [(patches, &STEPS[1..]), (index, &STEPS[..])] {
+    let recon = state.node(id).expect("loaded").recon();
+    let features = recon.sift_path_for_image(3);
+    let all = &STEPS[..];
+    for (path, steps) in [(patches, &STEPS[1..]), (index, all), (features, all)] {
         let kept = std::fs::read(&path).unwrap();
         std::fs::write(&path, b"no archive").unwrap();
         for &step in steps {

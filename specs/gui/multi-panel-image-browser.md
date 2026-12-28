@@ -1501,11 +1501,10 @@ with), while a background task holds the node, on an image with no pose (a
 non-finite rotation or translation), and on a node whose observations are
 `.sift` features, since the commit it ends in writes keypoints inline and only
 an `embedded_patches` reconstruction stores them. The index files do not grey
-it: two of the cascade's four members read neither file, and a run they would
-have helped says so in its refusal ([`bench.md`](bench.md) § "Create Track
-Here"). It raises no panel, so the dock applies it where it reads the panel's
-response: the point the commit writes becomes the selection, which Track View
-already follows.
+it: a run builds those that are missing, and fails with the reason where it
+cannot have one ([`bench.md`](bench.md) § "Create Track Here"). It raises no
+panel, so the dock applies it where it reads the panel's response: the point the
+commit writes becomes the selection, which Track View already follows.
 
 `Find Nearby Tracks` sits directly below `Edit on Bench`. It too acts at the
 pixel the menu was opened at, and it is greyed with `Create Track Here`'s

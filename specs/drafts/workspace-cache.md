@@ -425,7 +425,7 @@ cache, which keeps the last file read and builds a missing one:
 | Step | Without the file |
 |------|------------------------|
 | *Resect Image* (`resect_camera_image` in MCP), the op in [`resect.rs`](../../crates/sfmtool-ops/src/resect.rs) | builds it |
-| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | builds it, and runs without this source where that fails |
+| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | builds it, and fails where it cannot |
 | *Find Nearby Tracks*, [`nearby_tracks.rs`](../../crates/sfm-explorer/src/bench/nearby_tracks.rs) | the same |
 
 All three map the file's images to the reconstruction's by name and skip a member
