@@ -191,9 +191,10 @@ or `Vignetting: not kept`, and `Response: calibrated, to stored level 236` or
 `Response: not calibrated`. A response has a stored status. A vignetting has
 none: it is not kept where it has no gain at any radius
 (`CameraVignetting::is_zero`), so a camera with no calibrated image reads the
-same as one whose vignetting a calibration did not keep. A curve that is not kept is the zero line of its plot, from −1 to 1 stop, with no
-rule. The covered radius or level the file may hold for such a camera is not
-shown, since no curve ends there; `get_colour_model` gives it.
+same as one whose vignetting a calibration did not keep. A curve that is not
+kept is the zero line of its plot, from −1 to 1 stop, with no rule. The covered
+radius or level the file may hold for such a camera is not shown, since no curve
+ends there; `get_colour_model` gives it.
 
 The hover text of the line says what the curve is, and for a curve that is kept
 its value at the covered radius in each channel, or at the covered level. The

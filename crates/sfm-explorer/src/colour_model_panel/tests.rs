@@ -866,10 +866,19 @@ fn only_the_cameras_on_screen_are_drawn() {
         node_with_cameras(&[Default::default(); 60]),
         vec2(700.0, 900.0),
     );
+    fixture.ctx.enable_accesskit();
+    // egui paints no text off the screen, so what is laid out is read off the
+    // widgets, which it reports wherever they are.
     let titles = |fixture: &mut Fixture| -> Vec<String> {
-        let mut texts = fixture.texts();
-        texts.retain(|text| text.starts_with("Camera #"));
-        texts
+        let (output, _) = fixture.output(Vec::new());
+        let update = output.platform_output.accesskit_update.as_ref();
+        let nodes = update.expect("AccessKit is on").nodes.iter();
+        let mut titles: Vec<String> = nodes
+            .filter_map(|(_, node)| node.label().map(str::to_string))
+            .filter(|label| label.starts_with("Camera #"))
+            .collect();
+        titles.sort_by_key(|title| title[8..].split(' ').next().unwrap().parse::<usize>().ok());
+        titles
     };
     let first = titles(&mut fixture);
     assert!(first[0].starts_with("Camera #0 "), "{first:?}");
