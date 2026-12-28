@@ -36,12 +36,13 @@ use crate::{DecodedNode, KdfError, KdfFile, KdfOpenOptions, KdfScalar, Verificat
 ///
 /// [`KdfError`] when the file cannot be checked at all: it cannot be read or
 /// holds a zstd frame that does not decode, whether a single-frame entry or
-/// one block of a corpus (`Io`), is not a ZIP archive or holds JSON that does
-/// not parse (`Zip`, `Json`), or needs more memory than the default limits
-/// allow (`ResourceLimit`); `Cancelled` when `progress` is cancelled.
+/// one block of a corpus (`IoPath`), is not a ZIP archive or holds JSON that
+/// does not parse (`Zip`, `Json`), or needs more memory than the default limits
+/// allow (`ResourceLimit`), the last three in the `InFile` that names the file;
+/// `Cancelled` when `progress` is cancelled.
 pub fn verify_kdf(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<String>), KdfError> {
     let checked = read_metadata_only(path)
-        .and_then(|metadata| stored_scalar_type(&metadata))
+        .and_then(|metadata| stored_scalar_type(&metadata).map_err(|e| e.in_file(path)))
         .and_then(|scalar| match scalar {
             StoredScalar::U8 => verify_kdf_counts::<u8>(path, KdfOpenOptions::default(), progress),
             StoredScalar::F32 => {
@@ -50,9 +51,16 @@ pub fn verify_kdf(path: &Path, progress: &Progress<'_>) -> Result<(bool, Vec<Str
         });
     match checked {
         Ok(_) => Ok((true, Vec::new())),
-        Err(
-            e @ (KdfError::InvalidFormat(_) | KdfError::ShapeMismatch(_) | KdfError::Integrity(_)),
-        ) => Ok((false, vec![e.to_string()])),
+        // The verdict is on the file the caller named, so the reason is given
+        // without the name, as the other formats' verifiers give theirs.
+        Err(KdfError::InFile { source, .. })
+            if matches!(
+                *source,
+                KdfError::InvalidFormat(_) | KdfError::ShapeMismatch(_) | KdfError::Integrity(_)
+            ) =>
+        {
+            Ok((false, vec![source.to_string()]))
+        }
         Err(e) => Err(e),
     }
 }
@@ -84,6 +92,15 @@ pub fn verify_kdf_counts<S: KdfScalar>(
     let [digests, structure] = progress.split([1.0, 1.0]);
     let file = KdfFile::<S>::open(path, options)?;
     file.verify_content(&digests)?;
+    check_forest(&file, &structure).map_err(|e| e.in_file(path))
+}
+
+/// Check that what the blocks of `file` decode to is a well-formed forest, the
+/// second half of [`verify_kdf_counts`], and count what was read.
+fn check_forest<S: KdfScalar>(
+    file: &KdfFile<S>,
+    structure: &Progress<'_>,
+) -> Result<Verification, KdfError> {
     let mut chunk_addresses = HashSet::new();
     let trees = file.tree_count() as u64;
     structure.count(0, Some(trees), "tree");
@@ -227,8 +244,13 @@ pub fn verify_sift_sources(
     progress: &Progress,
 ) -> Result<Verification, KdfError> {
     let file = KdfFile::<u8>::open(path, options)?;
+    // A check that fails here is about the `.kdf`, so its error names it; one
+    // of reading a `.sift` file names that file instead.
+    let in_kdf = |e: KdfError| e.in_file(path);
     let Some(table) = file.image_table() else {
-        return Err(KdfError::InvalidFormat("forest has no SIFT sources".into()));
+        return Err(in_kdf(KdfError::InvalidFormat(
+            "forest has no SIFT sources".into(),
+        )));
     };
     let workspace =
         resolve_workspace(path, file.metadata().workspace.as_ref().expect("validated"))?;
@@ -257,7 +279,7 @@ pub fn verify_sift_sources(
         let parent = image_name.parent().unwrap_or_else(|| Path::new(""));
         let base = image_name
             .file_name()
-            .ok_or_else(|| KdfError::InvalidFormat("image name has no basename".into()))?;
+            .ok_or_else(|| in_kdf(KdfError::InvalidFormat("image name has no basename".into())))?;
         let mut sift_name = base.to_os_string();
         sift_name.push(".sift");
         let sift_path = workspace.join(parent).join(prefix).join(sift_name);
@@ -275,17 +297,17 @@ pub fn verify_sift_sources(
         if tool != table.feature_tool_hashes[image_index as usize]
             || content != table.sift_content_hashes[image_index as usize]
         {
-            return Err(KdfError::Integrity(format!(
+            return Err(in_kdf(KdfError::Integrity(format!(
                 "SIFT identity mismatch for {}",
                 sift_path.display()
-            )));
+            ))));
         }
         let sift = sfmtool_sift_format::read_sift(&sift_path, &reading)?;
         for (id, image_feature) in members {
             if image_feature >= metadata.feature_count {
-                return Err(KdfError::InvalidFormat(
+                return Err(in_kdf(KdfError::InvalidFormat(
                     "origin image_feature_index out of range".into(),
-                ));
+                )));
             }
             let stored = file.vector_for_verify(id)?;
             if stored
@@ -295,9 +317,9 @@ pub fn verify_sift_sources(
                     .as_slice()
                     .expect("contiguous")
             {
-                return Err(KdfError::Integrity(format!(
+                return Err(in_kdf(KdfError::Integrity(format!(
                     "source descriptor differs for feature {id}"
-                )));
+                ))));
             }
             let position = sift.positions_xy.row(image_feature as usize);
             let feature = image_feature as usize;
@@ -319,9 +341,9 @@ pub fn verify_sift_sources(
                 .zip(expected.iter().flatten())
                 .any(|(stored, source)| stored.to_bits() != source.to_bits())
             {
-                return Err(KdfError::Integrity(format!(
+                return Err(in_kdf(KdfError::Integrity(format!(
                     "source feature geometry differs for feature {id}"
-                )));
+                ))));
             }
         }
         progress.count(done as u64 + 1, Some(total), "image");

@@ -29,7 +29,7 @@ const RED: egui::Color32 = egui::Color32::from_rgb(178, 24, 43);
 /// 16 samples cut into cells of 8, 4 apart, so the cells' centres are at
 /// `-1.5`, `0` and `1.5` half-extents and only the middle cell, 4, lies in
 /// the patch's own square. The classes and heights are the caller's.
-fn a_state(classes: [MaskedPlaneCellClass; 9], heights: [f64; 9]) -> MaskedPlaneState {
+pub(super) fn a_state(classes: [MaskedPlaneCellClass; 9], heights: [f64; 9]) -> MaskedPlaneState {
     MaskedPlaneState {
         reading: Default::default(),
         half_extent: 1.0,
@@ -209,7 +209,7 @@ fn heights_drawn(panel: &TrackBody, rows: usize) -> Vec<Option<usize>> {
 
 /// The bullets of the tooltip shown with the pointer at rest on `at`: the
 /// strings the panel painted that open with a bullet.
-fn hover_bullets(
+pub(super) fn hover_bullets(
     panel: &mut TrackBody,
     ctx: &egui::Context,
     state: &AppState,

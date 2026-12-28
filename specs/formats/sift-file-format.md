@@ -550,7 +550,8 @@ The code that reads, writes and verifies `.sift` files is:
   `SiftError::VersionNoLongerRead`, and any other, the `InvalidMetadata` above
   included, is the `source` of a `SiftError::InFile` with the path. So a
   caller prints a reader's error without adding the path, and passes a problem
-  of its own in the file through `SiftError::in_file`, which names it.
+  of its own in the file through `SiftError::in_file`, which names it
+  ([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
   The functions that read, write or verify a whole file, `read_sift`,
   `read_sift_partial`, `read_sift_features`,
   `read_sift_positions_descriptors`, `write_sift` and `verify_sift`, take a

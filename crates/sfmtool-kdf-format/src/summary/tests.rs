@@ -30,7 +30,7 @@ fn metadata_expansion_is_bounded() {
         .unwrap();
     zip.finish().unwrap();
     assert_eq!(
-        kdf_summary(&path, 1024).unwrap_err().to_string(),
+        crate::tests::problem_in(kdf_summary(&path, 1024).unwrap_err(), &path).to_string(),
         "resource limit exceeded: metadata.json.zst decodes to more than its limit of 1024 bytes"
     );
 }

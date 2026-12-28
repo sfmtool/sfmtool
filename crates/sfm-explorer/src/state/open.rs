@@ -414,8 +414,9 @@ pub(crate) fn load_for_display(
     progress: &Progress<'_>,
 ) -> Result<Loaded, Stop> {
     let [read, rest] = progress.split([1.0, 9.0]);
-    let mut recon = SfmrReconstruction::load(path, &read)
-        .map_err(|e| Stop::Failed(format!("Failed to load {}: {e}", path.display())))?;
+    // The reader's error names the file.
+    let mut recon =
+        SfmrReconstruction::load(path, &read).map_err(|e| Stop::Failed(e.to_string()))?;
     read.set_fraction(1.0);
     progress.check_cancel()?;
 

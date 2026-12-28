@@ -47,7 +47,7 @@ Both fields are cleared in `append_node()` alongside `selected_image` and
 | Scene tree | From a camera's image row ([scene-graph.md](scene-graph.md)) | — |
 | Image Browser | From thumbnail hit-test | — |
 | Image Detail | — | From nearest-feature hit-test (8px radius) |
-| Track View | From an observation row: the row's image, in Viewed and Edited mode ([track-view.md](track-view.md)) | — |
+| Track View | From an observation row, or its mark in the picture of the view-direction term: the row's image, in Viewed and Edited mode ([track-view.md](track-view.md)) | — |
 | Track Table | — | From a live row: the row's point ([track-table.md](track-table.md#selection-and-hover)) |
 | Measurement View | From an endpoint block: the endpoint's image ([measurement-view.md](measurement-view.md)) | — |
 | Camera Intrinsics | From a per-image histogram's bin: the image a click there selects ([camera-intrinsics.md](camera-intrinsics.md#2-parameters)) | — |

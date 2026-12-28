@@ -4,9 +4,10 @@
 //! Rewrite an older `.kdf` version as the current one: [`upgrade_kdf`].
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::path::Path;
 
-use sfmtool_archive_io::{format_hash, write_json_entry};
+use sfmtool_archive_io::{format_hash, with_file, write_json_entry};
 use sfmtool_progress::Progress;
 use xxhash_rust::xxh3::xxh3_128;
 use zip::{ZipArchive, ZipWriter};
@@ -54,18 +55,8 @@ pub fn upgrade_kdf(path: &Path, progress: &Progress<'_>) -> Result<(), KdfError>
     sfmtool_archive_io::write_atomically(path, |out| {
         // Opened inside the write, so the handle is closed before the
         // temporary file is renamed over `path`.
-        let mut source = ZipArchive::new(std::fs::File::open(path)?)?;
-        let mut entries = HashMap::new();
-        for i in 0..source.len() {
-            let entry = source.by_index_raw(i)?;
-            entries.insert(entry.name()?.into_owned(), entry.compressed_size());
-        }
-        let limit = KdfOpenOptions::default().max_metadata_bytes;
-        let raw = read_bounded_json_raw(&mut source, &entries, "metadata.json.zst", limit)?;
-        let mut metadata = parse_metadata(&raw)?;
+        let (mut source, mut metadata, mut hashes) = with_file(path, open_for_upgrade)?;
         metadata.version = KDF_FORMAT_VERSION;
-        let raw = read_bounded_json_raw(&mut source, &entries, "content_hash.json.zst", limit)?;
-        let mut hashes: ContentHash = serde_json::from_slice(&raw)?;
 
         let mut zip = ZipWriter::new(out);
         let metadata_raw = write_json_entry(&mut zip, "metadata.json.zst", &metadata, ZSTD_LEVEL)?;
@@ -74,7 +65,9 @@ pub fn upgrade_kdf(path: &Path, progress: &Progress<'_>) -> Result<(), KdfError>
         let total = source.len() as u64;
         for i in 0..source.len() {
             progress.check_cancel()?;
-            let entry = source.by_index_raw(i)?;
+            let entry = source
+                .by_index_raw(i)
+                .map_err(|e| KdfError::from(e).in_file(path))?;
             let name = entry.name()?;
             if name != "metadata.json.zst" && name != "content_hash.json.zst" {
                 zip.raw_copy_file(entry)?;
@@ -85,4 +78,20 @@ pub fn upgrade_kdf(path: &Path, progress: &Progress<'_>) -> Result<(), KdfError>
         zip.finish()?;
         Ok(())
     })
+}
+
+/// The archive of the open `.kdf` `file`, with its metadata and its recorded
+/// digests.
+fn open_for_upgrade(file: File) -> Result<(ZipArchive<File>, Metadata, ContentHash), KdfError> {
+    let mut source = ZipArchive::new(file)?;
+    let mut entries = HashMap::new();
+    for i in 0..source.len() {
+        let entry = source.by_index_raw(i)?;
+        entries.insert(entry.name()?.into_owned(), entry.compressed_size());
+    }
+    let limit = KdfOpenOptions::default().max_metadata_bytes;
+    let raw = read_bounded_json_raw(&mut source, &entries, "metadata.json.zst", limit)?;
+    let metadata = parse_metadata(&raw)?;
+    let raw = read_bounded_json_raw(&mut source, &entries, "content_hash.json.zst", limit)?;
+    Ok((source, metadata, serde_json::from_slice(&raw)?))
 }

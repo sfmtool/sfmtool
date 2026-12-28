@@ -342,7 +342,7 @@ def find_covering_camrigs(
         try:
             data = read_camrig(str(camrig_file))
         except Exception as e:
-            raise CamrigSolveError(f"could not read {camrig_file}: {e}") from None
+            raise CamrigSolveError(str(e)) from None
         patterns = data["sensor_image_patterns"]
         if not patterns:
             continue  # geometry-only rig, not backed by workspace images

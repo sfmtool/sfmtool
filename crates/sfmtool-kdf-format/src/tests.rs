@@ -7,6 +7,18 @@ use sfmtool_progress::Progress;
 
 use crate::*;
 
+/// What `err`, an error about the `.kdf` file at `path`, says is wrong with
+/// it, checking that it names the file.
+pub(crate) fn problem_in(err: KdfError, path: &Path) -> KdfError {
+    match err {
+        KdfError::InFile {
+            path: named,
+            source,
+        } if named == path => *source,
+        other => panic!("{other:?} does not name {}", path.display()),
+    }
+}
+
 fn tiny_u8<'a>(vectors: &'a [u8]) -> KdfForestData<'a, u8> {
     KdfForestData {
         vectors,
@@ -71,7 +83,8 @@ fn a_query_worker_count_out_of_range_is_refused_before_the_file_is_opened() {
     for workers in [1, max] {
         let error = open(workers);
         assert!(
-            matches!(&error, KdfError::Io(e) if e.kind() == std::io::ErrorKind::NotFound),
+            matches!(&error, KdfError::IoPath { source, .. }
+                if source.kind() == std::io::ErrorKind::NotFound),
             "{workers}: {error:?}"
         );
     }
@@ -219,7 +232,7 @@ fn rejects_existing_destination_and_invalid_row_map_budget() {
         ..roomy()
     };
     assert!(matches!(
-        KdfFile::<u8>::open(Path::new(&path), options),
+        KdfFile::<u8>::open(Path::new(&path), options).map_err(|e| problem_in(e, Path::new(&path))),
         Err(KdfError::ResourceLimit(_))
     ));
 }

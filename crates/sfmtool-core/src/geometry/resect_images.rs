@@ -345,7 +345,8 @@ pub enum ResectImageError {
     DuplicateTarget(usize),
     /// Fewer than [`MIN_OTHER_POSED_IMAGES`] non-target images are posed.
     TooFewPosedImages(usize),
-    /// The 2D observations could not be read (a missing or short `.sift` file).
+    /// The 2D observations could not be read (a `.sift` file that is missing, short
+    /// or not the one the reconstruction was built from).
     Observations(ReconstructionError),
     /// The cluster-patches file cannot serve as a cluster source: it lacks the
     /// clusters section, the cluster-patches section, or the member positions.
@@ -990,10 +991,8 @@ fn read_sift_positions(
     recon: &SfmrReconstruction,
     image: usize,
 ) -> Result<Vec<[f32; 2]>, ReconstructionError> {
-    let path = recon.sift_path_for_image(image);
     let count = recon.point_set.max_track_feature_index[image] as usize + 1;
-    sfmtool_sift_format::read_sift_positions(&path, count)
-        .map_err(|e| ReconstructionError::sift_read(path, e))
+    recon.read_sift_positions(image, count)
 }
 
 /// Ray-midpoint triangulation of `points`, one entry per input point.

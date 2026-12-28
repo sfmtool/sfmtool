@@ -100,22 +100,26 @@ macro_rules! impl_format_error {
 impl_format_error!(
     sfmtool_sfmr_format::SfmrError,
     content: VersionNoLongerRead,
+    within: InFile,
     cancelled: Cancelled
 );
 impl_format_error!(
     sfmtool_sift_format::SiftError,
     content: InvalidMetadata,
+    content: OtherExtraction,
     content: VersionNoLongerRead,
     within: InFile,
     cancelled: Cancelled
 );
 impl_format_error!(
     sfmtool_matches_format::MatchesError,
-    content: VersionNoLongerRead
+    content: VersionNoLongerRead,
+    within: InFile
 );
 impl_format_error!(
     sfmtool_camrig_format::CamRigError,
-    content: VersionNoLongerRead
+    content: VersionNoLongerRead,
+    within: InFile
 );
 
 /// `.sfmr-patch.json` is one JSON text, not a ZIP archive, so its error has

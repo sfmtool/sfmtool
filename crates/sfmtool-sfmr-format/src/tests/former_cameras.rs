@@ -205,7 +205,7 @@ fn a_current_file_with_the_older_camera_name_is_refused() {
         &with_model_name(decompressed_entries(&current), "EQUIDISTANT_FISHEYE"),
         &wrong,
     );
-    match read_sfmr(&wrong) {
+    match read_sfmr(&wrong).map_err(|e| problem_in(e, &wrong)) {
         Err(SfmrError::InvalidFormat(message)) => assert_eq!(message, refusal),
         other => panic!("{:?}", other.map(|data| data.metadata.version)),
     }
@@ -285,7 +285,7 @@ fn an_older_file_with_a_partial_panorama_is_refused() {
             ),
             &old,
         );
-        match read_sfmr(&old) {
+        match read_sfmr(&old).map_err(|e| problem_in(e, &old)) {
             Err(SfmrError::InvalidFormat(message)) => {
                 assert!(message.starts_with(refusal), "version {version}: {message}")
             }
@@ -318,7 +318,7 @@ fn a_current_file_with_a_panorama_that_has_parameters_is_refused() {
         ),
         &wrong,
     );
-    match read_sfmr(&wrong) {
+    match read_sfmr(&wrong).map_err(|e| problem_in(e, &wrong)) {
         Err(SfmrError::InvalidFormat(message)) => assert_eq!(message, refusal),
         other => panic!("{:?}", other.map(|data| data.metadata.version)),
     }
@@ -381,7 +381,7 @@ fn a_panorama_that_lists_a_per_image_focal_or_principal_point_is_refused() {
         for entries in [older, current] {
             let path = tmp.path().join("panorama.sfmr");
             write_restamped(&entries, &path);
-            match read_sfmr(&path) {
+            match read_sfmr(&path).map_err(|e| problem_in(e, &path)) {
                 Err(SfmrError::InvalidFormat(message)) => assert_eq!(message, refusal),
                 other => panic!("{:?}", other.map(|data| data.metadata.version)),
             }
@@ -449,7 +449,7 @@ fn a_camera_that_is_not_its_models_is_refused() {
                 &with_camera_key(with_model_name(entries, model), "parameters", &parameters),
                 &path,
             );
-            let read = match read_sfmr(&path) {
+            let read = match read_sfmr(&path).map_err(|e| problem_in(e, &path)) {
                 Ok(_) => None,
                 Err(SfmrError::InvalidFormat(message)) => Some(message),
                 Err(other) => panic!("{other}"),

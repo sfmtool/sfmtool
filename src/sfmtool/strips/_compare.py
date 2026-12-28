@@ -26,7 +26,10 @@ from pathlib import Path
 import numpy as np
 
 from .._photograph_cache_report import photograph_cache_lines
-from .._point_correspondence import find_point_correspondences_by_coordinate
+from .._point_correspondence import (
+    NoPointCorrespondencesError,
+    find_point_correspondences_by_coordinate,
+)
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import Se3Transform
 from ._solve import _SolveStrips
@@ -265,7 +268,7 @@ def render_comparison_strips(
             pixel_threshold=pixel_threshold,
             min_votes=_MIN_VOTES,
         )
-    except ValueError:
+    except NoPointCorrespondencesError:
         print("  --strips: no corresponding points to render")
         return None
 

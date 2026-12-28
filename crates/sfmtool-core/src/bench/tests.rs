@@ -2707,6 +2707,19 @@ fn a_commit_deletes_the_points_the_kept_observations_were_pulled_from() {
     let (alone, report_alone) =
         commit(&edited, &track_of(&bench, &label)).expect("two observations in");
     assert_eq!(term(&alone, report_alone.point), term(&edited, 0));
+    let before = |track: &EditableTrack| committed_view_direction_term(&edited, track);
+    assert_eq!(before(&track), None);
+    assert_eq!(before(&track_of(&bench, &label)), term(&edited, 0));
+    // A sighting that is out absorbs nothing, so the term stays; a track
+    // whose point is gone is committed as a new point, which has none.
+    track.observations[1].verdict = Verdict::Out;
+    assert_eq!(before(&track), term(&edited, 0));
+    let mut deleted = edited.clone();
+    deleted.delete_point(0).expect("a live point");
+    assert_eq!(
+        committed_view_direction_term(&deleted, &track_of(&bench, &label)),
+        None
+    );
     assert_eq!(
         report.label("bull"),
         "Committed track: 2 observations in bull, replacing point 0, absorbing 1 points"
@@ -8808,6 +8821,8 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
         let set = &mat.point_set;
         (set.view_direction_term(at), stops_from(set, at, &from))
     };
+    // The term a commit would write is read without the commit.
+    let term_before = |track: &EditableTrack| committed_view_direction_term(&edited, track);
     let old_term = term_after(&edited, 0);
     let old = surface_rows(&edited.base.point_set, 0);
     assert_eq!(
@@ -8823,6 +8838,7 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     assert_eq!(frame, old_frame, "an evaluation moves no patch");
     assert_eq!(rows, (old.clone(), PatchSurfaceStatus::Measured));
     assert_eq!(term_after(&next, report.point), old_term);
+    assert_eq!(term_before(&read), old_term.0);
 
     let mut turned = read.clone();
     let Stage::Track(payload) = &mut turned.stage else {
@@ -8839,6 +8855,7 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     // and the direction keeps its stops.
     let (term, stops) = term_after(&next, report.point);
     assert_ne!(term, old_term.0);
+    assert_eq!(term_before(&turned), term);
     assert!((stops.unwrap() - old_term.1.unwrap()).abs() < 1e-6);
     let mut expected = vec![0i8; old.0.len()];
     let carry = crate::reconstruction::carry_patch_surface_rows(
@@ -8870,6 +8887,7 @@ fn a_commit_keeps_the_surface_of_an_unmoved_patch_and_resamples_a_turned_one() {
     };
     let patch = payload.patch_frame.as_mut().expect("a patch frame");
     patch.half_extent = patch.half_extent.map(|h| h * 2.0);
+    assert_eq!(term_before(&grown), None);
     let (next, report) = commit(&edited, &grown).expect("the grown track commits");
     let (rows, default, frame) = rows_after(&next, report.point);
     assert_ne!(frame, old_frame, "the patch was grown and turned");

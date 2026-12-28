@@ -49,7 +49,7 @@ use crate::state::AppState;
 /// photographs, its first point seen in at least three images on the bench
 /// and focused, and that track's label. The track has a reference
 /// observation, the row its stored bitmap is rendered from.
-fn on_the_bench(recon: SfmrReconstruction) -> (AppState, ReconId, String) {
+pub(super) fn on_the_bench(recon: SfmrReconstruction) -> (AppState, ReconId, String) {
     let point = (0..recon.point_count())
         .find(|&p| recon.point_set.track_image_indices(p).unwrap().len() >= 3)
         .expect("a point seen three times");
@@ -66,22 +66,22 @@ fn on_the_bench(recon: SfmrReconstruction) -> (AppState, ReconId, String) {
 }
 
 /// The focused track.
-fn track(state: &AppState, id: ReconId, label: &str) -> Arc<EditableTrack> {
+pub(super) fn track(state: &AppState, id: ReconId, label: &str) -> Arc<EditableTrack> {
     Arc::clone(state.bench_track(id, label).expect("on the bench"))
 }
 
 /// The image `observation` of `track` names.
-fn image_of(track: &EditableTrack, observation: usize) -> usize {
+pub(super) fn image_of(track: &EditableTrack, observation: usize) -> usize {
     track.observations[observation].image as usize
 }
 
 /// The track's reference observation.
-fn reference_of(track: &EditableTrack) -> usize {
+pub(super) fn reference_of(track: &EditableTrack) -> usize {
     crate::bench::reference_in_use(track).expect("a reference")
 }
 
 /// The first row of `track` that is not its reference.
-fn other_than_reference(track: &EditableTrack) -> usize {
+pub(super) fn other_than_reference(track: &EditableTrack) -> usize {
     let reference = reference_of(track);
     (0..track.observations.len())
         .find(|&o| o != reference)
@@ -136,7 +136,7 @@ fn positions_of(
 /// through the colour record of the row's photograph, at the positions
 /// `view_tile_sample_positions` gives for the tile's warp; `None` for the
 /// second where the row's image is not calibrated.
-fn rendered_and_common(
+pub(super) fn rendered_and_common(
     state: &AppState,
     id: ReconId,
     track: &EditableTrack,
@@ -206,7 +206,7 @@ fn common_through(
 /// `common`, a tile in the common colour space, stored by `store` texel by
 /// texel, from its index and its linear colour, rounded and clamped to a
 /// level, with `rendered`'s texel where it carries no data.
-fn encoded(
+pub(super) fn encoded(
     common: &CommonColourTile,
     rendered: &egui::ColorImage,
     store: impl Fn(usize, [f32; 3]) -> [f32; 3],
@@ -229,7 +229,7 @@ fn encoded(
 /// and per texel of a tile, row-major, where the reference view reads it:
 /// `view_tile_sample_positions` at the reference's keypoint, or the keypoint
 /// where it reads the texel nowhere or off its photograph.
-fn reference_reading(
+pub(super) fn reference_reading(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
 ) -> (PhotographColourRecord, Vec<[f32; 2]>) {
@@ -291,7 +291,7 @@ fn expected(
 
 /// The picture the *Patch* cell of `observation` drew on the last frame, as
 /// uploaded.
-fn drawn_tile<'a>(
+pub(super) fn drawn_tile<'a>(
     panel: &TrackBody,
     uploaded: &'a Uploaded,
     observation: usize,
@@ -301,18 +301,21 @@ fn drawn_tile<'a>(
         .iter()
         .find(|row| row.observation == observation)
         .expect("a row");
-    let cache = match row.tile_colour {
-        TileColour::Corrected => &panel.corrected_tiles,
-        TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => &panel.tiles,
+    let tile = match row.tile_colour {
+        TileColour::Corrected => &panel.corrected_tiles[&(observation, false)],
+        TileColour::CorrectedToReferenceDirection => &panel.corrected_tiles[&(observation, true)],
+        TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
+            &panel.tiles[&observation]
+        }
     };
-    let texture = cache[&observation].as_ref().expect("a tile").id();
+    let texture = tile.as_ref().expect("a tile").id();
     &uploaded[&texture]
 }
 
 /// Two frames with the pointer at `at`, the second clicking there, adding
 /// what they uploaded to `uploaded`: the click lands on the second frame,
 /// which is the last one drawn.
-fn click_at(
+pub(super) fn click_at(
     panel: &mut TrackBody,
     ctx: &egui::Context,
     state: &AppState,
@@ -339,14 +342,19 @@ fn click_at(
 }
 
 /// How each row's tile was coloured on the last frame, in observation order.
-fn colours(panel: &TrackBody) -> Vec<TileColour> {
+pub(super) fn colours(panel: &TrackBody) -> Vec<TileColour> {
     let mut rows: Vec<_> = panel.rows().iter().collect();
     rows.sort_by_key(|row| row.observation);
     rows.iter().map(|row| row.tile_colour).collect()
 }
 
 /// Two frames of the panel, adding what they uploaded to `uploaded`.
-fn frames(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState, uploaded: &mut Uploaded) {
+pub(super) fn frames(
+    panel: &mut TrackBody,
+    ctx: &egui::Context,
+    state: &AppState,
+    uploaded: &mut Uploaded,
+) {
     for _ in 0..2 {
         frame(panel, ctx, state, Vec::new(), uploaded);
     }
@@ -503,6 +511,7 @@ fn views_differing_only_by_their_records_match_the_reference() {
             &positions[view],
             &records[view],
             &records[reference],
+            None,
             &reference_positions,
             patch_frame,
         );
@@ -800,7 +809,7 @@ fn the_mapped_tiles_follow_the_box_and_the_colour_model() {
         .map(|o| {
             panel
                 .corrected_tiles
-                .get(&o)
+                .get(&(o, false))
                 .map(|t| t.as_ref().unwrap().id())
         })
         .collect();
@@ -822,7 +831,7 @@ fn the_mapped_tiles_follow_the_box_and_the_colour_model() {
         assert_eq!(
             panel
                 .corrected_tiles
-                .get(&o)
+                .get(&(o, false))
                 .map(|t| t.as_ref().unwrap().id()),
             *texture,
             "row {o} mapped again"
@@ -1104,6 +1113,7 @@ fn in_reference_colour_with_identity_responses_is_the_srgb_mapping() {
         &positions,
         &records[1],
         &records[0],
+        None,
         &reference_positions,
         patch_frame,
     );
@@ -1178,6 +1188,7 @@ fn in_reference_colour_encodes_through_the_reference_cameras_response() {
             &positions,
             row,
             reference,
+            None,
             &reference_positions,
             patch_frame,
         )
@@ -1361,7 +1372,7 @@ fn a_change_of_response_alone_maps_the_tiles_again() {
         .collect();
     let before: Vec<(egui::TextureId, egui::ColorImage)> = (rows.iter())
         .map(|&o| {
-            let texture = panel.corrected_tiles[&o].as_ref().unwrap().id();
+            let texture = panel.corrected_tiles[&(o, false)].as_ref().unwrap().id();
             (texture, drawn_tile(&panel, &uploaded, o).clone())
         })
         .collect();
@@ -1392,7 +1403,7 @@ fn a_change_of_response_alone_maps_the_tiles_again() {
     for (&o, (texture, old)) in rows.iter().zip(&before) {
         assert_eq!(colours(&panel)[o], TileColour::Corrected);
         assert_ne!(
-            panel.corrected_tiles[&o].as_ref().unwrap().id(),
+            panel.corrected_tiles[&(o, false)].as_ref().unwrap().id(),
             *texture,
             "row {o} kept the old response's texture"
         );

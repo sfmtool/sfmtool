@@ -14,7 +14,7 @@ from ._sfmtool.analysis import (
     find_point_correspondences_by_coordinate as _rust_find_point_correspondences_by_coordinate,
 )
 from ._sfmtool.fileio import read_sift_partial
-from .sift.file import get_sift_path_from_recon
+from .sift.file import checked_sift_path
 
 
 class NoPointCorrespondencesError(ValueError):
@@ -128,50 +128,53 @@ def find_point_correspondences(
     return correspondences, source_positions, target_positions
 
 
-def _observation_xy_by_image(
+def observation_xy_by_image(
     recon: SfmrReconstruction,
 ) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """Group a reconstruction's observations by image, with their 2D keypoint
     coordinates.
 
     Returns a mapping ``image_index -> (xy, point_ids)`` where ``xy`` is an
-    ``(K, 2)`` array of pixel positions (read from each image's ``.sift`` file
-    for ``sift_files`` reconstructions, or from the embedded per-observation
-    keypoints for ``embedded_patches`` ones) and ``point_ids`` is the parallel
-    ``(K,)`` array of 3D point ids. Only the observations actually used by the
-    reconstruction are included.
+    ``(K, 2)`` float64 array of pixel positions and ``point_ids`` is the parallel
+    ``(K,)`` array of 3D point ids. The keys are the images with at least one
+    observation, in ascending order, and each image's observations keep their
+    order in the tracks.
+
+    The positions are the reconstruction's inline ``keypoints_xy``. Only a
+    ``sift_files`` reconstruction without that column, one loaded from an older
+    file whose ``.sift`` files could not supply it, has them read from the
+    ``.sift`` files: a missing one raises ``FileNotFoundError``, and one that is
+    not the file the reconstruction was built from ``ValueError``.
     """
     track_image_indexes = np.asarray(recon.track_image_indexes)
     track_point_indexes = np.asarray(recon.track_point_indexes)
+    order = np.argsort(track_image_indexes, kind="stable")
+    images, starts = np.unique(track_image_indexes[order], return_index=True)
+    rows_by_image = dict(zip(images.tolist(), np.split(order, starts[1:])))
 
-    embedded_xy = None
-    if recon.feature_source == "embedded_patches":
-        embedded_xy = np.asarray(recon.keypoints_xy, dtype=np.float64)
-    else:
-        track_feature_indexes = np.asarray(recon.track_feature_indexes)
+    inline_xy = recon.keypoints_xy
+    if inline_xy is not None:
+        xy = np.asarray(inline_xy, dtype=np.float64)
+        return {
+            image: (xy[rows], track_point_indexes[rows])
+            for image, rows in rows_by_image.items()
+        }
 
+    track_feature_indexes = np.asarray(recon.track_feature_indexes)
     image_names = recon.image_names
-
+    content_hashes = recon.sift_content_hashes
     out: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-    for img_idx in np.unique(track_image_indexes):
-        img_idx = int(img_idx)
-        mask = track_image_indexes == img_idx
-        point_ids = track_point_indexes[mask]
-
-        if embedded_xy is not None:
-            out[img_idx] = (embedded_xy[mask], point_ids)
-            continue
-
-        feat_idxs = track_feature_indexes[mask]
+    for img_idx, rows in rows_by_image.items():
+        feat_idxs = track_feature_indexes[rows]
         image_rel = image_names[img_idx]
-        sift_path = get_sift_path_from_recon(recon, image_rel)
-        if not sift_path.exists():
+        try:
+            sift_path = checked_sift_path(recon, image_rel, content_hashes[img_idx])
+        except FileNotFoundError as e:
             raise FileNotFoundError(
-                f"Missing SIFT file for '{image_rel}' at {sift_path}. "
-                "Matching points by keypoint position reads a sift_files "
-                "reconstruction's keypoint positions from its workspace .sift "
-                "files; run feature extraction in that workspace."
-            )
+                f"{e} The reconstruction holds no keypoint positions of its own, "
+                "so they are read from its workspace .sift files; run feature "
+                "extraction in that workspace."
+            ) from e
 
         sift_data = read_sift_partial(str(sift_path), int(feat_idxs.max()) + 1)
         positions = np.asarray(sift_data["positions_xy"], dtype=np.float64)
@@ -179,10 +182,9 @@ def _observation_xy_by_image(
             raise ValueError(
                 f"Reconstruction references feature index {int(feat_idxs.max())} "
                 f"for '{image_rel}' but its .sift file at {sift_path} has only "
-                f"{len(positions)} feature(s). The reconstruction and its .sift "
-                "files have drifted; re-extract features in that workspace."
+                f"{len(positions)} feature(s)."
             )
-        out[img_idx] = (positions[feat_idxs], point_ids)
+        out[img_idx] = (positions[feat_idxs], track_point_indexes[rows])
     return out
 
 
@@ -265,10 +267,9 @@ def find_point_correspondences_by_coordinate(
     are resolved into a one-to-one point mapping requiring at least ``min_votes``
     supporting images.
 
-    An ``embedded_patches`` reconstruction supplies its embedded keypoints. A
-    ``sift_files`` reconstruction must have its workspace ``.sift`` files
-    available (resolved via ``recon.workspace_dir``), as with the SIFT-reading
-    ``xform`` filters.
+    The keypoints are those the reconstructions hold inline, so the ``.sift``
+    files are not read, except for a reconstruction without that column
+    (:func:`observation_xy_by_image`).
 
     Args:
         source_recon: Source SfmrReconstruction object
@@ -286,8 +287,8 @@ def find_point_correspondences_by_coordinate(
     Raises:
         NoPointCorrespondencesError: If no point correspondences are found
     """
-    source_by_image = _observation_xy_by_image(source_recon)
-    target_by_image = _observation_xy_by_image(target_recon)
+    source_by_image = observation_xy_by_image(source_recon)
+    target_by_image = observation_xy_by_image(target_recon)
 
     correspondences = _vote_point_correspondences(
         source_by_image,

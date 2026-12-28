@@ -676,6 +676,26 @@ pub(crate) fn without_inline_keypoints(
     recon
 }
 
+/// Set `recon`'s `sift_content_hashes` to the hashes of the `.sift` files on
+/// disk, so that it is a reconstruction built from them. An image with no file
+/// keeps its entry.
+pub(crate) fn record_sift_content_hashes(recon: &mut sfmtool_core::SfmrReconstruction) {
+    for image in 0..recon.image_count() {
+        let path = recon.sift_path_for_image(image);
+        let Ok((_, _, stored)) = sfmtool_sift_format::read_sift_metadata(&path) else {
+            continue;
+        };
+        if let sfmtool_core::ObservationSource::SiftFiles {
+            sift_content_hashes,
+            ..
+        } = &mut recon.point_set.observations
+        {
+            sift_content_hashes[image] =
+                sfmtool_archive_io::parse_hash_bytes(&stored.content_xxh128).unwrap();
+        }
+    }
+}
+
 /// Rewrite the current-version `sift_files` `.sfmr` at `path` in place as a
 /// version 16 file written without `tracks/keypoints_xy`, which version 16
 /// allowed: the entry left out, `has_keypoints_xy` false, no patch surface

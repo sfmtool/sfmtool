@@ -7,6 +7,7 @@
 //! `per_image_adjustments` key, the cameras' `rolling_shutter_scanlines` key,
 //! and the rules a reader, a writer and a verifier hold them to.
 
+use super::problem_in;
 use super::{
     archive_names, images_digest, make_embedded_test_data, make_test_data, read_json_entry_of,
     rewrite_entries,
@@ -581,7 +582,7 @@ fn the_reader_and_the_writer_keep_each_correction_alone() {
                 .remove("rolling_shutter_scanlines");
         }),
     );
-    let Err(err) = read_sfmr(&path) else {
+    let Err(err) = read_sfmr(&path).map_err(|e| problem_in(e, &path)) else {
         panic!("the reader accepted a broken file");
     };
     assert!(matches!(err, SfmrError::InvalidFormat(_)), "{err}");

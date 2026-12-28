@@ -282,7 +282,7 @@ def undistort_reconstruction_images(
         materialize_infinity_for_export,
     )
     from ._sfmtool.sift import xxh128_of_file
-    from .sift.file import get_sift_path_from_recon
+    from .sift.file import checked_sift_paths
     from .fileio import SiftFile, write_sift
     from .sift import image_readings_from_rgb
     from .workspace import (
@@ -323,6 +323,8 @@ def undistort_reconstruction_images(
     # when the source has none; read, and checked, before any work. The aniso
     # filter averages the pyramid of each source image through their gamma.
     mipmap_options = read_mipmap_options(workspace_dir)
+    # The .sift files the tracks index, also checked before any work.
+    source_sift_paths = checked_sift_paths(recon)
 
     recon = materialize_infinity_for_export(recon, "Undistortion")
 
@@ -464,8 +466,7 @@ def undistort_reconstruction_images(
             thumbnails.append(thumbnail_rgb)
 
             # Step 4: Read source .sift file and transform features
-            source_sift_path = get_sift_path_from_recon(recon, image_name)
-            with SiftFile(source_sift_path) as reader:
+            with SiftFile(source_sift_paths[i]) as reader:
                 src_positions = reader.read_positions()  # Nx2 float32
                 src_affine_shapes = reader.read_affine_shapes()  # Nx2x2 float32
                 src_descriptors = reader.read_descriptors()  # Nx128 uint8

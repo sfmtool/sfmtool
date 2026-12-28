@@ -46,7 +46,7 @@ fn copy_with_extra_entry(src: &std::path::Path, dst: &std::path::Path, name: &st
 /// `read_matches` refuses `path` with exactly `expected`, and `verify_matches`
 /// reports it as the file's one error.
 fn assert_refused_and_reported(path: &std::path::Path, expected: &str) {
-    match read_matches(path) {
+    match read_matches(path).map_err(|e| problem_in(e, path)) {
         Err(MatchesError::InvalidFormat(found)) => assert_eq!(found, expected),
         other => panic!("{expected}: expected InvalidFormat, got {other:?}"),
     }

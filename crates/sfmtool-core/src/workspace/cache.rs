@@ -206,7 +206,7 @@ pub enum WorkspaceCacheError {
     ClusterPatches {
         /// The file.
         path: PathBuf,
-        /// What went wrong.
+        /// The reader's message, which names the file.
         problem: String,
     },
     /// The cluster patches cannot be built.
@@ -287,9 +287,7 @@ impl std::fmt::Display for WorkspaceCacheError {
             Self::SiftFiles(error) => write!(f, "{error}"),
             Self::BuildSiftIndex(error) => write!(f, "{error}"),
             Self::MipmapOptions(error) => write!(f, "{error}"),
-            Self::ClusterPatches { path, problem } => {
-                write!(f, "cannot read {}: {problem}", path.display())
-            }
+            Self::ClusterPatches { problem, .. } => write!(f, "{problem}"),
             Self::BuildClusterPatches(error) => write!(f, "{error}"),
             Self::SuppliedPhotographs {
                 photographs,

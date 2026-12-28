@@ -16,7 +16,8 @@ an `OSError` of the subclass for its kind, a file that cannot be parsed is an
 the `.sift` reads of `bench.NearbyTrackSources`, and through the patch file's
 readers, verifier and writer and `bench.save_point_patch` and
 `bench.load_patch`. The `.kdf` cases are in
-`spatial/test_kdf_rust_bindings.py`.
+`spatial/test_kdf_rust_bindings.py`, but for the test that every error about a
+damaged file names it, which covers all five archive formats here.
 """
 
 import json
@@ -30,6 +31,8 @@ import pytest
 from sfmtool.fileio import (
     read_camrig,
     read_camrig_metadata,
+    read_kdf,
+    read_kdf_metadata,
     read_matches,
     read_matches_metadata,
     read_sfmr,
@@ -41,6 +44,7 @@ from sfmtool.fileio import (
     read_sfmr_patch,
     read_sfmr_patch_metadata,
     verify_camrig,
+    verify_kdf,
     verify_matches,
     verify_sfmr,
     verify_sift,
@@ -57,6 +61,7 @@ from sfmtool.fileio import (
 )
 from sfmtool import bench
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
+from sfmtool.spatial import LazyKdForest
 from sfmtool.spherical import SphericalTileRig
 
 from tests.rust_bindings.fileio.test_matches_file_rust_bindings import _pairwise_dict
@@ -233,6 +238,71 @@ def test_a_file_that_breaks_a_format_rule_is_an_os_error(fmt, tmp_path):
     with pytest.raises(OSError, match="Invalid format|Shape mismatch") as info:
         full_reader(str(bad))
     assert type(info.value) is OSError
+
+
+def _zip_of(path, entries):
+    """Write a ZIP archive holding `entries`, name to stored bytes."""
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, stored in entries.items():
+            archive.writestr(name, stored)
+
+
+def _cut_short(path):
+    _zip_of(path, {"metadata.json.zst": zstd.compress(b"{}")})
+    path.write_bytes(path.read_bytes()[:-10])
+
+
+# Ways a file can be damaged, each written at the path it is given.
+_DAMAGE = {
+    "absent": lambda path: None,
+    "empty": lambda path: path.write_bytes(b""),
+    "not an archive": lambda path: path.write_bytes(b"definitely not a zip archive"),
+    "cut short": _cut_short,
+    "no metadata": lambda path: _zip_of(path, {"other": b""}),
+    "metadata that is not JSON": lambda path: _zip_of(
+        path, {"metadata.json.zst": zstd.compress(b"{not json")}
+    ),
+    "metadata that does not decompress": lambda path: _zip_of(
+        path, {"metadata.json.zst": b"not zstd"}
+    ),
+}
+_NAMING_READERS = {
+    **_READERS,
+    "sfmr": [*_READERS["sfmr"], SfmrReconstruction.load],
+    "camrig": [*_READERS["camrig"], SphericalTileRig.read_camrig],
+    "kdf": [read_kdf, read_kdf_metadata, LazyKdForest],
+}
+
+
+@pytest.mark.parametrize("damage", _DAMAGE)
+@pytest.mark.parametrize("fmt", sorted(_NAMING_READERS))
+def test_an_error_about_a_damaged_file_names_it_once(fmt, damage, tmp_path):
+    path = tmp_path / f"damaged.{fmt}"
+    _DAMAGE[damage](path)
+    calls = [*_NAMING_READERS[fmt]]
+    # The `.kdf` verifier reports a missing entry in its result.
+    if (fmt, damage) != ("kdf", "no metadata"):
+        calls.append({**_VERIFIERS, "kdf": verify_kdf}[fmt])
+    for call in calls:
+        with pytest.raises(OSError) as info:
+            call(str(path))
+        assert str(info.value).count(str(path)) == 1, (call, str(info.value))
+
+
+def test_a_reconstruction_that_finds_no_workspace_names_its_file_once(tmp_path):
+    path = tmp_path / "alone.sfmr"
+    shutil.copy(_SFMR, path)
+    with pytest.raises(OSError, match="Could not resolve workspace directory") as info:
+        SfmrReconstruction.load(str(path))
+    assert str(info.value).count(str(path)) == 1, str(info.value)
+
+
+def test_a_camrig_that_is_no_tile_rig_is_a_value_error_naming_it(tmp_path):
+    path = tmp_path / "other.camrig"
+    _write_camrig(path)
+    with pytest.raises(ValueError, match="rig_type is ") as info:
+        SphericalTileRig.read_camrig(str(path))
+    assert str(info.value).count(str(path)) == 1, str(info.value)
 
 
 def test_data_a_writer_cannot_store_is_a_value_error(tmp_path):

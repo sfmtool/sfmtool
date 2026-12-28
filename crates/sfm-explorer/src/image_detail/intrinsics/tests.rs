@@ -652,6 +652,7 @@ fn demo_panel_fixture() -> (
             .collect(),
         affine_shapes: vec![[[6.0, 0.0], [0.0, 6.0]]; count],
         read_count: count,
+        other_extraction: None,
     };
     (node, sift, image)
 }

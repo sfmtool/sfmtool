@@ -355,7 +355,8 @@ impl PatchCloud {
     /// `missing_sift_file` (no `.sift` file exists at the path resolved from the
     /// workspace's `feature_prefix_dir` and the image name; the first such path
     /// is `missing_sift_example`), `unreadable_scale` (the file exists but the
-    /// keypoint's scale cannot be read from it, the observation has no feature
+    /// keypoint's scale cannot be read from it or it is not the one the
+    /// reconstruction was built from, the observation has no feature
     /// index, or a `from_tracks` scale is NaN), and `coincident_with_camera`
     /// (finite points only: the point sits on the camera centre, so the
     /// distance-scaled world size vanishes at `‖p_cam‖ ≈ 0`, which happens when
@@ -427,7 +428,8 @@ pub enum PatchExtent {
     /// policies state the same thing and neither branches on projection family:
     /// it reduces to `sigma_i·|z_i|/f_i` for a pinhole and `sigma_i·R_i/f_i`
     /// under the equidistant map, and picks up local distortion magnification
-    /// for every other model. Reads the workspace `.sift` files. A point with no
+    /// for every other model. Reads the workspace `.sift` files, and none that
+    /// is not the one the reconstruction was built from. A point with no
     /// readable scale in any view (its `.sift` files not found, or found but
     /// without a readable scale), or a finite point coincident with every
     /// observing camera centre, where the distance-scaled size vanishes, is an

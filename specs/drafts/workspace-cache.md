@@ -26,9 +26,8 @@ the cache in its context ([ops.md](../ops.md)), every op that reads photographs,
 index or the cluster patches loads them through it, and the declarations are gone.
 *Resect Image* is such an op. The viewer's descriptor search, *Create Track Here* and
 *Find Nearby Tracks*, which are not ops, read and build the files through it too, and the
-viewer's menu entries that built them are gone. This draft proposes the rest: *Create
-Track Here* and *Find Nearby Tracks* requiring the files, a command that
-deletes old ones, and the request for one photograph.
+viewer's menu entries that built them are gone. This draft proposes the rest: a command
+that deletes old files, and the request for one photograph.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -426,7 +425,7 @@ cache, which keeps the last file read and builds a missing one:
 | Step | Without the file |
 |------|------------------------|
 | *Resect Image* (`resect_camera_image` in MCP), the op in [`resect.rs`](../../crates/sfmtool-ops/src/resect.rs) | builds it |
-| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | builds it, and runs without this source where that fails |
+| *Create Track Here*, [`track_at_pixel.rs`](../../crates/sfm-explorer/src/bench/track_at_pixel.rs) | builds it, and fails where it cannot |
 | *Find Nearby Tracks*, [`nearby_tracks.rs`](../../crates/sfm-explorer/src/bench/nearby_tracks.rs) | the same |
 
 All three map the file's images to the reconstruction's by name and skip a member
@@ -1128,19 +1127,17 @@ step may go to the slow queue when it has to build. The answer: "yes, in the slo
 
 So they build without asking, show the build in the progress bars, and stop when
 cancelled. The descriptor search reads no cluster patches, so it builds the index alone.
-Unlike *Resect Image*, *Create Track Here* and *Find Nearby Tracks* can run without the
-files. For the
-[reasons an index is absent](#the-missing-index), after a build was tried or was not
-possible, they leave out the source and say why. The descriptor search
-has nothing else to ask, and fails with the reason.
-
-This is built, as [index-files.md](../gui/index-files.md#what-reads-them) describes.
+For the [reasons an index is absent](#the-missing-index), after a build was tried or was
+not possible, it has nothing else to ask, and fails with the reason.
 
 **Decided by the maintainer since**, on 2026-12-27: "Create track here and find nearby
 tracks should require the index instead of changing behavior based on whether it's there".
-So the two are to fail where a file cannot be had, as the descriptor search and *Resect
-Image* do, and not to leave out the source. That is [step 12](#migration), which is not
-built.
+*Create Track Here* and *Find Nearby Tracks* have members and sources that read neither
+file, and as [step 10](#migration) built them they left out what they could not have and
+said why. Since [step 12](#migration) the two fail where a file cannot be had, as the
+descriptor search and *Resect Image* do.
+
+This is built, as [index-files.md](../gui/index-files.md#what-reads-them) describes.
 
 ## Building on demand
 
@@ -1704,12 +1701,13 @@ Each step is one PR and leaves every surface working.
     [background-tasks.md](../gui/background-tasks.md#two-queues) describe. What was built
     adds these points to the sketches here. The three are background operations of their
     own and not registered ops. Each asks for its files before it reads a photograph.
-    *Create Track Here* and *Find Nearby Tracks* also go on, with a warning, without a file
-    that is damaged or whose build failed, which *Resect Image* and the descriptor search
-    fail with. A run that can build nothing, because no feature is there and none can be
-    extracted, is in the fast queue. The descriptor search also fails where the searched
-    image has no `.sift` file and none could be extracted. *Find matches by SIFT query*
-    is in Track View's row menu whether or not the node has an index.
+    In that step *Create Track Here* and *Find Nearby Tracks* also went on, with a warning,
+    without a file that is damaged or whose build failed, which *Resect Image* and the
+    descriptor search fail with. A run that can build nothing, because no feature is there
+    and none can be extracted, is in the fast queue. The descriptor search also fails
+    where the searched image has no `.sift` file and none could be extracted. *Find
+    matches by SIFT query* is in Track View's row menu whether or not the node has an
+    index.
 11. **Remove the menu entries**, their MCP tools and the background operations behind
     them, as [Menu entries to remove](#menu-entries-to-remove) lists them. This is built,
     as [index-files.md](../gui/index-files.md), [scene-graph.md](../gui/scene-graph.md),
@@ -1721,12 +1719,18 @@ Each step is one PR and leaves every surface working.
     too, where it ran on the geometry before, unless its SIFT index source is switched off.
     That holds where no image has a `.sift` file; where some have, the others are left out,
     with a warning. `WorkspaceCache` has no method that builds a file that is there again.
-12. ***Create Track Here* and *Find Nearby Tracks* require the files.** Not built. They
-    build the SIFT index and the cluster patches on demand as now, and fail with an error
+12. ***Create Track Here* and *Find Nearby Tracks* require the files.** They
+    build the SIFT index and the cluster patches on demand as before, and fail with an error
     where one cannot be had, instead of running on without it: no features where none can be
     extracted, a node of another feature tool whose features were not extracted, a damaged
-    file or a build that failed, and a workspace whose index cannot be written
-    ([decided](#the-other-steps-that-read-the-file)).
+    file or a build that failed, and a workspace whose index or cluster patches cannot be
+    written ([decided](#the-other-steps-that-read-the-file)). This is built, as
+    [index-files.md](../gui/index-files.md#what-reads-them) and
+    [bench.md](../gui/bench.md) describe. What was built adds these points to the sketches
+    here. Cluster patches that were made and cannot be written end the run, where *Resect
+    Image* uses them with a warning. *Find Nearby Tracks* still skips guided matching, which
+    reads the `.sift` files and neither index file, where an image has no `.sift` file. The
+    menu entries are not greyed for want of a file, as *Find matches by SIFT query* is not.
 13. **The command that removes old entries**, proposed as
     [`sfm ws clean`](#growth-and-cleanup): the work in `sfmtool_core::workspace` with a
     `&Progress` and a dry run, a binding in `sfmtool.workspace`, the command in the `ws`
@@ -1825,8 +1829,9 @@ What tests cover of the key, the directory and the look for a file is in
 - **Can a workspace say that nothing is to be built in it**, for datasets that are
   opened in place, or is an option of the cache enough? What sets that option in
   the viewer and in `sfm xform` belongs to the same question.
-- **What does a workspace that cannot be written get?** The proposal is a run
-  without the index. A forest held in memory would match what mipmaps do.
+- **What does a workspace that cannot be written get?** Expand All Track Views runs
+  without the index, and the viewer's bench steps that read it fail. A forest held in
+  memory would match what mipmaps do.
 - **What are the name and the options of the command that removes old entries?** The
   proposal is `sfm ws clean [PATH] [--dry-run]`, which deletes the indexes and cluster
   patches that no `.sfmr` file of the workspace uses and the orphan mip level files

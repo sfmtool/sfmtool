@@ -7,6 +7,7 @@
 //! point controls diagnostic order and folds section digests in content-identity
 //! order. The derived data is verified but excluded from that fold.
 
+use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -24,7 +25,7 @@ use crate::measurements::{
 };
 use crate::observation_readings::{observation_reading_options, observation_readings_flagged};
 use crate::types::*;
-use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry};
+use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry, with_archive};
 
 /// Verify integrity of a `.sfmr` file using content hashes.
 ///
@@ -38,17 +39,19 @@ use sfmtool_archive_io::{format_hash, raw_to_f64, raw_to_u32, read_zst_entry};
 /// `content_hash.json` without `derived_xxh128`; a `metadata.json` the
 /// readers refuse is reported in the list.
 pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
-    let file = std::fs::File::open(path).map_err(|e| SfmrError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-    let mut archive = zip::ZipArchive::new(file)?;
+    with_archive(path, |archive| verify_archive(archive, path))
+}
+
+/// [`verify_sfmr`] over the open archive of the file at `path`.
+fn verify_archive(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(bool, Vec<String>), SfmrError> {
     let mut errors = Vec::new();
 
     // Read metadata before anything else so a version the readers refuse stops
     // without producing misleading diagnostics.
-    let metadata_raw = read_zst_entry(&mut archive, entries::metadata())?;
+    let metadata_raw = read_zst_entry(archive, entries::metadata())?;
     let metadata = match crate::read::parse_metadata(serde_json::from_slice(&metadata_raw)?, path) {
         Ok(metadata) => metadata,
         Err(e @ (SfmrError::VersionNoLongerRead { .. } | SfmrError::InvalidFormat(_))) => {
@@ -58,7 +61,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     };
 
     // Read stored hashes
-    let content_hash_bytes = read_zst_entry(&mut archive, entries::content_hash())?;
+    let content_hash_bytes = read_zst_entry(archive, entries::content_hash())?;
     let stored: ContentHash = serde_json::from_slice(&content_hash_bytes)?;
 
     match metadata.feature_source.as_str() {
@@ -81,8 +84,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     // The derived bytes are verified before images but excluded here.
     let mut section_digests = sfmtool_archive_io::SectionDigests::new();
     section_digests.push(verify_metadata_section(&metadata_raw, &stored, &mut errors));
-    let (cameras_hash, cameras) =
-        verify_cameras_section(&mut archive, &metadata, &stored, &mut errors)?;
+    let (cameras_hash, cameras) = verify_cameras_section(archive, &metadata, &stored, &mut errors)?;
     section_digests.push(cameras_hash);
 
     // An entry of a defined stem under a name other than the one the metadata
@@ -91,11 +93,11 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     // is reported by name rather than as the expected entry missing; a file
     // with one is reported and checked no further.
     let images_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::images_metadata())?)?;
+        serde_json::from_slice(&read_zst_entry(archive, entries::images_metadata())?)?;
     let points3d_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::points3d_metadata())?)?;
+        serde_json::from_slice(&read_zst_entry(archive, entries::points3d_metadata())?)?;
     let tracks_meta: serde_json::Value =
-        serde_json::from_slice(&read_zst_entry(&mut archive, entries::tracks_metadata())?)
+        serde_json::from_slice(&read_zst_entry(archive, entries::tracks_metadata())?)
             .unwrap_or(serde_json::Value::Null);
     let names: Vec<String> = archive
         .file_names()
@@ -108,7 +110,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         images_meta: &images_meta,
         points3d_meta: &points3d_meta,
         tracks_meta: &tracks_meta,
-        section_counts: crate::tied_entries::SectionNameCounts::read(&mut archive),
+        section_counts: crate::tied_entries::SectionNameCounts::read(archive),
     };
     let name_errors = context.misnamed_entry_errors(names.iter().map(String::as_str));
     if !name_errors.is_empty() {
@@ -116,29 +118,29 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         return Ok((false, errors));
     }
     if archive.index_for_name(entries::rigs_metadata()).is_some() {
-        section_digests.push(verify_rigs_section(&mut archive, &stored, &mut errors)?);
+        section_digests.push(verify_rigs_section(archive, &stored, &mut errors)?);
         section_digests.push(verify_frames_section(
-            &mut archive,
+            archive,
             &metadata,
             &stored,
             &mut errors,
         )?);
-    } else if crate::read::has_frames_entry(&archive)? {
+    } else if crate::read::has_frames_entry(archive)? {
         errors.push(
             "the frames/ section is present without a rigs/ section; the two must be \
              present together"
                 .to_string(),
         );
     }
-    verify_derived_section(&mut archive, &metadata, &stored, &mut errors)?;
+    verify_derived_section(archive, &metadata, &stored, &mut errors)?;
     let (images_hash, camera_indexes_raw) =
-        verify_images_section(&mut archive, &metadata, &stored, &cameras, &mut errors)?;
+        verify_images_section(archive, &metadata, &stored, &cameras, &mut errors)?;
     section_digests.push(images_hash);
     let (points3d_hash, points) =
-        verify_points3d_section(&mut archive, &metadata, &stored, &mut errors)?;
+        verify_points3d_section(archive, &metadata, &stored, &mut errors)?;
     section_digests.push(points3d_hash);
     let (tracks_hash, tracks) = verify_tracks_section(
-        &mut archive,
+        archive,
         &metadata,
         &stored,
         &camera_indexes_raw,
@@ -151,7 +153,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         errors.push(e);
     }
     if metadata.version < MEASUREMENTS_FORMAT_VERSION {
-        if crate::read::has_measurements_entry(&archive)? {
+        if crate::read::has_measurements_entry(archive)? {
             errors.push(format!(
                 "version {} .sfmr file must not carry measurements/ entries (introduced in \
                  version {MEASUREMENTS_FORMAT_VERSION})",
@@ -170,7 +172,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         // the kinds are verified in the order of their directory names.
         let mut measurements_hasher = Xxh3::new();
         let distance_present = verify_distance_measurements(
-            &mut archive,
+            archive,
             &metadata,
             &camera_indexes_raw,
             &cameras,
@@ -206,7 +208,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     }
 
     if metadata.version < ANNOTATIONS_FORMAT_VERSION {
-        if crate::read::has_annotations_entry(&archive)? {
+        if crate::read::has_annotations_entry(archive)? {
             errors.push(format!(
                 "version {} .sfmr file must not carry annotations/ entries (introduced in \
                  version {ANNOTATIONS_FORMAT_VERSION})",
@@ -224,7 +226,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
         // One hash over every kind's entries in lexicographic path order.
         let mut annotations_hasher = Xxh3::new();
         let edge_present = verify_edge_annotations(
-            &mut archive,
+            archive,
             &metadata,
             &camera_indexes_raw,
             &cameras,
@@ -260,7 +262,7 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
     }
 
     if let Some(hash) =
-        verify_colour_model_section(&mut archive, &metadata, &stored, &points, &mut errors)?
+        verify_colour_model_section(archive, &metadata, &stored, &points, &mut errors)?
     {
         section_digests.push(hash);
     }

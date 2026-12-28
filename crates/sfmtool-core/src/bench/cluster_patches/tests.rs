@@ -14,7 +14,7 @@ use ndarray::{Array2, Array3, ArrayView2, ArrayView3};
 use tempfile::TempDir;
 use xxhash_rust::xxh3::xxh3_128;
 
-use super::build::INDEX_HASH_OPTION;
+use super::build::{index_read_error, INDEX_HASH_OPTION};
 use super::*;
 use crate::bench::{build_sift_index, find_sift_index, FoundSiftIndex, SiftIndexKey};
 use crate::camera::image::Gamma;
@@ -24,7 +24,7 @@ use crate::camera::{GetError, PhotographCache, PhotographCacheOptions, TiledPhot
 use crate::features::cluster_match::{
     background_floor_clusters_from_neighbors, BackgroundFloorParams, NeighborTable,
 };
-use crate::features::kdforest::KdForestParams;
+use crate::features::kdforest::{KdForestParams, KdfError};
 use crate::features::sift::{build_sift_files, BuildSiftFilesOptions, SFMTOOL_FEATURE_TOOL};
 use crate::patch::cluster_refine::{
     refine_cluster_patches, warp_consistency_residuals, ClusterRefineParams, FeatureGeometry,
@@ -539,6 +539,26 @@ fn failure(recon: &SfmrReconstruction, index: &FoundSiftIndex) -> BuildClusterPa
     let files = files_in(&recon.workspace_dir).unwrap_or_default();
     assert!(files.iter().all(|name| name == "CACHEDIR.TAG"), "{files:?}");
     error
+}
+
+/// A failed read of the index, whose own message names the file, is an error
+/// that names it once and says what is wrong.
+#[test]
+fn a_failed_read_of_the_index_names_it_once() {
+    let (_dir, recon) = scene(SIZE);
+    let index = index_of(&recon);
+    let named = index.path.display().to_string();
+    let damaged = || KdfError::Integrity("a block is damaged".into());
+    let missing = || KdfError::Io(std::io::Error::other("a block is damaged"));
+    for error in [
+        damaged(),
+        damaged().in_file(&index.path),
+        missing().in_file(&index.path),
+    ] {
+        let text = index_read_error(&index, error).to_string();
+        assert_eq!(text.matches(&named).count(), 1, "{text}");
+        assert!(text.contains("a block is damaged"), "{text}");
+    }
 }
 
 /// An index of features that the `.sift` files no longer hold, or of an image

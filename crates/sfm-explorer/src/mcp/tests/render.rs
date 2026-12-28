@@ -222,6 +222,7 @@ fn a_feature_target_centres_that_feature() {
             positions_xy: vec![[10.0, 20.0], [640.0, 480.0]],
             affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]; 2],
             read_count: 2,
+            other_extraction: None,
         },
     );
     let reply = call(

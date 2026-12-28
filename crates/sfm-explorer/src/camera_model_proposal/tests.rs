@@ -1023,6 +1023,22 @@ fn a_reopened_proposal_takes_a_new_generation() {
     );
 }
 
+/// An image whose `.sift` file is another extraction gives neither an
+/// observation nor a detected feature, as one with no file does.
+#[test]
+fn the_pass_leaves_out_a_sift_file_of_another_extraction() {
+    let workspace = tempfile::tempdir().expect("a temporary directory");
+    let (state, _) = crate::state::edits::tests::convertible_state(workspace.path());
+    let base = &state.scene[0].history.current().base;
+    let read = || observations::read_camera_keypoints(base, base, 0);
+    let right = read();
+    std::fs::copy(base.sift_path_for_image(1), base.sift_path_for_image(0)).unwrap();
+    let other = read();
+    assert!(other.1.len() < right.1.len());
+    std::fs::remove_file(base.sift_path_for_image(0)).unwrap();
+    assert_eq!(other, read());
+}
+
 /// The one pass over the `.sift` files gives the outermost extent the core's
 /// `outermost_keypoints` gives over the base, on a node whose keypoints are in
 /// its `.sift` files and on one with them inline, and reads each image's file
@@ -1038,10 +1054,10 @@ fn one_pass_gives_the_outermost_extent_and_reads_each_sift_file_once() {
     for (state, has_sift) in [(&sift_state, true), (&inline_state, false)] {
         let base = &state.scene[0].history.current().base;
         let core = outermost_keypoints(base, &[0], true).remove(0);
-        let mut reads: Vec<std::path::PathBuf> = Vec::new();
-        let (extent, observed) = observations::read_camera_keypoints_with(base, base, 0, |path| {
-            reads.push(path.to_path_buf());
-            sfmtool_sift_format::read_sift_positions(path, usize::MAX).ok()
+        let mut reads: Vec<usize> = Vec::new();
+        let (extent, observed) = observations::read_camera_keypoints_with(base, base, 0, |image| {
+            reads.push(image);
+            base.read_sift_positions(image, usize::MAX).ok()
         });
         assert_eq!(extent.observed, core.observed);
         assert_eq!(extent.detected, core.detected);

@@ -12,35 +12,12 @@ import numpy as np
 from .._cli_utils import timed_command
 from .._filenames import flat_picture_paths
 from .._output_directory import WrittenFiles, make_picture_directory
+from .._point_correspondence import observation_xy_by_image
 from ._sfmr_path import check_sfmr_path
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
-from ..sift.file import get_sift_path_from_recon
-from ..fileio import SiftFile
 from ..visualization import render_heatmap_overlay
 from ._output_path import PictureDirectory
-
-
-def _observations_by_image(
-    track_image_indexes: np.ndarray,
-    track_feature_indexes: np.ndarray,
-    track_point_indexes: np.ndarray,
-) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-    """Each observing image's ``(feature_indexes, point_indexes)``, as int32.
-
-    The keys are the image indexes that have at least one observation, in
-    ascending order, and each image's observations keep their order in the
-    track arrays.
-    """
-    order = np.argsort(track_image_indexes, kind="stable")
-    images, starts = np.unique(track_image_indexes[order], return_index=True)
-    ends = np.append(starts[1:], len(order))
-    features = np.asarray(track_feature_indexes)[order].astype(np.int32)
-    points = np.asarray(track_point_indexes)[order].astype(np.int32)
-    return {
-        int(image): (features[start:end], points[start:end])
-        for image, start, end in zip(images, starts, ends)
-    }
 
 
 def _insert_metric_before_number(stem: str, metric: str) -> str:
@@ -198,8 +175,9 @@ def heatmap(
         click.echo(f"  Images: {recon.image_count}")
         click.echo(f"  3D points: {recon.point_count}")
         click.echo(f"  Observations: {recon.observation_count}")
-        # The feature positions are read from the .sift files of a version 2
-        # workspace; checked before any work.
+        # A sift_files reconstruction is drawn only in a version 2 workspace,
+        # whose .sift files hold its positions when it has none inline;
+        # checked before any work.
         if recon.feature_source == "sift_files":
             require_version_2_workspace(recon.workspace_dir)
 
@@ -210,24 +188,13 @@ def heatmap(
         else:
             tri_angles = None
 
-        # Group the observations by image.
+        # Group the observations by image. This reads every position the
+        # heatmaps need, so a .sift file that cannot be used stops the command
+        # before any drawing.
         click.echo("Building feature-to-point mapping...")
 
-        # The feature positions come from each image's .sift file, which a
-        # reconstruction whose features are embedded patches does not index.
-        track_feature_indexes = recon.track_feature_indexes
-        if track_feature_indexes is None:
-            raise ValueError(
-                "heatmap reads feature positions from .sift files, and this "
-                "reconstruction has no feature indexes (its features are "
-                "embedded patches)"
-            )
         # Read each getter once, outside the loop.
-        image_features = _observations_by_image(
-            recon.track_image_indexes,
-            track_feature_indexes,
-            recon.track_point_indexes,
-        )
+        observations = observation_xy_by_image(recon)
         image_names = recon.image_names
         rms_reprojection_errors = recon.rms_reprojection_errors
         observation_counts = recon.observation_counts
@@ -236,26 +203,15 @@ def heatmap(
         make_picture_directory(output_dir)
         output_paths = {m: _heatmap_paths(image_names, m) for m in metrics}
         written = WrittenFiles()
-        total_images = len(image_features)
+        total_images = len(observations)
         processed = 0
 
-        for img_idx, (feat_indices, point_indices) in image_features.items():
+        for img_idx, (tracked_positions, point_indices) in observations.items():
             image_name = image_names[img_idx]
             image_path = Path(recon.workspace_dir) / image_name
 
             if not image_path.exists():
                 raise FileNotFoundError(f"Image not found: {image_path}")
-
-            # Get feature positions from SIFT file
-            sift_path = get_sift_path_from_recon(recon, image_name)
-            if not sift_path.exists():
-                raise FileNotFoundError(f"SIFT file not found: {sift_path}")
-
-            with SiftFile(sift_path) as reader:
-                all_positions = reader.read_positions()
-
-            # Get positions of tracked features only
-            tracked_positions = all_positions[feat_indices]
 
             # Generate heatmap for each metric
             for m in metrics:

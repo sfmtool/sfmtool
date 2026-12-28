@@ -155,7 +155,10 @@ This derived set drives the cross-panel highlighting described below.
     corresponding to the selected point's observation is highlighted on the image. The
     feature index comes from `TrackObservation::feature_index` for the observation where
     `image_index` matches `selected_image`. The keypoint location (x, y, scale,
-    orientation) is read from the `.sift` file for that image.
+    orientation) is read from the `.sift` file for that image. A file that is not
+    [the one the reconstruction was built from](../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+    gives no features and a warning in the log, as a missing one does; it is
+    opened again only once its length or modification time changes.
   - If the selected image is not in the track set, no feature highlighting is shown.
 
 **Selection input**:
@@ -1501,11 +1504,10 @@ with), while a background task holds the node, on an image with no pose (a
 non-finite rotation or translation), and on a node whose observations are
 `.sift` features, since the commit it ends in writes keypoints inline and only
 an `embedded_patches` reconstruction stores them. The index files do not grey
-it: two of the cascade's four members read neither file, and a run they would
-have helped says so in its refusal ([`bench.md`](bench.md) § "Create Track
-Here"). It raises no panel, so the dock applies it where it reads the panel's
-response: the point the commit writes becomes the selection, which Track View
-already follows.
+it: a run builds those that are missing, and fails with the reason where it
+cannot have one ([`bench.md`](bench.md) § "Create Track Here"). It raises no
+panel, so the dock applies it where it reads the panel's response: the point the
+commit writes becomes the selection, which Track View already follows.
 
 `Find Nearby Tracks` sits directly below `Edit on Bench`. It too acts at the
 pixel the menu was opened at, and it is greyed with `Create Track Here`'s

@@ -976,8 +976,8 @@ fn observation_pixels(
             .map(|&row| features[row] as usize + 1)
             .max()
             .unwrap_or(0);
-        let path = recon.sift_path_for_image(image);
-        let positions = sfmtool_sift_format::read_sift_positions(&path, read_count)
+        let positions = recon
+            .read_sift_positions(image, read_count)
             .map_err(|e| SwitchCameraModelError::Observations(e.to_string()))?;
         for row in image_rows {
             out[row] = positions

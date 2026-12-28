@@ -1536,6 +1536,12 @@ file of a version no longer read with `MatchesError::VersionNoLongerRead`,
 which the Python bindings raise as `OSError` (opening a `MatchesFile` too), and
 `verify_matches` reports its message as the file's one error.
 
+Every error of a reader and of `verify_matches` names the file once. A failed
+filesystem call is `MatchesError::IoPath`, and any other error but
+`VersionNoLongerRead`, such as a missing entry or a broken rule, is the
+`source` of a `MatchesError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+
 The rules for [image names](#imagesnamesjsonzst) are
 `sfmtool_archive_io::validate_image_names` and `validate_unique_image_names`,
 which the `.sfmr` and `.kdf` crates call too. `write_matches`, `read_matches`,

@@ -310,7 +310,7 @@ def copy_from_sfmr(
     try:
         recon = SfmrReconstruction.load(source)
     except Exception as e:
-        raise CamrigCpError(f"could not load {source}: {e}") from None
+        raise CamrigCpError(str(e)) from None
     summary = _copy_from_sfmr(
         source,
         output,
@@ -437,7 +437,7 @@ def copy_from_camrig(
     try:
         data = read_camrig(str(source))
     except Exception as e:
-        raise CamrigCpError(f"could not read {source}: {e}") from None
+        raise CamrigCpError(str(e)) from None
 
     cameras = data["cameras"]
     cam_indexes = [int(c) for c in data["camera_indexes"]]

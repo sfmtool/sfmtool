@@ -196,6 +196,11 @@ where
         progress: &Progress<'_>,
     ) -> Result<Self, KdfError> {
         let file = KdfFile::<S>::open(path, options)?;
+        Self::from_kdf_file(&file, progress).map_err(|e| e.in_file(path))
+    }
+
+    /// [`Self::read_kdf`] of an open file.
+    fn from_kdf_file(file: &KdfFile<S>, progress: &Progress<'_>) -> Result<Self, KdfError> {
         let n_points = file.len();
         let dim = file.dim();
         let mut points = vec![S::ZERO; n_points * dim];

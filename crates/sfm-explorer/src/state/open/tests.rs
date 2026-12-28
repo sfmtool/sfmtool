@@ -697,7 +697,7 @@ fn a_damaged_sfmr_gets_the_readers_error_and_a_renamed_one_opens() {
     let mut state = AppState::new();
     assert_eq!(
         state.open_now(&damaged).expect_err("the read fails"),
-        format!("Failed to load {}: {reader}", damaged.display())
+        reader.to_string()
     );
 
     let recon = workspace_with_photographs(&dir, &[]);
@@ -797,10 +797,7 @@ fn several_files_open_in_order_as_one_task() {
         .map(|entry| (entry.failed, entry.text.as_str()))
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(
-        rows[0].0 && rows[0].1.starts_with("Failed to load "),
-        "{rows:?}"
-    );
+    assert!(rows[0].0 && rows[0].1.starts_with("Failed to "), "{rows:?}");
     assert_eq!(
         rows[1],
         (

@@ -6539,6 +6539,7 @@ mod masked_plane_cells;
 mod patch_surface;
 mod region_reads;
 mod surface_tiles;
+mod view_direction;
 mod viewed;
 mod zncc_hover;
 

@@ -37,7 +37,9 @@ impl SfmrReconstruction {
 ```
 
 The error is `ReconstructionError::SiftRead`, naming the file, when a `.sift`
-file the call needs cannot be read. A call that fails part way may have
+file the call needs cannot be read or is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
+A call that fails part way may have
 changed some points' values.
 
 The edits that change some points and know which do not score every point;

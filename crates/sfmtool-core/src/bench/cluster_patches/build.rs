@@ -28,7 +28,7 @@ use crate::camera::{GetError, PhotographCache, PhotographReadError, TiledPhotogr
 use crate::features::cluster_match::{
     background_floor_clusters_lazy, BackgroundFloorParams, Clusters, LazyClusterError,
 };
-use crate::features::kdforest::{KdForestParams, LazyKdForestU8};
+use crate::features::kdforest::{KdForestParams, KdfError, LazyKdForestU8};
 use crate::patch::cluster_refine::{
     refine_cluster_patches_borrowed, warp_consistency_residuals, FeatureGeometry, MemberStatus,
 };
@@ -296,6 +296,19 @@ fn index_error(index: &FoundSiftIndex, problem: impl fmt::Display) -> BuildClust
     }
 }
 
+/// The [`index_error`] of a failed read of `index`. The reader's message names
+/// the file, which an `Index` error's does too, so only what is wrong is kept.
+pub(super) fn index_read_error(
+    index: &FoundSiftIndex,
+    error: KdfError,
+) -> BuildClusterPatchesError {
+    match error {
+        KdfError::InFile { source, .. } => index_error(index, source),
+        KdfError::IoPath { source, .. } => index_error(index, source),
+        error => index_error(index, error),
+    }
+}
+
 /// The image of `recon` that each row of `index` is.
 fn images_of_rows(
     recon: &SfmrReconstruction,
@@ -411,6 +424,7 @@ fn cluster(
     let clusters = background_floor_clusters_lazy(&index.forest, row_starts, &params, &phase)
         .map_err(|e| match e {
             LazyClusterError::Cancelled => BuildClusterPatchesError::Cancelled,
+            LazyClusterError::Kdf(e) => index_read_error(index, e),
             e => index_error(index, e),
         })?;
     progress_note!(phase, "{} clusters", clusters.cluster_starts.len() - 1);
@@ -431,7 +445,7 @@ fn member_detections(
     let forest: &LazyKdForestU8 = &index.forest;
     let geometry = forest
         .resolve_feature_geometry(&feature_ids)
-        .map_err(|e| index_error(index, e))?
+        .map_err(|e| index_read_error(index, e))?
         .ok_or_else(|| {
             index_error(
                 index,

@@ -11,7 +11,7 @@ use zip::ZipArchive;
 
 use sfmtool_archive_io::{
     check_read_version, read_binary_array, read_json_entry, unsupported_version_message,
-    VersionRefusal,
+    with_archive, VersionRefusal,
 };
 use sfmtool_progress::Progress;
 
@@ -52,23 +52,6 @@ impl<'p, 'a> EntryCount<'p, 'a> {
         self.progress.count(self.done, Some(self.total), "entry");
         Ok(value)
     }
-}
-
-/// Open the archive at `path` and run `read` on it. An error of either names
-/// the file ([`SiftError::in_file`]).
-pub(crate) fn with_archive<T>(
-    path: &Path,
-    read: impl FnOnce(&mut ZipArchive<std::fs::File>) -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
-    let file = std::fs::File::open(path).map_err(|e| SiftError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-    ZipArchive::new(file)
-        .map_err(SiftError::from)
-        .and_then(|mut archive| read(&mut archive))
-        .map_err(|e| e.in_file(path))
 }
 
 /// Refuse a `metadata.version` this build does not read: one below

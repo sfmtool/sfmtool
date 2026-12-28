@@ -78,7 +78,9 @@ observations index into. How the export builds that list depends on the
 reconstruction's feature source:
 
 - **`sift_files`.** The keypoint positions are read from each image's `.sift`
-  file in the workspace, so those `.sift` files must exist. The observations
+  file in the workspace. One that is missing, or is not
+  [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+  is an error that names it, before anything is written. The observations
   keep their feature indices into the `.sift` files.
 - **`embedded_patches`.** The keypoints are stored inline, one per observation,
   and no `.sift` file is read. The export gives each image's observations dense

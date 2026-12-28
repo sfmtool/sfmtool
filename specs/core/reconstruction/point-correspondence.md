@@ -114,9 +114,11 @@ only, so a pair with a point at infinity is kept and the caller drops it.
 
 `find_point_correspondences_by_coordinate(source_recon, target_recon,
 shared_images, pixel_threshold=2.0, min_votes=2)` in `_point_correspondence.py`
-gathers each side's observation positions per image (the embedded keypoints
-of an `embedded_patches` reconstruction, else the positions in the workspace's
-`.sift` files) and hands them to `_vote_point_correspondences`, which flattens
+gathers each side's observation positions per image (`observation_xy_by_image`:
+the inline `keypoints_xy`, or, for a `sift_files` reconstruction without that
+column, the positions in the workspace's `.sift` files, each checked to be
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only))
+and hands them to `_vote_point_correspondences`, which flattens
 them into track columns and calls the binding. Then the same
 points-at-infinity filter as the feature-index wrapper applies.
 

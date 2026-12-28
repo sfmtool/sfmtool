@@ -3,10 +3,13 @@
 
 //! `.camrig` file integrity verification.
 
+use std::fs::File;
 use std::path::Path;
 
+use zip::ZipArchive;
+
 use crate::types::*;
-use sfmtool_archive_io::{format_hash, read_zst_entry};
+use sfmtool_archive_io::{format_hash, read_zst_entry, with_archive};
 
 /// Verify a `.camrig` file: content-hash integrity *and* structural validity.
 ///
@@ -27,13 +30,19 @@ use sfmtool_archive_io::{format_hash, read_zst_entry};
 /// (one that cannot be opened, or that is missing or cannot decode a
 /// required member).
 pub fn verify_camrig(path: &Path) -> Result<(bool, Vec<String>), CamRigError> {
-    let file = open_file(path)?;
-    let mut archive = zip::ZipArchive::new(file)?;
+    with_archive(path, |archive| verify_archive(archive, path))
+}
+
+/// [`verify_camrig`] over the open archive of the file at `path`.
+fn verify_archive(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(bool, Vec<String>), CamRigError> {
     let mut errors = Vec::new();
 
     // Read metadata before anything else so a version the readers refuse stops
     // without producing misleading diagnostics.
-    let metadata_raw = read_zst_entry(&mut archive, "metadata.json.zst")?;
+    let metadata_raw = read_zst_entry(archive, "metadata.json.zst")?;
     let metadata = match crate::read::parse_metadata(serde_json::from_slice(&metadata_raw)?, path) {
         Ok(metadata) => metadata,
         Err(e @ (CamRigError::VersionNoLongerRead { .. } | CamRigError::InvalidFormat(_))) => {
@@ -43,7 +52,7 @@ pub fn verify_camrig(path: &Path) -> Result<(bool, Vec<String>), CamRigError> {
     };
     let s = metadata.sensor_count;
 
-    let content_hash_raw = read_zst_entry(&mut archive, "content_hash.json.zst")?;
+    let content_hash_raw = read_zst_entry(archive, "content_hash.json.zst")?;
     let stored: CamRigContentHash = serde_json::from_slice(&content_hash_raw)?;
 
     // metadata_xxh128
@@ -67,7 +76,7 @@ pub fn verify_camrig(path: &Path) -> Result<(bool, Vec<String>), CamRigError> {
     ];
     let mut digests = sfmtool_archive_io::SectionDigests::new();
     for name in &members {
-        let raw = read_zst_entry(&mut archive, name)?;
+        let raw = read_zst_entry(archive, name)?;
         digests.push_bytes(&raw);
     }
     let content_hash = digests.finish();
@@ -79,9 +88,9 @@ pub fn verify_camrig(path: &Path) -> Result<(bool, Vec<String>), CamRigError> {
         ));
     }
 
-    // Structural validity. This re-opens and re-decompresses the archive —
-    // a redundant pass, but verify is not a hot path.
-    match crate::read::read_camrig_unchecked(path) {
+    // Structural validity. This decompresses the archive again, a redundant
+    // pass, but verify is not a hot path.
+    match crate::read::read_unchecked(archive, path) {
         Ok(data) => {
             if let Err(e) = data.validate() {
                 errors.push(format!("Structural validation failed: {e}"));

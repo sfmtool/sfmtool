@@ -12,6 +12,7 @@ use super::*;
 mod index_columns;
 mod per_image_adjustments;
 mod readings;
+mod sift_content;
 
 /// One phase a load closed: its name, its depth, and what it said it did.
 type ClosedPhase = (String, u8, Option<String>);
@@ -2052,6 +2053,7 @@ fn test_recompute_point_errors_from_sift_files_is_the_rms() {
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();
     }
+    recon.record_sift_content_hashes();
     assert!(recon.keypoints_xy().is_none());
     recon.recompute_point_errors().unwrap();
     for (p, point) in recon.point_set.points.iter().enumerate() {

@@ -76,6 +76,11 @@ sfm densify <INPUT.sfmr> <OUTPUT.sfmr> [OPTIONS...]
    negative, the camera-pose fit refuses it, and `sfm densify` stops with that
    reason as a one-line error rather than writing a mirrored result.
 
+The features come from the `.sift` files the reconstruction records. One that is
+missing, or is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+is an error that names it, before step 1.
+
 Step 2 matches each image through its own intrinsics. Steps 3 to 5 run through
 pycolmap, which has no per-image intrinsics: the reconstruction would reach it as
 one camera per image of each camera with an adjusted image

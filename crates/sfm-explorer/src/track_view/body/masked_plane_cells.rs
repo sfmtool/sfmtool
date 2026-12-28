@@ -90,7 +90,7 @@ pub(super) struct RowMarks {
 }
 
 /// The colour of a cell `height` half-extents above the plane, on the ramp
-/// the header's height field uses (`colormap::HEIGHT_COLORMAP`): pale grey
+/// the header's height field uses (`colormap::DIVERGING_COLORMAP`): pale grey
 /// on the plane, red above it and blue below it, full at `scale`
 /// ([`MaskedPlaneCells::height_scale`]) and beyond. A cell with no finite height is drawn as
 /// on the plane.
@@ -100,7 +100,7 @@ pub(super) fn height_colour(height: f64, scale: f64) -> egui::Color32 {
         height as f32,
         -scale as f32,
         scale as f32,
-        &crate::colormap::HEIGHT_COLORMAP,
+        &crate::colormap::DIVERGING_COLORMAP,
     )
 }
 

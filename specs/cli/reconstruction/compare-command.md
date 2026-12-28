@@ -115,9 +115,13 @@ The 3D-point comparison (step 6) can correspond points two ways:
   *mutual nearest 2D keypoint* within `--pixel-threshold` pixels (default 2.0) and votes
   point-to-point. This works **across different SIFT backends** (e.g. COLMAP SIFT vs the
   sfmtool extractor), where the same scene keypoint lands at the same pixel under a different
-  feature index. Keypoint coordinates are read from each reconstruction's workspace `.sift`
-  files, or from the inline per-observation keypoints for an `embedded_patches`
-  reconstruction (which has no `.sift` files).
+  feature index. Keypoint coordinates are the ones each reconstruction holds inline, so two
+  solves are compared by the pixels each was made from, also after the images' features have
+  been extracted again. Only a `sift_files` reconstruction without inline keypoints, loaded
+  from an older file whose `.sift` files could not supply them, has them read from its
+  workspace's `.sift` files. A file that is then missing, or is not
+  [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+  is an error that names it. `--strips` matches the points this way too.
 
 The default is **auto**: coordinate matching is used when every shared image uses a different
 SIFT file (including when either reconstruction stores no SIFT content hashes at all),

@@ -11,15 +11,15 @@
 //! it:
 //!
 //! - **the sources**: the node's index files, which the workspace's cache builds
-//!   where they are missing, as *Create Track Here* reads them, and every image's
-//!   `.sift` file for guided matching when every one of them is on disk;
+//!   where they are missing and without which the run fails, as *Create Track
+//!   Here* reads them, and every image's `.sift` file for guided matching when
+//!   every one of them is on disk;
 //! - **the landing**: every usable track put on the bench under its label, the
 //!   existing points' own tracks as *Edit on Bench* puts them, the rest
 //!   committed as new points, all in **one** version, so one undo takes the
 //!   whole find back;
 //! - **the empty answer**: a query that finds nothing usable writes one row
-//!   saying so, and why an index file was missing when one was, and pushes no
-//!   version.
+//!   saying so and pushes no version.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,9 +56,6 @@ pub(crate) struct NearbyTracksRun {
     pub(crate) image_name: String,
     /// Whether the tracks that are not existing points are committed.
     pub(crate) commit: bool,
-    /// Which index files the run went without and why ([`IndexFiles::note`]), or
-    /// `None` when it had both.
-    pub(crate) index_note: Option<String>,
     /// What core found.
     pub(crate) found: NearbyTracks,
 }
@@ -220,11 +217,11 @@ impl AppState {
     /// runs the real work.
     ///
     /// **An index file that is missing is built first**, as in
-    /// [`AppState::create_track_at_pixel_job`], and a source whose file cannot be
-    /// is skipped and named in the report. The grey
-    /// images the far-field sweep and the layers sample are built on the
-    /// worker, per run, from the decoded photographs: the photograph cache
-    /// keeps the photographs between runs, but not grey images made from them.
+    /// [`AppState::create_track_at_pixel_job`], and a run that cannot have one
+    /// fails. The grey images the far-field sweep and the layers sample are
+    /// built on the worker, per run, from the decoded photographs: the
+    /// photograph cache keeps the photographs between runs, but not grey images
+    /// made from them.
     pub(crate) fn find_nearby_tracks_job(
         &mut self,
         image: ImageRef,
@@ -276,7 +273,15 @@ impl AppState {
             }
             let (index_files, rest) = match index_files.both_and_rest(progress) {
                 Ok(found) => found,
-                Err(finished) => return *finished,
+                Err(finished) => {
+                    return match *finished {
+                        Finished::Failed(why) => Finished::Failed(format!(
+                            "Cannot find nearby tracks in {}: {why}",
+                            plan.image_name
+                        )),
+                        finished => finished,
+                    }
+                }
             };
             let [p_decode, p_work] = rest.split(DECODE_AND_STEP);
             let decoded = match views.decode(&p_decode) {
@@ -323,7 +328,6 @@ impl AppState {
             pixel,
             image_name,
             commit,
-            index_note,
             found,
         } = run;
         let at = format!("({:.1}, {:.1}) in {image_name}", pixel[0], pixel[1]);
@@ -489,9 +493,6 @@ impl AppState {
                 if !skipped.is_empty() {
                     text.push_str(&format!("; skipped {}", skipped.join(", ")));
                 }
-                if let Some(note) = index_note {
-                    text.push_str(&format!(". {note}"));
-                }
                 text
             } else {
                 format!("{text}: {}", parts.join(", "))
@@ -656,13 +657,13 @@ fn run(
     }
     let rays = KeypointRays::new(views.len());
     let sources = NearbyTrackSources {
-        clusters: index_files.clusters.as_ref().ok(),
+        clusters: Some(&index_files.clusters),
         guided: sift.as_ref().map(|(keypoints, descriptors)| GuidedSource {
             keypoints,
             descriptors,
             rays: &rays,
         }),
-        sift_index: index_files.sift_index.as_ref().ok().map(|i| i.source()),
+        sift_index: Some(index_files.sift_index.source()),
     };
     let pool = RegionPool::for_kernel_call();
     let found = find_nearby_tracks(
@@ -681,8 +682,6 @@ fn run(
             pixel: plan.pixel,
             image_name: plan.image_name,
             commit: plan.commit,
-            index_note: index_files
-                .note("There was no SIFT index", "There were no cluster patches"),
             found,
         })),
         Err(NearbyTracksError::Cancelled) => Finished::Cancelled,

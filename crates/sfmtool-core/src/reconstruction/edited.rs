@@ -586,6 +586,12 @@ impl<'a> PointView<'a> {
         self.set.can_have_view_direction_term(self.local)
     }
 
+    /// Whether a constraint holds this point or ranges it, so that no
+    /// calibration fits it a view-direction term.
+    pub fn is_held_or_ranged(&self) -> bool {
+        self.set.is_held_or_ranged(self.local)
+    }
+
     /// The constraint triple, when the columns are carried.
     pub fn constraint(&self) -> Option<(u8, f64, u32)> {
         self.set.point_constraints.as_ref().map(|c| {

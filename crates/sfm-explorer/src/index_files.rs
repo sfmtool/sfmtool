@@ -17,7 +17,6 @@ use std::sync::Arc;
 
 use sfmtool_core::bench::{MatchesClusters, SiftIndexAbsent};
 use sfmtool_core::progress::Progress;
-use sfmtool_core::progress_warn;
 use sfmtool_core::workspace::cache::{OpenSiftIndex, WorkspaceCache, WorkspaceCacheError};
 use sfmtool_core::SfmrReconstruction;
 
@@ -63,55 +62,33 @@ pub(crate) struct IndexFilesRequest {
     remedy: Option<String>,
 }
 
-/// The index files of one run of a step that reads both, each with why the run
-/// goes without it where it does.
+/// The index files of one run of a step that reads both.
 pub(crate) struct IndexFiles {
     /// The SIFT index and every image's keypoints.
-    pub(crate) sift_index: Result<OpenSiftIndex, String>,
+    pub(crate) sift_index: OpenSiftIndex,
     /// The clusters, matched to the node's images.
-    pub(crate) clusters: Result<MatchesClusters, String>,
-    /// Why there are no features and what a person can do, where a file is missing
-    /// for want of them.
-    pub(crate) remedy: Option<String>,
+    pub(crate) clusters: MatchesClusters,
 }
 
-impl IndexFiles {
-    /// Which files the run went without and why, for the row of one that came to
-    /// nothing, or `None` when it had both: a sentence for each, `no_index` or
-    /// `no_patches` before the reason, and what makes the `.sift` files where that
-    /// is the step missing.
-    pub(crate) fn note(&self, no_index: &str, no_patches: &str) -> Option<String> {
-        let sentence = |lead: &str, why: &String| format!("{lead}: {why}.");
-        let index = self.sift_index.as_ref().err();
-        let patches = self.clusters.as_ref().err();
-        let sentences: Vec<String> = [
-            index.map(|why| sentence(no_index, why)),
-            patches.map(|why| sentence(no_patches, why)),
-            self.remedy.clone(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        (!sentences.is_empty()).then(|| sentences.join(" "))
-    }
-}
+/// Why a file is missing from a workspace that cannot hold a new one, as the end
+/// of a sentence.
+const NOT_WRITABLE: &str = "the workspace cannot be written";
 
 /// Why a run has no SIFT index, as the end of a sentence.
 fn no_sift_index(absent: SiftIndexAbsent) -> &'static str {
     match absent {
         SiftIndexAbsent::NotBuilt => "it is not built, and this run may not build it",
         SiftIndexAbsent::NoFeatures => "no image has SIFT features to index",
-        SiftIndexAbsent::NotWritable => "the workspace cannot be written",
+        SiftIndexAbsent::NotWritable => NOT_WRITABLE,
     }
 }
 
-/// Why a run has no cluster patches, as the end of a sentence.
-fn no_cluster_patches(absent: SiftIndexAbsent) -> &'static str {
-    match absent {
-        SiftIndexAbsent::NotBuilt => "they are not built, and this run may not build them",
-        SiftIndexAbsent::NoFeatures => "no image has SIFT features to make them from",
-        SiftIndexAbsent::NotWritable => "the workspace cannot be written",
-    }
+/// The end of a run that has no cluster patches though its workspace can have a
+/// SIFT index, for the reason `why`.
+fn no_cluster_patches(why: &str) -> Box<Finished> {
+    Box::new(Finished::Failed(format!(
+        "the workspace has no cluster patches of these images: {why}."
+    )))
 }
 
 impl IndexFilesRequest {
@@ -120,107 +97,96 @@ impl IndexFilesRequest {
         &self.recon
     }
 
-    /// The SIFT index and what is left of `progress`, for a step that has
-    /// nothing else to ask: the sentence it fails with where there is none.
+    /// The SIFT index and what is left of `progress`, or the end of a run that
+    /// cannot have it: cancelled, or failed with why there is none and, where that
+    /// is for want of features, what a person can do.
     pub(crate) fn sift_index_and_rest<'p>(
         &self,
         progress: &Progress<'p>,
     ) -> Result<(OpenSiftIndex, Progress<'p>), Box<Finished>> {
-        let why = match self.cache.sift_index_and_rest(&self.recon, progress) {
-            Ok((Ok(index), rest)) => return Ok((index, rest)),
-            Ok((Err(absent), _)) => {
-                let why = no_sift_index(absent);
-                let mut text = format!("the workspace has no SIFT index of these images: {why}.");
-                if let (SiftIndexAbsent::NoFeatures, Some(remedy)) = (absent, &self.remedy) {
-                    text.push_str(&format!(" {remedy}"));
-                }
-                text
-            }
-            Err(WorkspaceCacheError::Cancelled) => return Err(Box::new(Finished::Cancelled)),
-            // A node with no images or no workspace says so rather than its tool.
-            Err(error @ WorkspaceCacheError::FeaturesOfAnotherTool { .. }) => format!(
-                "the workspace has no SIFT index of these images: {}. {}",
-                no_sift_index(SiftIndexAbsent::NoFeatures),
-                self.of_another_tool(&error)
-            ),
-            Err(error) => crate::state::edits::refusal_sentence(error),
-        };
-        Err(Box::new(Finished::Failed(why)))
+        match self.cache.sift_index_and_rest(&self.recon, progress) {
+            Ok((Ok(index), rest)) => Ok((index, rest)),
+            Ok((Err(absent), _)) => Err(self.absent(absent)),
+            Err(error) => Err(self.failed(error)),
+        }
     }
 
-    /// What the end of a run says whose request met `error`, the node's record of
-    /// another feature tool: that sentence, or [`Self::remedy`] where the node has
-    /// nothing any tool could extract from.
-    fn of_another_tool(&self, error: &WorkspaceCacheError) -> String {
-        (self.remedy.clone()).unwrap_or_else(|| crate::state::edits::sentence(error))
-    }
-
-    /// Both files and what is left of `progress`, for a step that can do without
-    /// either. Only a cancel ends it: a file that is damaged or whose build fails
-    /// is warned of, and is missing for the run, and so are both files of a node
-    /// that records another feature tool and has no `.sift` file.
+    /// Both files and what is left of `progress`, or the end of a run that cannot
+    /// have one of them, as [`Self::sift_index_and_rest`] ends one.
     ///
     /// The cluster patches are asked for first, since a build of them makes the
-    /// index too and divides the bar between the two. Where that build came to
-    /// nothing to index or a workspace that cannot be written, there is no index
-    /// either, and the build is not tried a second time.
+    /// index too and divides the bar between the two.
     pub(crate) fn both_and_rest<'p>(
         &self,
         progress: &Progress<'p>,
     ) -> Result<(IndexFiles, Progress<'p>), Box<Finished>> {
-        let warned = |what: &str, error: WorkspaceCacheError| match error {
-            WorkspaceCacheError::Cancelled => Err(Box::new(Finished::Cancelled)),
-            error => {
-                progress_warn!(progress, "The run has no {what}: {error}");
-                Ok(error.to_string())
+        let (data, rest) = match self.cache.cluster_patches_and_rest(&self.recon, progress) {
+            Ok((Ok(data), rest)) => (data, rest),
+            Ok((Err(SiftIndexAbsent::NotBuilt), _)) => {
+                return Err(no_cluster_patches(
+                    "they are not built, and this run may not build them",
+                ))
             }
+            // There is no index to make them from.
+            Ok((Err(absent), _)) => return Err(self.absent(absent)),
+            Err(error) => return Err(self.failed(error)),
         };
-        let mut rest = *progress;
-        let mut no_index = None;
-        let mut remedy = self.remedy.clone();
-        let clusters = match self.cache.cluster_patches_and_rest(&self.recon, progress) {
-            Ok((Ok(data), left)) => {
-                rest = left;
-                let _phase = progress.phase("index clusters");
-                let images = self.recon.image_set.images.iter();
-                let names: Vec<&str> = images.map(|image| image.name.as_str()).collect();
-                MatchesClusters::new(&data, &names).map_err(|error| {
-                    progress_warn!(progress, "The run has no cluster patches: {error}");
-                    error.to_string()
-                })
-            }
-            Ok((Err(absent), left)) => {
-                rest = left;
-                if absent != SiftIndexAbsent::NotBuilt {
-                    no_index = Some(absent);
-                }
-                Err(no_cluster_patches(absent).to_string())
-            }
-            Err(error @ WorkspaceCacheError::FeaturesOfAnotherTool { .. }) => {
-                progress_warn!(progress, "The run has no SIFT features: {error}");
-                no_index = Some(SiftIndexAbsent::NoFeatures);
-                remedy = Some(self.of_another_tool(&error));
-                Err(no_cluster_patches(SiftIndexAbsent::NoFeatures).to_string())
-            }
-            Err(error) => Err(warned("cluster patches", error)?),
+        // The cache answers cluster patches that it made and could not write, with a
+        // warning that names the file.
+        let silent = progress.silenced();
+        let look = self.cache.look_for_cluster_patches(&self.recon, &silent);
+        if matches!(look.found, Ok(Err(_))) {
+            return Err(no_cluster_patches(NOT_WRITABLE));
+        }
+        let clusters = {
+            let _phase = progress.phase("index clusters");
+            let images = self.recon.image_set.images.iter();
+            let names: Vec<&str> = images.map(|image| image.name.as_str()).collect();
+            MatchesClusters::new(&data, &names).map_err(|error| {
+                Box::new(Finished::Failed(format!(
+                    "the workspace's cluster patches cannot be used: {error}"
+                )))
+            })?
         };
-        let sift_index = match no_index {
-            Some(absent) => Err(no_sift_index(absent).to_string()),
-            None => match self.cache.sift_index_and_rest(&self.recon, &rest) {
-                Ok((index, left)) => {
-                    rest = left;
-                    index.map_err(|absent| no_sift_index(absent).to_string())
-                }
-                Err(error) => Err(warned("SIFT index", error)?),
-            },
-        };
-        let remedy = remedy.filter(|_| no_index == Some(SiftIndexAbsent::NoFeatures));
+        let (sift_index, rest) = self.sift_index_and_rest(&rest)?;
         let files = IndexFiles {
             sift_index,
             clusters,
-            remedy,
         };
         Ok((files, rest))
+    }
+
+    /// The end of a run whose workspace has no SIFT index.
+    fn absent(&self, absent: SiftIndexAbsent) -> Box<Finished> {
+        let remedy = (self.remedy.as_deref()).filter(|_| absent == SiftIndexAbsent::NoFeatures);
+        Self::without_index(absent, remedy)
+    }
+
+    /// The end of a run whose request met `error`.
+    fn failed(&self, error: WorkspaceCacheError) -> Box<Finished> {
+        match error {
+            WorkspaceCacheError::Cancelled => Box::new(Finished::Cancelled),
+            // A node with no images or no workspace says so rather than its tool.
+            error @ WorkspaceCacheError::FeaturesOfAnotherTool { .. } => {
+                let of_tool = || crate::state::edits::sentence(&error);
+                let remedy = self.remedy.clone().unwrap_or_else(of_tool);
+                Self::without_index(SiftIndexAbsent::NoFeatures, Some(&remedy))
+            }
+            error => Box::new(Finished::Failed(crate::state::edits::refusal_sentence(
+                error,
+            ))),
+        }
+    }
+
+    /// The failure of a run that has no SIFT index, ending on `remedy`.
+    fn without_index(absent: SiftIndexAbsent, remedy: Option<&str>) -> Box<Finished> {
+        let why = no_sift_index(absent);
+        let mut text = format!("the workspace has no SIFT index of these images: {why}.");
+        if let Some(remedy) = remedy {
+            text.push(' ');
+            text.push_str(remedy);
+        }
+        Box::new(Finished::Failed(text))
     }
 }
 

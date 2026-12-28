@@ -28,6 +28,17 @@ pub enum MatchesError {
         source: std::io::Error,
     },
 
+    /// What is wrong with the file at `path`, as `source` says. The readers
+    /// and [`crate::verify_matches`] return an error whose own message does not
+    /// name the file inside this one.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<MatchesError>,
+    },
+
     #[error("ZIP error: {0}")]
     Zip(#[from] zip::result::ZipError),
 
@@ -63,6 +74,7 @@ pub enum MatchesError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(MatchesError);
+sfmtool_archive_io::impl_archive_file_error!(MatchesError, kept: VersionNoLongerRead);
 
 /// Workspace contents configuration (mirrors `.sfm-workspace.json`).
 pub use sfmtool_archive_io::WorkspaceContents;

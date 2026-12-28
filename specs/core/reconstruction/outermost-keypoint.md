@@ -80,8 +80,9 @@ and labels which one it shows, because the two can be ten degrees apart.
 **Reading files is the caller's choice.** `read_sift_files` is a flag rather
 than a side effect, because the reconstruction-level bundle adjustment reads
 nothing off disk and reports only the observed keypoint, while the switch, the
-dialog and the CLI read the files. An unreadable file is skipped and counted
-out, never an error: a value that sits beside no `.sift` file (an
+dialog and the CLI read the files. A file that is unreadable, or is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+is skipped and counted out, never an error: a value that sits beside no `.sift` file (an
 `embedded_patches` ground truth copied elsewhere) reports `detected: None` and
 nothing else changes.
 

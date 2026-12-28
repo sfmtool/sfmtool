@@ -104,6 +104,15 @@ pub enum SiftError {
     #[error("Invalid metadata: {0}")]
     InvalidMetadata(String),
 
+    /// The file is not the one a reconstruction was built from: its content
+    /// hash is another. No reader of this crate returns this, since none knows
+    /// what a reconstruction records; a caller that does makes it.
+    #[error(
+        "its content hash differs from the one the reconstruction records, so the feature \
+         indexes of the reconstruction do not refer to this file"
+    )]
+    OtherExtraction,
+
     /// A file of a version some release wrote and this build no longer reads,
     /// below [`SIFT_OLDEST_READ_VERSION`]. The message names the last release
     /// that reads it, [`SIFT_LAST_RELEASE_READING_OLDER_VERSIONS`], so the
@@ -136,34 +145,20 @@ pub enum SiftError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(SiftError);
+sfmtool_archive_io::impl_archive_file_error!(
+    SiftError,
+    kept: VersionNoLongerRead,
+    kept: Cancelled
+);
 
 impl SiftError {
-    /// This error of reading the file at `path`, naming the file: an I/O error
-    /// as [`Self::IoPath`] and any other as [`Self::InFile`]. An error that
-    /// names its file already, and a cancel, are returned as they are.
-    ///
-    /// The readers of a path return their errors through this, so a caller
-    /// prints such an error without adding the path. A caller that finds a
-    /// problem of its own in a file it read passes it through this too.
-    pub fn in_file(self, path: &std::path::Path) -> Self {
+    /// Whether this is [`Self::OtherExtraction`], as it is or in the
+    /// [`Self::InFile`] that names the file.
+    pub fn is_other_extraction(&self) -> bool {
         match self {
-            Self::IoPath { .. }
-            | Self::InFile { .. }
-            | Self::VersionNoLongerRead { .. }
-            | Self::Cancelled(_) => self,
-            Self::Io(source) => Self::IoPath {
-                operation: "Failed to read file",
-                path: path.to_path_buf(),
-                source,
-            },
-            Self::Zip(_)
-            | Self::Json(_)
-            | Self::InvalidFormat(_)
-            | Self::ShapeMismatch(_)
-            | Self::InvalidMetadata(_) => Self::InFile {
-                path: path.to_path_buf(),
-                source: Box::new(self),
-            },
+            Self::OtherExtraction => true,
+            Self::InFile { source, .. } => source.is_other_extraction(),
+            _ => false,
         }
     }
 }

@@ -1647,9 +1647,25 @@ XXH128 hashes of feature file contents:
 - **Shape**: `(N,)` where N = image_count
 - **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - **Format**: Hash of .sift file content
-- **Purpose**: Verifies feature data integrity
+- **Purpose**: Tells whether a `.sift` file is the one the reconstruction was
+  built from
 - **Presence**: present in `sift_files` files; **absent** in `embedded_patches`
   files.
+
+The feature indexes of the tracks are rows of the `.sift` files these hashes
+name. In another extraction of the same photograph they are other features. So
+a reader that looks a feature up by its index first compares the content hash
+stored in the `.sift` file with the image's entry here. A file with another
+hash is not the one the reconstruction was built from, and is treated as a
+missing one: a command that needs it stops with an error that names it, and a
+reader that can do without it leaves its features out. No value is exempt: an
+all-zero entry matches no file. In `sfmtool-core` the check is
+`SfmrReconstruction::checked_sift_path`
+([`reconstruction/data.rs`](../../crates/sfmtool-core/src/reconstruction/data.rs)),
+in Python `checked_sift_path`
+([`sift/file.py`](../../src/sfmtool/sift/file.py)). Each reads the file's
+stored hash and does not hash its content. A reader that takes the keypoints
+from `tracks/keypoints_xy` opens no `.sift` file.
 
 #### `images/image_file_hashes.{N}.uint128.zst` (embedded_patches only)
 
@@ -5379,13 +5395,20 @@ The code that reads, writes and verifies `.sfmr` files is:
   `resolve_workspace_dir` applies it to a file's metadata; `read_sfmr` puts
   what it finds in `SfmrData::workspace_dir`, `None` when it finds nothing, and
   `SfmrReconstruction::load` in `sfmtool-core`, which needs the workspace,
-  fails with an error naming the three lookups it tried.
+  fails with an error naming the file and the three lookups it tried.
 - Python: the same four functions in `sfmtool.fileio`, which take and
   return a dict of NumPy arrays and metadata
   ([bindings](../../crates/sfmtool-py/src/fileio/sfmr.rs)), and
   `sfmtool.reconstruction.SfmrReconstruction`, whose `load` and `save`
   most of the Python package uses
   ([bindings](../../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs)).
+
+Every error of a reader and of `verify_sfmr` names the file once. A failed
+filesystem call is `SfmrError::IoPath`, a version no longer read is
+`SfmrError::VersionNoLongerRead`, and any other error, such as a missing entry
+or a broken rule, is the `source` of a `SfmrError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+The errors of `SfmrReconstruction::load` do too.
 
 A file of a version no longer read
 ([Format versions](#format-versions)) is refused by `read_sfmr`,

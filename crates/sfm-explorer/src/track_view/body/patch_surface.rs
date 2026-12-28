@@ -100,7 +100,7 @@ pub(super) fn max_abs_height(rows: &TrackPatchSurface) -> f32 {
 
 /// The height field of a measured surface as a picture, with the scale its
 /// ramp runs to: each included texel coloured by its height on
-/// [`crate::colormap::HEIGHT_COLORMAP`], from `-scale` (blue) through `0`
+/// [`crate::colormap::DIVERGING_COLORMAP`], from `-scale` (blue) through `0`
 /// (pale grey) to `+scale` (red), and each excluded texel hatched in grey on a
 /// transparent ground, so the panel shows between the stripes. A surface
 /// whose included texels are all at height 0 draws them all at the ramp's
@@ -117,7 +117,7 @@ pub(super) fn height_image(rows: &TrackPatchSurface) -> (egui::ColorImage, f32) 
             let texel = (y / k) * r + x / k;
             pixels.push(match heights.get(texel).copied().flatten() {
                 Some(h) => {
-                    crate::colormap::ramp(h, -scale, scale, &crate::colormap::HEIGHT_COLORMAP)
+                    crate::colormap::ramp(h, -scale, scale, &crate::colormap::DIVERGING_COLORMAP)
                 }
                 None if on_hatch(x, y) => egui::Color32::from_gray(HATCH_GREY),
                 None => egui::Color32::TRANSPARENT,

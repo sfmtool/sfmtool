@@ -517,6 +517,7 @@ fn deleting_a_point_takes_its_features_out_of_the_overlay() {
         positions_xy: (0..count).map(|i| [40.0 + i as f32, 30.0]).collect(),
         affine_shapes: vec![[[6.0, 0.0], [0.0, 6.0]]; count],
         read_count: count,
+        other_extraction: None,
     };
     assert!(
         (feature as usize) < count,
@@ -752,6 +753,7 @@ fn context_menu_texts(bench: BenchMenu<'_>) -> Vec<String> {
         positions_xy: (0..count).map(|i| [40.0 + i as f32, 30.0]).collect(),
         affine_shapes: vec![[[6.0, 0.0], [0.0, 6.0]]; count],
         read_count: count,
+        other_extraction: None,
     };
     let image = pixels(1920, 1080);
     let display = FeatureDisplaySettings::default();
@@ -1347,6 +1349,7 @@ fn gesture_fixture() -> (SceneNode, crate::state::CachedSiftFeatures) {
         positions_xy: (0..count).map(feature_pixel).collect(),
         affine_shapes: vec![[[6.0, 0.0], [0.0, 6.0]]; count],
         read_count: count,
+        other_extraction: None,
     };
     (node, sift)
 }
@@ -4820,6 +4823,7 @@ fn sift_of(node: &SceneNode, index: usize) -> crate::state::CachedSiftFeatures {
         positions_xy: (0..count).map(feature_pixel).collect(),
         affine_shapes: vec![[[6.0, 0.0], [0.0, 6.0]]; count],
         read_count: count,
+        other_extraction: None,
     }
 }
 

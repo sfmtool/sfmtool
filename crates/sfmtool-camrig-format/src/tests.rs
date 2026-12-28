@@ -5,6 +5,18 @@ use crate::*;
 use ndarray::Array2;
 use std::collections::BTreeMap;
 
+/// What `err`, an error of reading the file at `path`, says is wrong with it,
+/// checking that it names the file.
+fn problem_in(err: CamRigError, path: &std::path::Path) -> CamRigError {
+    match err {
+        CamRigError::InFile {
+            path: named,
+            source,
+        } if named == path => *source,
+        other => panic!("{other:?} does not name {}", path.display()),
+    }
+}
+
 // ── Construction helpers ────────────────────────────────────────────
 
 fn pinhole(width: u32, height: u32, fx: f64, fy: f64, cx: f64, cy: f64) -> CamRigCamera {
@@ -721,7 +733,7 @@ fn rig_attributes_that_is_not_an_object_is_refused() {
             crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
             for (reader, error) in every_reader_error(&path) {
                 assert_eq!(
-                    error.map(|e| e.to_string()),
+                    error.map(|e| problem_in(e, &path).to_string()),
                     Some(expected.clone()),
                     "{rig_type} {reader}"
                 );
@@ -771,7 +783,7 @@ fn read_camrig_metadata_checks_the_metadata_rules() {
         crate::write::write_camrig_unchecked(&path, &data, 3).unwrap();
         for (reader, error) in every_reader_error(&path) {
             assert_eq!(
-                error.map(|e| e.to_string()).as_deref(),
+                error.map(|e| problem_in(e, &path).to_string()).as_deref(),
                 Some(expected),
                 "{reader}"
             );
@@ -881,7 +893,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
             "unsupported .camrig format version {version} (this build reads versions 2 to 3)"
         );
         for (reader, error) in every_reader_error(&path) {
-            match error {
+            match error.map(|e| problem_in(e, &path)) {
                 Some(CamRigError::InvalidFormat(m)) => assert_eq!(m, expected, "{reader}"),
                 other => panic!("{reader} gave {other:?}"),
             }
@@ -1030,7 +1042,10 @@ fn a_version_3_file_with_the_version_2_camera_name_is_refused() {
                    format versions use; this version names the same model SIMPLE_FISHEYE";
     let path = tmp.path().join("wrong.camrig");
     write_labelled(&path, &rig, 3);
-    assert_eq!(read_camrig(&path).unwrap_err().to_string(), refusal);
+    assert_eq!(
+        problem_in(read_camrig(&path).unwrap_err(), &path).to_string(),
+        refusal
+    );
     assert_eq!(
         verify_camrig(&path).unwrap(),
         (
@@ -1104,7 +1119,7 @@ fn a_version_2_file_with_a_partial_panorama_is_refused() {
     let old = tmp.path().join("v2.camrig");
     let partial = four_parameters([500.0, 500.0, 1000.0, 500.0]);
     write_labelled(&old, &panorama_rig(partial), 2);
-    let error = read_camrig(&old).unwrap_err().to_string();
+    let error = problem_in(read_camrig(&old).unwrap_err(), &old).to_string();
     assert!(
         error.starts_with(
             "Invalid format: camera 1 is a partial EQUIRECTANGULAR panorama (focal lengths 500, \
@@ -1134,7 +1149,10 @@ fn a_version_3_file_with_a_panorama_that_has_parameters_is_refused() {
                    is always the full 360° × 180° panorama of its image size";
     let path = tmp.path().join("wrong.camrig");
     write_labelled(&path, &rig, 3);
-    assert_eq!(read_camrig(&path).unwrap_err().to_string(), refusal);
+    assert_eq!(
+        problem_in(read_camrig(&path).unwrap_err(), &path).to_string(),
+        refusal
+    );
     assert_eq!(
         verify_camrig(&path).unwrap(),
         (
@@ -1193,7 +1211,12 @@ fn a_camera_that_is_not_its_models_is_refused() {
         for version in [CAMRIG_OLDEST_READ_VERSION, CAMRIG_FORMAT_VERSION] {
             let path = tmp.path().join("labelled.camrig");
             write_labelled(&path, &rig, version);
-            assert_eq!(read_camrig(&path).err().map(|e| e.to_string()), refusal);
+            assert_eq!(
+                read_camrig(&path)
+                    .err()
+                    .map(|e| problem_in(e, &path).to_string()),
+                refusal
+            );
             assert_eq!(
                 verify_camrig(&path).unwrap(),
                 (

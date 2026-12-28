@@ -258,11 +258,14 @@ For every image the command writes a new `.sift` file under
 
 **Source.** Each image's source `.sift` file is found through the
 `feature_prefix_dir` recorded in the input `.sfmr`'s `workspace.contents`
-(`get_sift_path_from_recon` in
+(`checked_sift_paths` in
 [`sift/file.py`](../../../src/sfmtool/sift/file.py)), not through the source
 workspace's current `.sfm-workspace.json`. The reconstruction's feature indexes
 refer to rows of those files, so the lookup still finds them after the
-workspace has been re-extracted with another tool or other options.
+workspace has been re-extracted with another tool or other options. Each file
+must be
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+which is checked for every image before any output is written.
 
 **Positions.** Each keypoint `(x, y)` in the distorted image is mapped to the
 pinhole frame via `pinhole.project(distorted.unproject(x, y))`, where
@@ -400,9 +403,10 @@ Any exception raised while the command runs is reported as a
 status 1. The failures it can meet include an `embedded_patches` input (see
 [Command Syntax](#command-syntax)) and an output directory that is not empty
 (see [The output directory is new or empty](#the-output-directory-is-new-or-empty)),
-both refused before any output is written, a missing source image (a
-`FileNotFoundError`, reported as "`Error: Image not found: …`"), a missing or
-unreadable source `.sift` file, a source image that cannot be decoded, an
+both refused before any output is written, as is a source `.sift` file that is missing or
+is not the one the reconstruction was built from, a missing source image (a
+`FileNotFoundError`, reported as "`Error: Image not found: …`"), a damaged
+source `.sift` file, a source image that cannot be decoded, an
 undistorted image that cannot be written (`write_image_rgb` /
 `write_image_rgba`), and a camera model that cannot be fitted with a pinhole
 (see [Cameras](#cameras)). Images are processed in order and nothing is
