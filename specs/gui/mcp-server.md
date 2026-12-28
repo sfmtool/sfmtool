@@ -5416,7 +5416,7 @@ edge, 21 below bar, ...)"*.
 The reconstruction row's `Add Images...` and the list its dialog shows
 ([edits/add-images.md](edits/add-images.md)). `list_camera_image_candidates`
 reads the photographs in the node's image directories that it does not hold,
-without the drawings that `sfm sift --draw` writes, in the image name order, each with its `image_name`, its `width` and `height`
+in the image name order, each with its `image_name`, its `width` and `height`
 from the file's header, the `camera_intrinsics_index` the camera rule chooses
 and `camera_choice`, how: `sequence` (with `sequence_image`, the image of its
 numbered sequence whose camera it takes), `only_camera_of_size`, `ambiguous`

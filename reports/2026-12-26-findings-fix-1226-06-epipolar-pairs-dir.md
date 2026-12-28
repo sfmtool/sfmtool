@@ -7,6 +7,14 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
 
 **The pictures of `sfm epipolar --pairs-dir` in a workspace are searched as photographs**
 
+> _Status (2026-12-27): **Done** — a command that fills a directory with
+> pictures puts a file `.sfm-not-photographs` in it, and the searches for
+> photographs leave the directory out and print how many images that is
+> ([workspace.md § Directories a search leaves out](../specs/workspace/workspace.md#directories-a-search-leaves-out)).
+> `sfm epipolar --pairs-dir`, `sfm heatmap`, `sfm render-patches`, `sfm sift
+> --draw` and `sfm motion --save-flow-dir` do, branch
+> `fix-1226-13-nested-workspaces`._
+
 - **Location:** `pairs_dir` in
   [`src/sfmtool/_commands/epipolar.py`](../src/sfmtool/_commands/epipolar.py),
   and `expand_paths` in
@@ -16,12 +24,12 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
   in a workspace of 17 images with a `--pairs-dir viz` inside it: `sfm sift
   --extract .` expanded to 34 images. `sfm heatmap` and `sfm render-patches`
   also write PNG files to a directory they are given, not confirmed by running.
-  The drawings of `sfm sift --draw` have a name that every search leaves out
-  ([workspace.md § Which files are photographs](../specs/workspace/workspace.md#which-files-are-photographs));
+  The drawings of `sfm sift --draw` have a name searches can leave out, and
+  their open finding is in
+  `2026-12-26-findings-fix-1226-03-sift-draw-same-file-name.md`;
   these pictures have none.
-- **Proposed fix:** Decide on a mark for these pictures too, or one for every
-  directory of drawings, and leave them out of the searches with a printed
-  count.
+- **Proposed fix:** Decide with that finding on one mark for every directory or
+  file of drawings, and leave them out of the searches with a printed count.
 - **Effort:** Medium.
 - **Risk:** Low.
 

@@ -193,9 +193,9 @@ def mipmaps(paths, check, prune):
     encoded at the JPEG qualities of the workspace's mipmap_options. The
     command makes the mipmap of each out-of-core photograph among the images
     under PATHS (the .png, .jpg, .jpeg, .tif, .tiff and .bmp files sfm sift
-    takes, without the drawings of sfm sift --draw and the images of
-    workspaces nested below PATHS) whose mip level files are missing or stale.
-    A photograph in core is read no further than its header.
+    takes, without those of nested workspaces and of directories marked
+    .sfm-not-photographs below PATHS) whose mip level files are missing or
+    stale. A photograph in core is read no further than its header.
 
     --check reports instead, writing nothing: the out-of-core photographs
     whose mipmaps are missing or stale, and the files --prune would delete.
@@ -248,7 +248,8 @@ def mipmaps(paths, check, prune):
                     )
                 lines, failed = build_lines(report)
             # After the count of the images.
-            lines[1:1] = found.left_out.lines()
+            if found.left_out:
+                lines.insert(1, found.left_out.line())
     except InterruptedError, KeyboardInterrupt:
         raise click.ClickException(
             "The run was stopped. What it made or deleted before it stopped stays."

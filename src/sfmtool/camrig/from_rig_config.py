@@ -12,8 +12,8 @@ file describes.
 - **Images.** A sensor's images are the image files under the folder of the
   `rig_config.json` whose workspace-relative path starts with its
   `image_prefix`, an image taking the first sensor in the file whose prefix it
-  starts with. The drawings of `sfm sift --draw` are not among them, nor the
-  images of a workspace nested below the folder the prefix names.
+  starts with. The images of a nested workspace or a marked directory below the
+  folder the prefix names are not among them.
 - **Patterns.** Each sensor's images must form one sequence of
   `sfm pick-images` (`collect_sequences`): one folder, names that differ only
   in their file number. The sequence's pattern, relative to the output's
@@ -46,8 +46,7 @@ import numpy as np
 from .._filenames import (
     LeftOut,
     has_extension,
-    leave_out_drawings,
-    nested_workspace_finder,
+    search_boundary_finder,
     under_mipmap_directory,
 )
 from .cp import CamrigCpError, _write
@@ -69,20 +68,20 @@ def _sensor_images(
 ) -> dict[tuple, tuple[list[str], LeftOut]]:
     """The workspace-relative paths of the image files of each `(rig, sensor)`
     of `rig_configs`, sorted, assigned by `_match_image_to_sensor`, and what
-    was left out of them: the drawings of `sfm sift --draw`, and the images of
-    the workspaces nested below the folders the prefixes name. Files under a
-    directory named `.sfm-mipmaps` are not images."""
+    was left out of them: the images of the nested workspaces and marked
+    directories below the folders the prefixes name. Files under a directory
+    named `.sfm-mipmaps` are not images."""
     from ..rig.config import _match_image_to_sensor
 
     candidates: set[str] = set()
-    # The nested workspace of each image a folder's search left to one.
-    nested: dict[str, Path] = {}
+    # The directory each image a folder's search left out is left out for.
+    others: dict[str, tuple[Path, str]] = {}
     for rig in rig_configs:
         for sensor in rig["cameras"]:
             folder = root / sensor["image_prefix"].rpartition("/")[0]
             if not folder.is_dir():
                 continue
-            nested_workspace = nested_workspace_finder(folder)
+            boundary_of = search_boundary_finder(folder)
             for path in folder.rglob("*"):
                 if (
                     path.is_file()
@@ -90,10 +89,10 @@ def _sensor_images(
                     and not under_mipmap_directory(path, root)
                 ):
                     rel = path.relative_to(root).as_posix()
-                    if (workspace := nested_workspace(path)) is None:
+                    if (boundary := boundary_of(path)) is None:
                         candidates.add(rel)
                     else:
-                        nested[rel] = workspace
+                        others[rel] = boundary
 
     def by_sensor(rels: Iterable[str]) -> dict[tuple, list[str]]:
         found: dict[tuple, list[str]] = {}
@@ -104,14 +103,15 @@ def _sensor_images(
         return found
 
     images = by_sensor(candidates)
-    # A folder another prefix names is searched even in a nested workspace.
-    nested_images = by_sensor(leave_out_drawings(nested.keys() - candidates)[0])
-    result = {}
-    for match in images.keys() | nested_images.keys():
-        kept, drawings = leave_out_drawings(images.get(match, []))
-        workspaces = (nested[rel] for rel in nested_images.get(match, []))
-        result[match] = (kept, LeftOut.of_nested(workspaces, drawings=drawings))
-    return result
+    # A folder another prefix names is searched even in such a directory.
+    left_out = by_sensor(others.keys() - candidates)
+    return {
+        match: (
+            images.get(match, []),
+            LeftOut(others[rel] for rel in left_out.get(match, [])),
+        )
+        for match in images.keys() | left_out.keys()
+    }
 
 
 def _camera_from_sensor_entry(sensor: dict, image_path: Path):
@@ -353,9 +353,10 @@ def copy_from_rig_config(
     )
     found = _sensor_images(root, rig_configs)
     images_of = {match: rels for match, (rels, _) in found.items() if rels}
-    left_out = LeftOut.total(
-        found[(rig_index, s)][1] for s in order if (rig_index, s) in found
-    )
+    left_out = LeftOut()
+    for s in order:
+        if (rig_index, s) in found:
+            left_out.update(found[(rig_index, s)][1])
 
     empty = [
         sensors[s]["image_prefix"] for s in order if (rig_index, s) not in images_of

@@ -32,9 +32,9 @@ sfm match --merge FILE1.matches FILE2.matches ... -o OUTPUT.matches
 which requires exactly one). An image that `PATHS` names more than once, such as
 by its directory and by its own path, is matched once
 ([sift-command.md § Command Syntax](sift-command.md#command-syntax) says when two
-paths name one image). A search of a directory leaves out the
-[drawings](sift-command.md#drawings) that `sfm sift --draw` writes, and the
-command prints how many. Exactly one matching method must be specified, or `--merge`
+paths name one image). A search of a directory leaves out
+[nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out),
+and the command prints how many images that is. Exactly one matching method must be specified, or `--merge`
 to combine existing `.matches` files.
 
 `-r/--range` also accepts the name of one of the workspace's named image lists:
@@ -42,9 +42,7 @@ a value with a letter in it is a name, one name with one range narrows the
 list, and a slice after the name (`'walk1[:30]'`) takes part of the list by
 position. A list replaces `PATHS`, and giving both is an error; the workspace
 is the one found from the current directory, and only the list's members that
-are image files, without the drawings that `sfm sift --draw` writes and the
-images of a [nested workspace](../../workspace/workspace.md#nested-workspaces),
-are used, in the list's order or the slice's. The list's workspace is the one
+are image files, and are not in a directory a search leaves out, are used, in the list's order or the slice's. The list's workspace is the one
 the matches are written for. The rules and errors are in [the shared
 `-r/--range` option](../README.md#the-shared--r--range-option).
 

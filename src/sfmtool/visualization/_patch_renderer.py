@@ -42,7 +42,7 @@ import cv2
 import numpy as np
 
 from .._filenames import flat_picture_paths
-from .._output_directory import WrittenFiles
+from .._output_directory import WrittenFiles, make_picture_directory
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
@@ -497,7 +497,9 @@ def render_patches(
     Args:
         recon: reconstruction carrying a patch cloud (and, for ``texture`` mode,
             per-point patch bitmaps).
-        output_dir: directory for the ``<image>_<mode>.png`` outputs (created).
+        output_dir: directory for the ``<image>_<mode>.png`` outputs, a new,
+            empty or already marked one, created and marked with
+            :func:`sfmtool._output_directory.make_picture_directory`.
             ``<image>`` is the image name without its extension and with ``__``
             for each ``/``. When that gives two images of ``recon`` one file,
             the files are in subdirectories, as the images are.
@@ -523,7 +525,8 @@ def render_patches(
 
     Raises:
         PatchRenderError: no patch cloud, or ``texture`` mode without bitmaps.
-        ValueError: an image's file would replace that of another, since their
+        ValueError: ``output_dir`` holds files and is not marked, or
+            an image's file would replace that of another, since their
             names differ only in letter case and the file system does not tell
             them apart. The files of the images before it are left.
     """
@@ -549,7 +552,7 @@ def render_patches(
     normal_rgb = _normal_to_rgb(normals)
 
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    make_picture_directory(output_dir)
 
     # Read each getter once, outside the loop.
     workspace_dir = Path(recon.workspace_dir)

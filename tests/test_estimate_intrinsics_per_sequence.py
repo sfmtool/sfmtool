@@ -461,9 +461,9 @@ def test_a_pattern_covering_another_sequence_is_refused(stub_run, monkeypatch):
     real = create.find_images
 
     def find_images(root, pattern, images):
-        found, drawings = real(root, pattern, images)
+        found, left_out = real(root, pattern, images)
         found = found + (["b_01.jpg"] if pattern.startswith("a_") else [])
-        return found, drawings
+        return found, left_out
 
     monkeypatch.setattr(create, "find_images", find_images)
     out = stub_run(["a_01.jpg", "a_02.jpg", "b_01.jpg", "b_02.jpg"])

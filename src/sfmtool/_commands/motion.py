@@ -17,7 +17,8 @@ from ._range_options import (
     resolve_list_images,
 )
 from ..workspace import PHOTOGRAPH_EXTENSIONS
-from ._output_path import OutputDirectory, OutputFile
+from .._output_directory import make_picture_directory
+from ._output_path import OutputFile, PictureDirectory
 
 
 @click.command("motion")
@@ -57,9 +58,11 @@ from ._output_path import OutputDirectory, OutputFile
 )
 @click.option(
     "--save-flow-dir",
-    type=OutputDirectory(),
+    type=PictureDirectory(),
     default=None,
-    help="Directory to save optical flow color images.",
+    help="Directory to save optical flow color images: a new or empty one, which "
+    "is marked with a .sfm-not-photographs file so that searches for photographs "
+    "leave it out, or one that is marked already.",
 )
 @click.option(
     "--json",
@@ -163,6 +166,12 @@ def motion(
     if outside:
         click.echo(skipped_images_message(outside))
     echo_left_out(found.left_out)
+
+    if save_flow_dir:
+        try:
+            make_picture_directory(Path(save_flow_dir))
+        except (OSError, ValueError) as e:
+            raise click.ClickException(str(e)) from None
 
     image_sequence_results: list[dict] = []
 

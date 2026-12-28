@@ -66,16 +66,12 @@ directly in one of them whose extension is `.png`, `.jpg`, `.jpeg`, `.tif`,
 `.tiff` or `.bmp` in any case (the extensions `sfm sift` and `sfm solve` take
 from a directory,
 `sfmtool_core::workspace::PHOTOGRAPH_EXTENSIONS`, read by
-`is_photograph_file_name`, which leaves the drawings out; see
+`is_photograph_file_name`; see
 [workspace.md § Which files are photographs](../../workspace/workspace.md#which-files-are-photographs)),
-which is not a [drawing](../../cli/image-feature/sift-command.md#drawings) that
-`sfm sift --draw` writes (`f_9.sift.jpg`), whose name is an
+whose name is an
 image name, and which the node does not hold, in the image name order
 (`compare_image_names`, so `f_9.jpg` comes before `f_10.jpg`). Subdirectories
-and other directories are not walked, so a photograph of a
-[nested workspace](../../workspace/workspace.md#nested-workspaces) is listed only
-when the node already holds an image from its directory. The dialog does not say which files it
-leaves out. Listing reads each file's header for its
+and other directories are not walked. Listing reads each file's header for its
 size (`image_dimensions`) and decodes no pixel; the list is made when the
 dialog opens.
 
@@ -102,8 +98,7 @@ that can be added and `Select None` clears them.
 any number of photographs from anywhere inside the workspace. Each is listed
 checked, in the image name order, or checked where it is listed already. A file
 outside the workspace, one that is not a `.png`, `.jpg`, `.jpeg`, `.tif`,
-`.tiff` or `.bmp` (`has_photograph_extension`, so a photograph that is named
-like a drawing can be added here), one whose
+`.tiff` or `.bmp`, one whose
 path is not an image name, and an image the node holds are refused, the
 sentence shown in the dialog under the list (`add_images::browsed_name`).
 
@@ -183,12 +178,11 @@ Lib tests in
 over the embedded demo with a 32 x 24 camera and its images named
 `frames/f_1.jpg` to `frames/f_8.jpg`, in a temporary workspace holding their
 photographs and a few others: the list is the own directory's photographs the
-node lacks, by extension in any case and without the drawings of `sfm sift
---draw`, in the image name order, each with the
+node lacks, by extension in any case, in the image name order, each with the
 camera the rule chooses, and a photograph of no camera's size refused;
-`Browse...` takes a photograph from another directory of the workspace and one
-named like a drawing, and refuses one outside it, one the node holds and a text
-file, lists the one it takes checked and in order, and shows the refusal; through headless frames of
+`Browse...` takes a photograph from another directory of the workspace and
+refuses one outside it, one the node holds and a text file, lists the one it
+takes checked and in order, and shows the refusal; through headless frames of
 the dialog, nothing is checked at first and Enter then adds nothing, an
 ambiguous row needs a camera, a no-camera row cannot be checked, Enter adds the
 checked rows with their cameras unless the node is busy, and Escape or a

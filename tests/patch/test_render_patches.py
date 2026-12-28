@@ -32,7 +32,7 @@ from sfmtool.visualization._patch_renderer import (
     render_patches,
 )
 
-from ..conftest import file_bytes, ignores_letter_case
+from ..conftest import ignores_letter_case, picture_bytes
 
 # The demo image the single-image tests draw on: the middle camera, which
 # sees the ground, the faces -a and -b, and the top almost edge-on.
@@ -91,7 +91,8 @@ def painted(demo, monkeypatch):
 
 def _painted_files(out: Path) -> dict[str, int]:
     """The files below ``out``, each with the image index it is painted with."""
-    return {name: int(read_image_rgb(out / name)[0, 0, 0]) for name in file_bytes(out)}
+    names = picture_bytes(out)
+    return {name: int(read_image_rgb(out / name)[0, 0, 0]) for name in names}
 
 
 def _painted_difference(source: np.ndarray, rendered: np.ndarray) -> np.ndarray:
@@ -394,6 +395,10 @@ class TestRenderPatches:
         assert _painted_files(out) == files
         notes = [e.note for e in events if isinstance(e, Event.Leave)]
         assert notes == [f"1 patches -> {file}" for file in files]
+
+        # A second run into the marked directory.
+        render_patches(recon, out, mode="wire")
+        assert _painted_files(out) == files
 
         some = tmp_path / "some"
         render_patches(recon, some, mode="wire", image_filter=["a.png", "b.jpg"])

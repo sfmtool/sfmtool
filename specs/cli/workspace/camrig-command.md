@@ -65,15 +65,12 @@ matches a number only as printf writes it with the field (`%04d` matches
 `0007` and `12345`, not `007`), and `*` / `**` respect path-segment
 boundaries. The set of matched files is the sensor's images; every match must
 be an image file, or the command fails and asks the caller to narrow the
-pattern. `create` leaves out the
-[drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw`
-writes, and the images of a
-[nested workspace](../../workspace/workspace.md#nested-workspaces) that the
-pattern does not name before its first wildcard, and prints how many of each; a
-pattern that would match nothing else is an
-error. When `sfm solve` or another command applies the stored pattern, it finds
+pattern. `create` leaves out the images of
+[nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out)
+that the pattern does not name before its first wildcard, and prints how many;
+a pattern that would match nothing else is an error. When `sfm solve` or another command applies the stored pattern, it finds
 none of these by itself either, but it covers every image of the run that it
-matches, also one named like a drawing or in a nested workspace, such as a file named directly on the
+matches, one in such a directory included, such as a file named directly on the
 command line or held by a `.matches` file. A pattern the format refuses, such as one with a space-padded frame
 field (`%4d`), stops the command before it reads any image, with the
 format's message.
@@ -211,10 +208,10 @@ The conversion is `copy_from_rig_config` in
 - **Images.** A sensor's images are the image files (`.png`, `.jpg`,
   `.jpeg`, `.tif`, `.tiff` and `.bmp`, the files `sfm solve` takes from a
   directory) whose path relative to the workspace starts with its
-  `image_prefix`. The [drawings](../image-feature/sift-command.md#drawings)
-  that `sfm sift --draw` writes are not among them, nor the images of a
-  [nested workspace](../../workspace/workspace.md#nested-workspaces) below the
-  folder the prefix names, and the command prints how many it left out. An image whose path starts
+  `image_prefix`. The images of
+  [nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out)
+  below the folder the prefix names are not among them, and the command prints
+  how many it left out. An image whose path starts
   with the prefixes of several sensors belongs to the first of them in the
   file. A sensor with no images is refused: there is nothing to derive its
   pattern and camera from.

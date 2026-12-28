@@ -89,8 +89,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "The photographs add_camera_images can add to one reconstruction, as \
                           its Add Images dialog lists them: each .png, .jpg, .jpeg, .tif, .tiff \
                           or .bmp file directly in a directory one of its camera images is in \
-                          that it does not hold, without the drawings sfm sift --draw writes \
-                          (f_1.sift.jpg), in the image name order. Each row gives the image_name, the \
+                          that it does not hold, in the image name order. Each row gives the image_name, the \
                           width and height from the file's header (no pixel is decoded), the \
                           camera_intrinsics_index the rule chooses and camera_choice, how: \
                           sequence (the camera of sequence_image, the image of its numbered \

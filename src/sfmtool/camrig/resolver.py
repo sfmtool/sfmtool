@@ -97,8 +97,8 @@ def _covered_paths(
     """Resolved absolute paths the `.camrig`'s patterns match from its
     directory, and the paths a pattern misses only because their number is
     padded otherwise than its frame field writes it, each with that pattern. A
-    file named as a drawing of `sfm sift --draw` or in a nested workspace is
-    among them only when `images`, resolved paths, holds it."""
+    file in a nested workspace or a marked directory is among them only when
+    `images`, resolved paths, holds it."""
     covered: set[Path] = set()
     missed: dict[Path, str] = {}
     for pattern in patterns:
@@ -167,9 +167,8 @@ def _build_rig_assignments(
 ) -> dict[Path, tuple[int, int]]:
     """Match every sensor's pattern, returning `path -> (sensor, frame)`.
 
-    A file named as a drawing of `sfm sift --draw` or in a nested workspace is
-    matched only when `images`, the resolved paths of the images the rig is to
-    cover, holds it.
+    A file in a nested workspace or a marked directory is matched only when
+    `images`, the resolved paths of the images the rig is to cover, holds it.
 
     Raises `CamrigSolveError` if two sensors' patterns match the same file
     (each file must belong to exactly one sensor) or if two files of one
@@ -313,8 +312,8 @@ def find_covering_camrigs(
     no `.camrig` matches any of them. The files, single-sensor or
     multi-sensor, may leave some of the images uncovered; `sfm solve` takes
     those images' cameras from `camera_config.json` or EXIF inference.
-    An image named as a drawing of `sfm sift --draw` or in a nested workspace is
-    covered like any other.
+    An image in a nested workspace or a marked directory is covered like any
+    other.
     `images` names the images in a message ("images being solved").
 
     Raises `CamrigSolveError` when a `.camrig` cannot be read, an image is

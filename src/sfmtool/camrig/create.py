@@ -73,9 +73,9 @@ def find_images(
     rig_root: Path, pattern: str, images: Collection[Path] = ()
 ) -> tuple[list[str], LeftOut]:
     """Match `pattern` under `rig_root`, returning sorted POSIX-relative paths,
-    and what was left out of them: the drawings of `sfm sift --draw` and the
-    images of nested workspaces. One of those is matched when `images`, the
-    resolved paths of files already used as images, holds it.
+    and what was left out of them: the images of nested workspaces and marked
+    directories. One of those is matched when `images`, the resolved paths of
+    files already used as images, holds it.
 
     `pattern` is interpreted with the shared `.camrig` pattern semantics, so a
     frame field matches a number only as printf writes it with the field and

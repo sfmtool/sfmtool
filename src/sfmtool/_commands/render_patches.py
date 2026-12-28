@@ -11,7 +11,7 @@ from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from .._feature_source import require_embedded_patches
 from ..visualization._patch_renderer import MODES, PatchRenderError, render_patches
-from ._output_path import OutputDirectory
+from ._output_path import PictureDirectory
 
 
 def _parse_rgb(ctx, param, value: str) -> tuple[int, int, int]:
@@ -35,9 +35,11 @@ def _parse_rgb(ctx, param, value: str) -> tuple[int, int, int]:
     "-o",
     "--output",
     "output_dir",
-    type=OutputDirectory(),
+    type=PictureDirectory(),
     required=True,
-    help="Output directory for the rendered overlay images.",
+    help="Output directory for the rendered overlay images: a new or empty one, "
+    "which is marked with a .sfm-not-photographs file so that searches for "
+    "photographs leave it out, or one that is marked already.",
 )
 @click.option(
     "--mode",

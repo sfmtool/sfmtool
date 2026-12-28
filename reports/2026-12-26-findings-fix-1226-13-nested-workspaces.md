@@ -1,7 +1,8 @@
 # Findings: fix-1226-13-nested-workspaces
 
 Found on 2026-12-27 while making the searches for photographs leave out the
-images of nested workspaces. They are outside that change.
+images of nested workspaces and of directories of pictures. They are outside
+that change.
 
 ## Hygiene
 
@@ -25,4 +26,38 @@ A fix cannot simply leave out the `.camrig` files of nested workspaces: an
 image of a nested workspace can be given to the outer one by name, and its
 camera then comes from a `.camrig` that may lie beside it. A nested
 workspace's `.camrig` could be read only when an image of the run is below the
-same nested workspace, which `nested_workspace_of` can tell.
+same nested workspace, which `search_boundary_of` can tell.
+
+**`sfm camrig create` receives the matched files in place of its pattern on Windows**
+
+- **Location:** `create` in
+  [`_commands/camrig.py`](../src/sfmtool/_commands/camrig.py) and `main` in
+  [`cli.py`](../src/sfmtool/cli.py).
+- **Problem:** On Windows, Click expands a wildcard in any argument itself,
+  quoted or not, when it matches a file in the current directory. So `sfm
+  camrig create 'near/*.jpg' near.camrig`, run from the rig root, receives the
+  matched files and stops with `Got unexpected extra arguments`. Confirmed by
+  running. The example `sfm camrig create 'images/*' my_images.camrig` of
+  [camrig-command.md](../specs/cli/workspace/camrig-command.md) has this form.
+  The `--pattern` of `camrig cp` and `estimate-intrinsics` and the value of
+  `-r` pass through the same code, which was not confirmed to break them.
+- **Proposed fix:** Call the command line with `windows_expand_args=False` and
+  expand only the arguments that are lists of paths, or decide that only the
+  shell expands.
+- **Effort:** Small to medium: `sfm sift images/*.jpg` in a Windows shell
+  depends on the expansion.
+- **Risk:** Medium.
+
+**The picture files of `sfm web-export` are searched as photographs**
+
+- **Location:** `write_web_export` and the atlases it writes, in
+  [`web_export.rs`](../crates/sfmtool-core/src/web_export.rs).
+- **Problem:** The site holds pictures (`thumbs-N.jpg`, `patches-N.jpg`,
+  `patches-coverage-N.png`), so a search of a workspace directory that holds an
+  exported site takes them for photographs. Read from the code, not confirmed
+  by running. The command does not mark its output, because the directory is a
+  site to publish and `--overwrite` accepts one that holds other files.
+- **Proposed fix:** Decide whether the site may carry a
+  `.sfm-not-photographs`, or put the pictures in a subdirectory that does.
+- **Effort:** Small.
+- **Risk:** Low.

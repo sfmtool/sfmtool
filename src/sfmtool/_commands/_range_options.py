@@ -40,14 +40,8 @@ from typing import TYPE_CHECKING
 
 import click
 
-from .._filenames import (
-    FoundFiles,
-    LeftOut,
-    find_files,
-    has_extension,
-    leave_out_drawings,
-)
-from ..workspace import is_sift_drawing_file_name, number_from_filename
+from .._filenames import FoundFiles, LeftOut, find_files, has_extension
+from ..workspace import number_from_filename
 
 if TYPE_CHECKING:
     from .._sfmtool.workspace import NamedImageLists, NamedImageListSlice
@@ -347,8 +341,7 @@ def find_images(
     numbers: Iterable[int] | None = None,
 ) -> FoundFiles:
     """The images of a command's path arguments: `find_files`, with a usage
-    error when the drawings of `sfm sift --draw` and the images of nested
-    workspaces are all there is."""
+    error when the images it leaves out are all there is."""
     found = find_files(paths, extensions=extensions, numbers=numbers)
     if not found.paths and found.left_out:
         raise click.UsageError(
@@ -359,8 +352,8 @@ def find_images(
 
 def echo_left_out(left_out: LeftOut, echo: Callable[[str], None] = click.echo):
     """Print what a search left out, when it left out anything."""
-    for line in left_out.lines():
-        echo(line)
+    if left_out:
+        echo(left_out.line())
 
 
 @dataclass(frozen=True)
@@ -373,55 +366,38 @@ class ListImages:
     left_out: LeftOut
 
 
-def _leave_out(
-    lists,
-    selection: ImageSelection,
-    paths: list[str],
-    nested: list[tuple[str, str]],
-) -> tuple[list[str], LeftOut]:
-    """`paths`, images of the selection's list, without the drawings of `sfm
-    sift --draw`, and what the list leaves out: those, and `nested`, the images
-    its resolver left to nested workspaces, each with its workspace. An error
-    when that is all there is."""
-    kept, drawings = leave_out_drawings(paths)
-    left_out = LeftOut.of_nested(
-        (ws for path, ws in nested if not is_sift_drawing_file_name(path)),
-        drawings=drawings,
-    )
-    if left_out and not kept:
-        where = f"of {selection.describe_list()}"
-        raise click.ClickException(
-            f"{lists.path}: {left_out.nothing_else_message(where)}"
-        )
-    return kept, left_out
-
-
 def _list_image_members(
     selection: ImageSelection,
     workspace_dir: Path,
     extensions: tuple[str, ...],
 ) -> tuple["NamedImageLists", list[str], LeftOut]:
     """The workspace's lists, the workspace-relative paths of the images
-    `selection` takes from its list there, and what was left out of them: the
-    drawings of `sfm sift --draw`, and the images of nested workspaces.
+    `selection` takes from its list there, and what was left out of them.
 
     The images are the list's members, narrowed by the selection's range,
-    that have one of `extensions` and are not drawings, in the list's order;
-    the selection's slice then indexes them and keeps them in the slice's
-    order.
+    that have one of `extensions`, in the list's order; the selection's slice
+    then indexes them and keeps them in the slice's order.
     """
     name = selection.list_name
     assert name is not None
     lists = _read_lists(workspace_dir, selection)
     narrow = _narrow(selection)
     try:
-        members, nested = lists.resolve(name, narrow=narrow)
+        members, others = lists.resolve(name, narrow=narrow)
     except (ValueError, OSError, InterruptedError) as e:
         raise _resolution_error(lists, selection, e)
 
     images = [m.path for m in members if has_extension(Path(m.path), extensions)]
-    nested = [(p, ws) for p, ws in nested if has_extension(Path(p), extensions)]
-    images, left_out = _leave_out(lists, selection, images, nested)
+    left_out = LeftOut(
+        (directory, why)
+        for path, directory, why in others
+        if has_extension(Path(path), extensions)
+    )
+    if left_out and not images:
+        where = f"of {selection.describe_list()}"
+        raise click.ClickException(
+            f"{lists.path}: {left_out.nothing_else_message(where)}"
+        )
     if not images:
         raise click.ClickException(
             f"{lists.path}: none of the {len(members)} members of "
@@ -442,10 +418,10 @@ def resolve_list_images(
     finds. The images are the list's members, in the list's order, as
     absolute paths, keeping only the members with one of `extensions`, as the
     command's own directory expansion does; the others are skipped without a
-    word, as a directory listing skips them. The drawings of `sfm sift --draw`
-    and the images of nested workspaces are left out too, and the result
-    counts them. A slice indexes the images that are left, and keeps them in
-    the slice's order.
+    word, as a directory listing skips them. The images of nested
+    workspaces and marked directories are left out too, and the result counts
+    them. A slice indexes the images that are left, and keeps them in the
+    slice's order.
     """
     from ..workspace import find_workspace_for_path
 
@@ -544,10 +520,9 @@ def reconstruction_list_indices(
     reconstruction's order; members the reconstruction does not hold are
     ignored, and a list that leaves none of its images is an error naming the
     list. A slice indexes the members the reconstruction holds, in the list's
-    order, before the indices are put in the reconstruction's order. A list
-    holds no drawing of `sfm sift --draw` here either, so one that an earlier
-    solve took for an image is left out, as is an image of a workspace that is
-    nested in the reconstruction's, and `echo` prints how many were.
+    order, before the indices are put in the reconstruction's order. An image
+    of a nested workspace or a marked directory, which an earlier solve can have
+    taken, is left out here too, and `echo` prints how many were.
     """
     name = selection.list_name
     assert name is not None
@@ -558,12 +533,12 @@ def reconstruction_list_indices(
     narrow = _narrow(selection)
     image_names = list(recon.image_names)
     try:
-        members, nested = lists.resolve_in_names(name, image_names, narrow=narrow)
+        members, others = lists.resolve_in_names(name, image_names, narrow=narrow)
     except ValueError as e:
         raise _resolution_error(lists, selection, e)
-    paths, left_out = _leave_out(lists, selection, [m.path for m in members], nested)
-    echo_left_out(left_out, echo)
-    wanted = set(_slice(lists, selection, narrow, paths))
+    echo_left_out(LeftOut((directory, why) for _, directory, why in others), echo)
+    members = _slice(lists, selection, narrow, members)
+    wanted = {m.path for m in members}
     return [i for i, image_name in enumerate(image_names) if image_name in wanted]
 
 

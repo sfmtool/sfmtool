@@ -21,13 +21,13 @@ candidate is confirmed by the Rust `camrig_pattern_matches` so a frame
 field matches a number only as printf writes it with that field and `*` /
 `**` respect path-segment boundaries.
 
-A pattern finds no drawing of `sfm sift --draw` by itself, and no file of a
-nested workspace, one below the directory the pattern names before its first
-wildcard (`sfmtool.workspace.nested_workspace_of_match`). The functions here
-take `images`, the resolved paths of the files the caller already uses as
-images, and match one of those whatever its name and workspace: such a file
-that was named directly, or that a `.matches` file holds, is an image of the
-run, and a pattern covers it like any other.
+A pattern finds by itself no file of a nested workspace or a marked directory
+below the directory it names before its first wildcard
+(`sfmtool.workspace.search_boundary_of_match`). The functions here take
+`images`, the resolved paths of the files the caller already uses as images, and
+match one of those wherever it is: such a file that was named directly, or that
+a `.matches` file holds, is an image of the run, and a pattern covers it like
+any other.
 """
 
 import sys
@@ -41,11 +41,7 @@ from .._sfmtool.fileio import (
     camrig_pattern_matches_any_padding,
     camrig_pattern_to_glob,
 )
-from ..workspace import (
-    PHOTOGRAPH_EXTENSIONS,
-    is_sift_drawing_file_name,
-    nested_workspace_of_match,
-)
+from ..workspace import PHOTOGRAPH_EXTENSIONS, search_boundary_of_match
 
 # `pathlib.glob` uses the OS-default case sensitivity, which is
 # case-insensitive on Windows and macOS. The strict confirm must match, or it
@@ -61,8 +57,8 @@ def match_pattern(
     `pattern` is globbed loosely, then every hit is confirmed against the
     pattern's exact grammar by the Rust `camrig_pattern_matches` binding so a
     frame field matches a number only as printf writes it. Only files are
-    returned, and a file named as a drawing of `sfm sift --draw` or in a nested
-    workspace only when `images` holds it; the result is sorted.
+    returned, and one in a nested workspace or a marked directory only when
+    `images` holds it; the result is sorted.
     """
     return _match(root, pattern, images)[0]
 
@@ -92,39 +88,32 @@ def _match(
 ) -> tuple[list[Path], list[Path], LeftOut]:
     """The files under `root` that `pattern` matches, those it misses only by
     the padding of their number, and what was left out of the matches: the
-    drawings of `sfm sift --draw` and the image files of nested workspaces that
-    `images` does not hold. Files under a directory named `.sfm-mipmaps` are
-    never matched."""
+    image files of nested workspaces and marked directories that `images` does
+    not hold. Files under a directory named `.sfm-mipmaps` are never matched."""
     root = Path(root)
     matches: list[Path] = []
     misses: list[Path] = []
-    drawings = 0
-    # The nested workspace of each image file left to one.
-    nested: list[Path] = []
-    # The nested workspace each directory's files are in, looked up once.
-    nested_of: dict[Path, Path | None] = {}
+    left_out = LeftOut()
+    # What keeps the pattern from each directory's files, looked up once.
+    boundaries: dict[Path, tuple[Path, str] | None] = {}
     for hit in root.glob(camrig_pattern_to_glob(pattern)):
         if not hit.is_file() or under_mipmap_directory(hit, root):
             continue
         rel = hit.relative_to(root).as_posix()
         path = hit.resolve()
-        drawing = is_sift_drawing_file_name(path)
-        if hit.parent not in nested_of:
-            nested_of[hit.parent] = nested_workspace_of_match(root, pattern, rel)
-        workspace = nested_of[hit.parent]
-        taken = (not drawing and workspace is None) or path in images
+        if hit.parent not in boundaries:
+            boundaries[hit.parent] = search_boundary_of_match(root, pattern, rel)
+        boundary = boundaries[hit.parent]
+        taken = boundary is None or path in images
         if camrig_pattern_matches(pattern, rel, _CASE_INSENSITIVE):
             if taken:
                 matches.append(path)
-            elif workspace is None:
-                drawings += 1
-            elif not drawing and has_extension(path, PHOTOGRAPH_EXTENSIONS):
-                nested.append(workspace)
+            elif has_extension(path, PHOTOGRAPH_EXTENSIONS):
+                left_out[boundary] += 1
         elif taken and camrig_pattern_matches_any_padding(
             pattern, rel, _CASE_INSENSITIVE
         ):
             misses.append(path)
-    left_out = LeftOut.of_nested(sorted(nested), drawings=drawings)
     return sorted(matches), sorted(misses), left_out
 
 

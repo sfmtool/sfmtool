@@ -67,7 +67,7 @@ sfm motion [OPTIONS] PATHS...
 
 | Argument | Description |
 |----------|-------------|
-| `PATHS` | Image paths, directories, or a single `.sfmr` file. An image named more than once, such as by its directory and by its own path, is used once ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax)). A search of a directory leaves out the [drawings](../image-feature/sift-command.md#drawings) that `sfm sift --draw` writes, and the command prints how many. |
+| `PATHS` | Image paths, directories, or a single `.sfmr` file. An image named more than once, such as by its directory and by its own path, is used once ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax)). A search of a directory leaves out [nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out), and the command prints how many images that is. |
 
 ### Options
 
@@ -78,7 +78,7 @@ sfm motion [OPTIONS] PATHS...
 | `--min-stride N` | 1 | Minimum stride (floor for adaptive shrinking). Must be at least 1. |
 | `--max-stride N` | 32 | Maximum stride (ceiling for adaptive growing). Must be at least 2; Click rejects a smaller value. |
 | `--no-adaptive` | false | Disable adaptive stride adjustment; keep stride fixed. |
-| `--save-flow-dir PATH` | | Directory to save optical flow color images (hue encodes direction, saturation magnitude). |
+| `--save-flow-dir PATH` | | Directory to save optical flow color images (hue encodes direction, saturation magnitude). It is new, empty or already [marked](../../workspace/workspace.md#directories-a-search-leaves-out) as holding no photographs, and is marked. |
 | `--json PATH` | | Write a machine-readable JSON report of the analysis to this path. Human-readable output is unchanged. |
 
 `-r/--range` also accepts the name of one of the workspace's named image lists:
@@ -86,9 +86,8 @@ a value with a letter in it is a name, one name with one range narrows the
 list, and a slice after the name (`'walk1[:30]'`) takes part of the list by
 position. A list replaces `PATHS` (images or a `.sfmr`), and giving both is an
 error; the workspace is the one found from the current directory, and only the
-list's members that are image files, without the drawings that `sfm sift
---draw` writes and the images of a
-[nested workspace](../../workspace/workspace.md#nested-workspaces), are used, in the list's order. They are
+list's members that are image files, and are not in a directory a search leaves
+out, are used, in the list's order. They are
 then sorted into sequences as image paths are. The rules and errors are in [the
 shared `-r/--range` option](../README.md#the-shared--r--range-option).
 

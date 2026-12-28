@@ -36,7 +36,7 @@ sfm xform in.sfmr out.sfmr --to-embedded-patches --add-patch-bitmaps
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--output / -o` | path | required | Output directory for the overlay images |
+| `--output / -o` | path | required | Output directory for the overlay images: new, empty or already [marked](../../workspace/workspace.md#directories-a-search-leaves-out) as holding no photographs, and marked by the command |
 | `--mode` | `texture` \| `normal` \| `flat` \| `wire` | `texture` | Patch fill (see below) |
 | `--border / --no-border` | flag | `--no-border` | Outline each patch quad |
 | `--border-color` | `R,G,B` | `0,255,0` | Border colour |

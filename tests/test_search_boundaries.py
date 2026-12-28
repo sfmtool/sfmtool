@@ -1,13 +1,14 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The searches and patterns that choose images leave out the ones of a
-workspace nested below the directory searched, such as the output of `sfm
-undistort`, print how many, and use them when the directory, the file or a
-pattern names them.
+"""The searches and patterns that choose images leave out the ones of a nested
+workspace, such as the output of `sfm undistort`, and of a directory marked
+`.sfm-not-photographs`, such as the output of `sfm heatmap`, print how many, and
+use them when the directory, the file or a pattern names them.
 
-The rule for a directory is tested in `sfmtool-archive-io`'s `workspace` module
+The rule for a directory is tested in `sfmtool_core::workspace::search_boundary`
 and that for a named image list in `sfmtool_core::workspace::named_image_lists`.
+The commands that mark a directory are tested in `test_output_directory.py`.
 """
 
 import json
@@ -20,6 +21,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
+import sfmtool._commands.pick_images as pick_images_command
 import sfmtool.camrig.pattern as camrig_pattern
 from sfmtool import _filenames
 from sfmtool._commands._range_options import (
@@ -28,6 +30,7 @@ from sfmtool._commands._range_options import (
     reconstruction_list_indices,
 )
 from sfmtool._filenames import FoundFiles, LeftOut, find_files
+from sfmtool._pick_images import find_rigs
 from sfmtool.camrig.create import find_images
 from sfmtool.camrig.pattern import match_pattern_and_left_out
 from sfmtool.camrig.resolver import resolve_camrig_for_solve
@@ -35,6 +38,7 @@ from sfmtool.cli import main
 from sfmtool.fileio import read_camrig, write_camrig
 from sfmtool.workspace import (
     NAMED_IMAGE_LISTS_FILE_NAME,
+    NOT_PHOTOGRAPHS_MARKER,
     PHOTOGRAPH_EXTENSIONS,
     write_sfmtool_workspace_marker,
 )
@@ -42,9 +46,10 @@ from sfmtool.workspace import (
 PHOTOS = [f"b/f_{i}.jpg" for i in (1, 2, 3, 4)]
 # Sorted before the photographs, so a slice that counted them would differ.
 NESTED = [f"a/pin/im/f_{i}.jpg" for i in (1, 2, 3)]
-# A drawing in the nested workspace is not counted.
-NESTED_DRAWING = "a/pin/im/f_1.sift.jpg"
-LINE = "Left out 3 image(s) in nested workspaces, such as "
+MARKED = [f"a/viz/f_{i}.jpg" for i in (1, 2)]
+WORKSPACE, PICTURES = "a nested workspace", "marked .sfm-not-photographs"
+BOTH = f"3 in a/pin ({WORKSPACE}), 2 in a/viz ({PICTURES})"
+LINE = f"Left out 5 image(s): {BOTH}. To use a directory's images, name it.\n"
 
 
 @pytest.fixture(scope="module")
@@ -58,15 +63,21 @@ def photo(tmp_path_factory) -> Path:
 @pytest.fixture
 def workspace(tmp_path, photo, monkeypatch) -> Path:
     """The workspace `ws`, the current directory, with the workspace `a/pin`
-    nested in it, and lists that reach both, only the nested one by a wildcard,
-    and only the nested one by its name."""
+    nested in it and the marked directory `a/viz`, and lists that reach
+    everything, only those two by a wildcard, and each of them by its name."""
     root = tmp_path / "ws"
-    for name in (*PHOTOS, *NESTED, NESTED_DRAWING):
+    for name in (*PHOTOS, *NESTED, *MARKED):
         (root / name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copy(photo, root / name)
     for directory in (root, root / "a/pin"):
         write_sfmtool_workspace_marker(directory)
-    lists = {"all": "**/*", "wild": "a/**/*.jpg", "named": "a/pin/*/f_%d.jpg"}
+    (root / "a/viz" / NOT_PHOTOGRAPHS_MARKER).touch()
+    lists = {
+        "all": "**/*",
+        "wild": "a/**/*.jpg",
+        "pin": "a/pin/*/f_%d.jpg",
+        "viz": "a/viz/f_%d.jpg",
+    }
     lists = {name: [{"pattern": pattern}] for name, pattern in lists.items()}
     (root / NAMED_IMAGE_LISTS_FILE_NAME).write_text(
         json.dumps({"version": 1, "named_image_lists": lists})
@@ -92,18 +103,20 @@ def chosen(monkeypatch) -> list[Path]:
     return images
 
 
-def run(*args):
-    return CliRunner().invoke(main, [str(a) for a in args])
+def run(*args) -> tuple[int, str]:
+    """The exit code and the output, with every path's separator a `/`."""
+    result = CliRunner().invoke(main, [str(a) for a in args])
+    return result.exit_code, result.output.replace("\\", "/")
 
 
-def test_a_search_takes_a_nested_workspace_only_when_it_is_named(
+def test_a_search_takes_a_directory_s_images_only_when_it_is_named(
     workspace, monkeypatch
 ):
     asked = []
-    real = _filenames.nested_workspace_of
+    real = _filenames.search_boundary_of
     monkeypatch.setattr(
         _filenames,
-        "nested_workspace_of",
+        "search_boundary_of",
         lambda directory, searched: (
             asked.append(directory) or real(directory, searched)
         ),
@@ -111,29 +124,52 @@ def test_a_search_takes_a_nested_workspace_only_when_it_is_named(
     kinds = {"extensions": PHOTOGRAPH_EXTENSIONS}
     photos = [workspace / name for name in PHOTOS]
     nested = [workspace / name for name in NESTED]
-    pin = workspace / "a/pin"
+    marked = [workspace / name for name in MARKED]
+    pin, viz = workspace / "a/pin", workspace / "a/viz"
+
+    def left_out(pin_count, viz_count, root=workspace):
+        counts = {
+            (root / "a/pin", WORKSPACE): pin_count,
+            (root / "a/viz", PICTURES): viz_count,
+        }
+        return LeftOut({key: n for key, n in counts.items() if n})
 
     def found(*paths, **kwargs):
         result = find_files(paths, **kinds, **kwargs)
         return FoundFiles(sorted(result.paths), result.left_out)
 
-    assert found(workspace) == FoundFiles(photos, LeftOut(0, 3, pin))
+    assert found(workspace) == FoundFiles(photos, left_out(3, 2))
     # Each directory is looked up once, not each file.
-    assert sorted(asked) == [workspace / "a/pin/im", workspace / "b"]
+    assert sorted(asked) == [workspace / "a/pin/im", viz, workspace / "b"]
     # Below a directory in no workspace, and one that is no workspace's root.
     above = found(workspace.parent)
-    assert (above.paths, above.left_out.nested) == ([], 7)
-    assert found(workspace / "a") == FoundFiles([], LeftOut(0, 3, pin))
-    assert found(Path("a")) == FoundFiles([], LeftOut(0, 3, Path("a/pin")))
+    expected = left_out(3, 2) + LeftOut({(workspace, WORKSPACE): 4})
+    assert (above.paths, above.left_out) == ([], expected)
+    assert found(workspace / "a") == FoundFiles([], left_out(3, 2))
+    assert found(Path("a")) == FoundFiles([], left_out(3, 2, Path()))
     # Named itself, or a directory in it, before or after the outer one.
-    assert found(pin) == FoundFiles(nested, LeftOut(1))
-    assert found(pin / "im") == FoundFiles(nested, LeftOut(1))
+    assert found(pin) == found(pin / "im") == FoundFiles(nested)
+    assert found(viz) == FoundFiles(marked)
     for paths in ([workspace, pin], [pin, workspace]):
-        assert found(*paths) == FoundFiles(sorted(photos + nested), LeftOut(1))
+        assert found(*paths) == FoundFiles(sorted(photos + nested), left_out(0, 2))
     # A file named itself is taken, and the filters come before the count.
-    one = found(workspace, nested[0])
-    assert one == FoundFiles(sorted([*photos, nested[0]]), LeftOut(0, 2, pin))
-    assert found(workspace, numbers=[2]).left_out == LeftOut(0, 1, pin)
+    one = found(workspace, nested[0], marked[0])
+    expected = sorted([*photos, nested[0], marked[0]])
+    assert one == FoundFiles(expected, left_out(2, 1))
+    assert found(workspace, numbers=[3]).left_out == left_out(1, 0)
+    # Below the marked directory too, whatever its own subdirectories hold.
+    (viz / "walk1").mkdir()
+    marked[0].rename(viz / "walk1/f_1.jpg")
+    assert found(workspace).left_out == left_out(3, 2)
+
+
+def test_the_message_names_the_three_directories_with_the_most_images():
+    counts = {(name, PICTURES): n for name, n in zip("abcde", (1, 2, 5, 1, 3))}
+    listed = ", ".join(f"{n} in {d} ({PICTURES})" for d, n in ("c5", "e3", "b2"))
+    assert LeftOut(counts).line() == (
+        f"Left out 12 image(s): {listed}, 2 in 2 more. To use a directory's "
+        "images, name it."
+    )
 
 
 @pytest.mark.parametrize(
@@ -152,45 +188,64 @@ def test_the_commands_take_the_photographs_of_their_workspace(
         (["-r", "all"], PHOTOS),
         (["-r", "all[:3]"], PHOTOS[:3]),
     ):
-        result = run(*command, *args)
-        assert result.exit_code == 0, result.output
+        code, output = run(*command, *args)
+        assert code == 0, output
         assert names() == expected
-        assert result.output.count(LINE) == 1, result.output
-    for args in (["a/pin"], NESTED):
-        result = run(*command, *args)
-        assert result.exit_code == 0, result.output
-        assert names() == NESTED
-        assert LINE not in result.output
-    result = run(*command, "-r", "named")
-    assert result.exit_code == 0, result.output
-    assert names() == NESTED
+        assert output.count(LINE) == 1, output
+    for args, expected in (
+        (["a/pin"], NESTED),
+        (NESTED, NESTED),
+        (["-r", "pin"], NESTED),
+        # `motion` needs three images, so the marked ones come with others.
+        (["b", "a/viz"], [*MARKED, *PHOTOS]),
+        (["b", MARKED[0]], [MARKED[0], *PHOTOS]),
+    ):
+        code, output = run(*command, *args)
+        assert code == 0, output
+        if command == ["motion"]:
+            expected = [name for name in expected if name not in MARKED]
+        assert names() == expected
+        assert "Left out" not in output
 
-    for args in (["a"], ["-r", "wild"]):
-        result = run(*command, *args)
-        assert result.exit_code != 0
-        assert "in nested workspaces, such as " in result.output
+    code, output = run(*command, "a")
+    assert code != 0
+    assert f"directories are left out: {BOTH}." in output
+    code, output = run(*command, "-r", "wild")
+    assert code != 0
+    assert "'wild' matches 5 file(s), all left out" in output
 
 
-def test_a_list_says_when_only_nested_images_are_left(workspace):
+def test_a_list_says_when_the_images_left_out_are_all_it_has(workspace):
     """The pattern matches the workspace's own files too, none of them an image."""
     for name in PHOTOS:
         (workspace / name).unlink()
-    result = run("motion", "-r", "all")
-    assert result.exit_code == 1
-    assert "are all in nested workspaces, such as a/pin." in result.output
+    code, output = run("motion", "-r", "all")
+    assert code == 1
+    assert f"named image list 'all' are left out: {BOTH}." in output
 
 
-def test_a_list_without_an_image_is_an_error_beside_a_nested_drawing(workspace, chosen):
-    """The list's one member is the file of the lists, and the one image file it
-    matches is a drawing in the nested workspace."""
-    for name in (*PHOTOS, *NESTED):
-        (workspace / name).unlink()
-    before = sorted(workspace.rglob("*"))
-    result = CliRunner().invoke(main, ["match", "--exhaustive", "-r", "all"])
-    assert result.exit_code == 1
-    assert "members of named image list 'all' is an image file" in result.output
-    assert not chosen
-    assert sorted(workspace.rglob("*")) == before
+def test_pick_images_takes_the_photographs(workspace, monkeypatch):
+    """The count is printed under the sequences; the walk's set-up, which comes
+    next, is stopped."""
+    grouped = []
+
+    def stop(sequences, *_args):
+        grouped.extend(sequences)
+        raise pick_images_command.click.ClickException("stopped")
+
+    monkeypatch.setattr("sfmtool._pick_images.capture_sequences", stop)
+    for args, count in ((["."], 4), (["-r", "all[:3]"], 3)):
+        grouped.clear()
+        _code, output = run("pick-images", *args)
+        assert "Error: stopped" in output
+        assert [(s.name, len(s.numbers)) for s in grouped] == [("b/f_%d.jpg", count)]
+        assert output.count(LINE) == 1
+
+
+def test_pano2rig_reads_a_marked_directory_it_is_given(workspace):
+    code, output = run("pano2rig", "a/viz", "-o", "faces", "--face-size", "2")
+    assert code == 0, output
+    assert "from 2 panoramas" in output
 
 
 def test_ws_mipmaps_leaves_a_nested_workspace_alone(workspace):
@@ -200,25 +255,25 @@ def test_ws_mipmaps_leaves_a_nested_workspace_alone(workspace):
         orphan.parent.mkdir()
         orphan.touch()
         orphans.append(orphan)
-    result = run("ws", "mipmaps", ".")
-    assert result.exit_code == 0, result.output
-    lines = result.output.splitlines()
-    assert lines[0].startswith("Images: 4,")
-    assert lines[1].startswith(LINE)
+    code, output = run("ws", "mipmaps", ".")
+    assert code == 0, output
+    first, second = output.splitlines(keepends=True)[:2]
+    assert first.startswith("Images: 4,")
+    assert second == LINE
 
     # The check lists what a prune of the same paths deletes.
-    result = run("ws", "mipmaps", "--check", ".")
-    assert LINE in result.output
-    assert "--prune would delete: 1" in result.output
-    result = run("ws", "mipmaps", "--prune", ".")
-    assert result.exit_code == 0, result.output
-    assert "Deleted 1 orphan file(s):" in result.output
-    lines = result.output.splitlines()
+    _code, output = run("ws", "mipmaps", "--check", ".")
+    assert LINE in output
+    assert "--prune would delete: 1" in output
+    code, output = run("ws", "mipmaps", "--prune", ".")
+    assert code == 0, output
+    assert "Deleted 1 orphan file(s):" in output
+    lines = output.splitlines()
     at = lines.index("Nested workspaces, not searched; name one to prune it:")
-    assert Path(lines[at + 1].strip()) == Path("a/pin")
+    assert lines[at + 1].strip() == "a/pin"
     assert [orphan.exists() for orphan in orphans] == [False, True]
-    result = run("ws", "mipmaps", "--prune", ".", "a/pin")
-    assert "Nested workspaces" not in result.output
+    _code, output = run("ws", "mipmaps", "--prune", ".", "a/pin")
+    assert "Nested workspaces" not in output
     assert not orphans[1].exists()
 
 
@@ -228,34 +283,38 @@ def test_camrig_create_takes_the_images_its_pattern_names(workspace):
     # The output is outside `ws`, so the patterns match nothing in the current
     # directory, where Click would expand them on Windows. `ws` is named.
     out = workspace.parent / "r.camrig"
-    result = run(*create, "ws/**/*.jpg", out, *params)
-    assert result.exit_code == 0, result.output
-    assert f"  images:   4\n  {LINE}" in result.output
+    code, output = run(*create, "ws/**/*.jpg", out, *params)
+    assert code == 0, output
+    assert "  images:   4\n  Left out 5 image(s): 3 in " in output
+    assert f"ws/a/viz ({PICTURES}). To use" in output
     out.unlink()
 
-    result = run(*create, "ws/a/*/im/*.jpg", out, *params)
-    assert result.exit_code == 1
-    assert "all in nested workspaces" in " ".join(result.output.split())
+    code, output = run(*create, "ws/a/*/im/*.jpg", out, *params)
+    assert code == 1
+    assert "are left out: 3 in " in output
     assert not out.exists()
 
-    result = run(*create, "ws/a/pin/**/f_%d.jpg", out, *params)
-    assert result.exit_code == 0, result.output
-    assert "  images:   3\n" in result.output
-    assert LINE not in result.output
+    for pattern, count in (("ws/a/pin/**/f_%d.jpg", 3), ("ws/a/viz/f_%d.jpg", 2)):
+        code, output = run(*create, pattern, out, *params)
+        assert code == 0, output
+        assert f"  images:   {count}\n" in output
+        assert "Left out" not in output
+        out.unlink()
 
 
 def test_a_pattern_looks_up_each_directory_once(workspace, monkeypatch):
     asked = []
-    real = camrig_pattern.nested_workspace_of_match
+    real = camrig_pattern.search_boundary_of_match
     monkeypatch.setattr(
         camrig_pattern,
-        "nested_workspace_of_match",
+        "search_boundary_of_match",
         lambda *args: asked.append(args[2]) or real(*args),
     )
     matches, left_out = match_pattern_and_left_out(workspace, "**/f_*.jpg")
     assert matches == [(workspace / name).resolve() for name in PHOTOS]
-    assert left_out == LeftOut(0, 3, workspace / "a/pin")
-    assert len(asked) == 2
+    pin, viz = workspace / "a/pin", workspace / "a/viz"
+    assert left_out == LeftOut({(pin, WORKSPACE): 3, (viz, PICTURES): 2})
+    assert len(asked) == 3
 
 
 def write_rig(path: str, *patterns: str):
@@ -277,12 +336,13 @@ def write_rig(path: str, *patterns: str):
     )
 
 
-def test_a_camrig_covers_the_nested_images_it_is_given(workspace, capsys):
+def test_a_camrig_covers_the_images_it_is_given(workspace, capsys):
     """An image of the run, named directly or held by its `.matches` file, takes
     its `.camrig`'s camera, or its sensor and frame, wherever it is."""
-    given = [(workspace / name).resolve() for name in (PHOTOS[0], NESTED[1])]
+    names = [NESTED[1], MARKED[0], PHOTOS[0]]
+    given = [(workspace / name).resolve() for name in names]
     write_rig("r.camrig", "**/*.jpg")
-    assert find_images(workspace, "**/*.jpg", given)[0] == [NESTED[1], *PHOTOS]
+    assert find_images(workspace, "**/*.jpg", given)[0] == [*names[:2], *PHOTOS]
     result = resolve_camrig_for_solve(given, workspace, None)
     assert [camera.images for camera in result.cameras] == [set(given)]
     assert "covered by no .camrig" not in capsys.readouterr().out
@@ -291,17 +351,28 @@ def test_a_camrig_covers_the_nested_images_it_is_given(workspace, capsys):
     (workspace / "a/other/im").mkdir(parents=True)
     shutil.copy(PHOTOS[0], "a/other/im/f_1.jpg")
     write_rig("r.camrig", "b/f_%d.jpg", "a/*/im/f_%d.jpg")
+    del given[1]
     result = resolve_camrig_for_solve(given, workspace, None)
-    expected = {given[0]: (0, 1), given[1]: (1, 2)}
+    expected = {given[0]: (1, 2), given[1]: (0, 1)}
     assert [rig.assignments for rig in result.rigs] == [expected]
+    rigs, _cameras, _notes = find_rigs(given, workspace)
+    assert [rig.assignments for rig in rigs] == [expected]
 
 
 def test_camrig_cp_searches_the_folders_the_prefixes_name(workspace, photo):
-    """A workspace nested below a prefix's folder would be a second sequence."""
-    for name in ("b/pin/f_1.jpg", "c/f_1.jpg", "c/f_2.jpg", "c/f_3.jpg"):
+    """A workspace or a marked directory below a prefix's folder would be a
+    second sequence."""
+    for name in (
+        "b/pin/f_1.jpg",
+        "b/viz/f_1.jpg",
+        "c/f_1.jpg",
+        "c/f_2.jpg",
+        "c/f_3.jpg",
+    ):
         (workspace / name).parent.mkdir(exist_ok=True)
         shutil.copy(photo, workspace / name)
     (workspace / "b/pin/.sfm-workspace.json").write_text('{"version": 2}')
+    (workspace / "b/viz" / NOT_PHOTOGRAPHS_MARKER).touch()
     (workspace / PHOTOS[3]).unlink()
     config = workspace / "rig_config.json"
 
@@ -314,24 +385,26 @@ def test_camrig_cp_searches_the_folders_the_prefixes_name(workspace, photo):
         return run("camrig", "cp", config, "r.camrig")
 
     for second in ("c/", "a/pin/im/"):
-        result = cp(second)
-        assert result.exit_code == 0, result.output
-        assert "2 sensors, 3 frames" in result.output
-        assert "  Left out 1 image(s) in nested workspaces" in result.output
+        code, output = cp(second)
+        assert code == 0, output
+        assert "2 sensors, 3 frames" in output
+        assert "  Left out 2 image(s): 1 in " in output
+        assert f"b/pin ({WORKSPACE}), 1 in " in output
+        assert f"b/viz ({PICTURES}). To use" in output
         patterns = read_camrig("r.camrig")["sensor_image_patterns"]
         assert patterns == ["b/f_%d.jpg", f"{second}f_%d.jpg"]
         Path("r.camrig").unlink()
 
-    result = cp("a/")
-    assert result.exit_code == 1
-    assert "whose paths start with 'a/' are all in nested" in result.output
+    code, output = cp("a/")
+    assert code == 1
+    assert "whose paths start with 'a/' are left out: 3 in " in output
 
 
 @pytest.mark.parametrize("value, count", [("all", 4), ("all[:3]", 3)])
 def test_a_list_keeps_the_same_images_of_a_file_as_on_disk(workspace, value, count):
-    """A `.matches` file or a reconstruction made before nested workspaces were
-    left out can hold their images."""
-    names = [*NESTED, *PHOTOS]
+    """A `.matches` file or a reconstruction can hold images that a list leaves
+    out, such as ones that were named directly."""
+    names = [*NESTED, *MARKED, *PHOTOS]
     recon = SimpleNamespace(workspace_dir=workspace, image_names=names)
 
     def kept(selection, echo):
@@ -344,6 +417,7 @@ def test_a_list_keeps_the_same_images_of_a_file_as_on_disk(workspace, value, cou
 
     lines = []
     assert kept(parse_image_selection((value,)), lines.append) == PHOTOS[:count]
-    assert [line.startswith(LINE + "a/pin") for line in lines] == [True] * 2
-    assert kept(parse_image_selection(("named",)), lines.append) == NESTED
+    assert lines == [LINE.strip()] * 2
+    assert kept(parse_image_selection(("pin",)), lines.append) == NESTED
+    assert kept(parse_image_selection(("viz",)), lines.append) == MARKED
     assert len(lines) == 2

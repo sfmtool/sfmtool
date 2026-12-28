@@ -26,7 +26,7 @@ from sfmtool.visualization import (
     value_to_color,
 )
 
-from .conftest import file_bytes, ignores_letter_case
+from .conftest import ignores_letter_case, picture_bytes
 
 
 # =============================================================================
@@ -509,12 +509,14 @@ class TestHeatmapCLI:
         names = recon.image_names
         paths = _heatmap_paths(names, "tracks")
         expected = {str(paths[names[i]]) for i in observed}
-        assert {p.name for p in out.iterdir()} == expected
+        assert set(picture_bytes(out)) == expected
 
     def test_images_whose_flat_names_meet_are_all_written(self, heatmap_run, tmp_path):
-        result = heatmap_run("p/a.jpg", "p/a.png", "p__a.jpg")
-        assert result.exit_code == 0, result.output
-        assert file_bytes(tmp_path / "out") == {
+        """By a run into a new directory, and by a second one into the same."""
+        for _ in range(2):
+            result = heatmap_run("p/a.jpg", "p/a.png", "p__a.jpg")
+            assert result.exit_code == 0, result.output
+        assert picture_bytes(tmp_path / "out") == {
             "p/a.jpg_tracks.png": b"p/a.jpg",
             "p/a.png_tracks.png": b"p/a.png",
             "p__a_tracks.png": b"p__a.jpg",
@@ -528,10 +530,10 @@ class TestHeatmapCLI:
         if ignores_letter_case(tmp_path):
             assert result.exit_code == 1
             assert "The heatmap of A.jpg would replace" in result.output
-            assert file_bytes(tmp_path / "out") == first
+            assert picture_bytes(tmp_path / "out") == first
         else:
             assert result.exit_code == 0, result.output
-            assert file_bytes(tmp_path / "out") == {
+            assert picture_bytes(tmp_path / "out") == {
                 **first,
                 "A.jpg_tracks.png": b"A.jpg",
             }

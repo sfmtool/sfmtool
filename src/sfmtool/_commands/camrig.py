@@ -103,10 +103,10 @@ def create(
 
     Scans the images matched by IMAGE_PATTERN — a .camrig image pattern
     (globs and/or %d-style frame fields) resolved relative to the OUTPUT_FILE
-    directory and stored verbatim in the rig, which matches no drawing of
-    `sfm sift --draw`, and no image of another workspace below that directory
-    unless it names the workspace's directory before its first wildcard — and
-    writes a one-camera .camrig. Intrinsics come from pycolmap EXIF inference unless overridden.
+    directory and stored verbatim in the rig — and writes a one-camera
+    .camrig. It matches no image of a nested workspace or of a directory marked
+    .sfm-not-photographs unless it names that directory before its first
+    wildcard. Intrinsics come from pycolmap EXIF inference unless overridden.
     The command fails if the matched images are inconsistent (mixed
     resolutions, mixed inferred models, varying focal lengths) so the caller
     can narrow the pattern and build separate rigs.

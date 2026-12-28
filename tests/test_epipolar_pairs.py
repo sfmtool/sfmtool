@@ -17,7 +17,7 @@ from click.testing import CliRunner
 import sfmtool._commands.epipolar as epipolar_command
 from sfmtool.cli import main
 
-from .conftest import file_bytes, link_directory
+from .conftest import file_bytes, link_directory, picture_bytes
 
 
 @pytest.fixture
@@ -56,7 +56,7 @@ def pairs_run(tmp_path, monkeypatch):
 
 
 def pictures(out: Path) -> dict[str, str]:
-    return {name: data.decode() for name, data in file_bytes(out).items()}
+    return {name: data.decode() for name, data in picture_bytes(out).items()}
 
 
 def test_images_of_one_directory_are_drawn_flat(pairs_run):
@@ -184,8 +184,10 @@ def test_real_pairs_leave_the_workspace_unchanged(seoul_bull_workspace):
     assert result.exit_code == 0, result.output
     after = file_bytes(workspace)
     assert {name: after[name] for name in before} == before
-    assert set(after) - set(before) == {
-        f"pairs/seoul_bull_sculpture_{n:02d}.png" for n in range(1, 18)
+    assert not any(name.startswith("pairs/") for name in before)
+    assert set(after) - set(before) == {f"pairs/{name}" for name in file_bytes(out)}
+    assert set(picture_bytes(out)) == {
+        f"seoul_bull_sculpture_{n:02d}.png" for n in range(1, 18)
     }
     picture = read_image_rgb(out / "seoul_bull_sculpture_01.png")
     assert picture.shape == (480, 270, 3)

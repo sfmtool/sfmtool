@@ -145,7 +145,7 @@ class TestFindPanoramaImages:
         (tmp_path / "pano_01.jpg").write_bytes(b"fake")
         (tmp_path / "pano_02.png").write_bytes(b"fake")
         (tmp_path / "readme.txt").write_text("not an image")
-        images = find_panorama_images(tmp_path).paths
+        images = find_panorama_images(tmp_path)
         assert len(images) == 2
         assert images[0].name == "pano_01.jpg"
         assert images[1].name == "pano_02.png"
@@ -157,7 +157,7 @@ class TestFindPanoramaImages:
         names = ["pano_10000.jpg", "pano_1018.jpg", "pano_9999.jpg", "cover.jpg"]
         for name in names:
             (tmp_path / name).write_bytes(b"fake")
-        images = find_panorama_images(tmp_path).paths
+        images = find_panorama_images(tmp_path)
         assert [p.name for p in images] == [
             "cover.jpg",
             "pano_1018.jpg",
@@ -166,7 +166,7 @@ class TestFindPanoramaImages:
         ]
 
     def test_empty_dir(self, tmp_path):
-        images = find_panorama_images(tmp_path).paths
+        images = find_panorama_images(tmp_path)
         assert len(images) == 0
 
 

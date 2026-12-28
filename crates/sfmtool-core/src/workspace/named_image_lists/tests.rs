@@ -1481,31 +1481,35 @@ fn no_pattern_matches_a_file_in_the_mipmap_directory() {
     assert!(e.to_string().ends_with("matches no image"), "{e}");
 }
 
-/// A pattern takes a nested workspace's files only when it names the
-/// workspace's directory, against the files and against a reconstruction's
-/// names alike; the list says which files it left.
+/// A pattern takes the files of a nested workspace or a marked directory only
+/// when it names the directory, against the files and against a
+/// reconstruction's names alike; the list says which files it left out.
 #[test]
-fn a_wildcard_does_not_lead_into_a_nested_workspace() {
+fn a_wildcard_does_not_lead_past_a_search_boundary() {
     let dir = workspace();
     let files = [
         "a/f_1.jpg",
         "a/f_2.jpg",
         "a/pin/images/f_1.jpg",
         "a/pin/images/f_2.jpg",
-        // No member's number, and a padding the entries' field does not
-        // write, are nested files' own affair.
+        // A frame number that is too large and a padding the entries' field
+        // does not write are no error in a nested workspace.
         "a/pin/images/f_003.jpg",
         "a/pin/images/f_99999999999999999999.jpg",
+        "a/viz/images/f_1.jpg",
     ];
-    for path in files.iter().chain(&["a/pin/.sfm-workspace.json"]) {
+    let markers = ["a/pin/.sfm-workspace.json", "a/viz/.sfm-not-photographs"];
+    for path in files.iter().chain(&markers) {
         touch(dir.path(), path);
     }
     let lists = write_lists(
         dir.path(),
         r#"{"all": [{"pattern": "**/f_%d.jpg"}],
             "wild": [{"pattern": "a/*/images/f_%d.jpg"}],
+            "marked": [{"pattern": "a/v*/images/f_%d.jpg"}],
+            "marked_named": [{"pattern": "a/viz/*/f_%d.jpg"}],
             "named": [{"pattern": "a/pin/**/f_1.jpg"}],
-            "both": [{"pattern": "a/*/images/*_1.jpg"}, {"pattern": "a/pin/images/f_1.jpg"}],
+            "both": [{"pattern": "a/p*/images/*_1.jpg"}, {"pattern": "a/pin/images/f_1.jpg"}],
             "other_miss": [{"pattern": "*/f_%d.jpg"}]}"#,
     );
     let one_way = |name: &str, narrow: Option<&RangeExpr>| {
@@ -1523,27 +1527,36 @@ fn a_wildcard_does_not_lead_into_a_nested_workspace() {
             (a, b) => panic!("{a:?} on disk and {b:?} in the names"),
         }
     };
-    let nested = |path: &str| NestedWorkspaceFile {
+    let left_out = |path: &str, directory: &str, kind| LeftOutFile {
         path: path.to_string(),
-        workspace: "a/pin".to_string(),
+        directory: directory.to_string(),
+        kind,
     };
+    let nested = |path| left_out(path, "a/pin", SearchBoundaryKind::NestedWorkspace);
+    let marked = left_out(files[6], "a/viz", SearchBoundaryKind::NotPhotographs);
 
     let all = one_way("all", None).unwrap();
     assert_eq!(paths(&all.members), &files[..2]);
-    assert_eq!(all.nested, [nested(files[2]), nested(files[3])]);
+    assert_eq!(all.left_out, [nested(files[2]), nested(files[3]), marked]);
     let narrowed = one_way("all", Some(&range("2"))).unwrap();
-    assert_eq!(narrowed.nested, [nested(files[3])]);
+    assert_eq!(narrowed.left_out, [nested(files[3])]);
 
-    let e = one_way("wild", None).unwrap_err();
-    assert!(
-        e.contains("list 'wild' matches 2 file(s), all in nested workspaces, such as 'a/pin'"),
-        "{e}"
-    );
-
-    for name in ["named", "both"] {
-        let named = one_way(name, None).unwrap();
-        assert_eq!(paths(&named.members), [files[2]], "{name}");
-        assert_eq!(named.nested, [], "{name}");
+    for (name, count, first) in [
+        ("wild", 3, "'a/pin' (a nested workspace)"),
+        ("marked", 1, "'a/viz' (marked .sfm-not-photographs)"),
+    ] {
+        let e = one_way(name, None).unwrap_err();
+        let expected = format!(
+            "list '{name}' matches {count} file(s), all left out because of their directory, \
+             such as {first}."
+        );
+        assert!(e.contains(&expected), "{e}");
     }
-    assert_eq!(one_way("other_miss", None).unwrap().nested, []);
+
+    for (name, file) in [("named", 2), ("both", 2), ("marked_named", 6)] {
+        let named = one_way(name, None).unwrap();
+        assert_eq!(paths(&named.members), [files[file]], "{name}");
+        assert_eq!(named.left_out, [], "{name}");
+    }
+    assert_eq!(one_way("other_miss", None).unwrap().left_out, []);
 }

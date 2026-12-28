@@ -495,7 +495,7 @@ create ambiguity about which workspace a file belongs to. Use `--force` to overr
 if you have a specific reason to nest. `sfm undistort` writes its output as a workspace beside the
 reconstruction by default, which is inside the source workspace. A file belongs to the nearest
 workspace above it, so a search for photographs leaves a nested workspace's images out
-([Nested workspaces](#nested-workspaces)).
+([Directories a search leaves out](#directories-a-search-leaves-out)).
 
 ## Workspace Directory Layout
 
@@ -541,32 +541,25 @@ my_project/
 
 ### Which files are photographs
 
-A file is taken for a photograph by its name. The name ends in one of the
-extensions `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, compared
-without regard to case, so `DSC_0001.JPG` is one, and it is not the name of a
-[drawing](../cli/image-feature/sift-command.md#drawings) that `sfm sift --draw`
-writes, which has `.sift` before the extension, in any letter case:
-`DSC_0001.sift.JPG`. The rule is stated once, in
-[`workspace/photograph_files.rs`](../../crates/sfmtool-core/src/workspace/photograph_files.rs):
-`PHOTOGRAPH_EXTENSIONS`, `is_sift_drawing_file_name`, and
-`is_photograph_file_name` for the two together. The first two are bound to
-Python in `sfmtool.workspace`; `PHOTOGRAPH_EXTENSIONS` is there a tuple of
+A file is taken for a photograph by the extension of its name, compared
+without regard to case, so `DSC_0001.JPG` is one. The extensions are `.png`,
+`.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, one rule stated in
+[`workspace/photograph_files.rs`](../../crates/sfmtool-core/src/workspace/photograph_files.rs)
+as `PHOTOGRAPH_EXTENSIONS`, with `is_photograph_file_name` to test a name, and
+bound to Python as `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, a tuple of
 lower-case extensions with their leading `.`.
 
-Every command and the viewer that search for photographs choose them by it.
-These are the files
+Every command and the viewer choose photographs by it. These are the files
 `sfm sift`, `sfm match`, `sfm solve`, `sfm pick-images`,
 `sfm estimate-intrinsics` and `sfm ws mipmaps` take for images when they
 expand a directory or a named image list, the files `sfm camrig cp` assigns
-to a `rig_config.json` sensor, the files the viewer's [*Add Images...*](../gui/edits/add-images.md) dialog
+to a `rig_config.json` sensor, the image files `sfm inspect` summarizes, the
+files the viewer's [*Add Images...*](../gui/edits/add-images.md) dialog
 lists, the image sequence `sfm motion` reads, the files a sensor's pattern may
 match in `sfm camrig create` and in the `.camrig` `sfm estimate-intrinsics`
-writes, and the panoramas `sfm pano2rig` reads.
-
-Three commands test a file named directly by its extension alone, so they treat
-one named like a drawing as any other image file: `sfm inspect` summarizes it,
-and `sfm extract-frames` and `sfm pick-images` refuse it where they take a
-video, because ffmpeg would open it as a one-frame video.
+writes, the panoramas `sfm pano2rig` reads, and the files
+`sfm extract-frames` and `sfm pick-images` refuse as a video because ffmpeg
+would open them as a one-frame video.
 
 Each of the six formats is read by every image reader that takes
 photographs: the Rust readers (`ImageU8::read_rgb` and `image_dimensions`,
@@ -577,43 +570,27 @@ which the `sfmtool` and `opencv` SIFT backends, the `.sift` thumbnails, the
 mipmaps and the viewer decode through, and COLMAP's own reader, which the
 `colmap` SIFT backend extracts through.
 
-**Drawings.** No search of a directory and no named image list takes a drawing,
-whatever directory it is in, and no image pattern of a `.camrig` finds one by
-itself. A command that leaves drawings out of the images it chooses prints how many, as
-``Left out 3 drawing(s) of `sfm sift --draw`, named with .sift before the
-extension``, and stops with an error when the drawings are all it found. The
-viewer's *Add Images...* dialog leaves them out as it does any other file that
-is not a photograph, without a message. A `-r` range filters the files of a
-directory first, and a drawing's name has no file number, so with a range the
-drawings are not counted.
-
 The commands that expand a directory use a file named directly on the command
-line, rather than found in a directory or a list, whatever its name, except
-that `sfm sift --draw` refuses a drawing. `Browse...` in the *Add Images...*
-dialog lists a chosen file by its extension alone. So a photograph that happens
-to be named like a drawing can be used by naming it. A `.camrig` pattern that
-matches such an image of the run covers it like the others, so it takes the
-`.camrig`'s camera and, in a rig, its sensor and frame; the same holds for an
-image that a `.matches` file holds. A wildcard argument such as `images/*.jpg`
-that is expanded into file names before the command reads it names each of its
-files directly. A shell such as bash expands it when it is not quoted, and
-on Windows `sfm` itself expands it, through Click, whether or not it is quoted.
+line, rather than found in a directory or a list, whatever its extension.
+The searches leave out whole directories too, as the next section says.
 
-### Nested workspaces
+### Directories a search leaves out
 
-A search for photographs leaves out the files of every workspace **nested**
-below the directory it searches: those under a directory strictly below the
-searched one that holds a `.sfm-workspace.json`. The upward search
-([Workspace Discovery](#workspace-discovery)) gives such a file the nested
-workspace, not the one searched, so an output of `sfm undistort` inside its
-source workspace adds no image to a search of the source.
+A search for photographs leaves out every file below two kinds of directory:
 
-The searched directory is always searched, whether it is a workspace root, in a
-workspace or in none, so naming a nested workspace, or a directory in it, uses
-its images. Of several directories given, each is searched by itself: `ws
-ws/pin_undistorted` takes the images of both. A file given by name is used
-wherever it is. A wildcard argument that a shell or `sfm` expands names each
-file and directory it gives, a nested workspace among them.
+- **A nested workspace**: a directory that holds a `.sfm-workspace.json`. The
+  upward search ([Workspace Discovery](#workspace-discovery)) gives its files
+  that workspace, not the one searched, so an output of `sfm undistort` inside
+  its source workspace adds no image to a search of the source.
+- **A marked directory**: one that holds a file named `.sfm-not-photographs`.
+  Its files are pictures made from photographs, such as heatmaps.
+
+Only the presence of either file counts. The directory searched is always
+searched, whether or not it is of one of the kinds or below one, so naming such
+a directory, or a directory in it, uses its images. Of several directories
+given, each is searched by itself: `ws ws/pin_undistorted` takes the images of
+both. A file given by name is used wherever it is. A wildcard argument that a
+shell or `sfm` expands names each file and directory it gives.
 
 An **image pattern** names its searched directory by its leading segments
 without a wildcard or a frame field. `**/*.jpg` and `*/images/*.jpg` take no
@@ -621,31 +598,57 @@ file of the nested workspace `pin`; `pin/images/*.jpg` and `pin/**/*.jpg` do.
 
 What this means for each search:
 
-| Search | The nested images |
+| Search | The images of such a directory |
 |---|---|
 | A directory given to `sift`, `match`, `solve`, `motion`, `pick-images` or `ws mipmaps` | left out and counted |
-| A [named image list](named-image-lists.md) | left out and counted unless an entry's pattern names the nested workspace's directory, on disk and in the image names of a `.sfmr` file alike |
+| A [named image list](named-image-lists.md) | left out and counted unless an entry's pattern names the directory, on disk and in the image names of a `.sfmr` file alike |
 | The pattern of `sfm camrig create` | left out and counted unless it names the directory |
 | A `.camrig` pattern applied to a run's images | covered when they are among the run's images, given by name or held by its `.matches` file; otherwise as for `camrig create`, without a count |
-| `sfm camrig cp` of a `rig_config.json` | left out and counted when they are below the folder a sensor's `image_prefix` names; a prefix that names a folder of the nested workspace takes them |
-| `sfm ws mipmaps --prune` | the nested workspace's mipmap directory is not searched, and the command lists the workspace |
+| `sfm camrig cp` of a `rig_config.json` | left out and counted when they are below the folder a sensor's `image_prefix` names; a prefix that names a folder in the directory takes them |
+| `sfm ws mipmaps --prune` | a nested workspace's mipmap directory is not searched, and the command lists the workspace; the mipmaps of a marked directory's images are kept while the images exist |
 | `sfm pano2rig`, and *Add Images...* with `list_camera_image_candidates` | none is reached: `pano2rig` reads only the files directly in the directory it is given, and the viewer only those directly in the directories the reconstruction's image names name |
 
-A command that leaves images out prints how many, as `Left out 34 image(s) in
-nested workspaces, such as pin_undistorted; to use a nested workspace's images,
-name its directory`, and stops with an error when nothing else was found. The
-count is of images: neither files of other kinds nor drawings in a nested
-workspace are in it.
+A command that leaves images out prints how many, where and why:
+
+```
+Left out 51 image(s): 34 in viz (marked .sfm-not-photographs), 17 in pin_undistorted (a nested workspace). To use a directory's images, name it.
+```
+
+It names the three directories with the most images and counts the rest
+together. When nothing else was found it stops with an error that gives the
+same directories. The count is of images, not of files of other kinds.
 
 The searches for other files are not affected: the ones for `.camrig` and
-`.sfmr` files, and `sfm ws upgrade`, enter nested workspaces.
+`.sfmr` files, and `sfm ws upgrade`, enter these directories.
 
-The rule for a directory is `nested_workspace_of` in `sfmtool-archive-io`,
-beside `find_workspace_for_path`, and that for a pattern's match
-`nested_workspace_of_match` in
-[`workspace/nested.rs`](../../crates/sfmtool-core/src/workspace/nested.rs). Both
-are bound in `sfmtool.workspace`, and each search asks once per directory it
-found a file in, not once per file.
+**Which commands mark a directory.** `sfm sift --draw`, `sfm epipolar
+--pairs-dir`, `sfm heatmap`, `sfm render-patches` and `sfm motion
+--save-flow-dir` write `.sfm-not-photographs` in their output directory before
+the first picture, with two lines of text that say what the file does; a marker
+already there is kept as it is. A mark hides every photograph in the directory
+from later searches, so these commands write only to a directory that is new,
+empty or already marked. They refuse any other before they do any work:
+
+```
+Error: Invalid value for '-o' / '--output': images is not empty: it holds f_01.jpg, f_02.jpg, f_03.jpg and 14 more, and no .sfm-not-photographs. That file marks a directory of pictures, which searches for photographs leave out. Give a new or empty directory or, if this one holds no photograph, put an empty file of that name in it. Nothing was written.
+```
+
+`sfm epipolar --pairs-dir` is stricter and takes only a
+[new or empty](../cli/visualization/epipolar-command.md#the-output-directory-is-new-or-empty)
+directory. A command that writes one picture to a path it is given marks
+nothing, and neither do the commands whose output is photographs, such as
+`sfm undistort` and `sfm extract-frames`. A user can put the marker in any
+directory of their own.
+
+The rule is in
+[`workspace/search_boundary.rs`](../../crates/sfmtool-core/src/workspace/search_boundary.rs):
+`search_boundary_of` for a directory and `search_boundary_of_match` for a file
+that a pattern matches give the nearest such directory and its kind, and
+`NOT_PHOTOGRAPHS_MARKER` is the marker's name. All three are bound in
+`sfmtool.workspace`, and each search asks once per directory it found a file
+in, not once per file. `make_picture_directory` in
+[`_output_directory.py`](../../src/sfmtool/_output_directory.py) marks an
+output directory.
 
 ### Reconstruction Output
 

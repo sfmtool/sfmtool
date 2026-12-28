@@ -10,8 +10,7 @@
 //! the upgrade that brings a workspace's files to the current versions, the
 //! cache of what is read from its files (`WorkspaceCache`), and
 //! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`)
-//! with the test for the drawings of `sfm sift --draw` among them, and the
-//! rule for the files a search leaves to a nested workspace.
+//! and the rule for the directories a search for them leaves out.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,12 +22,12 @@ use sfmtool_core::camera::mipmap::MipmapOptions;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::workspace::{
-    is_named_image_list_name, is_sift_drawing_file_name, read_mipmap_options,
-    sfmtool_workspace_marker, split_named_image_list_value, write_sfmtool_workspace_marker,
-    NamedImageList, NamedImageListEntry, NamedImageListMember, NamedImageListSlice,
-    NamedImageLists, NamedImageListsError, ResolvedNamedImageList, SfmtoolWorkspaceOptions,
+    is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
+    split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
+    NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
+    NamedImageListsError, ResolvedNamedImageList, SearchBoundary, SfmtoolWorkspaceOptions,
     WorkspaceConfigError, NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS,
-    PHOTOGRAPH_EXTENSIONS, WORKSPACE_VERSION,
+    NOT_PHOTOGRAPHS_MARKER, PHOTOGRAPH_EXTENSIONS, WORKSPACE_VERSION,
 };
 
 use crate::helpers::{py_to_serde, value_err};
@@ -168,9 +167,9 @@ impl PyWorkspaceCache {
     }
 }
 
-/// A resolved list as Python gets it: its members, and each file left to a
-/// nested workspace with that workspace, both as workspace-relative paths.
-type PyResolved = (Vec<PyNamedImageListMember>, Vec<(String, String)>);
+/// A resolved list as Python gets it: its members, and each file left out with
+/// the directory it is left out for, both as workspace-relative paths, and why.
+type PyResolved = (Vec<PyNamedImageListMember>, Vec<(String, String, String)>);
 
 fn to_py_resolved(resolved: ResolvedNamedImageList) -> PyResolved {
     let member = |m: NamedImageListMember| PyNamedImageListMember {
@@ -181,9 +180,9 @@ fn to_py_resolved(resolved: ResolvedNamedImageList) -> PyResolved {
     (
         resolved.members.into_iter().map(member).collect(),
         resolved
-            .nested
+            .left_out
             .into_iter()
-            .map(|file| (file.path, file.workspace))
+            .map(|file| (file.path, file.directory, file.kind.to_string()))
             .collect(),
     )
 }
@@ -381,11 +380,12 @@ impl PyNamedImageLists {
     }
 
     /// Resolve the list called `name` against the files under the workspace
-    /// root, and return the tuple `(members, nested)`: its members in the
+    /// root, and return the tuple `(members, left_out)`: its members in the
     /// list's order, and the files that are no members because they are in a
-    /// workspace nested in this one, sorted, as `(path, workspace)` pairs of
-    /// workspace-relative paths. A pattern takes a nested workspace's files
-    /// only when it names that workspace's directory before its first wildcard.
+    /// nested workspace or a directory marked `.sfm-not-photographs`, sorted, as
+    /// `(path, directory, reason)` tuples of two workspace-relative paths and
+    /// the words `search_boundary_of` gives. A pattern takes the files of such a
+    /// directory only when it names the directory before its first wildcard.
     ///
     /// `narrow`, a `RangeExpr`, keeps only the members whose frame number it
     /// also holds. `progress`, a `sfmtool.progress.Progress`, receives a
@@ -394,8 +394,8 @@ impl PyNamedImageLists {
     /// before the next directory. The GIL is released while the walk runs,
     /// and Ctrl+C, or an exception `on_event` raises, stops it after the
     /// directory it is listing and is raised from it. Raises `ValueError`
-    /// for an unknown name, a list that matches no file or only files of nested
-    /// workspaces, a file two entries match, and a `narrow` given for a list
+    /// for an unknown name, a list that matches no file or only files it leaves
+    /// out, a file two entries match, and a `narrow` given for a list
     /// with an entry without a frame field; the `OSError` subclass for a directory that cannot be listed;
     /// `InterruptedError` when `progress` was cancelled.
     #[pyo3(signature = (name, narrow=None, progress=None))]
@@ -419,9 +419,9 @@ impl PyNamedImageLists {
     /// Resolve the list called `name` against `image_names`, the
     /// workspace-relative, forward-slash paths a reconstruction records, and
     /// return the names that are members, in the list's order, and the names
-    /// left to a nested workspace, as `resolve` does. The image files need not
-    /// exist; only the `.sfm-workspace.json` of a nested workspace is looked up
-    /// on disk.
+    /// left out, as `resolve` does. The image files need not exist; only the
+    /// markers of nested workspaces and marked directories are looked up on
+    /// disk.
     ///
     /// `narrow` and the errors are as for `resolve`; a list that matches none
     /// of the names is an error.
@@ -475,36 +475,44 @@ fn find_workspace_for_path_py(path: PathBuf) -> Option<PathBuf> {
     sfmtool_core::workspace::find_workspace_for_path(&path)
 }
 
-/// The workspace nested below the directory `searched` that the directory
-/// `dir` is in, as a `pathlib.Path`: the nearest directory at or above `dir`
-/// and strictly below `searched` that holds `.sfm-workspace.json`, or `None`.
-///
-/// A search of `searched` for photographs leaves the files of such a workspace
-/// out. `dir` is a path the search made by adding names to `searched`: the two
-/// are compared as written, and a `dir` that does not start with `searched`
-/// gives `None`. All files of a directory have the same answer, so ask once per
-/// directory.
-#[pyfunction(name = "nested_workspace_of")]
-fn nested_workspace_of_py(dir: PathBuf, searched: PathBuf) -> Option<PathBuf> {
-    sfmtool_core::workspace::nested_workspace_of(&dir, &searched)
+/// A search boundary as Python gets it: the directory and why it is one.
+fn to_py_boundary(boundary: SearchBoundary) -> (PathBuf, String) {
+    (boundary.directory, boundary.kind.to_string())
 }
 
-/// The nested workspace, as a `pathlib.Path`, that keeps the `.camrig` image
-/// pattern `pattern`, resolved in the directory `root`, from taking the file at
-/// `relative_path` below `root`, which it matches; `None` when the pattern takes
-/// the file.
+/// The directory that keeps a search of the directory `searched` for
+/// photographs from taking the files of the directory `dir`: the nearest one at
+/// or above `dir` and strictly below `searched` that holds
+/// `.sfm-not-photographs` or is a workspace root, or `None`.
+///
+/// Returns a tuple `(directory, reason)` of a `pathlib.Path` and the words a
+/// message puts after it, `"marked .sfm-not-photographs"` or `"a nested
+/// workspace"`. `dir` is a path the search made by adding names to `searched`:
+/// the two are compared as written, and a `dir` that does not start with
+/// `searched` gives `None`. All files of a directory have the same answer, so
+/// ask once per directory.
+#[pyfunction]
+fn search_boundary_of(dir: PathBuf, searched: PathBuf) -> Option<(PathBuf, String)> {
+    sfmtool_core::workspace::search_boundary_of(&dir, &searched).map(to_py_boundary)
+}
+
+/// The directory that keeps the `.camrig` image pattern `pattern`, resolved in
+/// the directory `root`, from taking the file at `relative_path` below `root`,
+/// which it matches, as `search_boundary_of` returns it; `None` when the pattern
+/// takes the file.
 ///
 /// The directory searched is the one the pattern names before its first
 /// wildcard or frame field, so `**/*.jpg` takes no file of a workspace `ws`
 /// below `root` and `ws/images/*.jpg` takes them. All files of a directory have
 /// the same answer, so ask once per directory.
-#[pyfunction(name = "nested_workspace_of_match")]
-fn nested_workspace_of_match_py(
+#[pyfunction]
+fn search_boundary_of_match(
     root: PathBuf,
     pattern: &str,
     relative_path: &str,
-) -> Option<PathBuf> {
-    sfmtool_core::workspace::nested_workspace_of_match(&root, pattern, relative_path)
+) -> Option<(PathBuf, String)> {
+    sfmtool_core::workspace::search_boundary_of_match(&root, pattern, relative_path)
+        .map(to_py_boundary)
 }
 
 /// The file name of `path`, its last component, with the digits of its file
@@ -980,22 +988,6 @@ fn record_json(value: &Bound<'_, PyAny>, path: &str, depth: usize) -> PyResult<s
     }
 }
 
-/// Whether the file at `path` is named as a drawing of `sfm sift --draw`:
-/// `.sift` before an extension, compared without regard to case, as in
-/// `frame_01.sift.jpg`.
-///
-/// Such a file is a picture of features and not a photograph, whatever
-/// directory it is in, so a search or a pattern does not find it by itself; a
-/// command still uses one it was given by name. A `.sift` feature
-/// file, `frame_01.jpg.sift`, is not one. Only the name is read, and the file
-/// need not exist.
-#[pyfunction]
-#[pyo3(name = "is_sift_drawing_file_name")]
-fn is_sift_drawing_file_name_py(path: PathBuf) -> bool {
-    path.file_name()
-        .is_some_and(|name| is_sift_drawing_file_name(&name.to_string_lossy()))
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNamedImageLists>()?;
     m.add_class::<PyNamedImageListMember>()?;
@@ -1004,13 +996,12 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(feature_prefix_dir_py, m)?)?;
     m.add_function(wrap_pyfunction!(feature_type_for_tool_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_workspace_for_path_py, m)?)?;
-    m.add_function(wrap_pyfunction!(nested_workspace_of_py, m)?)?;
-    m.add_function(wrap_pyfunction!(nested_workspace_of_match_py, m)?)?;
+    m.add_function(wrap_pyfunction!(search_boundary_of, m)?)?;
+    m.add_function(wrap_pyfunction!(search_boundary_of_match, m)?)?;
     m.add_function(wrap_pyfunction!(file_number_span_py, m)?)?;
     m.add_function(wrap_pyfunction!(number_from_filename_py, m)?)?;
     m.add_function(wrap_pyfunction!(image_name_order_py, m)?)?;
     m.add_function(wrap_pyfunction!(is_named_image_list_name_py, m)?)?;
-    m.add_function(wrap_pyfunction!(is_sift_drawing_file_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(split_named_image_list_value_py, m)?)?;
     m.add_function(wrap_pyfunction!(tool_image_to_gray_py, m)?)?;
     m.add_function(wrap_pyfunction!(recorded_image_to_gray_py, m)?)?;
@@ -1020,6 +1011,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(upgrade_workspace_py, m)?)?;
     m.add("NAMED_IMAGE_LISTS_FILE_NAME", NAMED_IMAGE_LISTS_FILE_NAME)?;
+    m.add("NOT_PHOTOGRAPHS_MARKER", NOT_PHOTOGRAPHS_MARKER)?;
     m.add("WORKSPACE_VERSION", WORKSPACE_VERSION)?;
     m.add(
         "PHOTOGRAPH_EXTENSIONS",

@@ -681,10 +681,11 @@ def test_a_pattern_covering_left_out_images_is_refused(stub_estimate, tmp_path):
     assert out_path.exists()
 
 
-def test_images_named_like_drawings_get_a_camrig_without_r(stub_estimate, tmp_path):
-    """The images voted on are the pattern's, whatever their names."""
-    names = ["images/f_1.sift.jpg", "images/f_2.sift.jpg"]
+def test_images_of_a_marked_directory_get_a_camrig_without_r(stub_estimate, tmp_path):
+    """The images voted on are the pattern's, wherever they are."""
+    names = ["images/a/f_1.jpg", "images/viz/f_2.jpg"]
     data = {**_selected(tmp_path, names, names), "selection_label": None}
+    (tmp_path / "images/viz/.sfm-not-photographs").touch()
     out_path = tmp_path / "a.camrig"
     result = _estimate(camera_model="Pinhole", focal_px=300.0)
     out = stub_estimate(result, "--write-camrig", str(out_path), data=data)
@@ -692,18 +693,19 @@ def test_images_named_like_drawings_get_a_camrig_without_r(stub_estimate, tmp_pa
     assert out_path.exists()
 
 
-def test_a_left_out_image_named_like_a_drawing_counts(stub_estimate, tmp_path):
+def test_a_left_out_image_of_a_marked_directory_counts(stub_estimate, tmp_path):
     """The `.matches` file holds it as an image, so `sfm solve` would give it
-    the `.camrig`'s camera; a drawing the file does not hold is not counted."""
-    selected = ["images/f_1.jpg", "images/f_2.jpg"]
-    data = _selected(tmp_path, selected, [*selected, "images/f_3.sift.jpg"])
-    (tmp_path / "images" / "f_4.sift.jpg").write_bytes(b"jpeg")
+    the `.camrig`'s camera; one the file does not hold is not counted."""
+    selected = ["images/a/f_1.jpg", "images/b/f_2.jpg"]
+    data = _selected(tmp_path, selected, [*selected, "images/viz/f_3.jpg"])
+    for name in ("f_4.jpg", ".sfm-not-photographs"):
+        (tmp_path / "images/viz" / name).write_bytes(b"")
     out_path = tmp_path / "a.camrig"
     result = _estimate(camera_model="Pinhole", focal_px=300.0)
     out = stub_estimate(result, "--write-camrig", str(out_path), data=data)
     assert out.exit_code != 0
     assert "matches 1 image(s)" in out.output
-    assert "images/f_3.sift.jpg" in out.output
+    assert "images/viz/f_3.jpg" in out.output
     assert not out_path.exists()
 
 

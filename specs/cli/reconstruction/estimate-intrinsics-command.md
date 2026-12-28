@@ -144,10 +144,9 @@ the same resolution
 - **A named image list** keeps the file's images that are among the list's
   images. The list is read from the workspace the `.matches` file resolves
   to, with its range, its slice and the photograph extension test
-  (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`) applied to the list's members, and
-  the drawings of `sfm sift --draw` and the images of a
-  [nested workspace](../../workspace/workspace.md#nested-workspaces) left out of
-  them, before the file's images are matched
+  (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`) applied to the list's members, and without those in a
+  [directory a search leaves out](../../workspace/workspace.md#directories-a-search-leaves-out),
+  before the file's images are matched
   against them, so `'NAME[:30]'` is the same 30 images here as in
   `sfm solve`. The list's images the file does not hold are ignored, and
   their count is printed on stderr, as is that of the images left out, so `--json` stays parseable.

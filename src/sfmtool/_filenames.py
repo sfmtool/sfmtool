@@ -6,15 +6,12 @@ import ntpath
 import os
 import posixpath
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
-from .workspace import (
-    is_sift_drawing_file_name,
-    nested_workspace_of,
-    number_from_filename,
-)
+from .workspace import number_from_filename, search_boundary_of
 
 __all__ = [
     "FoundFiles",
@@ -22,8 +19,7 @@ __all__ = [
     "expand_paths",
     "find_files",
     "group_by_directory",
-    "leave_out_drawings",
-    "nested_workspace_finder",
+    "search_boundary_finder",
     "sift_drawing_name",
     "picture_paths",
     "flat_picture_paths",
@@ -71,99 +67,41 @@ def sift_drawing_name(image_name: str) -> str:
     return f"{path.stem}.sift{path.suffix}"
 
 
-def leave_out_drawings[T: (str, Path)](paths: Iterable[T]) -> tuple[list[T], int]:
-    """`paths`, the files a search or a pattern found, without those
-    `sfmtool.workspace.is_sift_drawing_file_name` holds for, and how many of
-    those there were."""
-    paths = list(paths)
-    kept = [path for path in paths if not is_sift_drawing_file_name(path)]
-    return kept, len(paths) - len(kept)
-
-
-def nested_workspace_finder(searched: Path) -> Callable[[Path], Path | None]:
-    """A function that gives the nested workspace a file that a search of the
-    directory `searched` found is in, or None: a workspace below `searched`,
-    whose files the search leaves out
-    (`sfmtool.workspace.nested_workspace_of`). It asks once per directory."""
+def search_boundary_finder(
+    searched: Path,
+) -> Callable[[Path], tuple[Path, str] | None]:
+    """A function that gives the directory for which a search of the directory
+    `searched` leaves out a file it found, with the reason, or None when it
+    takes the file: `sfmtool.workspace.search_boundary_of`, asked once per
+    directory."""
 
     @functools.cache
-    def of_directory(directory: Path) -> Path | None:
-        return nested_workspace_of(directory, searched)
+    def of_directory(directory: Path) -> tuple[Path, str] | None:
+        return search_boundary_of(directory, searched)
 
     return lambda file: of_directory(file.parent)
 
 
-@dataclass(frozen=True)
-class LeftOut:
-    """How many image files a search found and did not take: the drawings of
-    `sfm sift --draw`, and the images in nested workspaces, with one of those
-    workspaces. A drawing in a nested workspace is in neither count, since it
-    is no image of that workspace either."""
+class LeftOut(Counter[tuple[str | Path, str]]):
+    """How many image files a search found and did not take, for each directory
+    it left them out for: a count by `(directory, reason)`, as
+    `sfmtool.workspace.search_boundary_of` gives them."""
 
-    drawings: int = 0
-    nested: int = 0
-    nested_workspace: str | Path | None = None
+    def _message(self, start: str) -> str:
+        directories = sorted(self.items(), key=lambda item: (-item[1], str(item[0][0])))
+        parts = [f"{n} in {where} ({why})" for (where, why), n in directories[:3]]
+        if rest := directories[3:]:
+            parts.append(f"{sum(n for _, n in rest)} in {len(rest)} more")
+        return f"{start}: {', '.join(parts)}. To use a directory's images, name it."
 
-    @classmethod
-    def of_nested(
-        cls, workspaces: Iterable[str | Path], *, drawings: int = 0
-    ) -> "LeftOut":
-        """The drawings, and an image in each of `workspaces`, the nested
-        workspace of each image left out."""
-        workspaces = list(workspaces)
-        return cls(drawings, len(workspaces), next(iter(workspaces), None))
-
-    @classmethod
-    def total(cls, parts: Iterable["LeftOut"]) -> "LeftOut":
-        """The sum of `parts`, with the first nested workspace of them."""
-        parts = list(parts)
-        workspaces = (p.nested_workspace for p in parts if p.nested)
-        return cls(
-            sum(p.drawings for p in parts),
-            sum(p.nested for p in parts),
-            next(workspaces, None),
-        )
-
-    def __bool__(self) -> bool:
-        return bool(self.drawings or self.nested)
-
-    def lines(self) -> list[str]:
-        """The lines a command prints about the files left out, one for each
-        reason there is."""
-        lines = []
-        if self.drawings:
-            lines.append(
-                f"Left out {self.drawings} drawing(s) of `sfm sift --draw`, named "
-                "with .sift before the extension"
-            )
-        if self.nested:
-            lines.append(
-                f"Left out {self.nested} image(s) in nested workspaces, such as "
-                f"{self.nested_workspace}; to use a nested workspace's images, "
-                "name its directory"
-            )
-        return lines
+    def line(self) -> str:
+        """The line a command prints about the files left out."""
+        return self._message(f"Left out {self.total()} image(s)")
 
     def nothing_else_message(self, where: str) -> str:
         """The error for a search that found no image but these. `where` says
-        what they are of, such as `in images`."""
-        drawings = (
-            "drawings of `sfm sift --draw`, named with .sift before the extension"
-        )
-        nested = f"in nested workspaces, such as {self.nested_workspace}"
-        if not self.nested:
-            why = f"are all {drawings}"
-        elif not self.drawings:
-            why = f"are all {nested}"
-        else:
-            why = f"are {self.drawings} {drawings}, and {self.nested} {nested}"
-        advice = []
-        if self.drawings:
-            advice.append("Give the images the drawings were drawn from.")
-        if self.nested:
-            advice.append("To use a nested workspace's images, name its directory.")
-        count = self.drawings + self.nested
-        return " ".join([f"The {count} image file(s) {where} {why}.", *advice])
+        what they are of, such as `in the provided directories`."""
+        return self._message(f"The {self.total()} image file(s) {where} are left out")
 
 
 @dataclass(frozen=True)
@@ -171,7 +109,7 @@ class FoundFiles:
     """The files a search found, and what it left out of them."""
 
     paths: list[Path]
-    left_out: LeftOut = LeftOut()
+    left_out: LeftOut = field(default_factory=LeftOut)
 
 
 def expand_paths(
@@ -198,16 +136,11 @@ def find_files(
     every file under a directory named `.sfm-mipmaps`, where a workspace keeps
     its mip level files.
 
-    A directory's expansion also leaves out the drawings of `sfm sift --draw`,
-    the files `sfmtool.workspace.is_sift_drawing_file_name` holds for, and the
-    result counts them, each once. A drawing that `paths` names itself is kept
-    and not counted.
-
-    It leaves out the files of nested workspaces too: those under a directory
-    below the searched one that holds a `.sfm-workspace.json`, which belong to
-    that workspace. The result counts them, each once, without the drawings
-    among them. A directory in `paths` is searched even when it is such a
-    workspace or in one, and a file that `paths` names is kept.
+    A directory's expansion also leaves out the files of the nested workspaces
+    and marked directories below it (`sfmtool.workspace.search_boundary_of`),
+    and the result counts them, each once. A directory in `paths` is searched
+    even when it is such a directory or in one, and a file that `paths` names
+    is kept.
 
     A file that several of `paths` name, such as a directory and a file in it,
     is listed once, at its first place. It is spelled as the first directory in
@@ -229,9 +162,8 @@ def find_files(
     # Each file at its first place, and those a directory's listing gave.
     files: dict[str, Path] = {}
     listed: set[str] = set()
-    drawings: set[str] = set()
-    # The nested workspace of each file left to one.
-    nested: dict[str, Path] = {}
+    # The directory each file left out is left out for, and why.
+    left_out: dict[str, tuple[Path, str]] = {}
 
     for path_item in paths:
         path = Path(path_item)
@@ -257,15 +189,11 @@ def find_files(
                         p for p in dir_contents if number_from_filename(p) in numbers
                     ]
 
-                nested_workspace = nested_workspace_finder(path)
+                boundary_of = search_boundary_finder(path)
                 for p in dir_contents:
                     k = key(p)
-                    drawing = is_sift_drawing_file_name(p)
-                    if (workspace := nested_workspace(p)) is not None:
-                        if not drawing:
-                            nested.setdefault(k, workspace)
-                    elif drawing:
-                        drawings.add(k)
+                    if (boundary := boundary_of(p)) is not None:
+                        left_out.setdefault(k, boundary)
                     elif k not in listed:
                         listed.add(k)
                         # A key already there keeps its place in the dict.
@@ -279,11 +207,10 @@ def find_files(
                 continue
             files.setdefault(key(path), path)
 
-    left_out = LeftOut.of_nested(
-        (workspace for k, workspace in nested.items() if k not in files),
-        drawings=len(drawings - files.keys()),
+    return FoundFiles(
+        list(files.values()),
+        LeftOut(boundary for k, boundary in left_out.items() if k not in files),
     )
-    return FoundFiles(list(files.values()), left_out)
 
 
 def group_by_directory(

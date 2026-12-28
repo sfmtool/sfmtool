@@ -55,7 +55,7 @@ they all report that mistake in the same words.
 ## Output paths that cannot be written
 
 [`_output_path.py`](../../src/sfmtool/_commands/_output_path.py) holds the
-Click types `OutputFile` and `OutputDirectory` of an output path that a command
+Click types `OutputFile`, `OutputDirectory` and `PictureDirectory` of an output path that a command
 writes after long work. A path that is certain to fail is a usage error while
 the command line is read, before the command does anything, and the message
 ends with "Nothing was written." An empty value is not checked: each command
@@ -79,8 +79,10 @@ fail, since they add that many characters for a temporary file.
 `densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `panorama`,
 `solve` and `xform`, of `compare --strips`, `epipolar --draw`,
 `estimate-intrinsics --write-camrig`, `inspect --output`, `motion --json` and
-`pick-images --json`. `OutputDirectory` is that of `heatmap`, `render-patches`
-and `motion --save-flow-dir`. `sfm solve` checks `--sfmr-dir` in the same way
+`pick-images --json`. `PictureDirectory`, an `OutputDirectory` that also
+refuses a directory holding files and no `.sfm-not-photographs`, is that of
+`heatmap`, `render-patches`, `sift --draw` and `motion --save-flow-dir`, which
+[mark the directory](../workspace/workspace.md#directories-a-search-leaves-out). `sfm solve` checks `--sfmr-dir` in the same way
 in its own code, and only without `--output`, which leaves the directory
 unused. The checks are `output_file_problem` and
 `output_directory_path_problem` in
@@ -190,21 +192,18 @@ to case, the rule of
 so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
 file. The others are skipped without a message, as a directory listing
 skips them, and a list none of whose members is an image file is an error
-naming the list. The
-[drawings that `sfm sift --draw` writes](image-feature/sift-command.md#drawings)
-are left out too, and so are the images of a
-[nested workspace](../workspace/workspace.md#nested-workspaces) that a wildcard
-of the list reaches. The command prints how many of each; a list that holds
-nothing else is an error. A slice indexes the image files that are left, and the
+naming the list. The images of the
+[directories a search leaves out](../workspace/workspace.md#directories-a-search-leaves-out),
+nested workspaces and directories of pictures, are left out unless the list
+names the directory, and the command prints how many. A slice indexes the image files that are left, and the
 command takes them in the slice's order. `match`, `pick-images` and `solve` use
 the list's workspace as theirs.
 
 **`solve` with a `.matches` file.** A list given with a single `.matches` file
 keeps the file's images that are among the list's images, and the pairs
 between them; no matching runs again. The list is resolved in the workspace
-the `.matches` file resolves to, with the extension test, the drawings and
-nested workspaces' images left out, the range and the slice applied as for image paths, so a slice counts
-positions in the list,
+the `.matches` file resolves to, with the extension test, the
+directories a search leaves out, the range and the slice applied as for image paths, so a slice counts positions in the list,
 not among the file's images. The images of the list the file does not hold
 are ignored, and the command prints how many; when the file holds none of
 them, it is an error naming the lists file, the list and the `.matches`
@@ -219,14 +218,13 @@ its `--json` output stays parseable
 `to-colmap-bin` and `to-nerfstudio`, the list is resolved in the
 reconstruction's workspace (the one its `.sfmr` resolves to on load),
 matched against the reconstruction's image names rather than the filesystem,
-so it works where the image files are absent; only the markers of nested
-workspaces are looked up. It selects the reconstruction's
+so it works where the image files are absent; only the files that make a
+directory one a search leaves out are looked up. It selects the reconstruction's
 images that are members, in the reconstruction's order; members the
 reconstruction does not hold are ignored, and it is an error, naming the list,
-when none are left. The drawings of `sfm sift --draw`, which a reconstruction
-holds when a solve was given them as images, are not members either, nor are
-the images of a nested workspace that only a wildcard reaches, and the
-command prints how many it left out. A slice indexes the members the reconstruction holds, in
+when none are left. The images of a directory a search leaves out are not
+members unless the list names it, and the command prints how many it left out.
+A slice indexes the members the reconstruction holds, in
 the list's order, and the images it keeps are then used in the
 reconstruction's order. `--filter-points` keeps its meaning, and accepts a list in
 place of a range. `analyze --metrics` reports which list it used and how many

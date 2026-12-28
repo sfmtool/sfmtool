@@ -13,14 +13,11 @@ import click
 from .._cli_utils import timed_command
 from .._path_summary import summarize_path_list
 from .._filenames import group_by_directory, sift_drawing_name
-from .._output_directory import WrittenFiles
+from .._output_directory import WrittenFiles, make_picture_directory
 from .._sfmtool.reconstruction import RangeExpr
 from .._workspace import load_workspace_config
-from ..workspace import (
-    PHOTOGRAPH_EXTENSIONS,
-    find_workspace_for_path,
-    is_sift_drawing_file_name,
-)
+from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
+from ._output_path import PictureDirectory
 from ._range_options import (
     echo_left_out,
     find_images,
@@ -89,9 +86,11 @@ def _draw_images(
     "--draw",
     "-d",
     "draw_output_dir",
-    type=click.Path(file_okay=False),
+    type=PictureDirectory(),
     help="Draw SIFT features with ellipses on copies of the images, in this "
-    "directory. The drawing of frame_01.jpg is frame_01.sift.jpg. Images of "
+    "directory: a new or empty one, which is marked with a .sfm-not-photographs "
+    "file so that searches for photographs leave it out, or one that is marked "
+    "already. The drawing of frame_01.jpg is frame_01.sift.jpg. Images of "
     "several directories are drawn in subdirectories named as theirs are below "
     "the deepest directory that holds them all.",
 )
@@ -172,17 +171,6 @@ def sift(
         if not paths:
             paths = (".",)
         paths = [Path(p) for p in paths]
-
-        # A drawing named directly may be a photograph that only looks like one,
-        # so it is never left out without a message.
-        if draw_output_dir:
-            for path in paths:
-                if is_sift_drawing_file_name(path) and not path.is_dir():
-                    raise click.UsageError(
-                        f"{path} is named as a drawing of `sfm sift --draw`, with "
-                        ".sift before the extension, and drawings are not drawn "
-                        "again. Give the image it was drawn from."
-                    )
 
         numbers = None
         if range_expr:
@@ -275,8 +263,8 @@ def sift(
 
     elif draw_output_dir:
         try:
-            draw_output_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
+            make_picture_directory(draw_output_dir)
+        except (OSError, ValueError) as e:
             raise click.ClickException(f"Could not create {draw_output_dir}: {e}")
 
         click.echo(f"{given}, expanded to {len(filenames)} filename(s)")
@@ -318,16 +306,4 @@ def sift(
             f"in {draw_output_dir}"
         )
         if failed:
-            output_root = Path(os.path.realpath(draw_output_dir))
-            inside = sum(
-                Path(os.path.realpath(f)).is_relative_to(output_root) for f in failed
-            )
-            if inside:
-                click.echo(
-                    f"Images not drawn that are in {draw_output_dir} itself: "
-                    f"{inside}. sfmtool 0.4.1 and earlier gave a drawing its "
-                    "photograph's own name; if these are such drawings, move "
-                    "them out of the searched directories.",
-                    err=True,
-                )
             raise click.exceptions.Exit(1)

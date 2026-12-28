@@ -12,7 +12,11 @@ from pathlib import Path
 
 import click
 
-from .._output_directory import output_directory_path_problem, output_file_problem
+from .._output_directory import (
+    output_directory_path_problem,
+    output_file_problem,
+    picture_directory_problem,
+)
 
 
 class _OutputPath(click.Path):
@@ -43,5 +47,18 @@ class OutputDirectory(_OutputPath):
     """The path of a directory to write files into, made when missing. One that
     holds files is accepted."""
 
+    def __init__(self, problem=output_directory_path_problem):
+        super().__init__("directory", problem)
+
+
+class PictureDirectory(OutputDirectory):
+    """The path of a directory to fill with pictures that are not photographs,
+    which the command marks with ``make_picture_directory``: a new, empty or
+    already marked one."""
+
     def __init__(self):
-        super().__init__("directory", output_directory_path_problem)
+        super().__init__(
+            lambda path: (
+                output_directory_path_problem(path) or picture_directory_problem(path)
+            )
+        )
