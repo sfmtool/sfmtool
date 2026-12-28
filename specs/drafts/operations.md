@@ -26,13 +26,14 @@ Track Views...`, a background task behind a dialog that is the property sheet of
 the params, and the MCP tool `expand_all_track_views`, whose schema and parse
 are the params'; and Prune Covered Observations; the three that edit a
 reconstruction, Refine All Normals with them, on every surface through code
-that names no op: `sfmtool.ops.run`, which runs an op by its id and reads the
-photographs the op declares, `sfm xform`'s `OpTransform`, the viewer's
+that names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform`'s
+`OpTransform`, the viewer's
 `AppState::start_op`, and MCP's one command for an op, with a tool that reads what
 a run reported of each point; and
 what one run path needs of any op: checks that
-refuse all that a run refuses without reading a file, the resources a run
-reads, the point map and "unchanged" in the output, one cancelled error, and
+refuse all that a run refuses without reading a file, the workspace's cache that a
+run reads files through, the point map and "unchanged" in the output, one
+cancelled error, and
 the texts; and the normal family on three surfaces, whose settings and
 refusals come from the family's schema: the MCP tools `refine_all_normals`
 and `fit_bench_track_normal`, `sfmtool.ops.run` and `sfm xform
@@ -1346,8 +1347,8 @@ not files of the workspace.
 
 This section is the proposal. The trait as built, in `sfmtool-ops`, is in
 [ops.md](../ops.md#rust-api), and differs: `check` has a part for the settings
-alone, a run takes the resources its op declares rather than the whole
-context, the output has the point map and can say "unchanged", and the op
+alone, a run's context holds the workspace's cache and nothing else, the output
+has the point map and can say "unchanged", and the op
 writes its texts. `OpMeta`'s category, cost class and facts are not built.
 
 A new crate, `sfmtool-ops`, sits above core and defines:
@@ -2069,17 +2070,13 @@ gives the reasons:
   the entries of the points a call names, for the run that made a version, by the
   one tool `get_op_values` ([gui/mcp-server.md](../gui/mcp-server.md)). Built in
   step 5.
-- **How an op declares what its run reads**: by the type of the resources its
-  run takes. Photographs and the SIFT index are the resources built. A run at
-  given settings can read less than its op's type declares (`Op::run_reads`),
-  and its context need not hold the rest. The SIFT index is passed as the open
-  index or as the reason there is none, and the op that reads it decides whether
+- **How a run gets the files it reads**: through the workspace's cache, which its
+  context holds, and an op declares nothing of it
+  ([ops.md](../ops.md#why-it-is-shaped-this-way)). The SIFT index is answered as the
+  open index or as the reason there is none, and the op that reads it decides whether
   an absent index is refused,
   where the settings ask for it, or reported in the values. Expand All Track
   Views reports it, and asks its other source alone.
-  [workspace-cache.md](workspace-cache.md) proposes to replace the
-  declarations with a cache that a run loads through. Every registered op loads so,
-  and declares nothing.
 - **What `check` covers**: the settings alone (`check_params`), and the settings
   with the inputs, which refuses all that the run refuses without reading a
   file. The op gives the reason; a surface may add its own remedy.
@@ -2156,8 +2153,8 @@ One op at a time, each step leaving every surface working:
    to Refine All Normals; the masked plane's `warm_start` as an optional input
    port, in step 6 with the bench's tasks; the `PerPoint` value, which step 5
    built; the facts, which
-   wait for pipelines; and the `ImageSet` port, in place of the photographs
-   `OpContext` passes today, unless the workspace cache replaces both
+   wait for pipelines; and the `ImageSet` port, unless the workspace cache, through
+   which each run loads its photographs, replaces it
    ([workspace-cache.md § "Migration"](workspace-cache.md#migration)).
 3. Evaluate the schema, the sheet and the registration tests on that one
    family before moving any further op. Done:
@@ -2229,10 +2226,9 @@ One op at a time, each step leaving every surface working:
 
    Part 2 is built. The per-point statuses of
    the two reports are `PerPoint` values, and Refine All Normals says "unchanged"
-   on every surface. `start_op` prepares the photographs of an op that declares
-   them, decoding under the task's progress with the node's photograph cache, and
-   gives an op that reads the SIFT index the one its workspace has, or why there
-   is none; the viewer's start function, job, gate and sentence of each of the two,
+   on every surface. `start_op` gives the run the cache of the node's workspace,
+   through which the op reads the photographs and the SIFT index; the viewer's
+   start function, job, gate and sentence of each of the two,
    the settings dialog of Expand All Track Views, for which the shared one serves,
    and their `Command` variants in MCP are gone; every run that finishes pushes a
    version; and what MCP returns of an op's values

@@ -62,7 +62,7 @@ pub(crate) fn of_the_input<T>(values: PerPoint<T>, map: &PointMap) -> PerPoint<T
 
 /// Whether `op` reads one reconstruction and writes its next version, which is
 /// what a caller that holds one reconstruction can run. The op may read
-/// photographs besides ([`DynOp::reads`]).
+/// photographs besides, through the cache in its context.
 pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool {
     let is_reconstruction = |port: &Port| port.object_type == ObjectType::Reconstruction;
     matches!(

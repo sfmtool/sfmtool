@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sfmtool_core::workspace::cache::WorkspaceCache;
-use sfmtool_ops::{DynRun, ObjectValue, OpMeta, OpReads, Port};
+use sfmtool_ops::{DynRun, ObjectValue, OpMeta, Port};
 use sfmtool_params::Schema;
 
 use super::*;
@@ -49,14 +49,6 @@ impl DynOp for NotesTheCache {
 
     fn outputs(&self) -> &'static [Port] {
         PRUNE.outputs()
-    }
-
-    fn reads(&self) -> OpReads {
-        PRUNE.reads()
-    }
-
-    fn run_reads(&self, params: &Value) -> Result<OpReads, OpError> {
-        PRUNE.run_reads(params)
     }
 
     fn check_params(&self, params: &Value) -> Result<(), OpError> {

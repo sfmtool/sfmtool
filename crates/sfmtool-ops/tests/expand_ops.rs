@@ -33,9 +33,8 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
-    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads,
-    OutputValue, PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput,
-    SiftIndexAbsent,
+    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
+    PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, ParamsErrorKind, Values};
@@ -406,11 +405,6 @@ fn the_op_is_registered_with_both_sources_on() {
     );
     let fields: Vec<&str> = op.params_schema().fields.iter().map(|f| f.name).collect();
     assert_eq!(fields, ["geometry", "sift_index"]);
-
-    // The op loads for itself, so a caller has nothing to prepare at any
-    // settings.
-    assert_eq!(op.reads(), OpReads::NONE);
-    assert_eq!(op.run_reads(&json!({})), Ok(OpReads::NONE));
 }
 
 #[test]
@@ -488,7 +482,7 @@ fn every_source_off_and_a_bad_bar_are_refused_by_path() {
     );
     // Its run asks that check before it reads anything.
     let (run, phases) = entered(|progress| {
-        ExpandAllTrackViews::run(typed_inputs, &typed(0.7, 1.5), (), &ctx, progress).map(|_| ())
+        ExpandAllTrackViews::run(typed_inputs, &typed(0.7, 1.5), &ctx, progress).map(|_| ())
     });
     assert_eq!((run, phases), (Err(refused), Vec::new()));
     // An object of another count is refused before the params are run.
@@ -521,7 +515,6 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             reconstruction: Arc::new(shortened.edited()),
         },
         &options,
-        (),
         &ctx,
         &Progress::none(),
     )
@@ -628,7 +621,6 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
             reconstruction: Arc::new(pending),
         },
         &options,
-        (),
         &ctx,
         &Progress::none(),
     )
@@ -650,7 +642,7 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
 /// the two. A run whose cache was given the photographs finds the index too. A
 /// run with the index's source switched off does not look for it.
 #[test]
-fn a_run_that_loads_gives_what_prepared_resources_give() {
+fn a_run_that_loads_gives_what_core_gives_on_what_is_loaded_beforehand() {
     let workspace = Workspace::new();
     let cache = workspace.cache(true);
     let (first, phases) = workspace.run(&cache, &json!({}));

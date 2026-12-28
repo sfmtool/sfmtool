@@ -12,7 +12,6 @@ use sfmtool_core::workspace::cache::WorkspaceCacheError;
 use sfmtool_params::{ParamPath, ParamsError};
 use sfmtool_progress::Cancelled;
 
-use crate::context::Resource;
 use crate::object::ObjectType;
 
 /// Why an op refused to run, or failed.
@@ -47,11 +46,6 @@ pub enum OpError {
         port: &'static str,
         /// The index given.
         point: u32,
-    },
-    /// The context the run was given lacks a resource the op needs.
-    MissingResource {
-        /// The resource.
-        resource: Resource,
     },
     /// The workspace's cache could not answer what the op asked it for, such
     /// as a photograph that is not there. Never
@@ -110,8 +104,8 @@ impl OpError {
     /// Whether the op refused the request, its settings or its inputs, or a
     /// run of them that would need too much memory: the same request is refused
     /// again until one of them changes. `false` for a run that failed or was
-    /// cancelled, for views or a resource that the surface did not prepare, and
-    /// for what the workspace's cache could not answer.
+    /// cancelled, for views that the kernel was not given, and for what the
+    /// workspace's cache could not answer.
     ///
     /// The kind alone decides, not when the run found it: Refine All Normals
     /// refuses some settings only once it knows the photographs' channels.
@@ -122,9 +116,7 @@ impl OpError {
             | OpError::WrongObjectType { .. }
             | OpError::NoSuchPoint { .. }
             | OpError::NoViewSource { .. } => true,
-            OpError::MissingResource { .. } | OpError::WorkspaceCache(_) | OpError::Cancelled => {
-                false
-            }
+            OpError::WorkspaceCache(_) | OpError::Cancelled => false,
             OpError::Normal(e) => match e {
                 NormalError::ClusterStage
                 | NormalError::NoPatchFrame
@@ -220,10 +212,6 @@ impl fmt::Display for OpError {
             OpError::NoSuchPoint { path, port, point } => write!(
                 f,
                 "`{path}`: the reconstruction on port `{port}` has no point {point}"
-            ),
-            OpError::MissingResource { resource } => write!(
-                f,
-                "the operation reads the {resource}, and the run was given none"
             ),
             OpError::WorkspaceCache(e) => e.fmt(f),
             OpError::Cancelled => write!(
@@ -399,9 +387,6 @@ mod tests {
         }
         for failure in [
             OpError::Cancelled,
-            OpError::MissingResource {
-                resource: Resource::Photographs,
-            },
             OpError::WorkspaceCache(WorkspaceCacheError::SuppliedPhotographs {
                 photographs: 1,
                 images: 2,

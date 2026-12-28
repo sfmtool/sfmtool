@@ -32,7 +32,7 @@ use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
     OutputValue, PhotographScope, PruneCoveredObservations, ReconstructionInput,
-    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, Resources, SiftIndexAbsent,
+    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -125,7 +125,6 @@ fn run_refusal<T: Op<Inputs = ReconstructionInput>>(
                 reconstruction: Arc::new(edited.clone()),
             },
             &T::Params::from_value(params).expect("the schema takes the params"),
-            T::Resources::from_context(ctx).expect("the context has every resource"),
             ctx,
             &Progress::to(&|event| assert!(!matches!(event, Event::Enter { .. }), "{event:?}")),
         )
@@ -446,7 +445,7 @@ fn a_cancelled_run_is_told_from_a_failed_one() {
     }
 }
 
-/// Runs the prune through `DynOp` with no resource.
+/// Runs the prune through `DynOp` with a cache that holds no photograph.
 fn prune(edited: &EditedReconstruction, params: Value) -> sfmtool_ops::DynRun {
     registry::op("prune_covered_observations")
         .unwrap()

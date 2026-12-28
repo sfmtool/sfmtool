@@ -144,7 +144,7 @@ impl NormalStep {
                 warm_start,
                 ..MaskedPlaneNormalOptions::from_value(&self.params)?
             };
-            return <MaskedPlaneNormal as Op>::run(inputs, &options, (), ctx, progress);
+            return <MaskedPlaneNormal as Op>::run(inputs, &options, ctx, progress);
         }
         self.member().run(&self.params, inputs, ctx, progress)
     }

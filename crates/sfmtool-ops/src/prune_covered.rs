@@ -29,7 +29,6 @@ impl Op for PruneCoveredObservations {
     type Inputs = ReconstructionInput;
     type Outputs = ReconstructionOutput;
     type Values = PruneCoveredReport;
-    type Resources<'a> = ();
 
     fn meta() -> OpMeta {
         OpMeta {
@@ -62,7 +61,6 @@ impl Op for PruneCoveredObservations {
     fn run(
         inputs: ReconstructionInput,
         params: &PruneCoveredOptions,
-        (): (),
         _ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(ReconstructionOutput, PruneCoveredReport), OpError> {

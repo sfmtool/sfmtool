@@ -26,7 +26,7 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
-    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads, OutputValue,
+    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
     PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, RefineAllNormals,
     RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
 };
@@ -238,8 +238,6 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         // The defaults run with no choice made.
         assert_eq!(op.check_params(&json!({})), Ok(()));
     }
-    // Each op loads what it reads for itself, so none declares anything.
-    assert!(OPS.iter().all(|op| op.reads() == OpReads::NONE));
     let normal = registry::op("grown_plane_normal").unwrap();
     let types: Vec<ObjectType> = normal.inputs().iter().map(|p| p.object_type).collect();
     assert_eq!(types, [ObjectType::Track, ObjectType::Reconstruction]);
@@ -513,7 +511,6 @@ fn a_normal_op_that_cannot_run_says_why() {
             reconstruction: Arc::clone(&inputs.reconstruction),
         },
         &GrownPlaneNormalOptions::default(),
-        (),
         &OpContext::new(&cache),
         &Progress::none(),
     );
@@ -737,7 +734,7 @@ fn refine_through_op(
     let ((output, report), phases) = recorded(|progress| {
         let reconstruction = inputs.reconstruction;
         let input = ReconstructionInput { reconstruction };
-        <RefineAllNormals as Op>::run(input, &typed, (), &OpContext::new(&cache), progress).unwrap()
+        <RefineAllNormals as Op>::run(input, &typed, &OpContext::new(&cache), progress).unwrap()
     });
     let ReconstructionOutput::Next { reconstruction, .. } = output else {
         panic!("a refinement that turned a normal writes a next version");
@@ -1204,7 +1201,6 @@ fn refine_all_normals_refuses_an_index_that_names_no_point_of_the_input() {
                     reconstruction: Arc::new(input.clone()),
                 },
                 &RefineAllNormalsOptions::from_value(&params).unwrap(),
-                (),
                 &OpContext::new(&truth.cache),
                 progress,
             )

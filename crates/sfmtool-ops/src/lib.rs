@@ -15,19 +15,15 @@
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
 //! Views and Prune Covered Observations. `sfmtool.ops.run` in Python and the
 //! options of `sfm xform` that run an op take each of the last three through
-//! code that names no op, which prepares what the op declares. In the
+//! code that names no op. In the
 //! viewer `AppState::start_op` does so, for the menu entries, the settings
 //! dialogs and the MCP tools of the three, and the normal steps, which turn one
 //! track, have code of their own.
 //!
-//! What a run reads besides its ports comes in an [`OpContext`], which holds the
-//! workspace's cache ([`OpContext::cache`]). Each op's run receives it, and every
-//! registered op that reads photographs or the SIFT index loads them from the
-//! cache as it starts. An op can instead declare a resource, which the caller
-//! prepares: the decoded [`Photographs`], and a workspace's [`SiftIndex`]. Its type
-//! declares those it reads ([`Op::Resources`], [`DynOp::reads`]), and
-//! [`DynOp::run_reads`] gives those that a run at particular params reads. No
-//! registered op declares one.
+//! What a run reads besides its ports comes through an [`OpContext`], which holds
+//! the workspace's cache ([`OpContext::cache`]). Each op's run receives it, and
+//! every registered op that reads photographs or the SIFT index loads them from
+//! the cache as it starts.
 //!
 //! `specs/ops.md` describes the crate.
 //!
@@ -69,10 +65,7 @@ mod refine;
 pub mod registry;
 mod text;
 
-pub use context::{
-    AllPhotographs, OpContext, OpReads, PhotographScope, Photographs, Resource, Resources,
-    SiftIndex, SiftIndexAbsent,
-};
+pub use context::{OpContext, PhotographScope};
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
 pub use expand::ExpandAllTrackViews;
@@ -86,6 +79,11 @@ pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;
 pub use reconstruction::{edits_one_reconstruction, ReconstructionInput, ReconstructionOutput};
 pub use refine::{RefineAllNormals, RefineAllNormalsOptions};
+/// Why a workspace has no SIFT index to give, which the report of
+/// [`ExpandAllTrackViews`] states and [`WorkspaceCache::sift_index`] answers.
+///
+/// [`WorkspaceCache::sift_index`]: sfmtool_core::workspace::cache::WorkspaceCache::sift_index
+pub use sfmtool_core::bench::SiftIndexAbsent;
 /// The family of the normal steps, defined in core beside the steps, since
 /// core's Refine All Normals loop calls it.
 pub use sfmtool_core::bench::TrackNormal;

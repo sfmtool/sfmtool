@@ -83,45 +83,17 @@ pub struct OpMeta {
 }
 impl OpMeta { pub fn summary(&self) -> &'static str; } // the doc's first sentence
 
-pub struct Photographs<'a> {
-    pub images: &'a [ProjectedImage<'a>], // one per image of the reconstruction
-    pub pool: &'a RegionPool,
-}
-// sfmtool_core::bench::SiftIndexSource: the open index, which of its rows is
-// which of the reconstruction's images, and the keypoints of each of them.
-pub enum SiftIndex<'a> { Present(SiftIndexSource<'a>), Absent(SiftIndexAbsent) }
 pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
+#[derive(Clone, Copy)]
 pub struct OpContext<'a> {
     pub cache: &'a WorkspaceCache, // sfmtool_core::workspace::cache's
-    /* one optional field per resource */
 }
-impl<'a> OpContext<'a> {
-    pub fn new(cache: &'a WorkspaceCache) -> Self; // no resource
-    pub fn with_photographs(self, photographs: Photographs<'a>) -> Self;
-    pub fn with_sift_index(self, sift_index: SiftIndex<'a>) -> Self;
-}
+impl<'a> OpContext<'a> { pub fn new(cache: &'a WorkspaceCache) -> Self; }
 pub enum PhotographScope { Observed, All }
 impl PhotographScope {
     // The images whose photographs a run on this input reads, in order.
     pub fn images(self, input: &EditedReconstruction) -> Vec<usize>;
 }
-#[non_exhaustive]
-pub struct OpReads { pub photographs: Option<PhotographScope>, pub sift_index: bool }
-impl OpReads { pub const NONE: OpReads; }
-#[non_exhaustive]
-pub enum Resource { Photographs, SiftIndex } // Display: "photographs", "SIFT index"
-pub trait Resources<'a>: Sized {
-    const READS: OpReads; // all that a run at any settings reads
-    // Provided: READS. What a run reads, where its op says it reads `reads`.
-    fn narrow(reads: OpReads) -> OpReads;
-    fn from_context(ctx: &OpContext<'a>) -> Result<Self, OpError>;
-    // Provided: from_context. The resources of a run that reads `reads`.
-    fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError>;
-}
-// Implemented by (), which reads nothing, by SiftIndex<'a>, and by:
-pub struct AllPhotographs<'a>(pub Photographs<'a>);
-// and, for resources types A, B and R, by (A, B), which holds both, and by
-// Option<R>, which holds R only in a run that reads it.
 
 pub struct OpText { pub label: VersionLabel, pub outcome: String }
 pub struct VersionLabel { /* the words before and after the name */ }
@@ -133,16 +105,13 @@ pub trait Op: Send + Sync + 'static {
     type Inputs: Inputs;
     type Outputs: Outputs;
     type Values: Values;
-    type Resources<'a>: Resources<'a>;
     fn meta() -> OpMeta;
     fn check_params(params: &Self::Params) -> Result<(), OpError>;
     fn check_inputs(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
     // Provided: check_params, then check_inputs.
     fn check(inputs: &Self::Inputs, params: &Self::Params) -> Result<(), OpError>;
-    // Provided: all that Resources declares.
-    fn run_reads(params: &Self::Params) -> OpReads;
-    fn run(inputs: Self::Inputs, params: &Self::Params, resources: Self::Resources<'_>,
-        ctx: &OpContext<'_>, progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
+    fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
+        progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
     fn text(params: &Self::Params, values: &Self::Values) -> OpText;
 }
 
@@ -153,8 +122,6 @@ pub trait DynOp: Send + Sync { // implemented for every Op
     fn values_schema(&self) -> Schema;
     fn inputs(&self) -> &'static [Port];
     fn outputs(&self) -> &'static [Port];
-    fn reads(&self) -> OpReads;
-    fn run_reads(&self, params: &Value) -> Result<OpReads, OpError>;
     fn check_params(&self, params: &Value) -> Result<(), OpError>;
     fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError>;
     fn run(&self, inputs: &[ObjectValue], params: &Value, ctx: &OpContext<'_>,
@@ -171,7 +138,6 @@ pub enum OpError {
     PortCount { expected: usize, got: usize },
     WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
     NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
-    MissingResource { resource: Resource },
     WorkspaceCache(WorkspaceCacheError), // sfmtool_core::workspace::cache's
     Cancelled,
     Normal(NormalError),
@@ -324,7 +290,7 @@ pub struct SiftIndexViewSourceOptions {
   | `OpError` | A refusal | Not a refusal |
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
-  | `MissingResource`, `Cancelled` | | all: the first is a surface that prepared too little |
+  | `Cancelled` | | all |
   | `WorkspaceCache` | | all: a file that is not there or cannot be read, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
@@ -335,11 +301,13 @@ pub struct SiftIndexViewSourceOptions {
   [workspace cache](core/workspace/workspace-cache.md) of the reconstruction on the
   op's port, from which a run can ask for photographs or the SIFT index as it works. A
   caller with photographs in memory makes one with
-  `WorkspaceCache::with_photographs`. Every op's `run` receives the context. Every
-  registered op declares `()` as its resources, and those that read files read them
-  through the cache. [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes to
-  remove the resources below, which no registered op declares.
-- **An op that loads for itself asks for everything before it works.** Expand All Track
+  `WorkspaceCache::with_photographs`. Every op's `run` receives the context, and the ops
+  that read files read them through the cache. Nothing outside an op says which files it
+  reads, so a surface runs every op alike, and an op that reads another kind of file
+  changes no surface. `PhotographScope::images` is how an op lists the images whose
+  photographs it asks for: those of the images that the live points observe, or every
+  image's, the input's pending edits included.
+- **An op asks for everything it reads before it works.** Expand All Track
   Views first asks for the SIFT index, where its settings switch that source on, with
   `sift_index_and_rest`, which builds what is missing. The index comes before the
   photographs because a build can take minutes, and a photograph that is not there fails
@@ -362,64 +330,22 @@ pub struct SiftIndexViewSourceOptions {
   the op's check before it reads, because a typed caller of `Op::run` may not have.
   `read_views` decodes in a parallel loop of its own, so such an op is not run from inside
   another; Refine All Normals calls the core step of a point, not the op.
-- **What the caller prepares for a run is a type.** `Op::Resources` names the
-  context resources the op reads, and `run` receives them as that type. The resources
-  in the context it receives are private, so an op cannot read one it has not declared.
-  `DynOp::reads`
-  gives the same declaration as an `OpReads`, from which a caller knows what to
-  prepare: no photographs, those of the images that the live points
-  observe, or every image's; and whether to prepare the SIFT index. For a
-  reconstruction `PhotographScope::images` lists the images whose photographs
-  a run reads, its pending edits included. The caller puts the resources in an
-  `OpContext`, which starts with none. A run whose context lacks a resource the run
-  reads is refused with `OpError::MissingResource`, naming it, before any work.
-  `OpReads` and `Resource` are `#[non_exhaustive]` and the resources of `OpContext`
-  are private fields, so a new resource changes no op and no caller that does not read
-  it. An op that reads two resources names a pair, `(A, B)`, which declares what
-  either member declares, so no type is written for a combination.
-- **One run can read less than the type declares.** A run at some settings
-  does without a resource: an op with two sources of views, one switched
-  off, reads nothing for that source. The op's type says which resources a
-  run can do without by holding them in an `Option`, and `Op::run_reads`,
-  which the op overrides, says which resources a run at given params reads.
-  `DynOp::run_reads` reads and checks the params and gives the answer, so a
-  surface that holds a `DynOp` and params prepares only that; `DynOp::reads`
-  stays the answer for a run at any settings, and a surface that prepares all
-  of it serves every run. A run's context has to hold what `run_reads`
-  names and no more: a resource in an `Option` that the run does not read is
-  `None` in the run, whether or not the context holds it. The op's answer is
-  not taken as given. `Resources::narrow` reads it through the type: a
-  resource the type holds outside an `Option` is read in every run, one in an
-  `Option` is read where the answer names it, at the scope the type declares,
-  and a resource the type does not hold is not read whatever the answer says.
-  So an answer cannot add to the declaration, and `run` takes from the context
-  exactly what `DynOp::run_reads` reports. The default answer is the whole
-  declaration, which no registered op overrides.
 - **The op judges the absence of the SIFT index.** The workspace cache answers a request
-  for it with the open index or with a `SiftIndexAbsent`. As a resource, a workspace's SIFT
-  index is `SiftIndex`: the index, open, with its rows and the keypoints of each
-  image, from which `search_descriptors` takes the index, the rows and the
-  keypoints of the image it searches from
-  ([core/bench/editable-track.md](core/bench/editable-track.md)), or why there is
-  none: `NotBuilt` where the workspace has no index of the reconstruction's images
-  as their `.sift` files are now and the caller may not build one, `NoFeatures` where no
-  image has a `.sift` file and none was extracted, and `NotWritable` where the files
-  cannot be written. The answer comes from the workspace cache
-  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)),
-  which builds what is missing, and `SiftIndex` is `From` it; the crate
-  opens no file and checks no index. An op that reads the index receives the answer in both
-  cases, because an op with another source switched on can run without the index, and
-  reports or refuses as its own contract says. What is refused, with
-  `OpError::MissingResource`, is a run of an op that declares the index on a context in which
-  `with_sift_index` was never called: the surface did not prepare what the run reads.
-  The index and the keypoints are borrowed, as the photographs are, so a surface can
-  hold what it found from one run to the next, and `OpContext` stays `Copy`. Expand
-  All Track Views is the op that reads the SIFT index, which it asks the cache for.
-- **The photographs and the region pool are a resource, not a port.** The
+  for it with the open index or with a `SiftIndexAbsent`: `NotBuilt` where the workspace
+  has no index of the reconstruction's images as their `.sift` files are now and the
+  cache may not build one, `NoFeatures` where no image has a `.sift` file and none was
+  extracted, and `NotWritable` where the files cannot be written
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
+  The crate opens no file and checks no index. An absent index is an answer and not an
+  error, because an op with another source switched on can run without the index, and
+  reports or refuses as its own contract says. Expand All Track Views is the op that
+  reads the SIFT index, and it reports the reason in its values.
+- **The photographs are not on a port.** The
   kernels borrow each image's camera, pose and decoded photograph as a
-  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so they
-  reach a run beside its ports, prepared by the caller or loaded by the op. The draft proposes an `ImageSet`
-  port in their place.
+  `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the op loads them inside
+  its run, and makes the region pool that its kernel's reads reserve from.
+  [drafts/operations.md](drafts/operations.md#images-as-a-port) proposes an `ImageSet`
+  port for them.
 - **A run's values name points by their indexes in the reconstruction it
   returned.** For a `Next` that is the next version, and for an `Unchanged` the
   input as it was given. So an index in the values can be looked up in the
@@ -702,11 +628,9 @@ if done.changed:
 - **The photographs** are the files `workspace_dir / image_name`, read in colour with
   the workspace cache's `read_views`
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). The op
-  asks for them inside its run. For an op
-  that declares them, which no registered op does, they are prepared before it
-  ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)), those of the
-  images in its `PhotographScope`. The file of an image that the op does not read need
-  not exist. A run given `images` takes those, and reads no photograph file.
+  asks for them inside its run, those of the images it reads. The file of an image that
+  the op does not read need not exist. A run given `images` takes those, and reads no
+  photograph file.
 - **The SIFT index** is loaded where the run reads it, and the caller names none.
   The op asks the workspace cache for the
   index of the reconstruction's images, as their `.sift` files are now
@@ -834,15 +758,8 @@ taken. Every surface of the viewer goes through it:
   and all the phases to itself. Whether it has to build the SIFT index is not known when
   the run is queued, and need not be: the one op that can build, Expand All Track Views,
   is always in the slow queue.
-  For an op that declares resources, which no registered op does, the job prepares them,
-  from `DynOp::run_reads` at the run's settings. For the photographs the start lists the images
-  `PhotographScope::images` gives and where each one's photograph is, and the job
-  decodes them on the worker, through the photograph cache and in a `decode
-  images` phase that has a tenth of the progress bar. The job runs the op with a region pool
-  it makes for the call, and a `read regions` phase after the run notes how its
-  reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
-  read photographs"). Whether the op or the job asks for it, a photograph that cannot be
-  read fails the run in the same sentence, which names the image. The node's workspace
+  A photograph that cannot be read fails the run in the sentence that the viewer's other
+  photometric steps give it, which names the image. The node's workspace
   cache (`AppState::workspace_cache`) is the one that a look for the index and *Build Index
   Files* use. The start takes a handle of it, which reads no file of the workspace. The
   SIFT index is the one the workspace has of the node's
@@ -954,8 +871,7 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, and that no op declares
-a resource; that every member,
+members in order, with consistent ports and params schemas; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
 is good for; that each normal op, loading from the files of a workspace that holds the
 photographs of the track's images alone, gives the same track, its
@@ -1047,19 +963,6 @@ each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
-[`src/context/tests.rs`](../crates/sfmtool-ops/src/context/tests.rs) checks
-what one run reads and the SIFT index resource on three ops defined in the
-test, which have no port and report what their run was handed. It checks that
-every registered op's run at its default settings reads its declaration;
-that an op with both resources in an `Option` reads what its params switch on, runs without the
-resource they switch off, is handed only what it reads, and is refused by
-name for a switched-on resource its context lacks; that a context keeps a
-resource when another is added; that a run is handed the cache of its context,
-whether or not it reads a resource; that the op receives an open index of three
-descriptors, written to a temporary directory, with the keypoints, and each
-of the two reasons for an absent index, none of which is a refusal; and that
-an op's answer names no resource its type does not declare and leaves out
-none its type holds in every run.
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
 registry and checks that each op runs from Python, through `sfmtool.ops.run` or
 a named function of `sfmtool.bench`, that exactly the ops `run` takes have a
