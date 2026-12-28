@@ -10,9 +10,12 @@ and [gui/track-table.md](../gui/track-table.md), the 3D view's *View
 Direction* box in
 [gui/patch-rendering.md](../gui/patch-rendering.md#view-direction), and Track
 View's *View Direction* box and picture of the term in
-[gui/track-view.md](../gui/track-view.md#view-direction). Nothing
-proposed here is built. The colour model, its calibration and its storage are,
-and so are the *Colour Correction* boxes of Track View and of the 3D view's HUD.
+[gui/track-view.md](../gui/track-view.md#view-direction). The function that
+reads a view's residual and its Python binding are built and described in
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md);
+nothing shows the residuals, and nothing else proposed here is built. The colour
+model, its calibration and its storage are, and so are the *Colour Correction*
+boxes of Track View and of the 3D view's HUD.
 
 Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
 the panel shows the images' records, the cameras' curves and the sizes of the
@@ -23,8 +26,10 @@ points' terms only and links this draft. If built, it also changes
 [gui/cross-panel-hover.md](../gui/cross-panel-hover.md),
 [gui/background-tasks.md](../gui/background-tasks.md),
 [gui/patch-rendering.md](../gui/patch-rendering.md),
-[gui/mcp-server.md](../gui/mcp-server.md) and
-[core/analysis/track-table.md](../core/analysis/track-table.md).
+[gui/mcp-server.md](../gui/mcp-server.md),
+[core/analysis/track-table.md](../core/analysis/track-table.md) and
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md),
+which says that SfM Explorer does not draw the residuals.
 
 ## Purpose
 
@@ -47,7 +52,7 @@ Track View for the point it shows.
 |---|---|
 | Per point: the view-direction term, three coefficients, and whether the point has one | Stored: `PointSet::view_direction_terms` |
 | For the reconstruction: the held-out leftover and view spread, the figures the terms were fitted under | Stored: the calibration record |
-| Per view of a point: the residual | Neither stored nor reported by any function. It needs the photographs (§ "The residual") |
+| Per view of a point: the residual | Not stored. `colour_residuals` and `ColourResidualReader` compute it from the photographs (§ "The residual") |
 
 Everything but the residual is read from the version at the cursor without
 opening a file.
@@ -75,79 +80,26 @@ end bins for a population over 400 values.
 ## The residual
 
 **One definition is used everywhere: the panel, Track View, the Track Table
-and the wire.** For one point, over its views `j` in calibrated images, and per
-channel `c`:
+and the wire.** It is the colour residual of
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md),
+which gives, for each view of a point, what the view shows less what the stored
+model predicts for it, in stops: its **level** and its **chroma**, each with the
+size expected of it, the values per channel, the number of views the point's
+level was taken over, or the reason the view has none. The core functions and
+the Python binding are built. What is proposed here is where the residuals are
+shown.
 
-```
-x_jc = median over texels t of  log2( L_jc(t) / M_c(t) )
-s_c  = median over views j of   ( x_jc − b · d_j )
-r_jc = x_jc − b · d_j − s_c                               stops
-```
-
-`L_jc(t)` is the view's light at texel `t` in the common colour space, read at
-the stored keypoint. `M_c(t)` is the median of that light over all the point's
-views that read the texel, view `j` among them. The texels are those at least
-two views read, with no clipped pixel under them. `b` is the point's stored
-term, and zero where it has none. `s_c` is the point's level, which the file
-does not store and which has to be read from its views.
-
-So `r_jc` is what the view shows less what the stored model predicts for it, in
-stops, positive where the view is brighter. The model is the one fitted on all
-the views. The residual is split as the calibration's leftover is:
-
-- **level**: the mean of `r_jc` over the three channels;
-- **chroma**: what is left of each channel, `r_jc − level`, given as one number
-  by its root mean square over the channels.
-
-A view has no residual where its image is not calibrated, where its point has
-no patch frame or fewer than two calibrated views, or where it reads no texel.
-A point at infinity has no term but has residuals.
-
-**The stated uncertainty** beside a residual is the size expected of it:
-
-```
-level   √( η² + σ_t² + k s²/n )
-chroma  √( κ_x² + σ_x² )
-```
-
-`σ_t` and `σ_x` are the standard errors of the image's record, `k s²/n` is the
-noise of the reading over its `n` texels, whose values have the spread `s`. `η`
-and `k` are stored in the calibration record's `view_direction_term`
-([clear-inconsistent-colour.md § The view-direction
-term](../core/reconstruction/clear-inconsistent-colour.md#the-view-direction-term)),
-and `κ_x` is computed from the record's chromatic view spread and record
-variance ratio ([§ The
-statistic](../core/reconstruction/clear-inconsistent-colour.md#the-statistic)).
-For a point with no term, `η₀` stands in place of `η`. Where the record holds
-no `view_direction_term`, its common view spread stands in place of the first
-and third terms. `η` was read from a view's light summed over the channels,
-which for a coloured patch is not exactly the mean of three channels' readings,
-so the level's uncertainty is approximate.
-
-These figures are read from views the fit did not see, and the residual is of a
-view the fit did see. A view pulls the level and the term of its own point
-toward itself, so **at a point of few views a residual is smaller than the same
-error would give at a point of many**. The interface shows the number of views
-beside a residual for this reason, and its hover text says it.
-
-**What computes it.** No function gives this number. The colour test of
-[clearing inconsistent
-colour](../core/reconstruction/clear-inconsistent-colour.md#the-statistic)
-compares each view with the point's *other* views, texel by texel, through a
-term solved again without the view, and reports flagged texels rather than
-stops. Its statistic is another quantity, so it is not reused here. Its crop of
-a view in the common colour space and its reading of a view's gain against its
-point's median (`read_light_gains` in
-[tile_gain.rs](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/tile_gain.rs))
-are what `x_jc` needs, per channel. This draft proposes one core function
-beside them, public, taking the reconstruction, its photographs, the points
-wanted and a `&Progress`, and giving a residual and its uncertainty per
-observation. Its binding returns the same arrays to Python.
+**At a point of few views a residual is smaller than the same error would give
+at a point of many**, as
+[that spec says](../core/reconstruction/colour-residual.md#the-stated-uncertainty).
+The interface shows the number of views beside a residual for this reason, and
+its hover text says it.
 
 **When it runs.**
 
 - **For the point in Track View**, as part of the live evaluation, which has
-  the photographs of the track's views decoded.
+  the photographs of the track's views decoded. It calls
+  `ColourResidualReader::read` with the track's own frame, keypoints and rows.
 - **For the whole reconstruction**, when asked by the *Compute Residuals*
   button. It reads every photograph the points observe and renders each
   observation once, so it is an operation, `Compute colour residuals`,
@@ -326,7 +278,7 @@ Each step is a pull request that is useful without the ones after it.
    `patch_view_direction` field. Built.
 5. The picture of the term in Track View, its marks filled in one plain colour,
    and the *View Direction* box. Built.
-6. The core residual function and its binding, the *Colour* column in Track
-   View, and the marks filled by what each view shows.
+6. The core residual function and its binding. Built. The *Colour* column in
+   Track View and the marks filled by what each view shows. Not built.
 7. The operation over the whole reconstruction, its cache, the Residuals
    section, the residual's Track Table column and `get_colour_residuals`.
