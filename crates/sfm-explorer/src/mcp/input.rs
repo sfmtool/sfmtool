@@ -57,7 +57,7 @@ const MAX_MENU_PICK_FRAMES: usize = 30;
 
 /// The most times the pointer moves again to a widget that has slid from under
 /// it, for the reason a drag's path is bounded. egui folds a section in about a
-/// twelfth of a second, and 60 frames is half a second at 120 frames a second.
+/// fifth of a second, and 60 frames is half a second at 120 frames a second.
 const MAX_FOLLOW_FRAMES: usize = 60;
 
 /// Where `hover` with `leave: true` puts the tracked pointer: above and left
@@ -458,8 +458,9 @@ impl PendingInput {
     /// The events of the coming frame, or the refusal that ends the command.
     ///
     /// `held` is what egui holds now. A refusal records one failed
-    /// Action Log row, as the agent's; it is reached before any input has been
-    /// delivered, so nothing the command did is left half done.
+    /// Action Log row, as the agent's. A refusal to aim is reached before any
+    /// button, wheel or key event has been delivered, with at most the pointer
+    /// moved, so nothing the command did is left half done.
     pub(crate) fn before_pass(
         &mut self,
         state: &mut AppState,

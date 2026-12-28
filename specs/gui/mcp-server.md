@@ -3751,7 +3751,7 @@ frames, the same `egui::Event`s `egui_winit` makes from a real mouse:
    viewport's pick read-back also needs a frame over the point, so a press
    without this frame would miss. With `widget`, a widget that this frame no
    longer draws under the pointer has moved since the frame it was aimed in,
-   as the title below a folding section does for about a tenth of a second.
+   as the title below a folding section does for about a fifth of a second.
    This step then runs again, aimed at the widget's centre in the frame just
    drawn, until the pointer is on the widget, at most 60 times
    (`input::MAX_FOLLOW_FRAMES`).
@@ -3858,9 +3858,10 @@ topmost named widget drawn over the point. `click` is followed by ` right` or
 ` middle` for another button and ` twice` for a double click, and the
 modifiers follow the point as ` with Ctrl+Shift`, in egui's names for the keys
 on the platform. A `hover` is `hover {target} {x},{y}` with the same
-` on "…"`, written in the frame the pointer moves. `{target}` is a panel's wire
-name or `window`; with `widget` it is `window` and the point is the widget's
-centre. `hover` with `leave: true` is `hover off the window`.
+` on "…"`, written in the frame after the pointer arrives, so a `hover` that
+follows a moving widget writes one row, for where it ended. `{target}` is a
+panel's wire name or `window`; with `widget` it is `window` and the point is the
+widget's centre. `hover` with `leave: true` is `hover off the window`.
 
 #### Mechanics
 
@@ -3984,7 +3985,8 @@ on macOS, where it is `command`), and `alt` is the viewport's target push and pu
 
 1. A frame is drawn with no input, and the target is resolved against it, as
    for `click`.
-2. The pointer moves to the point.
+2. The pointer moves to the point, and follows a `widget` that is moving, as
+   for `click`.
 3. One `egui::Event::MouseWheel` is delivered there, the event `egui_winit`
    makes from a `winit` `MouseWheel`: `MouseWheelUnit::Line` for
    `delta_lines`, `MouseWheelUnit::Point` for `delta_px`, with phase `Move`
@@ -4013,7 +4015,7 @@ tool that reports it: `get_scene`'s `view` for the viewport,
 `get_image_detail_view` for Image Detail, and `get_widgets` or `screenshot`
 for a list.
 
-**Refusals** are `click`'s, each one failed Action Log row before anything is
+**Refusals** are `click`'s, each one failed Action Log row before the scroll is
 delivered; the parse refuses no target, two targets, no delta, both deltas, a
 zero delta and a delta that is not two numbers.
 
@@ -4072,8 +4074,8 @@ egui's `Text` events per call, which is what an input method delivers when it
 commits. The two roles it types into are `text_input` and `spin_button`; a
 number box is egui's `DragValue`, which a click opens for typing as a text
 field that keeps the `spin_button` role. With `widget`, it clicks the widget
-first to focus it, and refuses if the widget has neither role, naming both, or
-if the click did not give it focus. The click does what a person's does. On a
+first to focus it, following it as `click` does when it is moving, and refuses if
+the widget has neither role, naming both, or if the click did not give it focus. The click does what a person's does. On a
 text input it puts the cursor where it lands, so a field that opened with its
 text selected (Go to Point, prefilled with the selected point's id) is typed
 onto the end rather than over the selection; `type_text` without `widget`
