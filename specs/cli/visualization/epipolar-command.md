@@ -16,7 +16,8 @@ sfm epipolar <RECONSTRUCTION.sfmr> <IMAGE1> <IMAGE2> --draw <OUTPUT> [OPTIONS...
 sfm epipolar <RECONSTRUCTION.sfmr> --pairs-dir <DIR> [OPTIONS...]
 ```
 
-Image arguments accept filenames (e.g., `image_003.jpg`) or file numbers (e.g., `3`).
+`IMAGE1` and `IMAGE2` are image names, file numbers or paths, as
+[§ Naming an image](#naming-an-image) says.
 
 ## Options
 
@@ -48,6 +49,36 @@ names it. A file at the `_other` path is not: when one exists, whatever it is,
 the command stops with an error before it writes anything. So drawing to the
 same path again needs the earlier `_other` file deleted first, or
 `--side-by-side`, which writes the `--draw` path alone.
+
+When it has drawn the pair, the command prints the whole image names of the two
+images.
+
+#### Naming an image
+
+An image argument is compared with the image names of the reconstruction in this
+order, and the first form that matches any image decides. The examples are for a
+reconstruction of `images/left/frame_01.jpg` and `images/right/frame_01.jpg`.
+
+| | Form | Example |
+|---|------|---------|
+| 1 | The whole image name. It always means that image, also when it is the file name or the number of others. | `images/left/frame_01.jpg` |
+| 2 | An integer: the file number. No later form is tried for an integer. | `1`, which both images have, so it is an error |
+| 3 | A path with a directory in it, relative to the current directory or absolute, that leads to the image's place in the workspace, as tab completion gives it. The photograph itself may be missing. When a file is there that the reconstruction does not hold, that is an error, and no later form is tried. | `left/frame_01.jpg` or `./left/frame_01.jpg`, typed in `images/` |
+| 4 | The end of an image name, down to the file name alone. Not tried for a path with a `.` or `..` in it, which only means a place on disk. | `right/frame_01.jpg` |
+| 5 | A path that leads out of the workspace and ends with a whole image name that has a directory, such as a path from before the workspace was moved. The longest such name is taken. | `D:/old/place/images/right/frame_01.jpg` |
+
+When the form that decides matches several images, the command stops with an
+error that lists them, and draws nothing. So `frame_01.jpg` is an error here,
+also when typed in `images/left/`: a file name with no directory is never read as
+a path, and `./frame_01.jpg` is. An argument that matches no image is an error
+that lists the images with the most similar file names.
+
+Forms 4 and 5 compare whole path components, so a directory in the argument is
+never ignored: `up/frame_01.jpg` matches neither image, and the error suggests
+both. An image at the root of the workspace has no directory in its name that
+form 5 could compare, so a path from elsewhere does not match it.
+
+A `\` is read as `/`. Letter case counts, except in form 3 on Windows.
 
 ### Adjacent pairs
 

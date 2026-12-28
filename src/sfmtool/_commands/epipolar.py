@@ -4,6 +4,7 @@
 """Epipolar geometry visualization command."""
 
 import os
+import posixpath
 from pathlib import Path
 
 import click
@@ -25,62 +26,112 @@ from ._output_path import OutputFile
 
 
 def resolve_image_name(image_input: str, recon) -> str:
-    """Resolve an image name that could be either a filename or a file number.
+    """The name of the one image of `recon` that `image_input` gives.
+
+    The first of these that matches any image decides, and a `\\` counts as
+    a `/` throughout:
+
+    1. The whole image name.
+    2. For an integer, the file number.
+    3. For a path with a directory, the image whose place in the workspace it
+       leads to from the current directory. A file that is there and is no
+       image of `recon` is an error.
+    4. The image names that end with `image_input`, unless it has a `.` or `..`
+       component, which makes it a path from the current directory.
+    5. For a path that leads out of the workspace, the longest image name with
+       a directory that it ends with.
+
+    Steps 4 and 5 compare whole path components, so a directory in
+    `image_input` that is not the image's never matches it.
 
     Args:
-        image_input: Either a filename (e.g., "image_0003.jpg") or an integer string (e.g., "3")
+        image_input: The image as typed, such as "images/frame_01.jpg",
+            "frame_01.jpg" or "1"
         recon: The SfmrReconstruction to search in
 
-    Returns:
-        The resolved image filename from the reconstruction
-
     Raises:
-        click.ClickException: If the input is invalid or ambiguous
+        click.ClickException: If the step that decides matches several images,
+            listing them, or if no image matches
     """
+    image_names = recon.image_names
+    given = image_input.replace("\\", "/")
+    if given in image_names:
+        return given
+
     try:
         file_number = int(image_input)
     except ValueError:
-        return image_input
-
-    image_names = recon.image_names
-
-    matching_images = []
-    for image_name in image_names:
-        img_file_number = number_from_filename(image_name)
-        if img_file_number == file_number:
-            matching_images.append(image_name)
-
-    if len(matching_images) == 1:
-        return matching_images[0]
-    elif len(matching_images) > 1:
-        error_msg = (
-            f"File number {file_number} is ambiguous - matches multiple images:\n"
-        )
-        for img in matching_images:
-            error_msg += f"  - {img}\n"
-        error_msg += "\nPlease specify the full filename instead of the file number."
-        raise click.ClickException(error_msg)
+        pass
     else:
-        from .._sfmtool.reconstruction import RangeExpr
+        return _image_with_number(file_number, image_names)
 
-        available_numbers = []
-        for image_name in image_names:
-            img_file_number = number_from_filename(image_name)
-            if img_file_number is not None:
-                available_numbers.append(img_file_number)
+    names = []
+    if "/" in given:
+        names = _workspace_relative_names(given, recon.workspace_dir)
+        for name in names:
+            if name in image_names:
+                return name
+            cased = os.path.normcase(name)
+            matches = [n for n in image_names if os.path.normcase(n) == cased]
+            if matches:
+                return _only_match(f"Image '{image_input}'", matches)
+        if names and os.path.isfile(given):
+            raise click.ClickException(get_image_hint_message(recon, image_input))
 
-        available_numbers.sort()
+    end = "/" + posixpath.normpath(given)
+    matches = [name for name in image_names if f"/{name}".endswith(end)]
+    if matches and not {".", ".."} & set(given.split("/")):
+        return _only_match(f"Image '{image_input}'", matches)
+    if not names:
+        matches = [n for n in image_names if "/" in n and end.endswith(f"/{n}")]
+        if matches:
+            return max(matches, key=len)
+    raise click.ClickException(get_image_hint_message(recon, image_input))
 
-        if available_numbers:
-            range_expr = RangeExpr.from_list(available_numbers)
-            error_msg = (
-                f"File number {file_number} not found in reconstruction.\n"
-                f"Available file numbers: {range_expr}"
-            )
-        else:
-            error_msg = f"File number {file_number} not found in reconstruction."
 
-        raise click.ClickException(error_msg)
+def _only_match(given: str, matches: list[str]) -> str:
+    """The one name in `matches`, or an error that lists them."""
+    if len(matches) == 1:
+        return matches[0]
+    listed = "".join(f"  - {name}\n" for name in matches)
+    raise click.ClickException(
+        f"{given} is ambiguous - matches multiple images:\n{listed}\n"
+        "Please give one of these whole image names instead."
+    )
+
+
+def _workspace_relative_names(path: str, workspace_dir: str) -> list[str]:
+    """The names an image at `path`, which is relative to the current directory
+    or absolute, would have in the workspace; none when it is outside.
+
+    The path as typed comes first, so that an image that is a link to another
+    image is itself, and then the path with its links followed.
+    """
+    names = []
+    for absolute in (os.path.abspath, os.path.realpath):
+        try:
+            relative = Path(absolute(path)).relative_to(absolute(workspace_dir))
+        except ValueError:
+            continue
+        names.append(relative.as_posix())
+    return names
+
+
+def _image_with_number(file_number: int, image_names: list[str]) -> str:
+    """The one image whose file number is `file_number`."""
+    numbers = [number_from_filename(name) for name in image_names]
+    matches = [n for n, number in zip(image_names, numbers) if number == file_number]
+    if matches:
+        return _only_match(f"File number {file_number}", matches)
+
+    from .._sfmtool.reconstruction import RangeExpr
+
+    error_msg = f"File number {file_number} not found in reconstruction."
+    available_numbers = sorted(number for number in numbers if number is not None)
+    if available_numbers:
+        range_expr = RangeExpr.from_list(available_numbers)
+        error_msg += f"\nAvailable file numbers: {range_expr}"
+    raise click.ClickException(error_msg)
 
 
 def _adjacent_pairs(
@@ -223,6 +274,12 @@ def epipolar(
     1. Single pair mode (default): Specify IMAGE1 and IMAGE2 with --draw
 
     2. Adjacent pairs mode: Use --pairs-dir to process all adjacent pairs
+
+    IMAGE1 and IMAGE2 are each an image name as the reconstruction holds it, a
+    file number, a path to the image on disk, a path that ends with an image
+    name, or the end of an image name, such as its file name alone. A directory
+    that is given must be the image's own. One that several images match is an
+    error that lists them.
 
     In adjacent pairs mode, the images of one directory whose file names differ
     only in their number are a sequence, and each image is drawn with the next

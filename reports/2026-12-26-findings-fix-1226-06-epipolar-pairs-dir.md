@@ -33,6 +33,8 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
 - **Effort:** Medium.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Needs decision** — which mark, or which name, tells a directory of drawings, so that searches leave them out._
+
 **`sfm epipolar` takes the first of several images with the file name it is given**
 
 - **Location:** `_find_image_index` in
@@ -47,6 +49,16 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
   `resolve_image_name` does for a number, and print the whole image names.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — `resolve_image_name` resolves every form of an
+> image argument (whole image name, file number, path on disk, path that ends
+> with an image name, end of an image name) and stops with an error that lists
+> the images when several match. A directory that is not the image's matches
+> nothing, where it was ignored before;
+> `_find_image_index` is gone, and the command prints whole image names. The
+> list of similar names for an argument that matches nothing no longer repeats
+> the first of several images with one file name. Branch
+> `fix-1226-14-epipolar-image-by-name`._
 
 **`sfm epipolar --undistort` fails on every pair**
 

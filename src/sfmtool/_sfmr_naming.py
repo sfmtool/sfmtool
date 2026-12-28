@@ -195,6 +195,10 @@ def _truncate_utf8(text: str, max_bytes: int) -> str:
     return text.encode("utf-8")[: max(max_bytes, 0)].decode("utf-8", errors="ignore")
 
 
+# How many images with a similar file name an error lists.
+_MAX_SIMILAR_NAMES = 12
+
+
 def get_image_hint_message(
     recon,
     missing_image: str | None = None,
@@ -213,19 +217,27 @@ def get_image_hint_message(
     image_names = recon.image_names
 
     error_msg = ""
-    if missing_image:
+    if missing_image is not None:
         error_msg = f"Image '{missing_image}' not found in reconstruction.\n"
 
-        basenames = [Path(name).name for name in image_names]
+        # Each file name once, so that every image that has it is listed once.
+        basenames = list(dict.fromkeys(Path(name).name for name in image_names))
         similar_names = get_close_matches(
             Path(missing_image).name, basenames, n=3, cutoff=0.6
         )
 
         if similar_names:
             error_msg += "\nDid you mean one of these?\n"
-            for name in similar_names:
-                full_name = next(n for n in image_names if Path(n).name == name)
+            similar = [
+                full_name
+                for name in similar_names
+                for full_name in image_names
+                if Path(full_name).name == name
+            ]
+            for full_name in similar[:_MAX_SIMILAR_NAMES]:
                 error_msg += f"  - {full_name}\n"
+            if len(similar) > _MAX_SIMILAR_NAMES:
+                error_msg += f"  and {len(similar) - _MAX_SIMILAR_NAMES} more\n"
 
     if error_msg:
         error_msg += "\n"
