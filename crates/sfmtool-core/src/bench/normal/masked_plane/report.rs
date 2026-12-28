@@ -193,6 +193,39 @@ pub struct MaskedPlaneState {
     pub selected: Vec<bool>,
 }
 
+impl MaskedPlaneState {
+    /// The distance from one cell's centre to the next along a side of the
+    /// read square, in patch half-extents: half a cell. `None` where
+    /// [`Self::half_extent`] or [`Self::spacing`] is not a positive finite
+    /// number.
+    pub fn cell_step_half_extents(&self) -> Option<f64> {
+        let per_sample = self.spacing / self.half_extent;
+        (per_sample.is_finite() && per_sample > 0.0)
+            .then(|| super::cells::cell_stride(self.reading.cell_side) as f64 * per_sample)
+    }
+
+    /// The centre of cell `k`, row-major as [`Self::classes`] is, on the
+    /// read square, in patch half-extents from the square's centre along its
+    /// two axes: the patch's own square is `-1 ..= 1` along each. `None` for
+    /// a `k` past the last cell, and where [`Self::cell_step_half_extents`]
+    /// is.
+    pub fn cell_centre_half_extents(&self, k: usize) -> Option<[f64; 2]> {
+        let per_side = self.cells_per_side as usize;
+        if k >= per_side.checked_mul(per_side)? {
+            return None;
+        }
+        self.cell_step_half_extents()?;
+        let per_sample = self.spacing / self.half_extent;
+        let centre = super::cells::cell_centre_samples(
+            self.side as usize,
+            self.reading.cell_side as usize,
+            per_side,
+            k,
+        );
+        Some(centre.map(|c| c * per_sample))
+    }
+}
+
 /// What became of a state given to start from.
 #[derive(Debug, Clone, PartialEq, sfmtool_params::Values)]
 pub enum MaskedPlaneWarmStart {

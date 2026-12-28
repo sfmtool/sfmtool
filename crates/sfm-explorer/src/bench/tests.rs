@@ -2078,6 +2078,96 @@ fn the_masked_plane_state_is_not_used_once_the_patch_moves_and_is_forgotten_on_c
     );
 }
 
+/// *Masked Plane Normal* keeps, with its state, where each view of the fit
+/// shows each cell in its photograph, one row per view with the keypoint the
+/// view was read at. Track View is given them only while the track has the
+/// patch frame the step left: not after an undo, again after the redo, and
+/// not after another step turns the patch. A row is given for its
+/// observation only while that observation sits at the keypoint it was read
+/// at: moving one sighting takes that row away and leaves the others.
+#[test]
+fn the_masked_plane_cells_are_shown_for_the_frame_and_the_keypoints_they_were_read_at() {
+    use super::geometry::PatchEdit;
+    use super::NormalStep;
+    let (mut state, id, label, _) = scene_bench_with_turned_normal(scene_ground_point(), 15.0);
+    let shown = |state: &AppState| {
+        let track = state.bench_track(id, &label).expect("on the bench");
+        state.masked_plane_states.cells_for_track(id, &label, track)
+    };
+    // The observations the cells have a row for.
+    let rows_of = |state: &AppState| -> Vec<usize> {
+        let track = state.bench_track(id, &label).expect("on the bench");
+        let cells = shown(state).expect("cells are shown");
+        (0..track.observations.len())
+            .filter(|&observation| cells.row_of(track, observation).is_some())
+            .collect()
+    };
+    assert!(shown(&state).is_none(), "test setup: cells before the step");
+
+    state
+        .start_bench_normal(id, &label, NormalStep::masked_plane())
+        .expect("a framed finite track");
+    state.finish_background_tasks();
+    let cells = shown(&state).expect("the step keeps its cells");
+    let per_side = cells.state.cells_per_side as usize;
+    assert!(per_side >= 2, "{per_side} cells a side");
+    assert_eq!(cells.state.classes.len(), per_side * per_side);
+    assert_eq!(
+        cells.rows.len(),
+        4,
+        "one row for each of the four views of the fit"
+    );
+    let track = state.bench_track(id, &label).expect("on the bench").clone();
+    for row in &cells.rows {
+        assert_eq!(row.positions.len(), per_side * per_side);
+        assert!(row.matched() > 0, "image {} matched no cell", row.image);
+        let observation = (track.observations.iter())
+            .position(|o| o.image == row.image)
+            .expect("the row's image is one the track observes");
+        assert_eq!(
+            row.keypoint,
+            track.observations[observation].site(),
+            "the row carries the keypoint its view was read at"
+        );
+    }
+    assert_eq!(rows_of(&state), vec![0, 1, 2, 3]);
+
+    state.undo(id).expect("the step is undone");
+    assert!(shown(&state).is_none(), "an undone step's cells are shown");
+    state.redo(id).expect("and redone");
+    assert!(
+        shown(&state).is_some_and(|again| Arc::ptr_eq(&again, &cells)),
+        "a redo lands on the step's own frame"
+    );
+
+    // One sighting moved: the patch stays, so the cells are still the
+    // track's, and that observation's row is no longer shown.
+    let moved = 1;
+    let [x, y] = track.observations[moved].site().expect("a keypoint");
+    state
+        .edit_bench_patch(
+            id,
+            &label,
+            &PatchEdit::Sight {
+                observation: moved,
+                pixel: [x + 2.0, y],
+            },
+        )
+        .expect("a sighting on the photograph");
+    assert_eq!(rows_of(&state), vec![0, 2, 3]);
+    state.undo(id).expect("the sighting is put back");
+    assert_eq!(rows_of(&state), vec![0, 1, 2, 3]);
+
+    state
+        .start_bench_normal(id, &label, NormalStep::grown_plane())
+        .expect("a framed finite track");
+    state.finish_background_tasks();
+    assert!(
+        shown(&state).is_none(),
+        "cells are shown after another step turned the patch"
+    );
+}
+
 /// A fit's **version label** carries the classification, not just the item.
 ///
 /// Finite or at infinity is the fit's real outcome on a distant track, and a

@@ -3197,8 +3197,10 @@ impl AppState {
         let label = label.to_string();
         // Masked Plane Normal starts from the state the track's last one left,
         // where the track is still where that one left it, and replaces it
-        // with the state this one leaves. The step does not use a state read
-        // with other params, nor one where a Grown Plane param is given.
+        // with what this one reads of its cells: the state it leaves and the
+        // cells' positions in the photographs, which Track View draws. The
+        // step does not use a state read with other params, nor one where a
+        // Grown Plane param is given.
         let states = self.masked_plane_states.clone();
         let warm_start = step
             .takes_masked_plane_state()
@@ -3218,7 +3220,8 @@ impl AppState {
                 Ok((outputs, report)) => {
                     let turned = Arc::unwrap_or_clone(outputs.track);
                     if let NormalEstimate::MaskedPlane(fit) = &report.estimate {
-                        states.keep(id, &label, &turned, fit.state.clone());
+                        let cells = masked_plane_states::MaskedPlaneCells::of_fit(fit, &turned);
+                        states.keep(id, &label, &turned, cells);
                     }
                     let version_label = step.version_label(&label);
                     Finished::BenchTrack {

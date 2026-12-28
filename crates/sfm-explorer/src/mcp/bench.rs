@@ -190,9 +190,38 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
             "out": out,
         },
         "stage_data": stage_data(track, state.node(id).map(|node| node.recon())),
+        "masked_plane_cells": masked_plane_cells(state, id, &item, track),
         "evaluation": evaluation(state, id, &item),
         "observations": observations,
     }))
+}
+
+/// `get_bench_track`'s `masked_plane_cells`: what Track View's *Masked Plane
+/// Cells* box draws for the track, or null where it draws nothing, which is
+/// where the track's last *Masked Plane Normal* left no cells or the track
+/// no longer has the patch frame that step left it at. `observations` lists
+/// the rows that draw cells, those the fit has positions for whose keypoint
+/// has not moved since, each with how many cells its view matched.
+fn masked_plane_cells(state: &AppState, id: ReconId, item: &str, track: &EditableTrack) -> Value {
+    let cells = state.masked_plane_states.cells_for_track(id, item, track);
+    let Some(cells) = cells.filter(|cells| !cells.rows.is_empty()) else {
+        return Value::Null;
+    };
+    let observations: Vec<Value> = (track.observations.iter().enumerate())
+        .filter_map(|(index, observation)| {
+            let row = cells.row_of(track, index)?;
+            Some(json!({
+                "observation": index,
+                "camera_image": observation.image,
+                "matched_cells": row.matched(),
+            }))
+        })
+        .collect();
+    json!({
+        "cells_per_side": cells.state.cells_per_side,
+        "height_scale": cells.height_scale(),
+        "observations": observations,
+    })
 }
 
 /// One object per observation of `track` on `id`, as `get_bench_track`
