@@ -494,6 +494,63 @@ pub(crate) fn distance_measurements_units(count: impl std::fmt::Display) -> Stri
     format!("measurements/distance/units.{count}.uint8.zst")
 }
 
+/// `annotations/` — the directory every annotation-section entry sits under,
+/// in the subdirectory of its kind.
+///
+/// The reader and verifier look for any entry with this prefix to refuse a
+/// file of a version before the section that carries one.
+pub(crate) fn annotations_section_prefix() -> &'static str {
+    "annotations/"
+}
+
+/// `annotations/edge/` — the directory of the edge kind's entries.
+///
+/// The reader and verifier look for any entry with this prefix to refuse a
+/// partial edge kind, one without its `metadata.json`.
+pub(crate) fn edge_annotations_prefix() -> &'static str {
+    "annotations/edge/"
+}
+
+/// `annotations/edge/metadata.json.zst` — the edge kind's metadata, whose
+/// presence makes the kind present.
+pub(crate) fn edge_annotations_metadata() -> &'static str {
+    "annotations/edge/metadata.json.zst"
+}
+
+/// `annotations/edge/labels.json.zst` — per-edge human-readable labels.
+pub(crate) fn edge_annotations_labels() -> &'static str {
+    "annotations/edge/labels.json.zst"
+}
+
+/// `annotations/edge/vertex_counts` — number of vertices per edge.
+pub(crate) fn edge_annotations_vertex_counts(edge_count: impl std::fmt::Display) -> String {
+    format!("annotations/edge/vertex_counts.{edge_count}.uint32.zst")
+}
+
+/// `annotations/edge/image_indexes` — per vertex, the image its pixel is in.
+pub(crate) fn edge_annotations_image_indexes(vertex_count: impl std::fmt::Display) -> String {
+    format!("annotations/edge/image_indexes.{vertex_count}.uint32.zst")
+}
+
+/// `annotations/edge/vertices_xy` — per vertex, its `(x, y)` pixel.
+pub(crate) fn edge_annotations_vertices_xy(vertex_count: impl std::fmt::Display) -> String {
+    format!("annotations/edge/vertices_xy.{vertex_count}.2.float32.zst")
+}
+
+/// `annotations/edge/vertex_tangents_xy` — per vertex, the edge's unit
+/// tangent in the vertex's image.
+pub(crate) fn edge_annotations_vertex_tangents_xy(vertex_count: impl std::fmt::Display) -> String {
+    format!("annotations/edge/vertex_tangents_xy.{vertex_count}.2.float32.zst")
+}
+
+/// `annotations/edge/vertex_sides_left_right` — per vertex, whether there is
+/// a surface to the left of the edge and to its right.
+pub(crate) fn edge_annotations_vertex_sides_left_right(
+    vertex_count: impl std::fmt::Display,
+) -> String {
+    format!("annotations/edge/vertex_sides_left_right.{vertex_count}.2.uint8.zst")
+}
+
 /// `colour_model/` — the directory every entry of the colour model sits
 /// under.
 ///

@@ -15,8 +15,9 @@ use nalgebra::Point3;
 use ndarray::Array4;
 
 use sfmtool_sfmr_format::{
-    DepthStatistics, DistanceMeasurementRow, DistanceMeasurementsData, FramesMetadata,
-    ImageDepthStats, MeasurementsData, RigFrameData,
+    AnnotationsData, DepthStatistics, DistanceMeasurementRow, DistanceMeasurementsData,
+    EdgeAnnotationRow, EdgeAnnotationsData, FramesMetadata, ImageDepthStats, MeasurementsData,
+    RigFrameData, EDGE_MIN_VERTEX_COUNT,
 };
 
 use super::data::{compute_observation_offsets, count_points_at_infinity};
@@ -219,6 +220,9 @@ impl SfmrReconstruction {
                 // Physical distances and pixel coordinates are invariant under
                 // a 3D similarity transform.
                 measurements: self.image_set.measurements.clone(),
+                // So are the edges: each vertex is a pixel of an image, with a
+                // tangent and sides in that image's pixel axes.
+                annotations: self.image_set.annotations.clone(),
                 // So is the colour model, which describes the photographs.
                 colour_model: self.image_set.colour_model.clone(),
             },
@@ -315,6 +319,14 @@ impl SfmrReconstruction {
     /// observations are removed and point IDs are remapped to be contiguous.
     /// Otherwise, all 3D points are kept with their original IDs (some may
     /// have `observation_count == 0`).
+    ///
+    /// A stored edge ([`ImageSet::annotations`]) follows the images vertex by
+    /// vertex: a vertex in a kept image takes its image's new index, a vertex
+    /// in a dropped image is dropped, and an edge left with fewer than two
+    /// vertices is dropped whole. The result says nothing of what was
+    /// dropped: a caller that tells a person compares
+    /// [`ImageSet::annotation_edge_count`] and
+    /// [`ImageSet::edge_vertex_count`] before and after.
     ///
     /// # Errors
     /// Returns an error if any index is out of bounds, if `image_indices`
@@ -619,8 +631,21 @@ impl SfmrReconstruction {
                 .and_then(|m| subset_distance_measurements(m, &old_to_new)),
         };
 
+        // The edges follow the images vertex by vertex: a vertex in a kept
+        // image takes that image's new index, a vertex in a dropped image is
+        // dropped, and an edge left with too few vertices is dropped whole.
+        let new_annotations = AnnotationsData {
+            edge: self
+                .image_set
+                .annotations
+                .edge
+                .as_ref()
+                .and_then(|e| subset_edge_annotations(e, &old_to_new)),
+        };
+
         let mut metadata = self.metadata.clone();
         new_measurements.set_metadata_counts(&mut metadata);
+        new_annotations.set_metadata_counts(&mut metadata);
 
         // Each kept image keeps its colour record, its standard error and
         // its connected set in its new place, and each camera its curve. No
@@ -665,6 +690,7 @@ impl SfmrReconstruction {
                 depth_histogram_counts: new_depth_histogram_counts,
                 rig_frame_data: new_rig_frame_data,
                 measurements: new_measurements,
+                annotations: new_annotations,
                 colour_model: new_colour_model,
             },
             point_set: PointSet {
@@ -1037,6 +1063,45 @@ fn subset_distance_measurements(
         })
         .collect();
     (!kept.is_empty()).then(|| DistanceMeasurementsData::from_rows(&kept))
+}
+
+/// Filter and remap an `EdgeAnnotationsData` onto a subset of images.
+///
+/// A vertex in a surviving image (`old_to_new[img]` is `Some(new_idx)`) is
+/// kept with its image's new index, its pixel, its tangent and its side
+/// flags, which are all stated in that image's own pixel axes. A vertex in
+/// any other image is dropped, and the vertices before and after it become
+/// neighbours. An edge left with fewer than [`EDGE_MIN_VERTEX_COUNT`]
+/// vertices is dropped whole, and `None` is returned when no edge survives.
+/// The edges and the vertices of each edge keep their order.
+///
+/// The function reports no counts: a caller that tells a person what was
+/// dropped compares the number of edges and of vertices before and after
+/// ([`ImageSet::annotation_edge_count`], [`ImageSet::edge_vertex_count`]).
+///
+/// The rows are read through `EdgeAnnotationsData::rows`, so a value built by
+/// hand whose columns disagree in length does not panic.
+fn subset_edge_annotations(
+    edges: &EdgeAnnotationsData,
+    old_to_new: &[Option<u32>],
+) -> Option<EdgeAnnotationsData> {
+    let kept: Vec<EdgeAnnotationRow> = edges
+        .rows()
+        .into_iter()
+        .filter_map(|mut row| {
+            row.vertices.retain_mut(|vertex| {
+                match old_to_new.get(vertex.image as usize).copied().flatten() {
+                    Some(new) => {
+                        vertex.image = new;
+                        true
+                    }
+                    None => false,
+                }
+            });
+            (row.vertices.len() >= EDGE_MIN_VERTEX_COUNT).then_some(row)
+        })
+        .collect();
+    (!kept.is_empty()).then(|| EdgeAnnotationsData::from_rows(&kept))
 }
 
 #[cfg(test)]

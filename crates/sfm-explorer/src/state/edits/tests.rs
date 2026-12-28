@@ -264,6 +264,65 @@ fn deleting_an_image_produces_a_new_base_with_an_empty_overlay() {
     assert_eq!(node.id, id, "a node's identity did not survive an edit");
 }
 
+/// A stored edge follows an image delete: its vertex in the deleted image is
+/// dropped, an edge left with one vertex is dropped whole, the vertices in
+/// later images take their images' new indexes, and the Action Log row says
+/// what was dropped. A delete that reaches no vertex says nothing of edges.
+#[test]
+fn deleting_an_image_drops_its_edge_vertices_and_says_so() {
+    use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
+    let vertex = |image: u32, x: f32| EdgeVertex {
+        image,
+        xy: [x, 20.0],
+        tangent_xy: [1.0, 0.0],
+        surface_left: true,
+        surface_right: false,
+    };
+    let mut recon = SfmrReconstruction::demo(64);
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[
+        EdgeAnnotationRow {
+            vertices: vec![vertex(0, 10.0), vertex(1, 11.0), vertex(3, 12.0)],
+            label: "ridge".into(),
+        },
+        EdgeAnnotationRow {
+            vertices: vec![vertex(1, 13.0), vertex(2, 14.0)],
+            label: "sill".into(),
+        },
+    ]));
+    let mut state = AppState::new();
+    state.append_node(SceneNode::demo(recon));
+    let id = node(&state);
+
+    state.delete_image(ImageRef::new(id, 1)).expect("an image");
+    let text = &newest(&state).text;
+    assert!(
+        text.contains("; dropped 3 of 5 edge vertices and 1 of 2 edges"),
+        "{text}"
+    );
+    let rows = state.scene[0]
+        .recon()
+        .image_set
+        .annotations
+        .edge
+        .as_ref()
+        .expect("one edge is left")
+        .rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "ridge");
+    let places: Vec<(u32, f32)> = rows[0]
+        .vertices
+        .iter()
+        .map(|v| (v.image, v.xy[0]))
+        .collect();
+    assert_eq!(places, [(0, 10.0), (2, 12.0)]);
+
+    // Image 1 now holds no vertex.
+    state.delete_image(ImageRef::new(id, 1)).expect("an image");
+    let text = &newest(&state).text;
+    assert!(!text.contains("edge"), "{text}");
+    assert_eq!(state.scene[0].recon().edge_vertex_count(), 2);
+}
+
 #[test]
 fn deleting_an_image_after_a_point_edit_folds_the_overlay_in() {
     let mut state = state();

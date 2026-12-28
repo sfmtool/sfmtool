@@ -2073,6 +2073,12 @@ impl EditedReconstruction {
         metadata.camera_count = self.base.camera_count() as u32;
         metadata.infinity_point_count = point_set.infinity_point_count as u32;
         self.measurements().set_metadata_counts(&mut metadata);
+        // The annotations are the base's: no overlay edit changes an image
+        // or an edge, so the image set below carries them as they are.
+        self.base
+            .image_set
+            .annotations
+            .set_metadata_counts(&mut metadata);
 
         let recon = SfmrReconstruction {
             workspace_dir: self.base.workspace_dir.clone(),

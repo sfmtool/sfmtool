@@ -536,6 +536,22 @@ impl PySfmrReconstruction {
         self.inner.distance_measurement_count()
     }
 
+    /// Number of edges drawn in the photographs (`0` when absent).
+    #[getter]
+    fn annotation_edge_count(&self) -> usize {
+        self.inner.annotation_edge_count()
+    }
+
+    /// Number of vertices of all the edges together (`0` when there are no
+    /// edges). An edit that drops images drops the vertices in them, and an
+    /// edge left with fewer than two vertices, so a caller reads this and
+    /// ``annotation_edge_count`` before and after such an edit to say what
+    /// was dropped.
+    #[getter]
+    fn edge_vertex_count(&self) -> usize {
+        self.inner.edge_vertex_count()
+    }
+
     /// Resolved workspace directory path as a string.
     #[getter]
     fn workspace_dir(&self) -> String {
@@ -3115,7 +3131,11 @@ impl PySfmrReconstruction {
     /// ``rig_frame_data``, ``measurements`` (a dict with ``distances``,
     /// ``units``, ``image_indexes``, ``endpoints_xy`` and ``labels``, or
     /// ``None`` to drop them; validated against the final cameras and image
-    /// camera assignments whether replaced or kept), ``world_space_unit``,
+    /// camera assignments whether replaced or kept), ``annotations`` (a dict
+    /// of kinds, ``{"edge": {...}}`` with ``vertex_counts``,
+    /// ``image_indexes``, ``vertices_xy``, ``vertex_tangents_xy``,
+    /// ``vertex_sides_left_right`` and ``labels``, or ``None`` to drop them;
+    /// validated in the same way), ``world_space_unit``,
     /// ``feature_source``,
     /// ``keypoints_xy`` (a ``(K, 2)`` float32 array or ``None``),
     /// ``image_file_hashes`` (a ``list[bytes]`` or ``None``),

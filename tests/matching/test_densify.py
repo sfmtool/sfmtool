@@ -98,19 +98,41 @@ class TestDensifyCLI:
 
 
 class TestDensifyE2E:
-    def test_densify_reconstruction(self, seoul_bull_workspace):
-        """Test that densify produces a valid reconstruction with more points."""
+    def test_densify_reconstruction(self, seoul_bull_workspace, capsys):
+        """Test that densify produces a valid reconstruction with more points,
+        and that it leaves the stored edges out and says so."""
+        import numpy as np
+
         from sfmtool._densify import densify_reconstruction
         from sfmtool.reconstruction import SfmrReconstruction
 
         sfmr_path = seoul_bull_workspace
-        recon = SfmrReconstruction.load(sfmr_path)
+        recon = SfmrReconstruction.load(sfmr_path).clone_with_changes(
+            annotations={
+                "edge": {
+                    "vertex_counts": np.array([2], dtype=np.uint32),
+                    "image_indexes": np.array([0, 4], dtype=np.uint32),
+                    "vertices_xy": np.array([[10, 20], [30, 40]], dtype=np.float32),
+                    "vertex_tangents_xy": np.array([[1, 0], [0, 1]], dtype=np.float32),
+                    "vertex_sides_left_right": np.array(
+                        [[1, 0], [1, 1]], dtype=np.uint8
+                    ),
+                    "labels": ["plinth"],
+                }
+            }
+        )
 
         result = densify_reconstruction(
             recon=recon,
             max_features=512,
             sweep_window_size=30,
         )
+        assert result.annotation_edge_count == 0
+        assert "annotation_edge_count" not in result.metadata()
+        assert (
+            "Note: `sfm densify` does not carry edges over, so the output leaves "
+            "out the 1 edge stored in the input.\n"
+        ) in capsys.readouterr().out
 
         assert result.image_count == recon.image_count
         assert result.camera_count >= 1

@@ -89,6 +89,20 @@ parts its images adjust: `focal`, `principal_point`, `radial_bspline` or
 `rolling_shutter`. A radial correction or rolling-shutter rates sit on an
 `SFMTOOL_PINHOLE` camera, which pycolmap does not know either.
 
+### Edges
+
+The result is built from the reconstruction pycolmap returns, which holds no
+[edges](../../formats/sfmr-file-format.md#edges-annotationsedge), so the
+output stores none. When the input stores any, the command says so before
+`Densification complete!`:
+
+```
+Note: `sfm densify` does not carry edges over, so the output leaves out the 3 edges stored in the input.
+```
+
+When no pair is found to match, the command returns its input unchanged,
+edges included, and prints no such line.
+
 ## Usage Examples
 
 ```bash

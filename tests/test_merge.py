@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
-from sfmtool.fileio import LENGTH_UNIT_NAMES
+from sfmtool.fileio import LENGTH_UNIT_NAMES, read_sfmr, verify_sfmr
 from sfmtool.patches import PatchCloud
 from sfmtool.reconstruction import RangeExpr
 from sfmtool.merge.reconstructions import merge_reconstructions
@@ -18,6 +18,7 @@ from sfmtool.cli import main
 from sfmtool.xform import IncludeRangeFilter, apply_transforms
 
 from .conftest import per_point_reprojection_error_stats
+from .test_stored_edges_in_commands import edges_in
 
 
 def _apply_transforms_to_file(input_path, output_path, transforms):
@@ -878,10 +879,21 @@ class TestMergeMeasurements:
             ],
             world_space_unit="mm",
         )
+        # Each input stores edges, which the merge does not carry: the first
+        # input's would name its own image indexes in the merged file.
+        a = a.clone_with_changes(annotations=edges_in([[0, 9], [3, 3]], ["a", "b"]))
+        b = b.clone_with_changes(annotations=edges_in([[11, 2, 0]], ["c"]))
 
         merged = merge_reconstructions([a, b], input_names=["a.sfmr", "b.sfmr"])
         out = capsys.readouterr().out
+        assert merged.annotation_edge_count == 0
         merged.save(tmp_path / "merged.sfmr", operation="merge_test")
+        assert verify_sfmr(tmp_path / "merged.sfmr") == (True, [])
+        assert read_sfmr(tmp_path / "merged.sfmr")["annotations"] is None
+        assert (
+            "  Note: `sfm merge` does not carry edges over, so the output leaves "
+            "out the 3 edges stored in the input.\n"
+        ) in out
         merged = SfmrReconstruction.load(tmp_path / "merged.sfmr")
 
         distance = merged.measurements["distance"]
@@ -928,6 +940,7 @@ class TestMergeMeasurements:
         assert merged.world_space_unit == "m"
         assert "Merge complete" in out
         assert "measurement" not in out
+        assert "edge" not in out
         assert "World-space unit" not in out
 
 

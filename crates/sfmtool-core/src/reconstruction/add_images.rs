@@ -369,7 +369,8 @@ struct FromPhotograph {
 ///   no depths, and a histogram of zeros.
 ///
 /// The existing images keep their indexes, so nothing that names an image by
-/// index (the tracks, the point constraints, the measurements) changes, and
+/// index (the tracks, the point constraints, the measurements, the vertices of
+/// the edges) changes, and
 /// every point and observation is carried over as it is.
 ///
 /// Every refusal but a photograph whose pixels do not decode, or decode to

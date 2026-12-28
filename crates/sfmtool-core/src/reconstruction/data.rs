@@ -37,8 +37,8 @@ use nalgebra::{Point3, UnitQuaternion, Vector3};
 use ndarray::Array2;
 
 use sfmtool_sfmr_format::{
-    ContentHash, MeasurementsData, SfmrMetadata, NO_REFERENCE_IMAGE, POINT_CONSTRAINT_FREE,
-    POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
+    AnnotationsData, ContentHash, MeasurementsData, SfmrMetadata, NO_REFERENCE_IMAGE,
+    POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
 };
 
 use crate::camera::intrinsics::IntrinsicAdjustment;
@@ -595,6 +595,24 @@ impl SfmrReconstruction {
     /// every kind `None` when there are none.
     pub fn measurements(&self) -> &MeasurementsData {
         &self.image_set.measurements
+    }
+
+    /// Number of edges drawn in the photographs (`0` when absent). See
+    /// [`ImageSet::annotation_edge_count`].
+    pub fn annotation_edge_count(&self) -> usize {
+        self.image_set.annotation_edge_count()
+    }
+
+    /// Number of vertices of all the edges together (`0` when there are no
+    /// edges). See [`ImageSet::edge_vertex_count`].
+    pub fn edge_vertex_count(&self) -> usize {
+        self.image_set.edge_vertex_count()
+    }
+
+    /// The geometric annotations stored on this reconstruction, one field per
+    /// kind, every kind `None` when there are none.
+    pub fn annotations(&self) -> &AnnotationsData {
+        &self.image_set.annotations
     }
 
     /// The colour model of the reconstruction: one record per image and one

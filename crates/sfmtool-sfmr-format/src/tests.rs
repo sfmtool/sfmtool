@@ -5,6 +5,7 @@ use crate::*;
 use ndarray::{Array1, Array2, Array4};
 use std::collections::BTreeMap;
 
+mod annotations;
 mod colour_model;
 mod entry_names;
 mod former_cameras;
@@ -82,6 +83,7 @@ fn make_test_data() -> SfmrData {
             sensor_count: None,
             frame_count: None,
             distance_measurement_count: None,
+            annotation_edge_count: None,
             world_space_unit: None,
             feature_source: FEATURE_SOURCE_SIFT_FILES.to_string(),
         },
@@ -95,6 +97,7 @@ fn make_test_data() -> SfmrData {
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            annotations_xxh128: None,
             colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
@@ -241,6 +244,7 @@ fn make_test_data() -> SfmrData {
         },
         observed_depth_histogram_counts: Array2::zeros((image_count, num_buckets)),
         measurements: MeasurementsData::default(),
+        annotations: Default::default(),
         colour_model: None,
         view_direction_terms: None,
     }
@@ -909,6 +913,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
     let points3d = digest("points3d/").unwrap();
     let tracks = digest("tracks/").unwrap();
     let measurements = digest("measurements/");
+    let annotations = digest("annotations/");
     let colour_model = digest("colour_model/");
     let mut digests = SectionDigests::new();
     for h in [Some(metadata), Some(cameras), rigs, frames]
@@ -918,6 +923,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
             Some(points3d),
             Some(tracks),
             measurements,
+            annotations,
             colour_model,
         ])
         .flatten()
@@ -933,6 +939,7 @@ pub(crate) fn restamped_content_hash(entries: &[(String, Vec<u8>)]) -> ContentHa
         points3d_xxh128: format_hash(points3d),
         tracks_xxh128: format_hash(tracks),
         measurements_xxh128: hex(measurements),
+        annotations_xxh128: hex(annotations),
         colour_model_xxh128: hex(colour_model),
         derived_xxh128: format_hash(digest("derived/").unwrap()),
         content_xxh128: format_hash(digests.finish()),
@@ -1293,6 +1300,7 @@ fn test_empty_reconstruction() {
             sensor_count: None,
             frame_count: None,
             distance_measurement_count: None,
+            annotation_edge_count: None,
             world_space_unit: None,
             feature_source: FEATURE_SOURCE_SIFT_FILES.to_string(),
         },
@@ -1306,6 +1314,7 @@ fn test_empty_reconstruction() {
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            annotations_xxh128: None,
             colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
@@ -1350,6 +1359,7 @@ fn test_empty_reconstruction() {
         },
         observed_depth_histogram_counts: Array2::zeros((0, num_buckets)),
         measurements: MeasurementsData::default(),
+        annotations: Default::default(),
         colour_model: None,
         view_direction_terms: None,
     };
@@ -3902,6 +3912,38 @@ fn entry_names_are_pinned() {
         "colour_model/camera_vignetting_covered_radii.2.float32.zst"
     );
 
+    // Edges.  annotation_edge_count = 37, edge_vertex_count = 41.
+    assert_eq!(e::annotations_section_prefix(), "annotations/");
+    assert_eq!(e::edge_annotations_prefix(), "annotations/edge/");
+    assert_eq!(
+        e::edge_annotations_metadata(),
+        "annotations/edge/metadata.json.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_labels(),
+        "annotations/edge/labels.json.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_vertex_counts(37),
+        "annotations/edge/vertex_counts.37.uint32.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_image_indexes(41),
+        "annotations/edge/image_indexes.41.uint32.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_vertices_xy(41),
+        "annotations/edge/vertices_xy.41.2.float32.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_vertex_tangents_xy(41),
+        "annotations/edge/vertex_tangents_xy.41.2.float32.zst"
+    );
+    assert_eq!(
+        e::edge_annotations_vertex_sides_left_right(41),
+        "annotations/edge/vertex_sides_left_right.41.2.uint8.zst"
+    );
+
     // Distance measurements.  distance_measurement_count = 37.
     assert_eq!(e::measurements_section_prefix(), "measurements/");
     assert_eq!(
@@ -3962,6 +4004,9 @@ fn archive_entry_names_pin_call_sites() {
     data.observation_confidence = Some(Array1::from_vec(vec![255u8; 8]));
     with_point_constraints(&mut data);
     data.measurements.distance = Some(measurements::sample_measurements(7));
+    // Two edges of six vertices together, counts that differ from each other
+    // and from every count above.
+    data.annotations.edge = Some(annotations::sample_edges_of_six_vertices());
     // A patch frame and a patch surface at R = 9, whose rows take 11 bytes:
     // both distinct from every count above.
     data.patch_u_halfvec_xyz = Some(Array2::from_shape_fn((5, 3), |(_, c)| [0.1, 0.0, 0.0][c]));
@@ -3978,6 +4023,13 @@ fn archive_entry_names_pin_call_sites() {
     got.sort();
 
     let expected = [
+        "annotations/edge/image_indexes.6.uint32.zst",
+        "annotations/edge/labels.json.zst",
+        "annotations/edge/metadata.json.zst",
+        "annotations/edge/vertex_counts.2.uint32.zst",
+        "annotations/edge/vertex_sides_left_right.6.2.uint8.zst",
+        "annotations/edge/vertex_tangents_xy.6.2.float32.zst",
+        "annotations/edge/vertices_xy.6.2.float32.zst",
         "cameras/metadata.json.zst",
         "colour_model/camera_response_covered_levels.1.float32.zst",
         "colour_model/camera_response_q2.1.float32.zst",
@@ -4068,6 +4120,7 @@ fn data_with_every_optional_column() -> SfmrData {
     data.focal_adjustments = Some(Array1::zeros(3));
     data.principal_point_adjustments_xy = Some(Array2::zeros((3, 2)));
     data.measurements.distance = Some(measurements::sample_measurements(2));
+    data.annotations.edge = Some(annotations::sample_edges());
     data
 }
 
@@ -4186,6 +4239,7 @@ fn verification_reports_multiple_section_mismatches_in_order() {
     hashes.points3d_xxh128 = wrong.clone();
     hashes.tracks_xxh128 = wrong.clone();
     hashes.measurements_xxh128 = Some(wrong.clone());
+    hashes.annotations_xxh128 = Some(wrong.clone());
     hashes.content_xxh128 = wrong;
 
     let source = std::fs::File::open(&good).unwrap();
@@ -4224,6 +4278,7 @@ fn verification_reports_multiple_section_mismatches_in_order() {
             "Points3D hash mismatch",
             "Tracks hash mismatch",
             "Measurements hash mismatch",
+            "Annotations hash mismatch",
             "Overall content hash mismatch",
         ],
     );
@@ -4363,6 +4418,8 @@ fn content_hash_of_matches_what_a_write_stores() {
     assert_eq!(computed.points3d_xxh128, stored.points3d_xxh128);
     assert_eq!(computed.tracks_xxh128, stored.tracks_xxh128);
     assert_eq!(computed.measurements_xxh128, stored.measurements_xxh128);
+    assert!(stored.annotations_xxh128.is_some());
+    assert_eq!(computed.annotations_xxh128, stored.annotations_xxh128);
     assert_eq!(computed.content_xxh128, stored.content_xxh128);
     // And the file verifies against the hashes it stored.
     assert!(verify_sfmr(&path).unwrap().0);

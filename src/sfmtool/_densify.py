@@ -28,6 +28,7 @@ from .sift.file import get_sift_path_from_recon
 from ._workspace import require_version_2_workspace
 from .fileio import SiftFile
 from ._sfmtool.reconstruction import SfmrReconstruction
+from ._stored_edges import edges_left_out_note
 from ._sfmtool.geometry import RotQuaternion
 from ._sfmtool.spatial import KdTree3d
 from .feature_match import GeometricFilterConfig, match_image_pair
@@ -773,6 +774,12 @@ def densify_reconstruction(
         classify_infinity=False,
         apply_world_rotation=False,
     )
+
+    # The result is rebuilt from the COLMAP reconstruction, which holds no
+    # edges.
+    note = edges_left_out_note(recon.annotation_edge_count, "sfm densify")
+    if note is not None:
+        click.echo(note)
 
     click.echo("Densification complete!")
     return result

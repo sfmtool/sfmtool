@@ -12,6 +12,7 @@ use sfmtool_archive_io::{
     unsupported_version_message, VersionRefusal,
 };
 
+use crate::annotations::{validate_edge_annotations, AnnotationsData, EdgeAnnotationsData};
 use crate::entries::{self, ReadingColumn};
 use crate::float16::{scores_from_deficits, widen_float16};
 use crate::image_readings::image_readings_presence_error;
@@ -99,6 +100,18 @@ pub(crate) fn parse_metadata(
             "metadata.json.zst distance_measurement_count must be >= 1 when present".into(),
         ));
     }
+    if metadata.version < ANNOTATIONS_FORMAT_VERSION && metadata.annotation_edge_count.is_some() {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {} .sfmr file must not carry annotation_edge_count (introduced in version \
+             {ANNOTATIONS_FORMAT_VERSION})",
+            metadata.version
+        )));
+    }
+    if metadata.annotation_edge_count == Some(0) {
+        return Err(SfmrError::InvalidFormat(
+            "metadata.json.zst annotation_edge_count must be >= 1 when present".into(),
+        ));
+    }
     Ok(metadata)
 }
 
@@ -119,7 +132,8 @@ fn read_metadata<R: std::io::Read + std::io::Seek>(
 
 /// Refuse an archive of `version` that holds an entry no writer of that
 /// version wrote: a `measurements/` entry before
-/// [`MEASUREMENTS_FORMAT_VERSION`], a `colour_model/` entry before
+/// [`MEASUREMENTS_FORMAT_VERSION`], an `annotations/` entry before
+/// [`ANNOTATIONS_FORMAT_VERSION`], a `colour_model/` entry before
 /// [`COLOUR_MODEL_FORMAT_VERSION`], or a patch surface entry before
 /// [`PATCH_SURFACE_FORMAT_VERSION`]. Only entry names are read, so every
 /// reader asks this, the cheap ones included.
@@ -131,6 +145,12 @@ fn refuse_entries_newer_than_version<R: std::io::Read + std::io::Seek>(
         return Err(SfmrError::InvalidFormat(format!(
             "version {version} .sfmr file must not carry measurements/ entries (introduced in \
              version {MEASUREMENTS_FORMAT_VERSION})"
+        )));
+    }
+    if version < ANNOTATIONS_FORMAT_VERSION && has_annotations_entry(archive)? {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {version} .sfmr file must not carry annotations/ entries (introduced in \
+             version {ANNOTATIONS_FORMAT_VERSION})"
         )));
     }
     if version < COLOUR_MODEL_FORMAT_VERSION
@@ -283,6 +303,21 @@ pub fn read_sfmr_content_hash(path: &Path) -> Result<ContentHash, SfmrError> {
             "content_hash.json.zst carries measurements_xxh128 exactly when metadata.json.zst \
              carries a measurement count (distance_measurement_count), and this file has one \
              without the other"
+                .into(),
+        ));
+    }
+    if metadata.version < ANNOTATIONS_FORMAT_VERSION && content_hash.annotations_xxh128.is_some() {
+        return Err(SfmrError::InvalidFormat(format!(
+            "version {} .sfmr file must not carry annotations_xxh128 (introduced in version \
+             {ANNOTATIONS_FORMAT_VERSION})",
+            metadata.version
+        )));
+    }
+    if declares_annotations(&metadata) != content_hash.annotations_xxh128.is_some() {
+        return Err(SfmrError::InvalidFormat(
+            "content_hash.json.zst carries annotations_xxh128 exactly when metadata.json.zst \
+             carries an annotation count (annotation_edge_count), and this file has one without \
+             the other"
                 .into(),
         ));
     }
@@ -594,6 +629,13 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         &images.camera_indexes,
         &cameras,
     )?;
+    let annotations = read_annotations_section(
+        &mut archive,
+        &metadata,
+        &content_hash,
+        &images.camera_indexes,
+        &cameras,
+    )?;
 
     let w = points.positions_xyzw.column(3).to_vec();
     let slice = |a: &Option<Array2<f32>>| {
@@ -663,6 +705,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         observation_counts: tracks.observation_counts,
         reference_observations: tracks.reference_observations,
         measurements,
+        annotations,
         colour_model: Some(colour_model),
         view_direction_terms: Some(view_direction_terms),
     })
@@ -1899,4 +1942,191 @@ pub fn resolve_workspace_dir(
             absolute_path
         },
     )))
+}
+
+/// Whether any archive entry belongs to the `annotations/` section.
+pub(crate) fn has_annotations_entry<R: std::io::Read + std::io::Seek>(
+    archive: &zip::ZipArchive<R>,
+) -> Result<bool, zip::result::ZipError> {
+    has_entry_under(archive, entries::annotations_section_prefix())
+}
+
+/// Whether the top-level metadata carries the count of any kind of
+/// annotation, and so says the `annotations/` section is present.
+pub(crate) fn declares_annotations(metadata: &SfmrMetadata) -> bool {
+    metadata.annotation_edge_count.is_some()
+}
+
+/// Read and validate the optional `annotations/` section: each kind it
+/// holds, then the section's presence against `annotations_xxh128`.
+fn read_annotations_section(
+    archive: &mut zip::ZipArchive<std::fs::File>,
+    metadata: &SfmrMetadata,
+    content_hash: &ContentHash,
+    camera_indexes: &Array1<u32>,
+    cameras: &[SfmrCamera],
+) -> Result<AnnotationsData, SfmrError> {
+    if metadata.version < ANNOTATIONS_FORMAT_VERSION {
+        if has_annotations_entry(archive)? {
+            return Err(SfmrError::InvalidFormat(format!(
+                "version {} .sfmr file must not carry annotations/ entries (introduced in \
+                 version {ANNOTATIONS_FORMAT_VERSION})",
+                metadata.version
+            )));
+        }
+        if content_hash.annotations_xxh128.is_some() {
+            return Err(SfmrError::InvalidFormat(format!(
+                "version {} .sfmr file must not carry annotations_xxh128 (introduced in \
+                 version {ANNOTATIONS_FORMAT_VERSION})",
+                metadata.version
+            )));
+        }
+        return Ok(AnnotationsData::default());
+    }
+
+    let annotations = AnnotationsData {
+        edge: read_edge_annotations(archive, metadata, camera_indexes, cameras)?,
+    };
+    match (
+        annotations.is_empty(),
+        content_hash.annotations_xxh128.is_some(),
+    ) {
+        (true, true) => Err(SfmrError::InvalidFormat(
+            "content_hash.json.zst sets annotations_xxh128, but the file has no annotations/ \
+             section (no kind of annotation)"
+                .into(),
+        )),
+        (false, false) => Err(SfmrError::InvalidFormat(
+            "the annotations/ section is present, but content_hash.json.zst has no \
+             annotations_xxh128"
+                .into(),
+        )),
+        _ => Ok(annotations),
+    }
+}
+
+/// The two counts of `annotations/edge/metadata.json`, the number of edges
+/// and the number of their vertices, or what is wrong with them.
+pub(crate) fn edge_annotation_counts(meta: &serde_json::Value) -> Result<(u32, u32), String> {
+    let count = |key: &str| {
+        meta.get(key)
+            .and_then(|v| v.as_u64())
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| format!("annotations/edge/metadata.json.zst has no u32 {key}"))
+    };
+    let edges = count("annotation_edge_count")?;
+    let vertices = count("edge_vertex_count")?;
+    if edges == 0 {
+        return Err("annotations/edge/metadata.json.zst annotation_edge_count must be >= 1".into());
+    }
+    Ok((edges, vertices))
+}
+
+/// Read and validate the edge kind of the `annotations/` section, under
+/// `annotations/edge/`. `None` when the file has no edges.
+fn read_edge_annotations(
+    archive: &mut zip::ZipArchive<std::fs::File>,
+    metadata: &SfmrMetadata,
+    camera_indexes: &Array1<u32>,
+    cameras: &[SfmrCamera],
+) -> Result<Option<EdgeAnnotationsData>, SfmrError> {
+    if archive
+        .index_for_name(entries::edge_annotations_metadata())
+        .is_none()
+    {
+        if has_entry_under(archive, entries::edge_annotations_prefix())? {
+            return Err(SfmrError::InvalidFormat(
+                "annotations/edge/ entries are present without annotations/edge/metadata.json.zst"
+                    .into(),
+            ));
+        }
+        if metadata.annotation_edge_count.is_some() {
+            return Err(SfmrError::InvalidFormat(
+                "metadata.json.zst sets annotation_edge_count, but the file has no \
+                 annotations/edge/ entries"
+                    .into(),
+            ));
+        }
+        return Ok(None);
+    }
+
+    let Some(top_count) = metadata.annotation_edge_count else {
+        return Err(SfmrError::InvalidFormat(
+            "annotations/edge/ is present, but metadata.json.zst has no annotation_edge_count"
+                .into(),
+        ));
+    };
+
+    let edge_meta: serde_json::Value =
+        read_json_entry(archive, entries::edge_annotations_metadata())?;
+    let (section_count, vertex_count) =
+        edge_annotation_counts(&edge_meta).map_err(SfmrError::InvalidFormat)?;
+    if section_count != top_count {
+        return Err(SfmrError::InvalidFormat(format!(
+            "annotations/edge/metadata.json.zst annotation_edge_count ({section_count}) doesn't \
+             match top-level metadata annotation_edge_count ({top_count})"
+        )));
+    }
+    let (n, v) = (section_count as usize, vertex_count as usize);
+
+    let image_indexes: Vec<u32> =
+        read_binary_array(archive, &entries::edge_annotations_image_indexes(v), v)?;
+    let labels: Vec<String> = read_json_entry(archive, entries::edge_annotations_labels())?;
+    let vertex_counts: Vec<u32> =
+        read_binary_array(archive, &entries::edge_annotations_vertex_counts(n), n)?;
+    let pairs = |name: &str, values| {
+        Array2::from_shape_vec((v, 2), values)
+            .map_err(|e| SfmrError::ShapeMismatch(format!("annotations/edge/{name} reshape: {e}")))
+    };
+    let sides: Vec<u8> = read_binary_array(
+        archive,
+        &entries::edge_annotations_vertex_sides_left_right(v),
+        v * 2,
+    )?;
+    let vertex_sides_left_right = Array2::from_shape_vec((v, 2), sides).map_err(|e| {
+        SfmrError::ShapeMismatch(format!(
+            "annotations/edge/vertex_sides_left_right reshape: {e}"
+        ))
+    })?;
+    let tangents: Vec<f32> = read_binary_array(
+        archive,
+        &entries::edge_annotations_vertex_tangents_xy(v),
+        v * 2,
+    )?;
+    let vertices: Vec<f32> =
+        read_binary_array(archive, &entries::edge_annotations_vertices_xy(v), v * 2)?;
+
+    let edges = EdgeAnnotationsData {
+        vertex_counts: Array1::from_vec(vertex_counts),
+        image_indexes: Array1::from_vec(image_indexes),
+        vertices_xy: pairs("vertices_xy", vertices)?,
+        vertex_tangents_xy: pairs("vertex_tangents_xy", tangents)?,
+        vertex_sides_left_right,
+        labels,
+    };
+    check_edge_vertex_count(&edges, vertex_count).map_err(SfmrError::InvalidFormat)?;
+    validate_edge_annotations(
+        &edges,
+        camera_indexes.as_slice().expect("read in standard layout"),
+        cameras,
+    )
+    .map_err(SfmrError::InvalidFormat)?;
+
+    Ok(Some(edges))
+}
+
+/// Refuse edges whose `vertex_counts` do not sum to the `edge_vertex_count`
+/// their metadata states, which the per-vertex entries are named with.
+pub(crate) fn check_edge_vertex_count(
+    edges: &EdgeAnnotationsData,
+    edge_vertex_count: u32,
+) -> Result<(), String> {
+    let sum: u64 = edges.vertex_counts.iter().map(|&c| u64::from(c)).sum();
+    if sum != u64::from(edge_vertex_count) {
+        return Err(format!(
+            "annotations/edge/vertex_counts sums to {sum}, and \
+             annotations/edge/metadata.json.zst gives edge_vertex_count as {edge_vertex_count}"
+        ));
+    }
+    Ok(())
 }

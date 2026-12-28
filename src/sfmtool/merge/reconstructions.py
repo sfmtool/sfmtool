@@ -12,6 +12,7 @@ import numpy as np
 from .correspondences import find_point_correspondences
 from .pose_refinement import refine_camera_poses
 from .._sfmtool.reconstruction import SfmrReconstruction
+from .._stored_edges import edges_left_out_note
 from .._workspace import require_version_2_workspace
 
 
@@ -158,6 +159,13 @@ def merge_reconstructions(
     if any(not recon.colour_model_is_identity for recon in reconstructions[1:]):
         click.echo(COLOUR_MODEL_NOTE)
     _report_measurements(result, merged_measurements, reconstructions, labels)
+    # The merged images are renumbered and the edges are not merged, so the
+    # result holds none: say how many the inputs store.
+    note = edges_left_out_note(
+        sum(recon.annotation_edge_count for recon in reconstructions), "sfm merge"
+    )
+    if note is not None:
+        click.echo(f"  {note}")
     _report_world_space_unit(reconstructions, labels)
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
@@ -833,6 +841,9 @@ def _create_merged_reconstruction(
         keypoints_xy=tracks["keypoints_xy"],
         observation_readings=tracks["observation_readings"],
         measurements=measurements,
+        # The first reconstruction's edges name its own image indexes, which
+        # the merged images do not keep.
+        annotations=None,
         rig_frame_data=rig_frame_data,
     )
 

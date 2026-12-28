@@ -582,7 +582,9 @@ after it down by one; and only a point that is new to this base is appended,
 after the last base point, in the order the additions were made. The derived
 indexes are rebuilt at the end. The image set is the base's, thumbnails shared
 rather than copied, with the value's measurements (its own where it has them)
-in place of the base's, and the metadata's counts of them to match.
+in place of the base's, and the metadata's counts of them to match. The
+stored annotations are the base's, since no overlay edit changes one
+([stored-annotations.md](stored-annotations.md)).
 
 Keeping places is what makes the materialised file readable beside the one it
 came from: a point that was edited is at the same row in both, a point that was

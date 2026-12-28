@@ -17,7 +17,7 @@
 //! The entries tied in this way whose rules carry more than presence are
 //! checked where those rules are: the underived normals in
 //! [`crate::patch_normals`], the patch surface in [`crate::patch_surface`], and
-//! the `frames/` and `measurements/` sections in `read`. A per-image
+//! the `frames/`, `measurements/` and `annotations/` sections in `read`. A per-image
 //! adjustment column of the file's image count is read and hashed wherever it
 //! is stored, so the adjustment rules name one that no camera lists; this
 //! module reports an entry of that stem under another name.
@@ -40,18 +40,21 @@ use sfmtool_archive_io::entry_stem as stem;
 /// The counts some entry names take from a section's own metadata rather
 /// than from the top level, as the reader takes them: the rigs'
 /// `sensor_count`, the frames' `frame_count`, the depth statistics'
-/// `num_histogram_buckets` and the distance measurements'
-/// `distance_measurement_count`, each `None` where its entry is absent or
-/// does not state it, which the section's own checks report.
+/// `num_histogram_buckets`, the distance measurements'
+/// `distance_measurement_count` and the edges' `annotation_edge_count` and
+/// `edge_vertex_count`, each `None` where its entry is absent or does not
+/// state it, which the section's own checks report.
 pub(crate) struct SectionNameCounts {
     sensor_count: Option<u64>,
     frame_count: Option<u64>,
     histogram_buckets: Option<u64>,
     distance_measurement_count: Option<u64>,
+    annotation_edge_count: Option<u64>,
+    edge_vertex_count: Option<u64>,
 }
 
 impl SectionNameCounts {
-    /// Read the four counts from their JSON entries, decompressing no other
+    /// Read the six counts from their JSON entries, decompressing no other
     /// entry.
     pub(crate) fn read<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Self {
         let mut count = |entry: &str, key: &str| -> Option<u64> {
@@ -70,6 +73,11 @@ impl SectionNameCounts {
                 entries::distance_measurements_metadata(),
                 "distance_measurement_count",
             ),
+            annotation_edge_count: count(
+                entries::edge_annotations_metadata(),
+                "annotation_edge_count",
+            ),
+            edge_vertex_count: count(entries::edge_annotations_metadata(), "edge_vertex_count"),
         }
     }
 }
@@ -123,8 +131,8 @@ impl TiedEntryContext<'_> {
     /// entry holds. A name is checked where the counts it carries are known:
     /// the `rigs/` and `frames/` columns where their section metadata states
     /// them, the patch bitmaps where `points3d/metadata.json` gives their
-    /// resolution, the distance measurements where their section metadata
-    /// gives their count. The normals' names are checked by
+    /// resolution, the distance measurements and the edges where their
+    /// section metadata gives their counts. The normals' names are checked by
     /// [`crate::patch_normals`] in a file with the patch frame, and the
     /// underived normals' in every file; the patch surface's three entries'
     /// by [`crate::patch_surface`] in every file.
@@ -219,6 +227,8 @@ impl TiedEntryContext<'_> {
             entries::tracks_point_indexes(m),
             entries::distance_measurements_metadata().into(),
             entries::distance_measurements_labels().into(),
+            entries::edge_annotations_metadata().into(),
+            entries::edge_annotations_labels().into(),
             entries::colour_model_metadata().into(),
             entries::colour_model_image_exposure_offsets(n),
             entries::colour_model_image_channel_offsets_rgb(n),
@@ -263,6 +273,17 @@ impl TiedEntryContext<'_> {
                 entries::distance_measurements_endpoints_xy(d),
                 entries::distance_measurements_image_indexes(d),
                 entries::distance_measurements_units(d),
+            ]);
+        }
+        if let Some(e) = self.section_counts.annotation_edge_count {
+            expected.push(entries::edge_annotations_vertex_counts(e));
+        }
+        if let Some(v) = self.section_counts.edge_vertex_count {
+            expected.extend([
+                entries::edge_annotations_image_indexes(v),
+                entries::edge_annotations_vertices_xy(v),
+                entries::edge_annotations_vertex_tangents_xy(v),
+                entries::edge_annotations_vertex_sides_left_right(v),
             ]);
         }
         expected
