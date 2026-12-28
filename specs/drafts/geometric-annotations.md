@@ -162,10 +162,10 @@ The draft builds on these, each checked against the code:
 **Decided:** a sibling section of `measurements/`, which holds geometric
 annotations of several kinds. The maintainer: "Probably a sibling section.
 Something where we'll put multiple geometric annotations like edge, corner,
-etc." A kind under `measurements/` beside `distance/` was considered and not
-chosen, because an annotation states no quantity: a measurement is "a
-real-world quantity tied to places in the photographs", and an edge says only
-where something is and what it is.
+etc." The alternative, a kind under `measurements/` beside `distance/`, was
+not chosen. An annotation states no quantity: a measurement is "a real-world
+quantity tied to places in the photographs", and an edge says only where
+something is and what it is.
 
 **Proposed, not decided: the names.** The section is `annotations/`, with one
 subdirectory per kind as `measurements/` has, and the first kind is `edge`,
@@ -317,7 +317,7 @@ the legend `edge_type_names`, canonical codes `0` and `1`. Neither word is a
 glossary entry. Both are the words the standing specs and the code already
 use for these two cases: Fill Surface Gaps refuses a pair of patches as
 `crease` or as `depth_edge`
-([core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md#acceptance)),
+([core/bench/fill-surface-gaps.md § "Sites"](../core/bench/fill-surface-gaps.md#sites)),
 and *crease* is the word of the masked-plane normal and the flood-fill
 draft. *Cliff*, the maintainer's word, appears in the tree only for a jump
 in a sorted list of descriptor distances
@@ -380,8 +380,8 @@ either way.
 
 **Recommended: one image per edge.** Each use named under "What sfmtool
 wants it for" reads an edge as a curve in one photograph, the only place a
-person can draw a segment is in one photograph, and a cliff has no meaning
-across photographs. The cost is the fourth row: the same crease marked in
+person can draw a segment is in one photograph, and a cliff on a rounded
+object has no meaning across photographs (§ 2). The cost is the fourth row: the same crease marked in
 three photographs is three edges. A way to say that edges in different
 photographs are the same edge of the scene is left out of this draft; a
 shared label is the informal way until one is needed. In memory a vertex can
