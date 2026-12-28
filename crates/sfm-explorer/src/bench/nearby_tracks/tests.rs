@@ -269,20 +269,10 @@ fn a_find_with_nothing_usable_pushes_no_version() {
     assert!(Arc::ptr_eq(&bench_before, state.bench(id).expect("loaded")));
     let rows = rows_after(&state, rows_before);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert!(
-        !rows[0].1
-            && rows[0]
-                .2
-                .starts_with("Found no nearby tracks at (2.0, 125.0) in image_0.jpg"),
-        "{rows:?}"
-    );
-    // Nor were there features to build the index files from, and it says so.
-    let note = format!(
-        ". There was no SIFT index: no image has SIFT features to index. There were no cluster \
-         patches: no image has SIFT features to make them from. {}",
-        state.sift_files_remedy(id).expect("no workspace")
-    );
-    assert!(rows[0].2.ends_with(&note), "{rows:?}");
+    assert!(!rows[0].1, "{rows:?}");
+    // Every source had its input, so the row names none that was skipped.
+    let text = "Found no nearby tracks at (2.0, 125.0) in image_0.jpg";
+    assert_eq!(rows[0].2, text);
 }
 
 // ── Refusals ───────────────────────────────────────────────────────────

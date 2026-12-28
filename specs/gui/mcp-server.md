@@ -6803,11 +6803,13 @@ the bench is where the track waits, seated on that point, in case it needs
 work. Its refusals come at two times. In the call: a node that is busy, an image
 with no pose, a pixel off the photograph (not clamped: a track is built at the
 pixel named or nowhere) and a node whose observations are `.sift` features,
-which no commit can write. After the worker: every member refusing, which is a
-tool error whose first line is the Action Log row's sentence, the last member's
-stage and reason followed by why an index file was missing where one was, and whose next
-lines are each member's stage and reason in the order tried. Nothing is pushed then. It
-answers in two levels like the other steps that run on a worker, and a handle's
+which no commit can write. After the worker: a run that cannot have the SIFT
+index or the cluster patches, a tool error that says why, such as that no image
+has a `.sift` file and none could be extracted; and every member refusing, which
+is a tool error whose first line is the Action Log row's sentence, the last
+member's stage and reason, and whose next lines are each member's stage and
+reason in the order tried. Nothing is pushed in either case. It answers in two
+levels like the other steps that run on a worker, and a handle's
 `get_background_tasks` reports `Create track at pixel`.
 
 **`find_nearby_tracks` is Image Detail's *Find Nearby Tracks*.** It takes a
@@ -6835,8 +6837,7 @@ reply is an edit's (the version, `changed`, and the row's sentence under
                "existing": true, "committed": false, "source": "points",
                "layer": 0, "rank": 1, "confidence": 0.87, "range": [4.1, 4.3],
                "pixel": [410.8, 232.9], "distance_px": 3.2, "n_views": 7 }, ...],
-  "sources": [{ "source": "points", "found": 3, "skipped": null, "seconds": 0.004 },
-              { "source": "clusters", "found": 0, "skipped": "clusters", "seconds": 0.0 }],
+  "sources": [{ "source": "points", "found": 3, "skipped": null, "seconds": 0.004 }],
   "stopped_after": "points",
   "duplicates": 0,
   "far_field": null
@@ -6851,7 +6852,8 @@ them. A range's far end is `null` when it is infinite. A find with nothing
 usable pushes no version and answers `changed: false` with no tracks. Its
 refusals in the call are *Create Track Here*'s (a busy node, an image with no
 pose, a pixel off the photograph, and with `commit` a node whose observations
-are `.sift` features), and a handle's `get_background_tasks` reports `Find
+are `.sift` features), and so is its failure where the run cannot have the SIFT
+index or the cluster patches. A handle's `get_background_tasks` reports `Find
 nearby tracks`.
 
 **Evaluation is live, and fitting is a tool.** There is no call that evaluates a

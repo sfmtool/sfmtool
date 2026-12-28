@@ -229,10 +229,10 @@ other in the fast one. `WorkspaceCache::would_build_sift_index` and
 `would_build_cluster_patches` tell which, by a stat of each `.sift` file and of the files
 the step reads, for the version at the node's cursor, on the threads that look for the
 index files. A run that can build nothing, because no image has features and none can be
-extracted, is in the fast queue. The answer goes by the files at the start, and a task is
-not moved when they change while it waits. A run whose file is deleted meanwhile builds
-it in the fast queue, and one whose files another node's run has written meanwhile
-finds them, and is quick in the slow queue.
+extracted, is in the fast queue, where it fails before it decodes a photograph. The answer
+goes by the files at the start, and a task is not moved when they change while it waits. A
+run whose file is deleted meanwhile builds it in the fast queue, and one whose files
+another node's run has written meanwhile finds them, and is quick in the slow queue.
 
 **Each queue runs one task at a time.** The slow queue's operations saturate the
 machine, so two at once would finish no sooner than one after the other; a fit

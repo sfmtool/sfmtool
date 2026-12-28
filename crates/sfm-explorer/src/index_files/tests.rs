@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The request for both index files: what it builds, what it reports, what a
-//! stop or a failure in the cluster patches leaves, and what a run is told that
+//! stop or a failure in the cluster patches leaves, and what a run fails with that
 //! could build nothing.
 //!
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
@@ -24,12 +24,12 @@ use crate::sift_index::tests::{index_of, searchable, state_in, with_sift_files};
 /// Have the workspace's cache build what is missing of `id`'s index files, as
 /// the run of a step that reads both does, and look for them.
 pub(crate) fn build_index_files(state: &mut AppState, id: ReconId) {
-    let files = files_of(state, id, &Progress::none());
-    let Ok(files) = files else {
-        panic!("a request that nothing cancels ends");
-    };
-    files.sift_index.expect("there are features to index");
-    files.clusters.expect("there are features to cluster");
+    if let Err(finished) = files_of(state, id, &Progress::none()) {
+        match *finished {
+            Finished::Failed(why) => panic!("{why}"),
+            _ => panic!("nothing cancels it"),
+        }
+    }
     state.look_for_index_files(id);
 }
 
@@ -209,8 +209,8 @@ fn a_cancel_as_a_phase_opens_keeps_the_index(cancelled_in: &str) {
 }
 
 /// Run the request for both files of `id` and hand back the `read photographs`
-/// phase's note and what it came to.
-fn files_with_note(state: &AppState, id: ReconId) -> (String, IndexFiles) {
+/// phase's note.
+fn note_of_the_read(state: &AppState, id: ReconId) -> String {
     let note = Mutex::new(None);
     let sink = |event: Event<'_>| {
         if let Event::Leave {
@@ -222,11 +222,10 @@ fn files_with_note(state: &AppState, id: ReconId) -> (String, IndexFiles) {
             *note.lock().unwrap() = Some(text.to_string());
         }
     };
-    let Ok(files) = files_of(state, id, &Progress::to(&sink)) else {
-        panic!("nothing cancels it");
-    };
-    let note = note.into_inner().unwrap().expect("the phase wrote a note");
-    (note, files)
+    let files = files_of(state, id, &Progress::to(&sink));
+    assert!(files.is_ok(), "the build did not finish");
+    let note = note.into_inner().unwrap();
+    note.expect("the phase wrote a note")
 }
 
 /// The build of the cluster patches reads its photographs through the viewer's
@@ -258,8 +257,7 @@ fn the_cluster_patches_read_their_photographs_through_the_cache() {
     assert_eq!(left_out.len(), 1);
     let n = paths.len();
 
-    let (note, files) = files_with_note(&state, id);
-    assert!(files.clusters.is_ok(), "the first build did not finish");
+    let note = note_of_the_read(&state, id);
     assert!(
         note.starts_with(&format!(
             "{n} read from disk, 0 reused from the cache, cache "
@@ -278,8 +276,7 @@ fn the_cluster_patches_read_their_photographs_through_the_cache() {
     assert_eq!(decodes, n as u64, "each photograph is decoded once");
 
     std::fs::remove_file(patches_of(dir.path())).unwrap();
-    let (note, files) = files_with_note(&state, id);
-    assert!(files.clusters.is_ok(), "the second build did not finish");
+    let note = note_of_the_read(&state, id);
     assert!(
         note.starts_with(&format!(
             "0 read from disk, {n} reused from the cache, cache "
@@ -293,9 +290,9 @@ fn the_cluster_patches_read_their_photographs_through_the_cache() {
     );
 }
 
-/// Why a run over a node whose image 4 has the photograph that `spoil` leaves at
-/// its path goes without the cluster patches, and that path. The index is built
-/// and the run has it.
+/// What the request for both files fails with over a node whose image 4 has the
+/// photograph that `spoil` leaves at its path, and that path. The index is built
+/// and kept.
 fn why_no_clusters(spoil: impl FnOnce(&std::path::Path)) -> (String, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = unbuilt(dir.path());
@@ -304,18 +301,23 @@ fn why_no_clusters(spoil: impl FnOnce(&std::path::Path)) -> (String, PathBuf) {
         recon.workspace_dir.join(&recon.image_set.images[4].name)
     };
     spoil(&photograph);
-    let Ok(files) = files_of(&state, id, &Progress::none()) else {
-        panic!("nothing cancels it");
-    };
-    assert!(files.sift_index.is_ok());
+    let failed = failure(files_of(&state, id, &Progress::none()));
     state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
-    (files.clusters.expect_err("no file is built"), photograph)
+    (failed, photograph)
 }
 
-/// A photograph that is not there leaves a run without the cluster patches,
-/// naming it, and with the index.
+/// The sentence a request that cannot have a file fails with.
+fn failure<T>(answer: Result<T, Box<Finished>>) -> String {
+    match answer.err().map(|finished| *finished) {
+        Some(Finished::Failed(why)) => why,
+        _ => panic!("the request did not fail"),
+    }
+}
+
+/// A photograph that is not there fails the request, naming it, and leaves no
+/// cluster patches.
 #[test]
 fn a_missing_photograph_leaves_no_cluster_patches_and_is_named() {
     let (why, missing) = why_no_clusters(|path| std::fs::remove_file(path).unwrap());
@@ -369,25 +371,13 @@ fn a_run_without_features_says_what_a_person_can_do() {
     let (mut state, id) = state_in(dir.path());
     let why = |state: &AppState| {
         let request = state.index_files_request(id).expect("loaded");
-        let failed = request.sift_index_and_rest(&Progress::none()).err();
-        let Some(Finished::Failed(alone)) = failed.map(|finished| *finished) else {
-            panic!("there is nothing to index");
-        };
-        // A run that can do without the files says the same.
-        let Ok(files) = files_of(state, id, &Progress::none()) else {
-            panic!("nothing cancels it");
-        };
-        let remedy = files.remedy.clone().expect("no features");
-        assert!(alone.ends_with(&remedy), "{alone} / {remedy}");
-        let note = files.note("No index", "No patches").expect("a note");
-        assert_eq!(
-            note,
-            format!(
-                "No index: no image has SIFT features to index. No patches: no image has SIFT \
-                 features to make them from. {remedy}"
-            )
-        );
-        remedy
+        let alone = failure(request.sift_index_and_rest(&Progress::none()));
+        // A run that reads both files says the same.
+        assert_eq!(failure(request.both_and_rest(&Progress::none())), alone);
+        let lead = "the workspace has no SIFT index of these images: no image has SIFT \
+                    features to index. ";
+        let remedy = alone.strip_prefix(lead);
+        remedy.unwrap_or_else(|| panic!("{alone}")).to_string()
     };
     let with_colmap = "No image has a .sift file of the feature tool 'colmap', which the \
                        reconstruction records, and only sfmtool's features are extracted here. \

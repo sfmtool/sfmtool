@@ -281,7 +281,7 @@ members unless a caller asks otherwise:
 - Resect Image, Create Track Here, which runs the track-at-pixel cascade, and Find Nearby
   Tracks read the cluster patches of a reconstruction's images from the workspace, where
   they are one of its [index files](../../gui/index-files.md). A run of any of the three
-  that finds none builds them there.
+  that finds none builds them there, and fails where it cannot.
 
 `sfm match --derive-pairs`, `sfm embed-patches` and `sfm solve` do not read the
 patch statuses or warps: the derived pairs come from every member of every

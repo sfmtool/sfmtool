@@ -161,19 +161,36 @@ fn write_cluster_patches_like_tracks(
 }
 
 thread_local! {
-    /// The workspaces [`give_cluster_patches`] made for this thread's test.
+    /// The workspaces [`give_workspace`] made for this thread's test.
     static WORKSPACES: RefCell<Vec<tempfile::TempDir>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Give node `id`'s workspace the cluster patches of its images as they stand,
 /// at the path their key names, with clusters that say what its tracks say, and
-/// look for them.
-///
-/// A node whose workspace is not on disk is given one, which is deleted when the
-/// test's thread ends, and which needs a node that has not been edited. A node none
-/// of whose images has a `.sift` file is given one for each, since the key is of
-/// those.
+/// look for them. The node is given what [`give_workspace`] gives, since the key
+/// is of the `.sift` files.
 pub(crate) fn give_cluster_patches(state: &mut AppState, id: ReconId) -> PathBuf {
+    give_workspace(state, id, 1);
+    let recon = state.node(id).expect("loaded").recon();
+    let none = Progress::none();
+    let index = SiftIndexKey::of(recon, &none).expect("every .sift file reads");
+    let index = index.expect("an image has a .sift file");
+    let path = ClusterPatchesKey::of(index, None).file_path(&recon.workspace_dir);
+    std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
+    write_cluster_patches_like_tracks(recon, &path, ClusterPatchesKey::record(index, None));
+    state.look_for_index_files(id);
+    let found = state
+        .cluster_patches(id)
+        .expect("the file at the key's path");
+    assert_eq!(found.path, path);
+    path
+}
+
+/// Give node `id` a workspace on disk where it has none, which is deleted when the
+/// test's thread ends and which needs a node that has not been edited, and a
+/// `.sift` file for each image where no image has one: `features` of them in the
+/// photograph's corner, the same in every image.
+pub(crate) fn give_workspace(state: &mut AppState, id: ReconId, features: u8) {
     let index = state.scene.iter().position(|node| node.id == id);
     let node = &mut state.scene[index.expect("loaded")];
     if !node.recon().workspace_dir.is_dir() {
@@ -188,22 +205,11 @@ pub(crate) fn give_cluster_patches(state: &mut AppState, id: ReconId) -> PathBuf
     if !sift.iter().any(|path| path.is_file()) {
         for (image, path) in recon.image_set.images.iter().zip(&sift) {
             std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
-            let descriptor = vec![7u8; 128];
-            crate::sift_index::tests::write_sift(path, &image.name, &[descriptor], &[[1.0, 1.0]]);
+            let descriptors: Vec<_> = (0..features).map(|k| vec![7 + 11 * k; 128]).collect();
+            let corner = vec![[1.0, 1.0]; descriptors.len()];
+            crate::sift_index::tests::write_sift(path, &image.name, &descriptors, &corner);
         }
     }
-    let none = Progress::none();
-    let index = SiftIndexKey::of(recon, &none).expect("every .sift file reads");
-    let index = index.expect("an image has a .sift file");
-    let path = ClusterPatchesKey::of(index, None).file_path(&recon.workspace_dir);
-    std::fs::create_dir_all(path.parent().expect("a directory")).unwrap();
-    write_cluster_patches_like_tracks(recon, &path, ClusterPatchesKey::record(index, None));
-    state.look_for_index_files(id);
-    let found = state
-        .cluster_patches(id)
-        .expect("the file at the key's path");
-    assert_eq!(found.path, path);
-    path
 }
 
 /// Delete the cluster patches of node `id` at `path`, and look for them.

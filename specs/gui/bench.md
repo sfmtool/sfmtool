@@ -1449,9 +1449,10 @@ the photographs: a request to the workspace cache for the cluster patches the cl
 member searches and for the SIFT index and the keypoints the constellation member queries
 with ([`index-files.md`](index-files.md) § "What reads them"). The worker makes it first,
 and what is missing is built then, the `.sift` files among it. The operation is in the
-slow queue where that is so when it is started, and in the fast one otherwise. An index
-file that could not be built is left out, and the member that reads it refuses; the
-transfer and sweep members read neither and run as usual.
+slow queue where that is so when it is started, and in the fast one otherwise. A run that
+cannot have both files fails with the reason, in one failed `Bench` row, before the
+photographs are read for the cascade
+([index-files.md](index-files.md) § "Naming the first missing step").
 
 **The track arrives with its bitmap.** `build_track_at_pixel` renders the
 patch bitmap and colour where the track stands before it returns
@@ -1475,15 +1476,12 @@ than two `in` sightings, is one failed `Edit` row naming the item the track
 stays on the bench as.
 
 **A run every member refuses pushes nothing** and writes one failed `Bench` row
-in one sentence: the pixel, the last member tried with the stage it refused at
-and its reason, and then, where the run had no index file, why, naming the member it
-would have fed ([index-files.md](index-files.md) § "Naming the first missing
-step"), as here in a workspace where the cluster patches do not read:
+in one sentence: the pixel, and the last member tried with the stage it refused at
+and its reason:
 
 > Cannot create a track at (135.0, 6.0) in IMG_0042.jpg: every member refused;
 > the last, constellation, at constellation: no indexed keypoint sits within 30
-> px of the observation, out of 2352 in the image. The clusters member had no cluster
-> patches: ‹the error, which names the file›.
+> px of the observation, out of 2352 in the image
 
 Every member's refusal is one of the row's detail lines, `clusters refused at
 clusters: no cluster has a member within 16 px of the pixel` and so on in the
@@ -1531,17 +1529,16 @@ cache for the index files, which builds what is missing first, in the queue chos
 same way -- and
 every image's `.sift` path, which it then reads with core's `read_sift_files`,
 when every image has one, into the keypoints and descriptors guided matching
-reads. A
-source whose input is missing is skipped and named in core's report, not
-refused: a node that can have no index files and no `.sift` files still gets its own
-points and the far-field sweep. The grey
-images the far-field sweep and the layers sample, and the rays through the
-keypoints, are built on the worker for the run and dropped with it, since
-building them is a small part of a run. They are built from the pyramids the
-viewer's photograph cache hands back, which decodes only the photographs it
-does not already hold and keeps them for the next run. The options
-are core's defaults, the harness's, with the caller's `label` as the group
-label.
+reads. A run that cannot have both index files fails, as *Create Track Here*'s
+does. Where an image has no `.sift` file, as with another feature tool that
+extracted only some of them, or a file cannot be read, guided matching is
+skipped and named in core's report. The grey images the far-field sweep and the
+layers sample, and the rays through the keypoints, are built on the worker for
+the run and dropped with it, since building them is a small part of a run. They
+are built from the pyramids the viewer's photograph cache hands back, which
+decodes only the photographs it does not already hold and keeps them for the
+next run. The options are core's defaults, the harness's, with the caller's
+`label` as the group label.
 
 **What lands is one version.** Every track in core's `bench_order()` -- the
 usable ones, best-ranked layer first and within a layer nearest the pixel first,
@@ -1591,14 +1588,9 @@ selection after the row, as a commit selects the point it wrote, so Track View
 opens on it.
 
 **A find with nothing usable pushes no version** and writes one row saying so,
-with the sources that were skipped for want of their input, and why there was no index
-file where there was none ([index-files.md](index-files.md) § "Naming the first missing
-step"):
+with guided matching where it was skipped:
 
-> Found no nearby tracks at (2.0, 125.0) in image_0.jpg; skipped clusters (no
-> clusters), guided (no descriptors), constellation (no SIFT index). There was no SIFT
-> index: the workspace cannot be written. There were no cluster patches: the workspace
-> cannot be written.
+> Found no nearby tracks at (2.0, 125.0) in image_0.jpg; skipped guided (no descriptors)
 
 A run core refuses (a pixel that is not a place on the photograph, inputs that
 do not match the reconstruction) is one failed row in core's words.
@@ -2345,17 +2337,18 @@ over that plane rebuilt in the viewer (core's is private to its own tests):
 pinhole cameras over a textured plane, a grid of points every camera sees at
 its exact projection, less the middle one, and a bitmap column. At the middle's
 pixel the run is two versions, a `Bench` row then the commit's `Edit` row and a
-`Selection`; it creates one point, the transfer member builds it (the demo node
-has no index files), the item is focused and seated on the point, and one undo
-takes the point back and leaves the track on the bench. At a pixel further from
-every point than any member looks, nothing is pushed, one failed row gives the
-last member's stage and reason and why there was neither index file, and its
-detail lines carry each member's refusal. Over a node with both index files the
-decode has the first half of the bar, and with the index missing the build of it has
-three quarters and the decode half of the rest; cluster patches that do not read are
-warned of and do not end the run. The greyed states are the
-unposed image, the `sift_files` node and the busy node, and a pixel off the
-photograph is refused with no task.The panel's side is in
+`Selection`; it creates one point, the transfer member builds it (the node's index files
+hold nothing near the pixel), the item is focused and seated on the point, and
+one undo takes the point back and leaves the track on the bench. At a pixel
+further from every point than any member looks, nothing is pushed, one failed
+row gives the last member's stage and reason, and its detail lines carry each
+member's refusal. Over a node with both index files the decode has the first
+half of the bar, and with the index missing the build of it has three quarters
+and the decode half of the rest. What a run does that cannot have a file is
+tested with the other steps that read them ([index-files.md](index-files.md) §
+"Testing"). The greyed states are the unposed image, the `sift_files` node and
+the busy node, and a pixel off the photograph is refused with no task. The
+panel's side is in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs):
 the entry is drawn first, directly above *Edit on Bench*, with its shortcut
 beside it and in the same place when greyed; a Control+Shift click on a feature

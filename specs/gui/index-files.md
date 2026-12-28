@@ -100,22 +100,34 @@ node's rows look for what it built.
   and `create_track_at_pixel` on the wire) reads both: the cluster patches for
   the track-at-pixel cascade's clusters member, and the SIFT index, with every
   image's `.sift` keypoints, for its constellation member
-  ([bench.md](bench.md) § "Create Track Here"). It goes on without a file that could
-  not be built, because its transfer and sweep members read neither: the
-  member that would have read it refuses, and when every member refuses, the refusal
-  says why each file was missing (§ "Naming the first missing step"). A file that is
-  damaged, or whose build fails, is missing for the run too, and is a warning in the
-  run's row.
+  ([bench.md](bench.md) § "Create Track Here"). It **needs** both, also where a member
+  that reads neither would have built the track, so that what a run answers does not
+  depend on whether the files could be had. Where it cannot have one it fails with the
+  reason and pushes no version.
 - **Find Nearby Tracks** ([bench.md](bench.md)) reads both in the same way, the cluster
   patches for its clusters source and the SIFT index for its constellation source, and
-  goes on without a source whose file it could not get. A find with nothing usable says
-  why in its row.
+  needs both in the same way.
 - **Resect Image** (the image menu's entry, and `resect_camera_image` on the
   wire) reads the cluster patches, whose clusters it uses beside the tracks as
   correspondences, each cluster as a track of its own
   ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file, and fails with
   the reason where it cannot get one. The SIFT index is not read where the cluster patches
   are there.
+
+**When a step cannot have a file.** The run fails for each of these reasons, before it
+reads a photograph for its own work, and its row names what is missing:
+
+- No image has a `.sift` file and none can be extracted (§ "Naming the first missing
+  step"). Nothing is decoded and nothing is written.
+- A `.sift` file, the index or the cluster patches are there and do not read. The error
+  names the file.
+- A build failed, as over a photograph that is missing or cannot be decoded.
+- The SIFT index cannot be written in the workspace.
+- The cluster patches cannot be written there, for *Create Track Here* and *Find Nearby
+  Tracks*. *Resect Image* uses the ones that it has just made, with a warning.
+
+Images left out of the index, as those without a file of another feature tool are, are a
+warning and no failure where other images have one.
 
 The workspace cache keeps the `.matches` that a step read for the next one.
 
@@ -165,9 +177,8 @@ A file that is there and does not read is not a third state: the node reads `non
 for it, one failed Action Log row names the file and what the reader
 said about it, and the row's hover says the same:
 *"Cannot look for the cluster patches of ‹label›: ‹why›"*. No step replaces such a file.
-*Resect Image* and the descriptor search fail, naming it, and the others go on without it,
-with a warning that names it, until a person deletes the file. The next step that reads
-one then builds it.
+Every step that reads it fails, naming it, until a person deletes the file. The next step
+that reads one then builds it.
 
 ## Building them
 
@@ -319,24 +330,25 @@ and the run could extract none, what it says ends on the reason and what a perso
   not there, which comes before the tool, and the version 1 sentence of § "Switching the
   SIFT extraction".
 
-The descriptor search and *Resect Image* fail with it, and so does *Expand All Track Views*
+The four steps of § "What reads them" fail with it, and so does *Expand All Track Views*
 with its SIFT index source on, for a node of another feature tool
-([edits/expand-all-track-views.md](edits/expand-all-track-views.md)). *Create Track Here*'s
-refusal when every member refuses and *Find Nearby Tracks*' row when it found nothing usable
-end on it, since both go on without the files.
+([edits/expand-all-track-views.md](edits/expand-all-track-views.md)).
 
-In front of it, those two say why the run had no file, for each one it went without:
+In front of it, the descriptor search, *Create Track Here* and *Find Nearby Tracks* say
+which file the workspace does not have and why, naming the index, the first of the two,
+where it has neither:
 
-| Why | Of the index | Of the cluster patches |
-|-----|--------------|------------------------|
-| no image has a `.sift` file | *"no image has SIFT features to index"* | *"no image has SIFT features to make them from"* |
-| the workspace cannot be written | *"the workspace cannot be written"* | the same |
-| a file does not read, or a build failed | the error, which names the file | the same |
+| Why | The sentence |
+|-----|--------------|
+| no image has a `.sift` file | *"the workspace has no SIFT index of these images: no image has SIFT features to index."*, and what a person can do |
+| the index cannot be written | *"the workspace has no SIFT index of these images: the workspace cannot be written."* |
+| the cluster patches cannot be written | *"the workspace has no cluster patches of these images: the workspace cannot be written."* |
+| a file does not read, or a build failed | the error, which names the file |
 
-A find that found nothing over a node of another feature tool ends, for example:
+A find over a node of another feature tool fails with, for example:
 
-> There was no SIFT index: no image has SIFT features to index. There were no cluster
-> patches: no image has SIFT features to make them from. No image has a .sift file of the
+> Cannot find nearby tracks in image_0.jpg: the workspace has no SIFT index of these
+> images: no image has SIFT features to index. No image has a .sift file of the
 > feature tool 'colmap', which the reconstruction records, and only sfmtool's features are
 > extracted here. Extract them with that tool, as `sfm sift --extract` does in a workspace
 > that names it, or use Switch SIFT Extraction to sfmtool in SfM Explorer.
@@ -380,24 +392,18 @@ pub(crate) struct IndexFilesRequest { /* … */ }
 
 impl IndexFilesRequest {
     pub(crate) fn recon(&self) -> &SfmrReconstruction;
-    /// For a step that needs the index: the task's end where there is none.
+    /// The index, or the task's end where the run cannot have it.
     pub(crate) fn sift_index_and_rest<'p>(&self, progress: &Progress<'p>)
         -> Result<(OpenSiftIndex, Progress<'p>), Box<Finished>>;
-    /// For a step that can do without either file. Only a cancel ends it.
+    /// Both files, or the task's end where the run cannot have one of them.
     pub(crate) fn both_and_rest<'p>(&self, progress: &Progress<'p>)
         -> Result<(IndexFiles, Progress<'p>), Box<Finished>>;
 }
 
-/// Each file, or why the run goes without it.
+/// The files of one run of a step that reads both.
 pub(crate) struct IndexFiles {
-    pub(crate) sift_index: Result<OpenSiftIndex, String>,
-    pub(crate) clusters: Result<MatchesClusters, String>,
-    pub(crate) remedy: Option<String>,
-}
-
-impl IndexFiles {
-    /// The sentences of the files it went without, or `None` when it had both.
-    pub(crate) fn note(&self, no_index: &str, no_patches: &str) -> Option<String>;
+    pub(crate) sift_index: OpenSiftIndex,
+    pub(crate) clusters: MatchesClusters,
 }
 
 impl AppState {
@@ -419,9 +425,9 @@ impl AppState {
 ```
 
 **`both_and_rest` asks for the cluster patches first.** Their build makes the index too and
-divides the bar between the two. Where it came to nothing to index, or to a workspace that
-cannot be written, there is no index either, and the run does not try to build one a second
-time. The step asks before it reads its photographs, so they are not held through a build.
+divides the bar between the two. The cache answers cluster patches that it made and could
+not write, so `both_and_rest` looks for their file afterwards. The step asks before it
+reads its photographs, so they are not held through a build.
 
 The switch is in [sift_files.rs](../../crates/sfm-explorer/src/sift_files.rs), and its name
 is core's, `sfmtool_core::workspace::cache::SWITCH_SIFT_EXTRACTION`, because the cache's
@@ -508,7 +514,7 @@ photograph per image.
   changed, each beside the first one; fractions in both halves under the phases of each;
   a cancel in the cluster half keeping the index it wrote and writing no cluster
   patches; the photographs read once through the viewer's cache; and a photograph that is
-  missing, too large or not decodable leaving no cluster patches and named.
+  missing, too large or not decodable ending the run, named, with the index kept.
 - **What a run says that found no features:** the feature tool and both ways on, the tool
   alone over feature indexes, the workspace directory that is not there, and version 1
   settings.
@@ -519,8 +525,10 @@ photograph per image.
   where the index, the cluster patches or one `.sift` file is missing and the fast one
   otherwise, and keeping it; a file that comes back while the task waits built by nobody,
   and one that goes built in the fast queue; a cancel during the extraction leaving no
-  index file; and, in a workspace that cannot be written, the search failing with the reason
-  and the other two going on and naming it.
+  index file; and each step failing, with the reason, one failed row and no version, over
+  a node of another feature tool with no features, in a workspace where the index cannot
+  be written, and over an index that does not read, the two that read the cluster patches
+  also over cluster patches that do not read or cannot be written.
 
 What the readers find is tested with their own steps. The rows are tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs), and the wire
