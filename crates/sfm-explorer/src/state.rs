@@ -22,7 +22,7 @@ use sfmtool_core::camera::image::ImageU8Pyramid;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::progress_note;
-use sfmtool_core::SfmrReconstruction;
+use sfmtool_core::{ReconstructionError, SfmrReconstruction};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1145,6 +1145,11 @@ pub(crate) struct CachedSiftFeatures {
     /// caller that wants every keypoint asks for `usize::MAX` and is answered
     /// from the cache on its second call.
     pub(crate) read_count: usize,
+    /// The stamp of a `.sift` file that is not the one the reconstruction was
+    /// built from, or `None` for an entry that holds features. Such an entry
+    /// holds none and answers no request; while the file keeps this stamp, it is
+    /// neither opened nor warned of again.
+    pub(crate) other_extraction: photograph_requests::FileStamp,
 }
 
 impl AppState {
@@ -2216,6 +2221,23 @@ impl Default for AppState {
     }
 }
 
+/// Why [`ensure_sift_cached`] has just given nothing for `image`, which is
+/// called `name`.
+pub(crate) fn no_sift_features(
+    cache: &HashMap<ImageRef, CachedSiftFeatures>,
+    image: ImageRef,
+    name: &str,
+) -> String {
+    if cache
+        .get(&image)
+        .is_some_and(|c| c.other_extraction.is_some())
+    {
+        format!("The .sift file of {name} is not the one the reconstruction was built from.")
+    } else {
+        format!("No .sift file could be read for {name}.")
+    }
+}
+
 /// Get cached SIFT features for an image, loading from disk if needed.
 ///
 /// This is a free function (not a method on `AppState`) so the caller can borrow
@@ -2224,6 +2246,12 @@ impl Default for AppState {
 ///
 /// Reads up to `read_count` features from the `.sift` file. If a cached entry
 /// exists with at least `read_count` features, returns it directly.
+///
+/// `None` when the file cannot be read, and when it is not the one the
+/// reconstruction was built from ([`SfmrReconstruction::checked_sift_path`]),
+/// whose features are not the ones the tracks index. The second is kept as an
+/// entry with no features, so the frames that follow ask only for the file's
+/// stamp until it changes.
 ///
 /// `progress` names the read, and only the read: the `sift cache` phase opens
 /// below the cache test and is cancelled when the read fails, so neither a hit
@@ -2243,14 +2271,49 @@ pub(crate) fn ensure_sift_cached<'a>(
     // Check if we already have enough features cached
     if cache
         .get(&image)
-        .is_some_and(|c| c.read_count >= read_count)
+        .is_some_and(|c| c.other_extraction.is_none() && c.read_count >= read_count)
     {
         return cache.get(&image);
     }
 
+    // Taken before the file is opened, so a file replaced while it is being
+    // checked has another stamp and is asked again.
+    let stamp = photograph_requests::file_stamp(&recon.sift_path_for_image(image_idx));
+    let refused = cache.get(&image).and_then(|c| c.other_extraction);
+    if refused.is_some() {
+        if refused == stamp {
+            return None;
+        }
+        // The file is gone or has been replaced, so its refusal no longer says
+        // why there are no features.
+        cache.remove(&image);
+    }
+
     // Load from disk
     let mut phase = progress.phase("sift cache");
-    let sift_path = recon.sift_path_for_image(image_idx);
+    let sift_path = match recon.checked_sift_path(image_idx) {
+        Ok(path) => path,
+        Err(e) => {
+            log::warn!("{e}");
+            phase.cancel();
+            let is_other = matches!(
+                &e,
+                ReconstructionError::SiftRead { source, .. } if source.is_other_extraction()
+            );
+            if is_other && stamp.is_some() {
+                cache.insert(
+                    image,
+                    CachedSiftFeatures {
+                        positions_xy: Vec::new(),
+                        affine_shapes: Vec::new(),
+                        read_count: 0,
+                        other_extraction: stamp,
+                    },
+                );
+            }
+            return None;
+        }
+    };
     // The read stops when the frame's `Progress` is cancelled; the phase is
     // what it reports.
     let sift_data =
@@ -2300,6 +2363,7 @@ pub(crate) fn ensure_sift_cached<'a>(
             // it has, so a later request for as much is answered from here
             // rather than reopening a file that cannot say more.
             read_count: read_count.max(n),
+            other_extraction: None,
         },
     );
     cache.get(&image)

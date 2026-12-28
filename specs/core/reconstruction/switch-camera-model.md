@@ -318,7 +318,9 @@ and after the switch; for a point at infinity it is the bearing's angle.
 Each row's pixel is its inline keypoint where the value carries the column, and
 otherwise the position the image's `.sift` file holds at the row's feature
 index, each file read once. A value with neither is refused
-(`Observations`), since the comparison is the point of the report.
+(`Observations`), as is one whose file is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+since the comparison is the point of the report.
 
 ### The fit's largest angle
 
@@ -413,7 +415,8 @@ those can be read, each as a radius from the principal point and an incidence
 angle under the **switched** camera, the model whose spline domain the fit just
 placed. It is reported beside that domain so a person can see how far out the
 photographs reach; the domain itself still defaults to the far image corner. A
-`.sift` file that cannot be read leaves the detected keypoint empty and does not
+`.sift` file that cannot be read, or is not the one the reconstruction was
+built from, leaves the detected keypoint empty and does not
 refuse the switch.
 
 `SwitchCameraModelOptions::outermost_keypoint` is on by default. Off, each

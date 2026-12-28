@@ -929,8 +929,8 @@ for each error variant, whichever format it came from. That covers the
 `bench.NearbyTrackSources`. Each format crate's error enum has the same
 shared variants, and
 [`format_errors.rs`](../crates/sfmtool-py/src/format_errors.rs) maps them, with
-the variants one format adds, such as `.sift`'s `InvalidMetadata` and the
-`VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`; the
+the variants one format adds, such as `.sift`'s `InvalidMetadata` and
+`OtherExtraction` and the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`; the
 `.kdf` bindings map the variants only `.kdf` has in
 [`fileio/kdf.rs`](../crates/sfmtool-py/src/fileio/kdf.rs) and hand the
 shared ones to the same table. `.sift`'s `InFile`, which adds the path of the
@@ -941,7 +941,7 @@ who is at fault:
 |-------|---------------------|------------|
 | A filesystem call failed (`Io`, `IoPath`) | `OSError`, as the subclass for its kind: `FileNotFoundError` for a missing file, `PermissionError`, `FileExistsError`, `NotADirectoryError`, … | the same |
 | The ZIP container or a JSON entry could not be parsed or written (`Zip`, `Json`) | `OSError` | `OSError` |
-| The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata`, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
+| The data breaks a rule of the format (`InvalidFormat`, `ShapeMismatch`, `.sift`'s `InvalidMetadata` and its `OtherExtraction`, for a file that is not the one a reconstruction was built from, the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`, `.kdf`'s `Integrity`) | `OSError`: the file is damaged | `ValueError`: the caller's data cannot be stored |
 | The call asks for something the data cannot give, or passes an option out of range (`.kdf`'s `InvalidQuery`, `InvalidOptions` and `ScalarType`) | `ValueError` | `ValueError` |
 | The call stopped because its `Progress` was cancelled (the `Cancelled` of `.sift` and `.sfmr`) | `InterruptedError` | `InterruptedError` |
 

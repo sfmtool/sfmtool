@@ -74,7 +74,9 @@ pub struct OutermostKeypoints {
 /// use the camera: the inline keypoint where the value carries one, otherwise the
 /// feature its `.sift` file holds, which needs `read_sift_files`. **Detected** is
 /// over every feature of those images' `.sift` files, read when
-/// `read_sift_files` is set; an image whose file cannot be read is skipped and
+/// `read_sift_files` is set; an image whose file cannot be read, or is not the one
+/// the reconstruction was built from
+/// ([`SfmrReconstruction::checked_sift_path`]), is skipped and
 /// not counted in `detected_images`, so a value that sits beside no `.sift`
 /// files reports `detected: None` rather than failing. A camera index past the image
 /// set's cameras is ignored.
@@ -143,7 +145,7 @@ pub fn outermost_keypoints(
         let entry = &mut out[slot];
         entry.images += 1;
         let positions = if read_sift_files {
-            sfmtool_sift_format::read_sift_positions(&recon.sift_path_for_image(i), usize::MAX).ok()
+            recon.read_sift_positions(i, usize::MAX).ok()
         } else {
             None
         };

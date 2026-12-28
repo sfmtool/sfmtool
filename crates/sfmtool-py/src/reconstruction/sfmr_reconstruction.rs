@@ -2449,7 +2449,8 @@ impl PySfmrReconstruction {
     ///
     /// Raises:
     ///     ValueError: ``sigma_px`` is not finite and positive.
-    ///     IOError: A ``.sift`` file could not be read.
+    ///     IOError: A ``.sift`` file could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (sigma_px=None, *, progress=None))]
     fn classify_points_at_infinity(
@@ -2510,7 +2511,8 @@ impl PySfmrReconstruction {
     ///     with no repeat observation is returned unchanged.
     ///
     /// Raises:
-    ///     OSError: A ``.sift`` file could not be read.
+    ///     OSError: A ``.sift`` file could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
     ///     or ``progress``'s ``on_event`` raised while the call ran, which
     ///     stops it.
@@ -2647,7 +2649,8 @@ impl PySfmrReconstruction {
     ///         ``on_event`` raises, stops it and is raised from it.
     ///
     /// Raises:
-    ///     OSError: A ``.sift`` file the pixels come from could not be read.
+    ///     OSError: A ``.sift`` file the pixels come from could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (*, progress = None))]
     fn reprojection_noise_px(
@@ -2679,7 +2682,8 @@ impl PySfmrReconstruction {
     ///     reconstruction's cameras.
     ///
     /// Raises:
-    ///     OSError: A ``.sift`` file the pixels come from could not be read.
+    ///     OSError: A ``.sift`` file the pixels come from could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (*, progress = None))]
     fn reprojection_noise(
@@ -2743,7 +2747,8 @@ impl PySfmrReconstruction {
     ///     ValueError: ``sigma_px`` is not finite and positive, or is not given
     ///         and the reconstruction has no observation of a finite point; or
     ///         ``fit`` is true and ``soft_l1_scale`` is not finite and positive.
-    ///     IOError: A ``.sift`` file could not be read.
+    ///     IOError: A ``.sift`` file could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (
         point_indexes=None,
@@ -2842,7 +2847,8 @@ impl PySfmrReconstruction {
     ///     ValueError: The reconstruction's arrays disagree with each other,
     ///         such as ``observation_counts`` that do not give each point its
     ///         own observations.
-    ///     OSError: A ``.sift`` file the pixels come from cannot be read.
+    ///     OSError: A ``.sift`` file the pixels come from cannot be read or is not
+    ///         the one the reconstruction was built from.
     ///     InterruptedError: ``progress`` was cancelled.
     #[pyo3(signature = (point_index, noise_px=1.0, *, progress=None))]
     fn inspect_point(
@@ -3327,5 +3333,8 @@ fn reconstruction_err(e: sfmtool_core::reconstruction::ReconstructionError) -> P
             pyo3::exceptions::PyOSError::new_err(message)
         }
         ReconstructionError::Unsupported(_) => PyValueError::new_err(message),
+        ReconstructionError::ImageIndexOutOfRange { .. } => {
+            pyo3::exceptions::PyIndexError::new_err(message)
+        }
     }
 }

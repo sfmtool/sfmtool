@@ -18,8 +18,6 @@
 //! the current camera with the image's adjustment applied, and the proposed
 //! camera with what the proposal's drops leave of the same adjustment.
 
-use std::path::Path;
-
 use sfmtool_core::camera::report::off_axis_angle_deg;
 use sfmtool_core::reconstruction::outermost_keypoint::KeypointReach;
 use sfmtool_core::reconstruction::ImageSet;
@@ -63,25 +61,25 @@ pub(crate) struct ObservationReprojection {
 /// each measured through its own image's intrinsics. An
 /// observation's keypoint is the value's inline one where it carries the
 /// column, and otherwise the feature the image's `.sift` file holds. An
-/// observation whose file cannot be read, or whose keypoint is not finite, is
-/// left out.
+/// observation whose keypoint is not finite, or is in a file that cannot be read
+/// or is not the one the reconstruction was built from, is left out.
 pub(crate) fn read_camera_keypoints(
     base: &SfmrReconstruction,
     value: &SfmrReconstruction,
     camera: usize,
 ) -> (KeypointExtent, Vec<ObservedKeypoint>) {
-    read_camera_keypoints_with(base, value, camera, |path| {
-        sfmtool_sift_format::read_sift_positions(path, usize::MAX).ok()
+    read_camera_keypoints_with(base, value, camera, |image| {
+        base.read_sift_positions(image, usize::MAX).ok()
     })
 }
 
-/// [`read_camera_keypoints`] with the `.sift` read given, so a test can count
-/// the reads.
+/// [`read_camera_keypoints`] with the read of an image's `.sift` file given, so
+/// a test can count the reads.
 pub(super) fn read_camera_keypoints_with(
     base: &SfmrReconstruction,
     value: &SfmrReconstruction,
     camera: usize,
-    mut read: impl FnMut(&Path) -> Option<Vec<[f32; 2]>>,
+    mut read: impl FnMut(usize) -> Option<Vec<[f32; 2]>>,
 ) -> (KeypointExtent, Vec<ObservedKeypoint>) {
     let mut extent = KeypointExtent::default();
     let mut out = Vec::new();
@@ -98,7 +96,7 @@ pub(super) fn read_camera_keypoints_with(
         }
         let lens = image_set.image_intrinsics(image);
         let lens: &CameraIntrinsics = &lens;
-        let positions = read(&base.sift_path_for_image(image));
+        let positions = read(image);
         let feature = |positions: &Option<Vec<[f32; 2]>>, index: u32| {
             positions
                 .as_ref()

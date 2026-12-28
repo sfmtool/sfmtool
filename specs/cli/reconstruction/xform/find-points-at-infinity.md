@@ -250,7 +250,8 @@ and positive, and a `min_views` under 2, since a track needs two images;
 `find_points_at_infinity` checks them first, before it reads anything, and
 returns them as `PointOrBearingError::Discovery`. A `sigma_px` that is not
 finite and positive is `InvalidNoiseLevel`, and an `embedded_patches`
-reconstruction (no `.sift` files to search), an unreadable `.sift` file or a
+reconstruction (no `.sift` files to search), a `.sift` file that cannot be read
+or is not [the one the reconstruction was built from](../../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only), or a
 cancelled `progress` is `Reconstruction`. `progress` receives the phases
 `measuring noise`, when `sigma_px` is `None`, with the `read pixels` and
 `residuals` phases of `reprojection_noise` inside it (with counts of the

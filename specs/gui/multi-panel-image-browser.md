@@ -155,7 +155,10 @@ This derived set drives the cross-panel highlighting described below.
     corresponding to the selected point's observation is highlighted on the image. The
     feature index comes from `TrackObservation::feature_index` for the observation where
     `image_index` matches `selected_image`. The keypoint location (x, y, scale,
-    orientation) is read from the `.sift` file for that image.
+    orientation) is read from the `.sift` file for that image. A file that is not
+    [the one the reconstruction was built from](../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+    gives no features and a warning in the log, as a missing one does; it is
+    opened again only once its length or modification time changes.
   - If the selected image is not in the track set, no feature highlighting is shown.
 
 **Selection input**:

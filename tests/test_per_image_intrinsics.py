@@ -19,7 +19,7 @@ from click.testing import CliRunner
 from sfmtool.cli import main
 from sfmtool.reconstruction import SfmrReconstruction
 
-from .conftest import KERRY_PARK_GROUND_TRUTH
+from .conftest import KERRY_PARK_GROUND_TRUTH, built_from_sift_files_on_disk
 
 BOTH = ["focal", "principal_point"]
 # Image 2's adjustment: a focal 1.5% longer, and the principal point moved by
@@ -323,7 +323,7 @@ class TestUndistort:
         # Image 2 retaken with the adjustment, and a reconstruction that says
         # so: its undistortion should be the plain image's.
         camera, _ = _retake_with_adjustment(plain, 2)
-        recon = _adjusted(plain)
+        recon = built_from_sift_files_on_disk(_adjusted(plain))
         out = _undistort(recon, tmp_path / "adjusted")
 
         assert out.cameras == plain_out.cameras

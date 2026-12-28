@@ -909,6 +909,7 @@ fn write_demo_sift(recon: &mut SfmrReconstruction) -> (Vec<f64>, tempfile::TempD
         )
         .unwrap();
     }
+    recon.record_sift_content_hashes();
 
     // Per-observation scale in track order, matching what `from_reconstruction`
     // resolves through feature_index → image `.sift`.

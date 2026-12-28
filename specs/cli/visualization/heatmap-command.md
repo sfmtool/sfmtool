@@ -5,9 +5,14 @@
 Visualizes reconstruction quality metrics as colored overlays on images. Each observed feature
 is drawn as a colored circle, with color encoding the metric value.
 
-The feature positions are read from each image's `.sift` file, so the input is a
-`sift_files` reconstruction. One whose features are embedded patches has no
-feature indexes into those files, and the command fails with an error saying so.
+The feature positions are the keypoints the reconstruction holds inline, so the
+`.sift` files are not read, and an `embedded_patches` reconstruction is drawn
+like a `sift_files` one. Only a `sift_files` reconstruction without inline
+keypoints, loaded from an older file whose `.sift` files could not supply them,
+has them read from each image's `.sift` file. A file that is then missing, or is
+not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+is an error that names it, before any overlay is written.
 
 ## Command Syntax
 

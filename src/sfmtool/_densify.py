@@ -24,7 +24,7 @@ from ._sfmtool.analysis import (
     build_covisibility_pairs,
     build_frustum_intersection_pairs,
 )
-from .sift.file import get_sift_path_from_recon
+from .sift.file import checked_sift_paths
 from ._workspace import require_version_2_workspace
 from .fileio import SiftFile
 from ._sfmtool.reconstruction import SfmrReconstruction
@@ -200,14 +200,20 @@ def triangulate_new_tracks(
     workspace_dir: Path,
     temp_dir: Path,
     recon: SfmrReconstruction,
+    sift_paths: list[Path],
     ba_options: dict | None = None,
     filter_max_reproj_error: float = 4.0,
     filter_min_track_length: int = 3,
     filter_min_tri_angle: float = 1.5,
     filter_isolated_median_ratio: float = 2.0,
 ) -> pycolmap.Reconstruction:
-    """Build tracks from new matches and triangulate using known camera poses."""
+    """Build tracks from new matches and triangulate using known camera poses.
+
+    ``sift_paths`` holds the ``.sift`` file of each image of ``recon``, in image
+    order, which the matches index."""
     from .colmap.io import save_colmap_binary
+
+    sift_path_by_name = dict(zip(recon.image_names, sift_paths))
 
     # Step 1: Export reconstruction to COLMAP binary format. This is the entry
     # of an in-pipeline pycolmap round trip, so use the S-only export (D3): the
@@ -248,9 +254,7 @@ def triangulate_new_tracks(
         for img_id, img in reconstruction.images.items():
             db.write_image(img, use_image_id=True)
 
-            sift_path = get_sift_path_from_recon(recon, img.name)
-
-            with SiftFile(sift_path) as reader:
+            with SiftFile(sift_path_by_name[img.name]) as reader:
                 keypoints = reader.read_positions(count=max_features)
                 descriptors = reader.read_descriptors(count=max_features)
 
@@ -609,13 +613,12 @@ def densify_reconstruction(
             "through pycolmap, which has no per-image intrinsics: it would solve "
             "one camera per image, each with its own lens distortion."
         )
-    image_names = recon.image_names
     quaternions = recon.quaternions_wxyz
     translations = recon.translations
     workspace_dir = Path(recon.workspace_dir)
     # The .sift files the reconstruction's feature indexes refer to, in the
-    # feature folder it records.
-    sift_paths = [get_sift_path_from_recon(recon, name) for name in image_names]
+    # feature folder it records, checked to be the ones it was built from.
+    sift_paths = checked_sift_paths(recon)
 
     image_cameras = [
         colmap_camera_from_intrinsics(recon.image_intrinsics(i))
@@ -727,6 +730,7 @@ def densify_reconstruction(
             workspace_dir=workspace_dir,
             temp_dir=Path(temp_dir),
             recon=recon,
+            sift_paths=sift_paths,
             ba_options=ba_options,
             filter_max_reproj_error=filter_max_reproj_error,
             filter_min_track_length=filter_min_track_length,

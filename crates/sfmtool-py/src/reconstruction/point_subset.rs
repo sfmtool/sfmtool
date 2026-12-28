@@ -354,7 +354,8 @@ impl PySfmrReconstruction {
     /// Raises:
     ///     ValueError: A mask has the wrong length or keeps a point with none
     ///         of its observations.
-    ///     OSError: A ``.sift`` file could not be read.
+    ///     OSError: A ``.sift`` file could not be read or is not
+    ///         the one the reconstruction was built from.
     ///     The exception a signal handler (``KeyboardInterrupt`` for Ctrl+C)
     ///     or ``progress``'s ``on_event`` raised while the call ran, which
     ///     stops it.

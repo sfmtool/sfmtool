@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 __all__ = [
     "checked_sift_path",
     "checked_sift_path_from_recon",
+    "checked_sift_paths",
     "get_sift_path_for_image",
     "get_sift_path_from_recon",
     "get_used_features_from_reconstruction",
@@ -204,6 +205,25 @@ def checked_sift_path(
     return sift_path
 
 
+def checked_sift_paths(recon: "SfmrReconstruction") -> list[Path]:
+    """:func:`checked_sift_path_from_recon` for every image, in image order."""
+    hashes = _sift_content_hashes(recon)
+    return [
+        checked_sift_path(recon, name, content)
+        for name, content in zip(recon.image_names, hashes)
+    ]
+
+
+def _sift_content_hashes(recon: "SfmrReconstruction") -> list[bytes]:
+    hashes = recon.sift_content_hashes
+    if hashes is None:
+        raise ValueError(
+            f"A reconstruction whose features are {recon.feature_source} has no "
+            ".sift files"
+        )
+    return hashes
+
+
 def checked_sift_path_from_recon(recon: "SfmrReconstruction", image_index: int) -> Path:
     """:func:`get_sift_path_from_recon` for image ``image_index`` of a
     ``sift_files`` reconstruction, checked to be the file it was built from.
@@ -214,12 +234,7 @@ def checked_sift_path_from_recon(recon: "SfmrReconstruction", image_index: int) 
     ``ValueError`` when its content hash is not the one the reconstruction
     records, or when the reconstruction is ``embedded_patches`` and has none.
     """
-    hashes = recon.sift_content_hashes
-    if hashes is None:
-        raise ValueError(
-            f"A reconstruction whose features are {recon.feature_source} has no "
-            ".sift files"
-        )
+    hashes = _sift_content_hashes(recon)
     return checked_sift_path(recon, recon.image_names[image_index], hashes[image_index])
 
 

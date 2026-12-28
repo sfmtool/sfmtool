@@ -75,7 +75,8 @@ impl SfmrReconstruction {
     /// Errors with [`ReconstructionError::Unsupported`] if the reconstruction is
     /// already `embedded_patches` (no `.sift` to copy from) or the patch frame
     /// cannot be built, and with [`ReconstructionError::SiftRead`] if a `.sift`
-    /// file cannot be read or lacks a feature an observation references.
+    /// file cannot be read, is not the one the reconstruction was built from
+    /// or lacks a feature an observation references.
     ///
     /// # Example
     ///
@@ -166,8 +167,11 @@ impl SfmrReconstruction {
             // read is one call, so this is where a cancel can land.
             reading.check_cancel()?;
             let path = self.sift_path_for_image(i);
+            let (_, meta, content_hash) = read_sift_metadata(&path)
+                .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?;
+            self.check_sift_content(i, &content_hash)?;
             // The detections are needed only when the reconstruction states no
-            // coordinates of its own; the image hash below is read either way.
+            // coordinates of its own; the image hash is read either way.
             let positions = match inline_keypoints {
                 Some(_) => Vec::new(),
                 None => {
@@ -176,8 +180,6 @@ impl SfmrReconstruction {
                         .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?
                 }
             };
-            let (_, meta, _) = read_sift_metadata(&path)
-                .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?;
             let hash =
                 sfmtool_archive_io::parse_hash_bytes(&meta.image_file_xxh128).map_err(|e| {
                     ReconstructionError::sift_read(

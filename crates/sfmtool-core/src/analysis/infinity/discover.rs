@@ -682,6 +682,9 @@ impl SfmrReconstruction {
                         }
                         e => ReconstructionError::sift_read(sift_path.clone(), e),
                     })?;
+            // The new observations are named by feature index, as the tracked
+            // features left out below are.
+            self.check_sift_content(img_idx, &sift.content_hash)?;
 
             let n = sift.positions_xy.nrows();
             // World-rotation: ray_world = R^T * ray_cam, where R = world->cam

@@ -22,6 +22,8 @@ from sfmtool.fileio import read_sfmr, verify_sfmr, write_sfmr
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
 
+from .conftest import built_from_sift_files_on_disk
+
 CORRECTIONS = ["radial_bspline", "rolling_shutter"]
 # Image 2's radial correction, and image 3's rolling-shutter rates on rows, in
 # radians per short side of readout.
@@ -433,6 +435,7 @@ class TestUndistort:
         adjusted = recon.image_intrinsics(2)
         assert adjusted.rolling_shutter == ("ROWS", RATES)
         _retake(plain, 2, adjusted)
+        recon = built_from_sift_files_on_disk(recon)
         out = _undistort(recon, tmp_path / "corrected")
 
         assert out.cameras == plain_out.cameras

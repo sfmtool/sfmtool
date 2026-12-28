@@ -267,7 +267,8 @@ def _check_inputs(
     keypoints; when two cameras that took the same image vary different parameters per
     image or have different ``rolling_shutter_scanlines`` settings; or when
     some inputs have rig frames and others do not, or an input's rig frames do
-    not fit the reference's rigs (``_check_rigs``).
+    not fit the reference's rigs (``_check_rigs``); or when the inputs were
+    built from different ``.sift`` files of one image (``_check_sift_files``).
     Raises ``Version1WorkspaceError`` when the first input's workspace is
     version 1. Returns the merged cameras (``_merge_cameras``), which the rig
     check reads.
@@ -380,7 +381,30 @@ def _check_inputs(
     # from the .sift files in the first input's workspace, which must be
     # version 2.
     require_version_2_workspace(reconstructions[0].workspace_dir)
+    _check_sift_files(reconstructions, labels)
     return camera_merge
+
+
+def _check_sift_files(reconstructions, labels) -> None:
+    """Refuse inputs whose feature indexes name features of different files.
+
+    Observations are combined by image name and feature index, so every input
+    that has an image must record one content hash for its ``.sift`` file.
+    Raises ``ValueError`` naming the inputs and the image otherwise. The file on
+    disk is not read: the merge takes the keypoints from the inputs.
+    """
+    recorded: dict[str, tuple[str, bytes]] = {}
+    for label, recon in zip(labels, reconstructions):
+        for name, content in zip(recon.image_names, recon.sift_content_hashes):
+            first_label, first_content = recorded.setdefault(name, (label, content))
+            if content != first_content:
+                raise ValueError(
+                    f"{_capitalized(first_label)} and {label} were built from "
+                    f"different .sift files of {name}: the content hashes they "
+                    "record differ, so their feature indexes do not refer to the "
+                    "same features. Solve them from the same features to merge "
+                    "them."
+                )
 
 
 def _check_rigs(reconstructions, rig_frame_data, labels, camera_mapping) -> None:

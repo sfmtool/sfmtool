@@ -7,7 +7,7 @@ import numpy as np
 
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._sfmtool.fileio import read_sift_partial
-from ..sift.file import get_sift_path_from_recon
+from ..sift.file import checked_sift_path
 
 
 class RemoveShortTracksFilter:
@@ -207,16 +207,12 @@ class RemoveLargeFeaturesFilter:
         unique_images = np.unique(track_image_indexes)
 
         image_names = recon.image_names
+        content_hashes = recon.sift_content_hashes
 
         for img_idx in unique_images:
             img_idx = int(img_idx)
             image_name = image_names[img_idx]
-            sift_path = get_sift_path_from_recon(recon, image_name)
-
-            if not sift_path.exists():
-                raise FileNotFoundError(
-                    f"SIFT file not found: {sift_path} (image {img_idx}: {image_name})"
-                )
+            sift_path = checked_sift_path(recon, image_name, content_hashes[img_idx])
 
             # Read only enough features (up to the max feature index needed)
             mask = track_image_indexes == img_idx

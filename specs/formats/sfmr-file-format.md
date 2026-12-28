@@ -1647,9 +1647,25 @@ XXH128 hashes of feature file contents:
 - **Shape**: `(N,)` where N = image_count
 - **Data type**: `uint128` (16 bytes per hash, [most significant byte first](archive-container.md#entry-names-encode-shape-and-type))
 - **Format**: Hash of .sift file content
-- **Purpose**: Verifies feature data integrity
+- **Purpose**: Tells whether a `.sift` file is the one the reconstruction was
+  built from
 - **Presence**: present in `sift_files` files; **absent** in `embedded_patches`
   files.
+
+The feature indexes of the tracks are rows of the `.sift` files these hashes
+name. In another extraction of the same photograph they are other features. So
+a reader that looks a feature up by its index first compares the content hash
+stored in the `.sift` file with the image's entry here. A file with another
+hash is not the one the reconstruction was built from, and is treated as a
+missing one: a command that needs it stops with an error that names it, and a
+reader that can do without it leaves its features out. No value is exempt: an
+all-zero entry matches no file. In `sfmtool-core` the check is
+`SfmrReconstruction::checked_sift_path`
+([`reconstruction/data.rs`](../../crates/sfmtool-core/src/reconstruction/data.rs)),
+in Python `checked_sift_path`
+([`sift/file.py`](../../src/sfmtool/sift/file.py)). Each reads the file's
+stored hash and does not hash its content. A reader that takes the keypoints
+from `tracks/keypoints_xy` opens no `.sift` file.
 
 #### `images/image_file_hashes.{N}.uint128.zst` (embedded_patches only)
 

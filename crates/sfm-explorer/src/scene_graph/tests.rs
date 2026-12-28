@@ -2516,6 +2516,7 @@ fn closing_a_node_purges_its_caches_and_selection() {
                 positions_xy: vec![[0.0, 0.0]],
                 affine_shapes: vec![[[1.0, 0.0], [0.0, 1.0]]],
                 read_count: 1,
+                other_extraction: None,
             },
         );
     }

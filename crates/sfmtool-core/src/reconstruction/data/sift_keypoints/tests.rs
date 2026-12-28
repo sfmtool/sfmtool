@@ -8,6 +8,8 @@
 use ndarray::{Array2, Array3};
 use tempfile::TempDir;
 
+use sfmtool_sift_format::SiftError;
+
 use super::*;
 
 /// The demo reconstruction without its inline keypoints, with a `.sift` file
@@ -21,7 +23,6 @@ fn fixture(dir: &TempDir) -> SfmrReconstruction {
     recon.workspace_dir = dir.path().to_path_buf();
     recon.metadata.workspace.contents.feature_prefix_dir = "features".into();
 
-    let mut hashes = Vec::new();
     for image in 0..recon.image_set.images.len() {
         let count = recon.point_set.max_track_feature_index[image] as usize + 1;
         let mut positions = Array2::<f32>::zeros((count, 2));
@@ -56,16 +57,8 @@ fn fixture(dir: &TempDir) -> SfmrReconstruction {
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();
-        let (_, _, stored) = sfmtool_sift_format::read_sift_metadata(&path).unwrap();
-        hashes.push(parse_hash_bytes(&stored.content_xxh128).unwrap());
     }
-    if let ObservationSource::SiftFiles {
-        sift_content_hashes,
-        ..
-    } = &mut recon.point_set.observations
-    {
-        *sift_content_hashes = hashes;
-    }
+    recon.record_sift_content_hashes();
     recon
 }
 
@@ -151,18 +144,14 @@ fn an_unreadable_sift_is_named_once() {
 fn a_sift_from_another_extraction_leaves_the_column_absent() {
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
-    if let ObservationSource::SiftFiles {
-        sift_content_hashes,
-        ..
-    } = &mut recon.point_set.observations
-    {
-        sift_content_hashes[0] = [7; 16];
-    }
+    recon.reverse_sift_features(0);
+    let named = recon.sift_path_for_image(0).display().to_string();
 
     match recon.fill_keypoints_from_sift(&Progress::none()) {
         SiftKeypointFill::Unavailable { image, reason } => {
             assert_eq!(image, 0);
             assert!(reason.contains("content hash differs"), "{reason}");
+            assert_eq!(reason.matches(&named).count(), 1, "{reason}");
         }
         other => panic!("expected Unavailable, got {other:?}"),
     }

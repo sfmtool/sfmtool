@@ -273,7 +273,9 @@ The feature source determines where the affine shape comes from:
   reconstruction's workspace (resolved as
   `<workspace_dir>/<image_parent>/<feature_prefix_dir>/<name>.sift`), so the SIFT
   artifacts must still be present where the reconstruction was created. A missing
-  file raises `FileNotFoundError`.
+  file raises `FileNotFoundError`, and one that is not
+  [the one the reconstruction was built from](../../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+  `ValueError`.
 - **`embedded_patches`** — has no external `.sift` companion (and no per-observation
   feature-index column), so each observation's shape is derived by projecting the
   point's stored patch frame into the observing camera
@@ -803,7 +805,9 @@ to give `spline_domain=`.
 Works on both `sift_files` and `embedded_patches` reconstructions. The transform
 round-trips through COLMAP binary files, which need a 2D keypoint per
 observation: for a `sift_files` recon these are read from the workspace `.sift`
-files (indexed by each observation's feature index); for an `embedded_patches`
+files (indexed by each observation's feature index), each of which must be
+[the one the reconstruction was built from](../../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only);
+for an `embedded_patches`
 recon they are taken from the inline `keypoints_xy` (no `.sift` companion is
 required). An `embedded_patches` input is refined and written back in
 `embedded_patches` mode, with the per-observation keypoints and the per-point
@@ -1000,7 +1004,9 @@ detections. It runs none of the photometric steps of the
 
 It reads the `.sift` files (keypoints, image hashes, and the default
 `extent=feature_size` patch sizing), so they must still be present where the
-reconstruction was created. After this op the reconstruction is
+reconstruction was created, and each must be
+[the one the reconstruction was built from](../../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
+After this op the reconstruction is
 `embedded_patches`, so any later `.sift`-dependent operation in the same chain
 will fail. The optional value is a comma-separated `key=value` string
 (`normal`, `extent`, `extent_value`, `feature_reduce`, `pixel_reduce`,

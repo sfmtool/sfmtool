@@ -1278,6 +1278,21 @@ def seoul_bull_workspace_once(tmp_path_factory) -> Path:
     )
 
 
+def built_from_sift_files_on_disk(recon):
+    """``recon`` recording the content hashes of the ``.sift`` files now on
+    disk, for a test that rewrote some and keeps their feature order."""
+    from sfmtool.fileio import read_sift_metadata
+    from sfmtool.sift.file import get_sift_path_from_recon
+
+    hashes = [
+        read_sift_metadata(str(get_sift_path_from_recon(recon, name)))["content_hash"]
+        for name in recon.image_names
+    ]
+    return recon.clone_with_changes(
+        sift_content_hashes=[bytes.fromhex(h["content_xxh128"]) for h in hashes]
+    )
+
+
 @pytest.fixture
 def seoul_bull_workspace(seoul_bull_workspace_once: Path, tmp_path_factory) -> Path:
     """Per-test isolation of :func:`seoul_bull_workspace_once`'s whole workspace."""

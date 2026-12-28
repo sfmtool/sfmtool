@@ -110,7 +110,14 @@ pub(crate) fn as_sift_only(recon: &SfmrReconstruction, dir: &TempDir) -> SfmrRec
             },
             content_hash: sfmtool_sift_format::SiftContentHash::default(),
             positions_xy: positions,
-            affine_shapes: Array3::<f32>::zeros((count, 2, 2)),
+            // A scale of its own for each feature, for a patch sized from it.
+            affine_shapes: Array3::from_shape_fn((count, 2, 2), |(feature, r, c)| {
+                if r == c {
+                    2.0 + feature as f32
+                } else {
+                    0.0
+                }
+            }),
             descriptors: Array2::<u8>::zeros((count, 128)),
             thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
         };
@@ -119,6 +126,7 @@ pub(crate) fn as_sift_only(recon: &SfmrReconstruction, dir: &TempDir) -> SfmrRec
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();
     }
+    out.record_sift_content_hashes();
     out.point_set.keypoints_xy = None;
     out
 }

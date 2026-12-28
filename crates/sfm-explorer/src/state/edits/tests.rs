@@ -2103,6 +2103,7 @@ pub(crate) fn convertible_state(dir: &std::path::Path) -> (AppState, ReconId) {
             &positions,
         );
     }
+    crate::test_support::record_sift_content_hashes(&mut recon);
     let mut state = AppState::new();
     state.append_node(SceneNode::from_path(&dir.join("run_a.sfmr"), recon));
     let id = state.scene[0].id;
