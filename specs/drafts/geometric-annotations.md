@@ -14,7 +14,13 @@ surface that ends with nothing behind it, and a mark that says an apparent
 edge is only texture, are further types; whether an edge lies in one image or
 has an image per vertex; how a file says where there is no edge; what reads
 the edges in the first version; the editing steps and the viewer's part; and
-the format version the change takes. See each numbered section.
+the format version the change takes. See each numbered section. The
+maintainer has also given a direction whose details are all open: a vertex's
+image and pixel are read as a 3D position by a rule more liberal than a
+measurement endpoint's, which looks at the nearest keypoints in the image
+and extends their square or surface by a few texels
+(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). The file still
+stores pixels only.
 
 New. It would add a section to
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) and a third kind
@@ -398,8 +404,10 @@ squares of both reach across the line. The rule as it stands would give the
 near surface where a near square holds the pixel and the far one otherwise,
 vertex by vertex. A crease does not have this problem in depth, since both
 surfaces are at the same place there, though the two squares differ in
-normal. This draft therefore stores pixels only and proposes no 3D position
-for a vertex (§ "[Not in this draft](#not-in-this-draft)").
+normal. The file therefore stores pixels only, and a vertex's 3D position is
+a reading taken against the reconstruction as it stands, by a rule of its
+own that knows the edge's type
+(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)").
 
 ## 4. Saying where there is no edge
 
@@ -506,9 +514,10 @@ a measurement's is `measurement N`.
   sets a vertex's pixel, and a gesture adds a vertex at the pointer and
   removes one. Which gestures, by the interaction rules
   ([gui/interaction-rules.md](../gui/interaction-rules.md)), is open.
-- **The 3D view** draws nothing for an edge in the first version, because a
-  vertex has no 3D position (§ 3). A crease could be drawn there later
-  through the endpoint rule; a cliff could not without the choice of side.
+- **The 3D view** draws nothing for an edge until the reading of § 8 is
+  built, because a vertex has no 3D position without it. With it, an edge
+  could be drawn there through its vertices' positions, each marked where
+  it is extrapolated; a cliff still needs the choice of side (§ 2, § 8).
 - **Whether an edge needs a panel of its own.** Measurement View shows a
   measurement's endpoints, how each resolves, and the reconstruction's
   reading of the length. An edge has a type, a label and a list of pixels,
@@ -573,15 +582,250 @@ path of a command that does not ask for them.
 **Checked-in files** under `test-data/` hold no annotations and are not
 rewritten for this change.
 
+## 8. A vertex's 3D position
+
+**The maintainer's direction, its details open.** "For these vertexes, we'll
+likely need to be a bit more liberal about how we map the image-and-pixel
+data to a 3D position. Currently I believe we're very strict about that.
+We'll want to look at the nearest keypoint(s) on the image in question, and
+extend their square or surface by a few texels, extrapolating to get the 3D
+point." This section says how strict the existing rule is, why that does not
+suit a vertex on an edge, and what the more liberal reading would be. The
+file stores a vertex's image and pixel only (§ 1, § 3). The position is a
+reading taken against the reconstruction as it stands and taken again after
+every edit, as an endpoint's is.
+
+### How strict the endpoint rule is
+
+Checked against
+[core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
+and [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs):
+
+- **Only squares in the endpoint's own image, and only where one holds the
+  pixel.** The candidates are the observations in the endpoint's image; a
+  patch with no observation there is not one. An observation's square is its
+  point's patch slid onto the keypoint's ray, and the pixel's ray is met
+  with it as `(λ, s, t)`. The square holds the pixel where `λ > 0`,
+  `|s| ≤ 1` and `|t| ≤ 1`. The border is inside: a ray that meets the square
+  exactly on its edge is held. Any amount past the edge is outside, with no
+  tolerance, and the observation is then not a candidate at all.
+- **On a measured patch surface the ray is met with the surface, inside the
+  square only.** The ray is marched through the box `[−1, 1]²` by the range
+  of the surface's heights
+  ([core/reconstruction/patch-surface.md § "Marching a ray through the surface"](../core/reconstruction/patch-surface.md#marching-a-ray-through-the-surface)).
+  Out to the square's edge, across the half texel past the outermost texel
+  centres, the surface's height is the clamped one. An excluded texel is a
+  hole the ray passes through, and so is the half texel around it. A ray
+  that meets no included texel, or meets the surface at a texel whose
+  visibility bit the observation has at `0`, makes the observation no
+  candidate, and the rule does not fall back to the flat square. So past a
+  surface's included texels there is no position, inside the square as well
+  as outside it.
+- **Otherwise it refuses.** Where no square holds the pixel the answer is
+  `EndpointRefusal::NoCoveringSquare`, whose sentence names the remedy:
+  "use Create Track Here at the endpoint's pixel to build a track observed
+  there". The other refusals are an endpoint not placed, an image index
+  past the images, an image with no pose, a pixel outside the image or the
+  camera model's domain, a reconstruction with no patch frames, an image no
+  point is observed in, and squares that are all seen from behind.
+- **The position is on the point's own patch**, `X_p + s·u + t·v`, or
+  `X_p + s·u + t·v + h·e·n` on a measured surface, not on the pixel's ray,
+  so that an observation's reprojection residual does not enter it
+  (§ "[From the pixel to a texel](../core/reconstruction/measurement-endpoint.md#from-the-pixel-to-a-texel)").
+
+**Why that suits an endpoint.** Inside a square the pixel is, in that
+spec's words, "a known position `(s, t)` on that point's patch, a texel of
+every render of the patch", and the ranking reads the observation's stored
+readings, which were "taken on exactly the square the pixel was mapped
+through". A measurement's distance is compared with the reconstruction to
+set its scale and to check its distortion, so each endpoint has to be a
+place the reconstruction holds. Where it holds none, the remedy is to make
+one: a track observed at the pixel.
+
+**Why it does not suit a vertex on an edge.** An edge is drawn where a
+surface creases or ends, and that is where a patch laid on the surface
+ends too: a square that crossed a crease or a cliff would lie partly off
+its surface, and on a measured surface the texels past the edge are the
+ones excluded or not seen. A vertex on the edge is therefore typically at
+the border of the squares around it or just past it, which is where the
+endpoint rule changes from an answer to a refusal. The remedy does not
+carry over either: a track centred on a vertex has its square half on each
+side of the edge. No count of how often a drawn vertex falls outside every
+square is stated here, since none has been taken.
+
+### The proposed reading
+
+A second reading beside the endpoint's, for a vertex of an edge:
+
+1. Take the observations in the vertex's image, as the endpoint rule does.
+2. Where a square holds the pixel, on a place of the surface where it has
+   one, the answer is the endpoint rule's, and it is reported as not
+   extrapolated.
+3. Otherwise take the nearest observation or observations and extend each
+   one's square past its border, or its measured surface past its included
+   texels, by up to a few texels. The vertex's ray is met with the extended
+   plane or surface, which gives `(s, t)` with `|s|` or `|t|` over `1`, and
+   the position is that place on the point's own patch continued,
+   `X_p + s·u + t·v` with the surface's height where there is one, for the
+   reason the endpoint rule reads the point's own patch.
+4. Past the allowed extension the reading refuses, with a reason.
+
+For a flat square the extension is the patch's plane, and the system the
+endpoint rule already solves gives `(s, t)` for any pixel whose ray meets
+that plane in front of the camera; only the test on `|s|` and `|t|` changes.
+
+Each of the following is open.
+
+**How far, and in what unit.** "A few texels." A texel is `2 / R` of the
+square's width in `(s, t)`, `R` being the patch resolution.
+
+| Unit | What it means | Cost |
+|---|---|---|
+| Texels of the patch | the maintainer's wording; the same count on every patch of a reconstruction | a reconstruction that stores no bitmaps and no readings has no `R`: the endpoint code's own grid resolution falls back to `1` there, a texel then being the patch's whole width |
+| Patch half-extents | a share of the patch's size, the unit `(s, t)` is already in | none in code; `k` texels is `2k / R` half-extents, so the two are one setting where `R` is known |
+| Photograph pixels | how far the person's click is from the square as drawn | depends on the view: the same extension is more scene on a patch seen obliquely or from afar |
+
+Recommended: state the limit in the patch's own coordinates, as a setting
+of the reading, and give its default in texels where the reconstruction has
+a patch resolution. The plane is extrapolated in the patch's frame, so the
+error of the extrapolation grows with the distance in that frame and not
+with the distance in the photograph. The default's value is open; nothing
+measured sets it. Beyond the limit the reading refuses and reports the
+nearest observation and how far past its border the pixel is, so a caller
+can say how much further it would have had to reach.
+
+**What "nearest" is measured in, and whether one observation answers.**
+
+- *Photograph pixels from the keypoint* is the maintainer's wording and
+  needs only the keypoints. It prefers a small patch whose keypoint is
+  close over a large one whose border is closer, and the small patch is
+  then extended further in its own terms.
+- *Distance past the border in the patch's own coordinates*, `max(|s|,
+  |t|) − 1`, is the amount of extrapolation itself, so the nearest by this
+  measure is the one extended least. It needs the ray met with each
+  observation's plane first, which the endpoint rule already does for each
+  observation in the image that it reads as a flat square.
+- *One or several.* One observation gives an answer a person can inspect,
+  which is what the endpoint rule's pick is. Several combined (a mean of
+  their positions, or a plane fitted through their patches) is smoother as
+  a vertex moves and has no single observation to report. The endpoint
+  draft leaves the same question open for the front layer
+  ([measurement-endpoints.md](measurement-endpoints.md), "Blending").
+
+Recommended: the distance past the border in the patch's coordinates,
+because it is the quantity the limit above is stated in, so one number says
+both which observation is nearest and whether it is near enough. One
+observation or several is left to the maintainer; the direction says
+"keypoint(s)".
+
+**How a measured surface is extended.** Two places need it: past the
+square's border, and inside the square across excluded texels.
+
+- *The plane the heights are stated against*, the patch's own frame at
+  height `0`. The picture Track View shows on hovering a tile does this
+  around a tile that follows a surface: "the plane it continues is the one the heights are stated
+  against, the patch's own frame", and it notes that "where the surface's
+  edge stands off that plane the picture steps at the box"
+  ([gui/track-view.md](../gui/track-view.md)). The same step would be in a
+  vertex's position.
+- *The surface's height at its border, held*, which is how the reading
+  already treats the half texel past the outermost centres. No step at the
+  border; a slope at the border is not followed.
+- *The surface's slope at the border, continued.* `PatchSurfaceHeights::slope_at`
+  gives the slope of the reading inside a cell and `0` across the clamped
+  half texel, so the slope has to be taken a little inside the border. It
+  follows a curved surface best over a short distance and is the most
+  sensitive to noise in the outermost texels.
+
+No recommendation: which is closest to the surface past its edge is a
+question for a measurement on patches whose surface is known beyond their
+square, and none is stated in the repository.
+
+**The two types of edge.**
+
+*At a crease* both connected surfaces are seen, squares on each side can
+each be extended to the vertex, and the two answers need not agree: each is
+a plane or surface extrapolated, and the two meet on a line only if both
+are right. The options:
+
+- the answer of the nearer side in the chosen measure, which changes side
+  as a vertex moves across the line;
+- both answers reported, one per side, with the distance between them,
+  which is itself a reading of how well the two patches agree at the edge;
+- the place on the line where the two extended planes meet that is nearest
+  the vertex's ray, which is the crease the two patches imply. It is not on
+  the pixel's ray in general, and it needs the two sides told apart, which
+  the stored polyline does not do.
+
+Recommended: report both where both sides have a candidate, and leave the
+choice of one position to the reader until a use needs one. That chooses
+nothing silently and keeps the disagreement visible.
+
+*At a cliff* the vertex is on the border of the near surface, the one that
+ends. The reading would extend only squares of that surface, and the far
+surface's squares are not candidates, though they may lie as close in the
+photograph. To know which is which the reading has what the endpoint rule
+has: each candidate's `depth` along the pixel's ray, and the front layer,
+the candidates within `layer_depth_factor` times the nearest candidate's
+patch half-size of the nearest depth
+([core/reconstruction/measurement-endpoint.md § "Occlusion at an edge"](../core/reconstruction/measurement-endpoint.md#occlusion-at-an-edge)).
+For an extended square the depth is that of the ray's meeting with the
+extended plane. Taking the front layer among the extended candidates gives
+the near surface without knowing which side of the polyline it is on. It
+fails where the near surface has no observation near the vertex in this
+image, since the far surface's candidates are then the front layer. The
+question of § 2, whether a cliff says which side is the near surface, bears
+on this: with a stored side the reading takes only candidates whose
+keypoints lie on that side of the polyline, and can refuse where there is
+none. Whether depth alone is enough is open.
+
+**A second reading, not a looser endpoint rule.** Proposed: the measurement
+endpoint's own rule stays as it is, and a measurement's endpoint outside
+every square is still refused. A measurement's distance is compared with
+the reconstruction's, to set its scale and check its distortion, so an
+endpoint read off an extrapolated plane would change what the comparison
+states: part of a factor would come from the extrapolation and not from a
+place the reconstruction holds. An edge's vertex states no quantity. The
+two readings would share the candidates, the ray's meeting with a square
+or a surface, the depth and the front layer. Whether the endpoint rule
+should also be loosened, behind a setting or for a ruler that states no
+distance, is the maintainer's to say.
+
+**What the reading reports.** So that a reader can tell an extrapolated
+position from one inside a square, each answer carries: the point and the
+observation it read, as an endpoint candidate does; `(s, t)`, which is
+outside `[−1, 1]` when extended; how far past the border it went, in the
+unit of the limit; whether a measured surface was continued and by which
+rule; the depth; and for a crease, each side's answer. A refusal names the
+nearest observation and its distance past the border.
+
+**Names.** None is proposed as existing. A function beside
+`resolve_measurement_endpoint`, a settings struct ending in `Options` as
+`MeasurementEndpointOptions` does, and a result type are to be named when
+the reading is built. The glossary keeps *resolve* for reading an endpoint
+as a texel of a square that holds it
+([GLOSSARY.md § "Measurements"](../GLOSSARY.md#measurements)), so whether
+the extended reading is also *resolve* or takes a word of its own is part
+of the naming.
+
+**What reads it.** The 3D view could draw an edge through its vertices'
+positions (§ 6), and a reader could set a crease's two answers beside each
+other. Nothing in this draft uses the positions inside a step
+(§ "[Not in this draft](#not-in-this-draft)").
+
 ## Not in this draft
 
 - **Detecting edges automatically**, in a photograph or from the patches.
-- **A 3D curve from an edge**: lifting vertices to positions, triangulating
-  a crease drawn in several photographs, or joining edges of different
+- **A stored 3D curve.** § 8 proposes a reading of each vertex's position
+  against the reconstruction as it stands; nothing of it is written to the
+  file, and the reading is taken again after every edit.
+- **Triangulating an edge across photographs**: intersecting the rays of a
+  crease drawn in several photographs, or joining edges of different
   photographs into one edge of the scene.
-- **Using edges inside any step**: the masked-plane normal, the placement
-  of keypoints, Fill Surface Gaps, a flood fill, the bundle adjustment. The
-  edges are a stated answer to check steps against.
+- **Using edges, or their vertices' positions, inside any step**: the
+  masked-plane normal, the placement of keypoints, Fill Surface Gaps, a
+  flood fill, the bundle adjustment. The edges are a stated answer to check
+  steps against.
 - **A score** of a step against the edges, and any threshold.
 - **The corner kind** and any other kind beyond the edge; the section is
   only shaped to take them.
@@ -611,3 +855,9 @@ rewritten for this change.
    or with each step, and the tools.
 10. `sfm merge`'s rule for the same edge in two inputs, and the commands
     that write new images.
+11. The reading of a vertex's 3D position (§ 8): how far a square or a
+    surface is extended and in what unit, what *nearest* is measured in and
+    whether one observation answers, how a measured surface is continued
+    past its included texels, what a crease's vertex returns where the two
+    sides disagree, how a cliff's near surface is known, what the reading
+    reports, and its names.
