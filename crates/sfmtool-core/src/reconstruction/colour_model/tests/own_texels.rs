@@ -425,9 +425,9 @@ fn a_texel_one_view_has_gives_nothing_and_a_view_with_no_texel_has_no_gain() {
 
 // ---- A calibration on marked tiles ----
 
-/// The texels of a synthetic tile that [`with_glare`] brightens: 26 of 64,
+/// The texels of a synthetic tile that [`with_glare`] brightens: 10 of 24,
 /// more than the fifth a trimmed gain leaves out.
-const GLARE: usize = 26;
+const GLARE: usize = 10;
 
 /// `rendered` with glare in every view by an image `glares` accepts: the
 /// view stores its first [`GLARE`] texels one stop brighter than the
@@ -564,8 +564,8 @@ fn glare_marked_in_the_views_that_have_it_costs_the_other_views_nothing() {
 
 #[test]
 fn the_factor_ends_a_fit_of_points_whose_views_have_different_texels_in_three_rounds() {
-    // Points of six views, three of which have only the first sixteenth of
-    // the texels: a view is compared with five others there and with two on
+    // Points of six views, three of which have only the first sixth of the
+    // texels: a view is compared with five others there and with two on
     // the rest. The factor `(n - 1) / n` of the point's six views takes an
     // offset in full on average over the views, and the fit ends on its
     // tolerance in three rounds and at the truth. With no factor it takes
@@ -586,7 +586,7 @@ fn the_factor_ends_a_fit_of_points_whose_views_have_different_texels_in_three_ro
     for point in &mut rendered.points {
         point.own = vec![T; 6 * TEXELS];
         for v in 3..6 {
-            point.own[v * TEXELS + TEXELS / 16..(v + 1) * TEXELS].fill(F);
+            point.own[v * TEXELS + TEXELS / 6..(v + 1) * TEXELS].fill(F);
         }
     }
     let options = ColourCalibrationOptions {

@@ -126,7 +126,16 @@ struct Synthetic {
     seed: u64,
 }
 
-const TEXELS: usize = 64;
+/// The texels of a synthetic tile: a few more than the fewest a view is used
+/// with. What a tile says of a view is one gain, which these determine to
+/// well under the error the tests give a view, and a calibration's time is in
+/// proportion to them.
+const TEXELS: usize = 24;
+
+/// The texels whose light is drawn for each texture, of which a tile holds the
+/// first: with a fixed number of draws, the images, radii and errors of the
+/// views do not depend on how many texels a test asks for.
+const DRAWN_TEXELS: usize = 64;
 
 /// The tiles of points photographed through `truth`: each point is a random
 /// texture, and each view of it is that texture multiplied by the gain of
@@ -144,13 +153,27 @@ fn synthetic_tiles_of_brightness(
     spec: &Synthetic,
     brightness: f64,
 ) -> Rendered {
+    synthetic_tiles_of_texels(truth, spec, brightness, TEXELS)
+}
+
+/// [`synthetic_tiles_of_brightness`] with tiles of `texels` texels, no more
+/// than [`DRAWN_TEXELS`].
+fn synthetic_tiles_of_texels(
+    truth: &ColourModel,
+    spec: &Synthetic,
+    brightness: f64,
+    texels: usize,
+) -> Rendered {
+    assert!(texels <= DRAWN_TEXELS);
     let curves: Vec<ResponseCurve> = truth.response().iter().map(|r| r.curve()).collect();
     let mut state = spec.seed;
     let mut points = Vec::new();
     let texture = |state: &mut u64| -> Vec<[f64; 3]> {
-        (0..TEXELS)
+        let mut drawn: Vec<[f64; 3]> = (0..DRAWN_TEXELS)
             .map(|_| [0; 3].map(|_| brightness * (0.04 + 0.26 * uniform(state))))
-            .collect()
+            .collect();
+        drawn.truncate(texels);
+        drawn
     };
     for point in 0..spec.points {
         let set = &spec.image_sets[point % spec.image_sets.len()];
@@ -179,7 +202,7 @@ fn synthetic_tiles_of_brightness(
                 } else {
                     surface.clone()
                 };
-                let mut rgb = Vec::with_capacity(TEXELS * 3);
+                let mut rgb = Vec::with_capacity(texels * 3);
                 let error = [0; 3].map(|_| spec.noise_stops * normal(&mut state));
                 for texel in &shown {
                     let light = [0, 1, 2].map(|c| {
@@ -201,14 +224,14 @@ fn synthetic_tiles_of_brightness(
         points.push(PointTiles {
             directions: None,
             point: point as u32,
-            texels: TEXELS,
+            texels,
             views,
             own: Vec::new(),
         });
     }
     Rendered {
         points,
-        common_texel_count: (spec.points * TEXELS) as u64,
+        common_texel_count: (spec.points * texels) as u64,
         clipped_texel_count: 0,
     }
 }
@@ -477,7 +500,7 @@ fn a_calibration_covers_the_radii_its_views_reach_and_holds_the_curve_past_them(
     let spec = Synthetic {
         image_sets: vec![(0..10).collect()],
         image_cameras: image_cameras.clone(),
-        points: 400,
+        points: 200,
         views: 5,
         noise_stops: 0.0,
         wrong_surface_share: 0.0,
@@ -853,16 +876,9 @@ fn the_view_spread_of_a_calibration_is_one_view_s_error_at_any_view_count() {
             max_radius: 1.0,
             seed: 40 + views as u64,
         };
-        let mut rendered = synthetic_tiles(&truth, &spec);
         // A view's error is one gain of its whole tile, so a few texels read
         // it.
-        for point in &mut rendered.points {
-            point.texels = 16;
-            for view in &mut point.views {
-                view.rgb.truncate(3 * 16);
-            }
-        }
-        rendered
+        synthetic_tiles_of_texels(&truth, &spec, 1.0, 16)
     };
     // The leftover, which holds the noise of the other views, is 1.2 to 2
     // times the views' own variance on these.
@@ -942,15 +958,9 @@ fn a_record_s_squared_error_is_its_squared_standard_error() {
                     max_radius: 1.0,
                     seed: 1000 + seed,
                 };
-                let mut tiles = synthetic_tiles(&truth, &spec);
                 // A view's error is one gain of its whole tile, so a few
                 // texels read it.
-                for point in &mut tiles.points {
-                    point.texels = 16;
-                    for view in &mut point.views {
-                        view.rgb.truncate(3 * 16);
-                    }
-                }
+                let tiles = synthetic_tiles_of_texels(&truth, &spec, 1.0, 16);
                 let c = calibrate_tiles(&tiles, &image_cameras, 1, &options);
                 let records: Vec<([f64; 3], [f64; 2])> = (c.model.images().iter())
                     .zip(&c.image_record_standard_errors)
@@ -1273,7 +1283,7 @@ fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_
     let spec = |wrong_surface_share: f64| Synthetic {
         image_sets: vec![(0..10).collect()],
         image_cameras: image_cameras.clone(),
-        points: 400,
+        points: 200,
         views: 6,
         noise_stops: 0.02,
         wrong_surface_share,
@@ -1289,7 +1299,7 @@ fn brighter_views_of_another_surface_move_the_records_by_under_a_twentieth_of_a_
     // One view in five of images 0, 1 and 2 shows another texture, one stop
     // brighter than its point's. All of them push those three images'
     // records the same way: fitted with every Huber weight at 1, they come
-    // out 0.14 stops from the truth, and with the weights 0.014.
+    // out 0.15 stops from the truth, and with the weights 0.012.
     let spoiled = calibrate_tiles(
         &synthetic_tiles(&truth, &spec(0.2)),
         &image_cameras,
