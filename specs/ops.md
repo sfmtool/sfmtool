@@ -791,7 +791,8 @@ taken. Every surface of the viewer goes through it:
   ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md#the-sift-index)).
   The cluster patches are found and built in the same way.
   That is the answer `sfmtool.ops.run` gets for the same reconstruction. The start
-  itself reads no file. A `.sift` file or an index file that cannot be read fails the
+  itself loads nothing; for Resect Image it looks for the cluster patches, to choose the
+  queue. A `.sift` file or an index file that cannot be read fails the
   run. When the run ends, however it ended, the node's rows look for what it built, and
   the panels read the node's `.sift` files again where it extracted any. A run that does
   not read the index or the cluster patches neither looks for one nor reads a keypoint.
@@ -824,7 +825,8 @@ taken. Every surface of the viewer goes through it:
   the whole run stay. They last for the session and are not saved with the file.
 - **The menu** has one entry per op, drawn by `show_op_entry`
   ([menus.rs](../crates/sfm-explorer/src/scene_graph/menus.rs)). The rule for an
-  op with settings that is not a member of an op family: it gets one entry, named
+  op with settings that works on the whole reconstruction and is not a member of an op
+  family: it gets one entry, named
   by its title and ending in `...`, which opens its settings dialog, as `Bundle
   Adjust...` does, and no second entry that runs it at its defaults. An op family
   gets a submenu, as `Refine All Normals ▸` is: an entry per member, which runs it
@@ -834,9 +836,9 @@ taken. Every surface of the viewer goes through it:
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
   camera held in hand on the node before `Run` starts the op, as the family's
-  dialog does and as MCP does before the tool of an op. Resect Image is the exception to
-  the rule: it takes one image, so its entry is in the image menu, and choosing it runs it
-  on that image at the defaults, with no dialog.
+  dialog does and as MCP does before the tool of an op. An op that
+  takes one image of the reconstruction, as Resect Image does, has its entry in the image
+  menu, and choosing it runs the op on that image at the defaults, with no dialog.
 
 **MCP** has a tool per such op, named by the op's id, with the JSON Schema of its
 params and the op's doc or a description written for the tool. It parses to

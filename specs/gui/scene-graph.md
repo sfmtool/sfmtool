@@ -857,7 +857,7 @@ re-posed image wants next: the pose is new, and the tracks it now sees are not
 yet its own. `Move Camera` sits between those and the deletion because it is the
 third answer to "this pose is wrong": re-estimate it from correspondences, place
 it by hand, or take the image out. The menu's view of a node (which images are
-posed, how many, and why there are no cluster patches to read) is
+posed, how many, and the operation running on it) is
 `AppState::image_menu`, read once per node and frame before any place draws.
 
 **Points group row** — `[▸] [👁] Points (1,204,551 · 12 at ∞) [∞]`, then on a

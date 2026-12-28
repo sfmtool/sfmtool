@@ -1,8 +1,8 @@
 # Findings from the branch workspace-cache-resect-op
 
 Found while the branch `workspace-cache-resect-op` made *Resect Image* an op that
-builds the cluster patches it reads. The finding is outside that change, and the
-branch does not fix it.
+builds the cluster patches it reads. The findings are outside that change, and the
+branch does not fix them.
 
 ## Hygiene
 
@@ -27,3 +27,25 @@ of the machine**
   `on_event` callback of the building thread's `Progress`.
 - **Risk:** low, tests only. The test must still fail for a read that answers the signal
   only once the build has ended.
+
+**The held-out resection takes no `Progress`**
+
+- **Location:** `resect_images` and `resect_image_in_place` in
+  `crates/sfmtool-core/src/geometry/resect_images.rs`; the binding `resect_images` in
+  `crates/sfmtool-py/src/geometry/resect_images.rs` and
+  `EditedReconstruction.resect_image_in_place` in
+  `crates/sfmtool-py/src/reconstruction/edited.rs`; the caller `ResectImage::run` in
+  `crates/sfmtool-ops/src/resect.rs`.
+- **Problem:** `resect_images` runs one RANSAC per target over a set of any size, walks
+  every observation of the targets and every cluster of the file, and takes no `&Progress`
+  ([`specs/STANDARDS.md` § "Long-running functions take a Progress"](../specs/STANDARDS.md#long-running-functions-take-a-progress)).
+  It carries the patch surfaces with `&Progress::none()`, and neither binding has a `progress`
+  argument. The op therefore reads a cancel only before and after it, and its phase
+  `resect` shows no fraction. `specs/gui/background-tasks.md` gives 838 ms for one image; a
+  call over many images takes longer.
+- **Proposed fix:** give both functions a `&Progress`, check it per target and per block of
+  clusters, pass it to `carry_patch_surface_in_place`, give the bindings `progress=None`, and pass
+  the op's. The sentences in `specs/gui/edits/resect-image.md` § "The op" and in the
+  op's doc comment that say it reports nothing then change.
+- **Effort:** small.
+- **Risk:** low; the answer must stay bit-identical for the same seed.

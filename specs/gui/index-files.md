@@ -80,8 +80,9 @@ until a build writes the workspace's.
 
 ## What reads them
 
-Four steps read the files. Each looks for them as it starts, and one that is not there
-is treated as absent. None of the four builds one.
+Four steps read the files. Each looks for them as it starts. *Resect Image* builds the
+ones it is missing, and the other three build none: to them a file that is not there is
+absent.
 
 - **The descriptor search** (`search_bench_track_descriptors`, Track View's row
   menu) queries the SIFT index ([sift-index.md](sift-index.md)). With no index

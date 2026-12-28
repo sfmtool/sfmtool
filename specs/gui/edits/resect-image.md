@@ -77,8 +77,8 @@ any image of the reconstruction, finds the files. A task that has something to b
 it is started is in the slow queue, and any other in the fast queue
 ([../background-tasks.md § "Two queues"](../background-tasks.md#two-queues)).
 
-A **cancel** during a build or before the resection has run pushes no version. The files that were finished stay, so
-the next run builds only the rest.
+A **cancel** during a build or before the resection has run pushes no version. The files
+that were finished stay, so the next run builds only the rest.
 
 A run that gets no cluster patches **fails** and pushes no version. No image may have a
 `.sift` file or features that the viewer can extract, or the SIFT index cannot be written
@@ -471,7 +471,9 @@ rotation-only reconstruction has no such distance, so it reports the
 displacement in its own units and no ratio. A target that had no pose has no
 stored one to measure from: its report says it was **registered**
 (`registered`, true when an unposed target's estimate was accepted), and its
-deltas are NaN with no ratio.
+deltas and ratio are unset: `None` in `ResectImageReport`, null in the op's values, and
+in the report dict of the `resect_images` and `resect_image_in_place` bindings NaN for
+the two deltas and `None` for the ratio.
 
 ### An unposed target
 
@@ -595,7 +597,7 @@ Core (`sfmtool-core`, headless):
 - Whole-call refusals: an empty set, a target named twice, a set leaving fewer
   than three non-target posed images, counted the same with an unposed target.
 - Unposed targets: one with no observations is registered from the clusters,
-  with NaN deltas, `registered` in the report and in the provenance, and no
+  with no deltas, `registered` in the report and in the provenance, and no
   point moved; with the tracks alone it is refused with no support and stays
   unposed, as it does when its cluster members agree with nothing; its
   refusal under the clusters names the posed image it shares the most clusters
