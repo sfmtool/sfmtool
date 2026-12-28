@@ -37,8 +37,9 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 /// index that is absent for a [`SiftIndexAbsent`] reason is not a refusal: the run
 /// asks the geometry alone where that is switched on, and asks nothing and changes
 /// nothing where it is not, and the report's `sift_index_skipped` says why. With the
-/// source switched off the run looks for no index and builds none. Then every run loads the photographs of every image, which
-/// the evaluation scores each candidate against whichever source proposed it.
+/// source switched off the run looks for no index and builds none. Then every run
+/// loads the photographs of every image, which the evaluation scores each candidate
+/// against whichever source proposed it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 

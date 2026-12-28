@@ -176,9 +176,10 @@ impl PyOpRun {
 /// too, after the index, as a file of ``.sfm-cluster-patches/``.
 /// A ``.sift`` file that is there is not written again. For a reconstruction
 /// that records another feature tool the run uses that tool's ``.sift`` files,
-/// extracts none, and fails where there are none. Nothing is built where ``images`` is given or the ``build_missing`` of
-/// ``cache`` is ``False``. Where there is no index then, or the workspace cannot
-/// be written, the op is told so and decides: Expand All Track Views runs on its
+/// extracts none, and fails where there are none. Nothing is built where
+/// ``images`` is given or the ``build_missing`` of ``cache`` is ``False``. Where
+/// there is no index then, or the workspace cannot be written, the op is told so
+/// and decides: Expand All Track Views runs on its
 /// other source and its ``values`` and ``outcome`` say why, and Resect Image fails
 /// with the reason, a plain ``ValueError``. A run that does not
 /// read the index opens no file of it and builds none.
