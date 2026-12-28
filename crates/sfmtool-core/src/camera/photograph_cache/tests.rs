@@ -522,6 +522,35 @@ fn get_many_keeps_order_and_reports_the_tally() {
     );
 }
 
+/// The words of the tally and of the occupancy, which phase notes are made of.
+#[test]
+fn a_tally_and_the_occupancy_say_what_a_read_found() {
+    let in_core = GetManyTally {
+        read: 3,
+        reused: 5,
+        unreadable: 1,
+        ..GetManyTally::default()
+    };
+    assert_eq!(
+        in_core.to_string(),
+        "3 read from disk, 5 reused from the cache"
+    );
+    let out_of_core = GetManyTally {
+        from_mipmaps: 2,
+        mipmaps_made: 4,
+        ..in_core
+    };
+    assert_eq!(
+        out_of_core.to_string(),
+        "3 read from disk, 5 reused from the cache, 2 read from mip level files, 4 mipmaps made"
+    );
+    let stats = PhotographCacheStats {
+        bytes: GIB * 3 / 2,
+        ..PhotographCache::new(with_budget(16 * GIB)).stats()
+    };
+    assert_eq!(stats.occupancy(), "cache 1.5 of 16.0 GiB");
+}
+
 #[test]
 fn get_many_of_one_path_twice_decodes_it_once() {
     let dir = tempfile::tempdir().unwrap();

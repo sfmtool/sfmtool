@@ -9,33 +9,34 @@
 //! path; and the values a run writes fit the op's values schema.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use sfmtool_core::bench::{
     create_track, evaluate, grown_plane_normal, masked_plane_normal, refine_normals, Bench,
     CreateTrackOptions, EditableTrack, EvaluateError, EvaluateOptions, FitOptions,
     GrownPlaneNormalOptions, MaskedPlaneNormalOptions, NormalError, NormalReport, NormalTurned,
-    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep,
+    RefineNormalsOptions, RefineNormalsOutcome, RefineNormalsReport, RefineNormalsStep, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::features::optical_flow::DisFlowParams;
 use sfmtool_core::patch::normal_refine::ProjectedImage;
-use sfmtool_core::workspace::cache::WorkspaceCache;
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
     DynOp, GrownPlaneNormal, ObjectType, ObjectValue, ObservedPhotographs, Op, OpContext, OpError,
     OutputValue, PhotographScope, Photographs, PortRole, ReconstructionInput, ReconstructionOutput,
-    RefineAllNormals, RefineAllNormalsOptions, Resource, TrackInputs,
+    RefineAllNormals, RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
-use sfmtool_progress::Progress;
+use sfmtool_progress::{Event, Progress};
 
 /// The seoul_bull ground truth, its photographs and poses, and the first
-/// point with at least eight observations on the bench, evaluated.
+/// point with at least eight observations on the bench, evaluated, and its last
+/// observation then `out`, whose photograph a normal step reads too.
 struct GroundTruth {
     recon: Arc<SfmrReconstruction>,
     sources: Vec<Arc<TiledPhotograph>>,
@@ -92,8 +93,10 @@ impl GroundTruth {
             .find(|&p| offsets[p + 1] - offsets[p] >= 8)
             .expect("the ground truth has a long track") as u32;
         let views = views_of(&recon, &poses, &sources);
-        let track = evaluated(&edited, point, &views);
+        let mut track = evaluated(&edited, point, &views);
         drop(views);
+        let last = track.observations.last_mut().expect("eight observations");
+        last.verdict = Verdict::Out;
         let given = sources.iter().map(|s| TiledPhotograph::clone(s)).collect();
         let cache = WorkspaceCache::with_photographs(&recon.workspace_dir, given);
         Self {
@@ -116,6 +119,38 @@ impl GroundTruth {
             ObjectValue::new(self.track.clone()),
             ObjectValue::new(self.edited.clone()),
         ]
+    }
+
+    /// The images the track observes, ascending: those a normal step reads.
+    fn track_images(&self) -> Vec<usize> {
+        let mut images: Vec<usize> = (self.track.observations.iter())
+            .map(|observation| observation.image as usize)
+            .collect();
+        images.sort_unstable();
+        images.dedup();
+        images
+    }
+
+    /// The track, and the reconstruction moved to a workspace in `dir` that
+    /// holds the photographs of `images` and no other file; with a cache of that
+    /// workspace, which has read nothing.
+    fn in_workspace(&self, dir: &Path, images: &[usize]) -> (TrackInputs, WorkspaceCache) {
+        let mut recon = SfmrReconstruction::clone(&self.recon);
+        for &image in images {
+            let name = &recon.image_set.images[image].name;
+            let to = dir.join(name);
+            std::fs::create_dir_all(to.parent().expect("under `dir`")).unwrap();
+            std::fs::copy(recon.workspace_dir.join(name), to).unwrap();
+        }
+        recon.workspace_dir = dir.to_path_buf();
+        let photographs = PhotographCache::new(PhotographCacheOptions::default());
+        let options = WorkspaceCacheOptions::default();
+        let cache = WorkspaceCache::new(dir, Arc::new(photographs), options);
+        let inputs = TrackInputs {
+            track: Arc::new(self.track.clone()),
+            reconstruction: Arc::new(EditedReconstruction::new(Arc::new(recon))),
+        };
+        (inputs, cache)
     }
 
     /// The first `n` points with at least six observations.
@@ -206,20 +241,59 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
     let scopes: Vec<_> = OPS.iter().map(|op| op.reads().photographs).collect();
     let observed = Some(PhotographScope::Observed);
     let all = Some(PhotographScope::All);
-    assert_eq!(scopes, [observed, observed, observed, all, None]);
+    // The normal steps load for themselves, so they declare nothing.
+    assert_eq!(scopes, [None, None, observed, all, None]);
     let normal = registry::op("grown_plane_normal").unwrap();
     let types: Vec<ObjectType> = normal.inputs().iter().map(|p| p.object_type).collect();
     assert_eq!(types, [ObjectType::Track, ObjectType::Reconstruction]);
     assert_eq!(normal.outputs()[0].object_type, ObjectType::Track);
 }
 
-/// Runs op `id` through `DynOp` on `track` at `params` and the core step
-/// directly, and checks that both give the same track, its patch turned, and
-/// the same report, whose estimate is of `kind`.
+/// The objects of `inputs`, one per port.
+fn objects(inputs: &TrackInputs) -> [ObjectValue; 2] {
+    [
+        ObjectValue::from_arc(Arc::clone(&inputs.track)),
+        ObjectValue::from_arc(Arc::clone(&inputs.reconstruction)),
+    ]
+}
+
+/// The phases a run opened and the notes they closed with.
+#[derive(Default)]
+struct Phases {
+    entered: Vec<String>,
+    notes: Vec<(String, String)>,
+}
+
+/// Runs `run` with a `Progress` and gives its answer with the phases it
+/// reported.
+fn recorded<R>(run: impl FnOnce(&Progress<'_>) -> R) -> (R, Phases) {
+    let phases = Mutex::new(Phases::default());
+    let sink = |event: Event<'_>| {
+        let mut phases = phases.lock().unwrap();
+        match event {
+            Event::Enter { phase, .. } => phases.entered.push(phase.to_owned()),
+            Event::Leave {
+                phase,
+                note: Some(note),
+                ..
+            } => phases.notes.push((phase.to_owned(), note.to_owned())),
+            _ => {}
+        }
+    };
+    let answer = run(&Progress::to(&sink));
+    (answer, phases.into_inner().unwrap())
+}
+
+/// Op `id` at its defaults gives, bit for bit, what its core step `direct` gives
+/// on photographs decoded beforehand: the same track, its patch turned, and the
+/// same report, whose estimate is of `kind`.
+///
+/// The op loads for itself, and does so twice here: from the files of a workspace
+/// that holds the photographs of the track's images alone, through `DynOp`, each
+/// decoded once; and from photographs the cache was given, through the family's
+/// typed run.
 fn assert_op_is_the_step(
     id: &str,
-    track: &EditableTrack,
-    params: Value,
     kind: &str,
     direct: impl FnOnce(
         &EditableTrack,
@@ -229,20 +303,48 @@ fn assert_op_is_the_step(
     ) -> Result<(EditableTrack, NormalReport), NormalError>,
 ) {
     let truth = GroundTruth::get();
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
-    let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(Photographs {
-        images: &views,
-        pool: &pool,
+    let member: &TrackNormalMember = registry::track_normal_member(id).unwrap();
+    let op = member.op;
+    let images = truth.track_images();
+    assert!(images.len() < truth.recon.image_count());
+    let dir = tempfile::TempDir::new().unwrap();
+    let (inputs, cache) = truth.in_workspace(dir.path(), &images);
+    let (run, phases) = recorded(|progress| {
+        let ctx = OpContext::new(&cache);
+        op.run(&objects(&inputs), &json!({}), &ctx, progress)
+            .unwrap()
     });
-    let op = registry::op(id).unwrap();
-    let inputs = [
-        ObjectValue::new(track.clone()),
-        ObjectValue::new(truth.edited.clone()),
-    ];
-    let run = op.run(&inputs, &params, &ctx, &Progress::none()).unwrap();
-    let given = patch_normal(track);
-    let (track, report) = direct(track, &truth.edited, &views, &pool).unwrap();
+    let read = cache.stats().photographs;
+    assert_eq!(read.decodes, images.len() as u64);
+    assert_eq!(read.photographs_decoded, images.len() as u64);
+    // The load is the run's first phase, and its region reads the last.
+    assert_eq!(phases.entered.first().unwrap(), "decode images");
+    assert_eq!(phases.entered.last().unwrap(), "read regions");
+    let (_, note) = &phases.notes[0];
+    let found = format!(
+        "{} read from disk, 0 reused from the cache, cache ",
+        images.len()
+    );
+    assert!(note.starts_with(&found), "{note}");
+
+    let given = patch_normal(&truth.track);
+    let (track, report) = direct(
+        &truth.track,
+        &truth.edited,
+        &truth.views(),
+        &RegionPool::for_kernel_call(),
+    )
+    .unwrap();
+    let inputs = TrackInputs {
+        track: Arc::new(truth.track.clone()),
+        reconstruction: Arc::new(truth.edited.clone()),
+    };
+    let ctx = OpContext::new(&truth.cache);
+    let (typed, typed_report) = (member.run(&json!({}), inputs, &ctx, &Progress::none())).unwrap();
+    assert_eq!(*typed.track, track);
+    // By their text, which gives every digit, since a view with no reading holds
+    // a NaN.
+    assert_eq!(format!("{typed_report:?}"), format!("{report:?}"));
     assert_eq!(run.outputs.len(), 1);
     let OutputValue::Track(turned) = &run.outputs[0] else {
         panic!("a next track, not {:?}", run.outputs[0]);
@@ -272,30 +374,18 @@ fn patch_normal(track: &EditableTrack) -> [f64; 3] {
 
 #[test]
 fn grown_plane_normal_through_its_op_is_the_step() {
-    assert_op_is_the_step(
-        "grown_plane_normal",
-        &GroundTruth::get().track,
-        json!({}),
-        "grown_plane",
-        |t, e, v, p| {
-            let options = GrownPlaneNormalOptions::default();
-            grown_plane_normal(t, e, v, p, &options, &Progress::none())
-        },
-    );
+    assert_op_is_the_step("grown_plane_normal", "grown_plane", |t, e, v, p| {
+        let options = GrownPlaneNormalOptions::default();
+        grown_plane_normal(t, e, v, p, &options, &Progress::none())
+    });
 }
 
 #[test]
 fn masked_plane_normal_through_its_op_is_the_step() {
-    assert_op_is_the_step(
-        "masked_plane_normal",
-        &GroundTruth::get().track,
-        json!({}),
-        "masked_plane",
-        |t, e, v, p| {
-            let options = MaskedPlaneNormalOptions::default();
-            masked_plane_normal(t, e, v, p, &options, &Progress::none())
-        },
-    );
+    assert_op_is_the_step("masked_plane_normal", "masked_plane", |t, e, v, p| {
+        let options = MaskedPlaneNormalOptions::default();
+        masked_plane_normal(t, e, v, p, &options, &Progress::none())
+    });
 }
 
 #[test]
@@ -358,30 +448,32 @@ fn a_wrong_object_or_a_bad_param_is_refused_by_port_or_path() {
     assert!(refine.check(&recon, &json!({})).is_ok());
 }
 
-/// A normal op refuses in its check, and in its run before it reads a
-/// photograph, a track that names an image the reconstruction does not hold;
-/// a run with no photographs is refused by name; and a cancel is
+/// A normal op refuses in its check, and in its run before it asks for a
+/// photograph, a track that names an image the reconstruction does not hold.
+/// What the cache cannot answer fails the run, is no refusal of the request and
+/// comes before the step starts: a photograph that is not there, named, with
+/// nothing decoded; supplied photographs that are not one per image; and a cache
+/// of another workspace. A cancel, before the run or while it loads, is
 /// [`OpError::Cancelled`].
 #[test]
 fn a_normal_op_that_cannot_run_says_why() {
     let truth = GroundTruth::get();
-    let views = truth.views();
-    let pool = RegionPool::for_kernel_call();
-    let photographs = Photographs {
-        images: &views,
-        pool: &pool,
-    };
+    // A workspace without the photograph of the last image the track observes.
+    let mut there = truth.track_images();
+    let gone = there.pop().unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    let (inputs, cache) = truth.in_workspace(dir.path(), &there);
     let mut lost = truth.track.clone();
     lost.observations[1].image = 99;
     let refused = OpError::Normal(NormalError::Evaluate(EvaluateError::NoView { image: 99 }));
     let run = <GrownPlaneNormal as Op>::run(
         TrackInputs {
             track: Arc::new(lost.clone()),
-            reconstruction: Arc::new(truth.edited.clone()),
+            reconstruction: Arc::clone(&inputs.reconstruction),
         },
         &GrownPlaneNormalOptions::default(),
-        ObservedPhotographs(photographs),
-        &OpContext::new(&truth.cache),
+        (),
+        &OpContext::new(&cache),
         &Progress::none(),
     );
     assert_eq!(run.map(|_| ()), Err(refused.clone()));
@@ -389,22 +481,66 @@ fn a_normal_op_that_cannot_run_says_why() {
         ObjectValue::new(lost),
         ObjectValue::new(truth.edited.clone()),
     ];
-    let cancelled = AtomicBool::new(true);
+    let image_count = truth.recon.image_count();
+    let too_few = WorkspaceCache::with_photographs(dir.path(), Vec::new());
     for member in TRACK_NORMAL {
         assert_eq!(member.op.check(&lost, &json!({})), Err(refused.clone()));
-        let run = |ctx: OpContext<'_>, progress| {
-            let inputs = truth.track_inputs();
-            (member.op.run(&inputs, &json!({}), &ctx, &progress)).map(|_| ())
+        let failed = |cache: &WorkspaceCache| {
+            let (run, phases) = recorded(|progress| {
+                let ctx = OpContext::new(cache);
+                member
+                    .op
+                    .run(&objects(&inputs), &json!({}), &ctx, progress)
+                    .map(|_| ())
+            });
+            assert_eq!(phases.entered, ["decode images"]);
+            let error = run.unwrap_err();
+            assert!(!error.is_refusal(), "{error}");
+            match error {
+                OpError::WorkspaceCache(error) => error,
+                other => panic!("an error of the cache, not {other:?}"),
+            }
         };
+        let missing = failed(&cache);
+        let WorkspaceCacheError::Photograph { image, .. } = &missing else {
+            panic!("a photograph that is not there, not {missing:?}");
+        };
+        assert_eq!(*image, truth.recon.image_set.images[gone].name);
+        assert_eq!(cache.stats().photographs.misses, 0);
         assert_eq!(
-            run(OpContext::new(&GroundTruth::get().cache), Progress::none()),
-            Err(OpError::MissingResource {
-                resource: Resource::Photographs
-            })
+            failed(&too_few),
+            WorkspaceCacheError::SuppliedPhotographs {
+                photographs: 0,
+                images: image_count
+            }
         );
-        let ctx = OpContext::new(&GroundTruth::get().cache).with_photographs(photographs);
-        let progress = Progress::none().cancelled_by(&cancelled);
-        assert_eq!(run(ctx, progress), Err(OpError::Cancelled));
+        let elsewhere = failed(&truth.cache);
+        assert!(
+            matches!(elsewhere, WorkspaceCacheError::OtherWorkspace { .. }),
+            "{elsewhere:?}"
+        );
+
+        let cancelled = AtomicBool::new(true);
+        let run = |progress: &Progress<'_>| {
+            let ctx = OpContext::new(&truth.cache);
+            (member
+                .op
+                .run(&truth.track_inputs(), &json!({}), &ctx, progress))
+            .map(|_| ())
+        };
+        let before = run(&Progress::none().cancelled_by(&cancelled));
+        assert_eq!(before, Err(OpError::Cancelled));
+        // Cancelled as the load ends: the step never starts.
+        cancelled.store(false, Ordering::Relaxed);
+        let entered = Mutex::new(Vec::new());
+        let cancel = |event: Event<'_>| match event {
+            Event::Enter { phase, .. } => entered.lock().unwrap().push(phase.to_owned()),
+            Event::Leave { .. } => cancelled.store(true, Ordering::Relaxed),
+            _ => {}
+        };
+        let during = run(&Progress::to(&cancel).cancelled_by(&cancelled));
+        assert_eq!(during, Err(OpError::Cancelled));
+        assert_eq!(entered.into_inner().unwrap(), ["decode images"]);
     }
 }
 

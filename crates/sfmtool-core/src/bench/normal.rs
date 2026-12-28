@@ -377,8 +377,8 @@ impl TrackNormal for GrownPlaneNormalOptions {
 /// Runs with no per-cell state: [`MaskedPlaneNormalOptions::warm_start`] is
 /// not read, since a state belongs to one patch and a caller of the trait,
 /// such as Refine All Normals, runs the step on patches it was not left at.
-/// Track View, which passes a state for the patch it was left at, calls
-/// [`masked_plane_normal`] directly.
+/// A caller that passes a state for the patch it was left at, as Track View
+/// does through the step's op, calls [`masked_plane_normal`].
 impl TrackNormal for MaskedPlaneNormalOptions {
     fn run(
         &self,

@@ -46,11 +46,14 @@ create_exception!(
 );
 
 /// An op's error as Python raises it: a refusal ([`OpError::is_refusal`]) is an
-/// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:", and any
-/// other error is raised as [`kernel_err`] raises a kernel's.
+/// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:"; what the
+/// workspace's cache could not answer is raised as [`workspace_cache_err`] raises
+/// it, as for a read this module makes itself; and any other error is raised as
+/// [`kernel_err`] raises a kernel's.
 fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
+        OpError::WorkspaceCache(e) => workspace_cache_err(e),
         e if e.is_refusal() => OpRefusedError::new_err(e.to_string()),
         e => kernel_err(e),
     }
