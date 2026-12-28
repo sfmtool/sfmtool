@@ -234,8 +234,8 @@ with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
 Outside the bench
 ([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
 makes or edits an edge but a caller that builds the columns: SfM Explorer
-lists the stored edges and puts none on its bench and draws none. No reader gives a vertex a
-3D position. A vertex in a dropped
+lists the stored edges and puts none on its bench and draws none. No reader
+gives a vertex a 3D position. A vertex in a dropped
 image is not looked for in another image, `sfm merge` joins no two edges
 that differ in any vertex, and no command maps an edge through a change of
 its images. Each of these is proposed in

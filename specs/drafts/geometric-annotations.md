@@ -13,7 +13,7 @@ its Scene tree, where one can be selected, and reads them over MCP (the
 listing and reading part of step 4). Their text is in
 [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
-[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)
+[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations),
 [core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
 [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows) and
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);

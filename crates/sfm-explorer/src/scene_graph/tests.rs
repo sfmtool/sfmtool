@@ -5818,6 +5818,27 @@ fn the_annotations_group_appears_only_on_a_node_with_annotations() {
     );
 }
 
+/// An Annotations row's hover text lists each vertex with its image, pixel,
+/// tangent and flagged sides, then the gesture.
+#[test]
+fn hovering_an_annotation_row_lists_its_vertices() {
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let row = panel
+        .hit_rect(row_id(id, "annotation_edge_1"))
+        .expect("the row was drawn");
+    let hovered = hover_texts_at(&mut panel, &ctx, &mut state, row.center());
+    let expected = "Vertex 0: image_001.jpg at (13.0, 20.0), tangent (0.60, 0.80), surface on \
+                    the right\n\
+                    Vertex 1: image_002.jpg at (14.0, 20.0), tangent (0.60, 0.80), surface on \
+                    the right\n\
+                    Click to select";
+    assert!(
+        hovered.iter().any(|text| text == expected),
+        "{expected:?} was not the tooltip: {hovered:?}"
+    );
+}
+
 /// The Annotations group sits after the Measurements group and before the
 /// Index Files group.
 #[test]

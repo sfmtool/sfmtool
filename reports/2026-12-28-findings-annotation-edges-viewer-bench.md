@@ -26,3 +26,24 @@ or a selected endpoint**
   (User / MCP, since `select_measurement` reaches both).
 - **Effort:** small, a spec edit.
 - **Risk:** none.
+
+## Hygiene
+
+**No test reads the hover text of a Measurements row of the Scene tree**
+
+- **Location:** `crates/sfm-explorer/src/scene_graph/measurements.rs`,
+  `row_hover`; `crates/sfm-explorer/src/scene_graph/tests.rs`.
+- **Problem:** `row_hover` builds a Measurements row's hover text: a line per
+  endpoint with its image and pixel, or `Endpoint {A|B} is not placed`, a
+  `No position: …` line where an endpoint resolves to none, the `su: the
+  reconstruction's own scene units` line, and the gestures. No test in
+  `scene_graph/tests.rs` or `ui_basic` reads that text, so a change to any
+  of its lines fails nothing. Found by the audit of this branch, which added
+  such a test for the Annotations rows
+  (`hovering_an_annotation_row_lists_its_vertices`).
+- **Proposed fix:** a test in `scene_graph/tests.rs` that hovers a
+  Measurements row of the measured fixture with `hover_texts_at` and
+  compares the text, with one row whose endpoint is not placed and one whose
+  endpoint has no position.
+- **Effort:** small.
+- **Risk:** none.

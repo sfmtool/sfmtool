@@ -90,14 +90,13 @@ fn row_hover(
             let [x, y] = vertex.xy;
             let [tx, ty] = vertex.tangent_xy;
             let sides = match (vertex.surface_left, vertex.surface_right) {
-                (true, true) => "left and right",
-                (true, false) => "left",
-                (false, true) => "right",
-                (false, false) => "neither side",
+                (true, true) => "surface on the left and right",
+                (true, false) => "surface on the left",
+                (false, true) => "surface on the right",
+                (false, false) => "no surface on either side",
             };
             format!(
-                "Vertex {index}: {} at ({x:.1}, {y:.1}), tangent ({tx:.2}, {ty:.2}), surface on \
-                 the {sides}",
+                "Vertex {index}: {} at ({x:.1}, {y:.1}), tangent ({tx:.2}, {ty:.2}), {sides}",
                 crate::measurements::image_name(recon, vertex.image)
             )
         })

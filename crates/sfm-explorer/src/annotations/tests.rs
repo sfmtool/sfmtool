@@ -231,9 +231,11 @@ fn undo_and_redo_keep_the_selected_edge_only_where_the_rows_stand() {
     assert_eq!(stored(&state, id)[1].label, "sill", "test setup");
     assert_eq!(state.selected_annotation, None);
 
-    // Selected before the redo, `eave` is row 2 of three; the redo leaves two.
-    state.select_annotation(AnnotationRef::edge(id, 2));
+    // Selected before the redo, `sill` is row 1 of three; the redo leaves two,
+    // and row 1 of those is `eave`, which the prune alone would keep selected.
+    state.select_annotation(AnnotationRef::edge(id, 1));
     state.redo(id).expect("a redo");
+    assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
     assert_eq!(state.selected_annotation, None);
 }
 
