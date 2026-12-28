@@ -395,7 +395,8 @@ fixed-height for virtualization.
   Consensus), `Refit All Points`, `Refine All Normals ▸` (Grown Plane / Masked
   Plane / With Settings...), `Fill Surface Gaps`, `Expand All Track Views...`,
   `Prune Covered Observations...`, `Add Images...`, `Sort Images by Name`,
-  `Build SIFT Files`, `Build Index Files`, `Convert to Embedded Patches`,
+  `Switch SIFT Extraction to sfmtool` (only on a node that records another
+  feature tool), `Convert to Embedded Patches`,
   `Convert to Patch Surfaces`, `Drop Patch Surfaces`, `Calibrate Colour Model`,
   `Calibrate Images Not Calibrated`, `Drop Colour Model`, `Close`.
   The menu is the viewer's longest, about 670 points high, which is more
@@ -570,9 +571,7 @@ fixed-height for virtualization.
   image directories it does not hold, each with the camera it would be read
   through, so the panel reports it as `SceneGraphResponse::add_images` and
   `dock.rs` answers with `AppState::open_add_images`. It sits above
-  `Build SIFT Files`, the step that follows it, since an added image has no
-  `.sift` file until that entry builds one, with only `Sort Images by Name`
-  between them. It is greyed with the reason on a
+  `Sort Images by Name`, since it appends the images it adds. It is greyed with the reason on a
   busy node, under a camera model proposal, and on a rig node, a `sift_files`
   node and a node with no workspace directory, in the core edit's words; past
   the busy and proposal sentences, the gate is `add_images::node_refusal`,
@@ -584,42 +583,23 @@ fixed-height for virtualization.
   menu was opened on, so the panel reports it as
   `SceneGraphResponse::sort_images_by_name` and `dock.rs` answers with
   `AppState::sort_images_by_name`. It sits directly under `Add Images...`,
-  which appends the images it adds after the others, and above the two build
-  entries, whose index files list the images in the node's order. It is greyed
+  which appends the images it adds after the others. It is greyed
   with the reason on a busy node, under a camera model proposal, on a rig node
   in the core edit's words, and on a node whose images are in that order
   already; the gate is `state::edits::sort_images_refusal`, which the wire's
   `sort_camera_images_by_name` and the edit itself also ask.
-- **`Build SIFT Files`** builds every image's `.sift` file in the node's
-  workspace with the sfmtool feature tool, on a worker thread, skipping the
-  files that are up to date, so that `Build Index Files` below it has
-  something to read ([index-files.md](index-files.md) § "Building the .sift
-  files"). On a node whose `.sfmr` records another feature tool it reads
-  *`Switch SIFT Extraction to sfmtool and Build SIFT Files`*, and switches
-  that record in the viewer, pushed as a version once the files are built;
-  the workspace's `.sfm-workspace.json` is not written. It is live when every
-  file is already there, and greyed with the reason on a busy node, a node
-  with no images or no workspace directory, and, for the switch, a node whose
-  observations are `.sift` feature indexes
-  (`AppState::build_sift_files_refusal`). It sits directly above `Build Index
-  Files` in every menu that offers that entry, Track View's row menu included
-  ([track-view.md](track-view.md)).
-- **`Build Index Files`** builds the node's two index files, on a
-  worker thread, in its workspace: the SIFT index over every `.sift` file of the
-  node, then the cluster patches made from that index
-  ([background-tasks.md](background-tasks.md),
-  [index-files.md](index-files.md)). It reads *`Rebuild Index Files`* when
-  the node has either file. It sits above `Convert to Embedded Patches` because it
-  is where a person looks for a build of the files a bench search reads; the
-  Index Files rows below offer the same entry. It is **live only on a node
-  whose images have at least one `.sift` companion, and that nothing is
-  running on**, whether or not the node has been saved, and greyed with the reason otherwise; the reason for want of
-  `.sift` files ends naming `Build SIFT Files` above it, or why that cannot
-  build them ([index-files.md](index-files.md) § "Naming the first missing
-  step"). The gate is
-  `AppState::build_index_files_refusal`, which the wire's
-  `build_index_files` and the operation itself also ask, so the greyed entry
-  and a call that asks anyway give one answer.
+- **`Switch SIFT Extraction to sfmtool`** names the `sfmtool` feature tool, with its
+  default options, in the workspace definition the node holds, as the node's next
+  version and on the GUI thread
+  ([index-files.md](index-files.md) § "Switching the SIFT extraction"). It is drawn
+  **only on a node that records another feature tool**, whose features no step of the
+  viewer extracts, and it extracts nothing itself: the first step that needs the `.sift`
+  files makes them. The panel reports it as `SceneGraphResponse::switch_sift_extraction`
+  and `dock.rs` answers with `AppState::switch_sift_extraction`. It is greyed with the
+  reason on a busy node, under a camera model proposal, and on a node whose
+  observations are `.sift` feature indexes; the gate is
+  `sift_files::switch_sift_extraction_refusal`, which the wire's
+  `switch_sift_extraction_to_sfmtool` and the edit itself also ask.
 - **`Convert to Embedded Patches`** runs the `sift_files` → `embedded_patches`
   conversion as the node's next version, on a worker thread
   ([background-tasks.md](background-tasks.md)): a `(u, v)` frame per point from
@@ -1038,20 +1018,17 @@ group rows, open by default, with one child row per file:
 
 Each child says whether the workspace has that file of this reconstruction's images:
 its size when it has (descriptors for the index,
-clusters for the cluster patches), `none` dimmed when there is no file, and
-`building...` while
-the build runs. The group row counts how many of the two are current, dimmed when
+clusters for the cluster patches), and `none` dimmed when there is no file. The group row
+counts how many of the two are current, dimmed when
 neither is there, so the answer reads with the group folded. No eye, because nothing here is
-drawn in the viewport, and clicking a row selects nothing. Each row is **one click
-target spanning the row** with its texts drawn non-interactive on top, exactly as
-the reconstruction row is, so the menu and the hover come up over the name and not
+drawn in the viewport, and clicking a row selects nothing. Each row is **one hover
+target spanning the row** with its texts drawn non-interactive on top, so the hover comes
+up over the name and not
 only over the status text. A child's hover carries the file and its counts;
-with no file it says so and names the directory a build would write one in, or says why
-the look could not tell. The three rows have one menu,
-`Build SIFT Files` and directly under it `Build Index Files` (reading
-`Rebuild Index Files` when the node has either file). Neither file is opened or closed,
-because each is found in the workspace. Each entry is greyed with its
-own sentence while the node is busy. The rows and everything behind them are
+with no file it says so and names the directory the first step that needs one builds it
+in, or says why the look could not tell. The three rows have **no menu**, and a right-click
+on one opens none: a file is built by the step that reads it, and neither is opened or
+closed. The rows and everything behind them are
 [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
 
 ### Panel plumbing
@@ -1084,9 +1061,7 @@ pub struct SceneGraphResponse {
     /// stays `Copy`; the panel also keeps it for `take_bench_edit`.
     pub edit_bench_item: Option<(ReconId, usize)>,
     pub discard_bench_item: Option<(ReconId, usize)>,
-    /// The Index Files rows' menus, and the two build entries on the node's own.
-    pub build_sift_files: Option<ReconId>,
-    pub build_index_files: Option<ReconId>,
+    pub switch_sift_extraction: Option<ReconId>,
 }
 ```
 
@@ -1883,17 +1858,19 @@ bundle from `retain_nodes` on the next frame.
 - **The Index Files rows**, through the same whole frames: the group row and
   both children are drawn, saying `0 of 2 current` and `none` twice on a node
   with neither file, `2 of 2 current` with the descriptor and cluster counts
-  once both are built, and `none` twice once the features changed; the
-  menus of the group row and of both file rows carry the build, and no open or
-  close; a right-click on the SIFT Index row's
-  **name** opens its menu and hovering the name raises each of the three hover
-  texts, both aimed at the left end of the row rather than at its centre,
-  which is where a label that sensed its own clicks would swallow them; the
-  reconstruction row's menu carries the build **above**
-  `Convert to Embedded Patches`, asserted on where the two entries were drawn;
-  a node with no workspace directory names none in the hover; and the build
-  entry of a node with no `.sift` file is dead under the reason. What the states themselves mean is tested in the modules of
-  [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
+  once both are built, and `none` twice once the features changed; a right-click
+  on any of the three opens no menu, with both files there and with neither;
+  hovering the SIFT Index row's **name** raises each of the three hover texts,
+  aimed at the left end of the row rather than at its centre, which is where a
+  label that sensed the pointer itself would swallow it; and a node with no
+  workspace directory names none in the hover. What the states themselves mean is
+  tested in the modules of [index-files.md](index-files.md) and
+  [sift-index.md](sift-index.md).
+- **The reconstruction row's `Switch SIFT Extraction to sfmtool`**, through the
+  same whole frames: drawn **above** `Convert to Embedded Patches` on a node that
+  records another feature tool, asking the dock for the switch; not drawn on a
+  node that records `sfmtool`; and drawn and dead on a node whose observations are
+  `.sift` feature indexes.
 - **The reconstruction row's `Scale to Median Measurement...`**, through the
   same whole frames: live on the measurement fixture, drawn directly **under**
   `Bake Transform`, and reporting the node the menu was opened on while another
@@ -2051,14 +2028,14 @@ bundle from `retain_nodes` on the next frame.
   is the demo scene, an `embedded_patches` file with patch frames and
   photographs, so `Refit All Points`, `Refine All Normals`, `Expand All Track
   Views...`, `Prune Covered
-  Observations...`, `Add
-  Images...` and `Build SIFT Files` are enabled, `Sort Images by
+  Observations...` and `Add
+  Images...` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
   Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
   patch surfaces, `Calibrate Colour Model` is enabled and `Calibrate Images
   Not Calibrated`, `Drop Colour Model` and `Clear Inconsistent Colour` greyed
-  since the demo holds the identity colour model, and `Build Index Files` is greyed until `.sift` files
-  exist. On a display too short for the menu, as CI's macOS runner's is, a
+  since the demo holds the identity colour model, and there is no `Switch SIFT
+  Extraction to sfmtool` since the demo records `sfmtool`. On a display too short for the menu, as CI's macOS runner's is, a
   listing holds the entries in the window, so the test turns the wheel over
   the menu until a listing holds nothing new and checks the entries of all
   the listings together. A

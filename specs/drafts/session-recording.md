@@ -1518,10 +1518,7 @@ files inside the workspace:
   directories only, which are deleted by hand
   ([workspace/workspace.md](../workspace/workspace.md) § "Cleanup"). A person
   browsing the workspace sees snapshot files as reconstructions, and the
-  viewer opens one as it opens any `.sfmr`. *Build Index Files* on such a
-  node would write its `.kdf` and `.matches` files beside the snapshot,
-  inside the recording
-  ([GLOSSARY.md](../GLOSSARY.md) § "Files beside a reconstruction"). Whether
+  viewer opens one as it opens any `.sfmr`. Whether
   a recording's directory is marked so that tools leave it alone is open.
 
 **Snapshots.** How large a snapshot is follows from the numbers above: a full
@@ -1545,8 +1542,8 @@ workspace references and so, in general, two content hashes.
 
 **The files an edit reads.** A recording refers to the photographs, the
 `.sift` files and the index files through the workspace it is in, which keeps
-it small and makes it depend on the workspace staying as it was. *Build Index
-Files* and *Build SIFT Files* write those files during a session, so a replay
+it small and makes it depend on the workspace staying as it was. A step that
+reads the index files writes the missing ones during a session, so a replay
 has to rebuild them or find them unchanged.
 
 ## Turning recording on and off

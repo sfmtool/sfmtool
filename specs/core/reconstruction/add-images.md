@@ -220,9 +220,7 @@ The call is refused, adding nothing, when:
   does not describe;
 - its observations are **`.sift` feature indexes** (`SiftFiles`): its
   `feature_tool_hashes` and `sift_content_hashes` name each image's `.sift`
-  file, and a new image has none yet. *Build SIFT Files* builds the files of
-  the images a node holds, so it cannot make one for an image before it is
-  added, and an image added with no hashes could not be saved. The message
+  file, and a new image has none yet, and an image added with no hashes could not be saved. The message
   suggests converting the reconstruction to embedded patches first;
 - it has **no workspace directory** to find photographs in (`NoWorkspace`);
 - its **colour model** holds a calibrated image or a camera's curve and is

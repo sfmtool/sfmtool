@@ -345,129 +345,6 @@ impl Panels {
     }
 }
 
-// ── A menu that opens looks for the index files ─────────────────────────
-
-/// A frame's input, with a right click at `at` in it.
-fn right_click_at(at: egui::Pos2) -> egui::RawInput {
-    let mut input = frame_input();
-    input.events.push(egui::Event::PointerMoved(at));
-    for pressed in [true, false] {
-        input.events.push(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        });
-    }
-    input
-}
-
-fn frame_input() -> egui::RawInput {
-    egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1600.0, 900.0),
-        )),
-        ..Default::default()
-    }
-}
-
-/// Track View asks once whether the node has `.sift` files to index, and again
-/// when a row's menu opens: files extracted while the panel was up leave the
-/// build entry of that menu live.
-#[test]
-fn a_row_menu_that_opens_asks_again_for_sift_files_to_index() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
-    state.selected_recon = Some(id);
-    std::fs::remove_file(&state.sift_index(id).expect("an index").path).unwrap();
-    let recon = state.node(id).unwrap().recon();
-    let files: Vec<_> = (0..recon.image_set.images.len())
-        .map(|image| recon.sift_path_for_image(image))
-        .filter(|path| path.is_file())
-        .collect();
-    for sift in &files {
-        std::fs::rename(sift, sift.with_extension("aside")).unwrap();
-    }
-    let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
-    let mut draw = |state: &mut AppState, input: egui::RawInput| {
-        panels.frame(state, &mut track_view, input, |tabs, ui| {
-            tabs.show_track_view(ui)
-        })
-    };
-    let at = |texts: &[crate::test_support::PaintedText], text: &str| {
-        let found = texts.iter().find(|t| t.text == text);
-        found.unwrap_or_else(|| panic!("no {text}")).rect.center()
-    };
-    draw(&mut state, frame_input());
-    let texts = draw(&mut state, frame_input());
-    for sift in &files {
-        std::fs::rename(sift.with_extension("aside"), sift).unwrap();
-    }
-
-    draw(&mut state, right_click_at(at(&texts, "image_000.jpg")));
-    draw(&mut state, frame_input());
-    let texts = draw(&mut state, frame_input());
-    let build = at(&texts, state.index_files_build_label(id));
-    let mut click = frame_input();
-    click.events.push(egui::Event::PointerMoved(build));
-    draw(&mut state, click.clone());
-    for pressed in [true, false] {
-        click.events.push(egui::Event::PointerButton {
-            pos: build,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        });
-    }
-    draw(&mut state, click);
-    assert!(state.building_index_files(id), "the entry was greyed");
-    state.finish_background_tasks();
-}
-
-/// Track View's row menu offers the search or the builds by the index files. A
-/// `.sift` file put back while the panel is up is not seen by a frame. The menu that
-/// opens then sees it, and a frame that goes on showing the menu does not look again.
-#[test]
-fn a_row_menu_that_opens_looks_for_the_index_files() {
-    use crate::index_files::IndexFileState::{Current, None as Absent};
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
-    state.selected_recon = Some(id);
-    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
-    let aside = sift.with_extension("aside");
-    let states = |state: &AppState| (state.sift_index_state(id), state.cluster_patches_state(id));
-    assert_eq!(states(&state), (Current, Current), "test setup");
-
-    let show = |tabs: &mut TabContext<'_>, ui: &mut egui::Ui| tabs.show_track_view(ui);
-    let (mut panels, mut track_view) = (Panels::default(), TrackView::new());
-    std::fs::rename(&sift, &aside).unwrap();
-    state.look_for_index_files(id);
-    std::fs::rename(&aside, &sift).unwrap();
-    let mut texts = Vec::new();
-    for _ in 0..3 {
-        texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
-    }
-    assert_eq!(state.sift_index_state(id), Absent, "a frame looked");
-
-    // A row of the table, by the name of the image it is of.
-    let row = texts.iter().find(|t| t.text == "image_000.jpg");
-    let input = right_click_at(row.expect("a row is drawn").rect.center());
-    panels.frame(&mut state, &mut track_view, input, show);
-    assert_eq!(states(&state), (Current, Current), "no look");
-
-    std::fs::rename(&sift, &aside).unwrap();
-    let mut texts = Vec::new();
-    for _ in 0..2 {
-        texts = panels.frame(&mut state, &mut track_view, frame_input(), show);
-    }
-    std::fs::rename(&aside, &sift).unwrap();
-    assert_eq!(states(&state), (Current, Current), "a second look");
-    let entry = "Find matches by SIFT query";
-    let drawn = texts.iter().any(|t| t.text == entry);
-    assert!(drawn, "the menu does not offer {entry}");
-}
-
 /// The toolbar's *Normal With Settings...* opens the settings dialog on the
 /// focused item, and starts no step.
 #[test]
@@ -1602,4 +1479,15 @@ fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
     assert_eq!(frames.leaf(front).tabs.len(), 4);
     assert!(frames.state.panel_is_in_front(front));
     stays_away(&mut frames);
+}
+
+/// One frame of input for a 1600 by 900 window.
+fn frame_input() -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1600.0, 900.0),
+        )),
+        ..Default::default()
+    }
 }

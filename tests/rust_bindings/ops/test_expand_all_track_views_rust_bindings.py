@@ -25,6 +25,7 @@ from sfmtool.workspace import WorkspaceCache
 from tests.conftest import (
     SEOUL_BULL_DIR,
     SEOUL_BULL_GROUND_TRUTH,
+    record_feature_tool,
     sift_index_path,
     with_shortened_tracks,
 )
@@ -569,6 +570,20 @@ def test_a_run_builds_the_features_and_the_index_it_reads(
     assert second == first
     found = run(OP, EditedReconstruction(recon), cache=finds_only)
     assert found.values == first
+
+
+def test_features_of_another_tool_are_a_failure(seoul_bull_ground_truth_sfmr):
+    """A reconstruction that records ``colmap``, none of whose ``.sift`` files are
+    there, fails the run, which writes nothing."""
+    record_feature_tool(seoul_bull_ground_truth_sfmr, "colmap")
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    before = sorted(Path(recon.workspace_dir).rglob("*"))
+    with pytest.raises(
+        ValueError, match="feature tool 'colmap'.*Switch SIFT"
+    ) as raised:
+        run(OP, EditedReconstruction(recon))
+    assert type(raised.value) is ValueError
+    assert sorted(Path(recon.workspace_dir).rglob("*")) == before
 
 
 def test_a_run_with_the_index_off_opens_no_index_file(indexed):

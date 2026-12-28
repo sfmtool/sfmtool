@@ -713,8 +713,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           node's workspace has no SIFT index of its images, or an image has no \
                           .sift file, the run builds them there first, which can take longer \
                           than the rest of it. Features of another tool than sfmtool are not \
-                          extracted; with no index the \
-                          geometry alone is asked, and the report says why. The \
+                          extracted: the .sift files that tool made are used, and the run \
+                          fails where there are none, unless sift_index.enabled is false. \
+                          Where there is no index for another reason, the geometry alone is \
+                          asked and the report says why. The \
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \
@@ -1043,6 +1045,28 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
             examples: vec![example(
                 "Put the camera images of the reconstruction in the order of their names",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
+            name: "switch_sift_extraction_to_sfmtool",
+            description: "Switch the SIFT extraction one reconstruction records to the sfmtool \
+                          feature tool, as one version, for a reconstruction that records \
+                          another tool (colmap, opencv) and has no .sift files: the viewer \
+                          extracts with sfmtool only. The record becomes that tool with its \
+                          default options and the feature_prefix_dir sfm ws init derives for \
+                          them. It extracts nothing: the first step that needs the .sift \
+                          files, the SIFT index or the cluster patches builds them. The \
+                          workspace's .sfm-workspace.json is not changed. Undo puts the old \
+                          record back and a save writes the new one into the .sfmr. Refused \
+                          when the reconstruction records sfmtool already, and when its \
+                          observations are .sift feature indexes, which name features of the \
+                          old files.",
+            kind: Write,
+            category: ToolCategory::Editing,
+            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
+            examples: vec![example(
+                "Let the viewer extract features for a reconstruction made with COLMAP's",
                 json!({ "reconstruction_label": DINO }),
             )],
         },

@@ -839,6 +839,35 @@ fn a_run_that_cannot_load_says_why() {
     }
 }
 
+/// On a reconstruction that records another feature tool and has none of its
+/// `.sift` files, a run with the index's source on fails before it reads a
+/// photograph, extracts nothing and is no refusal of the request; one with the
+/// source off needs no features and runs.
+#[test]
+fn a_run_extracts_no_features_of_another_tool() {
+    let mut workspace = Workspace::new();
+    let recon = Arc::make_mut(&mut workspace.recon);
+    recon.metadata.workspace.contents.feature_tool = "colmap".to_owned();
+    let cache = workspace.cache(true);
+    let (run, phases) = workspace.run(&cache, &json!({}));
+    let error = run.map(|_| ()).unwrap_err();
+    assert!(!error.is_refusal(), "{error}");
+    let expected = WorkspaceCacheError::FeaturesOfAnotherTool {
+        tool: "colmap".to_owned(),
+        observations_index_them: false,
+    };
+    assert_eq!(error, OpError::WorkspaceCache(expected));
+    assert_eq!(phases, ["find the SIFT index"]);
+    assert!(written(workspace.dir.path()).is_empty());
+
+    let (run, _) = workspace.run(&cache, &json!({ "sift_index": { "enabled": false } }));
+    assert_eq!(
+        run.expect("it runs").values["sift_index_skipped"],
+        Value::Null
+    );
+    assert!(written(workspace.dir.path()).is_empty());
+}
+
 /// A cancel ends the run as [`OpError::Cancelled`] wherever its load has got to:
 /// before the run, in the look for the index, while the features are extracted,
 /// while the index is built, and as the photographs are read. A build that is

@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The index-files build as one operation: what it builds when, what it
-//! reports, and what a stop or a failure in its second half leaves.
+//! The request for both index files: what it builds, what it reports, what a
+//! stop or a failure in the cluster patches leaves, and what a run is told that
+//! could build nothing.
 //!
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
 
@@ -10,107 +11,96 @@ mod steps;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::progress::{Event, Progress};
 
-use super::{IndexFileState, BUILD_INDEX_FILES, REBUILD_INDEX_FILES};
-use crate::background::{Finished, IndexFilesEnd};
+use super::*;
 use crate::cluster_patches::tests::{cluster_patches_in, patches_of};
 use crate::resect::tests::take_cluster_patches;
 use crate::sift_index::tests::{index_of, searchable, state_in, with_sift_files};
 
+/// Have the workspace's cache build what is missing of `id`'s index files, as
+/// the run of a step that reads both does, and look for them.
+pub(crate) fn build_index_files(state: &mut AppState, id: ReconId) {
+    let files = files_of(state, id, &Progress::none());
+    let Ok(files) = files else {
+        panic!("a request that nothing cancels ends");
+    };
+    files.sift_index.expect("there are features to index");
+    files.clusters.expect("there are features to cluster");
+    state.look_for_index_files(id);
+}
+
+/// Have the workspace's cache build the SIFT index of `id` alone, for a node with no
+/// photographs to make cluster patches from, and look for it.
+pub(crate) fn build_sift_index(state: &mut AppState, id: ReconId) {
+    let request = state.index_files_request(id).expect("loaded");
+    let built = request.sift_index_and_rest(&Progress::none());
+    assert!(built.is_ok(), "there are features to index");
+    state.look_for_index_files(id);
+}
+
+/// What the request for both files of `id` comes to.
+fn files_of(
+    state: &AppState,
+    id: ReconId,
+    progress: &Progress<'_>,
+) -> Result<IndexFiles, Box<Finished>> {
+    let request = state.index_files_request(id).expect("loaded");
+    request.both_and_rest(progress).map(|(files, _)| files)
+}
+
 /// A node with `.sift` files and photographs and neither index file yet.
-fn unbuilt(dir: &std::path::Path) -> (crate::state::AppState, crate::scene::ReconId) {
+fn unbuilt(dir: &std::path::Path) -> (AppState, ReconId) {
     let (state, id) = state_in(dir);
     with_sift_files(&state, id, [900.0, 500.0]);
     (state, id)
 }
 
-/// The entry reads *Build* on a node with neither file and *Rebuild* once
-/// either is there. The rebuild of two current files writes both again, each in
-/// its place, over the index that is there.
+/// One request makes both files, and the node's rows then read current.
 #[test]
-fn the_build_entry_reads_build_then_rebuild() {
+fn one_request_makes_both_files_and_both_read_current() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = unbuilt(dir.path());
     state.refresh_index_files(id);
-    assert_eq!(state.index_files_build_label(id), BUILD_INDEX_FILES);
-    state.start_build_index_files(id).expect("it starts");
-    state.finish_background_tasks();
-    assert_eq!(state.index_files_build_label(id), REBUILD_INDEX_FILES);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
-    let first = state.sift_index(id).expect("built").clone();
-    state.start_build_index_files(id).expect("it starts");
-    state.finish_background_tasks();
-    let again = state.sift_index(id).expect("rebuilt");
-    assert!(
-        !Arc::ptr_eq(&again.forest, &first.forest),
-        "the index was kept"
-    );
-    assert_eq!(again.path, first.path);
-    assert_eq!(index_of(dir.path()), first.path);
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
-}
-
-/// One build makes both files, opens both, and both read current.
-#[test]
-fn one_build_makes_both_files_and_both_read_current() {
-    let dir = tempfile::tempdir().unwrap();
-    let (state, id, _) = searchable(dir.path());
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
+    build_index_files(&mut state, id);
     assert!(index_of(dir.path()).is_file());
     assert!(patches_of(dir.path()).is_file());
-    assert!(
-        state.action_log.entries().any(|entry| entry
-            .text
-            .starts_with("Built the index files of demo")
-            && entry.text.contains(" not evaluated (")
-            && entry
-                .text
-                .contains(" of them with an affine shape elongated past 16)")),
-        "the build writes one row naming both files, and how many members were not \
-         evaluated and how many of those for their elongation"
-    );
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
-/// With a current index and no cluster patches, the build keeps the index and
+/// With an index there and no cluster patches, the request keeps the index and
 /// makes only the cluster patches, from the index that is there.
 #[test]
-fn a_build_with_a_current_index_keeps_it_and_makes_the_cluster_patches() {
+fn a_request_with_an_index_there_keeps_it_and_makes_the_cluster_patches() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
     let patches = state.cluster_patches(id).expect("built").path.clone();
-    let before = std::fs::read(index_of(dir.path())).unwrap();
-    take_cluster_patches(&mut state, id, &patches);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
-
-    let job = state.build_index_files_job(id).expect("it can build");
-    let finished = job(&Progress::none());
-    let Finished::IndexFiles {
-        index,
-        cluster_patches,
-        end: IndexFilesEnd::Built(text),
-    } = finished
-    else {
-        panic!("the build did not finish");
+    let index = index_of(dir.path());
+    let state_of = |path: &std::path::Path| {
+        let written = std::fs::metadata(path).unwrap().modified().unwrap();
+        (std::fs::read(path).unwrap(), written)
     };
-    assert!(index.is_none(), "a current index was built again");
-    assert_eq!(cluster_patches.as_deref(), Some(patches.as_path()));
-    assert!(text.contains("already there"), "{text}");
-    assert_eq!(std::fs::read(index_of(dir.path())).unwrap(), before);
-    state.install_index_files(id, index, cluster_patches);
+    let before = state_of(&index);
+    take_cluster_patches(&mut state, id, &patches);
+
+    build_index_files(&mut state, id);
+    assert!(patches.is_file());
+    assert!(state_of(&index) == before, "the index was built again");
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
 }
 
-/// With features extracted again since the build, the build makes the index of
+/// With features extracted again since the build, the request makes the index of
 /// the features as they are now, beside the one that is there, and the cluster
 /// patches from it.
 #[test]
-fn a_build_after_the_features_changed_makes_both() {
+fn a_request_after_the_features_changed_makes_both() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
     let first = index_of(dir.path());
@@ -129,8 +119,7 @@ fn a_build_after_the_features_changed_makes_both() {
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
-    state.start_build_index_files(id).expect("it starts");
-    state.finish_background_tasks();
+    build_index_files(&mut state, id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
     let indexes = crate::sift_index::tests::indexes_in(dir.path());
@@ -139,14 +128,13 @@ fn a_build_after_the_features_changed_makes_both() {
     assert_ne!(state.sift_index(id).expect("open").path, first);
 }
 
-/// The bar moves through both halves: fractions inside the index's eighth and
-/// inside the cluster patches' seven eighths, under the phases of each, and
-/// the build ends at its end.
+/// The bar moves through both builds: fractions inside the index's eighth and
+/// inside the cluster patches' seven eighths of the three quarters that a build
+/// is given, under the phases of each, and the build ends at its end.
 #[test]
-fn the_build_reports_through_both_halves() {
+fn the_request_reports_through_both_builds() {
     let dir = tempfile::tempdir().unwrap();
     let (state, id) = unbuilt(dir.path());
-    let job = state.build_index_files_job(id).expect("it can build");
     let fractions = Mutex::new(Vec::new());
     let phases = Mutex::new(Vec::new());
     let sink = |event: Event<'_>| match event {
@@ -154,32 +142,25 @@ fn the_build_reports_through_both_halves() {
         Event::Enter { phase, .. } => phases.lock().unwrap().push(phase.to_string()),
         _ => {}
     };
-    let finished = job(&Progress::to(&sink));
-    assert!(
-        matches!(
-            finished,
-            Finished::IndexFiles {
-                end: IndexFilesEnd::Built(_),
-                ..
-            }
-        ),
-        "the build did not finish"
-    );
+    assert!(files_of(&state, id, &Progress::to(&sink)).is_ok());
     let fractions = fractions.into_inner().unwrap();
     let phases = phases.into_inner().unwrap();
+    let index_end = 0.75 * 0.125;
     assert!(
-        fractions.iter().any(|f| *f > 0.0 && *f < 0.125),
+        fractions.iter().any(|f| *f > 0.0 && *f < index_end),
         "the index reported nothing: {fractions:?}"
     );
     assert!(
-        fractions.iter().any(|f| *f > 0.125 && *f < 1.0),
+        fractions.iter().any(|f| *f > index_end && *f < 0.75),
         "the cluster patches reported nothing: {fractions:?}"
     );
-    assert_eq!(fractions.last().copied(), Some(1.0), "{fractions:?}");
+    assert_eq!(fractions.last().copied(), Some(0.75), "{fractions:?}");
     for phase in [
+        "build SIFT index",
         "read descriptors",
         "build forest",
         "write index",
+        "build cluster patches",
         "count features",
         "cluster features",
         "neighbour search",
@@ -195,12 +176,12 @@ fn the_build_reports_through_both_halves() {
     }
 }
 
-/// A cancel in the cluster half, as it starts to cluster the features or in
-/// the clustering after its search, stops it, writes no cluster patches, and
-/// hands back the index the first half wrote, so the node opens the file now
-/// on disk.
+/// A cancel in the build of the cluster patches, as it starts to cluster the
+/// features or in the clustering after its search, stops the run and writes no
+/// cluster patches. The index that was built before it stays, and the node finds
+/// it.
 #[test]
-fn a_cancel_in_the_cluster_half_keeps_the_index_it_wrote() {
+fn a_cancel_in_the_cluster_patches_keeps_the_index_it_wrote() {
     for phase in ["cluster features", "clustering"] {
         a_cancel_as_a_phase_opens_keeps_the_index(phase);
     }
@@ -209,65 +190,27 @@ fn a_cancel_in_the_cluster_half_keeps_the_index_it_wrote() {
 fn a_cancel_as_a_phase_opens_keeps_the_index(cancelled_in: &str) {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = unbuilt(dir.path());
-    let job = state.build_index_files_job(id).expect("it can build");
     let flag = AtomicBool::new(false);
     let sink = |event: Event<'_>| {
         if matches!(event, Event::Enter { phase, .. } if phase == cancelled_in) {
             flag.store(true, Ordering::Relaxed);
         }
     };
-    let finished = job(&Progress::to(&sink).cancelled_by(&flag));
-    let Finished::IndexFiles {
-        index,
-        cluster_patches,
-        end: IndexFilesEnd::Cancelled,
-    } = finished
-    else {
-        panic!("the build did not stop in its cluster half");
-    };
-    assert!(index.is_some(), "the index it wrote was not handed back");
-    assert!(cluster_patches.is_none());
+    let end = files_of(&state, id, &Progress::to(&sink).cancelled_by(&flag)).err();
+    assert!(
+        matches!(end.as_deref(), Some(Finished::Cancelled)),
+        "the run did not stop in {cancelled_in}"
+    );
     assert!(index_of(dir.path()).is_file());
     assert_eq!(cluster_patches_in(dir.path()), Vec::<PathBuf>::new());
-    state.install_index_files(id, index, cluster_patches);
+    state.look_for_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 }
 
-/// A photograph that cannot be read fails the cluster half naming it, and the
-/// index the build wrote is still handed back.
-#[test]
-fn a_missing_photograph_fails_the_cluster_half_naming_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = unbuilt(dir.path());
-    let missing = {
-        let recon = state.node(id).expect("loaded").recon();
-        recon.workspace_dir.join(&recon.image_set.images[4].name)
-    };
-    std::fs::remove_file(&missing).unwrap();
-    state.start_build_index_files(id).expect("it starts");
-    state.finish_background_tasks();
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
-    let failed = state
-        .action_log
-        .entries()
-        .find(|entry| entry.text.contains("could not build the cluster patches"))
-        .expect("the failure is a row");
-    assert!(
-        failed.text.contains(&missing.display().to_string()),
-        "{}",
-        failed.text
-    );
-}
-
-/// Run `state`'s build job to its end and hand back the `read photographs`
-/// phase's note and how the build ended.
-fn build_with_note(
-    state: &crate::state::AppState,
-    id: crate::scene::ReconId,
-) -> (String, Finished) {
-    let job = state.build_index_files_job(id).expect("it can build");
+/// Run the request for both files of `id` and hand back the `read photographs`
+/// phase's note and what it came to.
+fn files_with_note(state: &AppState, id: ReconId) -> (String, IndexFiles) {
     let note = Mutex::new(None);
     let sink = |event: Event<'_>| {
         if let Event::Leave {
@@ -279,21 +222,23 @@ fn build_with_note(
             *note.lock().unwrap() = Some(text.to_string());
         }
     };
-    let finished = job(&Progress::to(&sink));
+    let Ok(files) = files_of(state, id, &Progress::to(&sink)) else {
+        panic!("nothing cancels it");
+    };
     let note = note.into_inner().unwrap().expect("the phase wrote a note");
-    (note, finished)
+    (note, files)
 }
 
-/// The cluster half reads its photographs through the viewer's cache: the
-/// first build decodes each once and leaves it there, and a second build
-/// decodes none of them again, which its note and the cache's count of
-/// decodes both say.
+/// The build of the cluster patches reads its photographs through the viewer's
+/// cache: the first build decodes each once and leaves it there, and a second
+/// one, with the file gone, decodes none of them again, which its note and the
+/// cache's count of decodes both say.
 #[test]
-fn the_cluster_half_reads_its_photographs_through_the_cache() {
+fn the_cluster_patches_read_their_photographs_through_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = unbuilt(dir.path());
     // A budget of its own, so the test does not depend on the environment's.
-    state.photographs = std::sync::Arc::new(PhotographCache::new(PhotographCacheOptions {
+    state.photographs = Arc::new(PhotographCache::new(PhotographCacheOptions {
         budget_bytes: 1 << 30,
         ..Default::default()
     }));
@@ -308,22 +253,13 @@ fn the_cluster_half_reads_its_photographs_through_the_cache() {
         let recon = state.node(id).expect("loaded").recon();
         (recon.workspace_dir).join(&recon.image_set.images[image].name)
     };
-    let paths: Vec<std::path::PathBuf> = indexed.into_iter().map(path_of).collect();
-    let left_out: Vec<std::path::PathBuf> = left_out.into_iter().map(path_of).collect();
+    let paths: Vec<PathBuf> = indexed.into_iter().map(path_of).collect();
+    let left_out: Vec<PathBuf> = left_out.into_iter().map(path_of).collect();
     assert_eq!(left_out.len(), 1);
     let n = paths.len();
 
-    let (note, finished) = build_with_note(&state, id);
-    assert!(
-        matches!(
-            finished,
-            Finished::IndexFiles {
-                end: IndexFilesEnd::Built(_),
-                ..
-            }
-        ),
-        "the first build did not finish"
-    );
+    let (note, files) = files_with_note(&state, id);
+    assert!(files.clusters.is_ok(), "the first build did not finish");
     assert!(
         note.starts_with(&format!(
             "{n} read from disk, 0 reused from the cache, cache "
@@ -341,17 +277,9 @@ fn the_cluster_half_reads_its_photographs_through_the_cache() {
     let decodes = state.photographs.stats().misses;
     assert_eq!(decodes, n as u64, "each photograph is decoded once");
 
-    let (note, finished) = build_with_note(&state, id);
-    assert!(
-        matches!(
-            finished,
-            Finished::IndexFiles {
-                end: IndexFilesEnd::Built(_),
-                ..
-            }
-        ),
-        "the second build did not finish"
-    );
+    std::fs::remove_file(patches_of(dir.path())).unwrap();
+    let (note, files) = files_with_note(&state, id);
+    assert!(files.clusters.is_ok(), "the second build did not finish");
     assert!(
         note.starts_with(&format!(
             "0 read from disk, {n} reused from the cache, cache "
@@ -365,103 +293,133 @@ fn the_cluster_half_reads_its_photographs_through_the_cache() {
     );
 }
 
-/// The sentence a build of `state`'s node fails its cluster half with.
-fn cluster_failure(state: &crate::state::AppState, id: crate::scene::ReconId) -> String {
-    let (_, finished) = build_with_note(state, id);
-    let Finished::IndexFiles {
-        end: IndexFilesEnd::Failed(why),
-        cluster_patches,
-        ..
-    } = finished
-    else {
-        panic!("the build did not fail");
+/// Why a run over a node whose image 4 has the photograph that `spoil` leaves at
+/// its path goes without the cluster patches, and that path. The index is built
+/// and the run has it.
+fn why_no_clusters(spoil: impl FnOnce(&std::path::Path)) -> (String, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = unbuilt(dir.path());
+    let photograph = {
+        let recon = state.node(id).expect("loaded").recon();
+        recon.workspace_dir.join(&recon.image_set.images[4].name)
     };
-    assert!(cluster_patches.is_none());
-    why
+    spoil(&photograph);
+    let Ok(files) = files_of(&state, id, &Progress::none()) else {
+        panic!("nothing cancels it");
+    };
+    assert!(files.sift_index.is_ok());
+    state.look_for_index_files(id);
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
+    (files.clusters.expect_err("no file is built"), photograph)
+}
+
+/// A photograph that is not there leaves a run without the cluster patches,
+/// naming it, and with the index.
+#[test]
+fn a_missing_photograph_leaves_no_cluster_patches_and_is_named() {
+    let (why, missing) = why_no_clusters(|path| std::fs::remove_file(path).unwrap());
+    assert!(why.contains(&missing.display().to_string()), "{why}");
 }
 
 /// A photograph the cache refuses from its header, for a side over 65535 px,
-/// fails the cluster half with the cache's sentence naming it.
+/// does the same with the cache's sentence.
 #[test]
-fn a_photograph_too_large_for_the_cache_fails_the_cluster_half() {
-    let dir = tempfile::tempdir().unwrap();
-    let (state, id) = unbuilt(dir.path());
-    let large = {
-        let recon = state.node(id).expect("loaded").recon();
-        recon.workspace_dir.join(&recon.image_set.images[4].name)
-    };
-    // A PNG whatever the extension: the cache reads the format off the file.
-    image::save_buffer_with_format(
-        &large,
-        &vec![0u8; 65_536 * 3],
-        65_536,
-        1,
-        image::ExtendedColorType::Rgb8,
-        image::ImageFormat::Png,
-    )
-    .unwrap();
-    let why = cluster_failure(&state, id);
-    let expected = format!("Built the SIFT index {}", index_of(dir.path()).display());
-    assert!(why.starts_with(&expected), "{why}");
-    assert!(
-        why.ends_with(&format!(
-            "could not build the cluster patches: Cannot read a photograph: {} is 65536 x 1, \
-             and a photograph with a side over 65535 px cannot be read",
+fn a_photograph_too_large_for_the_cache_is_named() {
+    let (why, large) = why_no_clusters(|path| {
+        // A PNG whatever the extension: the cache reads the format off the file.
+        image::save_buffer_with_format(
+            path,
+            &vec![0u8; 65_536 * 3],
+            65_536,
+            1,
+            image::ExtendedColorType::Rgb8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        why,
+        format!(
+            "Cannot read a photograph: {} is 65536 x 1, and a photograph with a side over \
+             65535 px cannot be read",
             large.display()
-        )),
-        "{why}"
+        )
     );
 }
 
-/// A photograph the cache cannot decode fails the cluster half naming it, with
-/// the decoder's reason the cache remembered.
+/// A photograph the cache cannot decode does the same, with the decoder's reason
+/// the cache remembered.
 #[test]
-fn an_undecodable_photograph_fails_the_cluster_half_naming_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (state, id) = unbuilt(dir.path());
-    let broken = {
-        let recon = state.node(id).expect("loaded").recon();
-        recon.workspace_dir.join(&recon.image_set.images[4].name)
-    };
-    std::fs::write(&broken, b"not a photograph").unwrap();
-    let why = cluster_failure(&state, id);
-    let prefix = format!(
-        "could not build the cluster patches: Cannot read a photograph: {}: ",
-        broken.display()
-    );
-    let at = why.find(&prefix).unwrap_or_else(|| panic!("{why}"));
-    assert!(
-        why.len() > at + prefix.len(),
-        "the decoder's reason is missing: {why}"
-    );
+fn an_undecodable_photograph_is_named_with_the_decoder_s_reason() {
+    let (why, broken) = why_no_clusters(|path| std::fs::write(path, b"not a photograph").unwrap());
+    let prefix = format!("Cannot read a photograph: {}: ", broken.display());
+    assert!(why.starts_with(&prefix), "{why}");
+    assert!(why.len() > prefix.len(), "the reason is missing: {why}");
 }
 
-/// The build's greyed entry ends on the step before it: the `.sift` build under its
-/// present name, or why that cannot run.
+/// What the failure of a run that found no features ends on: for a node that
+/// records another feature tool, that tool and the two ways on, one of them where
+/// its observations keep that tool's files; for a node with no images or no
+/// workspace, that; and for version 1 `sfmtool` settings, that nothing is
+/// extracted from them.
 #[test]
-fn the_build_s_refusal_names_the_sift_files_build() {
-    use crate::sift_files::{BUILD_SIFT_FILES, SWITCH_AND_BUILD_SIFT_FILES};
-
-    // No `.sift` file, and the fixture's `none` tool switches and builds them.
+fn a_run_without_features_says_what_a_person_can_do() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path());
-    let refusal = |state: &crate::state::AppState| {
-        state
-            .build_index_files_refusal(id)
-            .expect("nothing to index")
+    let why = |state: &AppState| {
+        let request = state.index_files_request(id).expect("loaded");
+        let failed = request.sift_index_and_rest(&Progress::none()).err();
+        let Some(Finished::Failed(alone)) = failed.map(|finished| *finished) else {
+            panic!("there is nothing to index");
+        };
+        // A run that can do without the files says the same.
+        let Ok(files) = files_of(state, id, &Progress::none()) else {
+            panic!("nothing cancels it");
+        };
+        let remedy = files.remedy.clone().expect("no features");
+        assert!(alone.ends_with(&remedy), "{alone} / {remedy}");
+        let note = files.note("No index", "No patches").expect("a note");
+        assert_eq!(
+            note,
+            format!(
+                "No index: no image has SIFT features to index. No patches: no image has SIFT \
+                 features to make them from. {remedy}"
+            )
+        );
+        remedy
     };
-    let sift = SWITCH_AND_BUILD_SIFT_FILES;
-    assert_eq!(state.sift_files_build_label(id), sift);
-    let build = refusal(&state);
-    let remedy = format!("{sift} (the Index Files row in the Scene tree) makes them.");
-    assert!(build.ends_with(&remedy), "{build}");
+    let with_colmap = "No image has a .sift file of the feature tool 'colmap', which the \
+                       reconstruction records, and only sfmtool's features are extracted here. \
+                       Extract them with that tool, as `sfm sift --extract` does in a workspace \
+                       that names it";
+    let contents = |state: &mut AppState, tool: &str| {
+        let contents = &mut state.scene[0].recon_mut().metadata.workspace.contents;
+        contents.feature_tool = tool.into();
+        contents.feature_options = serde_json::json!({});
+    };
+    contents(&mut state, "colmap");
+    let switch = "Switch SIFT Extraction to sfmtool in SfM Explorer.";
+    assert_eq!(why(&state), format!("{with_colmap}, or use {switch}"));
+    let indexes = sfmtool_core::SfmrReconstruction::demo(12).point_set;
+    let embedded = std::mem::replace(&mut state.scene[0].recon_mut().point_set, indexes);
+    assert_eq!(why(&state), format!("{with_colmap}."));
+    state.scene[0].recon_mut().point_set = embedded;
 
-    // Version 1 `sfmtool` settings: no `.sift` file can be built, which is
-    // the step to tell.
-    let contents = &mut state.scene[0].recon_mut().metadata.workspace.contents;
-    contents.feature_tool = "sfmtool".into();
-    contents.feature_options = serde_json::json!({});
-    let build = refusal(&state);
-    assert!(build.contains("version 1 sfmtool settings"), "{build}");
-    assert!(!build.contains(BUILD_SIFT_FILES), "{build}");
+    contents(&mut state, "sfmtool");
+    let of_version_1 = why(&state);
+    assert!(
+        of_version_1.contains("records version 1 sfmtool settings")
+            && of_version_1.contains("sfmtool 0.4.1 is the last release that converts them"),
+        "{of_version_1}"
+    );
+
+    contents(&mut state, "colmap");
+    let missing = dir.path().join("not_there");
+    state.scene[0].recon_mut().workspace_dir = missing.clone();
+    let no_workspace = why(&state);
+    assert!(
+        no_workspace.contains(&missing.display().to_string()),
+        "{no_workspace}"
+    );
 }

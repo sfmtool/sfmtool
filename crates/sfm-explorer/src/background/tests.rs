@@ -717,8 +717,6 @@ fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
         ("Resect image", SlowToBuildClusterPatches, true, false),
         ("Add image to tracks", Slow, true, false),
         ("Add images", Slow, true, false),
-        ("Build SIFT files", Slow, true, false),
-        ("Build index files", Slow, true, false),
         ("Open", Fast, false, false),
         ("Load demo data", Fast, false, false),
         ("Fit track", Fast, true, false),
@@ -1318,38 +1316,6 @@ fn real_task(operation: Operation) -> RealTask {
                 id,
                 job: Some(job),
                 _workspace: None,
-            }
-        }
-        // The `.sift` build, over a workspace with a photograph per image and
-        // no `.sift` file: it would extract every one of them.
-        "Build SIFT files" => {
-            let workspace = tempfile::tempdir().expect("a temporary directory");
-            let (state, id) = crate::sift_files::tests::state_with_photographs(workspace.path());
-            let job = state
-                .build_sift_files_job(id)
-                .expect("the fixture has photographs in its workspace");
-            RealTask {
-                state,
-                id,
-                job: Some(job),
-                _workspace: Some(workspace),
-            }
-        }
-        // The index-files build, over the search's workspace fixture: it reads
-        // every `.sift` file and photograph of the node and writes a `.kdf`
-        // in its workspace and a `.matches` made from it.
-        "Build index files" => {
-            let workspace = tempfile::tempdir().expect("a temporary directory");
-            let (state, id) = crate::sift_index::tests::state_in(workspace.path());
-            crate::sift_index::tests::with_sift_files(&state, id, [900.0, 500.0]);
-            let job = state
-                .build_index_files_job(id)
-                .expect("the fixture is a saved node with .sift files");
-            RealTask {
-                state,
-                id,
-                job: Some(job),
-                _workspace: Some(workspace),
             }
         }
         // Create Track Here, over the plane capture its own tests use: a grid

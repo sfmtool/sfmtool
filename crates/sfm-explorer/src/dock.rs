@@ -437,16 +437,6 @@ impl TabContext<'_> {
         id: ReconId,
         response: TrackBodyResponse,
     ) {
-        if response.build_sift_files {
-            // A refusal to begin is logged by the starter, in the words its own
-            // gate uses.
-            let _ = self.state.start_build_sift_files(id);
-        }
-        if response.build_index_files {
-            // A refusal to begin is logged by the starter, in the words its own
-            // gate uses.
-            let _ = self.state.start_build_index_files(id);
-        }
         let refuse = |state: &mut AppState, outcome: Result<(), String>| {
             if let Err(why) = outcome {
                 state.action_log.fail(Kind::Bench, why);
@@ -1103,13 +1093,6 @@ impl TabContext<'_> {
         let Some(body) = response.body else {
             return;
         };
-        // A row's menu offers the builds by the index files as
-        // they are when it opens. It is laid out from this look on the next
-        // frame.
-        if body.row_menu_opened {
-            self.state.look_for_index_files(id);
-            ui.ctx().request_repaint();
-        }
         // The patch-file actions name what the panel drew: a point in Viewed
         // mode, the focused track in Edited mode, and either way the selected
         // reconstruction for a load. The app puts up the native dialog after
@@ -1675,6 +1658,18 @@ impl TabContext<'_> {
                 self.forget_recon(id);
             }
         }
+        // The same without the renumbering: the panels' caches go because the
+        // node's `.sift` files are looked for elsewhere afterwards.
+        if let Some(id) = response.switch_sift_extraction {
+            if let Some(moved) =
+                crate::camera_lock::exit_implicitly_for(self.viewer_3d, self.state, id)
+            {
+                self.forget_recon(moved);
+            }
+            if self.state.switch_sift_extraction(id).is_ok() {
+                self.forget_recon(id);
+            }
+        }
         // A bulk edit that goes to a worker: this returns as soon as the
         // operation is running, and the version it produces is pushed by the
         // frame that collects it, which drops the panel caches itself off
@@ -1719,16 +1714,6 @@ impl TabContext<'_> {
         }
         if let Some((id, op)) = response.open_op_settings {
             self.state.open_op_settings(id, op);
-        }
-        if let Some(id) = response.build_sift_files {
-            // A refusal to begin is logged by the starter, in the words its own
-            // gate uses.
-            let _ = self.state.start_build_sift_files(id);
-        }
-        if let Some(id) = response.build_index_files {
-            // A refusal to begin is logged by the starter, in the words its own
-            // gate uses.
-            let _ = self.state.start_build_index_files(id);
         }
         if let Some(id) = response.close_node {
             // Closing a node is a step away from a camera held in hand on it,

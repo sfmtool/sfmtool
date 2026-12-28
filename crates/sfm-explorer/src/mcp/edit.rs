@@ -386,6 +386,13 @@ pub(super) fn sort_camera_images_by_name(state: &mut AppState, label: &str) -> J
     Ok(reply)
 }
 
+/// `switch_sift_extraction_to_sfmtool`: the reconstruction row's `Switch SIFT
+/// Extraction to sfmtool`.
+pub(super) fn switch_sift_extraction(state: &mut AppState, label: &str) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(label))?;
+    edited(state, id, |state| state.switch_sift_extraction(id))
+}
+
 /// `move_camera_image`: one camera image put at a pose, by a caller with no
 /// hand to place it with.
 ///

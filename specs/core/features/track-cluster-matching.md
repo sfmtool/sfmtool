@@ -509,7 +509,7 @@ rest with `pycolmap.verify_matches`. The Python functions `run_global_sfm` and
 `run_incremental_sfm` accept `matching_mode="cluster"`, and the kerry_park
 `.camrig` test fixture uses it; no CLI command selects this mode.
 
-**SfM Explorer.** The viewer's index-files build runs
+**SfM Explorer.** The viewer's build of the cluster patches runs
 `background_floor_clusters_lazy` over a reconstruction's SIFT index `.kdf`, with
 `d = 10`, `alpha = 0.8`, `min_size = 2` and 128 leaf checks
 ([index-files.md](../../gui/index-files.md)).

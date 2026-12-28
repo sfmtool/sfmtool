@@ -84,8 +84,8 @@ mod widgets;
 use cameras::{show_camera_images_group, show_camera_intrinsics_group};
 use colour_model::show_colour_model_row;
 use measurements::show_measurements_group;
+use menus::node_context_menu;
 pub(crate) use menus::SWITCH_CAMERA_MODEL;
-use menus::{index_files_menu, node_context_menu};
 use widgets::{counts_text, eye_toggle, glyph_toggle, point_style_selector, with_thousands};
 
 /// Height of one tree row. Fixed so the image list can be virtualized, and so
@@ -306,16 +306,11 @@ pub(crate) struct SceneGraphResponse {
     /// run's settings, through `AppState::open_op_settings`, whose `Run`
     /// starts the op.
     pub(crate) open_op_settings: Option<(ReconId, &'static dyn DynOp)>,
-    /// `Build SIFT Files` / `Switch SIFT Extraction to sfmtool and Build SIFT
-    /// Files` chosen, from any Scene tree menu that offers the index-files
-    /// build. Extracts features from every photograph of the node, so
-    /// `AppState::start_build_sift_files` sends it to a worker after the frame.
-    pub(crate) build_sift_files: Option<ReconId>,
-    /// `Build Index Files` / `Rebuild Index Files` chosen, from a Search
-    /// Files row's menu or from the reconstruction row's. Reads every `.sift`
-    /// file and photograph of the node, so `AppState::start_build_index_files`
-    /// sends it to a worker after the frame.
-    pub(crate) build_index_files: Option<ReconId>,
+    /// `Switch SIFT Extraction to sfmtool` chosen from a reconstruction's context
+    /// menu: name the `sfmtool` feature tool in the node's workspace definition,
+    /// as its next version, through `AppState::switch_sift_extraction`, on the
+    /// GUI thread after the frame.
+    pub(crate) switch_sift_extraction: Option<ReconId>,
     /// `Close` chosen from a reconstruction's context menu.
     pub(crate) close_node: Option<ReconId>,
     /// A Bench row was double-clicked: focus that item, select its node,
@@ -560,7 +555,6 @@ impl SceneGraphPanel {
             image_menus: &image_menus,
             focused_item,
             log,
-            index_menu_opened: None,
             index_tooltip: None,
         };
 
@@ -597,18 +591,17 @@ impl SceneGraphPanel {
         if let Some(point) = out.response.open_point {
             self.point_open = Some(point);
         }
-        // What a menu or a tooltip says goes by the index files as they are
+        // What an Index Files row's tooltip says goes by the files as they are
         // when it opens, and not as this frame's one stat a node had them. It
         // is laid out from the look on the next frame.
         let TreeOutput {
             response,
-            index_menu_opened,
             index_tooltip,
             ..
         } = out;
         let tooltip_opened = index_tooltip.filter(|id| self.index_tooltip != Some(*id));
         self.index_tooltip = index_tooltip;
-        if let Some(id) = index_menu_opened.or(tooltip_opened) {
+        if let Some(id) = tooltip_opened {
             state.look_for_index_files(id);
             ui.ctx().request_repaint();
         }
@@ -681,9 +674,6 @@ struct TreeOutput<'a> {
     focused_item: Option<crate::bench::FocusedItem>,
     /// Where the toggles that write straight into a node record what they did.
     log: &'a mut ActionLog,
-    /// The node of a menu that opened on this frame and says something that
-    /// goes by the node's index files.
-    index_menu_opened: Option<ReconId>,
     /// The node of an Index Files row whose tooltip is up on this frame.
     index_tooltip: Option<ReconId>,
 }
@@ -707,14 +697,6 @@ impl TreeOutput<'_> {
                 .filter(|camera| camera.recon == id)
                 .map(|_| crate::camera_model_proposal::PROPOSAL_OPEN_HINT)
         })
-    }
-
-    /// Note a menu of `row`, of node `id`, that opens on this frame and goes by
-    /// the node's index files.
-    fn note_index_menu(&mut self, id: ReconId, row: &egui::Response) {
-        if row.clicked_by(egui::PointerButton::Secondary) {
-            self.index_menu_opened = Some(id);
-        }
     }
 
     /// Record where a row or toggle landed, and hand the response back through.
@@ -803,21 +785,6 @@ pub(super) struct IndexFilesRows {
     pub(super) index: IndexFileRow,
     /// The cluster patches' row.
     pub(super) patches: IndexFileRow,
-    /// What the build entry is called: a first build or a rebuild.
-    pub(super) build_label: &'static str,
-    /// Why a build cannot start, or `None` when it can.
-    pub(super) build_refusal: Option<String>,
-    /// What the `.sift` build entry above the build is called: a build, or a
-    /// switch of the feature tool and a build.
-    pub(super) sift_build_label: &'static str,
-    /// What the build does to the node's workspace definition first, which
-    /// the entry's hover describes: nothing, a switch from another tool, or a
-    /// conversion of a version 1 record.
-    pub(super) sift_record_change: crate::sift_files::RecordChange,
-    /// Why the `.sift` build cannot start, or `None` when it can.
-    pub(super) sift_build_refusal: Option<String>,
-    /// Whether the build is the operation running right now.
-    pub(super) building: bool,
 }
 
 /// What one of the two file rows says.
@@ -832,7 +799,7 @@ pub(super) struct IndexFileRow {
     path: Option<String>,
     /// Why nothing could tell whether there is one.
     look_error: Option<String>,
-    /// The directory a build would put one in, `None` for a node with no
+    /// The directory a step that needs one builds it in, `None` for a node with no
     /// workspace directory.
     build_directory: Option<String>,
     /// What the status text reads when the file is current: its size in the
@@ -890,21 +857,12 @@ impl IndexFilesRows {
         Self {
             index: index_row,
             patches: patches_row,
-            build_label: state.index_files_build_label(id),
-            build_refusal: state.build_index_files_refusal(id),
-            sift_build_label: state.sift_files_build_label(id),
-            sift_record_change: state.sift_record_change(id),
-            sift_build_refusal: state.build_sift_files_refusal(id),
-            building: state.building_index_files(id),
         }
     }
 
     /// What the group row reads to the right of its name: how many of the two
     /// files are current.
     fn status(&self) -> String {
-        if self.building {
-            return "building...".to_string();
-        }
         format!("{} of 2 current", self.current_count())
     }
 
@@ -937,10 +895,7 @@ impl IndexFilesRows {
 
 impl IndexFileRow {
     /// What the row reads to the right of its name.
-    fn status(&self, building: bool) -> String {
-        if building {
-            return "building...".to_string();
-        }
+    fn status(&self) -> String {
         match (self.state, &self.current) {
             (IndexFileState::Current, Some(current)) => current.clone(),
             (state, _) => state.name().to_string(),
@@ -951,8 +906,8 @@ impl IndexFileRow {
     ///
     /// The path first, because the one question a row of three words cannot
     /// answer is *which file*. It is the file there is, or, when there is none,
-    /// where a build would put one, said in words that do not read as a file
-    /// that is there. A look that failed says why instead.
+    /// where one is built, said in words that do not read as a file that is
+    /// there. A look that failed says why instead.
     fn hover(&self) -> String {
         let mut text = match (&self.path, &self.look_error) {
             (Some(path), _) => path.clone(),
@@ -960,7 +915,7 @@ impl IndexFileRow {
             (None, None) => {
                 let mut text = format!("No {} file is there.", self.noun);
                 if let Some(directory) = &self.build_directory {
-                    text.push_str("\nA build writes one in ");
+                    text.push_str("\nThe first step that needs one builds it in ");
                     text.push_str(directory);
                 }
                 text
@@ -984,18 +939,14 @@ fn status_text(text: String, state: IndexFileState) -> egui::RichText {
     }
 }
 
-/// One row of the Index Files group: its whole width one click target with
-/// the menu `menu` opens, then its name and its status drawn on top.
+/// One row of the Index Files group: its whole width one hover target, then its
+/// name and its status drawn on top. It has no menu, as the files are built by the
+/// steps that need them and nobody opens or closes one.
 ///
-/// The target is claimed before its contents for the reason the
-/// reconstruction row's is: a right-click anywhere along it opens the menu,
-/// and an explicit id keeps the popup's identity off a count of what was
-/// allocated before it. **The texts are drawn non-interactive**
-/// (`selectable(false)`): egui's default gives a bare label
-/// `Sense::click_and_drag()` so its text can be dragged out, and being drawn
-/// after the row it wins every pointer hit that lands on it, which would leave
-/// the name the one part of the row with no menu and no hover.
-#[allow(clippy::too_many_arguments)]
+/// **The texts are drawn non-interactive** (`selectable(false)`): egui's default
+/// gives a bare label `Sense::click_and_drag()` so its text can be dragged out,
+/// and being drawn after the row it wins every pointer hit that lands on it,
+/// which would leave the name the one part of the row with no hover.
 fn index_files_row(
     ui: &mut egui::Ui,
     node: ReconId,
@@ -1004,17 +955,14 @@ fn index_files_row(
     status: egui::RichText,
     hover: String,
     out: &mut TreeOutput,
-    menu: impl FnOnce(&mut egui::Ui, &mut TreeOutput),
 ) {
     let available = ui.available_rect_before_wrap();
     let rect = egui::Rect::from_min_size(available.min, egui::vec2(available.width(), ROW_HEIGHT));
-    let row = ui.interact(rect, id, egui::Sense::click());
+    let row = ui.interact(rect, id, egui::Sense::hover());
     let row = out.hit(id, row).on_hover_text(hover);
-    out.note_index_menu(node, &row);
     if row.is_tooltip_open() {
         out.index_tooltip = Some(node);
     }
-    crate::context_menu::on_secondary_click(&row).show(|ui| menu(ui, out));
     ui.add(egui::Label::new(name).selectable(false));
     ui.add(egui::Label::new(status).selectable(false));
 }
@@ -1052,7 +1000,6 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
             status,
             rows.hover(),
             out,
-            |ui, out| index_files_menu(ui, id, rows, out),
         );
     });
     header.body(|ui| {
@@ -1062,17 +1009,8 @@ fn show_index_files_group(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOut
         ] {
             ui.horizontal(|ui| {
                 ui.set_height(ROW_HEIGHT);
-                let status = status_text(row.status(rows.building), row.state);
-                index_files_row(
-                    ui,
-                    id,
-                    row_id(id, key),
-                    row.name,
-                    status,
-                    row.hover(),
-                    out,
-                    |ui, out| index_files_menu(ui, id, rows, out),
-                );
+                let status = status_text(row.status(), row.state);
+                index_files_row(ui, id, row_id(id, key), row.name, status, row.hover(), out);
             });
         }
     });
@@ -1193,7 +1131,6 @@ fn show_node_header(
     if row.double_clicked() && !Click::now(ui).toggles() {
         out.response.zoom_to_node = Some(node.id);
     }
-    out.note_index_menu(node.id, &row);
     // Built with an explicit `close_behavior` for the sake of one setting:
     // egui's default menu closes on *any* click inside it, which would tear the
     // whole menu down the moment the user set one of the two `Align to` radio

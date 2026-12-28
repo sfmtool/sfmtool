@@ -280,10 +280,7 @@ fn sorting_keeps_both_index_files() {
         crate::document::PointMap::Removed(Vec::new()),
         "reversed",
     );
-    state
-        .start_build_index_files(id)
-        .expect("a node with .sift files can be indexed");
-    state.finish_background_tasks();
+    crate::index_files::tests::build_index_files(&mut state, id);
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);

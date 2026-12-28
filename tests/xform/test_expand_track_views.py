@@ -12,10 +12,7 @@ specs/cli/reconstruction/xform/expand-track-views-command.md.
 """
 
 import io
-import json
 import re
-import zipfile
-from compression import zstd
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
@@ -33,6 +30,7 @@ from sfmtool.xform._arg_parser import parse_transform_args
 
 from ..conftest import (
     SEOUL_BULL_GROUND_TRUTH,
+    record_feature_tool,
     sift_index_path,
     with_shortened_tracks,
 )
@@ -300,33 +298,42 @@ def test_cli_looks_for_the_index_in_the_workspace(seoul_bull_workspace):
     assert re.search(r"\(\d+ candidates?\), all from the geometry[;\n]", without.output)
 
 
-def test_cli_says_why_it_extracts_no_features(seoul_bull_ground_truth_sfmr):
-    """An input whose features another tool extracts gets none from this step,
-    which prints the command that extracts them and goes on without the index."""
+def test_cli_extracts_no_features_of_another_tool(seoul_bull_ground_truth_sfmr):
+    """An input that records another feature tool, none of whose ``.sift`` files
+    are there, fails the step, which names the tool, the command that extracts with
+    it and the switch, and writes nothing. With the index's source off the step
+    needs no features and runs."""
     workspace = seoul_bull_ground_truth_sfmr.parent
     recon, _ = with_shortened_tracks(
         SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
     )
     input_sfmr = workspace / "shortened.sfmr"
     recon.save(str(input_sfmr), operation="test subset")
-    with zipfile.ZipFile(input_sfmr) as source:
-        entries = {name: source.read(name) for name in source.namelist()}
-    metadata = json.loads(zstd.decompress(entries["metadata.json.zst"]))
-    metadata["workspace"]["contents"]["feature_tool"] = "colmap"
-    entries["metadata.json.zst"] = zstd.compress(json.dumps(metadata).encode())
-    with zipfile.ZipFile(input_sfmr, "w", zipfile.ZIP_STORED) as out:
-        for name, raw in entries.items():
-            out.writestr(name, raw)
+    record_feature_tool(input_sfmr, "colmap")
     before = set(workspace.iterdir())
     output_sfmr = workspace / "expanded.sfmr"
-    result = CliRunner().invoke(
-        main, ["xform", str(input_sfmr), str(output_sfmr), "--expand-track-views"]
-    )
-    assert result.exit_code == 0, result.output
-    text = result.output
-    assert "  Warning: No SIFT features are extracted for " in text
-    assert "sfm sift --extract" in text
-    assert "the SIFT index was not asked: no image has a .sift file" in text
+
+    def run(value):
+        return CliRunner().invoke(
+            main,
+            [
+                "xform",
+                str(input_sfmr),
+                str(output_sfmr),
+                f"--expand-track-views{value}",
+            ],
+        )
+
+    failed = run("")
+    assert failed.exit_code == 1, failed.output
+    said = " ".join(failed.output.split())
+    assert "no image has a .sift file of the feature tool 'colmap'" in said
+    assert "sfm sift --extract" in said
+    assert "Switch SIFT Extraction to sfmtool" in said
+    assert set(workspace.iterdir()) == before
+
+    without = run("=sift_index.enabled=off")
+    assert without.exit_code == 0, without.output
     assert set(workspace.iterdir()) == before | {output_sfmr}
 
 

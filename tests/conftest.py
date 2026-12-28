@@ -451,6 +451,23 @@ def rewrite_sift_as_version_1(path: Path) -> None:
             out.writestr(name, raw)
 
 
+def record_feature_tool(sfmr: Path, tool: str) -> None:
+    """Rewrite the ``.sfmr`` file at ``sfmr`` to record the feature tool ``tool``
+    in its workspace definition. The readers do not check the content hashes, so
+    they are left as they are."""
+    import zipfile
+    from compression import zstd
+
+    with zipfile.ZipFile(sfmr) as source:
+        entries = {name: source.read(name) for name in source.namelist()}
+    metadata = json.loads(zstd.decompress(entries["metadata.json.zst"]))
+    metadata["workspace"]["contents"]["feature_tool"] = tool
+    entries["metadata.json.zst"] = zstd.compress(json.dumps(metadata).encode())
+    with zipfile.ZipFile(sfmr, "w", zipfile.ZIP_STORED) as out:
+        for name, raw in entries.items():
+            out.writestr(name, raw)
+
+
 def write_version_1_workspace_file(workspace: Path) -> Path:
     """Write :data:`SFMTOOL_VERSION_1_WORKSPACE` as ``workspace``'s
     ``.sfm-workspace.json`` and return its path."""

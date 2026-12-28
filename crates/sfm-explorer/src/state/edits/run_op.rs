@@ -120,7 +120,7 @@ fn input_of(node: &SceneNode) -> ObjectValue {
 }
 
 /// `error` as a sentence.
-fn sentence(error: &OpError) -> String {
+pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
     let text = error.to_string();
     let mut rest = text.chars();
     let first = rest.next().map(|c| c.to_uppercase().to_string());

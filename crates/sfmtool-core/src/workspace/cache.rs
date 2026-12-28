@@ -26,7 +26,7 @@ use crate::features::sift::BuildSiftFilesError;
 use crate::geometry::RigidTransform;
 use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
-use crate::workspace::WorkspaceConfigError;
+use crate::workspace::{WorkspaceConfigError, UNDISTORT_TOOL};
 use crate::SfmrReconstruction;
 
 mod cluster_patches;
@@ -36,11 +36,16 @@ use cluster_patches::ClusterPatchesFiles;
 pub use cluster_patches::{
     ClusterPatchesLook, BUILD_CLUSTER_PATCHES_PHASE, FIND_CLUSTER_PATCHES_PHASE,
 };
-use sift_index::SiftIndexes;
+use sift_index::{extracted_by_command, SiftIndexes};
 pub use sift_index::{
     OpenSiftIndex, SiftIndexError, SiftIndexLook, BUILD_SIFT_FEATURES_PHASE,
     BUILD_SIFT_INDEX_PHASE, FIND_SIFT_INDEX_PHASE,
 };
+
+/// What SfM Explorer calls the edit that has a reconstruction record the
+/// `sfmtool` feature tool, as its menu shows it and as
+/// [`WorkspaceCacheError::FeaturesOfAnotherTool`] names it.
+pub const SWITCH_SIFT_EXTRACTION: &str = "Switch SIFT Extraction to sfmtool";
 
 /// How a [`WorkspaceCache`] opens and builds what is not a photograph.
 #[derive(Clone, Debug)]
@@ -180,6 +185,16 @@ pub enum WorkspaceCacheError {
     },
     /// A `.sift` file or an index is there and cannot be read.
     SiftIndex(SiftIndexError),
+    /// The request needs features, no image has a `.sift` file, and the
+    /// reconstruction records another feature tool than `sfmtool`, whose features
+    /// are not extracted here.
+    FeaturesOfAnotherTool {
+        /// The feature tool the reconstruction records.
+        tool: String,
+        /// Whether its observations are feature indexes into that tool's files, so
+        /// that no other tool's features can take their place.
+        observations_index_them: bool,
+    },
     /// The features of a photograph cannot be extracted.
     SiftFiles(BuildSiftFilesError),
     /// The SIFT index cannot be built.
@@ -205,9 +220,6 @@ pub enum WorkspaceCacheError {
         /// How many images the reconstruction has.
         images: usize,
     },
-    /// The cache was made with [`WorkspaceCache::with_photographs`], and was
-    /// asked to build a file of the workspace.
-    BuildsNothing,
     /// The caller's `Progress` was cancelled.
     Cancelled,
 }
@@ -242,6 +254,36 @@ impl std::fmt::Display for WorkspaceCacheError {
                 cache.display().to_string()
             ),
             Self::SiftIndex(error) => write!(f, "{error}"),
+            Self::FeaturesOfAnotherTool {
+                tool,
+                observations_index_them,
+            } => {
+                write!(
+                    f,
+                    "no image has a .sift file of the feature tool '{tool}', which the \
+                     reconstruction records, and only sfmtool's features are extracted here"
+                )?;
+                let remake = if extracted_by_command(tool) {
+                    Some(
+                        "Extract them with that tool, as `sfm sift --extract` does in a \
+                         workspace that names it",
+                    )
+                } else if tool.eq_ignore_ascii_case(UNDISTORT_TOOL) {
+                    Some("Run `sfm undistort` again to write them")
+                } else {
+                    None
+                };
+                // The switch is refused where the observations index the files.
+                match (remake, observations_index_them) {
+                    (Some(remake), false) => write!(
+                        f,
+                        ". {remake}, or use {SWITCH_SIFT_EXTRACTION} in SfM Explorer"
+                    ),
+                    (Some(remake), true) => write!(f, ". {remake}"),
+                    (None, false) => write!(f, ". Use {SWITCH_SIFT_EXTRACTION} in SfM Explorer"),
+                    (None, true) => Ok(()),
+                }
+            }
             Self::SiftFiles(error) => write!(f, "{error}"),
             Self::BuildSiftIndex(error) => write!(f, "{error}"),
             Self::MipmapOptions(error) => write!(f, "{error}"),
@@ -256,10 +298,6 @@ impl std::fmt::Display for WorkspaceCacheError {
                 f,
                 "the cache was given {photographs} photographs, one per image, and the \
                  reconstruction has {images} images"
-            ),
-            Self::BuildsNothing => write!(
-                f,
-                "a cache that was given its photographs builds no file of the workspace"
             ),
             Self::Cancelled => write!(f, "{Cancelled}"),
         }
@@ -306,9 +344,8 @@ impl WorkspaceCache {
     /// matched to an image then, and one that is not its camera's size is
     /// treated as one read from a file is.
     ///
-    /// The cache writes no file: [`WorkspaceCacheOptions::build_missing`] is off,
-    /// and [`Self::build_sift_index`] and [`Self::build_cluster_patches`] are
-    /// refused. [`Self::sift_index`] and [`Self::cluster_patches`] still find a
+    /// The cache writes no file: [`WorkspaceCacheOptions::build_missing`] is off.
+    /// [`Self::sift_index`] and [`Self::cluster_patches`] still find a
     /// file that the workspace has. [`Self::photographs`] is a
     /// photograph cache of its own, which holds none of `photographs`.
     pub fn with_photographs(workspace_dir: &Path, photographs: Vec<TiledPhotograph>) -> Self {

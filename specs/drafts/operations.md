@@ -1553,9 +1553,6 @@ that name is left.
     Nearby Tracks already writes its row as `Edit` when it committed points,
     so its kind is decided by what the run produced, which is what the rule
     does.
-  - Build SIFT Files and Build Index Files are `Bench`, the kind of the index
-    the files feed, though their output is files. Build SIFT Files writes its
-    row as `Edit` when it pushed a switch of the workspace definition.
   - Live Evaluation is `Bench` and Camera Model Proposal is `Edit`, though
     neither pushes a version. Both are quiet, and a quiet task writes no row,
     so their kind is never read; the code says so for Track Table Columns,
@@ -1565,8 +1562,7 @@ that name is left.
   any other `New` output or values alone lock none. An op
   may declare it where that is wrong. Every constant that pushes a version
   of its node locks it today, and Open and Load Demo Data, which make a new
-  node, lock none, so the default holds for all but Build SIFT Files and Build Index Files
-  ([Open questions](#open-questions)). A run whose `Replaces` output is kept
+  node, lock none, so the default holds for all. A run whose `Replaces` output is kept
   as a preview rather than installed locks none, as Camera Model Proposal
   does today ([Every constant as an op](#every-constant-as-an-op)).
 - **`quiet`** is not a property of the op but of the run: who started it, the
@@ -1592,11 +1588,11 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` has 36 constants, all listed in `Operation::ALL`:
+`Operation` has 35 constants, all listed in `Operation::ALL`:
 
 | Constants | As ops |
 |-----------|--------|
-| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Expand All Track Views, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images (18) | ops whose output `Replaces` the reconstruction; slow cost class |
+| Bundle Adjust, Convert to Embedded Patches, Convert to Patch Surfaces, Drop Patch Surfaces, Calibrate Colour Model, Calibrate Images Not Calibrated, Drop Colour Model, Clear Inconsistent Colour, Retriangulate All Points, Retriangulate All Points (consensus), Refit All Points, Refine All Normals, Fill Surface Gaps, Expand All Track Views, Switch Camera Model, Prune Covered Observations, Add Image to Tracks, Add Images, Resect Image (19) | ops whose output `Replaces` the reconstruction; slow cost class |
 | Fit Track, Set Track Stage, Search Descriptors, Geometry Search (4) | ops on a `Track` port whose output `Replaces` the track; fast cost class |
 | Grown Plane Normal, Masked Plane Normal (2) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
@@ -1604,7 +1600,6 @@ share one), and the job builders of the other tasks, are removed.
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
-| Build SIFT Files, Build Index Files (2) | workspace ops, whose outputs are files: the `.sift` files of the node's images, and the `.kdf` index and cluster-patches file of its workspace |
 | Track Table Columns, Track Table Reference Picks, Build Mipmaps (3) | **internal ops**: they implement `DynOp` and run through the same queues, but are registered as internal, hidden from MCP, Python and the menus. A registration test checks that every internal op is run only quietly |
 
 ## Pipelines
@@ -1795,8 +1790,7 @@ does not change.
 - **With the background queue's refactor**: every task the viewer's
   background queues run
   ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
-  That brings two workspace steps in, Build SIFT Files and Build Index
-  Files, and the viewer's internal tasks as internal ops.
+  That brings in the viewer's internal tasks as internal ops.
 - **With the first op that needs each**: outputs of other object types, element
   types other than points, and an undo step that spans nodes. The general output
   shape comes before them, with the background queue's refactor
@@ -1808,36 +1802,6 @@ does not change.
 
 ## Open questions
 
-- **The locks of Build SIFT Files and Build Index Files.** Both lock their
-  node though their output is files. Neither
-  [gui/background-tasks.md](../gui/background-tasks.md) nor
-  [gui/index-files.md](../gui/index-files.md) nor
-  [gui/sift-index.md](../gui/sift-index.md) states why for these two; the
-  code shows it:
-  - Build SIFT Files can push a version: when the node's workspace
-    definition names another feature tool, a build that wrote every file
-    pushes a switch of the definition to the `sfmtool` tool
-    ([`sift_files.rs`](../../crates/sfm-explorer/src/sift_files.rs)). A task
-    that pushes a version locks its node.
-  - Build Index Files pushes no version ("Building is not a version",
-    [gui/sift-index.md](../gui/sift-index.md)). Its
-    job reads the node's image names and `.sift` files from the version at
-    the cursor when it is queued (`BuildPlan::of` in
-    [`sift_index.rs`](../../crates/sfm-explorer/src/sift_index.rs)), and the
-    files it writes are installed on that node and classified against it.
-    The lock keeps that version at the cursor, and the node open, until the
-    files land, which is the general rule
-    [gui/background-tasks.md](../gui/background-tasks.md) states for a job
-    that captures the value at the cursor.
-
-  The two ways to keep this under `Op`: declare `locks` explicitly on these
-  two ops, or give each a `Replaces` port of a new object type for the
-  node's attached file set (its `.sift` files, its index and its
-  cluster-patches file), which states the reason in the type. Not decided.
-  The question goes away with both builds: the maintainer has since decided that
-  a run builds what it needs, and that the two operations are removed once every
-  step that reads the files can build them
-  ([workspace-cache.md § "Menu entries to remove"](workspace-cache.md#menu-entries-to-remove)).
 - **How the CLI spells a binding.** An op choice and its settings are the text
   form `[OP][,KEY=VALUE]...` ([params.md](../params.md#the-text-form)), which
   sets every param. How a pair says that its value comes from an earlier step

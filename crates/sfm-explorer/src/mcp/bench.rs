@@ -1523,40 +1523,6 @@ pub(super) fn look_for_every_index(state: &mut AppState) {
     }
 }
 
-/// `build_sift_files`: the `.sift` files of the node's images, built in its
-/// workspace on a worker thread, after a switch of its workspace definition to
-/// the sfmtool feature tool when it names another.
-pub(super) fn build_sift_files(state: &mut AppState, label: &str) -> Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return Outcome::Done(Err(error)),
-    };
-    match state.start_build_sift_files(id) {
-        Err(message) => Outcome::Done(Err(ToolError::new(message))),
-        Ok(task) => edit::started_or(state, task, super::Answer::Version(id), |state| {
-            Ok(json!({ "reconstruction_label": node_label(state, id) }))
-        }),
-    }
-}
-
-/// `build_index_files`: the node's SIFT index and its cluster patches, written
-/// in its workspace, on a worker thread.
-pub(super) fn build_index_files(state: &mut AppState, label: &str) -> Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return Outcome::Done(Err(error)),
-    };
-    match state.start_build_index_files(id) {
-        Err(message) => Outcome::Done(Err(ToolError::new(message))),
-        Ok(task) => edit::started_or(state, task, super::Answer::Version(id), |state| {
-            Ok(json!({
-                "reconstruction_label": node_label(state, id),
-                "index_files": index_files(state, id),
-            }))
-        }),
-    }
-}
-
 /// The answer of a step that may have gone to a worker: the deferral that the
 /// frame turns into a result or a handle when `task` names the task it
 /// started, or the standing version where the step found nothing to do and

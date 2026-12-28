@@ -182,10 +182,12 @@ phase `build SIFT index`
 While one of the two is open the queue's line names it in place of the operation
 ([../background-tasks.md](../background-tasks.md#running)). Both write files in the
 workspace and no version, so an undo of the run leaves them. A `.sift` file or an index
-file that cannot be read, or a photograph missing for an extraction, fails the run. Where
-there is still no index the cache answers with the reason (`SiftIndexAbsent`): `NoFeatures`
-where no image has a `.sift` file, as on a node whose features another tool extracts, or
-`NotWritable`. This is not a
+file that cannot be read, or a photograph missing for an extraction, fails the run. So does
+a node that records another feature tool than `sfmtool` and has none of its `.sift` files,
+in the sentence of
+[../index-files.md § "Naming the first missing step"](../index-files.md#naming-the-first-missing-step).
+Where there is still no index the cache answers with the reason (`SiftIndexAbsent`):
+`NoFeatures`, as where the record holds version 1 settings, or `NotWritable`. This is not a
 refusal, the run asks the geometry alone, and the sentence says the index was not
 asked and why. With the geometry switched off as well, such a run asks no source
 and changes nothing. With the index's source switched off the run does not look for
@@ -319,14 +321,12 @@ photographs and never written: the test gives the workspace a cache that builds 
   also one no track observes.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
-- **A node with no SIFT index** runs on the geometry, and its entry says the
-  index was not asked because no image has a `.sift` file.
+- **A node of another feature tool with no `.sift` file** fails, naming the tool, and
+  pushes no version, and with the index's source switched off it runs on the geometry.
 - **A node with a SIFT index**, the SIFT index's own fixture in a temporary
   directory, gives the run its index: with the index the one source on, the run
   has candidates. After a `.sift` file is extracted again, and after the index file is
-  deleted, the run builds the index and the node's row has it. With no `.sift` file left,
-  the run says so, asks no source and makes a version that holds the same
-  reconstruction. With a `.sift` file that cannot be read, a run that asks the index fails
+  deleted, the run builds the index and the node's row has it. With a `.sift` file that cannot be read, a run that asks the index fails
   and names the file, a run with that source switched off reads no keypoints and
   finishes, and a cancel as the look starts ends the run before a photograph is decoded.
   What the op does
@@ -375,11 +375,12 @@ photographs and never written: the test gives the workspace a cache that builds 
 
 ## Non-goals
 
-- **Building the cluster patches.** The run reads none. *Build Index Files* and *Resect Image*
+- **Building the cluster patches.** The run reads none. The steps that read them
   make them ([../index-files.md](../index-files.md)).
-- **Extracting features of another tool than `sfmtool`.** The run says what is left out,
-  and *Build SIFT Files* offers the switch
-  ([../index-files.md](../index-files.md)).
+- **Extracting features of another tool than `sfmtool`.** A run with the index's source on
+  fails where a node records such a tool and has none of its `.sift` files, and *Switch SIFT
+  Extraction to sfmtool* is an edit of its own
+  ([../index-files.md](../index-files.md#switching-the-sift-extraction)).
 - **Fitting the added keypoints.** An added observation's keypoint is the
   projection of the patch centre or the pixel the index's match gives, and the
   point is not triangulated again. A

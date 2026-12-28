@@ -23,11 +23,8 @@ scene and opens it as a node (§ "Loading demo data"). The whole-reconstruction
 edits, `Bundle adjust`, `Add images` and `Calibrate colour model` among them,
 read one reconstruction and push its next version
 ([edits/README.md](edits/README.md)). The bench's steps, `Fit track`, `Grown
-plane normal` and `Find nearby tracks` among them, run from the bench, and
-`Build index files` builds the index files some of them read
-([bench.md](bench.md)). `Build SIFT files` builds the `.sift` files the index
-files are read from ([index-files.md](index-files.md) § "Building the .sift
-files"), and `Find points` computes the track table
+plane normal` and `Find nearby tracks` among them, run from the bench
+([bench.md](bench.md)). `Find points` computes the track table
 columns a `find_points` call needs and the track table cache lacks
 ([mcp-server.md](mcp-server.md) § "`find_points`"). `Switch camera model` is a
 camera model proposal's Apply: the switch of one camera followed by the
@@ -67,12 +64,13 @@ between scored views, and between appended candidates. The adjustment polls
 between its rounds and its iterations, the
 conversion between its three stages and the images of its `.sift` read, the
 retriangulation between its own three (and the consensus fit's also before
-each of its rounds), and the index-files build, in its index
-half, between the images it reads, as each leaf of the forest is placed, and
-between batches of the blocks it writes, and in its cluster-patches half in
+each of its rounds). Of the builds of the files a run reads
+([index-files.md](index-files.md)), that of the SIFT index polls it
+between the images it reads, as each leaf of the forest is placed, and
+between batches of the blocks it writes, and that of the cluster patches in
 front of every query of the self-join, between the photographs it decodes and
-in front of every cluster it refines ([index-files.md](index-files.md)).
-The `.sift` build polls it before each image starts and again before its
+in front of every cluster it refines.
+The extraction of `.sift` files polls it before each image starts and again before its
 extraction and its write. Find points polls it between blocks of points as it
 computes the columns.
 
@@ -198,8 +196,6 @@ pub(crate) struct Operation {
 | Prune covered observations | slow | yes | no |
 | Add image to tracks | slow | yes | no |
 | Add images | slow | yes | no |
-| Build SIFT files | slow | yes | no |
-| Build index files | slow | yes | no |
 | Resect image | slow where the run would build cluster patches, fast otherwise | yes | no |
 | Open | fast | no (it makes a new node) | no |
 | Load demo data | fast | no (it makes a new node) | no |
@@ -218,8 +214,7 @@ finds its operation by the op's id, through `Operation::of_op`. These are Refine
 all normals, Expand all track views, Prune covered observations and Resect image.
 
 The **slow queue** holds the operations whose cost grows with the whole
-reconstruction and that use every core, Build SIFT files and Build index files
-among them, and the runs that build such files first; the
+reconstruction and that use every core, and the runs that build index files first; the
 **fast queue** holds opening files, the bench steps and the quiet
 tasks. The queue is never estimated from the
 reconstruction's size, so nothing has to be measured before the queue is
@@ -229,14 +224,14 @@ known. A test holds each operation's declared values to the table above.
 For every operation but four it is the operation's. A resection, a descriptor search, a
 *Create track at pixel* and a *Find nearby tracks* are quick where the files they read are
 there and can take minutes where they have to build them ([index-files.md](index-files.md)
-§ "What reads them"), so a run that has something to build is in the slow queue with the
-builds, and any other in the fast one. `WorkspaceCache::would_build_sift_index` and
+§ "What reads them"), so a run that has something to build is in the slow queue, and any
+other in the fast one. `WorkspaceCache::would_build_sift_index` and
 `would_build_cluster_patches` tell which, by a stat of each `.sift` file and of the files
 the step reads, for the version at the node's cursor, on the threads that look for the
 index files. A run that can build nothing, because no image has features and none can be
 extracted, is in the fast queue. The answer goes by the files at the start, and a task is
 not moved when they change while it waits. A run whose file is deleted meanwhile builds
-it in the fast queue, and one whose files another node's build has written meanwhile
+it in the fast queue, and one whose files another node's run has written meanwhile
 finds them, and is quick in the slow queue.
 
 **Each queue runs one task at a time.** The slow queue's operations saturate the
@@ -1508,8 +1503,8 @@ pub(crate) enum Report {
 /// knows it was cancelled: the kernel is what met the flag and said so, and
 /// deciding at poll time from the flag alone races a solve that finished on its
 /// own between the last poll and the cancel. What it produced is one variant
-/// per kind of answer: a whole reconstruction, one item of the bench, or
-/// index files that are no version at all.
+/// per kind of answer: a whole reconstruction, or one item of the bench, among
+/// others.
 pub(crate) enum Finished {
     Produced {
         /// The next value, and the map from the input's rows to its own.
@@ -1529,17 +1524,6 @@ pub(crate) enum Finished {
         track: Box<EditableTrack>,
         version_label: String,
         text: String,
-    },
-    /// A node's index files built. Not a version: the files are no part of
-    /// the value, so the node holds what was written, a row is written, and
-    /// Undo has nothing to take back. It carries its own three endings,
-    /// because a build that wrote its index and then stopped or failed in the
-    /// cluster patches still hands the index back
-    /// ([index-files.md](index-files.md)).
-    IndexFiles {
-        index: Option<PathBuf>, // the file written, which the node then looks for
-        cluster_patches: Option<PathBuf>,
-        end: IndexFilesEnd, // Built(text), Cancelled, Failed(message)
     },
     /// A track-at-pixel run: the track the cascade built, put on the bench
     /// and then committed on the GUI thread as two versions, or every
@@ -1662,7 +1646,7 @@ impl AppState {
 
 **The start functions answer with the task's id.** Each function that starts a
 task for a caller (`start_bundle_adjust`, `start_bench_fit`,
-`start_build_index_files` and the rest) returns `Result<Option<u64>, String>`:
+`start_op` and the rest) returns `Result<Option<u64>, String>`:
 the id it gave the task, or `None` when it started nothing, as
 `start_bench_stage_at` does for a stage change with no effect. The id is the
 task's whether it runs at once or waits, and it keeps it when it starts. A
@@ -2016,8 +2000,7 @@ Panel, through `test_support::run_frame_headless`:
   adjustment and the resection over the resection node, the conversion over a `sift_files` node
   with a `.sift` companion per image, the bench steps including geometry search
   over a node with a point on its bench and a photograph per image, the
-  descriptor search over a workspace with `.sift` files and a built `.kdf`, and
-  the index-files build over the same workspace with a photograph per image.
+  descriptor search over a workspace with `.sift` files and a built `.kdf`.
   What is held to the claim is the kernel rather than a stand-in for it. A
   quiet operation writes no row, so its claim is held on its answer: the live
   evaluation's job, run with the flag already set over the bench fixture,
@@ -2156,10 +2139,10 @@ covered with every other panel's ([panel-layout.md](panel-layout.md) §
   patches. An open can therefore wait behind one of them for seconds. They have
   not been measured, and whether Open should go ahead of waiting bench steps, or
   the longest of them belong in the slow queue, is not decided.
-- **Add image to tracks and Build index files** are in the slow queue because
-  their cost grows with the reconstruction. Both take about a second on
-  `seoul_bull_sculpture`. If they are usually that short, the fast queue may
-  suit them better.
+- **Add image to tracks** is in the slow queue because
+  its cost grows with the reconstruction. It takes about a second on
+  `seoul_bull_sculpture`. If it is usually that short, the fast queue may
+  suit it better.
 - **How long an asked-for task waits for a quiet one to stop.** For the live
   evaluation, on the `seoul_bull_sculpture` and `kerry_park` ground truths with
   the photographs in memory, one evaluation takes 1 to 18 ms, and a bench step
