@@ -404,9 +404,9 @@ squares of both reach across the line. The rule as it stands would give the
 near surface where a near square holds the pixel and the far one otherwise,
 vertex by vertex. A crease does not have this problem in depth, since both
 surfaces are at the same place there, though the two squares differ in
-normal. The file therefore stores pixels only, and a vertex's 3D position is
-a reading taken against the reconstruction as it stands, by a rule of its
-own that knows the edge's type
+normal. The file therefore stores pixels only. § 8 proposes a vertex's 3D
+position as a reading taken against the reconstruction as it stands, by a
+rule of its own that knows the edge's type
 (§ "[A vertex's 3D position](#8-a-vertexs-3d-position)").
 
 ## 4. Saying where there is no edge
@@ -517,7 +517,8 @@ a measurement's is `measurement N`.
 - **The 3D view** draws nothing for an edge until the reading of § 8 is
   built, because a vertex has no 3D position without it. With it, an edge
   could be drawn there through its vertices' positions, each marked where
-  it is extrapolated; a cliff still needs the choice of side (§ 2, § 8).
+  it is extrapolated; whether a cliff also needs the choice of side is open
+  (§ 2, § 8).
 - **Whether an edge needs a panel of its own.** Measurement View shows a
   measurement's endpoints, how each resolves, and the reconstruction's
   reading of the length. An edge has a type, a label and a list of pixels,
@@ -674,10 +675,15 @@ For a flat square the extension is the patch's plane, and the system the
 endpoint rule already solves gives `(s, t)` for any pixel whose ray meets
 that plane in front of the camera; only the test on `|s|` and `|t|` changes.
 
+The steps are stated for one surface. At a cliff a far surface's square can
+hold the pixel where the near surface's square ends just short of it (§ 3),
+and step 2 alone would then answer with the far surface. "The two types of
+edge" below says what the reading would do there.
+
 Each of the following is open.
 
-**How far, and in what unit.** "A few texels." A texel is `2 / R` of the
-square's width in `(s, t)`, `R` being the patch resolution.
+**How far, and in what unit.** "A few texels." A texel is `2 / R` wide in
+`(s, t)`, in which the square is `2` wide, `R` being the patch resolution.
 
 | Unit | What it means | Cost |
 |---|---|---|
@@ -696,13 +702,14 @@ can say how much further it would have had to reach.
 
 **What "nearest" is measured in, and whether one observation answers.**
 
-- *Photograph pixels from the keypoint* is the maintainer's wording and
-  needs only the keypoints. It prefers a small patch whose keypoint is
+- *Photograph pixels from the keypoint* is the plain reading of the
+  maintainer's "nearest keypoint(s) on the image" and needs only the
+  keypoints. It prefers a small patch whose keypoint is
   close over a large one whose border is closer, and the small patch is
   then extended further in its own terms.
-- *Distance past the border in the patch's own coordinates*, `max(|s|,
-  |t|) − 1`, is the amount of extrapolation itself, so the nearest by this
-  measure is the one extended least. It needs the ray met with each
+- *Distance past the border in the patch's own coordinates*,
+  `max(|s|, |t|) − 1`, is the amount of extrapolation itself, so the nearest
+  by this measure is the one extended least. It needs the ray met with each
   observation's plane first, which the endpoint rule already does for each
   observation in the image that it reads as a flat square.
 - *One or several.* One observation gives an answer a person can inspect,
@@ -723,17 +730,18 @@ square's border, and inside the square across excluded texels.
 
 - *The plane the heights are stated against*, the patch's own frame at
   height `0`. The picture Track View shows on hovering a tile does this
-  around a tile that follows a surface: "the plane it continues is the one the heights are stated
-  against, the patch's own frame", and it notes that "where the surface's
-  edge stands off that plane the picture steps at the box"
+  around a tile that follows a surface: "the plane it continues is the one
+  the heights are stated against, the patch's own frame", and it notes that
+  "where the surface's edge stands off that plane the picture steps at the
+  box"
   ([gui/track-view.md](../gui/track-view.md)). The same step would be in a
   vertex's position.
 - *The surface's height at its border, held*, which is how the reading
   already treats the half texel past the outermost centres. No step at the
   border; a slope at the border is not followed.
-- *The surface's slope at the border, continued.* `PatchSurfaceHeights::slope_at`
-  gives the slope of the reading inside a cell and `0` across the clamped
-  half texel, so the slope has to be taken a little inside the border. It
+- *The surface's slope at the border, continued.*
+  `PatchSurfaceHeights::slope_at` gives the slope of the reading inside a
+  cell and `0` across the clamped half texel, so the slope has to be taken a little inside the border. It
   follows a curved surface best over a short distance and is the most
   sensitive to noise in the outermost texels.
 
@@ -764,7 +772,8 @@ nothing silently and keeps the disagreement visible.
 *At a cliff* the vertex is on the border of the near surface, the one that
 ends. The reading would extend only squares of that surface, and the far
 surface's squares are not candidates, though they may lie as close in the
-photograph. To know which is which the reading has what the endpoint rule
+photograph, and though one of them may hold the pixel where no near square
+does. To know which is which the reading has what the endpoint rule
 has: each candidate's `depth` along the pixel's ray, and the front layer,
 the candidates within `layer_depth_factor` times the nearest candidate's
 patch half-size of the nearest depth
