@@ -364,7 +364,7 @@ fitting. A `Stuck` image has a pose that fewer than half of its observations
 agree with; a `NotConverged` one has whatever pose its last solve stopped at;
 an `Unconstrained` one was not refined and has the pose it was given, in the
 frame the subset had before its adjustment moved it. None of the three is a pose
-to return. A failed refinement can end anywhere, over 100° from the image's
+to return unchecked. A failed refinement can end anywhere, over 100° from the image's
 place and far outside the scene, and a pose from before the adjustment does not
 belong with the poses after it.
 
@@ -416,10 +416,11 @@ fitting image, `s` is 1. Where no image of the subset ended fitting there is no
 motion: the images have the pose they were given, and `carried` is empty. A
 cancelled call carries nothing.
 
-**Why these choices.** Leaving the given pose untouched is simpler and leaves as
-few images far off, but the median image is then 1.2 and 1.4 times as far off on
-two draws of a drift over a 12,310-image capture, and 1.4 times on the four
-test-data captures. The count of neighbours changes little from 5 to 15
+**Why these choices.** Leaving the given pose untouched is simpler, but the
+median image is then 1.2 and 1.4 times as far off on two draws of a drift over a
+12,310-image capture, where neither leaves an image over 5° off, and the median
+stuck image 1.4 times on the four test-data captures, where 223 stuck images are
+over 5° off in place of 175. The count of neighbours changes little from 5 to 15
 ([measurements](image-subset-adjustment-measurements.md#the-rules-for-carrying-compared)).
 
 ### Which pose an image is given
@@ -459,10 +460,12 @@ is placed well, whatever the start's error was, and so needs no angle or
 distance of its own. It is read over every fitting image and not over the
 subset's alone, which can lie much nearer their carried poses than the others
 do: a subset adjusted before the call hardly moves in it. It is a multiple of
-the median, which gives more images their place than the 95% quantile does and
-leaves none more far off. The factor is the largest whole one that lets no such
-pose through on the large capture: 2 to 4 let through none and 5 lets through
-four ([measurements](image-subset-adjustment-measurements.md#the-reach)).
+the median, which leaves more images within 1° than the 95% quantile does, 6,214
+in place of 5,932 on the test-data captures, with 26 more over 5° there and none
+more on the large capture. The factor is tuned on the runs the measurements
+report, with none held out: it is the largest whole one that lets no such
+pose through on the large capture, where 2 to 4 let through none and 5 lets
+through four ([measurements](image-subset-adjustment-measurements.md#the-reach)).
 
 **Why no margin.** A pose has six degrees of freedom, which three observations
 fix, so a refined pose agrees with about three observations whether it is right
@@ -480,8 +483,14 @@ triangulated from them. With few
 observations the count is weak evidence: on seattle, whose stuck images have
 19 observations of adjusted points at the median, the median centre of a stuck
 image is 0.4% of the extent off where the first refinement's is 0.3%, though
-its median rotation is no further off and fewer images are far off. A pose
-in `carried` is a start for a later adjustment and not a placement, unless its
+its median rotation is no further off and fewer images are far off. Three other
+figures are worse than with the first refinement's poses: the images within 1°
+from the solve files, 286 in place of 291, and on one of the two draws of the
+large capture, 248 in place of 259, and the images over 1° after the passes run
+from seattle's results, 122 in place of 109. In each of them fewer images are
+over 5° off
+([measurements](image-subset-adjustment-measurements.md#the-carried-poses)). A
+pose in `carried` is a start for a later adjustment and not a placement, unless its
 entry in `refined` ends fitting.
 
 **The motion is the call's own.** It is read from the poses the subset's images

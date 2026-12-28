@@ -25,7 +25,7 @@ pub(super) const CARRY_NEIGHBOURS: usize = 7;
 /// How many times the median distance of the run's fitting images from their
 /// carried poses a refined pose may lie from the carried one. On a large
 /// capture 2 to 4 let through no pose over 5° off and 5 lets through four;
-/// on small ones the median image is nearest its place from 3 on:
+/// on small ones 4 leaves the most images within 1°. It is tuned on those runs:
 /// `specs/core/geometry/image-subset-adjustment-measurements.md` § "The reach".
 const REACH_MEDIANS: f64 = 4.0;
 

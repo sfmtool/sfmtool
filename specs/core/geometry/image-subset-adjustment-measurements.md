@@ -17,6 +17,11 @@ read from a copy whose colour model the reader accepts, and the early solve's
 likewise from a copy with another version's colour model put in; neither the
 run nor the adjuster reads the colour model.
 
+The tables before § [The carried poses](#the-carried-poses) were taken when an
+image the refinement could not fit was left at the pose the refinement reached,
+or at the one given, and was not refined again, so their figures over all images
+and their counts of fitting images are of that rule.
+
 ## The setup
 
 Each capture's **reference** is its stored state adjusted in full by
@@ -512,13 +517,17 @@ of the dino's 16,235, from 4,432 to 4,452 of seattle's 4,966 and from 7,583 to
 its neighbours do not share, which is all of it in the *2°* starts and much of it
 in the *drift* with 3 to 10 images to carry by: carrying every image takes the
 images within 1° from 1,313 to 296 of the 3,635 of those two starts, and the pose
-returned has 1,468. Against the first refinement three figures are still worse.
+returned has 1,468. Against the first refinement three figures are still worse on
+these captures.
 From the solve files 286 of 734 images are within 1° in place of 291, with 708
 in place of 666 within 5°. Seattle's stuck images alone, which have 19
 observations of adjusted points at the median, have 609 of 811 within 1° in place
 of 611, and a median centre of 0.42% in place of 0.29%, with a median rotation of
 0.26° in place of 0.27° and 758 in place of 705 within 5°. And the passes from
 seattle's results leave more images over 1° ([below](#the-passes-from-the-result)).
+On the large capture one of the two draws has 248 images within 1° in place of
+259, with none over 5° in place of 116
+([below](#carried-poses-on-a-12310-image-capture)).
 Against carrying every image, 49 more of the 9,139 are over 5°.
 
 ### The rules for carrying compared

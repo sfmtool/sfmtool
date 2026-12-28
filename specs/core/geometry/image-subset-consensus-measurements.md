@@ -21,7 +21,10 @@ runs nor the adjuster read.
 The tables below, but for those of [The runs' placement noise
 level](#the-runs-placement-noise-level), were taken with each run's refined
 images judged fitting or stuck at the subset's σ rather than at its [placement
-noise level](image-subset-adjustment.md#the-placement-noise-level).
+noise level](image-subset-adjustment.md#the-placement-noise-level). All of them
+were taken before a run refined the images it could not fit again from their
+[carried poses](image-subset-adjustment.md#the-carried-poses), which lets some
+runs place more images.
 
 ## The setup
 

@@ -334,11 +334,13 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    frame's such images together. It is refined again from there, and is
 ///    given the pose either refinement reached instead of the carried one where
 ///    more of its observations agree with it and it lies no further from the
-///    carried pose than the run's fitting images show one may. Then every other point is triangulated
-///    from its observations in the posed images, the subset's images the
-///    adjustment classed fitting and the other images whose refinement, the
-///    first or the second, ended fitting, by the re-triangulation the reconstruction-level adjustment
-///    places its set-aside points with. A point with fewer than two usable observations there keeps its row.
+///    carried pose than the run's fitting images show one may. Then every
+///    other point is triangulated from its observations in the posed images,
+///    the subset's images the adjustment classed fitting and the other images
+///    whose refinement, the first or the second, ended fitting, by the
+///    re-triangulation the reconstruction-level adjustment places its
+///    set-aside points with. A point with fewer than two usable observations
+///    there keeps its row.
 ///
 /// The poses, the rows of `points` and the representations are written at
 /// the end of a call that returns `Ok`, whatever its end. Where the
@@ -352,8 +354,8 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///
 /// `progress` carries a phase per step, "adjust the image subset", "place
 /// the other images", "refine the carried images" where there are any, and
-/// "triangulate the other points", inside which the steps report their own; a spread choice is a phase before them, "choose
-/// the image subset". A cancel is read by a spread choice, before the
+/// "triangulate the other points", inside which the steps report their own; a
+/// spread choice is a phase before them, "choose the image subset". A cancel is read by a spread choice, before the
 /// adjustment, by the adjustment and the refinement, and after each step; a
 /// cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the state
 /// its steps reached.
