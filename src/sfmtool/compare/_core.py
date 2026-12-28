@@ -128,8 +128,9 @@ def compare_reconstructions(
                     "coordinate (--by-coordinate) instead."
                 )
 
-    # Coordinate matching and the strips read a sift_files input's .sift
-    # files, which must be in a version 2 workspace; checked before any work.
+    # The strips read a sift_files input's .sift files, and so does coordinate
+    # matching for an input without inline keypoints, so the workspace must be
+    # version 2; checked before any work.
     if resolved_by_coordinate or strips_out is not None:
         for recon in (recon1, recon2):
             if recon.feature_source == "sift_files":

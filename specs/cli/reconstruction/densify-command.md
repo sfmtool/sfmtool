@@ -68,11 +68,6 @@ sfm densify <INPUT.sfmr> <OUTPUT.sfmr> [OPTIONS...]
 2. **Match pairs** — Run sort-and-sweep matching on each pair to find new correspondences
    ([descriptor-matching.md](../../core/features/descriptor-matching.md)).
 3. **Triangulate** — Triangulate new tracks from matched features.
-
-The features come from the `.sift` files the reconstruction records. One that is
-missing, or is not
-[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
-is an error that names it, before step 1.
 4. **Bundle adjust** — Refine the combined reconstruction.
 5. **Filter** — Remove points failing reprojection error, track length, triangulation angle,
    or isolation criteria.
@@ -80,6 +75,11 @@ is an error that names it, before step 1.
    two reconstructions' camera poses. When those poses fit a scale that is zero or
    negative, the camera-pose fit refuses it, and `sfm densify` stops with that
    reason as a one-line error rather than writing a mirrored result.
+
+The features come from the `.sift` files the reconstruction records. One that is
+missing, or is not
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+is an error that names it, before step 1.
 
 Step 2 matches each image through its own intrinsics. Steps 3 to 5 run through
 pycolmap, which has no per-image intrinsics: the reconstruction would reach it as

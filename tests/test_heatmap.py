@@ -13,9 +13,9 @@ import sfmtool._commands.heatmap as heatmap_command
 from sfmtool._commands.heatmap import (
     _heatmap_paths,
     _insert_metric_before_number,
-    _observations_by_image,
     _max_ray_angles_deg,
 )
+from sfmtool._point_correspondence import observation_xy_by_image
 from sfmtool.cli import main
 from sfmtool.reconstruction import SfmrReconstruction
 from sfmtool.fileio import read_image_rgb, write_image_rgb
@@ -131,58 +131,55 @@ class TestInsertMetricBeforeNumber:
         assert _insert_metric_before_number("img-03", "tracks") == "img_tracks-03"
 
 
-def _observations_by_image_one_at_a_time(images, features, points):
+def _by_image_one_at_a_time(images, xy, points):
     """The grouping read one observation at a time, as the reference."""
-    grouped: dict[int, list[tuple[int, int]]] = {}
-    for image, feature, point in zip(images, features, points):
-        grouped.setdefault(int(image), []).append((int(feature), int(point)))
+    grouped: dict[int, list[tuple[np.ndarray, int]]] = {}
+    for image, position, point in zip(images, xy, points):
+        grouped.setdefault(int(image), []).append((position, int(point)))
     return {
-        image: (
-            np.array([f for f, _ in grouped[image]], dtype=np.int32),
-            np.array([p for _, p in grouped[image]], dtype=np.int32),
-        )
-        for image in sorted(grouped)
+        image: (np.array([p for p, _ in rows]), [i for _, i in rows])
+        for image, rows in sorted(grouped.items())
     }
 
 
 def _assert_same_grouping(actual, expected):
     assert list(actual) == list(expected)
-    for image, (features, points) in expected.items():
-        assert actual[image][0].dtype == np.int32
-        assert actual[image][1].dtype == np.int32
-        np.testing.assert_array_equal(actual[image][0], features)
+    for image, (xy, points) in expected.items():
+        np.testing.assert_array_equal(actual[image][0], xy)
         np.testing.assert_array_equal(actual[image][1], points)
 
 
-class TestObservationsByImage:
+class TestObservationXyByImage:
+    @staticmethod
+    def _recon(images, xy, points):
+        return SimpleNamespace(
+            track_image_indexes=np.array(images, dtype=np.uint32),
+            track_point_indexes=np.array(points, dtype=np.uint32),
+            keypoints_xy=np.array(xy, dtype=np.float32).reshape(-1, 2),
+        )
+
     def test_groups_in_track_order(self):
         # Point-major track arrays visit images out of order; each image keeps
         # its observations in track order, and image 1, with none, is absent.
-        images = np.array([2, 0, 3, 0, 2, 3, 0], dtype=np.uint32)
-        features = np.array([5, 9, 1, 4, 7, 2, 8], dtype=np.uint32)
-        points = np.array([0, 0, 0, 1, 1, 2, 2], dtype=np.uint32)
-        grouped = _observations_by_image(images, features, points)
+        images = [2, 0, 3, 0, 2, 3, 0]
+        xy = [[5, 0], [9, 1], [1, 2], [4, 3], [7, 4], [2, 5], [8, 6]]
+        points = [0, 0, 0, 1, 1, 2, 2]
+        grouped = observation_xy_by_image(self._recon(images, xy, points))
         assert list(grouped) == [0, 2, 3]
-        np.testing.assert_array_equal(grouped[0][0], [9, 4, 8])
+        np.testing.assert_array_equal(grouped[0][0], [[9, 1], [4, 3], [8, 6]])
         np.testing.assert_array_equal(grouped[0][1], [0, 1, 2])
-        _assert_same_grouping(
-            grouped, _observations_by_image_one_at_a_time(images, features, points)
-        )
+        _assert_same_grouping(grouped, _by_image_one_at_a_time(images, xy, points))
 
     def test_empty(self):
-        empty = np.zeros(0, dtype=np.uint32)
-        assert _observations_by_image(empty, empty, empty) == {}
+        assert observation_xy_by_image(self._recon([], [], [])) == {}
 
     def test_matches_one_at_a_time_on_a_reconstruction(self, seoul_bull_sfmr_only):
         recon = SfmrReconstruction.load(seoul_bull_sfmr_only)
-        arrays = (
-            recon.track_image_indexes,
-            recon.track_feature_indexes,
-            recon.track_point_indexes,
-        )
         _assert_same_grouping(
-            _observations_by_image(*arrays),
-            _observations_by_image_one_at_a_time(*arrays),
+            observation_xy_by_image(recon),
+            _by_image_one_at_a_time(
+                recon.track_image_indexes, recon.keypoints_xy, recon.track_point_indexes
+            ),
         )
 
 
@@ -399,16 +396,6 @@ def heatmap_run(tmp_path, monkeypatch):
     reconstruction of the images named, with one point that all of them see. Each
     heatmap written holds its image's name, in place of a drawing."""
 
-    class Sift:
-        def __init__(self, _path):
-            pass
-
-        def __enter__(self):
-            return SimpleNamespace(read_positions=lambda: np.zeros((1, 2)))
-
-        def __exit__(self, *_):
-            pass
-
     def draw(image_path, _positions, _values, output_path, **_kwargs):
         output_path.write_text(image_path.relative_to(tmp_path).as_posix())
 
@@ -421,9 +408,8 @@ def heatmap_run(tmp_path, monkeypatch):
             point_count=1,
             observation_count=n,
             feature_source="stand-in",
-            sift_content_hashes=[bytes(16)] * n,
             track_image_indexes=np.arange(n),
-            track_feature_indexes=np.zeros(n, dtype=np.uint32),
+            keypoints_xy=np.zeros((n, 2), dtype=np.float32),
             track_point_indexes=np.zeros(n, dtype=np.uint32),
             rms_reprojection_errors=np.zeros(1),
             observation_counts=np.array([n]),
@@ -442,10 +428,6 @@ def heatmap_run(tmp_path, monkeypatch):
             + ["-o", str(tmp_path / "out")],
         )
 
-    monkeypatch.setattr(
-        heatmap_command, "checked_sift_path", lambda recon, name, _: tmp_path / name
-    )
-    monkeypatch.setattr(heatmap_command, "SiftFile", Sift)
     monkeypatch.setattr(heatmap_command, "render_heatmap_overlay", draw)
     return run
 
@@ -539,7 +521,10 @@ class TestHeatmapCLI:
                 "A.jpg_tracks.png": b"A.jpg",
             }
 
-    def test_embedded_patches_rejected(self, seoul_bull_workspace, tmp_path):
+    def test_embedded_patches_gives_the_same_heatmap(
+        self, seoul_bull_workspace, tmp_path
+    ):
+        """Its keypoints are the ones it was converted from."""
         from sfmtool.xform import ToEmbeddedPatchesTransform
 
         embedded = ToEmbeddedPatchesTransform().apply(
@@ -547,11 +532,14 @@ class TestHeatmapCLI:
         )
         path = seoul_bull_workspace.parent / "embedded.sfmr"
         embedded.save(path, operation="test")
-        result = CliRunner().invoke(
-            main, ["heatmap", str(path), "-o", str(tmp_path / "out")]
-        )
-        assert result.exit_code != 0
-        assert "no feature indexes" in result.output
+        written = []
+        for sfmr, out in [(seoul_bull_workspace, "sift"), (path, "embedded")]:
+            args = ["heatmap", str(sfmr), "-o", str(tmp_path / out)]
+            result = CliRunner().invoke(main, [*args, "--metric", "tracks"])
+            assert result.exit_code == 0, result.output
+            written.append(picture_bytes(tmp_path / out))
+        assert len(written[0]) == 17
+        assert written[0] == written[1]
 
 
 class TestHeatmapE2E:

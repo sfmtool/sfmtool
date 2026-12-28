@@ -2221,6 +2221,23 @@ impl Default for AppState {
     }
 }
 
+/// Why [`ensure_sift_cached`] has just given nothing for `image`, which is
+/// called `name`.
+pub(crate) fn no_sift_features(
+    cache: &HashMap<ImageRef, CachedSiftFeatures>,
+    image: ImageRef,
+    name: &str,
+) -> String {
+    if cache
+        .get(&image)
+        .is_some_and(|c| c.other_extraction.is_some())
+    {
+        format!("The .sift file of {name} is not the one the reconstruction was built from.")
+    } else {
+        format!("No .sift file could be read for {name}.")
+    }
+}
+
 /// Get cached SIFT features for an image, loading from disk if needed.
 ///
 /// This is a free function (not a method on `AppState`) so the caller can borrow
@@ -2259,10 +2276,11 @@ pub(crate) fn ensure_sift_cached<'a>(
         return cache.get(&image);
     }
 
+    // Taken before the file is opened, so a file replaced while it is being
+    // checked has another stamp and is asked again.
+    let stamp = photograph_requests::file_stamp(&recon.sift_path_for_image(image_idx));
     let refused = cache.get(&image).and_then(|c| c.other_extraction);
-    if refused.is_some()
-        && refused == photograph_requests::file_stamp(&recon.sift_path_for_image(image_idx))
-    {
+    if refused.is_some() && refused == stamp {
         return None;
     }
 
@@ -2273,18 +2291,24 @@ pub(crate) fn ensure_sift_cached<'a>(
         Err(e) => {
             log::warn!("{e}");
             phase.cancel();
-            if let ReconstructionError::SiftRead { path, source } = &e {
-                if source.is_other_extraction() {
-                    cache.insert(
-                        image,
-                        CachedSiftFeatures {
-                            positions_xy: Vec::new(),
-                            affine_shapes: Vec::new(),
-                            read_count: 0,
-                            other_extraction: photograph_requests::file_stamp(path),
-                        },
-                    );
-                }
+            let is_other = matches!(
+                &e,
+                ReconstructionError::SiftRead { source, .. } if source.is_other_extraction()
+            );
+            if is_other && stamp.is_some() {
+                cache.insert(
+                    image,
+                    CachedSiftFeatures {
+                        positions_xy: Vec::new(),
+                        affine_shapes: Vec::new(),
+                        read_count: 0,
+                        other_extraction: stamp,
+                    },
+                );
+            } else if refused.is_some() {
+                // The refused file is gone or damaged, so its refusal no longer
+                // says why there are no features.
+                cache.remove(&image);
             }
             return None;
         }

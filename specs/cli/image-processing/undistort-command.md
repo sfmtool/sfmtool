@@ -264,9 +264,8 @@ workspace's current `.sfm-workspace.json`. The reconstruction's feature indexes
 refer to rows of those files, so the lookup still finds them after the
 workspace has been re-extracted with another tool or other options. Each file
 must be
-[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
-(`checked_sift_paths`), which is checked for every image before any output is
-written.
+[the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only),
+which is checked for every image before any output is written.
 
 **Positions.** Each keypoint `(x, y)` in the distorted image is mapped to the
 pinhole frame via `pinhole.project(distorted.unproject(x, y))`, where

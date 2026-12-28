@@ -69,7 +69,9 @@ that change.
 > _Status (2026-12-27): **Done** — every reader listed checks the stored content
 > hash first: in `sfmtool-core` through `SfmrReconstruction::checked_sift_path`
 > or `check_sift_content`, in Python through `checked_sift_path`. The commands
-> stop with an error that names the file; the patch sizing, the outermost
+> stop with an error that names the file, except `sfm heatmap` and the point
+> matching of `sfm compare`, which take the positions from the inline keypoints
+> and read the files only without them; the patch sizing, the outermost
 > detected keypoint and the viewer treat the file as a missing one. `sfm merge`
 > checks its inputs before its first step, and `sfm compare` no longer reports
 > such an error as "no corresponding points", branch

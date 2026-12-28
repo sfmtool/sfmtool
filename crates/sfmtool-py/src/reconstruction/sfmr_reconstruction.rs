@@ -3333,5 +3333,8 @@ fn reconstruction_err(e: sfmtool_core::reconstruction::ReconstructionError) -> P
             pyo3::exceptions::PyOSError::new_err(message)
         }
         ReconstructionError::Unsupported(_) => PyValueError::new_err(message),
+        ReconstructionError::ImageIndexOutOfRange { .. } => {
+            pyo3::exceptions::PyIndexError::new_err(message)
+        }
     }
 }

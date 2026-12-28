@@ -3461,14 +3461,15 @@ impl AppState {
         } = self;
         let node = crate::scene::node_by_id(scene, image.recon)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        let cached = crate::state::ensure_sift_cached(
+        let Some(cached) = crate::state::ensure_sift_cached(
             sift_cache,
             node.recon(),
             image,
             wanted + 1,
             &sfmtool_core::progress::Progress::none(),
-        )
-        .ok_or_else(|| format!("No .sift file could be read for {name}."))?;
+        ) else {
+            return Err(crate::state::no_sift_features(sift_cache, image, &name));
+        };
         let pixel = *cached.positions_xy.get(wanted).ok_or_else(|| {
             format!(
                 "{name} has {} .sift features; there is no feature {feature}.",

@@ -415,7 +415,9 @@ The check is made in two places, both in
   points by coordinate, which it does with `--by-coordinate` and by default
   when the inputs share no `.sift` file. It makes that choice before any work;
   matching by feature index, its default when the inputs share their `.sift`
-  files, reads none of them.
+  files, reads none of them. `sfm heatmap` and matching by coordinate read the
+  `.sift` files only for a reconstruction without inline keypoints, and refuse
+  the workspace either way.
 
 The commands that open the files they are given and write them out or report
 on them work in a version 1 workspace: `sfm inspect` of a `.sfmr`, `.matches`

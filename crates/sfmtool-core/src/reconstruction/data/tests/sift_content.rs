@@ -141,3 +141,21 @@ fn a_reader_that_can_do_without_the_file_does_not_use_another_extraction() {
         "image {IMAGE} is of camera 0"
     );
 }
+
+#[test]
+fn an_image_index_past_the_images_is_an_error() {
+    let recon = SfmrReconstruction::demo(4);
+    let count = recon.image_count();
+    let hash = sfmtool_sift_format::SiftContentHash::default();
+    let outcomes = [
+        recon.checked_sift_path(count).map(|_| ()),
+        recon.check_sift_content(count, &hash),
+        recon.read_sift_positions(usize::MAX, 1).map(|_| ()),
+    ];
+    for (outcome, index) in outcomes.into_iter().zip([count, count, usize::MAX]) {
+        assert_eq!(
+            outcome.expect_err("no such image").to_string(),
+            format!("image index {index} is out of range ({count} images)")
+        );
+    }
+}

@@ -118,6 +118,13 @@ pub enum ReconstructionError {
     /// The operation is not supported for this reconstruction's feature source
     /// (e.g. a `.sift`-dependent step run on an `embedded_patches` recon).
     Unsupported(String),
+    /// The caller named an image the reconstruction does not have.
+    ImageIndexOutOfRange {
+        /// The index asked for.
+        index: usize,
+        /// How many images the reconstruction has.
+        count: usize,
+    },
     /// The caller asked the operation to stop, and it did, so there is no
     /// result to hand back.
     Cancelled,
@@ -130,6 +137,9 @@ impl std::fmt::Display for ReconstructionError {
         match self {
             ReconstructionError::SiftRead { source, .. } => write!(f, "{source}"),
             ReconstructionError::Unsupported(msg) => write!(f, "{msg}"),
+            ReconstructionError::ImageIndexOutOfRange { index, count } => {
+                write!(f, "image index {index} is out of range ({count} images)")
+            }
             ReconstructionError::Photograph(msg) => {
                 write!(f, "a photograph could not be read: {msg}")
             }
@@ -147,7 +157,10 @@ impl std::error::Error for ReconstructionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::SiftRead { source, .. } => source.source(),
-            Self::Unsupported(_) | Self::Cancelled | Self::Photograph(_) => None,
+            Self::Unsupported(_)
+            | Self::ImageIndexOutOfRange { .. }
+            | Self::Cancelled
+            | Self::Photograph(_) => None,
         }
     }
 }
@@ -751,7 +764,9 @@ impl SfmrReconstruction {
     /// # Errors
     ///
     /// [`ReconstructionError::SiftRead`], which names the file, when there is
-    /// no readable file or it is another extraction.
+    /// no readable file or it is another extraction, and
+    /// [`ReconstructionError::ImageIndexOutOfRange`] for an index past the
+    /// images.
     ///
     /// ```no_run
     /// # fn run(recon: &sfmtool_core::SfmrReconstruction) {
@@ -762,6 +777,7 @@ impl SfmrReconstruction {
     /// # }
     /// ```
     pub fn checked_sift_path(&self, image_idx: usize) -> Result<PathBuf, ReconstructionError> {
+        self.check_image_index(image_idx)?;
         let path = self.sift_path_for_image(image_idx);
         match sfmtool_sift_format::read_sift_metadata(&path) {
             Ok((_, _, content_hash)) => self.check_sift_content(image_idx, &content_hash)?,
@@ -781,12 +797,15 @@ impl SfmrReconstruction {
     /// # Errors
     ///
     /// [`ReconstructionError::SiftRead`], which names the file, when the hash
-    /// is not the recorded one.
+    /// is not the recorded one, and
+    /// [`ReconstructionError::ImageIndexOutOfRange`] for an index past the
+    /// images.
     pub fn check_sift_content(
         &self,
         image_idx: usize,
         content_hash: &SiftContentHash,
     ) -> Result<(), ReconstructionError> {
+        self.check_image_index(image_idx)?;
         let Some(hashes) = self.sift_content_hashes() else {
             return Ok(());
         };
@@ -800,9 +819,18 @@ impl SfmrReconstruction {
         ))
     }
 
+    fn check_image_index(&self, index: usize) -> Result<(), ReconstructionError> {
+        let count = self.image_set.images.len();
+        if index < count {
+            return Ok(());
+        }
+        Err(ReconstructionError::ImageIndexOutOfRange { index, count })
+    }
+
     /// The positions of the first `count` features of image `image_idx`'s
     /// `.sift` file, or of all of them when it has fewer, once
-    /// [`Self::checked_sift_path`] has accepted the file.
+    /// [`Self::checked_sift_path`] has accepted the file. Its errors are that
+    /// method's.
     pub fn read_sift_positions(
         &self,
         image_idx: usize,
