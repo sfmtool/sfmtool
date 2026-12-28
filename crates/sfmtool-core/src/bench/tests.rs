@@ -11,6 +11,7 @@
 //! is known to the pixel. Nothing here decodes a photograph: every step in this
 //! slice is decided by what the reconstruction and the person already say.
 
+mod annotation;
 mod bulk_budget;
 mod delete_image;
 mod descriptor_search_placement;

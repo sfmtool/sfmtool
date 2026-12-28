@@ -1298,6 +1298,8 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                 format!("{} · {}", entry.label, images.join(", ")),
             )
         }
+        // No group of the Bench draws an annotation (`BenchGroup::holds`).
+        BenchItem::Annotation(_) => (entry.label.clone(), entry.label.clone()),
     }
 }
 

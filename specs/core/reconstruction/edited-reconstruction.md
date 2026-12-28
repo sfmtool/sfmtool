@@ -345,8 +345,9 @@ overlay edit.
 
 ### Measurements of the value's own
 
-The one thing besides points an overlay can hold is the **measurements**, the
-file's `measurements/` section. A value holds the base's measurements until an
+One of the two things besides points an overlay can hold is the
+**measurements**, the file's `measurements/` section; the other is the
+annotations (§ "Annotations of the value's own"). A value holds the base's measurements until an
 edit sets its own with `with_measurements`, which returns the value with those
 measurements in place and nothing else changed: the same base `Arc`, the same
 deleted set and additions. A measurement names images and pixels and no point,
@@ -361,10 +362,26 @@ measurements from rows they have checked, as the bench's measurement commit
 does ([../bench/editable-measurement.md](../bench/editable-measurement.md)).
 
 `has_edits` is whether the value differs from its base at all: a point deleted,
-added or replaced, or measurements of its own. A caller that wants the plain
-reconstruction reads the base directly only where it is false, and
-materialises otherwise, so measurements of the value's own are never lost to a
-shortcut that took the base as the value.
+added or replaced, or measurements or annotations of its own. A caller that
+wants the plain reconstruction reads the base directly only where it is false,
+and materialises otherwise, so measurements and annotations of the value's own
+are never lost to a shortcut that took the base as the value.
+
+### Annotations of the value's own
+
+The **annotations**, the file's `annotations/` section
+([stored-annotations.md](stored-annotations.md)), are held the same way. A
+value holds the base's annotations until an edit sets its own with
+`with_annotations`, which returns the value with those annotations in place
+and nothing else changed: the same base `Arc`, the same deleted set and
+additions, the same measurements. An annotation names images and pixels and no
+point, as a measurement does, so replacing the annotations moves no point
+index and costs the annotations alone. `annotations()` reads the value's own,
+or the base's where it has none. `with_annotations` checks nothing against the
+image set: its callers build the annotations from rows they have checked, as
+the bench's annotation commit does
+([../bench/editable-annotation.md](../bench/editable-annotation.md)). Two
+values are equal only where their annotations are.
 
 ### Two kinds of edit
 
@@ -429,7 +446,8 @@ pub struct EditedReconstruction {
     pub added: PointSet,
     /// Per added point: the base index it replaces, or `None` if it is new.
     pub replaces: Vec<Option<u32>>,
-    // and, private, the measurements of the value's own, if any
+    // and, private, the measurements and the annotations of the value's
+    // own, if any
 }
 
 impl EditedReconstruction {
@@ -438,7 +456,11 @@ impl EditedReconstruction {
     // The measurements: the value's own, or the base's.
     pub fn measurements(&self) -> &MeasurementsData;
     pub fn with_measurements(&self, measurements: MeasurementsData) -> Self;
-    /// A point deleted, added or replaced, or measurements of its own.
+    // The annotations: the value's own, or the base's.
+    pub fn annotations(&self) -> &AnnotationsData;
+    pub fn with_annotations(&self, annotations: AnnotationsData) -> Self;
+    /// A point deleted, added or replaced, or measurements or annotations of
+    /// its own.
     pub fn has_edits(&self) -> bool;
 
     // Counts, all O(1).
@@ -581,10 +603,9 @@ its new record and track; a deleted point's slot closes up, shifting the points
 after it down by one; and only a point that is new to this base is appended,
 after the last base point, in the order the additions were made. The derived
 indexes are rebuilt at the end. The image set is the base's, thumbnails shared
-rather than copied, with the value's measurements (its own where it has them)
-in place of the base's, and the metadata's counts of them to match. The
-stored annotations are the base's, since no overlay edit changes one
-([stored-annotations.md](stored-annotations.md)).
+rather than copied, with the value's measurements and its annotations (its own
+where it has them) in place of the base's, and the metadata's counts of them
+to match.
 
 Keeping places is what makes the materialised file readable beside the one it
 came from: a point that was edited is at the same row in both, a point that was

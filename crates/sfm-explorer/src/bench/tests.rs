@@ -84,6 +84,7 @@ fn item_address(state: &AppState, id: ReconId, position: usize) -> usize {
     match &bench(state, id).entries()[position].item {
         BenchItem::Track(track) => Arc::as_ptr(track) as usize,
         BenchItem::Measurement(measurement) => Arc::as_ptr(measurement) as usize,
+        BenchItem::Annotation(annotation) => Arc::as_ptr(annotation) as usize,
     }
 }
 

@@ -425,8 +425,7 @@ order").
 stated value or `None`) and `unit` (its unit's name, `"cm"`, present with or
 without a distance), and `with_origin(version, index)`.
 `Bench.measurement(label)` gives the measurement called `label`, or `None`;
-`Bench.kind(label)` gives `"track"` or `"measurement"`; `Bench.replace` takes
-either kind of item.
+`Bench.kind(label)` gives `"measurement"` for one; `Bench.replace` takes one.
 
 ```python
 from sfmtool import bench as bench_module

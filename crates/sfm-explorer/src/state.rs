@@ -2045,7 +2045,10 @@ impl AppState {
     pub(crate) fn select_point(&mut self, point: PointRef) {
         let leaves = match self.focused_item_kind() {
             Some(sfmtool_core::bench::ItemKind::Track) => self.focused_origin() != Some(point),
-            Some(sfmtool_core::bench::ItemKind::Measurement) => self
+            Some(
+                sfmtool_core::bench::ItemKind::Measurement
+                | sfmtool_core::bench::ItemKind::Annotation,
+            ) => self
                 .focused_item()
                 .is_some_and(|focused| focused.node != point.recon),
             None => self.focused_item().is_some(),

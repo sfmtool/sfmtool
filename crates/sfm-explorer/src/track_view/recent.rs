@@ -267,6 +267,8 @@ fn hover_lines(state: &AppState, entry: &Entry) -> Vec<String> {
             lines.extend(measurement_lines(state, entry.node, measurement));
             return lines;
         }
+        // The viewer puts no annotation on a bench, so none is a recent item.
+        BenchItem::Annotation(_) => return lines,
     };
     lines.push(format!("The {} stage", track.stage_kind()));
     let (kept, out) = track.verdict_counts();

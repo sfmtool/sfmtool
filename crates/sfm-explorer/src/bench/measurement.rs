@@ -261,6 +261,13 @@ pub(crate) fn not_a_measurement(label: &str) -> String {
     format!("{label} is a track, not a measurement.")
 }
 
+/// The sentence a step asked for a track or a measurement (`wanted`) names an
+/// annotation item with. The viewer puts no annotation on a bench, so this is
+/// reached only through a bench some other code built.
+pub(crate) fn an_annotation_not(label: &str, wanted: &str) -> String {
+    format!("{label} is an annotation, not a {wanted}.")
+}
+
 impl AppState {
     /// The kind of the focused item, read at its node's cursor, or `None`
     /// when nothing is focused or the item is not on that bench there.
@@ -360,7 +367,7 @@ impl AppState {
                     item.kind() == measurement.kind
                         && self.resolved_measurement_origin(node, item) == Some(measurement.index)
                 }
-                BenchItem::Track(_) => false,
+                BenchItem::Track(_) | BenchItem::Annotation(_) => false,
             })
             .map(|entry| entry.label.clone())
     }
@@ -613,6 +620,7 @@ impl AppState {
         let item = match bench.get(label) {
             Some(BenchItem::Measurement(item)) => Arc::clone(item),
             Some(BenchItem::Track(_)) => return Err(not_a_measurement(label)),
+            Some(BenchItem::Annotation(_)) => return Err(an_annotation_not(label, "measurement")),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, item))
@@ -1095,6 +1103,7 @@ impl AppState {
         let item = match bench.get(label) {
             Some(BenchItem::Measurement(item)) => Arc::clone(item),
             Some(BenchItem::Track(_)) => return Err(not_a_measurement(label)),
+            Some(BenchItem::Annotation(_)) => return Err(an_annotation_not(label, "measurement")),
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         let origin = self.resolved_measurement_origin(node, &item);
