@@ -1077,7 +1077,12 @@ calls core's `read_colour_residuals` on the track the evaluation returned, so
 they are taken over the rows it left `in`
 ([../core/bench/editable-track.md](../core/bench/editable-track.md) § "The
 colour residuals"), from the photographs already decoded and on the same
-worker. No bar judges them. COST
+worker. No bar judges them. The read takes about 1 ms a view with the
+photographs in memory, one view after another: on dino_dog_toy with its colour
+model calibrated, 11 ms for a track of 10 views, 44 ms for 30 and 57 to 66 ms
+for its longest, of 55, each a third to a half of the evaluation before it. It
+does no work where the colour model has no calibrated image. The readings and
+the residuals land together.
 
 **An answer is installed only if its inputs are still the track's and its
 node is not locked.** An evaluation that lands after a step has moved the
