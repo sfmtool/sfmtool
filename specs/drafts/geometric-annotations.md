@@ -35,13 +35,28 @@ one out. The maintainer said earlier that two kinds of edge should be
 distinguished, one where the photograph shows both of the surfaces that meet
 at the edge, and one where a surface ends and a different surface is seen
 behind it. That is kept as the reason a type may be added later, and the
-type is a possible future addition. Proposed and not decided: every other
-name here, the section's and the entries of the vertices' images, tangents
-and flags included, and how the tangents and the flags are stored, set,
-drawn and read. Open: what happens to an edge when the image of some of its
-vertices is dropped; how a file says where there is no edge; what reads the
-edges in the first version; the editing steps and the viewer's part; and the
-format version the change takes. See each numbered section. Also decided by
+type is a possible future addition. Also decided by the maintainer, each
+under the word "likely" and so tentatively
+(§ "[Four answers to open points](#four-answers-to-open-points)"): when the
+image of a vertex is dropped, the vertex is switched to a different image
+that shows the same place, and dropped if none is available
+(§ "[Existing commands and files](#7-existing-commands-and-files)"); past a
+measured surface the first version holds the nearest texel's height, and the
+tangent plane is to be evaluated later
+(§ "[How a measured surface is continued](#how-a-measured-surface-is-continued)");
+the entry names `image_indexes`, `vertex_tangents_xy` and
+`vertex_sides_left_right` stand (§ 1); and a vertex with both flags clear is
+not allowed (§ "[The side flags](#the-side-flags)"). The maintainer has
+merged the draft and asked for it to be implemented as stacked pull
+requests; § "[Step plan](#step-plan)" proposes their order and names the
+open questions each step waits on. Proposed and not decided: the other
+names here, the section's and the kind's included, and how the tangents and
+the flags are stored, set, drawn and read. Open: how a vertex is switched to
+another image, and whether a vertex with no other image is dropped by
+itself or with its whole edge; what a new edge's first vertex has for
+flags; how a file says where there is no edge; what reads the edges in the
+first version; the editing steps and the viewer's part; and the format
+version the change takes. See each numbered section. Also decided by
 the maintainer: a vertex's image and pixel are read as a 3D position by the
 same rule as a measurement endpoint's, and that one rule is made more
 liberal, for endpoints and vertices alike. The direction on what more
@@ -207,6 +222,53 @@ The draft builds on these, each checked against the code:
   ([cli/reconstruction/xform/scale-to-median-measurement-command.md](../cli/reconstruction/xform/scale-to-median-measurement-command.md)).
   `sfm inspect` prints nothing about a file's measurements.
 
+## Four answers to open points
+
+The draft was merged with its open questions listed (pull request 1952), and
+four of them were put to the maintainer as this list:
+
+> 1. When an image is dropped, remove only its vertices and keep the rest of
+>    the edge.
+> 2. Extrapolate past a measured surface by holding the nearest texel's
+>    height, with the tangent plane as the alternative.
+> 3. The entry names `image_indexes`, `vertex_tangents_xy` and
+>    `vertex_sides_left_right`.
+> 4. Whether both flags clear is allowed, and what it means.
+
+The maintainer:
+
+> I merged 1952. Let's start implementing it as stacked PRs after the
+> current one we're working on. For those questions, likely: 1. try to
+> switch the endpoint to a different image (the panel gui shows the
+> alternatives, the code for finding them is there), and drop if none
+> available 2. Start with nearest texel's height, we can evaluate the
+> tangent plane later. 3. Names are fine. 4. Disallow both flags being clear
+
+The four answers stand under the one word "likely". Each is therefore
+recorded as decided, tentatively, the form this draft already uses for the
+maintainer's answer on a vertex where the polyline doubles back (§ 2). Each
+is taken up where its subject is, and what the maintainer's words do not
+reach is written there as this draft's proposal:
+
+1. **A dropped image.** A vertex in it is switched to a different image, and
+   dropped if none is available
+   (§ "[Existing commands and files](#7-existing-commands-and-files)"). This
+   replaces the draft's proposal, which removed the vertex without trying
+   another image.
+2. **Past a measured surface.** The first version holds the nearest texel's
+   height. The tangent plane is evaluated later
+   (§ "[How a measured surface is continued](#how-a-measured-surface-is-continued)",
+   § "[Not in this draft](#not-in-this-draft)").
+3. **The names.** `image_indexes`, `vertex_tangents_xy` and
+   `vertex_sides_left_right` are the names of those three entries
+   (§ "[The edge kind's entries](#the-edge-kinds-entries)"). The answer was
+   to those three. The other names stay open.
+4. **Both flags clear.** A vertex with neither flag set is not allowed
+   (§ "[The side flags](#the-side-flags)").
+
+The first two sentences of the answer are the reason for
+§ "[Step plan](#step-plan)".
+
 ## 1. Where it is stored and what it is called
 
 **Decided:** a sibling section of `measurements/`, which holds geometric
@@ -217,7 +279,10 @@ not chosen. An annotation states no quantity: a measurement is "a real-world
 quantity tied to places in the photographs", and an edge says only where
 something is.
 
-**Proposed, not decided: the names.** The section is `annotations/`, with one
+**Proposed, not decided: the names of the section, the kind and the code.**
+The names of three of the edge kind's entries are decided since
+("[The edge kind's entries](#the-edge-kinds-entries)" below). The section is
+`annotations/`, with one
 subdirectory per kind as `measurements/` has, and the first kind is `edge`,
 under `annotations/edge/`. A corner would be `annotations/corner/`. The names
 of the code follow the rule the glossary gives for the measurements
@@ -302,8 +367,23 @@ the same vertex. Offsets in place of counts would let a reader find an edge
 without a running sum, but the format has no offset column and a reader of
 this size of data sums at no cost.
 
-**The vertices' images** (an image per vertex is decided, § 3; the entry's
-name and layout are proposed). `image_indexes.{V}.uint32.zst` has shape
+**Decided, tentatively: the names `image_indexes`, `vertex_tangents_xy` and
+`vertex_sides_left_right`.** The draft put "The entry names `image_indexes`,
+`vertex_tangents_xy` and `vertex_sides_left_right`" to the maintainer, who
+answered, under "likely": "Names are fine."
+(§ "[Four answers to open points](#four-answers-to-open-points)"). So those
+three entries have those names. The answer was to those three names. Still
+proposed and open: the section's name `annotations/`, the kind's name
+`edge`, the metadata key `edge_vertex_count`, the hash's name
+`annotations_xxh128`, the names of the Rust and Python types and
+arguments, and the wire fields. `vertex_counts`, `vertices_xy` and `labels`
+were not in the list put to the maintainer and stay proposed as well. Each
+entry's element type, layout and rules are also still the draft's proposal,
+except where its name states them, as the paragraphs below say.
+
+**The vertices' images** (an image per vertex is decided, § 3, and the
+entry's name since; its layout is proposed). `image_indexes.{V}.uint32.zst`
+has shape
 `(V,)` and type `uint32`, little-endian, and row `j` is the index into
 `images/` of the image that row `j` of `vertices_xy` is a pixel of. It
 follows how the distance kind stores an endpoint's image and pixel
@@ -324,15 +404,16 @@ then: `image_indexes[j] < image_count`, and `vertices_xy[j]` finite and
 inside `[0, width) × [0, height)` of the camera of that vertex's own image.
 The vertices of one edge may name different images, in any order and with an
 image named again after another, and may all name one. The kind's metadata
-takes no key for the column: its row count is `edge_vertex_count`. A name
-that says *vertex*, `vertex_image_indexes`, is the alternative; it would
+takes no key for the column: its row count is `edge_vertex_count`. Not
+chosen: a name that says *vertex*, `vertex_image_indexes`, which would
 match `vertex_sides_left_right` and would differ from both columns the
 format already has for the image of a pixel. One index per vertex in place
 of one per edge is `4 · V` bytes before compression in place of `4 · N`, and
 a run of vertices in one image is a run of one value.
 
 **The tangents' entry** (a tangent stored with each vertex, as a unit
-vector, is decided, § 2; the entry's name, type and rules are proposed).
+vector, is decided, § 2, and the entry's name since; its type and rules are
+proposed).
 `vertex_tangents_xy.{V}.2.float32.zst` has shape `(V, 2)` and type
 `float32`, little-endian, row `j` for the vertex of row `j` of
 `vertices_xy`. A row is `(tx, ty)`, the direction of the edge at that vertex
@@ -345,7 +426,7 @@ components in their order, as `vertices_xy` and `points3d/normals_xyz` do.
 stored normals, which are unit vectors; it holds a direction to about
 `10^-7` of a radian, far finer than a person sets one, and a `float16` row
 would hold it to about `5 · 10^-4` of a radian, which is also finer. Whether
-the smaller type is taken is open with the name
+the smaller type is taken is open
 ([STANDARDS.md § "Numeric precision is the smallest the use justifies"](../STANDARDS.md#numeric-precision-is-the-smallest-the-use-justifies)).
 Proposed rules, which a reader and a verifier check:
 
@@ -378,9 +459,9 @@ No rule compares a tangent with the neighbouring vertices: that check is
 postponed (§ 2), so a file whose tangent points against the order of its
 vertices is valid in the first version.
 
-**The side flags' entry** (the flags are decided, § 2; the entry's name and
-layout are proposed). `vertex_sides_left_right.{V}.2.uint8.zst` has shape
-`(V, 2)` and type `uint8`, row `j` for the vertex of row `j` of
+**The side flags' entry** (the flags are decided, § 2, and the entry's name
+since; its element type is proposed). `vertex_sides_left_right.{V}.2.uint8.zst`
+has shape `(V, 2)` and type `uint8`, row `j` for the vertex of row `j` of
 `vertices_xy`. Column `0` is `1` where there is a surface to the left of the
 edge at that vertex and `0` where there is not, and column `1` is the same
 for the right. A reader and a verifier refuse any other value. The entry is
@@ -389,12 +470,24 @@ edge of the first version. The name ends with its columns in their order, as
 `vertices_xy` does, and the layout is the one the format has for two
 yes-or-no values per row,
 [`tracks/zncc_self_similarity_ellipse_axes_is_at_least.{M}.2.uint8.zst`](../formats/sfmr-file-format.md#the-self-similarity-ellipse).
-The alternative is one `uint8` per vertex with bit 0 for the left and bit 1
-for the right, `vertex_side_bits.{V}.uint8.zst`. It is half the size before
+The name states two columns, the left and then the right, so this draft
+reads the answer on the name as settling that layout too; that is the
+draft's reading. Not taken with it: one `uint8` per vertex with bit 0 for
+the left and bit 1 for the right, which the draft had named
+`vertex_side_bits.{V}.uint8.zst`. It is half the size before
 compression and leaves six bits for later flags; the format packs bits only
 for the per-texel visibility, where there are many per row, and a column per
 flag reads without a mask. The kind's metadata takes no key for the flags:
 their row count is `edge_vertex_count`.
+
+A row with both columns `0` is refused, since a vertex with neither flag set
+is not allowed (decided, tentatively, § 2). Proposed: the reader refuses it
+at every version and the verifier reports it, as each does a tangent that is
+not of unit length, with an error that names the entry, the vertex and its
+edge, for example `annotations/edge/vertex_sides_left_right: vertex 2 of
+edge 0 (row 5) has neither side flag set; at least one of left and right
+must be 1`. The wording is open. So a row holds one of three values:
+`(1, 0)`, `(0, 1)` or `(1, 1)`.
 
 Two rules are left open because they depend on the editing steps (§ 6):
 
@@ -654,9 +747,34 @@ Proposed from it: the reader and the verifier refuse a tangent that is zero,
 not finite or not of unit length within the tolerance (§ 1), and the editing
 step that adds a vertex takes a tangent, entered by the person or worked out
 by the viewer and shown, so that the person sees the direction before the
-vertex is accepted (§ 6). The question of both flags clear, below, is not
-touched by this: a vertex always has a direction, and whether it may state
-no side on either hand is still open.
+vertex is accepted (§ 6).
+
+**Decided, tentatively: a vertex with both flags clear is not allowed.** The
+draft asked "Whether both flags clear is allowed, and what it means." The
+maintainer, under "likely": "Disallow both flags being clear"
+(§ "[Four answers to open points](#four-answers-to-open-points)"). So every
+vertex has at least one of its two flags set, and the file has no value that
+means the sides were not stated, as it has none for a tangent that was not
+stated. What the earlier version of this draft read into a vertex with both
+flags clear, "not stated", is gone with it. What follows from the answer is
+this draft's proposal, each part where its subject is:
+
+- the reader and the verifier refuse a row of the flags' entry with both
+  columns `0`, with a stated error (§ 1);
+- in memory, a caller's vertex with neither flag set is an error and never a
+  panic
+  ([STANDARDS.md § "Caller input never panics"](../STANDARDS.md#caller-input-never-panics)),
+  and the editing step that sets a vertex's flags refuses to clear the last
+  one that is set, with a reason (§ 6);
+- a new vertex has its flags before it is accepted, as it has its tangent.
+  What the first vertex of a new edge has is open, and what a later vertex
+  takes from the one before it is as the draft had it (§ 6);
+- the reading of a vertex's position has no case without a restriction by
+  side (§ 8).
+
+The statements on reversing an edge, below, and on a command that mirrors
+an image (§ 7) hold as they were: each exchanges a vertex's two flags, and
+the exchange of a pair that has a flag set is a pair that has a flag set.
 
 **Decided: a consistency check is wanted, and postponed.** The file stores
 the order of the vertices and each tangent separately, so it can hold a
@@ -703,16 +821,16 @@ restrict where the rule of § 8 looks for a vertex's position. § 8 says how.
 
 **Open questions on the tangent and the flags**, none decided here:
 
-- **The tangent's entry**: its name, `float32` or a smaller type, and the
-  tolerance on its length (§ 1).
+- **The tangent's entry**: `float32` or a smaller type, and the tolerance
+  on its length (§ 1). Its name is decided.
 - **Per vertex or per segment.** The maintainer said flags per vertex. A
   side is defined along a segment, and a flag on a vertex takes its
   direction from the tangent stored there. Whether flags per segment would
   serve better is noted as a question only.
-- **Both flags clear.** Whether a vertex may have neither flag set, and
-  what that means: that the sides were not stated, or that there is no
-  surface on either side. The entry of § 1 can hold it, and the default
-  proposed in § 6 uses it as "not stated".
+- **No surface on either side.** Both flags clear is not allowed (above),
+  so the first version cannot state that an edge has no surface on either
+  side of it at a vertex, such as a wire seen against the sky. Whether
+  anything should is open; nothing in this draft needs it.
 - **Whether a flag counts a far surface.** At the end of a near surface the
   photograph shows another surface past the edge, behind it. Whether the
   flag on that side is set because a surface is seen there, or clear
@@ -839,9 +957,10 @@ What follows from it is this draft's, and each part is in the section named:
   (§ 5).
 - **An outline of a rounded object** is true in one photograph only, and an
   edge that marks one keeps its vertices in that photograph (§ 2).
-- **An image that is dropped** takes with it some of an edge's vertices and
-  not others, which the measurements' rule does not cover as it stands
-  (§ 7).
+- **An image that is dropped** holds some of an edge's vertices and not
+  others, which the measurements' rule does not cover as it stands. Each of
+  those vertices is switched to another image that shows the same place,
+  and dropped if there is none (decided, tentatively, § 7).
 
 **Not chosen: one image per edge.** The alternative was the draft's first
 proposal: every vertex of an edge in one image, a vertex in another image
@@ -918,7 +1037,7 @@ addition.
   their vertices and the number of images the vertices are in, and prints no
   tangent and no flag. It prints no warning about a tangent, since the check
   that would find one is postponed (§ 2). Whether it also counts the
-  vertices by their flags (left only, right only, both, neither) is open.
+  vertices by their flags (left only, right only, both) is open.
 
 **Comparing an edge with a masked-plane fit's cells** is the use the storage
 should allow. Asked for with
@@ -973,17 +1092,22 @@ vertex an image and a pixel, which are the two fields of
 The steps, each from one item to the next with nothing else changed, as the
 measurement's are:
 
-- start an edge from one pixel of an image and a tangent there, as
-  `start_measurement` starts a distance from endpoint A;
+- start an edge from one pixel of an image, a tangent there and the
+  vertex's two side flags, as `start_measurement` starts a distance from
+  endpoint A;
 - add a vertex at the end, or between two vertices, at a pixel of any image
-  of the reconstruction, with its tangent;
+  of the reconstruction, with its tangent. It takes the flags of the vertex
+  before it ("What a new vertex's flags are" below) unless the caller gives
+  them;
 - set a vertex's image and pixel, as `set_measurement_endpoint` sets an
   endpoint's, which leaves its flags as they are. A move within the vertex's
   image leaves its tangent as it is. A move to another image takes a tangent
   with it, since the one held is a direction in the other image's axes;
 - set a vertex's tangent;
 - set a vertex's side flags, and set the side flags of every vertex of the
-  edge at once;
+  edge at once. Both take the two flags together and refuse a pair with
+  neither set, with a reason, so no step leaves a vertex with both flags
+  clear (§ 2);
 - reverse the edge: the vertices in the opposite order, each with its
   tangent negated and its two flags exchanged, so that every tangent points
   the way the vertex index increases and every flag still states the same
@@ -1005,7 +1129,11 @@ are in. A step that takes a tangent takes any finite direction that is not
 zero and holds it normalised, as the `float32` unit vector the file will
 hold; a direction that is zero or not finite is refused with a reason
 ([STANDARDS.md § "Caller input never panics"](../STANDARDS.md#caller-input-never-panics)).
-Because the tangent is required (§ 2), no step makes a vertex without one.
+Because the tangent is required (§ 2), no step makes a vertex without one,
+and because a vertex with both flags clear is not allowed (§ 2), no step
+makes a vertex with neither flag set: the steps that start an edge and add a
+vertex refuse such a pair as the step that sets the flags does. The commit's
+preconditions check both again.
 No step compares a tangent with the neighbouring vertices (§ 2).
 
 **Working out a tangent**, proposed. The maintainer's sentence names
@@ -1047,15 +1175,36 @@ and after the next vertex is placed the bisector would be offered instead.
 Following the neighbours needs the item or the viewer to hold which tangents
 the person entered, which the file does not store.
 
-**What a new vertex's flags are**, proposed. The edge's first vertex starts
-with both flags clear, read as "not stated", which depends on the open
-question of whether both clear is allowed (§ 2); if it is not, the step
-that starts an edge takes the flags as an argument. A vertex added after
-that, at the end or between two vertices, takes the flags of the vertex
-before it in the edge's order. So a person sets the sides once and they
+**What a new vertex's flags are**, proposed. An earlier version of this
+draft started an edge's first vertex with both flags clear, read as "not
+stated". A vertex with both flags clear is not allowed (decided,
+tentatively, § 2), so a first vertex needs flags before it is accepted, as
+it needs a tangent. In core the step that starts an edge takes the two flags
+as an argument, with no default, and so does the wire tool that makes that
+step: a caller states them. What the viewer gives the step for a first
+vertex is **open**. The options:
+
+- *Both set.* The two toggles of "Setting the side flags" below start
+  ticked, and the first vertex takes what they show, drawn before the press
+  with its two ticks as the offered tangent is drawn. Of the three values a
+  vertex may hold this is the one that leaves out neither side's candidates
+  when its position is read (§ 8). Its cost is that a person who does not look at the
+  toggles stores "a surface on both sides" at a vertex where a surface
+  ends, an answer nobody gave.
+- *Given with the tangent, in the same gesture.* The drag that sets the
+  first vertex's tangent also states its sides, for example by a modifier
+  key held during it. No vertex then has a side the person did not state.
+  The gesture has to be found among those the interaction rules allow.
+- *No starting value.* The toggles start with neither ticked, and the first
+  vertex is refused, with the reason, until at least one is ticked, as it
+  is refused until a drag has given its tangent.
+
+Proposed: both set, with the ticks of the vertex about to be placed drawn
+before the press. A vertex added after the first, at the end or between two
+vertices, takes the flags of the vertex before it in the edge's order,
+which is unchanged by the answer. So a person sets the sides once and they
 carry along the edge as it is drawn, and sets them again at the vertex
-where they change. A default that stated a side the person did not choose
-would put an answer in the file that nobody gave.
+where they change.
 
 Open: whether the flags carry to a vertex placed in another image than the
 vertex before it, and whether a step that moves a vertex to another image
@@ -1134,14 +1283,17 @@ edge's default label is, given that a measurement's is `measurement N`.
   drawn vertex has its tangent as the short arrow above, on a stored edge as
   on the focused item, so that a person sees the direction of every vertex.
   A short tick is drawn from the vertex toward each flagged side, at a right
-  angle to the stored tangent (§ 2): a tick on one side, on both, or none.
+  angle to the stored tangent (§ 2): a tick on one side or on both.
   The ticks are on the side they state, so a person checks a flag against
   the photograph directly. Whether the stretch between two vertices that
   flag the same side is hatched on that side is open.
 - **Setting the side flags**, proposed. While an edge is the focused item,
   two toggles, *Surface on left* and *Surface on right*, show and set the
   flags of the vertex last placed or picked, and a new vertex takes them as
-  the core default says. A command sets the whole edge's flags to those of
+  "What a new vertex's flags are" above says. Unticking the one toggle
+  that is ticked is refused, with the reason, since it would leave the
+  vertex with neither flag set (§ 2); a person who wants the other side
+  alone ticks it first. A command sets the whole edge's flags to those of
   that vertex. Where the toggles are (Image Detail's toolbar, a context
   menu on a vertex, keys) is open with the gestures.
 - **The 3D view** (decided: it shows the edge). Proposed, on the model of a
@@ -1298,8 +1450,10 @@ path of a command that does not ask for them.
 
 **The rule when the images change** follows the measurements' where that
 rule covers an edge. A vertex's tangent and side flags go with the vertex:
-an edge that is kept or carried keeps every vertex's tangent and flags and
-its vertex order, and an edge that is dropped is dropped with them.
+an edge that is kept or carried keeps its vertex order and the tangent and
+flags of every vertex that stays in its image, and an edge that is dropped
+is dropped with them. A vertex that is switched to another image has its
+tangent carried into that image (below).
 
 - **An image is dropped** (`SfmrReconstruction::subset_by_image_indices`,
   which the viewer's image delete, `sfm xform`'s image-range filter and the
@@ -1317,34 +1471,198 @@ its vertex order, and an edge that is dropped is dropped with them.
   ([core/bench/editable-measurement.md § "When an image is deleted"](../core/bench/editable-measurement.md#when-an-image-is-deleted)).
 
   An edge whose vertices are all in kept images is kept, each vertex with
-  its image's new index. What happens to an edge with some of its vertices
-  in a dropped image is **open**. A distance row has two endpoints, and with
-  one gone it joins nothing. An edge may have many vertices in many images,
-  and the rest of it is still what a person marked. The options:
+  its image's new index.
 
-  - *The edge is dropped whole*, the stored measurement's rule. One rule
-    serves both sections. An edge that goes around an object is then lost
-    when any one of its images is deleted, and a command that keeps a range
-    of the images loses every edge that has a vertex outside the range.
-  - *The vertices in the dropped image are removed and the rest are kept in
-    order*, as the bench clears a measurement item's endpoint. The vertex
-    before a removed stretch and the vertex after it become neighbours,
-    joined by a segment nobody drew, which passes straight over the part of
-    the edge that was marked in the dropped image. The edge is dropped where
-    fewer vertices are left than a stored edge may have (§ 1).
-  - *The edge is divided where vertices are removed*, each remaining stretch
-    a row of its own with the edge's label. No segment is added. One row
-    becomes several, which the row map the viewer's history follows a
-    selected edge through does not express today for a measurement, whose
-    row is kept or dropped.
+  **Decided, tentatively: a vertex in a dropped image is switched to a
+  different image, and dropped if none is available.** The draft proposed
+  "When an image is dropped, remove only its vertices and keep the rest of
+  the edge." The maintainer, under "likely": "try to switch the endpoint to
+  a different image (the panel gui shows the alternatives, the code for
+  finding them is there), and drop if none available"
+  (§ "[Four answers to open points](#four-answers-to-open-points)"). This
+  draft reads "the endpoint" as the vertex, which the maintainer's earlier
+  sentence calls an "endpoint" like a measurement's (§ 3). So a vertex in a
+  dropped image is first looked for in another image, and is dropped only
+  where no other image is available for it.
 
-  Proposed by this draft: the vertices in the dropped image are removed and
-  the rest kept in order, for a stored edge and for an item on the bench
-  alike, the item being discarded when no vertex is left. The cost is the
-  joining segment and a rule that differs from the stored measurement's.
-  Under every option, a vertex that is kept keeps its tangent and its flags,
-  and so its sides: they are read from the vertex's own row and do not
-  depend on which vertices are its neighbours (§ 2).
+  **The code that sentence names, as it is today.** Measurement View's
+  *Switch image…* popup lists, for an endpoint of a measurement item on the
+  bench, the other photographs that show the same place
+  ([gui/measurement-view.md § "Switching an endpoint's image"](../gui/measurement-view.md#switching-an-endpoints-image)).
+  Core's `endpoint_views` finds them
+  ([core/reconstruction/measurement-endpoint.md § "The views of an endpoint"](../core/reconstruction/measurement-endpoint.md#the-views-of-an-endpoint),
+  [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs)):
+
+  - It resolves the endpoint's image and pixel by the endpoint rule. Each
+    candidate of that answer, chosen or not, excluded or not, is a texel
+    `(s, t)` of its point's patch.
+  - For each candidate, every other observation of its point gives one
+    **view**: the pixel of that observation's image at which its square,
+    the patch slid onto that observation's keypoint, holds the same texel,
+    at the surface's height there on a measured surface. `texel_pixel` is
+    the same mapping for one observation and one texel.
+  - A view is dropped where its image has no pose, where the texel's place
+    projects outside the image or behind the camera, and where the square
+    faces away from that camera. On a measured surface it is also dropped
+    where the texel is excluded, where the observation's visibility bit for
+    it is `0`, and where another part of the surface hides the texel from
+    that camera.
+  - Each view carries the observation's stored `ℓ`, the semi-major axis of
+    its self-similarity ellipse on the patch, where it has a stored
+    reading, its viewing angle, and `resolves_to`, the point the
+    rule picks at the view's pixel in that image. That point is another one
+    where another square holds the pixel there and wins, and there is none
+    where the rule refuses the pixel there.
+  - The views of the chosen candidate's point come first, then those of the
+    other candidates in the rule's order of candidates, each point's views
+    in the order of its track. In a stored file a track's observations are
+    in the order of their image indexes
+    ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), "Tracks
+    must be sorted lexicographically"). Within one point's views the order
+    says nothing about which view shows the place best; the popup shows `ℓ` and the viewing angle so
+    that a person chooses.
+
+  **It offers no view** in these cases. Where the rule refuses the
+  endpoint's own pixel, `endpoint_views` returns that refusal and no list:
+  "there is no texel to carry anywhere", and the popup's button is greyed
+  with *Endpoint B has no position, so no other image can be offered:* and
+  the rule's sentence. That includes a pixel no square holds, which is
+  where § 8 expects a vertex on an edge to be under the rule as it stands.
+  Where the endpoint resolves, the list is empty when no candidate's point
+  has another observation, or when every other observation's view is
+  dropped by the tests above. `texel_pixel` also answers `None` for a texel
+  outside `[−1, 1]²`, so a position extrapolated past a square, as § 8
+  proposes, has no view in another image as the code stands (§ 8, "The
+  views of an endpoint").
+
+  The code reads the reconstruction as it stands and knows nothing of an
+  image about to be dropped. It is called by the popup, by the MCP tool
+  `get_measurement_endpoint_views` and by Python's
+  `SfmrReconstruction.measurement_endpoint_views`, and the step the popup
+  then makes is `set_measurement_endpoint`, which sets the image and the
+  pixel and nothing else. No command that drops an image calls it today: a
+  stored measurement with an endpoint in a dropped image is dropped whole,
+  and a measurement item's endpoint is cleared, as above.
+
+  **What the switch needs that this code does not give** is this draft's
+  proposal, each part **open**:
+
+  - *When it runs.* A view is found from the vertex's reading, its 3D
+    position and the texel of the patch that position is on, and the
+    reading is taken by the rule of § 8 in the image that is about to go,
+    with that image's pose and the observations in it. After the drop the
+    vertex's pixel
+    names no image and nothing can be read from it. So the switch is part
+    of the command that drops the image and reads the reconstruction as it
+    was before the drop: inside `subset_by_image_indices` for stored
+    edges, and for an item on the bench in the viewer's image delete, where
+    `Bench::delete_image` today is given the image's index and no
+    reconstruction.
+  - *Which candidate's views.* `endpoint_views` starts from the rule's own
+    pick. A vertex's position is its reading under its side flags (§ 8),
+    which can be another candidate. Proposed: the views are those of the
+    candidate the vertex's reading takes. Where both flags are set and the
+    two sides' picks differ, whose views are taken is open with the
+    question of that vertex's one position (§ 8).
+  - *Which view is taken.* The popup leaves the choice to a person, and a
+    command has none to ask. Proposed: among the views of the reading's own
+    point, take only those in an image the command keeps, since a command
+    may drop several images at once, and only those where the vertex, read
+    at the view's pixel with its carried tangent and flags, lands on the
+    same point; of those, the one with the smallest viewing angle, and
+    between equal angles the earlier in the list. The alternatives are the
+    first in the list, which is the lowest image index in a stored file and
+    has no relation to how well the view shows the place; the smallest `ℓ`,
+    which an observation with no stored reading lacks; and the rule's cost
+    at the view's pixel, which exists only where several squares hold that
+    pixel. The views of the other candidates' points are not taken: they
+    are other squares that held the pixel, and a switch through one would
+    move the vertex to another surface.
+  - *The pixel.* The view's pixel, as the `float32` the file holds, which
+    is what a switch of a measurement endpoint stores.
+  - *The tangent.* The stored tangent is a direction in the axes of the
+    image that is dropped, so it has to be carried into the new image, as
+    § 6 says of a move to another image. Proposed: by the mapping that
+    carries the pixel. The vertex's pixel and the pixel a short step along
+    its tangent are each read as a place `(s, t)` on the plane of the
+    square the reading took, which the rule's system gives for any pixel
+    whose ray meets that plane; each place is mapped into the new image
+    through the new observation's square, as the view's pixel is; and the
+    tangent is the direction from the first of the two pixels to the
+    second, made a unit vector again. This is the lift onto the patch's
+    plane that § 6 proposes for the arrow in the 3D view, followed by a
+    projection into the new image. What § 6 leaves open applies here too:
+    the plane seen nearly edge-on from either image, and which normal
+    orients the plane on a measured surface. Where the two pixels in the new
+    image are not finite or are the same pixel, the view gives no tangent
+    and is not taken.
+  - *The flags.* Left and right are sides in a vertex's own image (§ 2), so
+    the flags have to be exchanged where the new image shows the edge from
+    its other side. Proposed test: carry the driver's right in the old
+    image, `(-ty, tx)`, into the new image by the same mapping as the
+    tangent, and compare it with the right of the carried tangent
+    `(tx', ty')` there, `(-ty', tx')`. Where their dot product is positive
+    the flags are kept; where it is negative the two flags are exchanged;
+    where it is zero or not finite the view is not taken. This draft
+    expects the test to keep the flags for every view `endpoint_views`
+    offers of a finite point: that function drops a view whose square
+    faces away from its camera, and the rule does not pick a square seen
+    from behind, so both photographs see the same face of the patch, and a
+    plane seen from one face by two cameras keeps its handedness. That
+    expectation is not confirmed by a test, and the step should not depend
+    on it. The case § 6 names, a thin sheet's rim seen from opposite sides,
+    is two patches on two faces, which no view of one point joins.
+  - *What "drop if none available" drops.* The maintainer's words do not
+    say whether it is the vertex or the edge. **This draft's reading, not
+    the maintainer's:** the vertex is dropped and the rest of the edge is
+    kept in order, as the draft proposed before for every vertex of a
+    dropped image; and an edge left with fewer vertices than a stored edge
+    may have (§ 1, open) is dropped whole. The vertex before a dropped
+    stretch and the vertex after it then become neighbours, joined by a
+    segment nobody drew. The other reading is that an edge with a vertex
+    that cannot be switched is dropped whole, as a stored measurement is.
+    Which of the two is meant is an open question.
+  - *An item on the bench.* Proposed: the same switch, for the vertices of
+    an edge item in the deleted image, the item being discarded when no
+    vertex is left. A measurement item's endpoint is cleared today with no
+    switch.
+  - *What the command reports.* Proposed: how many vertices were switched,
+    how many were dropped, and how many edges were dropped, so that a
+    person sees that an edge changed.
+  - *The cost.* One call of `endpoint_views` makes one pass over the
+    reconstruction's points before it reads the views. A form that gathers
+    the observations by image once for all the vertices of a dropped image
+    is wanted, and the time on an edge with many vertices is to be
+    measured, since a call that can run longer than about a second takes a
+    `&Progress`
+    ([STANDARDS.md § "Long-running functions take a Progress"](../STANDARDS.md#long-running-functions-take-a-progress)).
+  - *A stored measurement's endpoint.* The maintainer's sentence is about an
+    edge's vertex. A stored measurement with an endpoint in a dropped image
+    is dropped whole today, and this draft proposes no change to that.
+    Whether it should be switched in the same way is noted as a question.
+
+  **How far the switch reaches as the rule stands.** A view exists only for
+  a vertex whose own pixel resolves, and § 8 expects a vertex on an edge to
+  be at the border of the squares around it or just past it. Until the rule
+  is made more liberal (§ 8), and until a position extrapolated past a
+  square has views in other images, which is open there, most vertices of a
+  dropped image would have no view and would be dropped.
+  § "[Step plan](#step-plan)" orders the steps by that.
+
+  A vertex that stays in its image keeps its tangent and its flags, and so
+  its sides: they are read from the vertex's own row and do not depend on
+  which vertices are its neighbours (§ 2).
+
+  **Considered before this answer.** Three options, none of which tried
+  another image: the edge dropped whole, the stored measurement's rule,
+  which loses an edge that goes around an object when any one of its images
+  is deleted; the vertices in the dropped image removed and the rest kept
+  in order, which the draft proposed and which is now what happens to a
+  vertex with no other image, under this draft's reading; and the edge
+  divided where vertices are removed, each remaining stretch a row of its
+  own with the edge's label, which adds no segment and makes one row
+  several, something the row map the viewer's history follows a selected
+  measurement through does not express today.
 - **The images are sorted**: each vertex takes its image's new index.
 - **Images are added**: the edges are carried as they are.
 - **The viewer's history** follows a selected annotation and an item's
@@ -1585,8 +1903,10 @@ is the same expression `X_p + s·u + t·v` on both sides of the border, so the
 reading changes continuously as an endpoint moves across the border, and
 ends at the limit, where the endpoint is refused. Past a measured surface's
 included texels the position is continued from the surface's nearest
-point, and whether the reading is continuous there depends on what is
-extrapolated from that point (below). The standing spec gives the reason
+point at that point's height (decided, tentatively, for the first version,
+below). The height has no step at that point; whether the reading is
+continuous as the pixel moves depends also on how the nearest point is
+chosen, which is open (below). The standing spec gives the reason
 an answer is less certain away from the patch's centre: "A patch is a plane
 fitted to the surface around its centre, and how far the surface departs
 from that plane, through curvature or an error in the normal, grows with
@@ -1621,7 +1941,10 @@ is open.
   (§ "[The views of an endpoint](../core/reconstruction/measurement-endpoint.md#the-views-of-an-endpoint)").
   An extrapolated endpoint's texel is outside every observation's square of
   its point, so *Switch image…* would have no view to offer for it unless
-  the other observations' squares are extended as well. Open.
+  the other observations' squares are extended as well. Open. The switch of
+  a vertex whose image is dropped finds its other images through the same
+  code (§ 7), so the answer also decides how many vertices on an edge can
+  be switched.
 - *Measurement View* draws a cross at the endpoint's texel on the chosen
   point's patch bitmap
   ([gui/measurement-view.md § "The distance body"](../gui/measurement-view.md#the-distance-body)).
@@ -1718,20 +2041,21 @@ open.
   square's border and a pixel inside the square over excluded texels: in
   both the ray meets no included texel, and the nearest included one is
   looked for.
-- **What is extrapolated.** Two forms. *The height held*: the surface is
-  continued at the nearest texel's height, the pixel's ray is met with the
-  plane through that texel's place parallel to the patch's own, and the
-  position is `X_p + s·u + t·v + h·e·n` with `h` that texel's height.
-  *The tangent plane*: the plane through that texel's place with the
-  surface's slope there, taken from `PatchSurfaceHeights::slope_at` a
-  little inside the border, since it gives `0` across the clamped half
-  texel. Proposed: the height held. It needs one texel, it has no step at
-  that texel, it is how the rule already treats the half texel past the
-  outermost centres, and over two or three pixels a slope adds little
-  while being the part most sensitive to noise in the outermost texels.
-  The tangent plane follows a sloped or curved surface better and is the
-  form to take if a measurement shows the held height is not enough; none
-  is stated in the repository.
+- **What is extrapolated. Decided, tentatively: the first version holds
+  the nearest texel's height.** The draft put "Extrapolate past a measured
+  surface by holding the nearest texel's height, with the tangent plane as
+  the alternative" to the maintainer, who answered, under "likely": "Start
+  with nearest texel's height, we can evaluate the tangent plane later."
+  (§ "[Four answers to open points](#four-answers-to-open-points)"). So in
+  the first version the surface is continued at the nearest texel's height:
+  the pixel's ray is met with the plane through that texel's place parallel
+  to the patch's own, and the position is `X_p + s·u + t·v + h·e·n` with
+  `h` that texel's height. That needs one texel, it has no step at that
+  texel, and it is how the rule already treats the half texel past the
+  outermost centres. The other form, the tangent plane, is not part of the
+  first version. Its evaluation is listed under
+  "[Not in this draft](#not-in-this-draft)" with what the draft had worked
+  out for it. Which texel is the nearest is still open (above and below).
 - **Not taken: the plane the heights are stated against**, the patch's own
   frame at height `0`, which the draft listed before this direction. It
   does not start from the surface's nearest point, and where the surface's
@@ -1801,11 +2125,15 @@ open.
   vertex's ray on the line where the two extended planes meet, which is
   not a candidate of the rule. Proposed until that is chosen: both picks
   and the distance between them are always reported.
-- **Both flags clear**, if that is allowed (§ 2): no restriction, the
-  rule's own answer, as for a measurement endpoint.
 
 Every vertex has a tangent (§ 2), so no vertex is read without its flags for
-lack of a direction.
+lack of a direction, and every vertex has at least one flag set (§ 2), so
+every vertex's reading is restricted by side. An earlier version of this
+draft had a third case, a vertex with both flags clear read with no
+restriction, as the rule alone reads a pixel. That case is gone: every
+vertex's reading is restricted by side. The offer of a tangent from a
+neighbour in another image (§ 6) still reads the neighbour's pixel by the
+rule alone; that is the offer's own choice and not the vertex's reading.
 
 **Which side a candidate is on**, proposed with its details open. A
 candidate is an observation in the vertex's own image, and its square is
@@ -1858,10 +2186,11 @@ pick below needs them. Its cost is open: today a pixel in one square is
 answered with no ranking and no stored reading read.
 
 **Open: the rule's own pick where a far square holds the pixel.** A
-measurement endpoint placed on a rim meets this case, and so does a vertex
-of an edge at a cliff whose flags do not restrict it. A vertex flagged
-only on the near surface's side does not, by the restriction above. Two
-options:
+measurement endpoint placed on a rim meets this case. A vertex flagged
+only on the near surface's side does not, by the restriction above. A
+vertex's reading runs the rule on the candidates of one side at a time, so
+it meets the case only where a far square and a near one are on the same
+side of the line through the vertex. Two options:
 
 - *A square that holds the pixel answers*, as step 2 states. Every reading
   that exists today is unchanged. At a rim the endpoint resolves to the far
@@ -1952,6 +2281,19 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
   at a vertex, for which 150° was suggested with nothing measured behind it;
   and a disagreement can be reported, as a value a caller reads, a warning
   colour in Image Detail and a `WARNING:` line of `sfm inspect`, or refused.
+- **The tangent plane past a measured surface.** Postponed by the
+  maintainer: "Start with nearest texel's height, we can evaluate the
+  tangent plane later." (§ 8, "How a measured surface is continued"). The
+  first version holds the nearest texel's height. What the draft had worked
+  out for the other form, kept for that evaluation and decided by nothing
+  here: the surface is continued on the plane through the nearest texel's
+  place with the surface's slope there, taken from
+  `PatchSurfaceHeights::slope_at` a little inside the border, since it
+  gives `0` across the clamped half texel; it follows a sloped or curved
+  surface better than a held height; over two or three pixels a slope adds
+  little, and it is the part most sensitive to noise in the outermost
+  texels. The repository states no measurement of the held height's error
+  past a surface, which is what the evaluation would compare.
 - **Detecting edges automatically**, in a photograph or from the patches.
 - **A stored 3D curve.** § 8 reads each vertex's position against the
   reconstruction as it stands, by the endpoint rule; nothing of it is
@@ -1974,11 +2316,13 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
 
 ## Open questions
 
-1. The names: `annotations/`, `edge`, `edge_vertex_count`, `image_indexes`
-   for the vertices' images (or `vertex_image_indexes`),
-   `vertex_tangents_xy`, `vertex_sides_left_right` with its layout of two
-   `uint8` columns, and the names of the code. `annotation_edge_count` is
-   decided (§ 1).
+1. The names not yet decided: `annotations/`, `edge`, `edge_vertex_count`,
+   `annotations_xxh128`, `vertex_counts`, `vertices_xy` and `labels`; the
+   names of the code (`AnnotationsData`, `EdgeAnnotationsData`, the Python
+   keys, getters and arguments); the wire fields; and the element type of
+   the flags' entry (`uint8` proposed). Decided: `annotation_edge_count`,
+   and, tentatively, the entry names `image_indexes`, `vertex_tangents_xy`
+   and `vertex_sides_left_right` (§ 1).
 2. The tangent's entry (§ 1): `float32` or a smaller type, and the tolerance
    on its length (`1e-5` suggested). That each vertex stores a unit tangent,
    and that it is required, are decided (§ 2).
@@ -2001,9 +2345,12 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
    it), which approximation it offers within a run of vertices, and whether
    an offer follows the neighbours while the item is on the bench; the
    gestures in Image Detail, the handle's and the one that places a new
-   vertex with its tangent included; a new vertex's flags and whether they
-   carry into another image; whether an edge can be reversed; where the
-   flags are set; how an edge is continued in another photograph (proposed:
+   vertex with its tangent included; what the first vertex of a new edge
+   has for flags in the viewer, now that both clear is not allowed
+   (proposed: both set, drawn before the press; or given in the gesture
+   that sets the tangent; or no starting value); whether a later vertex's
+   flags carry into another image; whether an edge can be reversed; where
+   the flags are set; how an edge is continued in another photograph (proposed:
    the focused edge takes a vertex in whichever image Image Detail shows);
    what Image Detail draws at a vertex whose neighbour is in another image
    (proposed: a sign that the edge goes on); how the tangent and the flags
@@ -2019,43 +2366,66 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
    takes where both sides are flagged and read different candidates
    (proposed: its own side's); a panel or none; commit on request or with
    each step; and the tools.
-8. What happens to an edge when the image of some of its vertices is
-   dropped: the edge dropped whole, as a stored measurement is; those
-   vertices removed and the rest kept (proposed); or the edge divided (§ 7).
-   `sfm merge`'s rule for the same edge in two inputs, and the commands that
-   write new images, which have to map each tangent.
+8. A dropped image (§ 7). Decided, tentatively: a vertex in a dropped image
+   is switched to a different image, and dropped if none is available.
+   Open:
+   - whether "dropped" is the vertex or the whole edge. The maintainer's
+     words do not say. This draft's reading is the vertex, with the rest of
+     the edge kept in order and an edge left with fewer vertices than the
+     least allowed dropped whole;
+   - which of several offered views is taken (proposed: of the views of the
+     reading's own point in kept images where the vertex lands on the same
+     point, the one with the smallest viewing angle), and whose views are
+     taken where both flags are set and the two sides' picks differ;
+   - how the tangent is carried into the new image (proposed: through the
+     plane of the square the reading took, by the mapping that carries the
+     pixel), and the test that exchanges the flags (proposed: the carried
+     right against the right of the carried tangent);
+   - whether an item on the bench is switched in the same way, what the
+     command reports, and the cost of finding the views for many vertices;
+   - whether a stored measurement's endpoint in a dropped image should be
+     switched too. Its row is dropped whole today, and this draft proposes
+     no change to it.
+
+   Also open here: `sfm merge`'s rule for the same edge in two inputs, and
+   the commands that write new images, which have to map each tangent.
 9. The endpoint rule made more liberal (§ 8), in the rule itself: how far
    a square or a surface is extended and in what unit, and the default;
    what *nearest* is measured in and whether one observation answers; for
    a measured surface, which is continued from its nearest point as it
-   projects into the image (decided), the measure of nearest, what is
-   extrapolated from that point (proposed: its height held), whether the
+   projects into the image (decided) at that point's height in the first
+   version (decided, tentatively), the measure of nearest, whether the
    limit is in image pixels or in texels, and how it is computed; whether a
    texel the observation does not see stays a miss; whether the extended
    candidates are returned beside a square that holds the pixel, and at
-   what cost; what the rule reports; and its names.
+   what cost; what the rule reports; and its names. The tangent plane past
+   a measured surface is to be evaluated later
+   (§ "[Not in this draft](#not-in-this-draft)").
 10. What the change means for measurements (§ 8): the rule's own pick where
     a far square holds the pixel and a near one reaches it only extended,
     which decides whether any reading that exists today changes; whether
     the measurement scale takes a measurement with an extrapolated endpoint,
     leaves it out, or takes it and says so; whether alignment by points
     takes extrapolated answers; whether an extrapolated endpoint offers
-    views in other images; and whether and where a measurement says that an
-    endpoint was extrapolated.
+    views in other images, which also decides how many vertices on an edge
+    can be switched when their image is dropped (§ 7); and whether and where
+    a measurement says that an endpoint was extrapolated.
 11. The side flags (§ 2, "[The side flags](#the-side-flags)"). Decided: they
     are stored per vertex; in an image an edge's direction is that of
     increasing vertex index, and right is a driver's right; each vertex
     stores the edge's tangent as a unit vector in the direction the polyline
-    is parametrised, and the tangent is required; and a check of the tangent
+    is parametrised, and the tangent is required; a check of the tangent
     against the order of the vertices is postponed
-    (§ "[Not in this draft](#not-in-this-draft)"). The earlier decisions
+    (§ "[Not in this draft](#not-in-this-draft)"); and, tentatively, a
+    vertex with both flags clear is not allowed. The earlier decisions
     that the direction at a vertex within the polyline is an approximation
     of the tangent, probably the bisector, and, tentatively, that a
     doubling-back vertex is detected and not refused, stand as quoted; § 2
     gives the draft's reading of their part now. Open:
     - whether flags would be better per segment than per vertex;
-    - whether both flags clear is allowed, and whether it means that the
-      sides were not stated or that there is no surface on either side;
+    - the wording of the error for a vertex with both flags clear, and
+      whether anything should state that an edge has no surface on either
+      side;
     - whether a flag counts a far surface the photograph shows past the
       edge, or only a surface that meets the edge;
     - with both flags set, what the reading returns where the two sides'
@@ -2066,3 +2436,190 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
 
 A type for an edge, and the questions that come with one, are under
 § "[A possible future addition: the type of an edge](#a-possible-future-addition-the-type-of-an-edge)".
+
+## Step plan
+
+This section is the draft's proposal, for the maintainer to reorder. The
+maintainer: "Let's start implementing it as stacked PRs after the current
+one we're working on"
+(§ "[Four answers to open points](#four-answers-to-open-points)"). Each
+step below is one pull request: one change on its own branch, with its
+tests and the spec sections it makes true, as the step plans of
+[session-recording.md](session-recording.md#step-plan) and
+[demo-scene.md](demo-scene.md#step-plan) are. Each is meant to be small
+enough to review and to leave `main` working: after it, what is built does
+what its spec says, and no command loses an edge that a file holds without
+saying so. A stack is opened and rebased as `AGENTS.md` § "Opening a pull
+request" says, and a step that changes what the viewer draws brings its
+screenshots. When a step is built, its content moves to the standing specs
+and the step is marked here, as those drafts mark theirs.
+
+**The precedent** is how the distance measurements were built, read from
+`git log`:
+
+- the section in the file first, with `sfmtool.fileio` (#1333, "Add optional
+  measurements/ section to .sfmr format (version 17)"), then the Python
+  bindings and core support (#1334);
+- the rule that reads an endpoint as a change of its own (#1337), and its
+  extension to measured patch surfaces as a later one (#1467);
+- the entries moved under `measurements/distance/` in a second change to the
+  format crate, core and the bindings (#1340), which is a reason to settle
+  the names before step 1;
+- the viewer in small steps: the Scene tree and a read-only panel (#1346),
+  then the bench with put on, commit and delete and their MCP tools
+  (#1357), then one step of the item in each pull request, the label and
+  the stated distance (#1358), the switch of an endpoint's image (#1359),
+  an endpoint set by hand (#1360) and creating a measurement (#1362), each
+  with its tool;
+- the drawing in the 3D view and Image Detail last, with the *Show all
+  measurements* option and its fields of the display tools (#1366);
+- `sfm merge` came to carry the measurements five weeks after the section
+  (#1914). Step 2 below puts the carrying beside the section, so that no
+  command drops edges in between.
+
+**Two groups.** Steps 1 to 5 need no 3D position of a vertex: they store
+edges, carry them, edit them and draw them in the photographs. Steps 6 to
+10 need the endpoint rule made more liberal (§ 8), which has the most
+undecided questions and also changes measurements. Steps 6 and 7 touch
+only the measurement code and its specs, depend on none of steps 1 to 5,
+and can be reviewed before them or beside them. The order below puts the
+group with fewer open questions first.
+
+1. **The section in the file.** In the format crate, `annotations/edge/`
+   with its metadata and entries, the reader, the writer and the verifier
+   with every rule of § 1 (the vertex check, the unit tangent, the flags'
+   values and the refusal of a vertex with both flags clear), the section
+   hash folded into `content_xxh128`, and the section's data types. In
+   `sfmtool.fileio`, the key of the dict `read_sfmr` returns and
+   `write_sfmr` takes. The in-memory reconstruction holds the section so
+   that a load and a save keep it, which is what makes `sfm ws upgrade`
+   and every command that saves a loaded reconstruction carry it. The
+   version change with all its parts
+   ([format-versions.md § "What a version change consists of"](../formats/format-versions.md#what-a-version-change-consists-of)):
+   the constant, the tests of each older version, the format spec's
+   section, version subsection and history line, and the release note.
+   After it, a file can hold edges and no tool of sfmtool but
+   `sfmtool.fileio` makes one. *Waits on:* the names still open, the
+   section's, the kind's, the keys' and the types', and the flags' element
+   type (question 1); the tangent's type and the tolerance on its length
+   (question 2); the least number of vertices and whether two neighbours
+   may be at one pixel (question 3); the format version (question 5); and
+   flags per vertex or per segment (question 11), which would change the
+   entries if it were reopened.
+2. **The reconstruction, Python, `sfm inspect` and the commands that change
+   the images.** The section on `SfmrReconstruction` in Rust and Python, a
+   count per kind, and `clone_with_changes` taking a replacement; the line
+   of `sfm inspect`; and the rules of § 7 that need no 3D position: the
+   images sorted, images added, an image dropped, `sfm merge`, and a
+   command that writes new images dropping the section and saying so. A
+   test saves through each path that writes a `.sfmr`. In this step a
+   vertex in a dropped image is dropped, which is the decision's "drop if
+   none available" with no other image looked for yet; step 10 adds the
+   switch. After it, no command loses an edge without a rule that says so.
+   *Waits on:* whether a vertex with no other image is dropped by itself
+   or with its whole edge, `sfm merge`'s rule for one edge in two inputs,
+   and the list of commands that write new images (question 8); the least
+   number of vertices (question 3); what `sfm inspect` prints (question
+   6); and the Python names (question 1). Whether dropping vertices for
+   the time between this step and step 10 is acceptable is the
+   maintainer's to say; the alternative is to hold the dropped-image rule
+   back until step 10 and refuse, until then, to drop an image that holds a
+   vertex.
+3. **The editable edge in core.** The item beside the editable track and
+   the editable measurement, every step of § 6 with its refusals, the
+   commit and its preconditions, the direct delete with its row map, what
+   an item reads as after an image is deleted or the images are put in
+   another order, the function that offers a tangent from neighbours in
+   the vertex's own image, and the Python bindings, as the editable
+   measurement has them. After it, an edge can be made and edited from
+   Python. *Waits on:* in question 7, shared code with the editable
+   measurement, the default label, which approximation is offered within a
+   run of vertices, whether an offer follows the neighbours, whether a
+   later vertex's flags carry into another image, and whether an edge can
+   be reversed; question 3, for the commit's preconditions; and the names
+   of the item and its steps (question 1).
+4. **The edge on the viewer's bench, with its MCP tools.** The Scene tree's
+   group of stored annotations and of annotation items, the selection, the
+   item in the node's history with its row map, the viewer's image delete
+   and image sort acting on stored edges and on items, and the tools that
+   list and read stored edges, put one on the bench, make each step, commit
+   and delete. After it, an edge can be made and edited over MCP and is
+   listed in the viewer, which draws nothing of it yet. *Waits on:* in
+   question 7, a panel or none, commit on request or with each step, and
+   the tools and their names; and the word *annotation* beside the tool
+   catalog's annotations (§ 1, question 1). This step can be divided as the
+   measurements' was, the listing and reading first and each group of
+   steps after.
+5. **Edges in Image Detail.** Drawing first: the marks, the segments
+   between consecutive vertices in the image shown, the tangent arrows and
+   the ticks of the flagged sides, *Show all edges* and the option for the
+   vertices' tangents and sides in Image Detail, with their fields of
+   `get_image_detail_display` and `set_image_detail_display`. Then
+   entering: the gesture that places a vertex with its tangent, the
+   tangent handle, the two toggles for the flags, and continuing an edge
+   in another photograph. Drawing and entering can be two pull requests.
+   After it, a person can draw and edit an edge. *Waits on:* in question
+   7, the gestures, what the first vertex of a new edge has for flags,
+   where the flags are set, what is drawn at a vertex whose neighbour is
+   in another image, how the tangent and the flags are drawn, how an edge
+   is continued in another photograph, the label, field name and default
+   of *Show all edges*, and whether Image Detail has the second option.
+6. **The endpoint rule past a flat square.** The limit as a field of
+   `MeasurementEndpointOptions`, `(s, t)` past the border, what a
+   candidate and a refusal report, the reworded refusal, the Python
+   binding, and the standing specs § 8 lists. It changes measurements and
+   no edge code. *Waits on:* how far a square is extended, in what unit,
+   and the default; what *nearest* is measured in and whether one
+   observation answers; whether the extended candidates are returned
+   beside a square that holds the pixel; what the rule reports and its
+   names (question 9); and what the change means for measurements
+   (question 10): the rule's own pick where a far square holds the pixel,
+   the measurement scale, alignment by points, and whether and where a
+   measurement says that an endpoint was extrapolated. A limit of `0` is
+   the rule as it is today (§ 8), so this step could land the limit as a
+   setting whose default is `0`, with every reading of a measurement
+   unchanged, and leave the questions of question 10 to the change that
+   raises the default. Whether that division is wanted is the maintainer's
+   to say.
+7. **The endpoint rule past a measured surface.** The surface continued
+   from its nearest point as it projects into the image, at the nearest
+   texel's height. A change of its own, as the rule on measured surfaces
+   was for measurements (#1467). *Waits on:* in question 9, the measure of
+   *nearest* for a measured surface, whether the limit there is in image
+   pixels or in texels, how it is computed and at what cost, and whether a
+   texel the observation does not see stays a miss.
+8. **A vertex's reading under its side flags.** The core function that
+   reads a vertex's position from the rule's candidates, restricted by its
+   tangent and flags, with each side's pick where both flags are set; its
+   Python binding; the reading in the tool that reads an edge; and the
+   offer of a tangent from a neighbour in another image, which needs the
+   neighbour's position. Needs steps 2 and 6, and step 7 on measured
+   surfaces. *Waits on:* in question 11, whether a flag counts a far
+   surface, what the reading returns where the two sides differ, and which
+   side a candidate is on; and whether the extended candidates are
+   returned beside a square that holds the pixel (question 9).
+9. **Edges in the 3D view.** Each vertex at its reading's position, the
+   lines between consecutive vertices, *Show all edges* in the 3D view's
+   HUD, and the second option, *Edge vertex annotations*, with the arrows
+   and the small surfaces of the flagged sides, and their fields of
+   `get_viewer_3d_display` and `set_viewer_3d_display`. Needs step 8. It
+   comes before step 10 so that a vertex's reading can be looked at before
+   a command relies on it. *Waits on:* in question 7, what is drawn at a
+   vertex with no position, how a tangent and a side are carried into the
+   scene and what is drawn where the plane is seen nearly edge-on, the
+   small surfaces and their size, which normal orients them on a measured
+   surface and where the two sides differ, and the second option's name.
+10. **The switch when an image is dropped.** In the command that drops an
+    image, each vertex in it is switched to a view in a kept image, with
+    its tangent carried and its flags tested, and dropped where there is
+    none; the same for an item on the bench; and the report of what was
+    switched and dropped. Needs steps 2 and 8. *Waits on:* the open points
+    of question 8 on the switch; whether an extrapolated position has
+    views in other images (question 10), without which few vertices on an
+    edge can be switched; and the least number of vertices (question 3).
+
+The questions that block the first step are the ones to settle first: the
+names still open, the format version, the tangent's tolerance and type, and
+the least number of vertices. The limit of the endpoint rule and its unit,
+and what the rule's change means for measurements, block step 6 and with
+it steps 7 to 10, and block nothing in steps 1 to 5.
