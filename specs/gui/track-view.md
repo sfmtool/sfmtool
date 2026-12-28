@@ -1276,8 +1276,8 @@ The disc is drawn once per track and version, into a texture, and the marks on
 every frame (`term_picture::TermView`, `DrawnDisc`).
 
 The line, the picture (`View direction picture`) and each mark (`View direction
-of image 12 IMG_0012.jpg: 34.2°, +0.12 stops, residual +0.05 ± 0.04`) are named widgets, so an agent
-reads the numbers from `get_widgets`, opens the picture and presses a mark with
+of image 12 IMG_0012.jpg: 34.2°, +0.12 stops, residual +0.05 ± 0.04`) are named
+widgets, so an agent reads the numbers from `get_widgets`, opens the picture and presses a mark with
 `click`, and sees it in a `screenshot` of the panel. The picture and the marks
 are listed only while it is open, which is how the listing says that it is.
 
@@ -2098,13 +2098,13 @@ One row per observation, with the headings above the scroll area.
 
 **The rows are ordered by a column**, increasing by *Img* when the panel opens.
 Clicking a heading orders the rows by that column, worst first where a bar
-judges the column and increasing where none does, and clicking the same
-heading again reverses the order. Worst first is decreasing for *Keep* and
+judges the column and increasing where none does, but for *Colour*, and clicking
+the same heading again reverses the order. Worst first is decreasing for *Keep* and
 *Verdict* (the most bars failed), *Self-similarity*, *Proj. err* and *Shift*,
-and increasing for *ZNCC*. *Colour*, which no bar judges, starts decreasing too,
-since its large values are the views least like what the colour model predicts; *Img*, *Zoom*, *Reference*, *Status* and *Name*
-start increasing. *Zoom* and *Reference* are among them because no bar judges
-them. The
+and increasing for *ZNCC*. *Colour*, which no bar judges, starts decreasing too:
+its largest values are the views least like what the colour model predicts, the
+ones a person looks for. *Img*, *Zoom*, *Reference*, *Status* and *Name* start
+increasing, *Zoom* and *Reference* among them because no bar judges them. The
 heading the rows are ordered by carries a small triangle after its word,
 pointing up for increasing and down for decreasing, and a heading that orders
 the rows is drawn in the plain text colour under the pointer. Its hover text
@@ -2118,7 +2118,6 @@ name is *Sort by* and the heading's text, *Sort by Proj. err*. The keys are what
 | ZNCC | the whole patch's ZNCC, at the track stage the blur-matched score against the stored bitmap |
 | Self-similarity | the whole tile's radius |
 | Colour | the size of the level residual over its uncertainty, whatever its sign |
-
 | Proj. err | the reprojection error in px |
 | Shift | the shift in px |
 | Zoom | the geometric mean of the two zooms, `1 / sqrt(abs(det J))` |
@@ -2360,12 +2359,32 @@ failed, or that has no reading, has no hover. The hover adds to the cell and
 changes nothing about it: its text, its colours, its bar and the column's
 ordering are the radius's.
 
+**The column opens with the tile's surface plot**, before the two readings:
+the whole tile's ZNCC against
+itself at every whole-pixel shift the radius searches, interpolated between
+the shifts (Catmull-Rom, repeating the edge value past the square's edge)
+and drawn over the whole square of shifts, with the contour at `1 - τ`, the
+level the region is read at, over it. The colour ramp is keyed to that level so
+the region inside the contour reads as one shape: below the level a muted ramp
+from dark to mid slate, and at it a jump to bright amber that lightens towards
+pale yellow at `1`. A dot marks each whole-pixel shift inside the contour and a
+ring marks the centre, and the radius is the semi-major axis of the ellipse
+fitted to the region inside the contour, read up to `r`. A
+small ring round the centre is a patch that locks; a long region is a patch
+that slides along it; a region that runs to the edge of the square is one that
+may slide further than the radius looks. Hovering the plot draws it large
+with a sentence giving the contour's level, the tolerance and the radius. The
+picture and the contour are computed once per reading and kept until the row's
+surface or tolerance changes.
+
+All three grids and the surface plot fade with the numbers while an evaluation is on its way.
+
 **The Colour cell holds the view's colour residual** (see
 [`../core/reconstruction/colour-residual.md`](../core/reconstruction/colour-residual.md)):
 what the photograph shows of the patch less what the reconstruction's colour
 model predicts for it, in stops, positive where the view is brighter. The first
-line is the level, the mean over the three channels, always with its sign, and
-the second the chroma, how far the channels depart from the level, which has
+line is the level, the mean over the three channels, always with its sign but where it
+rounds to zero, and the second the chroma, how far the channels depart from the level, which has
 none. After each `±` is the size expected of it in a view the model describes.
 Every number has two decimals. No bar judges it and it changes no verdict, so it
 is in the plain text colour.
@@ -2389,26 +2408,6 @@ photograph to hand; the track has no patch; fewer than two `in` rows are of
 calibrated images; or no texel of the patch could be compared. A row nothing has
 read says that its colour has not been read yet. A cluster's rows, and those of
 a track whose evaluation was refused or failed, print `-` with no hover.
-
-**The column opens with the tile's surface plot**, before the two readings:
-the whole tile's ZNCC against
-itself at every whole-pixel shift the radius searches, interpolated between
-the shifts (Catmull-Rom, repeating the edge value past the square's edge)
-and drawn over the whole square of shifts, with the contour at `1 - τ`, the
-level the region is read at, over it. The colour ramp is keyed to that level so
-the region inside the contour reads as one shape: below the level a muted ramp
-from dark to mid slate, and at it a jump to bright amber that lightens towards
-pale yellow at `1`. A dot marks each whole-pixel shift inside the contour and a
-ring marks the centre, and the radius is the semi-major axis of the ellipse
-fitted to the region inside the contour, read up to `r`. A
-small ring round the centre is a patch that locks; a long region is a patch
-that slides along it; a region that runs to the edge of the square is one that
-may slide further than the radius looks. Hovering the plot draws it large
-with a sentence giving the contour's level, the tolerance and the radius. The
-picture and the contour are computed once per reading and kept until the row's
-surface or tolerance changes.
-
-All three grids and the surface plot fade with the numbers while an evaluation is on its way.
 
 **The cells follow where the evaluation stands.** While an evaluation of the
 track's current inputs is on its way, the numbers are the previous
