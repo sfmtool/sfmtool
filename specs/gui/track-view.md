@@ -1194,6 +1194,8 @@ first of these that holds, where what the version stores says so:
 | `, a track that is not a point yet` | the track has no origin that is a live point, so a commit writes a new point |
 | `, a commit of the edited track drops it` | the track's point has a term and a commit of the track as it stands leaves none |
 | `, a constraint holds the point` | the point is held or ranged, and a calibration fits no term to one |
+| `, the stored point is at infinity` | the edited track is finite, as after a *Fit* that brought it in, and the point it was read from is not |
+| `, the stored point has no patch normal` | the edited track has a patch frame, and the point it was read from has none |
 | `, 3 views of calibrated images, where a calibration asks 4` | the `in` views of calibrated images are fewer than the number the calibration record states |
 
 The picture still opens, with the marks on a disc of no shade, but for a point
@@ -1222,7 +1224,8 @@ hemisphere of directions in front of the patch, seen along its normal.
   predicted change from what the views show on average. It is on the ramp the
   patch surface's heights are drawn on (`colormap::DIVERGING_COLORMAP`), blue
   where the patch is predicted darker, pale grey at the mean and red where it is
-  brighter. The ramp's ends are equal and opposite, at the largest magnitude the
+  brighter. With no view of a calibrated image the zero is the term's own, and
+  the scale and the hover texts say so and name no mean. The ramp's ends are equal and opposite, at the largest magnitude the
   shade takes anywhere on the disc, so the whole ramp is used and nothing is
   clamped; the scale prints both and the zero.
 - **Strength.** The shade is opaque within the convex hull of the marks of the
@@ -1243,7 +1246,8 @@ hemisphere of directions in front of the patch, seen along its normal.
   mean, the range or the hull.
 - **Hover.** A mark stands for its view's row. The pointer on it is on the row's
   image (G6), which highlights the row, and its hover text gives the image's
-  name, the viewing angle, what the term predicts against the mean of the views,
+  name, the viewing angle, what the term predicts against the mean of the views
+  (or, with no mean, against the term's zero),
   and that the image is not calibrated or the row not in the track where it is
   so. The pointer on a row, or on the image in another panel, enlarges the mark.
 - **Click.** A click on a mark is a click on its row, by the same code (G8,
@@ -3402,7 +3406,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   colours and the strength of the disc, a tile's gain and a mark's text.
   [track_view/body/tests/view_direction.rs](../../crates/sfm-explorer/src/track_view/body/tests/view_direction.rs)
   draws the panel over the calibrated demo scene: the line against core's two
-  numbers, each reason for no term, the edited track's term against the one a
+  numbers, each reason for no term, the whole line in the hover of a cut one,
+  the marks placed by the rows' keypoints, the edited track's term against the one a
   commit would write, the picture opened by a click and kept open across tracks,
   the marks' shapes counted among the painted shapes, a mark's hover and clicks
   against its row's, the box greyed without *Colour Correction* or a term, and

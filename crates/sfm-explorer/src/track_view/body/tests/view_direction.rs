@@ -16,13 +16,16 @@ use sfmtool_core::bench::{
     committed_view_direction_term, BenchItem, EditableTrack, Provenance, Stage, StageKind, Verdict,
 };
 use sfmtool_core::reconstruction::{
-    view_direction_term_range_stops, view_direction_term_size_stops, view_direction_term_values,
-    PointConstraintColumns, ViewDirectionTermValue,
+    view_direction_in_patch_frame, view_direction_term_range_stops, view_direction_term_size_stops,
+    view_direction_term_stops, view_direction_term_values, PointConstraintColumns,
+    ViewDirectionTermValue,
 };
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
 use super::super::patch::PATCH_RES;
-use super::super::term_picture::{HOVERED_MARK_RADIUS, MARK_FILL, MARK_RADIUS, PICTURE_NAME};
+use super::super::term_picture::{
+    HOVERED_MARK_RADIUS, MARK_FILL, MARK_RADIUS, NOT_IN_STRENGTH, PICTURE_NAME,
+};
 use super::super::{
     TileColour, TrackBody, TrackBodyResponse, COLOUR_CORRECTION_LABEL, VIEW_DIRECTION_LABEL,
     VIEW_DIRECTION_NO_TERM, VIEW_DIRECTION_WITHOUT_CORRECTION,
@@ -127,9 +130,14 @@ struct Driven {
 impl Driven {
     /// The panel over `state` after two frames, with the picture open.
     fn open(state: &AppState) -> Self {
+        Self::open_at(state, 1400.0)
+    }
+
+    /// [`Self::open`], `width` points wide.
+    fn open_at(state: &AppState, width: f32) -> Self {
         let mut driven = Self {
             panel: TrackBody::new(),
-            driver: FormDriver::new(egui::vec2(1400.0, 900.0)),
+            driver: FormDriver::new(egui::vec2(width, 900.0)),
             response: TrackBodyResponse::default(),
         };
         driven.panel.term_open = true;
@@ -184,16 +192,18 @@ impl Driven {
     }
 
     /// The marks the picture draws: how many filled circles, empty circles,
-    /// filled triangles and empty triangles, at a mark's size, and how many
-    /// marks are drawn at the size of the hovered one.
-    fn drawn_marks(&mut self, state: &AppState) -> [usize; 5] {
+    /// filled triangles and empty triangles, at a mark's size, how many
+    /// marks are drawn at the size of the hovered one, and how many filled
+    /// circles are faint.
+    fn drawn_marks(&mut self, state: &AppState) -> [usize; 6] {
         let mut output = self.driver.ctx.run_ui(input(Vec::new()), |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.panel.show(ui, state);
             });
         });
         output.textures_delta.clear();
-        let mut counts = [0; 5];
+        let mut counts = [0; 6];
+        let faint = MARK_FILL.gamma_multiply(NOT_IN_STRENGTH);
         let ink = |stroke: egui::Stroke| stroke.color == MARK_FILL;
         for clipped in &output.shapes {
             match &clipped.shape {
@@ -203,6 +213,7 @@ impl Driven {
                 egui::Shape::Circle(c) if c.radius == MARK_RADIUS => {
                     counts[0] += usize::from(c.fill == MARK_FILL);
                     counts[1] += usize::from(ink(c.stroke));
+                    counts[5] += usize::from(c.fill == faint);
                 }
                 egui::Shape::Path(p) if p.closed && p.points.len() == 3 => {
                     let line = matches!(p.stroke.color,
@@ -318,6 +329,56 @@ fn a_point_with_no_term_says_why() {
     assert_eq!(
         reason(calibrated_demo().clone(), other),
         Some(String::new())
+    );
+}
+
+/// A finite track whose stored point is at infinity, or has no patch normal,
+/// says that of the point, and not that a constraint holds it, which it says
+/// only of a point with one.
+#[test]
+fn a_track_changed_from_its_stored_point_says_what_the_point_is() {
+    let base = calibrated_demo().clone();
+    let (state, id, label) = on_the_bench(base.clone());
+    let finite = (*track(&state, id, &label)).clone();
+    let shown = |recon: SfmrReconstruction| {
+        let (mut state, id) = colour_state_of(recon);
+        let label = state
+            .put_point_on_bench(PointRef::new(id, point()), None)
+            .expect("a live point");
+        install(&mut state, &label, finite.clone());
+        line(&state).unwrap()
+    };
+
+    let mut infinite = base.clone();
+    let stored = &mut infinite.point_set.points[point()];
+    stored.position = nalgebra::Point3::from(stored.position.coords.normalize());
+    stored.w = 0.0;
+    infinite.rebuild_derived_fields();
+    assert_eq!(
+        shown(infinite),
+        "View direction: no term, the stored point is at infinity"
+    );
+
+    let mut flat = base.clone();
+    for column in [
+        &mut flat.point_set.patch_u_halfvec_xyz,
+        &mut flat.point_set.patch_v_halfvec_xyz,
+    ] {
+        column.as_mut().unwrap().row_mut(point()).fill(0.0);
+    }
+    flat.rebuild_derived_fields();
+    assert_eq!(
+        shown(flat),
+        "View direction: no term, the stored point has no patch normal"
+    );
+
+    let mut held = base;
+    let mut constraints = PointConstraintColumns::all_free(held.point_count());
+    constraints.point_constraints[point()] = sfmtool_sfmr_format::POINT_CONSTRAINT_RANGED;
+    held.point_set.point_constraints = Some(constraints);
+    assert_eq!(
+        shown(held),
+        "View direction: no term, a constraint holds the point"
     );
 }
 
@@ -442,7 +503,7 @@ fn a_marks_shape_says_what_its_view_is() {
     let recon = with_images_not_calibrated(&termed(), &[uncalibrated]);
     let (state, _) = viewing(recon.clone(), point());
     let drawn = Driven::open(&state).drawn_marks(&state);
-    assert_eq!(drawn, [rows - 1, 1, 0, 0, 0]);
+    assert_eq!(drawn, [rows - 1, 1, 0, 0, 0, 0]);
 
     // The patch turned over: every camera is behind it.
     let (mut state, id, label) = on_the_bench(recon);
@@ -451,13 +512,119 @@ fn a_marks_shape_says_what_its_view_is() {
     });
     install(&mut state, &label, over);
     let drawn = Driven::open(&state).drawn_marks(&state);
-    assert_eq!(drawn, [0, 0, rows - 1, 1, 0]);
+    assert_eq!(drawn, [0, 0, rows - 1, 1, 0, 0]);
 
     // The mark of the image hovered in any panel is drawn larger.
     let (mut state, id) = viewing(termed(), point());
     state.hovered_image = Some(ImageRef::new(id, uncalibrated));
     let drawn = Driven::open(&state).drawn_marks(&state);
-    assert_eq!(drawn, [rows - 1, 0, 0, 0, 1]);
+    assert_eq!(drawn, [rows - 1, 0, 0, 0, 1, 0]);
+
+    // The mark of a row that is out is drawn fainter.
+    let (mut state, _, label) = on_the_bench(termed());
+    let mut out = (*put).clone();
+    out.observations[other_than_reference(&put)].verdict = Verdict::Out;
+    install(&mut state, &label, out);
+    let drawn = Driven::open(&state).drawn_marks(&state);
+    assert_eq!(drawn, [rows - 1, 0, 0, 0, 0, 1]);
+}
+
+/// Each mark is placed by the direction core gives for the row's keypoint as
+/// it stands: `u` to the right and `v` up from the picture's centre, 72 points
+/// for 90 degrees. A tile's gain reads the same direction.
+#[test]
+fn a_mark_is_placed_by_its_rows_keypoint() {
+    let (mut state, id, label) = on_the_bench(termed());
+    let mut moved = (*track(&state, id, &label)).clone();
+    for (o, row) in moved.observations.iter_mut().enumerate() {
+        let measured = row.track.as_mut().expect("a measured row");
+        let [x, y] = measured.keypoint.expect("a keypoint");
+        // Each by its own amount, so that no two rows' moves cancel.
+        measured.keypoint = Some([x + 60.0, y - 40.0 - 25.0 * o as f32]);
+    }
+    install(&mut state, &label, moved.clone());
+    let recon = state.node(id).unwrap().recon();
+    let patch = moved.track().unwrap().patch_frame.as_ref().unwrap();
+    let direction = |o: usize, keypoint| {
+        let image = image_of(&moved, o);
+        let camera = recon.image_set.image_intrinsics(image);
+        view_direction_in_patch_frame(&recon.image_set, &camera, patch, image, keypoint).unwrap()
+    };
+    let place = |[u, v, n]: [f64; 3]| {
+        let radius = 72.0 * n.acos().to_degrees() / 90.0;
+        egui::vec2(
+            (radius * u / u.hypot(v)) as f32,
+            (-radius * v / u.hypot(v)) as f32,
+        )
+    };
+    let driven = Driven::open(&state);
+    let centre = driven.driver.the(Role::Image, PICTURE_NAME).rect.center();
+    let view = driven.panel.term_view().unwrap();
+    let reference = reference_of(&moved);
+    let stops = |o: usize| {
+        let term = view.term.expect("a term");
+        view_direction_term_stops(term, direction(o, moved.observations[o].site()))
+    };
+    for o in 0..moved.observations.len() {
+        let expected = place(direction(o, moved.observations[o].site()));
+        assert!(expected.y.abs() > 2.0, "row {o} is off the u axis");
+        let unmoved = place(direction(o, None));
+        assert!((expected - unmoved).length() > 1.0, "row {o} is moved");
+        let at = driven.mark(image_of(&moved, o)) - centre;
+        assert!(
+            (at - expected).length() < 0.1,
+            "row {o}: {at:?}, not {expected:?}"
+        );
+        let gain = f64::from(view.tile_gain(o, reference).unwrap());
+        let of_core = (stops(reference) - stops(o)).exp2();
+        assert!((gain / of_core - 1.0).abs() < 1e-5, "{gain}, not {of_core}");
+    }
+}
+
+/// A line cut short with an ellipsis, with a term or without one, has the
+/// whole of it as its hover text, and one with room for all of it has none.
+#[test]
+fn a_cut_line_is_whole_in_its_hover() {
+    for recon in [termed(), calibrated_demo().clone()] {
+        let (mut state, id, label) = on_the_bench(recon.clone());
+        if recon.point_set.view_direction_term(point()).is_none() {
+            // A line of a reason, which is longer.
+            let mut new = (*track(&state, id, &label)).clone();
+            new.origin = None;
+            install(&mut state, &label, new);
+        }
+        for (width, tooltips) in [(210.0, 1), (1400.0, 0)] {
+            let mut driven = Driven::open_at(&state, width);
+            let line = driven.panel.term_view().unwrap().line.clone();
+            let at = driven.driver.the(Role::DisclosureTriangle, &line).rect;
+            assert!(at.width() <= width);
+            let whole = |driven: &Driven| {
+                let texts = driven.driver.texts.iter();
+                texts.filter(|text| text.contains(&line)).count()
+            };
+            let before = whole(&driven);
+            for _ in 0..3 {
+                driven.frame(&state, vec![egui::Event::PointerMoved(at.center())]);
+            }
+            assert_eq!(whole(&driven), before + tooltips, "{line} at {width}");
+        }
+    }
+}
+
+/// With a term and no view of a calibrated image the scale's zero is the
+/// term's, there being no mean.
+#[test]
+fn the_scale_names_a_mean_only_where_there_is_one() {
+    let (state, id) = viewing(termed(), point());
+    let mean = "0, the mean of the views";
+    assert!(Driven::open(&state).driver.paints(mean));
+    let recon = state.node(id).unwrap().recon();
+    let seen = recon.point_set.track_image_indices(point()).unwrap();
+    let none = with_images_not_calibrated(recon, &seen);
+    let (state, _) = viewing(none, point());
+    let driven = Driven::open(&state);
+    assert!(driven.driver.paints("0, the term's zero"));
+    assert!(!driven.driver.paints("mean"));
 }
 
 /// The pointer on a mark reports its image as hovered, which highlights its

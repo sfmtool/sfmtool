@@ -1678,6 +1678,21 @@ impl TrackBody {
                 );
             })
             .header_response;
+        // The header cuts its text short without a tooltip, which a `Label`
+        // gives itself.
+        let text = egui::WidgetText::from(&view.line);
+        let whole = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        let room = header.rect.width() - ui.spacing().indent - ui.spacing().button_padding.x;
+        let header = if whole.size().x > room + 0.5 {
+            header.on_hover_text(&view.line)
+        } else {
+            header
+        };
         if header.clicked() {
             self.term_open = !self.term_open;
         }

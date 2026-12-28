@@ -135,7 +135,7 @@ fn view() -> TermView {
             row(Some([0.0, 0.0, -1.0]), false),
             row(None, true),
         ],
-        mean: 2.5 / 3.0,
+        mean: Some(2.5 / 3.0),
     }
 }
 
@@ -201,7 +201,65 @@ fn a_mark_states_its_angle_and_what_the_term_predicts() {
     assert!(lines[2].starts_with("Not in the track"), "{lines:?}");
     // With no term a mark still says where it was seen from.
     dropped.term = None;
+    dropped.mean = None;
     assert_eq!(dropped.mark_lines(0), ["Viewing angle: 0.0\u{b0}"]);
+}
+
+/// Where there is no mean, no text speaks of one: with a term and no
+/// calibrated view the prediction is the term's own value, and with no term
+/// there is none.
+#[test]
+fn no_text_speaks_of_a_mean_there_is_none_of() {
+    let mut view = view();
+    assert!(view.colour_hover().contains("its mean over the views"));
+    view.mean = None;
+    view.rows[1].calibrated = false;
+    view.rows[1].kept = false;
+    let uncalibrated = "Not calibrated: its colours are not known to the model";
+    assert_eq!(
+        view.mark_lines(1),
+        [
+            "Viewing angle: 36.9\u{b0}",
+            "Predicted: +1.10 stops from the term's zero, with no calibrated view to take a \
+             mean of",
+            uncalibrated,
+            "Not in the track"
+        ]
+    );
+    assert!(!view.colour_hover().contains("mean"));
+    view.term = None;
+    assert_eq!(
+        view.mark_lines(1),
+        [
+            "Viewing angle: 36.9\u{b0}",
+            uncalibrated,
+            "Not in the track"
+        ]
+    );
+    assert!(view.colour_hover().contains("no colour"));
+}
+
+/// The disc uploaded for a view is shaded by the term less the mean: at the
+/// normal, where [`view`]'s term is 1, it is `1 − 2.5 / 3` stops, on a scale
+/// that ends at the mean less the term's smallest value, the `0.559` stops
+/// across the patch.
+#[test]
+fn the_disc_drawn_is_less_the_mean() {
+    let ctx = egui::Context::default();
+    let drawn = DrawnDisc::of(&ctx, &view());
+    let (texture, end) = drawn.0.as_ref().expect("a term");
+    let expected_end = 2.5 / 3.0 + 0.5_f64.hypot(0.25);
+    assert!((end - expected_end).abs() < 1e-6, "{end}");
+    let mut deltas = ctx.tex_manager().write().take_delta();
+    let egui::ImageData::Color(image) = deltas.set[&texture.id()][0].image.clone();
+    deltas.clear();
+    // The texel up and right of the centre, in the hull of the marks.
+    let texel = image.pixels()[(DISC_TEXELS / 2 - 1) * DISC_TEXELS + DISC_TEXELS / 2];
+    let expected = shade_colour(1.0 - 2.5 / 3.0, expected_end);
+    for k in 0..4 {
+        let (got, wanted) = (texel.to_array()[k], expected.to_array()[k]);
+        assert!(got.abs_diff(wanted) <= 4, "{texel:?}, not {expected:?}");
+    }
 }
 
 /// The sign is always printed, but for a value that rounds to zero.

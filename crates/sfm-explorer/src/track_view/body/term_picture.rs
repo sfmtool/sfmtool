@@ -39,7 +39,7 @@ pub(super) const MARK_FILL: egui::Color32 = egui::Color32::from_rgb(245, 200, 60
 /// The dark edge that sets a mark off from the shade under it.
 const MARK_EDGE: egui::Color32 = egui::Color32::from_gray(20);
 /// How opaque the mark of a row that is not `in` is.
-const NOT_IN_STRENGTH: f32 = 0.45;
+pub(super) const NOT_IN_STRENGTH: f32 = 0.45;
 /// A mark's radius, and that of the mark of the hovered image.
 pub(super) const MARK_RADIUS: f32 = 4.0;
 pub(super) const HOVERED_MARK_RADIUS: f32 = 6.5;
@@ -49,14 +49,15 @@ const MARK_HIT_SIDE: f32 = 13.0;
 /// The accessible name of the picture.
 pub(super) const PICTURE_NAME: &str = "View direction picture";
 
-/// What the picture's own hover says, away from a mark.
-const PICTURE_HOVER: &str = "The directions in front of the patch, seen along its normal: the \
+/// What the picture's own hover says, away from a mark: this, what the colour
+/// is ([`TermView::colour_hover`]) and [`MARKS_HOVER`].
+const DIRECTIONS_HOVER: &str = "The directions in front of the patch, seen along its normal: the \
     normal is at the centre, the rings are at 30\u{b0} and 60\u{b0} from it and the rim at \
-    90\u{b0}, with the patch's u to the right and its v up. The colour is the brightness the \
-    view-direction term predicts from a direction, in stops, less its mean over the views, and \
-    is fainter where no photograph around it says anything. Each mark is one view; click it to \
-    select its image. An empty circle is a view of an image that is not calibrated, and a \
-    triangle on the rim a view from behind the patch";
+    90\u{b0}, with the patch's u to the right and its v up.";
+const MARKS_HOVER: &str =
+    "Each mark is one view; click it to select its image. An empty circle is \
+    a view of an image that is not calibrated, and a triangle on the rim a view from behind the \
+    patch";
 
 /// One observation of the track, as the term reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,9 +85,9 @@ pub(super) struct TermView {
     pub(super) opens: bool,
     /// One entry per observation of the track.
     rows: Vec<TermRow>,
-    /// The mean of the term over the `in` views of calibrated images, or `0`
-    /// with no term or no such view.
-    mean: f64,
+    /// The mean of the term over the `in` views of calibrated images, or
+    /// `None` with no term or no such view.
+    mean: Option<f64>,
 }
 
 impl TermView {
@@ -115,10 +116,10 @@ impl TermView {
             line: String::new(),
             opens: patch.is_some(),
             rows: track.observations.iter().map(row).collect(),
-            mean: 0.0,
+            mean: None,
         };
         let kept: Vec<_> = (0..view.rows.len()).map(|o| view.kept_value(o)).collect();
-        view.mean = view_direction_term_mean_stops(&kept).unwrap_or(0.0);
+        view.mean = view_direction_term_mean_stops(&kept);
         view.line = match view.term {
             Some(term) => {
                 let size = view_direction_term_size_stops(term);
@@ -155,8 +156,16 @@ impl TermView {
         if origin.view_direction_term().is_some() {
             return Some("a commit of the edited track drops it".to_string());
         }
-        if !origin.can_have_view_direction_term() {
+        if origin.is_held_or_ranged() {
             return Some("a constraint holds the point".to_string());
+        }
+        // The track has a patch and is finite, but the point it was read from
+        // may not be: a fit can bring a point in from infinity.
+        if origin.point().is_at_infinity() {
+            return Some("the stored point is at infinity".to_string());
+        }
+        if !origin.can_have_view_direction_term() {
+            return Some("the stored point has no patch normal".to_string());
         }
         let asked = model.calibration()?.view_direction_term?.min_views as usize;
         let seen = (self.rows.iter())
@@ -223,10 +232,16 @@ impl TermView {
         Some(along_normal.clamp(-1.0, 1.0).acos().to_degrees())
     }
 
-    /// What the term predicts of `observation` against the mean over the
-    /// views, in stops.
+    /// The value of the term that the picture's zero stands for: its mean over
+    /// the views, or `0` where there is no view to take a mean of.
+    fn zero(&self) -> f64 {
+        self.mean.unwrap_or(0.0)
+    }
+
+    /// What the term predicts of `observation` against [`Self::zero`], in
+    /// stops.
     fn prediction(&self, observation: usize) -> Option<f64> {
-        Some(self.value(observation)?.stops - self.mean)
+        Some(self.value(observation)?.stops - self.zero())
     }
 
     /// The lines a mark's hover view adds under its image's name.
@@ -241,25 +256,55 @@ impl TermView {
             lines.push(format!("Viewing angle: {angle:.1}\u{b0}{behind}"));
         }
         if let Some(stops) = self.prediction(observation) {
+            let against = match self.mean {
+                Some(_) => "against the mean of the views",
+                None => "from the term's zero, with no calibrated view to take a mean of",
+            };
             lines.push(format!(
-                "Predicted: {} stops against the mean of the views",
+                "Predicted: {} stops {against}",
                 signed_stops(stops)
             ));
         }
         let Some(row) = self.rows.get(observation) else {
             return lines;
         };
+        // Said of a mean and a range only where the picture has them.
+        let has_mean = self.mean.is_some();
         if !row.calibrated {
-            lines.push(
-                "Not calibrated: its colours are not known to the model, so it is not in the \
-                 mean or the range"
-                    .to_string(),
-            );
+            let left_out = if has_mean {
+                ", so it is not in the mean or the range"
+            } else {
+                ""
+            };
+            lines.push(format!(
+                "Not calibrated: its colours are not known to the model{left_out}"
+            ));
         }
         if !row.kept {
-            lines.push("Not in the track: it is not in the mean or the range".to_string());
+            let left_out = if has_mean {
+                ": it is not in the mean or the range"
+            } else {
+                ""
+            };
+            lines.push(format!("Not in the track{left_out}"));
         }
         lines
+    }
+
+    /// What the picture's hover says of the disc's colour.
+    fn colour_hover(&self) -> &'static str {
+        match (self.term, self.mean) {
+            (None, _) => "It has no colour, since the track has no view-direction term.",
+            (Some(_), Some(_)) => {
+                "The colour is the brightness the view-direction term predicts from a direction, \
+                 in stops, less its mean over the views, and is fainter where no photograph \
+                 around it says anything."
+            }
+            (Some(_), None) => {
+                "The colour is the brightness the view-direction term predicts from a direction, \
+                 in stops, and is faint, since no photograph of the track is calibrated."
+            }
+        }
     }
 
     /// The accessible name of `observation`'s mark, for the image `image`
@@ -431,8 +476,8 @@ impl DrawnDisc {
     /// The disc of `view`, uploaded.
     pub(super) fn of(ctx: &egui::Context, view: &TermView) -> Self {
         Self(view.term.map(|term| {
-            let end = largest_shade(term, view.mean);
-            let image = disc_image(term, view.mean, end, &view.hull(), DISC_TEXELS);
+            let end = largest_shade(term, view.zero());
+            let image = disc_image(term, view.zero(), end, &view.hull(), DISC_TEXELS);
             let options = egui::TextureOptions::LINEAR;
             (ctx.load_texture("view_direction_term", image, options), end)
         }))
@@ -456,7 +501,10 @@ pub(super) fn show_picture(
         let (rect, picture) =
             ui.allocate_exact_size(egui::Vec2::splat(PICTURE_SIDE), egui::Sense::hover());
         picture.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, PICTURE_NAME));
-        picture.on_hover_text(PICTURE_HOVER);
+        picture.on_hover_text(format!(
+            "{DIRECTIONS_HOVER} {} {MARKS_HOVER}",
+            view.colour_hover()
+        ));
         paint_disc(ui, rect, disc);
         let mut marks = Vec::new();
         for mark in view.marks() {
@@ -490,7 +538,7 @@ pub(super) fn show_picture(
         for (mark, at, enlarged) in marks {
             paint_mark(ui.painter(), rect.center(), at, &mark, enlarged);
         }
-        show_scale(ui, disc);
+        show_scale(ui, view, disc);
     });
 }
 
@@ -592,7 +640,7 @@ fn paint_mark(
 /// The scale beside the disc: the ramp, from the largest shade down to its
 /// opposite, with what its ends and its middle stand for. A track with no
 /// term has none.
-fn show_scale(ui: &mut egui::Ui, disc: &DrawnDisc) {
+fn show_scale(ui: &mut egui::Ui, view: &TermView, disc: &DrawnDisc) {
     let Some((_, end)) = &disc.0 else {
         return;
     };
@@ -615,7 +663,10 @@ fn show_scale(ui: &mut egui::Ui, disc: &DrawnDisc) {
                 let between = (height - 3.0 * row) / 2.0 - 2.0 * ui.spacing().item_spacing.y;
                 ui.label(format!("{} stops", signed_stops(*end)));
                 ui.add_space(between.max(0.0));
-                ui.label("0, the mean of the views");
+                ui.label(match view.mean {
+                    Some(_) => "0, the mean of the views",
+                    None => "0, the term's zero",
+                });
                 ui.add_space(between.max(0.0));
                 ui.label(format!("{} stops", signed_stops(-end)));
             });
