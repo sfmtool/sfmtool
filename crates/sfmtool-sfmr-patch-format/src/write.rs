@@ -29,13 +29,13 @@ pub fn sfmr_patch_to_string(data: &SfmrPatchData) -> Result<String, SfmrPatchErr
 /// # Errors
 ///
 /// [`SfmrPatchError::InvalidFormat`] where `data` breaks a rule of the format,
-/// before anything is written, and [`SfmrPatchError::IoPath`] where the file
-/// cannot be written.
+/// before anything is written, and [`SfmrPatchError::IoPath`], which names the
+/// file, where it cannot be written.
 pub fn write_sfmr_patch(path: &Path, data: &SfmrPatchData) -> Result<(), SfmrPatchError> {
     let text = sfmr_patch_to_string(data)?;
     sfmtool_archive_io::write_atomically(path, |file| file.write_all(text.as_bytes())).map_err(
         |source| SfmrPatchError::IoPath {
-            operation: "writing",
+            operation: "Failed to write file",
             path: path.to_path_buf(),
             source,
         },

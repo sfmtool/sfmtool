@@ -130,6 +130,7 @@ impl FormatError for sfmtool_sfmr_patch_format::SfmrPatchError {
         match self {
             Self::Io(e) => FormatFault::Io(e.kind()),
             Self::IoPath { source, .. } => FormatFault::Io(source.kind()),
+            Self::InFile { source, .. } => source.fault(),
             Self::Json(_) => FormatFault::Container,
             Self::InvalidFormat(_) => FormatFault::Content,
         }

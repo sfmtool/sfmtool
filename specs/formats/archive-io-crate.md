@@ -38,8 +38,9 @@ The five archive format crates
 writers and verifiers on them. The sixth,
 [sfmtool-sfmr-patch-format](../../crates/sfmtool-sfmr-patch-format/), writes one
 JSON text rather than an archive and uses `validate_image_name`,
-`write_atomically`, `parse_hash` and `check_read_version`. Two other crates use
-only the hashing functions. `sfmtool-core`'s in-memory reconstruction hash in
+`write_atomically`, `parse_hash`, `check_read_version`, `with_file` and
+`impl_archive_file_error!`. Two other crates use only the hashing functions.
+`sfmtool-core`'s in-memory reconstruction hash in
 [reconstruction/edited.rs](../../crates/sfmtool-core/src/reconstruction/edited.rs)
 calls `format_hash` so it spells a digest the way the files do, and both
 `sfmtool-core` and `sfm-explorer` call `parse_hash_bytes` to compare a `.sift`
@@ -319,13 +320,13 @@ functions, so that an error of opening it, or of the read, names the file:
 
 ```rust
 /// Open the ZIP archive at `path` and run `read` on it.
-pub fn with_archive<T, E: ArchiveFileError>(
+pub fn with_archive<T, E: ArchiveFileError + From<ArchiveIoError>>(
     path: &Path, read: impl FnOnce(&mut ZipArchive<File>) -> Result<T, E>) -> Result<T, E>;
-/// The same for a reader that needs the file itself.
+/// The same for a reader that needs the file itself, or whose file is no archive.
 pub fn with_file<T, E: ArchiveFileError>(
     path: &Path, read: impl FnOnce(File) -> Result<T, E>) -> Result<T, E>;
 
-pub trait ArchiveFileError: From<ArchiveIoError> {
+pub trait ArchiveFileError: Sized {
     fn from_file_io(operation: &'static str, path: &Path, source: std::io::Error) -> Self;
     fn in_file(self, path: &Path) -> Self;
 }
@@ -347,9 +348,13 @@ wrong with the file, for a report that lists the path beside each reason.
 them.
 
 `.kdf` opens a `KdfFile` that reads its blocks later, so the handle keeps the
-path and names the file in the errors of those reads itself. A verifier's list
-of reasons does not name the file, except for a version no longer read, since
-it is an answer about the path the caller gave.
+path and names the file in the errors of those reads itself. `.sfmr-patch.json`
+is one JSON text, so its readers and verifier use `with_file`, and its error
+enum, which has no `Zip` and no `ShapeMismatch`, needs no conversion from
+`ArchiveIoError`; `parse_sfmr_patch` takes a text and has no file to name.
+
+A verifier's list of reasons does not name the file, except for a version no
+longer read, since it is an answer about the path the caller gave.
 
 ### Versions a reader reads
 

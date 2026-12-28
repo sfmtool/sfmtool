@@ -110,6 +110,19 @@ pub enum PatchFileError {
     Format(SfmrPatchError),
 }
 
+impl PatchFileError {
+    /// Whether the message names the patch file: it does for every error of
+    /// reading or writing the file, and for no refusal of what it holds or of
+    /// what is to be saved. A caller that names the file itself does so only
+    /// where this is false, so that its message names the file once.
+    pub fn names_file(&self) -> bool {
+        matches!(
+            self,
+            Self::Format(SfmrPatchError::IoPath { .. } | SfmrPatchError::InFile { .. })
+        )
+    }
+}
+
 impl std::fmt::Display for PatchFileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
