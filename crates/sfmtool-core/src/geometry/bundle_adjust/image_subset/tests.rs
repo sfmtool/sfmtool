@@ -767,8 +767,10 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
     assert_report_shape(s, &out);
     assert_eq!(out.subset, choice.images);
     assert_eq!(out.weakly_linked, Some(choice.weakly_linked));
+    // Some images did not come to fit, so there is a phase for them.
+    assert!(!out.carried.is_empty());
     assert_eq!(phases.lock().unwrap()[0], "choose the image subset");
-    assert_eq!(phases.lock().unwrap().len(), 4);
+    assert_eq!(phases.lock().unwrap().len(), 5);
 
     // The same images, named, are the same run, and no spread choice.
     let mut named = start.clone();
@@ -944,6 +946,46 @@ fn an_image_that_cannot_be_refined_is_carried_by_the_subsets_fitting_images() {
 }
 
 #[test]
+fn an_image_refined_again_from_its_carried_pose_can_come_to_fit() {
+    // The dino from a start whose images are 2° and 2% of the extent off, one
+    // by one, and a subset of three. Measured: 62 images fitting, 11 of them
+    // only from their carried poses, none of the 62 over 0.11° off; and of the
+    // 23 others in `carried`, all but one with the carried pose itself, none
+    // over 3° off.
+    let s = scene(DINO);
+    let mut state = s.perturbed(1, 2.0, 0.02);
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Spread { size: 3 },
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_report_shape(s, &out);
+    let fit = fitting(&out);
+    let errors = s.errors(&state, &fit);
+    let report = |i: usize| out.refined.iter().find(|r| r.image == i).unwrap();
+    let again: Vec<usize> = out
+        .refined_from_carried
+        .iter()
+        .copied()
+        .filter(|&i| report(i).fits())
+        .collect();
+    assert!(again.len() >= 7, "{again:?} came to fit");
+    for &i in &out.refined_from_carried {
+        assert!(out.carried.contains(&i), "image {i}");
+        // The entry is the second refinement's, which starts at the carried
+        // pose and is taken for agreeing with more observations.
+        assert!(report(i).inliers_after > report(i).inliers_before);
+    }
+    let worst = |of: &[usize]| summary(&errors_of(&errors, of))[1];
+    assert!(worst(&again) < 0.25, "{}° off", worst(&again));
+    assert!(out.carried.len() > again.len() + 10);
+    assert!(worst(&out.carried) < 6.0, "{}° off", worst(&out.carried));
+}
+
+#[test]
 fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_reported() {
     // As in an early solve: seattle with image 2 left no observation and image
     // 20 three, both posed.
@@ -1112,7 +1154,33 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
         ["adjust the image subset", "place the other images"]
     );
 
-    // Uncancelled, the three steps are the three phases, in order.
+    // Cancelled as the images that did not come to fit are refined again: they
+    // are reported as the first refinement left them.
+    let flag = AtomicBool::new(false);
+    let sink = |e: Event<'_>| {
+        if let Event::Enter { phase, depth: 0 } = e {
+            if phase == "refine the carried images" {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    };
+    let out = s
+        .run(
+            &mut start.clone(),
+            &subset,
+            &Default::default(),
+            &Progress::to(&sink).cancelled_by(&flag),
+        )
+        .unwrap();
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.carried.is_empty() && out.refined_from_carried.is_empty());
+    assert!(out
+        .refined
+        .iter()
+        .all(|r| r.end != ImagePoseRefinementEnd::Cancelled));
+    assert_eq!(out.triangulated(), 0);
+
+    // Uncancelled, each step is a phase, in order.
     phases.lock().unwrap().clear();
     let flag = AtomicBool::new(false);
     let sink = |e: Event<'_>| {
@@ -1133,6 +1201,7 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
         [
             "adjust the image subset",
             "place the other images",
+            "refine the carried images",
             "triangulate the other points"
         ]
     );

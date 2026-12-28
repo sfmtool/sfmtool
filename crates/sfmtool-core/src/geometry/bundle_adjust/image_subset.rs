@@ -159,17 +159,23 @@ pub struct ImageSubsetAdjustment {
     /// One entry per image outside the subset, ascending by image, as
     /// [`refine_image_poses`](super::refine_image_poses) reports it, its
     /// inlier counts and its end read at `placement_sigma_px`; empty where
-    /// the refinement did not run. An entry describes the pose the refinement
-    /// reached, which is not the pose returned for an image in `carried`.
+    /// the refinement did not run. It is the report of the refinement that
+    /// reached the image's returned pose, the second one for an image in
+    /// `refined_from_carried`; for an image in `carried` and not in that list
+    /// it is the first one's, whose pose is not the one returned.
     pub refined: Vec<ImagePoseRefinement>,
-    /// The images, ascending, whose pose is **carried** and not refined: those
-    /// outside the subset whose refinement did not end fitting. Each has the
-    /// pose it was given, moved as the subset's adjustment moved the subset's
-    /// images nearest it. Empty where the call did not end
+    /// The images, ascending, whose pose is **carried** or was refined from
+    /// the carried one: those outside the subset whose refinement did not end
+    /// fitting, but for the few that keep the pose it reached. The carried pose
+    /// is the one an image was given, moved as the subset's adjustment moved
+    /// the subset's images nearest it. Empty where the call did not end
     /// [`ImageSubsetAdjustmentEnd::Placed`], and where the adjustment left no
     /// image of the subset fitting, so that there is no motion to carry by and
     /// those images have the pose they were given.
     pub carried: Vec<usize>,
+    /// Of `carried`, ascending, those whose pose was refined from the carried
+    /// one, so that their own observations placed them; the others' did not.
+    pub refined_from_carried: Vec<usize>,
     /// One entry per point: how it came out.
     pub points: Vec<ImageSubsetPoint>,
     /// One entry per point: `true` where its returned row is a direction, the
@@ -325,10 +331,13 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 ///    refinement ends otherwise than fitting is **carried**
 ///    ([`ImageSubsetAdjustment::carried`]): it gets the pose it was given,
 ///    moved as the adjustment moved the subset's images nearest it, a rig
-///    frame's such images together. Then every other point is triangulated
+///    frame's such images together. It is refined again from there, and is
+///    given the pose either refinement reached instead of the carried one where
+///    more of its observations agree with it and it lies no further from the
+///    carried pose than the run's fitting images show one may. Then every other point is triangulated
 ///    from its observations in the posed images, the subset's images the
-///    adjustment classed fitting and the other images whose refinement ended
-///    fitting, by the re-triangulation the reconstruction-level adjustment
+///    adjustment classed fitting and the other images whose refinement, the
+///    first or the second, ended fitting, by the re-triangulation the reconstruction-level adjustment
 ///    places its set-aside points with. A point with fewer than two usable observations there keeps its row.
 ///
 /// The poses, the rows of `points` and the representations are written at
@@ -342,8 +351,8 @@ impl From<BaInputError> for ImageSubsetAdjustmentError {
 /// thread count, so neither does the call's.
 ///
 /// `progress` carries a phase per step, "adjust the image subset", "place
-/// the other images" and "triangulate the other points", inside which the
-/// steps report their own; a spread choice is a phase before them, "choose
+/// the other images", "refine the carried images" where there are any, and
+/// "triangulate the other points", inside which the steps report their own; a spread choice is a phase before them, "choose
 /// the image subset". A cancel is read by a spread choice, before the
 /// adjustment, by the adjustment and the refinement, and after each step; a
 /// cancelled call ends [`ImageSubsetAdjustmentEnd::Cancelled`] with the state
@@ -414,8 +423,8 @@ pub fn bundle_adjust_image_subset(
         ImageSubset::Spread { .. } => 0.02,
         ImageSubset::Random { .. } | ImageSubset::Images(_) => 0.0,
     };
-    let [p_choose, p_adjust, p_place, p_triangulate] =
-        progress.split([choice_share, 0.6, 0.3, 0.1]);
+    let [p_choose, p_adjust, p_place, p_again, p_triangulate] =
+        progress.split([choice_share, 0.6, 0.25, 0.05, 0.1]);
     let mut weakly_linked = None;
     let mut choice_cancelled = false;
     let chosen = match subset {
@@ -546,15 +555,14 @@ pub fn bundle_adjust_image_subset(
         end = ImageSubsetAdjustmentEnd::Degenerate;
     }
 
-    // 3a. Every other image, refined against the adjusted points, held.
+    // 3a. Every other image, refined against the adjusted points, held, and
+    // the images that did not come to fit placed by the subset's motion or by
+    // a second refinement.
     let mut refined = Vec::new();
+    let (mut carried, mut refined_from_carried) = (Vec::new(), Vec::new());
     if let (ImageSubsetAdjustmentEnd::Placed, Some(sigma), Some(placement_sigma)) =
         (end, sigma_px, placement_sigma_px)
     {
-        let others: Vec<u32> = (0..n_img)
-            .filter(|&i| !in_subset[i])
-            .map(|i| i as u32)
-            .collect();
         let held: Vec<[f64; 3]> = rows
             .iter()
             .zip(&points_out)
@@ -566,51 +574,93 @@ pub fn bundle_adjust_image_subset(
                 }
             })
             .collect();
+        let refine = |q: &mut [UnitQuaternion<f64>],
+                      t: &mut [Vector3<f64>],
+                      images: &[u32],
+                      progress: &Progress<'_>| {
+            refine_image_poses_judged_at(
+                cameras,
+                q,
+                t,
+                &held,
+                Some(&is_dir),
+                uv,
+                obs_img,
+                obs_pt,
+                images,
+                sigma,
+                placement_sigma,
+                &options.refinement,
+                progress,
+            )
+            .map_err(ImageSubsetAdjustmentError::Refinement)
+        };
+        let others: Vec<u32> = (0..n_img)
+            .filter(|&i| !in_subset[i])
+            .map(|i| i as u32)
+            .collect();
         let phase = p_place.phase("place the other images");
-        refined = refine_image_poses_judged_at(
-            cameras,
-            &mut q,
-            &mut t,
-            &held,
-            Some(&is_dir),
-            uv,
-            obs_img,
-            obs_pt,
-            &others,
-            sigma,
-            placement_sigma,
-            &options.refinement,
-            &phase,
-        )
-        .map_err(ImageSubsetAdjustmentError::Refinement)?;
+        refined = refine(&mut q, &mut t, &others, &phase)?;
         drop(phase);
-        if progress.is_cancelled() {
-            end = ImageSubsetAdjustmentEnd::Cancelled;
-        }
-    }
 
-    // An image the refinement could not fit is carried from where it was by
-    // the subset's images nearest it.
-    let mut carried = Vec::new();
-    if end == ImageSubsetAdjustmentEnd::Placed {
         let anchors: Vec<usize> = chosen
             .iter()
             .zip(&subset_classes)
             .filter(|(_, &class)| class == ImageClass::Fitting)
             .map(|(&i, _)| i)
             .collect();
-        let (fits, others): (Vec<_>, Vec<_>) = refined.iter().partition(|r| r.fits());
-        let images: Vec<usize> = others.iter().map(|r| r.image).collect();
-        let mut placed = anchors.clone();
-        placed.extend(fits.iter().map(|r| r.image));
-        placed.sort_unstable();
-        let before = Poses {
-            quats: &*quats,
-            trans: &*trans,
-        };
-        let units = image_units(n_img, image_frame);
-        if carry::carry_poses(&before, &mut q, &mut t, &images, &anchors, &placed, &units) {
-            carried = images;
+        // Positions in `refined`.
+        let unfitted: Vec<usize> = (0..refined.len()).filter(|&k| !refined[k].fits()).collect();
+        if !progress.is_cancelled() && !unfitted.is_empty() {
+            let images: Vec<usize> = unfitted.iter().map(|&k| refined[k].image).collect();
+            let mut placed = anchors.clone();
+            placed.extend(refined.iter().filter(|r| r.fits()).map(|r| r.image));
+            placed.sort_unstable();
+            let before = Poses {
+                quats: &*quats,
+                trans: &*trans,
+            };
+            let units = image_units(n_img, image_frame);
+            let first: Vec<_> = images.iter().map(|&i| (q[i], t[i])).collect();
+            let has_motion =
+                carry::carry_poses(&before, &mut q, &mut t, &images, &anchors, &placed, &units);
+            if has_motion {
+                let phase = p_again.phase("refine the carried images");
+                let after = Poses {
+                    quats: &q,
+                    trans: &t,
+                };
+                let reach = carry::carry_reach(&before, &after, &anchors, &placed, &units);
+                let (mut q_again, mut t_again) = (q.clone(), t.clone());
+                let targets: Vec<u32> = images.iter().map(|&i| i as u32).collect();
+                let again = refine(&mut q_again, &mut t_again, &targets, &phase)?;
+                drop(phase);
+                if !progress.is_cancelled() {
+                    for (((&k, &i), first), again) in
+                        unfitted.iter().zip(&images).zip(&first).zip(again)
+                    {
+                        let pose_again = (q_again[i], t_again[i]);
+                        match carry::choose_pose(
+                            &(q[i], t[i]),
+                            (first, &refined[k]),
+                            (&pose_again, &again),
+                            reach.as_ref(),
+                        ) {
+                            carry::Chosen::First => (q[i], t[i]) = *first,
+                            carry::Chosen::Carried => carried.push(i),
+                            carry::Chosen::Again => {
+                                (q[i], t[i]) = pose_again;
+                                refined[k] = again;
+                                carried.push(i);
+                                refined_from_carried.push(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if progress.is_cancelled() {
+            end = ImageSubsetAdjustmentEnd::Cancelled;
         }
     }
 
@@ -702,6 +752,7 @@ pub fn bundle_adjust_image_subset(
         placement_sigma_px,
         refined,
         carried,
+        refined_from_carried,
         points: points_out,
         point_at_infinity: is_dir,
         residual_norms,

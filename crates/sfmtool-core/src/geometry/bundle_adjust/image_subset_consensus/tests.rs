@@ -330,6 +330,7 @@ fn whole_run(
             placement_sigma_px: Some(1.0),
             refined: Vec::new(),
             carried: Vec::new(),
+            refined_from_carried: Vec::new(),
             points: vec![ImageSubsetPoint::Adjusted; points.len()],
             point_at_infinity: s.at_infinity.clone(),
             residual_norms: Vec::new(),
