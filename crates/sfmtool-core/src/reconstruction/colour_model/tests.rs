@@ -1836,22 +1836,31 @@ fn seoul_bull_copy() -> (tempfile::TempDir, SfmrReconstruction) {
     (dir, recon)
 }
 
+/// The calibration of [`seoul_bull_copy`]'s reconstruction at the default
+/// options, through a photograph cache, run once for the tests that read it.
+fn seoul_bull_calibration() -> &'static ColourCalibration {
+    static CALIBRATION: OnceLock<ColourCalibration> = OnceLock::new();
+    CALIBRATION.get_or_init(|| {
+        let (_dir, recon) = seoul_bull_copy();
+        let cache = PhotographCache::new(PhotographCacheOptions {
+            budget_bytes: 1 << 30,
+            ..Default::default()
+        });
+        calibrate_colour_model(
+            &recon,
+            &cache,
+            None,
+            test_pool(),
+            &ColourCalibrationOptions::default(),
+            &Progress::none(),
+        )
+        .unwrap()
+    })
+}
+
 #[test]
 fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop() {
-    let (_dir, recon) = seoul_bull_copy();
-    let cache = PhotographCache::new(PhotographCacheOptions {
-        budget_bytes: 1 << 30,
-        ..Default::default()
-    });
-    let calibration = calibrate_colour_model(
-        &recon,
-        &cache,
-        None,
-        test_pool(),
-        &ColourCalibrationOptions::default(),
-        &Progress::none(),
-    )
-    .unwrap();
+    let calibration = seoul_bull_calibration();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert_eq!(calibration.image_connected_sets, vec![0; 17]);
     // Every image has 46 observations or more, which determine its record,
@@ -1859,7 +1868,7 @@ fn the_calibration_of_seoul_bull_is_recentred_and_leaves_about_a_tenth_of_a_stop
     // quarter of the leftover.
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
     for errors in &calibration.image_record_standard_errors {
-        for (error, leftover) in errors.to_array().into_iter().zip(floors(&calibration)) {
+        for (error, leftover) in errors.to_array().into_iter().zip(floors(calibration)) {
             assert!(error < 0.25 * leftover, "{errors:?}");
         }
     }
@@ -2883,25 +2892,22 @@ fn images_withheld_from_seoul_bull_s_calibration_and_added_agree_with_calibratin
     let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
     let views = read.available_views();
     assert!(views.iter().all(|view| view.is_some()));
-    let calibrate = |views: &[Option<ProjectedImage<'_>>]| {
-        calibrate_colour_model_at_views(
-            &recon,
-            views,
-            None,
-            test_pool(),
-            &options,
-            &Progress::none(),
-        )
-        .unwrap()
-    };
     // Every image calibrated together, and the same with three withheld.
-    let all = calibrate(&views);
+    let all = seoul_bull_calibration();
     let withheld = [2usize, 9, 14];
     let mut without = views.clone();
     for &image in &withheld {
         without[image] = None;
     }
-    let joint = calibrate(&without);
+    let joint = calibrate_colour_model_at_views(
+        &recon,
+        &without,
+        None,
+        test_pool(),
+        &options,
+        &Progress::none(),
+    )
+    .unwrap();
     for (image, record) in joint.model.images().iter().enumerate() {
         assert_eq!(record.calibrated, !withheld.contains(&image));
     }

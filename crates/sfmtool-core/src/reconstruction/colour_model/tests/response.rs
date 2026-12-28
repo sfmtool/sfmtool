@@ -14,8 +14,8 @@ use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, Respo
 use super::super::*;
 use super::{
     bits, calibrate_tiles, calibrate_uncalibrated_tiles, converged, demo_observation, demo_recon,
-    random_model, seoul_bull_copy, synthetic_tiles_of_brightness, vignetting, Photographs,
-    Synthetic,
+    random_model, seoul_bull_calibration, seoul_bull_copy, synthetic_tiles_of_brightness,
+    vignetting, Photographs, Synthetic,
 };
 use crate::camera::sampler::{test_pool, test_regions, SamplerChoice};
 use crate::camera::{PhotographCache, PhotographCacheOptions};
@@ -761,19 +761,17 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
     let read = read_photographs(&recon, &cache, None, &Progress::none()).unwrap();
     let views = read.available_views();
     let options = ColourCalibrationOptions::default();
-    let run = |term| {
-        calibrate_at_views(
-            &recon,
-            &views,
-            None,
-            test_pool(),
-            &options,
-            term,
-            &Progress::none(),
-        )
-        .unwrap()
-    };
-    let (with, without) = (run(ResponseTerm::Fitted), run(ResponseTerm::Left));
+    let with = seoul_bull_calibration();
+    let without = calibrate_at_views(
+        &recon,
+        &views,
+        None,
+        test_pool(),
+        &options,
+        ResponseTerm::Left,
+        &Progress::none(),
+    )
+    .unwrap();
     // The camera keeps no response. Which condition it fails is not pinned
     // here: on these photographs the figures each condition compares are
     // close to their bars, and each reason is tested on a constructed case
@@ -800,7 +798,7 @@ fn seoul_bull_keeps_no_response_and_is_calibrated_as_without_the_term() {
             .map(f32::to_bits)
             .collect::<Vec<_>>()
     };
-    assert_eq!(stops(&with), stops(&without));
+    assert_eq!(stops(with), stops(&without));
     assert_eq!(with.rounds, without.rounds);
     // The leftovers are measured figures of real photographs, and they move
     // with the decoder and with the last bits of the arithmetic, which differ
