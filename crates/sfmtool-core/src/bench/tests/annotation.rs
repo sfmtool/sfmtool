@@ -805,6 +805,8 @@ fn the_bench_follows_an_image_delete_and_discards_an_edge_left_with_no_vertex() 
     assert_eq!(report.vertices_dropped, 1);
     assert_eq!(report.moved_annotations, [rim_id, fold_id]);
     assert!(report.discarded.is_empty());
+    // The moved annotations alone make the report one of a change.
+    assert!(report.changed());
     assert_eq!(report.endpoints_cleared, 0);
     assert_eq!(after.annotation(&rim_label).unwrap().vertex_count(), 2);
     assert!(vertices(after.annotation(&fold_label).unwrap())
