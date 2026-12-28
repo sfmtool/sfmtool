@@ -106,9 +106,20 @@ in the workspace, and the next run finds them. The first run in a workspace with
 features can so take much longer than the step itself.
 
 `sift_index.enabled=off` builds nothing and opens no index file, for a workspace that
-must stay as it is. Features that another tool than `sfmtool` extracts are not extracted:
-the step prints a warning, which for `colmap` and `opencv` names `sfm sift --extract`.
-Where there is then no index, or the workspace cannot be written, the step asks the
+must stay as it is.
+
+**Features that another tool than `sfmtool` extracts are not extracted.** For an input that
+records such a tool, `colmap` or `opencv` for example, the step uses the `.sift` files the
+tool made. An input with none of them fails the step, status 1, with a message that
+names the tool and says how to get the features. For `colmap` and `opencv` that is with that
+tool, as `sfm sift --extract` does in a workspace that names it; for `sfmtool-undistort`, by
+running `sfm undistort` again; for any other tool it names no command. For each of them it
+also names SfM Explorer's *Switch SIFT Extraction to sfmtool*.
+With `sift_index.enabled=off` the step needs none and runs. Where only some images have a
+file, the step prints a warning and uses those.
+
+Where there is no index to be had for another reason, as when the workspace cannot be
+written, the step asks the
 geometry alone and its outcome line says why the index was not asked. With
 `geometry.enabled=off` as well, it then asks no source and adds nothing.
 
@@ -240,8 +251,9 @@ to the transform reaches the run, which adds nothing at a bar of 1; that the
 command writes that output with the step in its metadata, builds the `.sift` files and
 the index that are missing and says so, and builds nothing when run again; that over a
 workspace with `.sift` files and no index it builds the index alone, and a file beside the
-input named `<stem>-sift-index.kdf` is not opened; that with features of another tool it
-warns and extracts none; that a file at the index's own path that is no `.kdf` fails the step,
+input named `<stem>-sift-index.kdf` is not opened; that with no features of
+another tool there the step fails, status 1, and writes nothing, and runs with
+`sift_index.enabled=off`; that a file at the index's own path that is no `.kdf` fails the step,
 status 1, and is not opened with `sift_index.enabled=off`; a bare option before another; and the refusal of a `sift_files` input. The
 op's tests from Python are in
 [`tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py`](../../../../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py)

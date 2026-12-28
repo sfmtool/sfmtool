@@ -114,6 +114,41 @@ fn the_values_of_a_term_are_read_from_its_views_and_its_range_from_the_calibrate
     assert_eq!(view_direction_term_range_stops(&of_3), None);
 }
 
+/// The bounds of the term read above, `1`, `-1` (not calibrated), `1.1`,
+/// `0.4` and none: over the calibrated views and the reference, whichever
+/// observation that is.
+#[test]
+fn the_bounds_of_a_term_are_over_the_calibrated_views_and_the_reference() {
+    let recon = edited(hand_placed_terms());
+    let bounds = |point: u32, reference: i32| {
+        view_direction_term_bounds(&values(&recon, point).unwrap(), reference)
+            .map(|b| [b.reference_stops, b.lowest_stops, b.highest_stops])
+    };
+    let near = |got: Option<[f32; 3]>, expected: [f32; 3]| {
+        let got = got.expect("bounds");
+        let close = got.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(close, "{got:?}, not {expected:?}");
+    };
+    near(bounds(0, 0), [1.0, 0.4, 1.1]);
+    near(bounds(0, 3), [0.4, 0.4, 1.1]);
+    // The reference's image is not calibrated and still counts.
+    near(bounds(0, 1), [-1.0, -1.0, 1.1]);
+    // Point 3's one view is not calibrated and is its reference.
+    let of_3 = bounds(3, 0).unwrap();
+    assert_eq!(of_3, [of_3[0]; 3]);
+    // No pose, no reference, and past the observations.
+    for reference in [4, -1, 5, i32::MIN] {
+        assert_eq!(bounds(0, reference), None, "{reference}");
+    }
+    // Coefficients no reader gives, held in memory.
+    for bad in [f32::NAN, f32::INFINITY] {
+        let mut recon = hand_placed_terms();
+        recon.point_set.view_direction_terms.as_mut().unwrap()[0] = Some([0.0, 0.0, bad]);
+        let values = values(&edited(recon), 0).unwrap();
+        assert_eq!(view_direction_term_bounds(&values, 0), None, "{bad}");
+    }
+}
+
 /// A keypoint 500 px right of the centre's projection slides the patch by 1
 /// along `x`, at 2 from a camera of focal length 1000, so image 0 is seen in
 /// the direction `(-1, 0, 2) / √5`.

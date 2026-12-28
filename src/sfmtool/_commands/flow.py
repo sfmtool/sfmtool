@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
+from .._feature_source import require_sift_files
 from ._sfmr_path import check_sfmr_path
 from ..visualization._flow_display import draw_flow_visualization, flow_image_paths
 from ._output_path import OutputImage
@@ -50,7 +51,9 @@ def _check_drawn_images(ctx, param, value):
     "-r",
     "reconstruction_path",
     type=click.Path(exists=True),
-    help="Compare flow against correspondences from this .sfmr reconstruction.",
+    help="Compare flow against correspondences from this .sfmr reconstruction. "
+    "Both images must be images of it, in its workspace. Only for a sift_files "
+    "reconstruction.",
 )
 @click.option(
     "--max-features",
@@ -111,11 +114,11 @@ def flow(
 
     Computes dense optical flow from IMAGE1 to IMAGE2 using the Rust DIS
     algorithm, moves IMAGE1's SIFT keypoints along it, and reports how many
-    land within --tolerance of an IMAGE2 keypoint (a hit). Both images need
-    .sift files and must have the same dimensions. --descriptor-threshold
-    affects the printed statistics only; --max-features affects the drawing
-    only. With --draw, '<stem>_flow<ext>' shows the flow field, hue encoding
-    direction and saturation magnitude.
+    land within --tolerance of an IMAGE2 keypoint (a hit). Both images must be
+    in one workspace, need .sift files and must have the same dimensions.
+    --descriptor-threshold affects the printed statistics only; --max-features
+    affects the drawing only. With --draw, '<stem>_flow<ext>' shows the flow
+    field, hue encoding direction and saturation magnitude.
 
     \b
     Without --reconstruction:
@@ -162,6 +165,7 @@ def flow(
         from .._sfmtool.reconstruction import SfmrReconstruction
 
         recon = SfmrReconstruction.load(reconstruction_path)
+        require_sift_files(recon, "--reconstruction")
 
     click.echo(f"Image 1: {image1_path}")
     click.echo(f"Image 2: {image2_path}")

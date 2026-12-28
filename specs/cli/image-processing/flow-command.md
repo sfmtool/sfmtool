@@ -38,16 +38,38 @@ the choice of 250).
 
 ### Prerequisites
 
+- **Both images in one workspace.** With `--reconstruction` it is the
+  reconstruction's workspace. Without it, each image is in the nearest workspace
+  above it ([workspace.md](../../workspace/workspace.md#workspace-discovery)),
+  so an image of a [nested
+  workspace](../../workspace/workspace.md#directories-a-search-leaves-out) and one of the
+  workspace around it are in different ones. An image in a folder of the
+  workspace that is a link to storage elsewhere is in the workspace. Without
+  `--reconstruction`, the links of a path are followed only when the path as
+  typed is in no workspace, so an image reached through a link from one
+  workspace into another is in the first. The workspace may itself be reached
+  through a link or another drive letter. An image in no workspace, images in
+  different workspaces, and with `--reconstruction` an image outside the
+  reconstruction's workspace are each an error that names the image and exits
+  with status 1.
 - **A `.sift` file for each image**, as written by
-  [`sfm sift --extract`](../image-feature/sift-command.md). For an image inside a
-  workspace it is looked up in the workspace's `feature_prefix_dir` under the
-  image's own directory
-  ([workspace.md](../../workspace/workspace.md#feature-storage-convention));
-  outside a workspace, at the path that extraction with the COLMAP tool and its
-  default options writes. A missing file is an error that names the path looked for.
+  [`sfm sift --extract`](../image-feature/sift-command.md). It is looked up below
+  the image's own directory
+  ([workspace.md](../../workspace/workspace.md#feature-storage-convention)), in the
+  `feature_prefix_dir` of the workspace, or with `--reconstruction` in the one the
+  reconstruction records, whose features its tracks index. A missing file is an
+  error that names the path looked for, and so, with `--reconstruction`, is a
+  file whose content hash is not the one the reconstruction records in
+  [`sift_content_hashes`](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
+- **A `sift_files` reconstruction** for `--reconstruction`. The tracks of an
+  `embedded_patches` one refer to no `.sift` features, so it is refused, with
+  status 2 and an error that names the feature source, before the images or any
+  `.sift` file is read.
 - **Images of identical dimensions.** The flow is computed only between images
   of the same width and height; otherwise the command fails with
   `img_a and img_b must have the same shape`.
+
+The first two are checked before a photograph is read or anything is written.
 
 ## Command Syntax
 
@@ -61,7 +83,7 @@ sfm flow <IMAGE1> <IMAGE2> [OPTIONS...]
 |--------|------|---------|-------------|
 | `--draw / -d` | path | | Save visualization (omit for statistics only). Writes derived files next to the path: `<stem>_flow<ext>` for the flow field, plus `<stem>_A<ext>` and `<stem>_B<ext>` for the annotated images, or the path itself with `--side-by-side`. Missing directories are made |
 | `--preset` | `fast` \| `default` \| `high_quality` | `default` | Flow quality preset |
-| `--reconstruction / -r` | path | | `.sfmr` file to compare against; any other extension is a usage error |
+| `--reconstruction / -r` | path | | `sift_files` `.sfmr` file to compare against; any other extension, and an `embedded_patches` one, is a usage error |
 | `--max-features` | int ≥ 1 | all | Maximum number of hits or correspondences drawn. Affects the drawing only; the printed statistics always cover every keypoint. See the drawing modes for how it is applied |
 | `--tolerance` | float ≥ 0.1 | 3.0 | Pixel distance within which an advected position counts as landing on an IMAGE2 keypoint, and within which a reconstruction correspondence counts as agreeing with the flow |
 | `--descriptor-threshold` | float ≥ 0 | 100.0 | L2 descriptor distance at or below which a hit is counted as descriptor-filtered. Changes the printed statistics only, never which hits are drawn |
@@ -116,10 +138,12 @@ N + 2 markers can be drawn.
 
 Each image is found in the reconstruction by its path relative to the
 reconstruction's workspace, so on a rig `fisheye_left/frame_01.jpg` and
-`fisheye_right/frame_01.jpg` are told apart. An image inside the workspace that
-the reconstruction does not contain is an error. An image outside the workspace
-is matched by file name, and the command fails when no reconstruction image or
-more than one has that name.
+`fisheye_right/frame_01.jpg` are told apart. On Windows the letter case of the
+path does not matter. An image outside the workspace is an error, even when its
+file name is that of an image of the reconstruction, and so is an image inside
+the workspace that the reconstruction does not contain. An image of the
+reconstruction that is in a workspace nested in the reconstruction's is compared
+like any other.
 
 ## Usage Examples
 

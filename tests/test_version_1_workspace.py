@@ -109,6 +109,8 @@ def _version_1_message(workspace: Path) -> str:
         ["pick-images", "images"],
         ["epipolar", "recon.sfmr", "1", "2", "--draw", "epipolar.png"],
         ["epipolar", "recon.sfmr", "--pairs-dir", "pairs"],
+        ["flow", *(f"images/{name}" for name in _IMAGES[:2])],
+        ["flow", *(f"images/{name}" for name in _IMAGES[:2]), "-r", "recon.sfmr"],
         ["align", "recon.sfmr", "other.sfmr", "-o", "aligned"],
         ["align", "recon.sfmr", "other.sfmr", "-o", "aligned", "--method", "cameras"],
         ["densify", "recon.sfmr", "densified.sfmr"],

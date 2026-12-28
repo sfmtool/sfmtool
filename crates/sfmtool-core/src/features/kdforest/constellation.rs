@@ -923,8 +923,7 @@ impl ImageKeypoints {
     /// Read every keypoint of a `.sift` file, and none of its descriptors.
     pub fn read(sift_path: &Path) -> Result<Self, KdfError> {
         let (positions, affine_shapes) =
-            sfmtool_sift_format::read_sift_keypoints(sift_path, usize::MAX)
-                .map_err(|e| sift_error(sift_path, e))?;
+            sfmtool_sift_format::read_sift_keypoints(sift_path, usize::MAX).map_err(sift_error)?;
         Ok(Self {
             positions,
             affine_shapes,
@@ -1159,7 +1158,7 @@ fn read_sift_rows(path: &Path, rows: &[u32], progress: &Progress) -> Result<Vec<
         return Ok(Vec::new());
     };
     let data = sfmtool_sift_format::read_sift_partial(path, highest as usize + 1, progress)
-        .map_err(|e| sift_error(path, e))?;
+        .map_err(sift_error)?;
     let descriptors = data.descriptors;
     let dim = descriptors.ncols();
     let mut out = Vec::with_capacity(rows.len() * dim);
@@ -1182,11 +1181,15 @@ fn read_sift_rows(path: &Path, rows: &[u32], progress: &Progress) -> Result<Vec<
 /// its own would add: an unreadable `.sift` file and an unreadable `.kdf` are
 /// the same problem to the caller, and the I/O kind is preserved so a missing
 /// file still surfaces as a missing file, and a cancelled read as a cancel.
-fn sift_error(path: &Path, err: SiftError) -> KdfError {
+/// The message is the reader's, which names the file.
+fn sift_error(err: SiftError) -> KdfError {
     match err {
         SiftError::Io(e) => KdfError::Io(e),
-        SiftError::IoPath { source, .. } => KdfError::Io(source),
+        SiftError::IoPath { ref source, .. } => {
+            let kind = source.kind();
+            KdfError::Io(std::io::Error::new(kind, err))
+        }
         SiftError::Cancelled(cancelled) => KdfError::Cancelled(cancelled),
-        other => KdfError::InvalidFormat(format!("{}: {other}", path.display())),
+        other => KdfError::InvalidFormat(other.to_string()),
     }
 }

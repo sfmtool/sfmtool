@@ -83,7 +83,7 @@ pub fn read_sift_files(
 
 pub struct ReadSiftFilesError {
     pub path: PathBuf,                   // the file whose read failed or was cancelled
-    pub source: SiftError,               // SiftError::Cancelled when `progress` was cancelled
+    pub source: SiftError,               // names the file; SiftError::Cancelled when cancelled
 }
 
 pub fn constellation_seeds(

@@ -25,8 +25,9 @@ Every op's run receives
 the cache in its context ([ops.md](../ops.md)), every op that reads photographs, the
 index or the cluster patches loads them through it, and the declarations are gone.
 *Resect Image* is such an op. The viewer's descriptor search, *Create Track Here* and
-*Find Nearby Tracks*, which are not ops, read and build the files through it too. This
-draft proposes the rest: the menu entries that build the files removed, a command that
+*Find Nearby Tracks*, which are not ops, read and build the files through it too, and the
+viewer's menu entries that built them are gone. This draft proposes the rest: *Create
+Track Here* and *Find Nearby Tracks* requiring the files, a command that
 deletes old ones, and the request for one photograph.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
@@ -375,8 +376,7 @@ the index file alone in each frame
 ([gui/sift-index.md](../gui/sift-index.md#when-it-is-looked-for-again)).
 
 **Who builds it, and when.** A run of an op or of a viewer's step that reads it, where it is
-missing, and the
-viewer's *Build Index Files*, when a person or an MCP client asks. A Python script can
+missing. A Python script can
 write a `.kdf` at any path with `write_kdf`.
 
 **Who opens it.**
@@ -402,7 +402,7 @@ the workspace ([gui/index-files.md](../gui/index-files.md)). It is an ordinary
 probably show one point of the scene, each member with a position and a shape
 refined on the photographs, and a status that says whether the member is kept.
 
-**What it is made from.** The build is the second half of *Build Index Files*, core's
+**What it is made from.** The build is core's
 [`build_cluster_patches`](../../crates/sfmtool-core/src/bench/cluster_patches/build.rs):
 
 | Input | What the build takes from it |
@@ -807,8 +807,7 @@ prefix `.sfm-`, then what is in the directory.
   workspaces.
 
 A reconstruction that was never saved can have an index too, as long as it has a
-workspace. *Build Index Files* asks for a save first, since it writes the cluster
-patches beside the `.sfmr`.
+workspace.
 
 ### Which reconstructions share one
 
@@ -828,7 +827,7 @@ SIFT index too: "yes".
   filters by image, so that a larger index could serve a part of its images, was
   considered and not chosen.
 - **Each added or removed image needs another index**, if it has a `.sift` file.
-  Today a person decides when to build the next one. Here the next run that asks
+  The next run that asks
   builds it, over all the images. Undoing the change finds the old index again.
 
 Two costs follow from exact image sets, and have to be managed:
@@ -854,8 +853,7 @@ reconstruction a few at a time, so the first cost above matters most to it.
 ### Growth and cleanup
 
 Each new set of images, each new extraction and each new format version makes a
-new file at the next run that asks, as it does today at the next *Build Index
-Files*, and nothing removes the old ones. With one index for each exact set of
+new file at the next run that asks, and nothing removes the old ones. With one index for each exact set of
 images, a person who adds images in ten steps and runs a step that asks after each
 leaves ten indexes, each holding every descriptor of its images, and as many
 cluster-patches files if the step reads those.
@@ -1138,6 +1136,12 @@ has nothing else to ask, and fails with the reason.
 
 This is built, as [index-files.md](../gui/index-files.md#what-reads-them) describes.
 
+**Decided by the maintainer since**, on 2026-12-27: "Create track here and find nearby
+tracks should require the index instead of changing behavior based on whether it's there".
+So the two are to fail where a file cannot be had, as the descriptor search and *Resect
+Image* do, and not to leave out the source. That is [step 12](#migration), which is not
+built.
+
 ## Building on demand
 
 **Decided by the maintainer:** "The op builds the cache, just like mipmaps are
@@ -1173,16 +1177,16 @@ and [mipmaps.md § "How a mipmap is made"](../core/camera/mipmaps.md#how-a-mipma
 
 ### How features are extracted today
 
-- **In the viewer** by one background task, *Build SIFT files*, which a person or
-  an MCP client starts. It calls core's `build_sift_files`
+- **By a run that reads the SIFT index**, through the workspace cache, which calls core's
+  `build_sift_files`
   ([`files.rs`](../../crates/sfmtool-core/src/features/sift/files.rs)) with the
-  feature options and the `feature_prefix_dir` that the node records. It extracts
-  with the `sfmtool` tool only.
+  feature options and the `feature_prefix_dir` that the reconstruction records. It extracts
+  with the `sfmtool` tool only, and only the files that are missing.
 - **On the command line** by `sfm sift --extract`, with the workspace file's
   settings and any of the three tools, and by `sfm solve`, `sfm match`,
   `sfm to-colmap-db` and `sfm pick-images` for the files they need. COLMAP's and
   OpenCV's extractors are called from Python, so core cannot call them.
-- **Which files.** Each writes a file that is missing or older than its
+- **Which files.** Each command writes a file that is missing or older than its
   photograph.
 - **On a cancel or a failure**, `build_sift_files` keeps the files it has written,
   and a later build skips them. Each file is written to a temporary file and
@@ -1206,12 +1210,11 @@ and [mipmaps.md § "How a mipmap is made"](../core/camera/mipmaps.md#how-a-mipma
   request would change what the reconstruction says. `sfm sift --extract` remains
   the way to do that.
 - **Another feature tool cannot be built for.** Where the reconstruction records
-  `colmap`, `opencv` or `sfmtool-undistort`, or version 1 settings, the images
-  without a `.sift` file are left out, and with no `.sift` file at all the answer is
-  `NoFeatures`. For `colmap` and `opencv` the run should then name
-  `sfm sift --extract`, which extracts with the workspace file's settings and so
-  helps only where those are still the reconstruction's. The cache does not switch
-  the record, as the viewer's entry does today, because that changes the
+  `colmap`, `opencv` or `sfmtool-undistort`, the `.sift` files that are there are used,
+  and with none the request fails, naming the tool
+  ([decided](#menu-entries-to-remove)). With version 1 settings the images without a
+  `.sift` file are left out, and with no `.sift` file at all the answer is
+  `NoFeatures`. The cache does not switch the record, because that changes the
   reconstruction.
 - **A photograph that cannot be read fails the run**, naming it, as the read of
   the photographs does.
@@ -1268,7 +1271,7 @@ them. The name says which cache:
   of the three.
 - **The bar's shares.** A run that will build gives the builds most of its range, as
   [Progress](#progress) says for an op. The index and the cluster patches would
-  divide theirs 1 to 7, as *Build Index Files* does today. No measurement gives the
+  divide theirs 1 to 7. No measurement gives the
   extraction's share beside them.
 - **Every other surface gets the same phases**, since they are the run's: MCP's
   `get_background_tasks` gives them for the running task, and a Python or `sfm xform`
@@ -1280,8 +1283,8 @@ The viewer has a slow queue, for operations whose cost grows with the whole
 reconstruction, and a fast one, for opening files, the bench's steps and the quiet
 tasks. Each runs one task at a time, the queue of every operation that builds none of these
 files is fixed, and moving a task between queues is a non-goal
-([background-tasks.md § "Two queues"](../gui/background-tasks.md#two-queues)). *Build
-SIFT files* and *Build index files* are in the slow queue. The bench's quick steps are in
+([background-tasks.md § "Two queues"](../gui/background-tasks.md#two-queues)). The bench's
+quick steps are in
 the fast one. *Resect Image*, the descriptor search, *Create Track Here* and *Find Nearby
 Tracks* are given their queue when they are started, by the rule below.
 
@@ -1412,8 +1415,8 @@ Whether a workspace can say for itself that nothing is to be built in it is an
 *Rebuild Index Files* are removed with their MCP tools. The first ruling named "extract
 sift" and similar menu options, and SfM Explorer has no entry with that name, so the
 draft asked whether the list is these entries. The answer: "yes". The background
-operations behind them go too, since nothing else starts them. All of this happens once
-every step that reads the files can build them.
+operations behind them go too, since nothing else starts them. This is built, as
+[index-files.md](../gui/index-files.md) describes. The table is what was removed:
 
 | Entry | Where | MCP tool | Background task |
 |-------|-------|----------|-----------------|
@@ -1421,21 +1424,28 @@ every step that reads the files can build them.
 | *Switch SIFT Extraction to sfmtool and Build SIFT Files*, the same entry on a node that records another tool | the same | the same | the same |
 | *Build Index Files*, or *Rebuild Index Files* | the same | `build_index_files` | `Operation::BUILD_INDEX_FILES` |
 
-Track View's row menu always offers *Find matches by SIFT query*, and below it the two
-builds where the node has no index. The
-sentences that send a person to the entries, such as the end of a descriptor search's
-failure on a node of another feature tool, go with them
+The rows of the Scene tree stay, without a menu. Track View's row menu keeps *Find matches
+by SIFT query*. The
+sentences that sent a person to the entries, such as the end of a descriptor search's
+failure on a node of another feature tool, name what a person can do now
 ([gui/index-files.md](../gui/index-files.md#naming-the-first-missing-step)).
 
-Four points follow from the removal or were not part of the question, and the first
-two are [open questions](#open-questions):
+Four points follow from the removal or were not part of the question, and the second
+is an [open question](#open-questions):
 
 - **The switch to `sfmtool`** changes the reconstruction's record, as a version
-  that can be undone. For a reconstruction made with COLMAP's or OpenCV's features
-  and no `.sift` files it is the only way in the viewer to get an index, so
-  removing the entry leaves none unless the switch stays as an edit of its own.
-- **Preparing in advance.** A person can start the builds today and work on while
-  they run. Without the entries the first step that needs the index waits for it.
+  that can be undone. **Decided by the maintainer** on 2026-12-27, to the question whether
+  it stays as an entry of its own without the build: "Yes, the switch is an explicit
+  action. an op that needs to extract features of a different kind than sfmtool's returns
+  an error if they weren't previously extracted". This is built: *Switch SIFT Extraction to
+  sfmtool* is an edit in the reconstruction row's menu, on a node that records another tool,
+  and `switch_sift_extraction_to_sfmtool` in MCP
+  ([gui/index-files.md](../gui/index-files.md#switching-the-sift-extraction)). No step
+  switches the tool, and one that needs features that the other tool has not extracted
+  fails, naming the tool, the command that makes its files where there is one, and the
+  switch.
+- **Preparing in advance.** A person could start the builds and work on while
+  they ran. Without the entries the first step that needs the index waits for it.
 - **Opening and closing a file by hand.** Nobody opens or closes the SIFT index. The
   maintainer ruled on 2026-12-26: "We will want to remove the idea of having the index
   file open or closed. Just the cache in the workspace. Later we might add a way to run
@@ -1449,7 +1459,7 @@ two are [open questions](#open-questions):
   in MCP, and those went in the same way in [step 8](#migration), when the cluster patches
   moved to the workspace. That is **proposed and built, and not yet confirmed by the
   maintainer**.
-- **Writing again what is there.** *Build SIFT Files* also replaces a `.sift` file
+- **Writing again what is there.** *Build SIFT Files* also replaced a `.sift` file
   older than its photograph, and *Rebuild Index Files* a damaged index. For the
   first, `sfm sift --extract` remains, and for the second, deleting the file.
 
@@ -1463,9 +1473,8 @@ files for it.
 features and for extracting again. `sfm xform` builds the index for a step that reads it;
 no `sfm` command is for building one alone, and the draft adds none.
 
-[operations.md](operations.md) plans to make *Build SIFT Files* and *Build Index
-Files* ops of the workspace. With the entries gone nothing would start those, so
-that part of its plan falls away.
+[operations.md](operations.md) planned to make the two builds ops of the workspace. With
+the entries gone nothing would start those, so that part of its plan has fallen away.
 
 ## Budgets and eviction
 
@@ -1700,20 +1709,33 @@ Each step is one PR and leaves every surface working.
     fail with. A run that can build nothing, because no feature is there and none can be
     extracted, is in the fast queue. The descriptor search also fails where the searched
     image has no `.sift` file and none could be extracted. *Find matches by SIFT query*
-    is in Track View's row menu whether or not the node has an index, and the two builds
-    stay below it until step 11.
+    is in Track View's row menu whether or not the node has an index.
 11. **Remove the menu entries**, their MCP tools and the background operations behind
-    them, as [Menu entries to remove](#menu-entries-to-remove) lists them. This is a
-    visible change, so its PR carries screenshots of the menus before and after.
-12. **The command that removes old entries**, proposed as
+    them, as [Menu entries to remove](#menu-entries-to-remove) lists them. This is built,
+    as [index-files.md](../gui/index-files.md), [scene-graph.md](../gui/scene-graph.md),
+    [track-view.md](../gui/track-view.md) and [mcp-server.md](../gui/mcp-server.md)
+    describe. What was built adds these points to the sketches here. The switch to
+    `sfmtool` is an edit of its own, refused where the observations are feature indexes. A
+    request of the cache that would have to extract another tool's features fails with
+    `WorkspaceCacheError::FeaturesOfAnotherTool`, so Expand All Track Views fails there
+    too, where it ran on the geometry before, unless its SIFT index source is switched off.
+    That holds where no image has a `.sift` file; where some have, the others are left out,
+    with a warning. `WorkspaceCache` has no method that builds a file that is there again.
+12. ***Create Track Here* and *Find Nearby Tracks* require the files.** Not built. They
+    build the SIFT index and the cluster patches on demand as now, and fail with an error
+    where one cannot be had, instead of running on without it: no features where none can be
+    extracted, a node of another feature tool whose features were not extracted, a damaged
+    file or a build that failed, and a workspace whose index cannot be written
+    ([decided](#the-other-steps-that-read-the-file)).
+13. **The command that removes old entries**, proposed as
     [`sfm ws clean`](#growth-and-cleanup): the work in `sfmtool_core::workspace` with a
     `&Progress` and a dry run, a binding in `sfmtool.workspace`, the command in the `ws`
     group of [`_commands/ws.py`](../../src/sfmtool/_commands/ws.py), a spec under
     `specs/cli/workspace/` with its row in [cli/README.md](../cli/README.md), and tests.
     `cli.COMMANDS` has a row for the group `ws` and needs none for a command in it.
     AGENTS.md, which counts the subcommands of `ws`, changes too. This needs step 8, and
-    can come before steps 9 to 11, since files accumulate from step 3 on.
-13. **Later, each on its own**: `read_photograph`, with the first op whose
+    can come before step 12, since files accumulate from step 3 on.
+14. **Later, each on its own**: `read_photograph`, with the first op whose
     workers load while they work; more kinds of entry; and a shared budget if a
     measurement asks for it.
 
@@ -1745,7 +1767,7 @@ What tests cover of the key, the directory and the look for a file is in
   and the next one extracts only the rest.
 - Two threads that ask for one missing index build it once.
 - A request for a reconstruction that records `colmap` and has no `.sift` files
-  answers `NoFeatures` and does not change the record.
+  fails, naming the tool, and does not change the record.
 - Opening a reconstruction in the viewer writes no `.sift` file and no index.
 - After the removal, no menu holds *Build SIFT Files*, *Build Index Files* or *Rebuild
   Index Files*, and `build_sift_files` and `build_index_files` are refused as unknown
@@ -1798,10 +1820,8 @@ What tests cover of the key, the directory and the look for a file is in
 - **Is a shared budget wanted from the start?** The proposal is separate
   budgets, reported together.
 - **Does `images=` stay on `sfmtool.ops`?**
-- **Does the switch to `sfmtool` features stay** as an edit of its own, and what
-  does a step do for a reconstruction that records another tool?
 - **Is there still a way to build in advance in the viewer**, or is `sfm sift
-  --extract` enough?
+  --extract` enough? None is built: the first step that needs a file waits for it.
 - **Can a workspace say that nothing is to be built in it**, for datasets that are
   opened in place, or is an option of the cache enough? What sets that option in
   the viewer and in `sfm xform` belongs to the same question.

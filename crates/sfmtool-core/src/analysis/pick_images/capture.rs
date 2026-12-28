@@ -192,7 +192,8 @@ pub enum PickImagesError {
     Source(FrameSourceError),
     /// A `.sift` file the source made exist cannot be read, is of a version
     /// the reader does not read, or holds readings or features that break the
-    /// format's rules.
+    /// format's rules. `source` names the file ([`SiftError::in_file`]), so it
+    /// is the whole message.
     ReadSift { path: PathBuf, source: SiftError },
     /// Two frames could not be matched: their reference sensor's images
     /// differ in size, or the essential split's camera is of another size
@@ -214,9 +215,7 @@ impl fmt::Display for PickImagesError {
             Self::Options { name, reason } => write!(f, "{name} {reason}"),
             Self::Sequence { reason } => f.write_str(reason),
             Self::Source(error) => write!(f, "{error}"),
-            Self::ReadSift { path, source } => {
-                write!(f, "cannot read {}: {source}", path.display())
-            }
+            Self::ReadSift { source, .. } => write!(f, "{source}"),
             Self::Pair { images, error, .. } => write!(
                 f,
                 "cannot match {} with {}: {error}",
@@ -231,7 +230,8 @@ impl fmt::Display for PickImagesError {
 impl std::error::Error for PickImagesError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::ReadSift { source, .. } => Some(source),
+            // The message is that of `source`, so its cause is next.
+            Self::ReadSift { source, .. } => source.source(),
             Self::Pair { error, .. } => Some(error),
             Self::Source(error) => Some(error),
             _ => None,

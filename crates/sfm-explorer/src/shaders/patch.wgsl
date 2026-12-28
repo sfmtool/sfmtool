@@ -38,6 +38,8 @@ struct Uniforms {
     hovered_point_index: u32,
     camera_pos: vec3<f32>, // world-space camera position (front-face culling)
     pixels_per_point: f32, // physical pixels to a panel point
+    // 1 while the HUD's View Direction box is ticked (view_direction_gain).
+    view_direction: u32,
 }
 
 // The pipeline prepends common.wgsl, which declares ReconUniforms, the
@@ -106,6 +108,41 @@ fn patch_texel(page: u32, cell: vec2<u32>, uv: vec2<f32>) -> PatchTexel {
     return PatchTexel(mean.rgb, mean.a, coverage);
 }
 
+// The gain a patch's texels take from its point's view-direction term, for the
+// direction from the patch centre to the 3D camera's eye: 2 to the term there,
+// held within `bounds`, less the term at the reference observation's direction,
+// which the bitmap already holds. `term` is the instance's coefficients along
+// the unit u, the unit v and the outward normal, then the term at the reference;
+// `centre`, `u` and `v` are the patch's frame in the world. 1 with the box
+// clear, and where the bounds leave the term no room, as for the all-zero term
+// of a patch that has none.
+fn view_direction_gain(
+    term: vec4<f32>,
+    bounds: vec2<f32>,
+    centre: vec3<f32>,
+    u: vec3<f32>,
+    v: vec3<f32>,
+) -> f32 {
+    if uniforms.view_direction == 0u || bounds.x >= bounds.y {
+        return 1.0;
+    }
+    let u_axis = normalize(u);
+    let v_axis = normalize(v);
+    let normal = normalize(cross(u_axis, v_axis));
+    let to_eye = uniforms.camera_pos - centre;
+    let distance = length(to_eye);
+    // An eye at the centre takes the normal as its direction.
+    let d = select(normal, to_eye / distance, distance > 0.0);
+    let stops = dot(term.xyz, vec3<f32>(dot(d, u_axis), dot(d, v_axis), dot(d, normal)));
+    return exp2(clamp(stops, bounds.x, bounds.y) - term.w);
+}
+
+// A texel's light times its patch's view-direction gain. A channel the gain
+// takes past white is white.
+fn lit_texel(rgb: vec3<f32>, gain: f32) -> vec3<f32> {
+    return min(rgb * gain, vec3<f32>(1.0));
+}
+
 struct VertexInput {
     @location(0) quad_pos: vec2<f32>,     // patch coordinate (s, t) in [-1, 1]
     @location(1) center: vec3<f32>,       // instance: world pos (unit dir when w == 0)
@@ -118,6 +155,9 @@ struct VertexInput {
     // instance: 1 for a measured patch surface the height atlas holds, which
     // a node in the Patches style draws by the march (vs_surface).
     @location(12) measured: u32,
+    // instance: the point's view-direction term (view_direction_gain).
+    @location(13) view_direction_term: vec4<f32>,
+    @location(14) view_direction_bounds: vec2<f32>,
     // 1 for a corner of the Track Table filter's dimmed draw, 0 for the first
     // draw's (common.wgsl).
     @location(15) dimmed_draw: u32,
@@ -152,6 +192,8 @@ struct VertexOutput {
     // 1 for a surfel whose patch the march draws: only its outline is drawn
     // here, since the surface is drawn by fs_surface.
     @location(8) @interpolate(flat) marched: u32,
+    // What the texels' light is multiplied by (view_direction_gain).
+    @location(9) @interpolate(flat) gain: f32,
 }
 
 // Whether the instance's point is selected or hovered, which the Track Table's
@@ -183,6 +225,7 @@ fn place(in: VertexInput) -> VertexOutput {
     out.alpha = 1.0;
     out.back_facing = 0u;
     out.view_depth = 0.0;
+    out.gain = 1.0;
     out.marched = select(0u, 1u, in.measured != 0u && recon.patch_surfaces != 0u);
     // A patch the march draws keeps its surfel only for its outline: the
     // surfel of any other point is not drawn here at all.
@@ -265,6 +308,13 @@ fn place(in: VertexInput) -> VertexOutput {
     // projection's w row is (0, 0, -1, 0), so clip w is the view-space depth.
     out.clip_pos = uniforms.view_proj * vec4<f32>(corner, 1.0);
     out.view_depth = out.clip_pos.w;
+    out.gain = view_direction_gain(
+        in.view_direction_term,
+        in.view_direction_bounds,
+        centre,
+        u_halfvec,
+        v_halfvec,
+    );
     return out;
 }
 
@@ -435,7 +485,7 @@ fn fs_main(in: VertexOutput) -> FragOutput {
     // Tint the surfel's texel before the opacity multiply — the tint is a
     // color, `patch_opacity` a translucency, and mixing in the wrong order
     // would make a tinted patch's strength depend on how transparent it is.
-    var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);
+    var rgb = mix(lit_texel(texel.rgb, in.gain), recon.tint_color.rgb, recon.tint_color.a);
     rgb = mix(rgb, FAILURE_COLOR, in.failure);
     // The eraser brush's reds replace the texel outright, as on a splat, and
     // come before the highlight there too, outline included.
@@ -545,6 +595,8 @@ struct SurfaceInput {
     @location(10) height_min: f32,
     @location(11) height_max: f32,
     @location(12) measured: u32,
+    @location(13) view_direction_term: vec4<f32>,
+    @location(14) view_direction_bounds: vec2<f32>,
 }
 
 struct SurfaceOutput {
@@ -565,6 +617,7 @@ struct SurfaceOutput {
     @location(7) @interpolate(flat) mark: u32,
     @location(8) @interpolate(flat) failure: f32,
     @location(9) @interpolate(flat) alpha: f32,
+    @location(10) @interpolate(flat) gain: f32,
 }
 
 fn surface_clipped() -> SurfaceOutput {
@@ -681,6 +734,13 @@ fn place_surface(
     out.mark = word;
     out.failure = 0.0;
     out.alpha = select(1.0, DIM_ALPHA, dimmed_draw);
+    out.gain = view_direction_gain(
+        in.view_direction_term,
+        in.view_direction_bounds,
+        centre,
+        u,
+        v,
+    );
     return out;
 }
 
@@ -991,7 +1051,7 @@ fn fs_surface(in: SurfaceOutput) -> SurfaceFragOutput {
     if texel.coverage <= 0.0 || texel.alpha < uniforms.alpha_cutoff {
         discard;
     }
-    var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);
+    var rgb = mix(lit_texel(texel.rgb, in.gain), recon.tint_color.rgb, recon.tint_color.a);
     rgb = mix(rgb, FAILURE_COLOR, in.failure);
     if in.mark == MASK_PAINTED {
         rgb = BRUSH_PAINTED_COLOR;

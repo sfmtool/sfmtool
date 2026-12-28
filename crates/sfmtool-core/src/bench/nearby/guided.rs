@@ -97,19 +97,21 @@ pub struct ReadSiftFilesError {
     /// The `.sift` file that could not be read or, for a cancel, one that had
     /// not been read when the call stopped.
     pub path: PathBuf,
-    /// The reader's error, [`SiftError::Cancelled`] for a cancel.
+    /// The reader's error, which names the file, or [`SiftError::Cancelled`]
+    /// for a cancel. It is the whole message.
     pub source: SiftError,
 }
 
 impl std::fmt::Display for ReadSiftFilesError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.path.display(), self.source)
+        write!(f, "{}", self.source)
     }
 }
 
 impl std::error::Error for ReadSiftFilesError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
+        // The message is that of `self.source`, so its cause is next.
+        self.source.source()
     }
 }
 

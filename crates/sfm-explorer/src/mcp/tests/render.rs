@@ -1378,10 +1378,10 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     assert_eq!(files["cluster_patches"], none, "{scene}");
 }
 
-/// The tools that opened and closed an index file are gone, with no name
-/// standing for them.
+/// The tools that opened, closed and built the index files, and the one that
+/// built the `.sift` files, are gone, with no name standing for them.
 #[test]
-fn no_tool_opens_or_closes_an_index_file() {
+fn no_tool_opens_closes_or_builds_an_index_file() {
     let parse = |tool: &str, arguments: Value| {
         let arguments = arguments.as_object().cloned().expect("an object");
         tools::parse(tool, Some(&arguments)).map(|_| ())
@@ -1392,110 +1392,37 @@ fn no_tool_opens_or_closes_an_index_file() {
         "close_index_files",
         "open_cluster_patches",
         "close_cluster_patches",
+        "build_index_files",
+        "build_sift_files",
     ] {
         let error = parse(tool, label.clone()).expect_err("the tool is gone");
         assert!(error.to_string().contains(tool), "{error}");
     }
 }
 
-/// `build_sift_files` over the wire: a node whose workspace definition names
-/// `colmap` is switched to `sfmtool` and gets every `.sift` file, the reply
-/// saying a version was pushed, and *Build index files* is then live.
+/// `switch_sift_extraction_to_sfmtool` over the wire: a node that records
+/// `colmap` records `sfmtool` afterwards, the reply saying a version was pushed,
+/// and no `.sift` file is made. A second call is refused, with nothing to switch.
 #[test]
-fn build_sift_files_switches_and_builds_on_the_wire() {
+fn the_sift_extraction_is_switched_on_the_wire() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = crate::sift_files::tests::state_with_photographs(dir.path());
     let label = state.node(id).expect("loaded").label.clone();
     let mut viewer = Viewer3D::new();
     viewer.panel_size = [1280, 720];
-    assert!(state.build_index_files_refusal(id).is_some());
+    let arguments = json!({ "reconstruction_label": label });
 
-    let reply = worked(
-        &mut state,
-        &mut viewer,
-        "build_sift_files",
-        json!({ "reconstruction_label": label }),
-    );
+    let tool = "switch_sift_extraction_to_sfmtool";
+    let reply = call(&mut state, &mut viewer, tool, arguments.clone());
     assert_eq!(reply["changed"], json!(true), "{reply}");
-    let task = call(&mut state, &mut viewer, "get_background_tasks", json!({}))["slow"]
-        ["last_finished"]
-        .clone();
-    assert_eq!(task["operation"], json!("Build SIFT files"), "{task}");
-    assert_eq!(
-        state
-            .node(id)
-            .expect("loaded")
-            .recon()
-            .metadata
-            .workspace
-            .contents
-            .feature_tool,
-        "sfmtool"
-    );
-    assert_eq!(state.build_index_files_refusal(id), None);
-}
+    let recon = state.node(id).expect("loaded").recon();
+    let contents = &recon.metadata.workspace.contents;
+    assert_eq!(contents.feature_tool, "sfmtool");
+    assert!(!recon.sift_path_for_image(0).exists());
 
-/// `build_index_files` over the wire: a node with an index and no cluster
-/// patches gets its cluster patches from the index that is there, and the reply
-/// is the handle an agent polls; once it lands both files read current.
-#[test]
-fn build_index_files_makes_the_missing_cluster_patches_on_the_wire() {
-    use crate::sift_index::tests as fixture;
-
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = fixture::searchable(dir.path());
-    let label = state.node(id).expect("loaded").label.clone();
-    let patches = state
-        .cluster_patches(id)
-        .expect("the fixture built them")
-        .path
-        .clone();
-    let index_before = std::fs::read(fixture::index_of(dir.path())).expect("built");
-    crate::resect::tests::take_cluster_patches(&mut state, id, &patches);
-    let mut viewer = Viewer3D::new();
-    viewer.panel_size = [1280, 720];
-
-    let bench = call(
-        &mut state,
-        &mut viewer,
-        "get_bench",
-        json!({ "reconstruction_label": label }),
-    );
-    assert_eq!(
-        bench["index_files"]["cluster_patches"]["state"],
-        json!("none"),
-        "{bench}"
-    );
-
-    worked(
-        &mut state,
-        &mut viewer,
-        "build_index_files",
-        json!({ "reconstruction_label": label }),
-    );
-    let task = call(&mut state, &mut viewer, "get_background_tasks", json!({}))["slow"]
-        ["last_finished"]
-        .clone();
-    assert_eq!(task["operation"], json!("Build index files"), "{task}");
-    let bench = call(
-        &mut state,
-        &mut viewer,
-        "get_bench",
-        json!({ "reconstruction_label": label }),
-    );
-    let files = &bench["index_files"];
-    assert_eq!(files["sift_index"]["state"], json!("current"), "{bench}");
-    assert_eq!(
-        files["cluster_patches"]["state"],
-        json!("current"),
-        "{bench}"
-    );
-    assert!(patches.is_file(), "the build wrote the cluster patches");
-    assert_eq!(
-        std::fs::read(fixture::index_of(dir.path())).expect("still there"),
-        index_before,
-        "a current index was rebuilt when only the cluster patches were missing"
-    );
+    let command = tools::parse(tool, arguments.as_object()).expect("a valid call");
+    let error = refused(&mut state, &mut viewer, command);
+    assert!(error.to_string().contains("records sfmtool"), "{error}");
 }
 
 /// A step reports **its own** sentence, even when it sets something else off.
@@ -1689,22 +1616,16 @@ fn a_search_that_cannot_have_an_index_fails_and_get_bench_names_no_path() {
         Err(error) => error.to_string(),
         Ok(_) => panic!("there is nothing to index"),
     };
-    assert!(error.contains("no image has SIFT features"), "{error}");
-
-    // And a build over a node whose images have no `.sift` companion is refused
-    // the same way, in front of the worker.
-    let command = tools::parse(
-        "build_index_files",
-        Some(
-            &json!({ "reconstruction_label": label })
-                .as_object()
-                .cloned()
-                .expect("an object"),
-        ),
-    )
-    .expect("a valid call");
-    let error = refused(&mut state, &mut viewer, command);
-    assert!(error.to_string().contains("No .sift file"), "{error}");
+    assert!(
+        error.contains("No image has a .sift file of the feature tool 'none'"),
+        "{error}"
+    );
+    // No command extracts for `none`.
+    assert!(!error.contains("sfm sift"), "{error}");
+    assert!(
+        error.contains(crate::sift_files::SWITCH_SIFT_EXTRACTION),
+        "{error}"
+    );
 }
 
 /// [`crate::state::edits::tests::projected_embedded_demo`] with [`BENCH_POINT`]

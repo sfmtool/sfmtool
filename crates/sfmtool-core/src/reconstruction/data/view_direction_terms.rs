@@ -210,11 +210,73 @@ pub fn view_direction_term_values(
 /// less the smallest of its `values` over the observations of calibrated
 /// images, or `None` with no such observation. It is `0` with one.
 pub fn view_direction_term_range_stops(values: &[Option<ViewDirectionTermValue>]) -> Option<f32> {
-    let calibrated = (values.iter().flatten()).filter(|value| value.image_calibrated);
-    let (lo, hi) = calibrated.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| {
-        (lo.min(value.stops), hi.max(value.stops))
-    });
+    let (lo, hi) = calibrated_extremes(values);
     (lo <= hi).then_some((hi - lo) as f32)
+}
+
+/// The smallest and the largest of `values` over the observations of
+/// calibrated images, in stops, or `(∞, -∞)` with no such observation.
+fn calibrated_extremes(values: &[Option<ViewDirectionTermValue>]) -> (f64, f64) {
+    let calibrated = (values.iter().flatten()).filter(|value| value.image_calibrated);
+    calibrated.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| {
+        (lo.min(value.stops), hi.max(value.stops))
+    })
+}
+
+/// What drawing a point's patch as seen from another direction needs of the
+/// values its view-direction term takes over its views, in stops: the value
+/// the stored bitmap already holds, and the values the term is held between.
+///
+/// They are `f32`, which a shader reads: it holds a value of a few stops to
+/// about a millionth of a stop, far under one 8-bit level of the drawing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDirectionTermBounds {
+    /// The term from the reference observation's direction, `b · d_ref`.
+    pub reference_stops: f32,
+    /// The smallest value over the observations of calibrated images and the
+    /// reference observation.
+    pub lowest_stops: f32,
+    /// The largest value over the same observations.
+    pub highest_stops: f32,
+}
+
+/// The [`ViewDirectionTermBounds`] of a point whose term takes `values` over
+/// its observations ([`view_direction_term_values`]) and whose bitmap is the
+/// render of its observation `reference_observation`, as
+/// [`PointSet::reference_observations`] states it.
+///
+/// The reference observation counts whether or not its image is calibrated,
+/// so `reference_stops` is never outside the other two. `None` where there is
+/// no reference (`-1`, or past the observations), where its image gives no
+/// direction, and where a bound is not finite.
+///
+/// ```
+/// use sfmtool_core::reconstruction::{view_direction_term_bounds, ViewDirectionTermValue};
+///
+/// let value = |stops, image_calibrated| Some(ViewDirectionTermValue { stops, image_calibrated });
+/// let values = [value(0.25, true), value(-0.5, true), value(1.0, false), None];
+/// let bounds = view_direction_term_bounds(&values, 0).unwrap();
+/// assert_eq!(bounds.reference_stops, 0.25);
+/// assert_eq!((bounds.lowest_stops, bounds.highest_stops), (-0.5, 0.25));
+/// assert_eq!(view_direction_term_bounds(&values, -1), None);
+/// ```
+pub fn view_direction_term_bounds(
+    values: &[Option<ViewDirectionTermValue>],
+    reference_observation: i32,
+) -> Option<ViewDirectionTermBounds> {
+    let reference = usize::try_from(reference_observation).ok()?;
+    let reference = (*values.get(reference)?)?.stops;
+    let (lo, hi) = calibrated_extremes(values);
+    let [reference_stops, lowest_stops, highest_stops] =
+        [reference, lo.min(reference), hi.max(reference)].map(|stops| stops as f32);
+    [reference_stops, lowest_stops, highest_stops]
+        .iter()
+        .all(|stops| stops.is_finite())
+        .then_some(ViewDirectionTermBounds {
+            reference_stops,
+            lowest_stops,
+            highest_stops,
+        })
 }
 
 impl PointSet {

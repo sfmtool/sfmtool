@@ -592,6 +592,9 @@ pub(crate) fn parse(
         "sort_camera_images_by_name" => Command::SortCameraImagesByName {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
+        "switch_sift_extraction_to_sfmtool" => Command::SwitchSiftExtraction {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+        },
         "list_camera_image_candidates" => Command::ListCameraImageCandidates {
             reconstruction_label: args.optional_string("reconstruction_label")?,
         },
@@ -918,12 +921,6 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             track: args.optional_string("track")?,
             observation: args.required_usize("observation")?,
-        },
-        "build_sift_files" => Command::BuildSiftFiles {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "build_index_files" => Command::BuildIndexFiles {
-            reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "get_choice_settings" => {
             let tool = args.required_string("tool")?;

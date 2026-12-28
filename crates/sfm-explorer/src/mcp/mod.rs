@@ -539,6 +539,11 @@ pub(crate) enum Command {
     SortCameraImagesByName {
         reconstruction_label: String,
     },
+    /// Name the `sfmtool` feature tool in one reconstruction's workspace
+    /// definition, as one version: its Switch SIFT Extraction to sfmtool.
+    SwitchSiftExtraction {
+        reconstruction_label: String,
+    },
     /// The photographs `add_camera_images` would be offered for one
     /// reconstruction, as its Add Images dialog lists them.
     ListCameraImageCandidates {
@@ -900,16 +905,6 @@ pub(crate) enum Command {
         /// Which observation supplies the reference appearance, by its
         /// position in `get_bench_track`'s list.
         observation: usize,
-    },
-    /// Build the `.sift` files of the node's images, on a worker, switching its
-    /// workspace definition to the sfmtool feature tool first when it names
-    /// another.
-    BuildSiftFiles {
-        reconstruction_label: String,
-    },
-    /// Build the node's SIFT index and cluster patches, on a worker.
-    BuildIndexFiles {
-        reconstruction_label: String,
     },
     /// The settings of one alternative of a tool's setting that is a choice.
     /// The parse has already looked it up, so it names one there is.
@@ -2060,6 +2055,9 @@ pub(crate) fn apply_with_window(
             }
             done(reply)
         }
+        Command::SwitchSiftExtraction {
+            reconstruction_label,
+        } => done(edit::switch_sift_extraction(state, &reconstruction_label)),
         Command::ListCameraImageCandidates {
             reconstruction_label,
         } => done(add_images::list_camera_image_candidates(
@@ -2484,12 +2482,6 @@ pub(crate) fn apply_with_window(
             track.as_deref(),
             observation,
         ),
-        Command::BuildSiftFiles {
-            reconstruction_label,
-        } => bench::build_sift_files(state, &reconstruction_label),
-        Command::BuildIndexFiles {
-            reconstruction_label,
-        } => bench::build_index_files(state, &reconstruction_label),
         Command::GetChoiceSettings {
             tool,
             setting,

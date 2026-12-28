@@ -32,12 +32,14 @@ use crate::text::{counted, reasons, OpText, VersionLabel};
 /// The run loads what it reads from the cache of its context, before the first
 /// point is searched. Where the index's source is switched on it asks for the
 /// SIFT index of the reconstruction's images, which the cache builds where it is
-/// missing and may write. An index that is absent for a [`SiftIndexAbsent`] reason
-/// is not a refusal: the run asks the geometry alone where that is switched on, and
-/// asks nothing and changes nothing where it is not, and the report's
-/// `sift_index_skipped` says why. With the source switched off the run looks for no
-/// index and builds none. Then every run loads the photographs of every image, which
-/// the evaluation scores each candidate against whichever source proposed it.
+/// missing and may write. That fails, and the run with it, for a reconstruction that
+/// records another feature tool than `sfmtool` and has none of its `.sift` files. An
+/// index that is absent for a [`SiftIndexAbsent`] reason is not a refusal: the run
+/// asks the geometry alone where that is switched on, and asks nothing and changes
+/// nothing where it is not, and the report's `sift_index_skipped` says why. With the
+/// source switched off the run looks for no index and builds none. Then every run
+/// loads the photographs of every image, which the evaluation scores each candidate
+/// against whichever source proposed it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandAllTrackViews;
 

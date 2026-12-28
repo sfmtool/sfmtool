@@ -2621,17 +2621,11 @@ fn the_panel_draws_no_sift_index_row() {
 }
 
 /// With no index of the node's images the row offers the search, which builds one,
-/// live, and the build beside it.
+/// live.
 #[test]
-fn a_row_s_menu_offers_the_search_and_the_build_when_the_node_has_no_index() {
+fn a_row_s_menu_offers_the_search_when_the_node_has_no_index() {
     let (state, _id, _label, mut panel, ctx) = on_the_bench();
     let texts = row_menu(&mut panel, &ctx, &state);
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == crate::index_files::BUILD_INDEX_FILES),
-        "the build entry is not in the row's menu: {texts:?}"
-    );
     assert!(
         texts.iter().any(|t| t == super::SEARCH_GEOMETRY_LABEL),
         "geometry search wrongly depends on the SIFT index: {texts:?}"
@@ -2653,12 +2647,6 @@ fn a_row_s_menu_offers_the_search_against_a_current_index() {
     assert!(
         texts.iter().any(|t| t == super::SEARCH_DESCRIPTORS_LABEL),
         "the search entry is not in the row's menu: {texts:?}"
-    );
-    assert!(
-        !texts
-            .iter()
-            .any(|t| t == crate::index_files::REBUILD_INDEX_FILES),
-        "a current index is offered a rebuild: {texts:?}"
     );
     assert!(
         texts.iter().any(|t| t == super::SEARCH_GEOMETRY_LABEL),
@@ -2694,56 +2682,8 @@ fn geometry_search_is_track_stage_only_and_routes_its_own_response() {
         "a cluster-stage row offers geometry search: {texts:?}"
     );
     assert!(
-        texts
-            .iter()
-            .any(|t| t == crate::index_files::BUILD_INDEX_FILES),
-        "stage gating accidentally removed the SIFT/build action: {texts:?}"
-    );
-}
-
-/// With no index and cluster patches there the entry is the rebuild, and
-/// choosing it starts the build and no search.
-#[test]
-fn a_row_s_menu_offers_the_rebuild_when_only_the_index_is_missing_and_starts_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
-    cache_photographs(&mut state, id);
-    std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
-    state.look_for_index_files(id);
-    assert_eq!(
-        state.sift_index_state(id),
-        crate::index_files::IndexFileState::None
-    );
-
-    let (mut panel, ctx) = settled(&state);
-    let y = row_y(&mut panel, &ctx, &state, 0);
-    let at = egui::pos2(400.0, y);
-    open_row_menu(&mut panel, &ctx, &state, at);
-    let texts = painted(
-        &mut panel,
-        &ctx,
-        &state,
-        vec![egui::Event::PointerMoved(at)],
-    );
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == crate::index_files::REBUILD_INDEX_FILES),
-        "the rebuild entry is not in the row's menu: {texts:?}"
-    );
-
-    // Clicking it asks for the build, and asks for no search.
-    let entry = menu_entry_pos(
-        &mut panel,
-        &ctx,
-        &state,
-        crate::index_files::REBUILD_INDEX_FILES,
-    );
-    let response = at_pointer(&mut panel, &ctx, &state, entry, true);
-    assert!(response.build_index_files, "the entry started no build");
-    assert_eq!(
-        response.search_descriptors, None,
-        "the build does not run the search when it finishes, and does not run it now"
+        texts.iter().any(|t| t == super::SEARCH_DESCRIPTORS_LABEL),
+        "stage gating accidentally removed the SIFT query: {texts:?}"
     );
 }
 
@@ -7169,46 +7109,6 @@ fn surface_tiling_mode_holds_the_lock_on_and_leaves_it_ticked_when_cleared() {
     assert!(
         !panel.lock(),
         "the lock cannot be cleared after the mode is"
-    );
-}
-
-/// Where the row's menu offers the index build, the `.sift` build sits
-/// directly above it, named for the switch of the fixture's feature tool, and
-/// choosing it asks for that build and no other.
-#[test]
-fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
-    cache_photographs(&mut state, id);
-    // With no index the row offers the rebuild below the search.
-    std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
-    state.look_for_index_files(id);
-
-    let (mut panel, ctx) = settled(&state);
-    let texts = row_menu(&mut panel, &ctx, &state);
-    let at = |entry: &str| {
-        texts
-            .iter()
-            .position(|t| t == entry)
-            .unwrap_or_else(|| panic!("{entry} is not in the row's menu: {texts:?}"))
-    };
-    assert_eq!(
-        at(crate::sift_files::SWITCH_AND_BUILD_SIFT_FILES) + 1,
-        at(crate::index_files::REBUILD_INDEX_FILES),
-        "{texts:?}"
-    );
-
-    let entry = menu_entry_pos(
-        &mut panel,
-        &ctx,
-        &state,
-        crate::sift_files::SWITCH_AND_BUILD_SIFT_FILES,
-    );
-    let response = at_pointer(&mut panel, &ctx, &state, entry, true);
-    assert!(response.build_sift_files, "the entry started no build");
-    assert!(
-        !response.build_index_files,
-        "the entry started the index build"
     );
 }
 

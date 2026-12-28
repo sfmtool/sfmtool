@@ -395,14 +395,12 @@ empty-handed". Name the thing and say what it does.
   `kerry_park_workspace` fixtures triangulate at these poses rather than
   solving; only the tests of a solve itself use `kerry_park_solve_once` /
   `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
-  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, the
-  viewer's *Build SIFT Files* or *Build Index Files*, or an op that
-  reads the SIFT index or the cluster patches (Expand All Track Views, from the
-  viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
+  abort is a retried attempt rather than a dead pytest worker. Don't run
+  `sfm sift`, a solve, an op that reads the SIFT index or the cluster patches
+  (Expand All Track Views, from the viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
   viewer's *Find matches by SIFT query*, *Create Track Here* or *Find Nearby Tracks*, there
   or over MCP, in any of these four directories: the marker would put their output in
-  `test-data`. *Build Index Files* (`build_index_files` over MCP) writes the SIFT
-  index and the cluster patches there, and such an op or step extracts the features and
+  `test-data`. Such an op or step extracts the features and
   builds the index that are missing, and each of them but Expand All Track Views and the
   SIFT query builds the cluster patches too. Run it on a
   copy of the directory, or Expand All Track Views with `sift_index.enabled` off; a
@@ -426,17 +424,17 @@ empty-handed". Name the thing and say what it does.
   finding.
 - `.github/workflows/` — `ci.yml` (Linux runs `scripts/coverage.sh` as
   parallel jobs, `test-linux-rust` and `test-linux-python`, the former as
-  two jobs that divide sfmtool-core's lib tests by module
-  (`coverage.sh rust bench-and-geometry-bundle-adjust` and `rust
-  all-but-bench-and-geometry-bundle-adjust`, the second with every other
-  crate's tests and the doctests), the latter as three shards that each run
+  three jobs that divide the tests, mostly sfmtool-core's lib tests, by module
+  (`coverage.sh rust bench-and-geometry-bundle-adjust`, `rust colour` for the
+  colour model and inconsistent-colour tests, and `rust rest` for every other
+  test and the doctests), the latter as three shards that each run
   about a third of pytest's modules (`SFMTOOL_TEST_SHARD=k/3`, read by a hook
   in `tests/conftest.py`;
   `SFMTOOL_TEST_SHARD=2/3 pixi run test` runs one shard locally); each of the
-  five uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
-  waits for all five. On pushes to main only, `viewer-coverage` runs
+  six uploads its own lcov to codecov, and `codecov.yml`'s `after_n_builds`
+  waits for all six. On pushes to main only, `viewer-coverage` runs
   `scripts/coverage.sh viewer` for `sfm-explorer` (instrumented lib tests and `ui_basic`,
-  about 20-35 min) and uploads a sixth report under the `viewer` flag, which
+  about 20-35 min) and uploads a seventh report under the `viewer` flag, which
   pull requests carry forward;
   Windows and macOS run the same suites without instrumentation, split across
   two matrix jobs that share nothing and so run in parallel — `test-os-rust`

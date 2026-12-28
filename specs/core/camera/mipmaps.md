@@ -20,8 +20,8 @@ one, or of a region-readable original, is decoded alone. The photograph cache
 reads an out-of-core photograph whose mipmap is current from its files, and
 its `get` makes the mipmap of one whose files are missing or stale
 ([photograph-cache.md § "Out-of-core photographs"](photograph-cache.md#out-of-core-photographs)).
-`build_sift_files`, behind the viewer's *Build SIFT Files* and `pick-images`,
-makes the mipmap of each out-of-core photograph it decodes, from that decode
+`build_sift_files`, behind `pick-images` and the runs that extract the features they
+read, makes the mipmap of each out-of-core photograph it decodes, from that decode
 ([sift.md § "Building `.sift` files"](../features/sift.md#building-sift-files)).
 `sfm sift --extract` makes the mipmaps of the out-of-core photographs it
 extracted once their `.sift` files are written, through

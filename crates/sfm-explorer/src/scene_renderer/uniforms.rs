@@ -145,6 +145,7 @@ impl SceneRenderer {
         patch_size_log2: f32,
         patch_opacity: f32,
         patch_alpha_cutoff: f32,
+        patch_view_direction: bool,
         pixels_per_point: f32,
         in_camera_view: bool,
     ) {
@@ -267,6 +268,8 @@ impl SceneRenderer {
                         hovered_point_index: global_point(hovered_point),
                         camera_pos: [cam_pos.x as f32, cam_pos.y as f32, cam_pos.z as f32],
                         pixels_per_point,
+                        view_direction: u32::from(patch_view_direction),
+                        _pad: [0; 3],
                     }),
                 );
             }

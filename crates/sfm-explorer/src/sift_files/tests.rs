@@ -1,10 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `.sift` build: what the entry is called, when it is refused, where it
-//! writes, and the change of the workspace definition it makes first on a node
-//! whose definition names another feature tool or is a version 1 `sfmtool`
-//! one.
+//! The switch of the recorded SIFT extraction to `sfmtool`: when it is refused,
+//! what it changes and leaves alone, and that a run extracts features for the
+//! node afterwards and only then.
 //!
 //! The fixture is an `embedded_patches` node saved as `demo.sfmr` in a
 //! temporary directory that is also its workspace, with one of seoul_bull's
@@ -12,15 +11,12 @@
 
 use std::path::Path;
 
-use sfmtool_core::features::sift::{
-    BuildSiftFilesOptions, SFMTOOL_FEATURE_TOOL, WORKSPACE_CONFIG_FILE,
-};
+use sfmtool_core::features::sift::WORKSPACE_CONFIG_FILE;
 
-use super::{RecordChange, BUILD_SIFT_FILES, SWITCH_AND_BUILD_SIFT_FILES};
-use crate::action_log::Kind;
-use crate::scene::{ReconId, SceneNode};
+use super::*;
+use crate::index_files::IndexFileState;
 use crate::state::edits::tests::projected_embedded_demo;
-use crate::state::AppState;
+use crate::state::edits::ConfiguredOp;
 
 const SEOUL_BULL: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -64,8 +60,7 @@ fn state_in(dir: &Path, feature_tool: &str) -> (AppState, ReconId) {
     (state, id)
 }
 
-/// The fixture as the background tests start it: a `colmap` definition, so the
-/// job would switch it and then extract every photograph.
+/// The fixture with a `colmap` definition, for which no run extracts features.
 pub(crate) fn state_with_photographs(dir: &Path) -> (AppState, ReconId) {
     state_in(dir, "colmap")
 }
@@ -76,126 +71,88 @@ fn every_sift_file_is_there(state: &AppState, id: ReconId) -> bool {
     (0..recon.image_set.images.len()).all(|image| recon.sift_path_for_image(image).is_file())
 }
 
-/// The entry says it will switch the tool when the definition names another,
-/// and is a plain build when it names `sfmtool`.
-#[test]
-fn the_label_says_whether_the_build_switches_the_feature_tool() {
-    let colmap = tempfile::tempdir().unwrap();
-    let (state, id) = state_in(colmap.path(), "colmap");
-    assert_eq!(
-        state.sift_files_build_label(id),
-        SWITCH_AND_BUILD_SIFT_FILES
-    );
-    assert_eq!(
-        state.sift_extraction_switch_from(id).as_deref(),
-        Some("colmap")
-    );
-
-    let sfmtool = tempfile::tempdir().unwrap();
-    let (state, id) = state_in(sfmtool.path(), "sfmtool");
-    assert_eq!(state.sift_files_build_label(id), BUILD_SIFT_FILES);
-    assert_eq!(state.sift_extraction_switch_from(id), None);
-    assert_eq!(state.build_sift_files_refusal(id), None);
-}
-
-/// A node whose workspace directory is not there has no photographs to read,
-/// and one whose observations are feature indexes cannot switch tools, since
-/// the new files would hold other features. Each is refused in its own words,
-/// and the starter logs the refusal.
-#[test]
-fn the_build_is_refused_without_a_workspace_or_when_a_switch_would_break_feature_indexes() {
-    let mut state = AppState::new();
-    state.append_node(SceneNode::demo(projected_embedded_demo(12)));
-    let id = state.selected_recon.expect("a selected reconstruction");
-    let refusal = state.build_sift_files_refusal(id).expect("refused");
-    assert!(refusal.contains("workspace directory"), "{refusal}");
-    assert!(state.start_build_sift_files(id).is_err());
-    let entry = state.action_log.entries().next_back().expect("an entry");
-    assert!(entry.failed && entry.text == refusal, "{}", entry.text);
-
-    let dir = tempfile::tempdir().unwrap();
-    let mut recon = sfmtool_core::SfmrReconstruction::demo(12);
-    recon.workspace_dir = dir.path().to_path_buf();
-    let mut state = AppState::new();
-    state.append_node(SceneNode::demo(recon));
-    let id = state.selected_recon.expect("a selected reconstruction");
-    let refusal = state.build_sift_files_refusal(id).expect("refused");
-    assert!(refusal.contains("feature indexes"), "{refusal}");
-    assert!(refusal.contains("'none'"), "{refusal}");
-}
-
-/// On a node that already extracts with `sfmtool`, the build writes every
-/// image's file where the node looks for it, with the node's own options and
-/// prefix directory, and pushes no version. A second build finds them all up
-/// to date. Afterwards *Build Index Files* has `.sift` files to read.
-#[test]
-fn a_build_writes_every_file_where_the_node_looks_and_pushes_no_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path(), "sfmtool");
-    let refusal = state.sift_sources_refusal(id).expect("no .sift file yet");
-    assert!(refusal.contains("No .sift file"), "{refusal}");
-    let versions = state.node(id).unwrap().history.versions().len();
-
-    state.start_build_sift_files(id).expect("it starts");
+/// Start a step on `id` that reads the SIFT index and run it to its end: what
+/// it ended with, and the nodes the frame drops its panels' caches of.
+///
+/// The photographs are not the size of the fixture's cameras, so the run fails
+/// once it has the index, which is all these tests ask of it.
+fn run_a_step_that_reads_the_index(state: &mut AppState, id: ReconId) -> (String, Vec<ReconId>) {
+    let expand = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
+    state.start_op(id, &expand).expect("it starts");
     let polled = state.finish_background_tasks();
     let entry = state.action_log.entries().next_back().expect("an entry");
-    assert!(!entry.failed, "{}", entry.text);
-    assert_eq!(entry.kind, Kind::Bench);
-    assert!(
-        entry.text.contains("8 written and 0 already up to date"),
-        "{}",
-        entry.text
-    );
-    assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
-    // The frame drops the panels' caches of the node, which read the files.
-    assert_eq!(polled.installed, vec![id]);
-
-    assert!(every_sift_file_is_there(&state, id));
-    let recon = state.node(id).unwrap().recon();
-    assert!(recon
-        .sift_path_for_image(0)
-        .starts_with(dir.path().join(OWN_PREFIX)));
-    assert_eq!(state.sift_sources_refusal(id), None);
-    assert_eq!(state.build_index_files_refusal(id), None);
-
-    state.start_build_sift_files(id).expect("it starts again");
-    state.finish_background_tasks();
-    let entry = state.action_log.entries().next_back().expect("an entry");
-    assert!(
-        entry.text.contains("0 written and 8 already up to date"),
-        "{}",
-        entry.text
-    );
+    assert!(entry.failed, "{}", entry.text);
+    (entry.text.clone(), polled.installed)
 }
 
-/// On a node whose definition names `colmap`, the build switches the
-/// definition the node holds to `sfmtool` with its default options and prefix
-/// directory, as one version once the files are built, and leaves the
-/// workspace's `.sfm-workspace.json` alone. Undo puts the old definition back.
+/// The switch is refused on a node that records `sfmtool` already, on one whose
+/// observations are feature indexes, since the new files would hold other
+/// features, and on a busy one. The step logs the refusal and pushes nothing.
 #[test]
-fn a_switch_changes_the_node_s_definition_only_and_is_undone_as_one_version() {
+fn the_switch_is_refused_where_there_is_nothing_to_switch_or_it_would_break_feature_indexes() {
+    let refused = |state: &mut AppState, id: ReconId| {
+        let versions = state.node(id).unwrap().history.versions().len();
+        let why = state.switch_sift_extraction(id).expect_err("refused");
+        let busy = state.edit_refusal(id);
+        let node = state.node(id).unwrap();
+        let asked = switch_sift_extraction_refusal(node, busy.as_deref());
+        assert_eq!(asked.as_ref(), Some(&why));
+        assert_eq!(node.history.versions().len(), versions);
+        let entry = state.action_log.entries().next_back().expect("an entry");
+        assert!(entry.failed && entry.text == why, "{}", entry.text);
+        why
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path(), "sfmtool");
+    let why = refused(&mut state, id);
+    assert!(why.contains("records sfmtool"), "{why}");
+
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::demo(SfmrReconstruction::demo(12)));
+    let why = refused(&mut state, id);
+    assert!(why.contains("feature indexes"), "{why}");
+    assert!(why.contains("'none'"), "{why}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path(), "colmap");
+    let expand = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
+    state.start_op(id, &expand).expect("it starts");
+    let why = refused(&mut state, id);
+    assert!(why.contains("is busy"), "{why}");
+    state.cancel_background_tasks();
+    state.finish_background_tasks();
+}
+
+/// The switch names `sfmtool`, its default options and their folder in the
+/// definition the node holds, as one version, and writes no file: no `.sift`
+/// file, and not the workspace's `.sfm-workspace.json`. Undo puts the old
+/// definition back.
+#[test]
+fn the_switch_changes_the_node_s_definition_only_and_is_undone_as_one_version() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path(), "colmap");
     let on_disk =
         r#"{"feature_tool": "colmap", "feature_prefix_dir": "features/sift-colmap-test"}"#;
     std::fs::write(dir.path().join(WORKSPACE_CONFIG_FILE), on_disk).unwrap();
     let versions = state.node(id).unwrap().history.versions().len();
+    let points = state.node(id).unwrap().edited().point_count();
 
-    state.start_build_sift_files(id).expect("it starts");
-    state.finish_background_tasks();
+    state.switch_sift_extraction(id).expect("it switches");
+    let defaults = BuildSiftFilesOptions::sfmtool_defaults();
+    let folder = defaults.feature_prefix_dir.display();
     let entry = state.action_log.entries().next_back().expect("an entry");
     assert!(!entry.failed, "{}", entry.text);
     assert_eq!(entry.kind, Kind::Edit);
-    assert!(entry.text.contains("from 'colmap'"), "{}", entry.text);
-    assert!(
-        entry.text.contains(&format!("moved from {COLMAP_PREFIX}")),
-        "{}",
-        entry.text
+    let said = format!(
+        "Switched the SIFT extraction of demo from 'colmap' to sfmtool: its .sift files go in \
+         {folder}, moved from {COLMAP_PREFIX}"
     );
+    assert!(entry.text.starts_with(&said), "{}", entry.text);
 
     let node = state.node(id).unwrap();
     assert_eq!(node.history.versions().len(), versions + 1);
-    let defaults = BuildSiftFilesOptions::sfmtool_defaults();
+    assert_eq!(node.history.current_version().label, VERSION_LABEL);
+    assert_eq!(node.edited().point_count(), points);
     let contents = &node.recon().metadata.workspace.contents;
     assert_eq!(contents.feature_tool, "sfmtool");
     assert_eq!(contents.feature_type, "sift-sfmtool");
@@ -204,13 +161,11 @@ fn a_switch_changes_the_node_s_definition_only_and_is_undone_as_one_version() {
         Path::new(&contents.feature_prefix_dir),
         defaults.feature_prefix_dir
     );
-    assert!(every_sift_file_is_there(&state, id));
-    assert!(!dir.path().join(COLMAP_PREFIX).exists());
+    assert!(!dir.path().join("features").exists());
     assert_eq!(
         std::fs::read_to_string(dir.path().join(WORKSPACE_CONFIG_FILE)).unwrap(),
         on_disk
     );
-    assert_eq!(state.sift_files_build_label(id), BUILD_SIFT_FILES);
 
     state.undo(id).expect("the switch is undone");
     let contents = &state.node(id).unwrap().recon().metadata.workspace.contents;
@@ -218,102 +173,41 @@ fn a_switch_changes_the_node_s_definition_only_and_is_undone_as_one_version() {
     assert_eq!(contents.feature_prefix_dir, COLMAP_PREFIX);
 }
 
-/// A build cancelled before it starts an image pushes no switch and leaves the
-/// definition naming its old tool.
+/// A pending point edit is folded into the switched version, which keeps the
+/// points that were left.
 #[test]
-fn a_cancelled_switch_pushes_no_version() {
+fn the_switch_folds_in_a_pending_point_edit() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path(), "colmap");
-    let job = state.build_sift_files_job(id).expect("it can build");
-    let cancel = std::sync::atomic::AtomicBool::new(true);
-    let progress = sfmtool_core::progress::Progress::none().cancelled_by(&cancel);
-    assert!(matches!(
-        job(&progress),
-        crate::background::Finished::Cancelled
-    ));
-    let contents = &state.node(id).unwrap().recon().metadata.workspace.contents;
-    assert_eq!(contents.feature_tool, "colmap");
-    // Started for real, a build of a busy node is refused.
-    state.start_build_sift_files(id).expect("it starts");
-    let busy = state.build_sift_files_refusal(id).expect("busy");
-    assert!(busy.contains("is busy"), "{busy}");
-    state.cancel_background_tasks();
-    state.finish_background_tasks();
+    let points = state.node(id).unwrap().edited().point_count();
+    state
+        .delete_point(crate::scene::PointRef::new(id, 2))
+        .expect("a live point");
+    assert!(state.node(id).unwrap().edited().has_edits(), "test setup");
+
+    state.switch_sift_extraction(id).expect("it switches");
+    let node = state.node(id).unwrap();
+    assert!(!node.edited().has_edits());
+    assert_eq!(node.edited().point_count(), points - 1);
+    assert!(extracts_with_sfmtool(node.recon()));
 }
 
-/// The node's SIFT index is looked for again when a build rewrites a `.sift`
-/// file, without being opened again: here a photograph replaced by another
-/// makes its `.sift` file new, and there is no index of that.
+/// A run extracts no feature for a node that records `colmap`. After the switch
+/// the same run extracts every image's and builds the index, in the folder the
+/// node then names. Undoing the switch leaves the node without an index, on the
+/// next frame, and the redo finds the one that was built.
 #[test]
-fn the_index_is_looked_for_again_after_a_build() {
-    use crate::index_files::IndexFileState;
+fn a_run_extracts_features_after_the_switch_and_undo_looks_for_the_index_again() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path(), "sfmtool");
-    state.start_build_sift_files(id).expect("it starts");
-    state.finish_background_tasks();
-    state.start_build_index_files(id).expect("it can index");
-    state.finish_background_tasks();
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-
-    let image = state.node(id).unwrap().recon().image_set.images[0]
-        .name
-        .clone();
-    let other = Path::new(SEOUL_BULL).join("seoul_bull_sculpture_17.jpg");
-    // Written rather than copied, since a copy keeps the source's modification
-    // time, and after a pause, so the new time is past the `.sift` file's.
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(dir.path().join(image), std::fs::read(other).unwrap()).unwrap();
-    state.start_build_sift_files(id).expect("it starts");
-    state.finish_background_tasks();
-    let entry = state.action_log.entries().next_back().expect("an entry");
-    assert!(
-        entry.text.contains("1 written and 7 already up to date"),
-        "{}",
-        entry.text
-    );
-    assert_eq!(state.sift_index_state(id), IndexFileState::None);
-}
-
-/// A run of an op that reads the SIFT index extracts the `.sift` files that are
-/// not there and builds the index, and the node's row has it when the run is over,
-/// also when the run then failed, here on photographs that are not the size of
-/// their cameras. The panels read the node's files again, as after *Build SIFT
-/// Files*.
-#[test]
-fn a_run_that_reads_the_index_builds_the_features_and_the_index() {
-    use crate::index_files::IndexFileState;
-    use crate::state::edits::ConfiguredOp;
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path(), "sfmtool");
-    state.refresh_index_files(id);
+    let (mut state, id) = state_in(dir.path(), "colmap");
+    run_a_step_that_reads_the_index(&mut state, id);
+    assert!(!dir.path().join("features").exists());
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
 
-    let expand = ConfiguredOp::at_defaults(&sfmtool_ops::ExpandAllTrackViews);
-    state.start_op(id, &expand).expect("it starts");
-    let polled = state.finish_background_tasks();
-    let entry = state.action_log.entries().next_back().expect("an entry");
-    assert!(
-        entry.failed && entry.text.contains("its camera is"),
-        "{}",
-        entry.text
-    );
+    state.switch_sift_extraction(id).expect("it switches");
+    run_a_step_that_reads_the_index(&mut state, id);
     assert!(every_sift_file_is_there(&state, id));
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-    assert_eq!(polled.installed, [id]);
-}
-
-/// Undoing the switch moves where the node's `.sift` files are, so the index
-/// is looked for again on the next frame: there is none after the undo, where
-/// no `.sift` file is, and the redo finds the one that was built.
-#[test]
-fn undoing_the_switch_looks_for_the_index_again() {
-    use crate::index_files::IndexFileState;
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path(), "colmap");
-    state.start_build_sift_files(id).expect("it starts");
-    state.finish_background_tasks();
-    state.start_build_index_files(id).expect("it can index");
-    state.finish_background_tasks();
+    assert!(!dir.path().join(COLMAP_PREFIX).exists());
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 
     state.undo(id).expect("the switch is undone");
@@ -325,53 +219,40 @@ fn undoing_the_switch_looks_for_the_index_again() {
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 }
 
-/// The fixture with a version 1 `sfmtool` definition: the defaults with a
-/// `gray_formula` in place of `image_to_gray`, and the folder [`OWN_PREFIX`].
-fn state_with_version_1_record(dir: &Path) -> (AppState, ReconId) {
-    let (state, id) = state_in(dir, "sfmtool");
-    let mut recon = state.node(id).unwrap().recon().clone();
-    let options = &mut recon.metadata.workspace.contents.feature_options;
-    let options_map = options.as_object_mut().unwrap();
-    options_map.remove("image_to_gray");
-    options_map.insert("gray_formula".into(), "0.5*R + 0.5*G".into());
-    let mut node = SceneNode::demo(recon);
-    node.path = Some(dir.join("demo.sfmr"));
-    let mut state = AppState::new();
-    state.append_node(node);
-    let id = state.selected_recon.expect("a selected reconstruction");
-    (state, id)
-}
-
-/// A version 1 `sfmtool` definition is refused, whatever the node's
-/// observations, naming sfmtool 0.4.1 as the last release that converts it,
-/// and the build writes nothing.
+/// A run of an op that reads the SIFT index extracts the `.sift` files that are
+/// not there, with the node's own options and folder, and builds the index, and
+/// the node's row has it when the run is over, also when the run then failed. The
+/// panels read the node's files again.
+///
+/// A photograph written again afterwards does not have its features extracted
+/// again: the `.sift` file older than it stays as it is, and so does the index.
 #[test]
-fn a_version_1_record_is_refused_naming_the_last_release_that_converts_it() {
+fn a_run_that_reads_the_index_builds_what_is_missing_and_keeps_an_older_sift_file() {
     let dir = tempfile::tempdir().unwrap();
-    let (state, id) = state_with_version_1_record(dir.path());
-    assert_eq!(state.sift_record_change(id), RecordChange::Keep);
-    assert_eq!(state.sift_files_build_label(id), BUILD_SIFT_FILES);
-    let refusal = state.build_sift_files_refusal(id).expect("refused");
-    assert!(
-        refusal.contains("records version 1 sfmtool settings")
-            && refusal.contains("sfmtool 0.4.1 is the last release that converts them"),
-        "{refusal}"
-    );
-    let mut state = state;
-    assert_eq!(state.start_build_sift_files(id), Err(refusal));
-    assert!(!dir.path().join("features").exists());
+    let (mut state, id) = state_in(dir.path(), "sfmtool");
+    state.refresh_index_files(id);
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
 
-    // A node whose observations are feature indexes is refused the same way.
-    let mut recon = sfmtool_core::SfmrReconstruction::demo(12);
-    recon.workspace_dir = dir.path().to_path_buf();
-    let contents = &mut recon.metadata.workspace.contents;
-    contents.feature_tool = "sfmtool".into();
-    contents.feature_type = "sift-sfmtool".into();
-    contents.feature_options = serde_json::json!({"gray_formula": "G"});
-    contents.feature_prefix_dir = OWN_PREFIX.into();
-    let mut state = AppState::new();
-    state.append_node(SceneNode::demo(recon));
-    let id = state.selected_recon.expect("a selected reconstruction");
-    let refusal = state.build_sift_files_refusal(id).expect("refused");
-    assert!(refusal.contains("sfmtool 0.4.1"), "{refusal}");
+    let (ended, installed) = run_a_step_that_reads_the_index(&mut state, id);
+    assert!(ended.contains("its camera is"), "{ended}");
+    assert!(every_sift_file_is_there(&state, id));
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+    assert_eq!(installed, [id]);
+    let recon = state.node(id).unwrap().recon();
+    let sift = recon.sift_path_for_image(0);
+    assert!(sift.starts_with(dir.path().join(OWN_PREFIX)));
+
+    let photograph = dir.path().join(&recon.image_set.images[0].name);
+    let other = Path::new(SEOUL_BULL).join("seoul_bull_sculpture_17.jpg");
+    std::fs::write(&photograph, std::fs::read(other).unwrap()).unwrap();
+    let written = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+    // Set, so that the test waits for no clock.
+    let later = written(&sift) + std::time::Duration::from_secs(60);
+    let file = std::fs::File::options().write(true).open(&photograph);
+    file.unwrap().set_modified(later).unwrap();
+    let before = std::fs::read(&sift).unwrap();
+    let index = state.sift_index(id).unwrap().path.clone();
+    run_a_step_that_reads_the_index(&mut state, id);
+    assert!(std::fs::read(&sift).unwrap() == before, "extracted again");
+    assert_eq!(state.sift_index(id).unwrap().path, index);
 }

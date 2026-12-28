@@ -889,10 +889,10 @@ worth more than a paragraph.
     The `test` task in `pixi.toml` runs `pytest -n auto --dist worksteal`,
     so these are the times of a normal `pixi run test`, the run the
     standard's 5-second limit is stated for. For Rust, read the "has been
-    running for over 60 seconds" lines of the two `test-linux-rust` jobs,
-    `test-linux-rust (bench-and-geometry-bundle-adjust)` and
-    `test-linux-rust (all-but-bench-and-geometry-bundle-adjust)`, in the
-    latest successful CI run on `main`:
+    running for over 60 seconds" lines of the three `test-linux-rust` jobs,
+    `test-linux-rust (bench-and-geometry-bundle-adjust)`,
+    `test-linux-rust (colour)` and `test-linux-rust (rest)`, in the latest
+    successful CI run on `main`:
 
     ```bash
     run=$(gh run list --repo sfmtool/sfmtool --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')

@@ -100,8 +100,16 @@ struct PatchInstance {
     height_max: f32,         // a marched patch's highest included height
     measured: u32,           // 1: the Patches style draws it by the march
     _pad0: u32,
+    view_direction_term: [f32; 4],   // the coefficients and b · d_ref
+    view_direction_bounds: [f32; 2], // the ends the term is held between
 }
 ```
+
+The last two fields are for the HUD's [View Direction](#view-direction) box, and
+take 24 of the instance's 88 bytes, 2.4 MB at 100,000 patches.
+With them the surfel pipelines use the 16 vertex attributes that wgpu's default
+limit allows, so a further per-patch value needs a place in one of these or a
+buffer binding.
 
 `atlas_layer` and `point_index` differ because zero-row points get no patch: the
 uploader compacts present patches into the instance/atlas buffers, so the
@@ -182,7 +190,8 @@ instead.
    band is never discarded, so the outline traces the whole square. Every
    fragment outside the band of a back-facing surfel is discarded, so a
    highlighted surfel seen from behind shows its outline and no texels.
-5. Colour: the texel, tinted, then the brush's red or pale red for mask word
+5. Colour: the texel, times its patch's [View Direction](#view-direction) gain
+   (`lit_texel`), tinted, then the brush's red or pale red for mask word
    `3` or `4`, else the highlight colour in the outline band. Output
    premultiplied RGBA to the color target, at the global `patch_opacity` times
    the filter's dim alpha, or opaque in the outline band.
@@ -526,7 +535,8 @@ noop device runs no shader, so that is the check of the march itself.
 ### The hit
 
 - **Colour.** The bitmap at the hit's place in the square, read by
-  `patch_texel` as a surfel reads it, tinted, taken to the failure colour by
+  `patch_texel` as a surfel reads it, multiplied by the patch's
+  [View Direction](#view-direction) gain, tinted, taken to the failure colour by
   the proposal's preview and replaced by the eraser brush's reds as a surfel's
   is. The edge cutoff discards a hit whose texel's alpha is below it, as it
   discards a surfel's fragment; the patch opacity and the filter's dim alpha
@@ -600,6 +610,7 @@ is *hidden* while no node draws patches.
 | **Patch size** (`patch_size_log2`, −3…+3) | 0 | scale factor on `u/v` half-vecs, mirroring `point_size_log2`; lets you shrink surfels to see between them or grow them to close the surface |
 | **Edge cutoff** (slider 0–1) | 0.0 | `alpha_cutoff` for the coverage discard of the texels that carry colour (0 = every such texel drawn opaque); a texel with alpha `0` is never drawn |
 | **Colour Correction** (checkbox, `patch_colour_correction`) | off | draws each patch that is the render of one calibrated photograph in the reconstruction's common colour space ([Colour Correction](#colour-correction)) |
+| **View Direction** (checkbox, `patch_view_direction`) | off | draws each patch at the brightness its point's view-direction term gives for the direction the 3D camera sees it from ([View Direction](#view-direction)) |
 
 A shrunk surfel, or one the edge cutoff carves, leaves no dot behind it: the
 point is drawn as its patch, and what the patch does not cover shows what is
@@ -780,6 +791,161 @@ keep theirs, not by an address or a version:
 
 So a tick of the box, a calibration, a drop, an undo or a redo is drawn on the
 frame it lands, with no frame of the old colours.
+
+---
+
+## View Direction
+
+A reconstruction's colour model holds, for each point it could fit one to, a
+**view-direction term**: how many stops brighter or darker the point's patch is
+from one direction than from another
+([core/reconstruction/colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)).
+The Patches section's **View Direction** box draws each patch at the brightness
+its term gives for the 3D camera's own position, so the patches brighten and
+darken as the view moves. It needs only the stored coefficients and the
+cameras' positions, and no photograph.
+
+**The control.** A check box after *Colour Correction*, one entry of
+`viewer_3d::display::Field` (`PatchViewDirection`), stored in
+`AppState::patch_view_direction`, its change recorded as `View Direction on` or
+`off` under `Display`, kept for the session and not saved
+([viewport-hud.md](viewport-hud.md#state-ownership)), and read and written over
+MCP as `patch_view_direction`
+([mcp-server.md](mcp-server.md#get_viewer_3d_display--set_viewer_3d_display)).
+It is **off when the viewer starts**: it draws a prediction in place of the
+stored colours, and with it on two screenshots from different positions differ
+in brightness as well as in viewpoint. It is hidden with the section while no
+node draws patches. Where no point has a term it stays enabled and changes
+nothing, as *Colour Correction* does with no calibrated image, and its hover
+text says so. The two boxes are independent: with both ticked the gain
+multiplies the corrected texel.
+
+**What it draws.** The light of every texel of a patch is multiplied by one
+gain, the same for the three channels:
+
+```text
+d_eye = unit direction from the patch centre to the 3D camera's eye
+gain  = 2^( clamp(b · d_eye, lo, hi) − b · d_ref )
+```
+
+`b · d` is the term as
+[the format defines it](../formats/sfmr-file-format.md#the-view-direction-term),
+`b_u d_u + b_v d_v + b_n d_n` in stops, with the direction taken along the
+patch's unit `u`, unit `v` and outward normal. `b · d_ref` is its value at the
+reference observation's direction, and `lo` and `hi` are its smallest and
+largest over the point's views of calibrated images and the reference
+observation (`view_direction_term_bounds`). The gain applies to both ways a
+patch is drawn, the surfel (`fs_main`) and the marched surface (`fs_surface`),
+and both take the direction from the patch centre and not from the texel. It
+multiplies the texel before the node's tint and the patch opacity, and a channel
+it takes past white is drawn white, as *Colour Correction* draws it. The
+outline, the eraser brush's reds, the depth and the pick id do not change. Only
+the drawing changes: no stored bitmap, reading or file is modified.
+
+- **The gain is 1 at the reference photograph's direction.** The stored bitmap
+  is the render of the reference observation with no view-direction term
+  applied, so it already holds the brightness seen from there. *Colour
+  Correction* takes out the photograph's exposure, colour balance and
+  vignetting and not the direction, so the zero is the same with it on. The
+  reference photograph need not be calibrated, since its exposure multiplies
+  every texel of the bitmap alike. `b · d_ref`, like the values at the other
+  views, is read by the calibration's rule, from the patch slid onto the
+  observation's keypoint, while `d_eye` is from the patch centre itself. So with
+  the eye at the reference camera's centre the exponent differs from 0 by at
+  most the size of the term times the angle, in radians, between the keypoint
+  and the projected centre: 0.001 stops for a term of one stop and a keypoint
+  one pixel off at a focal length of 1000 pixels.
+- **The term is held within its values over the point's views.** `b · d` is
+  linear in a unit direction, so without the clamp the exponent could reach
+  twice the term's size at a direction no photograph was taken from, several
+  stops for the largest terms, and the term says nothing of such directions.
+  The clamp is read from each point's data and has no constant to choose. It
+  limits the brightness and not the direction: a direction far from every view
+  can still give a value inside the range, which nothing has checked.
+- **Behind the patch.** A surfel shows no texels from behind. A marched surface
+  is drawn from every side, since a steep part of it can face an eye that is
+  behind the square, and the same formula and clamp hold there. An eye exactly
+  at the patch centre takes the normal as its direction.
+- **The projection.** The 3D camera has a perspective projection and no
+  orthographic one, so the direction is always the one to the eye, and a change
+  of the field of view changes no gain. Looking through a calibrated
+  photograph's camera, each patch with a term that the photograph observes has
+  the brightness the term predicts for the photograph's direction.
+
+**Patches whose gain is 1** from every direction, and which are drawn exactly as
+with the box clear:
+
+- one whose point has no term, which includes every point at infinity;
+- one whose reference observation is `-1` or whose reference observation's image
+  has no pose, since there is no `d_ref`; *Colour Correction* leaves the first
+  as stored too;
+- one whose term takes a single value over those views, such as a point with
+  one, since `lo` and `hi` are then both `b · d_ref`.
+
+A point drawn as a dot keeps its stored colour, which does not record the
+direction it was seen from, so there is no `d_ref` to measure from.
+
+**Where the gain is computed.** `upload::patch_view_direction::instance_terms`
+gives each instance the coefficients, `b · d_ref`, `lo` and `hi`, six `f32`, all
+zero where the gain is 1. They depend on the reconstruction and not on the 3D
+camera, so they are computed where the instances are built: once for each new
+base, over the observations of the points that have a term, in parallel, and
+for the overlay's additions when their atlas is built. A node with no term
+computes nothing. The instances hold them whether or not the box is ticked, so
+ticking it and moving the 3D camera write only the uniform blocks that every
+frame writes. The one per-frame input is a flag in
+`PatchUniforms` (`view_direction`). The vertex stage computes the gain
+(`view_direction_gain` in `patch.wgsl`) after the node's transform and passes it
+flat to the fragment stage; with the flag clear it is exactly 1. A calibration,
+a drop of the model and any other bulk edit give the node a new base, which
+rewrites its instances and keeps its atlas
+([document-model.md § Change detection by identity](document-model.md#change-detection-by-identity)),
+so a changed term costs one instance buffer and no texel. While a camera model
+proposal's preview moves a patch, `d_eye` is from the centre as drawn, and the
+values at the point's views stay those of the stored position.
+
+The noop device runs no shader, so
+[pipelines/patch/view_direction_tests.rs](../../crates/sfm-explorer/src/scene_renderer/pipelines/patch/view_direction_tests.rs)
+pins the lines of `view_direction_gain` and `lit_texel`, mirrors them on the CPU
+and checks the mirror against gains worked out by hand;
+[upload/tests/patch_view_direction.rs](../../crates/sfm-explorer/src/scene_renderer/upload/tests/patch_view_direction.rs)
+checks what the instances hold.
+
+### Linear light and stored levels
+
+The stored bitmap holds the reference photograph's own 8-bit levels, as its
+camera encoded them. The atlas is an `Rgba8UnormSrgb` texture, so a read applies
+the plain sRGB decode, the shader multiplies the result by the gain, and the
+`Rgba8UnormSrgb` colour target applies the sRGB encode. With *Colour Correction*
+on, the tiles are encoded again through the patch's own camera's response, so
+they are still levels as that camera stores them.
+
+So the shader's value is `E · w_k(m)`: the light `E` the camera recorded times
+its [response](../core/reconstruction/colour-model.md#the-response) at the
+pixel's brightest level `m`. `w_k` is 1 at and below level 128, and at every
+level for a camera with no calibrated response. The displayed light changes by
+exactly the gain. For a camera with no calibrated response, and wherever the
+texel's level is at most 128 both before and after, the result is also what the
+camera would have stored for light changed by the gain. Elsewhere it differs
+from that by the change of `log2 w_k = b_k q²` between the two levels. (`b_k` is
+the camera's response coefficient, not the point's term.) That difference is
+never more than `|log2 w_k|` at the covered level and, for a `b_k` below zero,
+always less than the gain. At the worst level, for the responses a calibration
+fits on copies of two ground truths, which hold none as checked in
+([colour-model.md § The held-out leftover](../core/reconstruction/colour-model.md#the-held-out-leftover)):
+
+| Camera | `b_k`, covered level | Gain ±0.3 stops | Gain ±1 stop | Limit for any gain |
+|---|---|---|---|---|
+| `dino_dog_toy` | −1.788, 236 | 0.19 stops | 0.59 stops | 1.29 stops |
+| `kerry_park` second, camera 0 | −4.488, 227 | 0.24 stops | 0.77 stops | 2.73 stops |
+
+With these cameras the shader changes a highlight by more than the camera would
+have. The worst case for one stop darker on `kerry_park` is a texel at level
+227: the camera would store 212 and the shader shows 167. For 0.3 stops darker
+it would store 223 and the shader shows 207. The viewer accepts this difference
+and stores the patches as photographed;
+[drafts/colour-model-view.md § Linear light](../drafts/colour-model-view.md#linear-light)
+says what would remove it.
 
 ---
 

@@ -189,10 +189,13 @@ that cannot be read or a file that cannot be written (`Extract`, with the
 other than where the extraction writes it (`SiftPath`), or a worker that
 panicked, which is a bug and is reported rather than left to hang the wait
 (`Panicked`). A frame that fails but is never waited for is no error, since
-whether a worker reached it depends on timing. `ReadSift` is a `.sift` file that cannot be read, or
-whose readings or features break the format's rules, such as a negative
-sharpness or a feature count that disagrees with the metadata, each wrapped as
-the `SiftError::InvalidFormat` a damaged file is. `Pair` is two frames whose
+whether a worker reached it depends on timing. `ReadSift` is a `.sift` file that
+cannot be read, or whose readings or features break the format's rules, such as
+a negative sharpness or a feature count that disagrees with the metadata. Its
+`source` names the file, and its message is the whole message: for a missing
+file `SiftError::IoPath`, for a version 1 file `SiftError::VersionNoLongerRead`,
+and for a damaged file or a broken rule `SiftError::InFile`, which holds the
+path and the error that says what is wrong. `Pair` is two frames whose
 reference images differ in size, or an essential split camera of another size
 than the frames, the two `FramePairError`s the options checks leave
 possible. `Cancelled` is a set cancel flag. No caller input panics

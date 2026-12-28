@@ -690,6 +690,40 @@ def test_draw_sift_features_with_filter(tmp_path):
     assert output_path.exists()
 
 
+def test_a_feature_is_drawn_on_the_pixels_that_cover_it(sample_sift_data, tmp_path):
+    """The centre and the ellipse, a circle of radius 10 here."""
+    feature_tool_metadata, metadata, position, affine_shape, descriptor, thumbnail = (
+        sample_sift_data
+    )
+    position = np.zeros_like(position)
+    position[0] = [50.75, 40.875]
+    affine_shape = np.zeros_like(affine_shape)
+    affine_shape[0] = 10.0 * np.eye(2)
+    sift_path = tmp_path / "one.sift"
+    write_sift(
+        sift_path,
+        {
+            "feature_tool_metadata": feature_tool_metadata,
+            "metadata": metadata,
+            "positions_xy": position,
+            "affine_shapes": affine_shape,
+            "descriptors": descriptor,
+            "thumbnail_y_x_rgb": thumbnail,
+        },
+    )
+    image_path = tmp_path / "black.png"
+    write_image_rgb(image_path, np.zeros((80, 100, 3), dtype=np.uint8))
+    out = tmp_path / "drawn.png"
+    draw_sift_features(image_path, out, feature_indices=[0], sift_path=sift_path)
+    drawn = read_image_rgb(out)
+    # A disc of radius 2 at column 50, row 40, and a ring from 40.75 to 60.75
+    # across and from 30.875 to 50.875 down.
+    for channel, columns, rows in ((0, (48, 52), (38, 42)), (1, (40, 60), (30, 50))):
+        y, x = np.nonzero(drawn[..., channel])
+        assert (x.min(), x.max()) == columns
+        assert (y.min(), y.max()) == rows
+
+
 def test_draw_sift_features_missing_image(tmp_path):
     """draw_sift_features raises FileNotFoundError for missing image."""
     with pytest.raises(FileNotFoundError, match="Image not found"):

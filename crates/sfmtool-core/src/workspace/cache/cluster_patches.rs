@@ -17,9 +17,8 @@ use super::sift_index::{
 };
 use super::{WorkspaceCache, WorkspaceCacheError};
 use crate::bench::{
-    build_cluster_patches, make_and_write_cluster_patches, BuildClusterPatchesError,
-    BuiltClusterPatches, ClusterPatchesKey, FoundClusterPatches, FoundSiftIndex, SiftIndexAbsent,
-    CLUSTER_PATCHES_DIR_NAME,
+    make_and_write_cluster_patches, BuildClusterPatchesError, ClusterPatchesKey,
+    FoundClusterPatches, SiftIndexAbsent, CLUSTER_PATCHES_DIR_NAME,
 };
 use crate::progress::Progress;
 use crate::{progress_status, progress_warn, SfmrReconstruction};
@@ -234,6 +233,7 @@ impl WorkspaceCache {
             let phase = finding.phase(FIND_CLUSTER_PATCHES_PHASE);
             self.read_found(self.look_for_cluster_patches(recon, &phase), &phase)?
         };
+        self.check_feature_tool(recon)?;
         let builds = self.shared.options.build_missing
             && (needs_extraction(recon, progress)
                 || matches!(found, Err(SiftIndexAbsent::NotBuilt)));
@@ -428,32 +428,6 @@ impl WorkspaceCache {
             }
         };
         Ok(found.ok_or(SiftIndexAbsent::NotBuilt))
-    }
-
-    /// Build the workspace's cluster patches of the images of `recon` from
-    /// `index`, the SIFT index of those images, also where they are there
-    /// already. It waits for another build of this cache as
-    /// [`Self::sift_index`] does. `progress` gets the phases of
-    /// [`build_cluster_patches`].
-    ///
-    /// # Errors
-    ///
-    /// [`WorkspaceCacheError::BuildClusterPatches`], another workspace's
-    /// reconstruction, [`WorkspaceCacheError::BuildsNothing`] for a cache that was
-    /// given its photographs, and [`WorkspaceCacheError::Cancelled`].
-    pub fn build_cluster_patches(
-        &self,
-        recon: &SfmrReconstruction,
-        index: &FoundSiftIndex,
-        progress: &Progress<'_>,
-    ) -> Result<BuiltClusterPatches, WorkspaceCacheError> {
-        self.check_workspace(recon)?;
-        if self.shared.supplied.is_some() {
-            return Err(WorkspaceCacheError::BuildsNothing);
-        }
-        let _building = self.shared.sift_indexes.start_building(progress)?;
-        let built = build_cluster_patches(recon, index, &self.shared.photographs, progress)?;
-        Ok(built)
     }
 }
 

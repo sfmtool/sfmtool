@@ -693,7 +693,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           of its Display HUD: which layers are drawn (points, camera images, grid, \
                           points at infinity, the orbit target's indicator), point and \
                           patch sizes, whether patches are drawn in the common colour space \
-                          (patch_colour_correction), the scene scale, Maintain Z-up, the \
+                          (patch_colour_correction) and at the brightness their \
+                          view-direction terms predict from the 3D camera \
+                          (patch_view_direction), the scene scale, Maintain Z-up, the \
                           Advanced sliders, \
                           the Debug overlays (the controls help, the frame rate and whether the \
                           status line shows an agent's actions, show_mcp_status_line), and the \

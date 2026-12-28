@@ -324,8 +324,8 @@ Every `.sift` file is written by one of these, and the rule is checked in each:
 | Writer | Reached from | Reads its settings from | Writes into | Refuses when |
 |--------|--------------|-------------------------|-------------|--------------|
 | `image_files_to_sift_files`, which writes each `.sift` that is missing or older than its image | `sfm sift --extract`, and implicitly `sfm solve`, `sfm match` and `sfm to-colmap-db` | the options and folder its caller passes: the workspace file's, read through `load_workspace_config`; for `sfm to-colmap-db`, the reconstruction's record; with `sfm sift --extract --tool` outside a workspace, the tool's defaults | the recorded `feature_prefix_dir`; with `--tool`, a folder named from the tool's defaults | the tool is `sfmtool-undistort`; the options carry no `image_to_gray`; a `colmap` or `opencv` object differs from its tool's row |
-| `build_sift_files` in `sfmtool-core` | its Python binding and the viewer | the options and folder it is handed; it never reads the workspace file | the folder it is handed | the options carry no `image_to_gray` |
-| the viewer's *Build SIFT Files*, through `build_sift_files` | the scene tree and the wire | the node's `.sfmr` record, not the workspace file, so the files go where the node looks for them | an `sfmtool` record's recorded folder; for a record naming another tool, the `sfmtool` defaults' folder | an `sfmtool` record with no `image_to_gray` ([index-files.md](../gui/index-files.md#building-the-sift-files)) |
+| `build_sift_files` in `sfmtool-core` | its Python binding | the options and folder it is handed; it never reads the workspace file | the folder it is handed | the options carry no `image_to_gray` |
+| the workspace cache, through `build_sift_files`, which writes each `.sift` that is missing | a run that reads the SIFT index or the cluster patches, in the viewer, `sfm xform` or Python | the reconstruction's `.sfmr` record, not the workspace file, so the files go where the reconstruction looks for them | the recorded folder | the record names another tool than `sfmtool`, or carries no `image_to_gray` ([workspace-cache.md](../core/workspace/workspace-cache.md#the-sift-index)) |
 | `sfm undistort` | `sfm undistort` | the input `.sfmr`'s record and the undistorted images | a new folder in its output | never, for version reasons |
 
 Each writer checks only when it has something to write, so with every file up
@@ -397,25 +397,25 @@ The check is made in two places, both in
   loads them gets the refusal with no code of its own: `sfm sift`, every mode
   of `sfm match`, `sfm solve` from images and from a `.matches` file,
   `sfm to-colmap-db` and `sfm match --derive-pairs` from a `.matches` file,
-  `sfm pick-images`, `sfm from-colmap-bin`, and `sfm flow` and `sfm sift --draw`,
-  which find `.sift` files through the settings.
+  `sfm pick-images`, `sfm from-colmap-bin`, and `sfm sift --draw` and, without
+  `--reconstruction`, `sfm flow`, which find `.sift` files through the settings.
 - **`require_version_2_workspace`** refuses a version 1 workspace for a command
   that does such work from a `.sfmr`'s `.sift` files, which it finds through
   the `.sfmr`'s own record rather than the workspace's settings. Each calls it
   before any work: `sfm densify`, `sfm merge`, whose save reads image readings
-  from them, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
-  `sfm embed-patches`; `sfm epipolar`, in both its modes, `sfm heatmap`,
-  `sfm inspect --strips`, `sfm xform` and `sfm align` for a `sift_files` input,
-  `sfm xform` whatever its steps, since several steps and the save read its
-  `.sift` files; `sfm xform` also for a `sift_files` `--align-to` reference,
-  whose `.sift` files it reads for the keypoints when the reference carries no
-  inline keypoints; `sfm align` with either method, since it transforms and
-  saves the reconstructions as `sfm xform` does; and `sfm compare` for a
-  `sift_files` input when it draws `--strips` or matches points by coordinate,
-  which it does with `--by-coordinate` and by default when the inputs share no
-  `.sift` file. It makes that choice before any work; matching by feature
-  index, its default when the inputs share their `.sift` files, reads none of
-  them.
+  from them, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort`,
+  `sfm embed-patches` and `sfm flow --reconstruction`; `sfm epipolar`, in both
+  its modes, `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and `sfm align`
+  for a `sift_files` input, `sfm xform` whatever its steps, since several steps
+  and the save read its `.sift` files; `sfm xform` also for a `sift_files`
+  `--align-to` reference, whose `.sift` files it reads for the keypoints when
+  the reference carries no inline keypoints; `sfm align` with either method,
+  since it transforms and saves the reconstructions as `sfm xform` does; and
+  `sfm compare` for a `sift_files` input when it draws `--strips` or matches
+  points by coordinate, which it does with `--by-coordinate` and by default
+  when the inputs share no `.sift` file. It makes that choice before any work;
+  matching by feature index, its default when the inputs share their `.sift`
+  files, reads none of them.
 
 The commands that open the files they are given and write them out or report
 on them work in a version 1 workspace: `sfm inspect` of a `.sfmr`, `.matches`
@@ -772,6 +772,9 @@ Different commands discover the workspace in different ways depending on their i
 
 - **`sfm solve`**: Finds the workspace from the common parent of the image directories being
   solved. The workspace provides feature tool settings needed to locate `.sift` files.
+
+- **`sfm flow`**: Finds the workspace of each of its two images, and fails unless both are in
+  the same one. With `--reconstruction` it uses the `.sfmr` file's workspace instead.
 
 - **Commands that take `.sfmr` files** (e.g., `sfm inspect`, `sfm xform`, the GUI viewer):
   Resolve the workspace from metadata embedded in the `.sfmr` file itself (see next section).

@@ -1238,7 +1238,7 @@ fn the_sift_files_are_read_into_both_columns_and_counted() {
 }
 
 #[test]
-fn a_missing_sift_file_is_named_and_refused() {
+fn a_missing_or_damaged_sift_file_is_named_once_and_refused() {
     let dir = tempfile::tempdir().expect("a directory");
     let (mut paths, ..) = sift_files(dir.path(), &[1, 1]);
     let missing = dir.path().join("missing.sift");
@@ -1250,10 +1250,13 @@ fn a_missing_sift_file_is_named_and_refused() {
             if source.kind() == std::io::ErrorKind::NotFound),
         "{error:?}"
     );
-    assert_eq!(
-        error.to_string(),
-        format!("{}: {}", missing.display(), error.source)
-    );
+    let name = missing.display().to_string();
+    assert_eq!(error.to_string().matches(&name).count(), 1, "{error}");
+
+    std::fs::write(&missing, b"not a zip archive").expect("the file is written");
+    let error = read_sift_files(&paths, &Progress::none()).expect_err("one is damaged");
+    assert_eq!(error.path, missing);
+    assert_eq!(error.to_string().matches(&name).count(), 1, "{error}");
 }
 
 #[test]

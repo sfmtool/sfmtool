@@ -16,10 +16,9 @@
 //! that reads the clusters gets them from the workspace cache, which keeps the last
 //! file in memory and builds what is missing first
 //! ([`WorkspaceCache::cluster_patches`](sfmtool_core::workspace::cache::WorkspaceCache::cluster_patches)):
-//! *Create Track Here*, *Find Nearby Tracks* and *Resect Image*. The index-files
-//! build makes the file too ([`crate::index_files`]).
+//! *Create Track Here*, *Find Nearby Tracks* and *Resect Image*.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use sfmtool_core::bench::CLUSTER_PATCHES_DIR_NAME;
 use sfmtool_core::workspace::cache::ClusterPatchesLook;
@@ -146,19 +145,10 @@ impl AppState {
     /// Look for `id`'s cluster patches again and hold what is there
     /// ([`Self::look_for_index_files`]). It builds nothing, and says nothing when
     /// there is no file.
-    pub(crate) fn look_for_cluster_patches(&mut self, id: ReconId) {
-        self.look_and_hold_cluster_patches(id, None);
-    }
-
-    /// [`Self::look_for_cluster_patches`] after a task whose own row says that it
-    /// wrote the file at `written`: that one gets no row that says it was found.
-    pub(crate) fn look_for_written_cluster_patches(&mut self, id: ReconId, written: &Path) {
-        self.look_and_hold_cluster_patches(id, Some(written));
-    }
-
+    ///
     /// The look runs on the threads of [`on_look_threads`], so the GUI thread can
     /// make it while a task keeps the global rayon pool busy.
-    fn look_and_hold_cluster_patches(&mut self, id: ReconId, written: Option<&Path>) {
+    pub(crate) fn look_for_cluster_patches(&mut self, id: ReconId) {
         let Some(node) = self.node(id) else {
             return;
         };
@@ -173,7 +163,7 @@ impl AppState {
         let held = last.and_then(|last| last.found.as_ref().ok()?.as_ref());
         let found = (slot.found.as_ref().ok())
             .and_then(Option::as_ref)
-            .filter(|file| held != Some(*file) && written != Some(file.path.as_path()))
+            .filter(|file| held != Some(*file))
             .map(|file| {
                 format!(
                     "Found the cluster patches of {}: {} with {} clusters",

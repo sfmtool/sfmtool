@@ -5138,147 +5138,107 @@ fn the_index_files_rows_say_none_when_the_features_changed() {
     }
 }
 
-/// The menus and the tooltips that go by a node's index files look for them as
-/// they open: a `.sift` file put back is not seen by a frame, and is seen by
-/// each of these. A frame that goes on showing one does not look again.
+/// A tooltip that names a node's index file looks for it as it opens: a `.sift`
+/// file put back is not seen by a frame, and is seen by it. A frame that goes on
+/// showing it does not look again.
 #[test]
-fn a_menu_or_a_tooltip_that_opens_looks_for_the_index_files() {
+fn a_tooltip_that_opens_looks_for_the_index_files() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
     let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
     let aside = sift.with_extension("aside");
-    for (row, tooltip) in [
-        ("node_label", false),
-        ("index_files_row", false),
-        ("sift_index", false),
-        ("cluster_patches", false),
-        ("sift_index", true),
-    ] {
-        let (mut panel, ctx) = settled(&mut state);
-        std::fs::rename(&sift, &aside).unwrap();
-        state.look_for_index_files(id);
-        std::fs::rename(&aside, &sift).unwrap();
-        run_frame(&mut panel, &ctx, &mut state, Vec::new());
-        assert_eq!(state.sift_index_state(id), IndexFileState::None, "{row}");
-        if tooltip {
-            let name = on_the_index_label(&panel, id);
-            hover_texts_at(&mut panel, &ctx, &mut state, name);
-        } else {
-            open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
-        }
-        let now = state.sift_index_state(id);
-        assert_eq!(now, IndexFileState::Current, "{row}, tooltip {tooltip}");
-
-        // The frames that go on showing it do not look again, also while the
-        // pointer moves on the row.
-        std::fs::rename(&sift, &aside).unwrap();
-        for step in 0..3 {
-            let events = match tooltip {
-                true => {
-                    let at = on_the_index_label(&panel, id) + egui::vec2(step as f32, 0.0);
-                    vec![egui::Event::PointerMoved(at)]
-                }
-                false => Vec::new(),
-            };
-            run_frame(&mut panel, &ctx, &mut state, events);
-            let up = match tooltip {
-                true => panel.index_tooltip == Some(id),
-                false => egui::Popup::is_any_open(&ctx),
-            };
-            assert!(up, "{row}, tooltip {tooltip}: it closed");
-        }
-        std::fs::rename(&aside, &sift).unwrap();
-        let now = state.sift_index_state(id);
-        assert_eq!(
-            now,
-            IndexFileState::Current,
-            "{row}, tooltip {tooltip}: a second look"
-        );
-    }
-}
-
-/// The menus of the group row and of its two files' rows carry the builds,
-/// reading *Rebuild* once there are files, and nothing that opens or closes a
-/// file, since each is found.
-#[test]
-fn the_index_files_rows_offer_the_builds_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = indexed(dir.path());
-    for row in ["index_files_row", "sift_index", "cluster_patches"] {
-        // A panel of its own, so that no menu is open over the row.
-        let (mut panel, ctx) = settled(&mut state);
-        open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
-        let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-        let has = |entry: &str| texts.iter().any(|t| t == entry);
-        assert!(
-            has(crate::index_files::REBUILD_INDEX_FILES),
-            "{row}: {texts:?}"
-        );
-        assert!(!has("Open..."), "{row}: {texts:?}");
-        assert!(
-            !texts.iter().any(|t| t.starts_with("Close")),
-            "{row}: {texts:?}"
-        );
-    }
-}
-
-/// On a node with neither file the same entry reads *Build*, and choosing it
-/// asks the dock for one.
-#[test]
-fn the_sift_index_row_s_menu_builds_the_first_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = crate::sift_index::tests::state_in(dir.path());
-    crate::sift_index::tests::with_sift_files(&state, id, [900.0, 500.0]);
     let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "sift_index"));
-    let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == crate::index_files::BUILD_INDEX_FILES),
-        "the build entry is not in the row's menu: {texts:?}"
-    );
-    // Drawn once more at the width the click runs at: the long `.sift`
-    // build entry widens the menu, which moves with the panel's width.
+    std::fs::rename(&sift, &aside).unwrap();
+    state.look_for_index_files(id);
+    std::fs::rename(&aside, &sift).unwrap();
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "build_index_files"),
-    );
-    assert_eq!(response.build_index_files, Some(id));
+    assert_eq!(state.sift_index_state(id), IndexFileState::None);
+    let name = on_the_index_label(&panel, id);
+    hover_texts_at(&mut panel, &ctx, &mut state, name);
+    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
+
+    // The frames that go on showing it do not look again, also while the
+    // pointer moves on the row.
+    std::fs::rename(&sift, &aside).unwrap();
+    for step in 0..3 {
+        let at = on_the_index_label(&panel, id) + egui::vec2(step as f32, 0.0);
+        run_frame(
+            &mut panel,
+            &ctx,
+            &mut state,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        assert_eq!(panel.index_tooltip, Some(id), "it closed");
+    }
+    std::fs::rename(&aside, &sift).unwrap();
+    let now = state.sift_index_state(id);
+    assert_eq!(now, IndexFileState::Current, "a second look");
 }
 
-/// The reconstruction row's own menu carries the build too, above *Convert to
-/// Embedded Patches*: it is where a person looks first.
+/// A right-click on the group row or on either file's row opens no menu, with
+/// both files there and with neither: a step builds what it reads, and nobody
+/// opens or closes a file.
 #[test]
-fn the_reconstruction_row_s_menu_offers_the_build_above_the_conversion() {
+fn the_index_files_rows_open_no_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    let (built, id) = indexed(dir.path());
+    let other = tempfile::tempdir().unwrap();
+    let (unbuilt, other_id) = crate::sift_index::tests::state_in(other.path());
+    for (mut state, id) in [(built, id), (unbuilt, other_id)] {
+        for row in ["index_files_row", "sift_index", "cluster_patches"] {
+            // A panel of its own, so that no menu is open over the row.
+            let (mut panel, ctx) = settled(&mut state);
+            open_context_menu(&mut panel, &ctx, &mut state, row_id(id, row));
+            assert!(!egui::Popup::is_any_open(&ctx), "{row}");
+        }
+        // The reconstruction's own row has one, so the click does reach a row.
+        let (mut panel, ctx) = settled(&mut state);
+        open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+        assert!(egui::Popup::is_any_open(&ctx), "test setup");
+    }
+}
+
+/// The reconstruction row's menu offers the switch of the SIFT extraction, above
+/// *Convert to Embedded Patches*, on a node that records another feature tool,
+/// and choosing it asks the dock for one. A node that records `sfmtool` has no
+/// such entry.
+#[test]
+fn the_reconstruction_row_s_menu_offers_the_switch_only_where_another_tool_is_recorded() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = crate::sift_index::tests::state_in(dir.path());
-    crate::sift_index::tests::with_sift_files(&state, id, [900.0, 500.0]);
+    let entry = row_id(id, "switch_sift_extraction");
     let (mut panel, ctx) = settled(&mut state);
-
     open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
-    let build = panel
-        .hit_rect(row_id(id, "build_index_files"))
-        .expect("the build entry was not drawn on the reconstruction row's menu");
+    let switch = panel.hit_rect(entry).expect("the switch was not drawn");
     let convert = panel
         .hit_rect(row_id(id, "to_embedded_patches"))
-        .expect("the conversion entry was not drawn");
-    assert!(
-        build.min.y < convert.min.y,
-        "the build sits below the conversion: {build:?} against {convert:?}"
-    );
+        .expect("the conversion was not drawn");
+    assert!(switch.min.y < convert.min.y, "{switch:?} {convert:?}");
+    let response = click(&mut panel, &ctx, &mut state, entry);
+    assert_eq!(response.switch_sift_extraction, Some(id));
 
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "build_index_files"),
-    );
-    assert_eq!(response.build_index_files, Some(id));
+    let contents = &mut state.scene[0].recon_mut().metadata.workspace.contents;
+    contents.feature_tool = "sfmtool".into();
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    assert!(egui::Popup::is_any_open(&ctx), "test setup");
+    assert_eq!(panel.hit_rect(entry), None);
+}
+
+/// On a node whose observations are feature indexes the entry is drawn greyed,
+/// since the switch would leave them naming other features, and a click on it
+/// asks for nothing.
+#[test]
+fn the_switch_is_greyed_on_a_node_of_feature_indexes() {
+    let mut state = AppState::new();
+    let demo = SceneNode::demo(sfmtool_core::SfmrReconstruction::demo(12));
+    let id = state.append_node(demo);
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    let entry = row_id(id, "switch_sift_extraction");
+    assert!(panel.hit_rect(entry).is_some(), "the entry was not drawn");
+    let response = click(&mut panel, &ctx, &mut state, entry);
+    assert_eq!(response.switch_sift_extraction, None);
 }
 
 /// A point over the row's `SIFT Index` label rather than over its status text.
@@ -5290,21 +5250,6 @@ fn on_the_index_label(panel: &SceneGraphPanel, id: crate::scene::ReconId) -> egu
         .hit_rect(row_id(id, "sift_index"))
         .expect("the SIFT Index row was not drawn");
     egui::pos2(row.left() + 12.0, row.center().y)
-}
-
-/// The menu opens on the row's name, not only on the status text beside it.
-#[test]
-fn the_sift_index_row_s_menu_opens_on_its_name() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = indexed(dir.path());
-    let (mut panel, ctx) = settled(&mut state);
-
-    let on_the_name = on_the_index_label(&panel, id);
-    right_click_at(&mut panel, &ctx, &mut state, on_the_name);
-    assert!(
-        panel.hit_rect(row_id(id, "build_index_files")).is_some(),
-        "right-clicking the row's name opened no menu"
-    );
 }
 
 /// Hovering the name says which `.kdf` it is and how much is in it, over
@@ -5330,10 +5275,10 @@ fn hovering_the_sift_index_row_names_the_file_and_counts_it() {
     );
 }
 
-/// With no index there, the hover says so and then says where a build would
-/// put one: a bare path would read as a file that is sitting there.
+/// With no index there, the hover says so and then says where the first step
+/// that needs one builds it: a bare path would read as a file that is sitting there.
 #[test]
-fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
+fn hovering_a_node_with_no_index_says_where_one_is_built() {
     let mut state = shared_shoot(1);
     let id = state.scene[0].id;
     let dir = tempfile::tempdir().unwrap();
@@ -5345,7 +5290,7 @@ fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
     let on_the_name = on_the_index_label(&panel, id);
     let hovered = hover_texts_at(&mut panel, &ctx, &mut state, on_the_name);
     let expected = format!(
-        "No SIFT index file is there.\nA build writes one in {}",
+        "No SIFT index file is there.\nThe first step that needs one builds it in {}",
         directory.display()
     );
     assert!(
@@ -5354,7 +5299,7 @@ fn hovering_a_node_with_no_index_says_where_a_build_would_write() {
     );
 }
 
-/// A node with no workspace directory has nowhere for a build to write, so the
+/// A node with no workspace directory has nowhere to build one, so the
 /// hover names no directory.
 #[test]
 fn hovering_a_node_with_no_workspace_names_no_directory() {
@@ -5371,37 +5316,6 @@ fn hovering_a_node_with_no_workspace_names_no_directory() {
     assert!(
         hovered.contains(&expected),
         "{expected:?} was not the tooltip: {hovered:?}"
-    );
-}
-
-/// A node with no `.sift` file gives a build nothing to index, so the menus
-/// grey the entry and say so rather than offering a build that would fail.
-#[test]
-fn the_build_entry_of_a_node_with_no_sift_file_is_greyed_with_why() {
-    let mut state = AppState::new();
-    state.append_node(SceneNode::demo(
-        crate::state::edits::tests::projected_embedded_demo(12),
-    ));
-    let id = state.scene[0].id;
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "sift_index"));
-    let response = click(
-        &mut panel,
-        &ctx,
-        &mut state,
-        row_id(id, "build_index_files"),
-    );
-    assert_eq!(
-        response.build_index_files, None,
-        "the entry was live on a node with nothing to index"
-    );
-    let why = state
-        .build_index_files_refusal(id)
-        .expect("nothing to index");
-    assert!(
-        why.starts_with("No .sift file of demo could be found"),
-        "{why}"
     );
 }
 
@@ -5469,36 +5383,6 @@ fn a_proposal_greys_the_other_cameras_entry_and_the_nodes_edits() {
         response.retriangulate_all_points, None,
         "a node with a proposal open offered another edit"
     );
-}
-
-/// On a node with no `.sift` file the group row's menu offers the `.sift`
-/// build directly above the index-files build it makes possible, named for
-/// the switch of the fixture's feature tool, and choosing it asks the dock for
-/// one.
-#[test]
-fn the_sift_files_build_sits_above_the_index_files_build() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = crate::sift_index::tests::state_in(dir.path());
-    let (mut panel, ctx) = settled(&mut state);
-
-    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "index_files_row"));
-    let texts = painted_at_width(&mut panel, &ctx, &mut state, INDEX_ROW_WIDTH);
-    let at = |entry: &str| {
-        texts
-            .iter()
-            .position(|t| t == entry)
-            .unwrap_or_else(|| panic!("{entry} is not in the group row's menu: {texts:?}"))
-    };
-    assert_eq!(
-        at(crate::sift_files::SWITCH_AND_BUILD_SIFT_FILES) + 1,
-        at(crate::index_files::BUILD_INDEX_FILES),
-        "{texts:?}"
-    );
-    // Drawn once more at the width the click runs at, so the long entry is
-    // where the click aims.
-    run_frame(&mut panel, &ctx, &mut state, Vec::new());
-    let response = click(&mut panel, &ctx, &mut state, row_id(id, "build_sift_files"));
-    assert_eq!(response.build_sift_files, Some(id));
 }
 
 // ── Measurements ────────────────────────────────────────────────────────

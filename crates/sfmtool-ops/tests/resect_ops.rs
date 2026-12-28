@@ -16,7 +16,7 @@ use sfmtool_core::camera::{PhotographCache, PhotographCacheOptions};
 use sfmtool_core::geometry::{
     resect_image_in_place, ResectImageOptions, ResectImageReport, ResectSource,
 };
-use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
+use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
     registry, DynRun, ObjectValue, Op, OpContext, OpError, OutputValue, ReconstructionOutput,
@@ -232,12 +232,18 @@ fn a_run_without_cluster_patches_fails() {
     let edited = EditedReconstruction::new(Arc::new(recon));
     let (answer, phases) = run(&edited, &cache(dir.path(), true), None);
     let error = answer.expect_err("none can be built");
-    assert_eq!(
-        error,
-        OpError::NoClusterPatches(SiftIndexAbsent::NoFeatures)
-    );
+    assert_eq!(error, features_of_colmap());
     assert_eq!(phases, find);
     assert!(built(dir.path()).is_empty());
+}
+
+/// Why a run fails that needs the features of a reconstruction that records
+/// `colmap` and has no `.sift` file.
+fn features_of_colmap() -> OpError {
+    OpError::WorkspaceCache(WorkspaceCacheError::FeaturesOfAnotherTool {
+        tool: "colmap".into(),
+        observations_index_them: false,
+    })
 }
 
 /// What the run refuses by its params and its input, the check refuses, before

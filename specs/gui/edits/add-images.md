@@ -30,10 +30,9 @@ families). It is the first step of
 
 `Add Images...` is an entry of the **reconstruction row's context menu** in
 the Scene tree (G3 of [../interaction-rules.md](../interaction-rules.md)),
-directly under `Prune Covered Observations...` and above `Build SIFT Files`, the
-step that follows it: an added image has no `.sift` file until that entry
-builds one. *Sort Images by Name* is the one entry between them. It acts on
-the node the menu was opened on, not on the selection.
+directly under `Prune Covered Observations...` and above `Sort Images by Name`. An added
+image has no `.sift` file until a step that reads the SIFT index extracts it. The entry
+acts on the node the menu was opened on, not on the selection.
 Over MCP the same step is `add_camera_images`, and the dialog's list is
 `list_camera_image_candidates` ([../mcp-server.md](../mcp-server.md)).
 

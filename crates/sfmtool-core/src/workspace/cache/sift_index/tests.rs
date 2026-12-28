@@ -11,7 +11,7 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use tempfile::TempDir;
 
-use super::super::WorkspaceCacheOptions;
+use super::super::{WorkspaceCacheOptions, SWITCH_SIFT_EXTRACTION};
 use super::*;
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{GetError, PhotographCache, PhotographCacheOptions, TiledPhotograph};
@@ -448,7 +448,9 @@ fn a_request_that_waits_can_be_cancelled_and_a_look_does_not_wait() {
 }
 
 /// A reconstruction whose features this library cannot extract gets the index of
-/// the `.sift` files it has, and a warning says what was left out and why.
+/// the `.sift` files it has, and a warning says what was left out and why. With no
+/// file at all, one that records another tool fails both requests, naming the tool
+/// and what a person can do, unless the cache builds nothing.
 #[test]
 fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
     let (_dir, sfmtool) = scene(2);
@@ -466,12 +468,41 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
     wrong["octave_layers"] = "three".into();
     let wrong = with("sfmtool", wrong);
     let undistort = with("sfmtool-undistort", sift_options);
-    for (recon, says) in [
-        (&colmap, "sfm sift --extract"),
-        (&old, "version 1 settings"),
-        (&wrong, "octave_layers"),
-        (&undistort, "'sfmtool-undistort'"),
+    let error = |tool: &str, observations_index_them| WorkspaceCacheError::FeaturesOfAnotherTool {
+        tool: tool.into(),
+        observations_index_them,
+    };
+    // The switch is refused where the observations are feature indexes, so the
+    // sentence names it only where they are not. Only the tools `sfm sift
+    // --extract` runs are extracted with it.
+    let extract = ". Extract them with that tool, as `sfm sift --extract` does in a workspace \
+                   that names it";
+    let undistort_again = ". Run `sfm undistort` again to write them";
+    for (tool, remake, or_use) in [
+        ("colmap", extract, ", or use"),
+        ("opencv", extract, ", or use"),
+        ("sfmtool-undistort", undistort_again, ", or use"),
+        ("none", "", ". Use"),
     ] {
+        let start = format!(
+            "no image has a .sift file of the feature tool '{tool}', which the reconstruction \
+             records, and only sfmtool's features are extracted here{remake}"
+        );
+        assert_eq!(error(tool, true).to_string(), start);
+        let with_switch = format!("{start}{or_use} {SWITCH_SIFT_EXTRACTION} in SfM Explorer");
+        assert_eq!(error(tool, false).to_string(), with_switch);
+    }
+    // The observations of these are feature indexes.
+    for (recon, tool) in [(&colmap, "colmap"), (&undistort, "sfmtool-undistort")] {
+        let error = error(tool, true);
+        let (cache, none) = (cache_of(recon), Progress::none());
+        assert_eq!(failure(cache.sift_index(recon, &none)), error);
+        assert_eq!(cache.cluster_patches(recon, &none).err(), Some(error));
+        assert!(!cache.would_build_sift_index(recon, &none));
+        assert!(!cache.would_build_cluster_patches(recon, &none));
+        assert!(written(recon).is_empty());
+    }
+    for (recon, says) in [(&old, "version 1 settings"), (&wrong, "octave_layers")] {
         let (answer, reported) = request(&cache_of(recon), recon);
         assert_eq!(absent(answer), SiftIndexAbsent::NoFeatures);
         let [warning] = &reported.warnings[..] else {
@@ -495,6 +526,7 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
     assert_eq!((source.rows.row(0), source.rows.row(1)), (None, Some(0)));
     assert!(source.keypoints[0].is_empty() && !source.keypoints[1].is_empty());
     assert!(reported.warnings[0].contains("the 1 of 2 images"));
+    assert!(reported.warnings[0].contains("`sfm sift --extract`"));
     assert!(!colmap.sift_path_for_image(0).exists());
 }
 
@@ -589,11 +621,11 @@ fn a_look_follows_the_files_and_opens_each_index_once() {
     let first = forest(found.clone());
     assert!(Arc::ptr_eq(&built, &first));
 
-    let rebuilt = cache.build_sift_index(&recon, &Progress::none()).unwrap();
+    crate::bench::build_sift_index(&recon, &Progress::none()).unwrap();
     assert!(found.index_moved());
     let second = forest(look());
     assert!(!Arc::ptr_eq(&first, &second));
-    assert!(Arc::ptr_eq(&second, &rebuilt.forest));
+    assert!(Arc::ptr_eq(&second, &forest(look())));
 
     // Other features in one file: there is no index of them yet.
     let (from, to) = (recon.sift_path_for_image(0), recon.sift_path_for_image(1));
@@ -685,7 +717,5 @@ fn a_cache_of_supplied_photographs_builds_nothing_and_finds_what_is_there() {
     let built = written(&recon);
     let (answer, _) = request(&supplied(), &recon);
     assert!(answer.unwrap().is_ok(), "the index that is there is found");
-    let refused = supplied().build_sift_index(&recon, &Progress::none());
-    assert!(matches!(refused, Err(WorkspaceCacheError::BuildsNothing)));
     assert_eq!(written(&recon), built);
 }

@@ -54,12 +54,21 @@ impl<'p, 'a> EntryCount<'p, 'a> {
     }
 }
 
-fn open_file(path: &Path) -> Result<std::fs::File, SiftError> {
-    std::fs::File::open(path).map_err(|e| SiftError::IoPath {
+/// Open the archive at `path` and run `read` on it. An error of either names
+/// the file ([`SiftError::in_file`]).
+pub(crate) fn with_archive<T>(
+    path: &Path,
+    read: impl FnOnce(&mut ZipArchive<std::fs::File>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let file = std::fs::File::open(path).map_err(|e| SiftError::IoPath {
         operation: "Failed to open file",
         path: path.to_path_buf(),
         source: e,
-    })
+    })?;
+    ZipArchive::new(file)
+        .map_err(SiftError::from)
+        .and_then(|mut archive| read(&mut archive))
+        .map_err(|e| e.in_file(path))
 }
 
 /// Refuse a `metadata.version` this build does not read: one below
@@ -106,7 +115,8 @@ pub(crate) fn parse_metadata(
 /// then checked with the rules [`crate::validate_sift_data`] applies to them
 /// (`feature_options.image_to_gray` present and valid, the readings finite and
 /// not negative where they must not be), so every reader refuses a file that
-/// breaks them with [`SiftError::InvalidMetadata`].
+/// breaks them with [`SiftError::InvalidMetadata`], in the
+/// [`SiftError::InFile`] that names the file.
 fn read_checked_metadata<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     path: &Path,
@@ -142,9 +152,9 @@ fn read_metadata<R: Read + Seek>(
 /// # Ok::<(), sfmtool_sift_format::SiftError>(())
 /// ```
 pub fn read_sift(path: &Path, progress: &Progress<'_>) -> Result<SiftData, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    read_sift_from_archive(&mut archive, path, None, progress)
+    with_archive(path, |archive| {
+        read_sift_from_archive(archive, path, None, progress)
+    })
 }
 
 /// Read the first `count` features from a `.sift` file.
@@ -158,9 +168,9 @@ pub fn read_sift_partial(
     count: usize,
     progress: &Progress<'_>,
 ) -> Result<SiftData, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    read_sift_from_archive(&mut archive, path, Some(count), progress)
+    with_archive(path, |archive| {
+        read_sift_from_archive(archive, path, Some(count), progress)
+    })
 }
 
 /// Read every feature of a `.sift` file, and nothing else.
@@ -174,43 +184,42 @@ pub fn read_sift_partial(
 /// Counts the six entries it reads in `progress`, and stops between two of
 /// them with [`SiftError::Cancelled`] when `progress` is cancelled.
 pub fn read_sift_features(path: &Path, progress: &Progress<'_>) -> Result<SiftFeatures, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let mut entries = EntryCount::new(progress, 6);
+    with_archive(path, |archive| {
+        let mut entries = EntryCount::new(progress, 6);
 
-    let metadata = entries.step(2, || read_metadata(&mut archive, path))?;
-    let content_hash: SiftContentHash = entries.step(1, || {
-        Ok(read_json_entry(&mut archive, "content_hash.json.zst")?)
-    })?;
-    let total = metadata.feature_count as usize;
+        let metadata = entries.step(2, || read_metadata(archive, path))?;
+        let content_hash: SiftContentHash =
+            entries.step(1, || Ok(read_json_entry(archive, "content_hash.json.zst")?))?;
+        let total = metadata.feature_count as usize;
 
-    let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
-        Ok(read_binary_array(
-            &mut archive,
-            &positions_entry_name(total),
-            total,
-        )?)
-    })?;
-    let affine_shapes: Vec<[[f32; 2]; 2]> = entries.step(1, || {
-        Ok(read_binary_array(
-            &mut archive,
-            &affine_shapes_entry_name(total),
-            total,
-        )?)
-    })?;
-    let descriptors: Vec<u8> = entries.step(1, || {
-        Ok(read_binary_array(
-            &mut archive,
-            &descriptors_entry_name(total),
-            total * DESCRIPTOR_DIM,
-        )?)
-    })?;
+        let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
+            Ok(read_binary_array(
+                archive,
+                &positions_entry_name(total),
+                total,
+            )?)
+        })?;
+        let affine_shapes: Vec<[[f32; 2]; 2]> = entries.step(1, || {
+            Ok(read_binary_array(
+                archive,
+                &affine_shapes_entry_name(total),
+                total,
+            )?)
+        })?;
+        let descriptors: Vec<u8> = entries.step(1, || {
+            Ok(read_binary_array(
+                archive,
+                &descriptors_entry_name(total),
+                total * DESCRIPTOR_DIM,
+            )?)
+        })?;
 
-    Ok(SiftFeatures {
-        content_hash,
-        positions_xy,
-        affine_shapes,
-        descriptors,
+        Ok(SiftFeatures {
+            content_hash,
+            positions_xy,
+            affine_shapes,
+            descriptors,
+        })
     })
 }
 
@@ -238,28 +247,28 @@ pub fn read_sift_positions_descriptors(
     path: &Path,
     progress: &Progress<'_>,
 ) -> Result<SiftPositionsDescriptors, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let mut entries = EntryCount::new(progress, 4);
+    with_archive(path, |archive| {
+        let mut entries = EntryCount::new(progress, 4);
 
-    let metadata = entries.step(2, || read_metadata(&mut archive, path))?;
-    let total = metadata.feature_count as usize;
+        let metadata = entries.step(2, || read_metadata(archive, path))?;
+        let total = metadata.feature_count as usize;
 
-    let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
-        Ok(read_binary_array(
-            &mut archive,
-            &positions_entry_name(total),
-            total,
-        )?)
-    })?;
-    let descriptors: Vec<u8> = entries.step(1, || {
-        Ok(read_binary_array(
-            &mut archive,
-            &descriptors_entry_name(total),
-            total * DESCRIPTOR_DIM,
-        )?)
-    })?;
-    Ok((positions_xy, descriptors))
+        let positions_xy: Vec<[f32; 2]> = entries.step(1, || {
+            Ok(read_binary_array(
+                archive,
+                &positions_entry_name(total),
+                total,
+            )?)
+        })?;
+        let descriptors: Vec<u8> = entries.step(1, || {
+            Ok(read_binary_array(
+                archive,
+                &descriptors_entry_name(total),
+                total * DESCRIPTOR_DIM,
+            )?)
+        })?;
+        Ok((positions_xy, descriptors))
+    })
 }
 
 /// Read only feature positions from a `.sift` file.
@@ -268,21 +277,20 @@ pub fn read_sift_positions_descriptors(
 /// binary entry — skips descriptors, affine shapes, and thumbnail.
 /// If `count` exceeds `feature_count`, returns all features.
 pub fn read_sift_positions(path: &Path, count: usize) -> Result<Vec<[f32; 2]>, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
+    with_archive(path, |archive| {
+        let metadata = read_metadata(archive, path)?;
+        let total = metadata.feature_count as usize;
+        let read_count = count.min(total);
 
-    let metadata = read_metadata(&mut archive, path)?;
-    let total = metadata.feature_count as usize;
-    let read_count = count.min(total);
+        let positions =
+            read_partial_f32_array(archive, &positions_entry_name(total), read_count, 2)?;
 
-    let positions =
-        read_partial_f32_array(&mut archive, &positions_entry_name(total), read_count, 2)?;
-
-    let mut result = Vec::with_capacity(read_count);
-    for i in 0..positions.nrows() {
-        result.push([positions[[i, 0]], positions[[i, 1]]]);
-    }
-    Ok(result)
+        let mut result = Vec::with_capacity(read_count);
+        for i in 0..positions.nrows() {
+            result.push([positions[[i, 0]], positions[[i, 1]]]);
+        }
+        Ok(result)
+    })
 }
 
 /// One image's keypoint columns: centers and 2x2 affine shapes, one entry each
@@ -297,36 +305,31 @@ pub type SiftKeypoints = (Vec<[f32; 2]>, Vec<[[f32; 2]; 2]>);
 /// image's features are, and only afterwards which few of them it needs, never
 /// decompresses it. If `count` exceeds `feature_count`, returns all features.
 pub fn read_sift_keypoints(path: &Path, count: usize) -> Result<SiftKeypoints, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
+    with_archive(path, |archive| {
+        let metadata = read_metadata(archive, path)?;
+        let total = metadata.feature_count as usize;
+        let read_count = count.min(total);
 
-    let metadata = read_metadata(&mut archive, path)?;
-    let total = metadata.feature_count as usize;
-    let read_count = count.min(total);
+        let positions =
+            read_partial_f32_array(archive, &positions_entry_name(total), read_count, 2)?;
+        let shapes =
+            read_partial_f32_array(archive, &affine_shapes_entry_name(total), read_count, 4)?;
 
-    let positions =
-        read_partial_f32_array(&mut archive, &positions_entry_name(total), read_count, 2)?;
-    let shapes = read_partial_f32_array(
-        &mut archive,
-        &affine_shapes_entry_name(total),
-        read_count,
-        4,
-    )?;
-
-    // A truncated entry yields fewer whole rows than asked for. The two columns
-    // describe the same features, so the pair stops at the shorter of them
-    // rather than pairing row i of one with row i of a longer other.
-    let rows = positions.nrows().min(shapes.nrows());
-    let mut centers = Vec::with_capacity(rows);
-    let mut affine = Vec::with_capacity(rows);
-    for i in 0..rows {
-        centers.push([positions[[i, 0]], positions[[i, 1]]]);
-        affine.push([
-            [shapes[[i, 0]], shapes[[i, 1]]],
-            [shapes[[i, 2]], shapes[[i, 3]]],
-        ]);
-    }
-    Ok((centers, affine))
+        // A truncated entry yields fewer whole rows than asked for. The two columns
+        // describe the same features, so the pair stops at the shorter of them
+        // rather than pairing row i of one with row i of a longer other.
+        let rows = positions.nrows().min(shapes.nrows());
+        let mut centers = Vec::with_capacity(rows);
+        let mut affine = Vec::with_capacity(rows);
+        for i in 0..rows {
+            centers.push([positions[[i, 0]], positions[[i, 1]]]);
+            affine.push([
+                [shapes[[i, 0]], shapes[[i, 1]]],
+                [shapes[[i, 2]], shapes[[i, 3]]],
+            ]);
+        }
+        Ok((centers, affine))
+    })
 }
 
 /// One image's thumbnail, with the metadata and content hashes that say which
@@ -343,32 +346,30 @@ pub type SiftThumbnail = (SiftMetadata, SiftContentHash, Array3<u8>);
 /// matches against a reconstruction's record of the file; checking them against
 /// the bytes is [`crate::verify_sift`]'s job.
 pub fn read_sift_thumbnail(path: &Path) -> Result<SiftThumbnail, SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-
-    let metadata = read_metadata(&mut archive, path)?;
-    let content_hash: SiftContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
-    let pixels: Vec<u8> = read_binary_array(
-        &mut archive,
-        &thumbnail_entry_name(),
-        THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3,
-    )?;
-    let thumbnail = Array3::from_shape_vec((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), pixels)
-        .map_err(|e| SiftError::ShapeMismatch(format!("thumbnail_y_x_rgb reshape: {e}")))?;
-    Ok((metadata, content_hash, thumbnail))
+    with_archive(path, |archive| {
+        let metadata = read_metadata(archive, path)?;
+        let content_hash: SiftContentHash = read_json_entry(archive, "content_hash.json.zst")?;
+        let pixels: Vec<u8> = read_binary_array(
+            archive,
+            &thumbnail_entry_name(),
+            THUMBNAIL_SIZE * THUMBNAIL_SIZE * 3,
+        )?;
+        let thumbnail = Array3::from_shape_vec((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3), pixels)
+            .map_err(|e| SiftError::ShapeMismatch(format!("thumbnail_y_x_rgb reshape: {e}")))?;
+        Ok((metadata, content_hash, thumbnail))
+    })
 }
 
 /// Read only metadata from a `.sift` file (fast, no binary data).
 pub fn read_sift_metadata(
     path: &Path,
 ) -> Result<(FeatureToolMetadata, SiftMetadata, SiftContentHash), SiftError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
+    with_archive(path, |archive| {
+        let (feature_tool_metadata, metadata) = read_checked_metadata(archive, path)?;
+        let content_hash: SiftContentHash = read_json_entry(archive, "content_hash.json.zst")?;
 
-    let (feature_tool_metadata, metadata) = read_checked_metadata(&mut archive, path)?;
-    let content_hash: SiftContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
-
-    Ok((feature_tool_metadata, metadata, content_hash))
+        Ok((feature_tool_metadata, metadata, content_hash))
+    })
 }
 
 /// Internal: read sift data from an open archive, optionally truncating to

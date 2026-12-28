@@ -420,7 +420,8 @@ impl SfmrReconstruction {
         let sift = self.sift_path_for_image(index);
         let sift_reason = match self.sift_readings(index, &sift, image_to_gray, &mut image_hash) {
             Ok(row) => return FirstPass::Done(Ok((row, ImageReadingSource::Sift))),
-            Err(reason) => format!("{}: {reason}", sift.display()),
+            Err(SiftReadingsError::Unreadable(e)) => e.to_string(),
+            Err(SiftReadingsError::Unusable(reason)) => format!("{}: {reason}", sift.display()),
         };
         let path = self.workspace_dir.join(&name);
         FirstPass::Photograph(PhotographToRead {
@@ -446,12 +447,12 @@ impl SfmrReconstruction {
         path: &Path,
         image_to_gray: &ImageToGray,
         image_hash: &mut Option<[u8; 16]>,
-    ) -> Result<ImageReadings, String> {
+    ) -> Result<ImageReadings, SiftReadingsError> {
         if !path.is_file() {
             return Err("no such file".into());
         }
         let (feature_tool, metadata, content_hash) =
-            sfmtool_sift_format::read_sift_metadata(path).map_err(|e| e.to_string())?;
+            sfmtool_sift_format::read_sift_metadata(path).map_err(SiftReadingsError::Unreadable)?;
         let recorded_image_hash = parse_hash_bytes(&metadata.image_file_xxh128).ok();
         if let Some(expected) = *image_hash {
             if recorded_image_hash != Some(expected) {
@@ -477,11 +478,11 @@ impl SfmrReconstruction {
             .and_then(|v| ImageToGray::from_json(v).ok())
             .is_some_and(|c| c == *image_to_gray);
         if !same {
-            return Err(format!(
+            return Err(SiftReadingsError::Unusable(format!(
                 "its readings were computed through image_to_gray {}, not {}",
                 recorded.map_or_else(|| "(none)".to_string(), |v| v.to_string()),
                 image_to_gray.to_json()
-            ));
+            )));
         }
         // A `.sift` stores each reading as a double that holds the `f32`
         // exactly, so the conversion back is exact.
@@ -490,6 +491,20 @@ impl SfmrReconstruction {
             sharpness: metadata.sharpness as f32,
             gradient_structure_tensor_xx_yy_xy: [xx as f32, yy as f32, xy as f32],
         })
+    }
+}
+
+/// Why an image's `.sift` file does not supply its readings.
+enum SiftReadingsError {
+    /// The reader's error, which names the file.
+    Unreadable(sfmtool_sift_format::SiftError),
+    /// What makes the file no source of the readings, which does not name it.
+    Unusable(String),
+}
+
+impl From<&str> for SiftReadingsError {
+    fn from(reason: &str) -> Self {
+        Self::Unusable(reason.to_string())
     }
 }
 

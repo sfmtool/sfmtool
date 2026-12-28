@@ -11,8 +11,6 @@
 //! test beside it ([`crate::bench::tests`]) assert where a candidate landed
 //! rather than only that one appeared.
 
-use std::sync::atomic::AtomicBool;
-
 use ndarray::{Array2, Array3};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -20,12 +18,12 @@ use sfmtool_core::bench::{find_sift_index, SiftIndexAbsent, SiftIndexKey};
 use sfmtool_core::features::kdforest::{
     FeatureOrigin, KdForestParams, KdForestU8, KdfSiftSources, KdfWriteOptions,
 };
-use sfmtool_core::progress::{Event, Progress};
+use sfmtool_core::progress::Progress;
 use sfmtool_core::SfmrReconstruction;
 
 use super::*;
 use crate::action_log::{Actor, Kind};
-use crate::background::Finished;
+use crate::index_files::tests::{build_index_files, build_sift_index};
 use crate::scene::{ImageRef, PointRef};
 use crate::state::edits::tests::projected_embedded_demo;
 
@@ -291,10 +289,7 @@ pub(crate) fn searchable_with(
     };
     with_sift_files(&state, id, center);
     photographs(&state, id);
-    state
-        .start_build_index_files(id)
-        .expect("a node with .sift files can be indexed");
-    state.finish_background_tasks();
+    build_index_files(&mut state, id);
     (state, id, label)
 }
 
@@ -425,33 +420,9 @@ fn a_node_with_no_path_on_disk_has_its_index_files_built() {
     let (mut state, id) = state_in(dir.path());
     state.scene[0].path = None;
     with_sift_files(&state, id, [900.0, 500.0]);
-    assert_eq!(state.build_index_files_refusal(id), None);
-    state.start_build_index_files(id).expect("it starts");
-    state.finish_background_tasks();
+    build_index_files(&mut state, id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
-}
-
-#[test]
-fn a_node_with_no_sift_files_cannot_have_an_index_built() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id) = state_in(dir.path());
-    let why = state
-        .build_index_files_refusal(id)
-        .expect("nothing to index");
-    assert!(why.contains("No .sift file"), "{why}");
-    let refused = state
-        .start_build_index_files(id)
-        .expect_err("the step asks the same question the menu does");
-    assert_eq!(refused, why);
-    assert!(
-        state
-            .action_log
-            .entries()
-            .any(|entry| entry.kind == Kind::Bench && entry.text.contains("No .sift file")),
-        "the refusal is a row of its own"
-    );
-    assert!(state.sift_index(id).is_none());
 }
 
 // ── What a build makes ──────────────────────────────────────────────────
@@ -476,14 +447,6 @@ fn a_build_indexes_every_sift_file_and_opens_what_it_wrote() {
     expected.remove(UNINDEXED_IMAGE as usize);
     assert_eq!(table.names, expected);
     assert_eq!(index.images, expected.len());
-    assert!(
-        state
-            .action_log
-            .entries()
-            .any(|entry| entry.text.starts_with("Built the index files of")
-                && entry.text.contains("the SIFT index")),
-        "the build writes one row saying what it made"
-    );
 }
 
 /// What the build is for: an index it has just written, over the node it read,
@@ -501,10 +464,7 @@ fn a_built_index_is_current_over_an_embedded_patches_node() {
 fn a_built_index_is_current_over_a_sift_files_node() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = crate::state::edits::tests::convertible_state(dir.path());
-    state
-        .start_build_index_files(id)
-        .expect("the fixture has a .sift file per image");
-    state.finish_background_tasks();
+    build_sift_index(&mut state, id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(held(&state, id).path, index_of(dir.path()));
 }
@@ -663,10 +623,7 @@ fn nodes_with_the_same_images_share_the_index_files() {
     state.refresh_index_files(unsaved);
     assert_eq!(state.sift_index_state(unsaved), IndexFileState::None);
 
-    state
-        .start_build_index_files(id)
-        .expect("it can be indexed");
-    state.finish_background_tasks();
+    build_index_files(&mut state, id);
     // The look that found none is not remembered past the build, and the file is
     // opened once for the two.
     state.refresh_index_files(unsaved);
@@ -691,10 +648,7 @@ fn an_index_file_beside_the_sfmr_is_ignored() {
 
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    state
-        .start_build_index_files(id)
-        .expect("it can be indexed");
-    state.finish_background_tasks();
+    build_index_files(&mut state, id);
     assert_eq!(held(&state, id).path, path);
     assert_eq!(std::fs::read(&beside).unwrap(), bytes);
 }
@@ -730,7 +684,8 @@ fn a_look_logs_what_is_wrong_with_the_files() {
         text.starts_with("Cannot look for the SIFT index of demo: "),
         "{text}"
     );
-    assert!(text.contains(&sift.display().to_string()), "{text}");
+    let named = text.matches(&sift.display().to_string()).count();
+    assert_eq!(named, 1, "{text}");
     assert_eq!(state.sift_index_look_error(id), Some(text));
 
     let rows = state.action_log.entries().count();
@@ -889,68 +844,4 @@ fn a_look_finishes_while_the_global_pool_is_busy() {
     let looked = looked.recv_timeout(std::time::Duration::from_secs(10));
     drop(shut);
     assert_eq!(looked.expect("the looks waited for the pool"), (true, true));
-}
-
-// ── What the build reports, and what a cancel leaves ────────────────────
-
-/// Every fraction `job` reported, and what it came back with.
-pub(crate) fn fractions_of(
-    job: crate::background::Job,
-    cancel: Option<&AtomicBool>,
-) -> (Vec<f32>, Finished) {
-    let seen = Mutex::new(Vec::new());
-    let sink = |event: Event<'_>| {
-        if let Event::Fraction { of_whole } = event {
-            seen.lock().unwrap().push(of_whole);
-        }
-    };
-    let progress = Progress::to(&sink);
-    let progress = match cancel {
-        Some(flag) => progress.cancelled_by(flag),
-        None => progress,
-    };
-    let finished = job(&progress);
-    (seen.into_inner().unwrap(), finished)
-}
-
-/// A cancelled rebuild leaves the files that are there exactly as they were,
-/// and leaves nothing of its own beside them.
-#[test]
-fn a_cancelled_rebuild_leaves_the_index_that_is_there() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut state, id, _) = searchable(dir.path());
-    let path = index_of(dir.path());
-    let before = std::fs::read(&path).expect("the first build wrote it");
-
-    let job = state
-        .build_index_files_job(id)
-        .expect("a node with .sift files can be indexed");
-    let flag = AtomicBool::new(true);
-    let (_, finished) = fractions_of(job, Some(&flag));
-    assert!(
-        matches!(finished, Finished::Cancelled),
-        "the build did not stop"
-    );
-    assert_eq!(
-        std::fs::read(&path).expect("still there"),
-        before,
-        "a cancelled rebuild replaced the index it was rebuilding"
-    );
-    // And nothing half-written beside it: the write's temporary sibling is
-    // removed on every exit that is not the rename.
-    let leftovers: Vec<PathBuf> = std::fs::read_dir(path.parent().expect("a directory"))
-        .expect("the directory")
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|entry| {
-            entry
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.contains(".tmp"))
-        })
-        .collect();
-    assert!(leftovers.is_empty(), "{leftovers:?}");
-
-    // The node still has its index, and it is still the good one.
-    state.refresh_index_files(id);
-    assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 }

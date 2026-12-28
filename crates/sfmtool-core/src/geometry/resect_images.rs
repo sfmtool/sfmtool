@@ -969,11 +969,14 @@ fn observation_pixels(
                     positions[&image]
                         .get(feature)
                         .map(|p| [p[0] as f64, p[1] as f64])
-                        .ok_or_else(|| ReconstructionError::SiftRead {
-                            path: recon.sift_path_for_image(image),
-                            source: format!(
-                                "observation {row} references feature {feature}, beyond the file"
-                            ),
+                        .ok_or_else(|| {
+                            ReconstructionError::sift_read(
+                                recon.sift_path_for_image(image),
+                                sfmtool_sift_format::SiftError::InvalidFormat(format!(
+                                    "observation {row} references feature {feature}, beyond \
+                                     the file"
+                                )),
+                            )
                         })
                 })
                 .collect()
@@ -989,12 +992,8 @@ fn read_sift_positions(
 ) -> Result<Vec<[f32; 2]>, ReconstructionError> {
     let path = recon.sift_path_for_image(image);
     let count = recon.point_set.max_track_feature_index[image] as usize + 1;
-    sfmtool_sift_format::read_sift_positions(&path, count).map_err(|e| {
-        ReconstructionError::SiftRead {
-            path,
-            source: e.to_string(),
-        }
-    })
+    sfmtool_sift_format::read_sift_positions(&path, count)
+        .map_err(|e| ReconstructionError::sift_read(path, e))
 }
 
 /// Ray-midpoint triangulation of `points`, one entry per input point.

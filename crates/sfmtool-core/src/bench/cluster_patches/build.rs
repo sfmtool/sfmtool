@@ -69,7 +69,7 @@ pub enum BuildClusterPatchesError {
     SiftFile {
         /// The file.
         path: PathBuf,
-        /// What went wrong.
+        /// The reader's message, which names the file.
         problem: String,
     },
     /// The features of the index cannot be clustered, as those of an index that
@@ -102,9 +102,7 @@ impl fmt::Display for BuildClusterPatchesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MipmapOptions(e) => write!(f, "{e}"),
-            Self::SiftFile { path, problem } => {
-                write!(f, "Cannot read {}: {problem}", path.display())
-            }
+            Self::SiftFile { problem, .. } => write!(f, "{problem}"),
             Self::Index { path, problem } => write!(
                 f,
                 "Cannot cluster the features of {}: {problem}",

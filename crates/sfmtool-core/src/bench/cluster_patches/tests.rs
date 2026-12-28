@@ -583,6 +583,13 @@ fn what_cannot_be_read_or_written_is_an_error_that_names_it() {
     ));
     std::fs::remove_file(&workspace_file).unwrap();
 
+    let sift = recon.sift_path_for_image(0);
+    let bytes = std::fs::read(&sift).unwrap();
+    std::fs::write(&sift, b"not a .sift file").unwrap();
+    let text = failure(&recon, &index).to_string();
+    assert_eq!(text.matches(&*sift.to_string_lossy()).count(), 1, "{text}");
+    std::fs::write(&sift, bytes).unwrap();
+
     // A file where the directory has to go stands for a workspace that cannot
     // be written, since a test cannot count on permissions.
     let in_the_way = dir.path().join(CLUSTER_PATCHES_DIR_NAME);

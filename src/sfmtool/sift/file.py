@@ -18,9 +18,12 @@ if TYPE_CHECKING:
     from sfmtool._sfmtool.reconstruction import SfmrReconstruction
 
 __all__ = [
+    "checked_sift_path",
+    "checked_sift_path_from_recon",
     "get_sift_path_for_image",
     "get_sift_path_from_recon",
     "get_used_features_from_reconstruction",
+    "sift_file_has_content",
     "compute_orientation",
     "feature_size",
     "feature_size_x",
@@ -170,6 +173,56 @@ def get_sift_path_from_recon(
     )
 
 
+def sift_file_has_content(sift_path: str | Path, content_xxh128: bytes) -> bool:
+    """Whether the content hash of the ``.sift`` file is ``content_xxh128``, as
+    a ``.matches`` or ``.sfmr`` file records it in ``sift_content_hashes``: the
+    feature indexes of that file are rows of a ``.sift`` file only when it is."""
+    from ..fileio import read_sift_metadata
+
+    found = read_sift_metadata(str(sift_path))["content_hash"]["content_xxh128"]
+    return bytes.fromhex(found) == bytes(content_xxh128)
+
+
+def checked_sift_path(
+    recon: "SfmrReconstruction", image_name: str, content_xxh128: bytes
+) -> Path:
+    """:func:`checked_sift_path_from_recon` for a caller that has read the
+    image's name and its entry of ``recon.sift_content_hashes``. Both getters
+    build a new list on every read, so a loop over images reads them once."""
+    sift_path = get_sift_path_from_recon(recon, image_name)
+    if not sift_path.exists():
+        raise FileNotFoundError(
+            f"SIFT file not found for {image_name}. Expected at: {sift_path}."
+        )
+    if not sift_file_has_content(sift_path, content_xxh128):
+        raise ValueError(
+            f"The .sift file {sift_path} is not the one the reconstruction was "
+            "built from: its content hash is not the one the reconstruction "
+            "records, so the feature indexes of its tracks do not refer to this "
+            "file"
+        )
+    return sift_path
+
+
+def checked_sift_path_from_recon(recon: "SfmrReconstruction", image_index: int) -> Path:
+    """:func:`get_sift_path_from_recon` for image ``image_index`` of a
+    ``sift_files`` reconstruction, checked to be the file it was built from.
+
+    A caller that looks up features by the feature indexes of the tracks needs
+    that very file: in another extraction of the photograph they are other
+    features. Raises ``FileNotFoundError`` when there is no file, and
+    ``ValueError`` when its content hash is not the one the reconstruction
+    records, or when the reconstruction is ``embedded_patches`` and has none.
+    """
+    hashes = recon.sift_content_hashes
+    if hashes is None:
+        raise ValueError(
+            f"A reconstruction whose features are {recon.feature_source} has no "
+            ".sift files"
+        )
+    return checked_sift_path(recon, recon.image_names[image_index], hashes[image_index])
+
+
 # ---------------------------------------------------------------------------
 # Reconstruction helpers
 # ---------------------------------------------------------------------------
@@ -181,38 +234,28 @@ def get_used_features_from_reconstruction(
     """Get feature indices used in a reconstruction for a specific image.
 
     Args:
-        recon: SfmrReconstruction object
-        image_path: Path to the image file
+        recon: A ``sift_files`` reconstruction
+        image_path: Path to the image file, in the reconstruction's workspace
 
     Returns:
         Array of feature indices (0-based) used in the reconstruction.
         Empty array if the image is not in the reconstruction.
 
     Raises:
-        ValueError: If image path cannot be resolved relative to workspace
+        ValueError: If the image is outside the reconstruction's workspace, or
+            the reconstruction is ``embedded_patches``, which has no feature
+            indices
     """
-    image_path = Path(image_path).resolve()
+    from .._workspace import image_index_at_path
 
-    workspace_dir = Path(recon.workspace_dir)
-    image_names = recon.image_names
-    image_indexes = np.asarray(recon.track_image_indexes)
-    feature_indexes = np.asarray(recon.track_feature_indexes)
-
-    try:
-        image_name = image_path.relative_to(workspace_dir).as_posix()
-    except ValueError:
+    if recon.track_feature_indexes is None:
         raise ValueError(
-            f"Image {image_path} is not relative to workspace {workspace_dir}"
+            f"A reconstruction whose features are {recon.feature_source} has no "
+            "feature indices"
         )
-
-    image_index = None
-    for idx, name in enumerate(image_names):
-        if name == image_name:
-            image_index = idx
-            break
-
+    image_index = image_index_at_path(
+        recon.image_names, recon.workspace_dir, image_path
+    )
     if image_index is None:
         return np.array([], dtype=np.uint32)
-
-    mask = image_indexes == image_index
-    return feature_indexes[mask]
+    return recon.track_feature_indexes[recon.track_image_indexes == image_index]

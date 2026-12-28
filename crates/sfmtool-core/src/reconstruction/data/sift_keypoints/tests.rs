@@ -113,6 +113,40 @@ fn a_missing_sift_leaves_the_column_absent() {
     assert!(recon.keypoints_xy().is_none());
 }
 
+/// The reason for a column left absent and the error of a step that reads the
+/// `.sift` file itself, for a damaged file and for a missing one.
+#[test]
+fn an_unreadable_sift_is_named_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut recon = fixture(&dir);
+    let path = recon.sift_path_for_image(3);
+    let count = |message: &str| message.matches(&path.display().to_string()).count();
+    std::fs::write(&path, b"not a zip archive").unwrap();
+    for _ in ["damaged", "missing"] {
+        let err = recon
+            .compute_observation_reprojection_errors(3)
+            .unwrap_err();
+        let crate::ReconstructionError::SiftRead { path: named, .. } = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(named, &path);
+        assert_eq!(count(&err.to_string()), 1, "{err}");
+        match recon.fill_keypoints_from_sift(&Progress::none()) {
+            SiftKeypointFill::Unavailable { image: 3, reason } => {
+                assert_eq!(count(&reason), 1, "{reason}");
+            }
+            other => panic!("expected Unavailable, got {other:?}"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // A problem that no reader found is named too.
+    let problem = SiftError::InvalidFormat("it holds 2 features".into());
+    let err = crate::ReconstructionError::sift_read(path.clone(), problem).to_string();
+    assert_eq!(count(&err), 1, "{err}");
+    assert!(err.ends_with("it holds 2 features"), "{err}");
+}
+
 #[test]
 fn a_sift_from_another_extraction_leaves_the_column_absent() {
     let dir = tempfile::tempdir().unwrap();

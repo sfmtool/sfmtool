@@ -1197,7 +1197,7 @@ reconstruction's photographs goes through it except the ones under
   file: the open, the conversion to embedded patches, which then pushes no
   version, and the bench's steps each report it as their failure, as they
   report the read errors before it.
-- **The cluster-patches build**, the second half of *Build Index Files*,
+- **The cluster-patches build**, which a run that reads the file asks for,
   reads the photograph of every image that has a `.sift` file with `get_many` in its
   `read photographs` phase, on the photograph cache of the workspace cache it is asked
   through, and fails naming the first

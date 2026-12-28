@@ -81,7 +81,11 @@ A **cancel** during a build or before the resection has run pushes no version. T
 that were finished stay, so the next run builds only the rest.
 
 A run that gets no cluster patches **fails** and pushes no version. No image may have a
-`.sift` file or features that the viewer can extract, or the SIFT index cannot be written
+`.sift` file or features that the viewer can extract, as on a node that records another
+feature tool than `sfmtool` and has none of its files, where the failure names the tool and
+what a person can do
+([../index-files.md § "Naming the first missing step"](../index-files.md#naming-the-first-missing-step)).
+Or the SIFT index cannot be written
 in the workspace. Where only the cluster patches cannot be written, the run uses the ones
 it has just made and warns that they are not kept. The
 tracks alone never replace missing cluster patches: the rule is the same for every

@@ -145,14 +145,13 @@ pub(crate) enum QueueRule {
 /// Each queue runs one task at a time, and the two run at the same time
 /// (`specs/gui/background-tasks.md` § "Two queues"). The slow queue holds the
 /// operations whose cost grows with the whole reconstruction and that use
-/// every core: the whole-reconstruction edits, Build SIFT files, Build index
-/// files, and a Resect Image or a bench step that builds files first. The fast
-/// queue holds opening files, the other runs of Resect Image and of the bench
-/// steps, and the quiet tasks.
+/// every core: the whole-reconstruction edits, and a Resect Image or a bench
+/// step that builds files first. The fast queue holds opening files, the other
+/// runs of Resect Image and of the bench steps, and the quiet tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Queue {
-    /// The whole-reconstruction edits, Build SIFT files, Build index files, and a
-    /// Resect Image or a bench step that builds files first.
+    /// The whole-reconstruction edits, and a Resect Image or a bench step that
+    /// builds files first.
     Slow,
     /// Opening files, the other runs of Resect Image and of the bench steps, and
     /// the quiet tasks.
@@ -676,9 +675,9 @@ impl Operation {
     /// (`specs/gui/edits/resect-image.md`), from the tracks and the workspace's
     /// cluster patches, which the run builds where they are missing.
     ///
-    /// Cancellable because the builds poll the flag as *Build index files* does,
-    /// and the op polls it on either side of the resection, which itself takes
-    /// under a second and cannot be stopped.
+    /// Cancellable because the builds poll the flag in every phase but the write
+    /// of the cluster patches, and the op polls it on either side of the
+    /// resection, which itself takes under a second and cannot be stopped.
     pub(crate) const RESECT_IMAGE: Operation = Operation {
         name: "Resect image",
         cancellable: true,
@@ -816,48 +815,6 @@ impl Operation {
         cancellable: true,
         kind: Kind::Bench,
         queue: QueueRule::Fast,
-        locks: true,
-        quiet: false,
-    };
-
-    /// A node's index files built and written in its workspace: the SIFT index
-    /// over its `.sift` files, then the cluster patches made from that index
-    /// ([`crate::index_files`]).
-    ///
-    /// Cancellable in every phase. In the index: the read polls the flag
-    /// between images, `KdForestU8::build` polls it as each leaf is placed, and
-    /// `sfmtool_kdf_format::write_kdf` polls it between batches of blocks and
-    /// hands back `KdfError::Cancelled`. In the cluster patches: the self-join
-    /// polls it in front of every query, the clustering every 65,536 rows, the
-    /// decode between photographs, and the refinement between batches of
-    /// clusters; the write is the last step and runs to its end. A file that was
-    /// there is left standing, because both writes stream into a temporary
-    /// sibling and rename over the target only once they have a whole file.
-    pub(crate) const BUILD_INDEX_FILES: Operation = Operation {
-        name: "Build index files",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: QueueRule::Slow,
-        locks: true,
-        quiet: false,
-    };
-
-    /// The `.sift` files of a node's images built in its workspace with the
-    /// `sfmtool` feature tool, after a switch of the node's workspace
-    /// definition to that tool when it names another
-    /// ([`crate::sift_files`]).
-    ///
-    /// Cancellable because `build_sift_files` reads the flag before each image
-    /// starts and again before its extraction and its write, and hands back
-    /// `BuildSiftFilesError::Cancelled`. The files written before the stop
-    /// stay, and a cancelled build pushes no switch. Its kind is `Bench`, the
-    /// kind of the index files it feeds; a run that pushed a switch writes its
-    /// row as an `Edit`, since that version changed the reconstruction.
-    pub(crate) const BUILD_SIFT_FILES: Operation = Operation {
-        name: "Build SIFT files",
-        cancellable: true,
-        kind: Kind::Bench,
-        queue: QueueRule::Slow,
         locks: true,
         quiet: false,
     };
@@ -1068,7 +1025,7 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 37] = [
+    pub(crate) const ALL: [Operation; 35] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
@@ -1096,8 +1053,6 @@ impl Operation {
         Operation::BENCH_MASKED_PLANE_NORMAL,
         Operation::BENCH_SEARCH,
         Operation::BENCH_GEOMETRY_SEARCH,
-        Operation::BUILD_SIFT_FILES,
-        Operation::BUILD_INDEX_FILES,
         Operation::CREATE_TRACK_AT_PIXEL,
         Operation::FIND_NEARBY_TRACKS,
         Operation::FIND_POINTS,
@@ -1262,23 +1217,6 @@ pub(crate) enum Finished {
         /// The Action Log sentence, up to the serials.
         text: String,
     },
-    /// A node's index files built, for the node the task ran on: the index
-    /// it wrote and reopened, if it wrote one, and the cluster patches, if it got
-    /// that far.
-    ///
-    /// Not a version: both files are in the node's workspace, and nothing about
-    /// the reconstruction or the bench moved. So the GUI thread looks for what
-    /// was written and writes the row, and Undo has nothing to take back. A
-    /// build that wrote its index and then stopped still hands the index back, so
-    /// the node finds the file that is now on disk.
-    IndexFiles {
-        /// The SIFT index that was written.
-        index: Option<std::path::PathBuf>,
-        /// The `.matches` that was written.
-        cluster_patches: Option<std::path::PathBuf>,
-        /// How the build ended.
-        end: IndexFilesEnd,
-    },
     /// A track-at-pixel run: the track the cascade built, or every member's
     /// refusal.
     ///
@@ -1326,8 +1264,7 @@ pub(crate) enum Finished {
     /// nothing here to do" has run successfully, and pushing a version that
     /// changes nothing would put a row in the history a reader cannot tell from
     /// one that did something. So the sentence is recorded and the document is
-    /// left alone. A `.sift` build that switched nothing ends here too: the
-    /// files it wrote are the workspace's, not the document's. An op's run
+    /// left alone. An op's run
     /// that changes nothing ends in [`Finished::RanOp`] and makes a version.
     NoChange(String),
     /// The operation was asked to stop, and did.
@@ -1403,19 +1340,6 @@ pub(crate) struct FilledSurfaceGaps {
     /// The run's `noise_bar_sigmas`, the bar its agreement count is stated
     /// at.
     pub(crate) noise_bar_sigmas: f64,
-}
-
-/// How a index-files build ended, beside whatever it wrote.
-///
-/// The three endings of [`Finished`] itself, for a build that may have written
-/// one of its two files before it stopped.
-pub(crate) enum IndexFilesEnd {
-    /// Both files were written; the Action Log sentence.
-    Built(String),
-    /// Asked to stop, and did.
-    Cancelled,
-    /// A stage refused, in its own words.
-    Failed(String),
 }
 
 /// What became of one task that has finished.
@@ -2610,38 +2534,6 @@ impl AppState {
                     }
                 }
             },
-            // The files are the workspace's and not the version's, so nothing is
-            // pushed: what was written is looked for and the row says what was
-            // built. A node that has left the scene in the meantime leaves the
-            // files on disk, where the next node with its images finds them.
-            Finished::IndexFiles {
-                index,
-                cluster_patches,
-                end,
-            } => match locked.filter(|&node| self.scene.iter().any(|n| n.id == node)) {
-                None => Err(format!(
-                    "{} of {label} finished, but it is no longer loaded.",
-                    operation.name
-                )),
-                Some(node) => {
-                    let wrote_index = index.as_ref().map(|index| index.display().to_string());
-                    self.install_index_files(node, index, cluster_patches);
-                    match end {
-                        IndexFilesEnd::Built(text) => Ok(text),
-                        IndexFilesEnd::Failed(message) => Err(message),
-                        IndexFilesEnd::Cancelled => {
-                            cancelled = true;
-                            Err(match wrote_index {
-                                None => format!("{} of {label} cancelled", operation.name),
-                                Some(path) => format!(
-                                    "{} of {label} cancelled after it wrote the SIFT index {path}",
-                                    operation.name
-                                ),
-                            })
-                        }
-                    }
-                }
-            },
             // The track goes on the bench here, as one bench version; the
             // commit that follows is written after this row, below.
             Finished::TrackAtPixel(run) => {
@@ -2775,26 +2667,19 @@ impl AppState {
             }
             _ => None,
         };
-        // A task that wrote `.sift` files, *Build SIFT Files* or a run that
-        // built what it read, changed what the node's caches read, however it
-        // ended, so those caches are asked again and the frame drops the
-        // panels' as it does after a version. A run that asked for the SIFT
+        // A task that built the `.sift` files it read changed what the node's
+        // caches read, however it ended, so those caches are asked again and the
+        // frame drops the panels' as it does after a version. A run that asked for the SIFT
         // index or the cluster patches and extracted nothing may have built
         // either, or found another than the node's rows show, so the rows look
-        // too. A *Build
-        // SIFT Files* that pushed its switch writes its row as the edit that
-        // version made.
+        // too.
         let mut sift_files_built = None;
         let entered = |wanted: &str| {
             (collector.live().rows.iter())
                 .any(|row| matches!(row, Detail::Phase { name, .. } if name == wanted))
         };
-        let build_sift_files = operation.name == Operation::BUILD_SIFT_FILES.name;
-        if build_sift_files && installed.is_some() {
-            kind = Kind::Edit;
-        }
         if let Some(node) = locked.filter(|&node| self.scene.iter().any(|n| n.id == node)) {
-            if build_sift_files || entered(BUILD_SIFT_FEATURES_PHASE) {
+            if entered(BUILD_SIFT_FEATURES_PHASE) {
                 self.look_for_index_files(node);
                 sift_files_built = Some(node);
             } else if entered(FIND_SIFT_INDEX_PHASE) || entered(FIND_CLUSTER_PATCHES_PHASE) {

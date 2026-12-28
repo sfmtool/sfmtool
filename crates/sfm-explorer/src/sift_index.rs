@@ -5,7 +5,8 @@
 //! search queries, how the viewer finds it, and what it holds of it per node.
 //!
 //! See `specs/gui/sift-index.md`. The index is named by a key of the node's
-//! images and their `.sift` files ([`SiftIndexKey`]), so the file of a node is
+//! images and their `.sift` files
+//! ([`SiftIndexKey`](sfmtool_core::bench::SiftIndexKey)), so the file of a node is
 //! there or it is not, and one that is there is an index of the node as it
 //! stands. Nobody opens or closes one: whatever needs the index looks for it in
 //! the workspace, as a run of an op from Python or `sfm xform` does, and finds
@@ -19,13 +20,12 @@
 //!
 //! A look builds nothing. An index that is missing is built by a run of an op
 //! that reads it (`crate::state::edits::run_op`) and by a bench step that does
-//! ([`crate::index_files::IndexFilesRequest`]), through the same cache, and by the
-//! background task that builds the node's index files ([`crate::index_files`]).
+//! ([`crate::index_files::IndexFilesRequest`]), through the same cache.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use sfmtool_core::bench::{FoundSiftIndex, SiftIndexAbsent, SiftIndexKey, SIFT_INDEX_DIR_NAME};
+use sfmtool_core::bench::{FoundSiftIndex, SiftIndexAbsent, SIFT_INDEX_DIR_NAME};
 use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_core::progress::{Event, Level, Progress};
 use sfmtool_core::workspace::cache::{SiftIndexLook, WorkspaceCache, WorkspaceCacheOptions};
@@ -44,8 +44,6 @@ pub(crate) mod tests;
 pub(crate) struct SiftIndex {
     /// The `.kdf` it was read from, as the tree and the wire name it.
     pub(crate) path: PathBuf,
-    /// The key it was found by, which names the cluster patches made from it.
-    pub(crate) key: SiftIndexKey,
     /// The forest itself, shared with the workspace cache, the other nodes with
     /// the same images and the runs that query it: it owns a query thread pool
     /// and a bounded decoded-block cache, so nothing opens the file a second
@@ -60,7 +58,6 @@ impl SiftIndex {
         let forest = Arc::clone(&found.forest);
         Self {
             path: normalized(&found.path),
-            key: found.key,
             images: forest.image_count().unwrap_or(0),
             forest,
         }
@@ -69,15 +66,6 @@ impl SiftIndex {
     /// How many descriptors the corpus holds.
     pub(crate) fn feature_count(&self) -> usize {
         self.forest.len()
-    }
-
-    /// The file and the open forest, as the workspace cache takes them.
-    pub(crate) fn found(&self) -> FoundSiftIndex {
-        FoundSiftIndex {
-            path: self.path.clone(),
-            key: self.key,
-            forest: Arc::clone(&self.forest),
-        }
     }
 }
 
@@ -240,7 +228,7 @@ impl AppState {
     /// something of the index and by the first item put on a node's bench. A
     /// frame in which nothing moved costs one stat for each node. The `.sift`
     /// files are not asked about here, since that is a stat for each image; a
-    /// menu or a tooltip that goes by the index, as it opens, a wire reply that
+    /// tooltip that names the index, as it opens, a wire reply that
     /// reports it and the end of a task that asked for it ask with
     /// [`Self::look_for_sift_index`].
     ///
@@ -275,16 +263,6 @@ impl AppState {
     /// **builds nothing** and says nothing when there is no file: an index that
     /// is not there is the normal state of a workspace, not a refusal.
     pub(crate) fn look_for_sift_index(&mut self, id: ReconId) {
-        self.look_and_hold(id, None);
-    }
-
-    /// [`Self::look_for_sift_index`] after a task whose own row says that it
-    /// wrote the index at `written`: that one gets no row that says it was found.
-    pub(crate) fn look_for_written_sift_index(&mut self, id: ReconId, written: &Path) {
-        self.look_and_hold(id, Some(written));
-    }
-
-    fn look_and_hold(&mut self, id: ReconId, written: Option<&Path>) {
         let Some(node) = self.node(id) else {
             return;
         };
@@ -292,19 +270,12 @@ impl AppState {
         let cache = self.workspace_cache(&recon.workspace_dir);
         let (look, warnings) = with_warnings(|progress| look(&cache, recon, progress));
         let slot = SiftIndexSlot::new(recon, look);
-        self.hold_looked(id, slot, warnings, written);
+        self.hold_looked(id, slot, warnings);
     }
 
     /// Hold what a look came to, and say in the Action Log what is new in it:
-    /// an index that was not held and is not the one at `written`, what the look
-    /// `warned` of and why it failed.
-    fn hold_looked(
-        &mut self,
-        id: ReconId,
-        slot: SiftIndexSlot,
-        warned: Vec<String>,
-        written: Option<&Path>,
-    ) {
+    /// an index that was not held, what the look `warned` of and why it failed.
+    fn hold_looked(&mut self, id: ReconId, slot: SiftIndexSlot, warned: Vec<String>) {
         let Some(node) = self.node(id) else {
             return;
         };
@@ -312,7 +283,6 @@ impl AppState {
         let new_index = slot.index().filter(|index| {
             let held = last.and_then(SiftIndexSlot::index);
             !held.is_some_and(|held| Arc::ptr_eq(&held.forest, &index.forest))
-                && written != Some(index.path.as_path())
         });
         let found = new_index.map(|index| {
             format!(
@@ -364,36 +334,6 @@ impl AppState {
         self.sift_indexes.insert(id, slot);
     }
 
-    /// Why there is nothing to index beside `id`, or `None` when there is.
-    ///
-    /// **Stats `.sift` paths** until it finds one, so a capture with features
-    /// costs a single stat and one without costs one per image. Cheap enough to
-    /// ask from a menu that is open, which is where the greying happens.
-    ///
-    /// Ends naming what makes the `.sift` files
-    /// ([`Self::sift_files_remedy`]), since that is the step missing.
-    pub(crate) fn sift_sources_refusal(&self, id: ReconId) -> Option<String> {
-        let node = self.node(id)?;
-        (!self.has_sift_sources(id)).then(|| {
-            format!(
-                "No .sift file of {} could be found, so there are no descriptors to index. {}",
-                node.label,
-                self.sift_files_remedy(id)
-            )
-        })
-    }
-
-    /// Whether any image of `id` has a `.sift` file where the node looks for
-    /// it, `true` when it is not loaded. Stats as [`Self::sift_sources_refusal`]
-    /// says.
-    pub(crate) fn has_sift_sources(&self, id: ReconId) -> bool {
-        let Some(node) = self.node(id) else {
-            return true;
-        };
-        let recon = node.recon();
-        (0..recon.image_set.images.len()).any(|image| recon.sift_path_for_image(image).is_file())
-    }
-
     /// Forget the index of a node that has left the scene, and the workspace
     /// caches that no other node of the scene uses, with the files they hold
     /// open.
@@ -430,8 +370,8 @@ impl AppState {
 ///
 /// Touches no file, so a version that lands on a node costs this and nothing
 /// else: only an image set that has gained, lost or renamed an image, or a version
-/// that moved the workspace definition's `feature_prefix_dir` (the switch *Build
-/// SIFT Files* makes, and its undo), moves this value.
+/// that moved the workspace definition's `feature_prefix_dir` (*Switch SIFT
+/// Extraction to sfmtool*, and its undo), moves this value.
 pub(crate) fn image_set_digest(recon: &SfmrReconstruction) -> u64 {
     use std::hash::{Hash, Hasher};
     let images = recon.image_set.images.iter();

@@ -40,6 +40,7 @@ use sfmtool_sfmr_format::{
     AnnotationsData, ContentHash, MeasurementsData, SfmrMetadata, NO_REFERENCE_IMAGE,
     POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD, POINT_CONSTRAINT_RANGED,
 };
+use sfmtool_sift_format::SiftError;
 
 use crate::camera::intrinsics::IntrinsicAdjustment;
 use crate::camera::CameraIntrinsics;
@@ -91,8 +92,9 @@ pub use readings::{
 pub use sfmtool_sfmr_format::patch_frame_is_stored;
 pub use sift_keypoints::SiftKeypointFill;
 pub use view_direction_terms::{
-    carry_view_direction_term, view_direction_term_range_stops, view_direction_term_size_stops,
-    view_direction_term_values, ViewDirectionTermValue,
+    carry_view_direction_term, view_direction_term_bounds, view_direction_term_range_stops,
+    view_direction_term_size_stops, view_direction_term_values, ViewDirectionTermBounds,
+    ViewDirectionTermValue,
 };
 
 // Re-exported at the old path: `analysis::infinity::discover` imports it as
@@ -107,8 +109,10 @@ pub use conversion::unit_quaternion_preserving;
 /// Errors from reconstruction operations that require external data.
 #[derive(Debug)]
 pub enum ReconstructionError {
-    /// Failed to read a `.sift` file.
-    SiftRead { path: PathBuf, source: String },
+    /// The `.sift` file at `path` could not be read, or does not hold what the
+    /// reconstruction needs of it. `source` names the file
+    /// ([`SiftError::in_file`]), so it is the whole message.
+    SiftRead { path: PathBuf, source: SiftError },
     /// The operation is not supported for this reconstruction's feature source
     /// (e.g. a `.sift`-dependent step run on an `embedded_patches` recon).
     Unsupported(String),
@@ -122,14 +126,7 @@ pub enum ReconstructionError {
 impl std::fmt::Display for ReconstructionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ReconstructionError::SiftRead { path, source } => {
-                write!(
-                    f,
-                    "failed to read SIFT file '{}': {}",
-                    path.display(),
-                    source
-                )
-            }
+            ReconstructionError::SiftRead { source, .. } => write!(f, "{source}"),
             ReconstructionError::Unsupported(msg) => write!(f, "{msg}"),
             ReconstructionError::Photograph(msg) => {
                 write!(f, "a photograph could not be read: {msg}")
@@ -142,7 +139,27 @@ impl std::fmt::Display for ReconstructionError {
     }
 }
 
-impl std::error::Error for ReconstructionError {}
+impl std::error::Error for ReconstructionError {
+    /// The cause of a `SiftRead` is that of its `source`, whose message is
+    /// its own.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SiftRead { source, .. } => source.source(),
+            Self::Unsupported(_) | Self::Cancelled | Self::Photograph(_) => None,
+        }
+    }
+}
+
+impl ReconstructionError {
+    /// A [`Self::SiftRead`] for `source`, which came of reading the `.sift`
+    /// file at `path`.
+    pub(crate) fn sift_read(path: PathBuf, source: SiftError) -> Self {
+        Self::SiftRead {
+            source: source.in_file(&path),
+            path,
+        }
+    }
+}
 
 impl From<crate::progress::Cancelled> for ReconstructionError {
     fn from(_: crate::progress::Cancelled) -> Self {

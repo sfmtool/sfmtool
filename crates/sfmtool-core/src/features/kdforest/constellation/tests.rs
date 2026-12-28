@@ -1499,3 +1499,26 @@ fn write_query_sift(path: &std::path::Path, corpus: &Corpus) {
     };
     sfmtool_sift_format::write_sift(path, &data, 3, &crate::progress::Progress::none()).unwrap();
 }
+
+/// The error names the file once, and a missing file keeps its I/O kind.
+#[test]
+fn an_unreadable_sift_is_named_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.jpg.sift");
+    let read = || match ImageKeypoints::read(&path) {
+        Err(e) => e,
+        Ok(_) => panic!("the file must be refused"),
+    };
+    let missing = read();
+    assert!(
+        matches!(&missing, KdfError::Io(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "{missing:?}"
+    );
+    std::fs::write(&path, b"not a zip archive").unwrap();
+    let damaged = read();
+    assert!(matches!(damaged, KdfError::InvalidFormat(_)), "{damaged:?}");
+    for message in [missing.to_string(), damaged.to_string()] {
+        let count = message.matches(&path.display().to_string()).count();
+        assert_eq!(count, 1, "{message}");
+    }
+}

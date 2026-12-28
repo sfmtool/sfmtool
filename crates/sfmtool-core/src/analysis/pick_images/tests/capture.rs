@@ -376,6 +376,8 @@ pub(super) enum Fault {
     FailFrame(usize),
     /// Write nothing.
     WriteNothing,
+    /// Write files that are no `.sift` files.
+    WriteDamaged,
     /// Write this frame of the first sequence at another image size.
     Resize(usize),
     /// Set the cancel flag on the wait with this index, from 0, before
@@ -469,7 +471,9 @@ fn write_frame(
         if let Some(parent) = image.sift_path.parent() {
             std::fs::create_dir_all(parent).expect("the test folder is made");
         }
-        if first && k == 0 && fault == Fault::Resize(id.frame) {
+        if fault == Fault::WriteDamaged {
+            std::fs::write(&image.sift_path, b"not a zip archive").expect("the file is written");
+        } else if first && k == 0 && fault == Fault::Resize(id.frame) {
             let readings = synth.shots[id.frame].readings[0];
             write_sift_file(
                 &image.sift_path,

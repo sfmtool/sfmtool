@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import os
 from pathlib import Path
 
 # The file that marks a directory as a workspace and holds its feature
@@ -53,6 +54,73 @@ def require_version_2_workspace(workspace_dir: str | Path) -> None:
         version = config.get("version")
         if version == 1 and not isinstance(version, bool):
             raise _version_1_workspace_error(config_file)
+
+
+def image_names_like(name: str, image_names: list[str]) -> list[str]:
+    """The one of ``image_names`` that is ``name``, or where there is none,
+    those that differ from it only in ways that paths do not tell apart, which
+    is letter case on Windows."""
+    if name in image_names:
+        return [name]
+    cased = os.path.normcase(name)
+    return [n for n in image_names if os.path.normcase(n) == cased]
+
+
+def absolute_forms(path: str | Path) -> list[Path]:
+    """``path`` made absolute as typed, then with its links followed.
+
+    The form as typed is left out where it is not the same file: a ``..`` after a
+    link leads up from the link's target on Linux and macOS, and making the path
+    absolute removes it with the link before it.
+    """
+    typed, followed = Path(os.path.abspath(path)), Path(os.path.realpath(path))
+    return [typed, followed] if is_same_file(typed, path) else [followed]
+
+
+def is_same_file(a: str | Path, b: str | Path) -> bool:
+    """Whether both paths exist and lead to one file or directory."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def image_index_at_path(
+    image_names: list[str], workspace_dir: str | Path, image_path: str | Path
+) -> int | None:
+    """Index of the reconstruction image that is the file ``image_path``, or
+    ``None`` when the file is in the workspace but is no image of the
+    reconstruction.
+
+    The image is looked up by its path below ``workspace_dir``, the
+    reconstruction's workspace, however the path leads there, so
+    ``fisheye_left/frame_01.jpg`` never resolves to
+    ``fisheye_right/frame_01.jpg``. Raises ``ValueError`` when the file is
+    outside the workspace, or when it matches several names that differ only in
+    letter case.
+    """
+    in_workspace = False
+    for path in absolute_forms(image_path):
+        for directory in reversed(path.parents):
+            if not is_same_file(directory, workspace_dir):
+                continue
+            in_workspace = True
+            name = path.relative_to(directory).as_posix()
+            names = image_names_like(name, image_names)
+            if len(names) > 1:
+                raise ValueError(
+                    f"Image '{image_path}' matches {len(names)} reconstruction "
+                    f"images that differ only in letter case ({', '.join(names)}); "
+                    "spell it as one of them"
+                )
+            if names:
+                return image_names.index(names[0])
+    if in_workspace:
+        return None
+    raise ValueError(
+        f"Image '{image_path}' is outside the reconstruction's workspace "
+        f"({workspace_dir}), so it is no image of the reconstruction"
+    )
 
 
 def init_workspace(

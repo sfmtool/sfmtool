@@ -20,6 +20,7 @@ use crate::ObservationSource;
 
 use super::SfmrReconstruction;
 use sfmtool_archive_io::parse_hash_bytes;
+use sfmtool_sift_format::SiftError;
 
 /// What [`SfmrReconstruction::fill_keypoints_from_sift`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,12 +134,17 @@ impl SfmrReconstruction {
                 image,
                 reason: format!("{}: {reason}", path.display()),
             };
+            // The reader's errors name the file.
+            let unreadable = |e: SiftError| SiftKeypointFill::Unavailable {
+                image,
+                reason: e.to_string(),
+            };
             if !path.is_file() {
                 return Err(unavailable("no such file".to_string()));
             }
             let stored = match sfmtool_sift_format::read_sift_metadata(&path) {
                 Ok((_, _, content_hash)) => parse_hash_bytes(&content_hash.content_xxh128).ok(),
-                Err(e) => return Err(unavailable(e.to_string())),
+                Err(e) => return Err(unreadable(e)),
             };
             if stored != Some(sift_content_hashes[image]) {
                 return Err(unavailable(
@@ -155,7 +161,7 @@ impl SfmrReconstruction {
                         needed - 1
                     )))
                 }
-                Err(e) => return Err(unavailable(e.to_string())),
+                Err(e) => return Err(unreadable(e)),
             }
             progress.count(done as u64 + 1, Some(images.len() as u64), "image");
         }

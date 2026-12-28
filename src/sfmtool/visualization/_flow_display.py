@@ -23,8 +23,16 @@ from .._sfmtool.flow import (
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from .._histogram_utils import print_histogram
 from .._image_load import flow_gray
-from ..sift.file import get_sift_path_for_image
+from .._workspace import (
+    absolute_forms,
+    image_index_at_path,
+    is_same_file,
+    load_workspace_config,
+    require_version_2_workspace,
+)
+from ..sift.file import checked_sift_path_from_recon
 from ..fileio import SiftFile
+from ..workspace import find_workspace_for_path
 from ._common import get_color_palette
 
 if TYPE_CHECKING:
@@ -86,41 +94,49 @@ def _flow_to_color(flow_u: np.ndarray, flow_v: np.ndarray) -> np.ndarray:
 def _resolve_recon_image_index(
     image_names: list[str], workspace_dir: str | Path, image_path: Path
 ) -> int:
-    """Index of the reconstruction image that is the file `image_path`.
-
-    An image inside the reconstruction's workspace is looked up by its
-    workspace-relative path, so `fisheye_left/frame_01.jpg` never resolves to
-    `fisheye_right/frame_01.jpg`. An image outside the workspace is looked up
-    by file name, and only when exactly one reconstruction image has that name.
-    Raises `ValueError` when no image matches or the file name is ambiguous.
-    """
-    names = [name.replace("\\", "/") for name in image_names]
-    resolved = image_path.resolve()
-    try:
-        rel = resolved.relative_to(Path(workspace_dir).resolve()).as_posix()
-    except ValueError:
-        rel = None
-
-    if rel is not None:
-        if rel in names:
-            return names.index(rel)
+    """Index of the reconstruction image that is the file `image_path`, as
+    `image_index_at_path` finds it. Raises `ValueError` when there is none."""
+    index = image_index_at_path(image_names, workspace_dir, image_path)
+    if index is None:
         raise ValueError(
-            f"Image '{rel}' is in the reconstruction's workspace "
+            f"Image '{image_path}' is in the reconstruction's workspace "
             f"({workspace_dir}) but not in the reconstruction"
         )
+    return index
 
-    matches = [i for i, name in enumerate(names) if Path(name).name == image_path.name]
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise ValueError(f"Image '{image_path}' not found in reconstruction")
-    listed = ", ".join(image_names[i] for i in matches[:4])
-    raise ValueError(
-        f"Image '{image_path}' is outside the reconstruction's workspace "
-        f"({workspace_dir}) and its file name matches {len(matches)} "
-        f"reconstruction images ({listed}); pass the image's path inside "
-        "the workspace"
+
+def _sift_paths_in_workspace(image_paths: list[Path]) -> list[Path]:
+    """The `.sift` file of each image, by the settings of the one workspace
+    that holds them all.
+
+    An image belongs to the workspace found above its path as typed, and where
+    there is none, to the one above it with its links followed. Raises
+    `ValueError` when an image is in no workspace or the images are in different
+    ones.
+    """
+    advice = (
+        "sfm flow needs both images in one workspace: put them below one "
+        "directory, make it a workspace with 'sfm ws init', and extract their "
+        "features with 'sfm sift --extract'"
     )
+    paths, workspaces = [], []
+    for image_path in image_paths:
+        for path in absolute_forms(image_path):
+            workspace = find_workspace_for_path(path)
+            if workspace is not None:
+                break
+        else:
+            raise ValueError(f"Image '{image_path}' is in no workspace. {advice}")
+        paths.append(path)
+        workspaces.append(workspace)
+    if not all(is_same_file(workspaces[0], w) for w in workspaces[1:]):
+        listed = " and ".join(
+            f"image '{p}' is in the workspace {w}"
+            for p, w in zip(image_paths, workspaces)
+        )
+        raise ValueError(f"The images are in different workspaces: {listed}. {advice}")
+    prefix = load_workspace_config(workspaces[0])["feature_prefix_dir"]
+    return [p.parent / prefix / f"{p.name}.sift" for p in paths]
 
 
 def _get_shared_feature_pairs(
@@ -199,27 +215,45 @@ def draw_flow_visualization(
           (advected position is far from the matched keypoint)
         - YELLOW dots: flow advection hits (keypoints that land near a
           keypoint in image2) that are NOT sfmr correspondences
+
+    Both images must be in one workspace: `recon`'s when it is given, a
+    `sift_files` reconstruction, whose recorded features are read, and otherwise
+    any one, whose settings name the `.sift` files. Raises `ValueError` for
+    images that are not, before a photograph is read.
     """
     image1_path = Path(image1_path)
     image2_path = Path(image2_path)
     if output_path is not None:
         output_path = Path(output_path)
 
-    # Load images
-    # The overlays are drawn in RGB, the order the images are read in.
-    img1 = read_image_rgb(image1_path)
-    img2 = read_image_rgb(image2_path)
+    # Every check of where the images and their .sift files are comes before a
+    # photograph is read.
+    if recon is not None:
+        image_names = list(recon.image_names)
+        image1_idx, image2_idx = (
+            _resolve_recon_image_index(image_names, recon.workspace_dir, path)
+            for path in (image1_path, image2_path)
+        )
+        # The tracks index the features the reconstruction was built from,
+        # which are not those of the workspace nearest an image when that one
+        # is nested in the reconstruction's.
+        require_version_2_workspace(recon.workspace_dir)
+        sift1_path, sift2_path = (
+            checked_sift_path_from_recon(recon, i) for i in (image1_idx, image2_idx)
+        )
+    else:
+        sift1_path, sift2_path = _sift_paths_in_workspace([image1_path, image2_path])
+        for sift_path in (sift1_path, sift2_path):
+            if not sift_path.exists():
+                raise FileNotFoundError(f"SIFT file not found: {sift_path}")
 
     sfmr_pairs: list[tuple[int, int]] = []
     if recon is not None:
-        image_names = list(recon.image_names)
-        image1_idx = _resolve_recon_image_index(
-            image_names, recon.workspace_dir, image1_path
-        )
-        image2_idx = _resolve_recon_image_index(
-            image_names, recon.workspace_dir, image2_path
-        )
         sfmr_pairs = _get_shared_feature_pairs(recon, image1_idx, image2_idx)
+
+    # The overlays are drawn in RGB, the order the images are read in.
+    img1 = read_image_rgb(image1_path)
+    img2 = read_image_rgb(image2_path)
 
     # The grey the flow kernels read.
     gray1 = flow_gray(img1)
@@ -241,15 +275,6 @@ def draw_flow_visualization(
     max_abs = max(np.abs(u_flat).max(), np.abs(v_flat).max(), 1.0)
     print_histogram(u_flat, "Flow X (horizontal)", min_val=-max_abs, max_val=max_abs)
     print_histogram(v_flat, "Flow Y (vertical)", min_val=-max_abs, max_val=max_abs)
-
-    # Load SIFT features (workspace lookup handled by get_sift_path_for_image)
-    sift1_path = get_sift_path_for_image(image1_path)
-    sift2_path = get_sift_path_for_image(image2_path)
-
-    if not sift1_path.exists():
-        raise FileNotFoundError(f"SIFT file not found: {sift1_path}")
-    if not sift2_path.exists():
-        raise FileNotFoundError(f"SIFT file not found: {sift2_path}")
 
     with SiftFile(sift1_path) as reader:
         positions1 = reader.read_positions()

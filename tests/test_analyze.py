@@ -257,7 +257,7 @@ def test_analyze_depth_reliability_missing_sift(seoul_bull_v16_without_keypoints
     line = next(
         x for x in result.output.splitlines() if x.strip().startswith("Unavailable:")
     )
-    assert "the reprojection noise could not be measured: cannot read " in line
+    assert "the reprojection noise could not be measured: Failed to open file '" in line
     assert line.count(".sift") == 1
 
 

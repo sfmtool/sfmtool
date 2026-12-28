@@ -675,6 +675,13 @@ pub(crate) struct AppState {
     /// `specs/gui/patch-rendering.md` § "Colour Correction".
     pub(crate) patch_colour_correction: bool,
 
+    /// The HUD's *View Direction* box: draw each patch at the brightness its
+    /// point's view-direction term gives for the direction the 3D camera sees
+    /// it from, rather than the one its bitmap holds. Off by default, since it
+    /// draws a prediction in place of the stored colours. See
+    /// `specs/gui/patch-rendering.md` § "View Direction".
+    pub(crate) patch_view_direction: bool,
+
     /// Every action taken in this session, by whoever took it.
     ///
     /// A field of the state rather than a panel's own, so that every method
@@ -906,8 +913,8 @@ pub(crate) struct AppState {
     /// Which panels' tabs have yet to be scrolled into view in their bars.
     pub(crate) tab_bars: crate::dock::TabBars,
 
-    /// The slow queue: the whole-reconstruction edits, Build SIFT files, Build
-    /// index files, and the runs that build such files first, one at a time.
+    /// The slow queue: the whole-reconstruction edits, and the runs that build
+    /// index files first, one at a time.
     ///
     /// A field of the state rather than of `App`, so that the busy check is
     /// where every method that would need it already is: an edit, a cursor
@@ -1169,6 +1176,7 @@ impl AppState {
             patch_size_log2: 0.0,
             patch_alpha_cutoff: 0.0,
             patch_colour_correction: false,
+            patch_view_direction: false,
             action_log: ActionLog::new(),
             point_size_log2: 0.0,
             show_points_at_infinity: true,
@@ -2256,11 +2264,7 @@ pub(crate) fn ensure_sift_cached<'a>(
                 return None;
             }
             Err(e) => {
-                log::warn!(
-                    "Failed to read SIFT data from {}: {}",
-                    sift_path.display(),
-                    e
-                );
+                log::warn!("{e}");
                 // A read that produced nothing cached nothing, so the next frame
                 // asks again: a recorded row here would land in every entry of a
                 // session whose `.sift` companions are missing, saying the same

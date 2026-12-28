@@ -404,6 +404,14 @@ pub(super) struct PatchInstance {
     /// flat squares pass leaves it out. 0 for every other patch.
     pub(crate) measured: u32,
     pub(crate) _pad0: u32,
+    /// The point's view-direction coefficients along the patch's unit `u`,
+    /// unit `v` and outward normal, then the term at the reference
+    /// observation's direction, in stops. All zero, with
+    /// `view_direction_bounds`, for a patch the HUD's *View Direction* box
+    /// leaves as it is. See `upload::patch_view_direction`.
+    pub(crate) view_direction_term: [f32; 4],
+    /// The lowest and the highest value the term is held between, in stops.
+    pub(crate) view_direction_bounds: [f32; 2],
 }
 
 /// One surfel slot's row of the camera model proposal's preview: the target
@@ -443,6 +451,10 @@ pub(super) struct PatchUniforms {
     /// Physical pixels to a panel point, which turns the highlighted surfel's
     /// outline width into pixels. It fills the vec3's padding.
     pub(crate) pixels_per_point: f32,
+    /// 1 while the HUD's *View Direction* box is ticked: each patch takes the
+    /// gain its view-direction term gives for the direction to `camera_pos`.
+    pub(crate) view_direction: u32,
+    pub(crate) _pad: [u32; 3],
 }
 
 /// Vertex for a tessellated (distorted) image quad.
