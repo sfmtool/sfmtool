@@ -36,6 +36,8 @@ impl Command {
             Command::GetPoint { .. } => "get_point",
             Command::ListMeasurements { .. } => "list_measurements",
             Command::GetMeasurementScale { .. } => "get_measurement_scale",
+            Command::ListAnnotations { .. } => "list_annotations",
+            Command::GetAnnotation { .. } => "get_annotation",
             Command::GetMeasurement { .. } => "get_measurement",
             Command::GetMeasurementEndpointViews { .. } => "get_measurement_endpoint_views",
             Command::GetPointReferencePixel { .. } => "get_point_reference_pixel",
@@ -459,6 +461,8 @@ impl Command {
             | Command::GetPoint { .. }
             | Command::ListMeasurements { .. }
             | Command::GetMeasurementScale { .. }
+            | Command::ListAnnotations { .. }
+            | Command::GetAnnotation { .. }
             | Command::GetMeasurement { .. }
             | Command::GetMeasurementEndpointViews { .. }
             | Command::GetPointReferencePixel { .. }
@@ -705,6 +709,18 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
                 index.map_or_else(|| "?".to_string(), |i| i.to_string())
             ),
         },
+        Command::ListAnnotations {
+            reconstruction_label,
+        } => format!("list_annotations {}", named(reconstruction_label)),
+        Command::GetAnnotation {
+            reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        } => format!(
+            "get_annotation {} {} #{annotation_index}",
+            named(reconstruction_label),
+            annotation_kind.name()
+        ),
         Command::GetMeasurementEndpointViews {
             reconstruction_label,
             item,

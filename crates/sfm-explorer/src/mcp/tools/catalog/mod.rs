@@ -216,6 +216,28 @@ fn measurement_kind_schema() -> Value {
     })
 }
 
+/// The kind of a stored annotation, which names the subdirectory of the file
+/// its rows are numbered in.
+fn annotation_kind_schema() -> Value {
+    json!({
+        "type": "string",
+        "enum": crate::annotations::AnnotationKind::ALL.map(|kind| kind.name()),
+        "description": "The kind of annotation, the subdirectory of the file's annotations \
+                        section its index counts in. Defaults to edge, the one kind.",
+    })
+}
+
+/// A stored annotation's row within its kind's rows, as list_annotations lists
+/// it.
+fn annotation_index_schema() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": 0,
+        "description": "The annotation's index within its kind's rows, as list_annotations \
+                        reports it.",
+    })
+}
+
 /// The physical unit a reconstruction is scaled to by its measurements.
 fn scale_unit_schema() -> Value {
     json!({

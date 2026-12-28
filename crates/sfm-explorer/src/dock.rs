@@ -1582,6 +1582,9 @@ impl TabContext<'_> {
         if let Some(measurement) = response.select_measurement {
             self.state.click_measurement(measurement, response.click);
         }
+        if let Some(annotation) = response.select_annotation {
+            self.state.click_annotation(annotation, response.click);
+        }
         if let Some(image) = response.request_camera_view {
             self.look_through(ui, image);
         }

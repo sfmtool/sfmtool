@@ -22,7 +22,9 @@ otherwise. What the file stores is
 § 12 "Annotations", and what a reconstruction in memory and each command do
 with stored annotations is
 [`../reconstruction/stored-annotations.md`](../reconstruction/stored-annotations.md).
-SfM Explorer does not put an annotation on its bench, list one or draw one;
+SfM Explorer lists the stored annotations and reads them over MCP
+([`../../gui/scene-graph.md`](../../gui/scene-graph.md#tree-rows)); it does
+not put an annotation on its bench or draw one;
 that, the tools that would make these steps over MCP, and the reading of a
 vertex as a 3D position are proposed in
 [`../../drafts/geometric-annotations.md`](../../drafts/geometric-annotations.md),

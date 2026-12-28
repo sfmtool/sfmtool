@@ -3083,6 +3083,143 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     assert_eq!(item["origin"], json!({ "measurement_index": 1 }), "{item}");
 }
 
+/// A copy of the seoul_bull ground truth storing two edges, in a temporary
+/// directory, with the dataset recorded as its workspace: `ridge`, three
+/// vertices in images 0 and 1, and `sill`, two vertices in image 2.
+fn edged_copy() -> (tempfile::TempDir, String) {
+    let dataset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data/images/seoul_bull_sculpture");
+    let source = dataset.join("seoul_bull_sculpture_ground_truth_v02.sfmr");
+    let mut data = sfmtool_sfmr_format::read_sfmr(&source).expect("the ground truth reads");
+    let vertex = |image: u32, x: f32, y: f32, right: bool| sfmtool_sfmr_format::EdgeVertex {
+        image,
+        xy: [x, y],
+        tangent_xy: [0.6, 0.8],
+        surface_left: true,
+        surface_right: right,
+    };
+    data.annotations.edge = Some(sfmtool_sfmr_format::EdgeAnnotationsData::from_rows(&[
+        sfmtool_sfmr_format::EdgeAnnotationRow {
+            vertices: vec![
+                vertex(0, 100.0, 200.0, false),
+                vertex(0, 130.0, 240.0, false),
+                vertex(1, 120.5, 250.25, true),
+            ],
+            label: "ridge".to_string(),
+        },
+        sfmtool_sfmr_format::EdgeAnnotationRow {
+            vertices: vec![vertex(2, 60.0, 90.0, true), vertex(2, 90.0, 130.0, true)],
+            label: "sill".to_string(),
+        },
+    ]));
+    data.annotations.set_metadata_counts(&mut data.metadata);
+    data.metadata.workspace.absolute_path = dataset
+        .canonicalize()
+        .expect("the dataset is on disk")
+        .display()
+        .to_string();
+    data.metadata.workspace.relative_path = String::new();
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("seoul_bull_edged.sfmr");
+    sfmtool_sfmr_format::write_sfmr(&path, &mut data).expect("the copy writes");
+    let path = path.display().to_string();
+    (dir, path)
+}
+
+/// The Scene tree lists a file's stored edges under an Annotations group, a
+/// click on a row selects that edge and a Ctrl-click on it deselects it, and
+/// the tools list the edges and read one as the file stores it.
+#[test]
+fn the_scene_tree_lists_the_stored_edges_and_a_click_selects_one() {
+    let (_dir, path) = edged_copy();
+    let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
+    let deadline = Instant::now() + CONTENT_TIMEOUT;
+    let label = loop {
+        let scene = viewer.call("get_scene", json!({}));
+        let entry = &scene["structuredContent"]["scene"][0];
+        if entry["annotation_counts"]["edge"].as_u64() == Some(2) {
+            break entry["label"].as_str().expect("a label").to_string();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the edged reconstruction never appeared: {scene}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let row = viewer.wait_for(
+        json!({ "panel_name": "scene" }),
+        "the Scene tree never listed the Annotations group and its rows",
+        |listing| {
+            find_widget(listing, "label", "Annotations (2)")?;
+            find_widget(listing, "button", "Edge #0  ridge  3 vertices in 2 images")?;
+            find_widget(listing, "button", "Edge #1  sill  2 vertices in 1 image").cloned()
+        },
+    );
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(scene["selection"]["annotation"], Value::Null, "{scene}");
+
+    viewer.click(json!({ "widget": row["widget"] }));
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(
+        scene["selection"]["annotation"],
+        json!({
+            "reconstruction_label": label,
+            "annotation_kind": "edge",
+            "annotation_index": 1,
+        }),
+        "{scene}"
+    );
+    assert_eq!(scene["selection"]["camera_image"], Value::Null, "{scene}");
+    let log = viewer.ok("get_action_log", json!({}));
+    assert!(
+        log.to_string()
+            .contains(&format!("Selected edge #1 in {label}")),
+        "{log}"
+    );
+
+    viewer.click(json!({ "widget": row["widget"], "modifiers": ["command"] }));
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(scene["selection"]["annotation"], Value::Null, "{scene}");
+
+    let listed = viewer.ok("list_annotations", json!({ "reconstruction_label": label }));
+    assert_eq!(
+        listed["annotation_counts"],
+        json!({ "edge": 2 }),
+        "{listed}"
+    );
+    assert_eq!(listed["annotations"][0]["label"], "ridge", "{listed}");
+    let one = viewer.ok(
+        "get_annotation",
+        json!({ "reconstruction_label": label, "annotation_index": 0 }),
+    );
+    assert_eq!(
+        one["vertices"][2],
+        json!({
+            "vertex": 2,
+            "camera_image": 1,
+            "camera_image_name": listed_image_name(&viewer, &label, 1),
+            "pixel": [120.5, 250.25],
+            "tangent": [0.6f32, 0.8f32],
+            "surface_left": true,
+            "surface_right": true,
+        }),
+        "{one}"
+    );
+}
+
+/// The name of camera image `index` of `label`, as `get_camera_image` gives
+/// it.
+fn listed_image_name(viewer: &McpViewer, label: &str, index: u64) -> String {
+    let image = viewer.ok(
+        "get_camera_image",
+        json!({ "reconstruction_label": label, "camera_image": index }),
+    );
+    image["name"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no name in {image}"))
+        .to_string()
+}
+
 /// In Measurement View's edited mode, *Switch image…* on endpoint A opens
 /// the popup of other photographs that show its place; a click on one of its
 /// rows moves the endpoint there and, with *Auto-Commit* ticked, writes the

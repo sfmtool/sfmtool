@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and thirty-five tools. Thirty-two read -- thirty-one that answer with JSON, and
+One hundred and thirty-seven tools. Thirty-four read -- thirty-three that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- ninety-three
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -232,6 +232,13 @@ spelling").
 | `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_endpoint` | write | Move one endpoint of a measurement item to a pixel of a camera image, as a bench step, committed with it while Auto-Commit is ticked |
+
+**Annotations**
+
+| Tool | Kind | What it does |
+|------|------|--------------|
+| `list_annotations` | read | Every geometric annotation one reconstruction stores, each as its Scene tree row shows it |
+| `get_annotation` | read | One stored annotation whole, as the file stores it: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
 
 **Editing a reconstruction**
 
@@ -359,7 +366,7 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the twenty-eight reads and `screenshot` carry
+Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
 `readOnlyHint: true`, the ninety-three writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
@@ -678,6 +685,7 @@ addressable. No arguments.
                    "tint": null },
       "world_space_unit": "m",            // what the file declares; null for scene units
       "measurement_counts": { "distance": 0 },  // per kind; list_measurements lists them
+      "annotation_counts": { "edge": 0 },       // per kind; list_annotations lists them
       "transformed": false,               // SceneNode::has_transform
       "transform": {                      // the display transform in force
         "rotation_wxyz": [1.0, 0.0, 0.0, 0.0],
@@ -715,7 +723,8 @@ addressable. No arguments.
                            "camera_intrinsics_index": 0 },
     "point": null,
     "measurement": null,                  // see § "The seven selection tools"
-    "measurement_endpoint": null
+    "measurement_endpoint": null,
+    "annotation": null                    // see § "`list_annotations` / `get_annotation`"
   },
   "solo": null,                           // a reconstruction label, or null
   "view": {                               // see § "The view block"
@@ -1681,7 +1690,8 @@ request rather than assuming it got what it asked for:
                  "measurement": { "reconstruction_label": "dino",
                                   "measurement_kind": "distance",
                                   "measurement_index": 2 },
-                 "measurement_endpoint": "a" } }
+                 "measurement_endpoint": "a",
+                 "annotation": null } }
 ```
 
 A call carries one target, because `AppState`'s setters are coupled and each
@@ -1798,6 +1808,65 @@ the row its commit would replace or null where it would append one. An
 endpoint not placed is null in `endpoints`, and `result` is then
 `not_placed`; the median line leaves the item's origin out. A call naming
 neither is refused.
+
+### `list_annotations` / `get_annotation`
+
+```jsonc
+// list_annotations  { "reconstruction_label": "seoul_bull" }
+// get_annotation    { "reconstruction_label": "seoul_bull",
+//                     "annotation_kind": "edge", "annotation_index": 0 }
+```
+
+The geometric annotations a reconstruction stores, read as the Scene tree's
+Annotations rows read them
+([scene-graph.md](scene-graph.md) § "Tree rows",
+[stored-annotations.md](../core/reconstruction/stored-annotations.md)). These
+are places a person marked in the photographs, held in the file's
+`annotations/` section; they are not the annotations of a tool, the hints
+each entry of `tools/list` carries (§ "The tool surface"). An annotation is
+named by `annotation_kind`, the subdirectory of that section its rows are
+numbered in (`edge`, the default and the one kind), and `annotation_index`,
+its row there, which `get_annotation` requires. An index past the rows is
+refused with the count, as is any index on a reconstruction that stores no
+annotation. Both tools read the version on screen and change nothing.
+
+`list_annotations` answers the reconstruction's `reconstruction_label`, its
+`annotation_counts` (as `get_scene` gives them, one count per kind) and one
+entry per annotation, empty for a reconstruction that stores none:
+
+```jsonc
+{ "annotation_kind": "edge", "annotation_index": 0,
+  "label": "ridge",
+  "row_text": "Edge #0  ridge  3 vertices in 2 images",
+  "vertex_count": 3,
+  "camera_image_count": 2 }       // the different images its vertices are in
+```
+
+`get_annotation` gives the same fields and, for an edge, `vertices`, one entry
+per vertex in the edge's order:
+
+```jsonc
+{ "vertex": 2,                          // its index in the edge
+  "camera_image": 1, "camera_image_name": "IMG_0004.jpg",
+  "pixel": [120.5, 250.25],             // x, y in that image, top-left origin
+  "tangent": [0.6000000238418579, 0.800000011920929],
+  "surface_left": true, "surface_right": false }
+```
+
+`tangent` is the edge's unit direction at the vertex in the pixel axes of the
+vertex's own image, pointing the way the vertex index increases, and
+`surface_left` and `surface_right` say whether there is a surface to the left
+and to the right of the edge there, left and right being a driver's when
+driving along the tangent on the image
+([sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)).
+The pixel and the tangent are the file's `float32` values, so a tangent
+entered as `0.6` reads as the nearest `float32`. The reply holds what the file
+stores and no 3D position of a vertex.
+
+The selected annotation, which a click on an Annotations row sets, is the
+`selection` block's `annotation`: its `reconstruction_label`,
+`annotation_kind` and `annotation_index`, or null. `clear_selection` with
+scope `all` clears it.
 
 ### `get_measurement_endpoint_views`
 
@@ -8512,7 +8581,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and thirty-five tools**, thirty-two of them reads, six of the
+- **The catalog is one hundred and thirty-seven tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

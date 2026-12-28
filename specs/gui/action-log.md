@@ -222,7 +222,8 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Selection | `image` | User / MCP | `Selected image {name} in {label}` |
 | Selection | `camera intrinsics` | User / MCP | `Selected camera intrinsics #{k} in {label}` |
 | Selection | `point` | User / MCP | `Selected point {pt3d_id}` |
-| Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` / `Deselected measurement` / `Deselected endpoint`, the last two from a Ctrl-click alone (G1 of [interaction-rules.md](interaction-rules.md)) |
+| Selection | `annotation` | User | `Selected edge #{n} in {label}`, from a click on an Annotations row of the Scene tree ([scene-graph.md](scene-graph.md#tree-rows)) |
+| Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` / `Deselected measurement` / `Deselected endpoint` / `Deselected edge`, the last three from a Ctrl-click alone (G1 of [interaction-rules.md](interaction-rules.md)) |
 | View | — | User / MCP | `Framed the scene` / `Framed {label}` / `Framed camera #{k} of {label}` |
 | View | — | User / MCP | `Looking through {name}` / `Left camera view` |
 | View | — | User | `Levelled the horizon` / `Reset the view` |
