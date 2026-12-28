@@ -227,7 +227,8 @@ fn content_hash(path: &Path) -> Result<u128, KdfError> {
     let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(path).map_err(|e| match e {
         sfmtool_sift_format::SiftError::Io(e)
         | sfmtool_sift_format::SiftError::IoPath { source: e, .. } => naming(path, KdfError::Io(e)),
-        other => KdfError::InvalidFormat(format!("{}: {other}", path.display())),
+        // The reader's message names the file.
+        other => KdfError::InvalidFormat(other.to_string()),
     })?;
     parse_hash(&hashes.content_xxh128)
         .map_err(|e| KdfError::InvalidFormat(format!("{}: content hash {e}", path.display())))

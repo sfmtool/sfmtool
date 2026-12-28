@@ -27,6 +27,11 @@ change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Done** — `sfm flow` refuses it with
+> `require_sift_files` before a photograph is read, and the spec says that a
+> `sift_files` reconstruction is needed, branch
+> `fix-1226-18-sift-files-checked`._
+
 **`sfm sift --draw --filter-sfm` refuses an image in a folder of the workspace that links to storage outside it**
 
 - **Location:** `get_used_features_from_reconstruction` in
@@ -45,6 +50,12 @@ change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Done** — confirmed by running the command. The image
+> is found by `image_index_at_path` of `src/sfmtool/_workspace.py`, which `sfm
+> flow` uses too. The command also draws the `.sift` file that the
+> reconstruction records, refuses one with another content hash, and refuses an
+> `embedded_patches` reconstruction, branch `fix-1226-18-sift-files-checked`._
+
 **`sfm epipolar` reads a `.sift` file that is not the one the reconstruction was built from**
 
 - **Location:** `_observed_pixels` and `_require_sift_path` in
@@ -62,6 +73,13 @@ change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-27): **Done** — `checked_sift_path_from_recon` of
+> `src/sfmtool/sift/file.py` compares the hash for `sfm epipolar`, in every
+> mode, `sfm flow --reconstruction` and `sfm sift --draw --filter-sfm`. The
+> other commands that do not check it are a finding of
+> [2026-12-27-findings-fix-1226-18-sift-files-checked.md](2026-12-27-findings-fix-1226-18-sift-files-checked.md),
+> branch `fix-1226-18-sift-files-checked`._
+
 **A damaged `.sift` file gives an error that does not name the file**
 
 - **Location:** `read_sift_metadata` in
@@ -73,6 +91,10 @@ change.
   that crate, for each of its readers.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — every reader of the crate, and `verify_sift`,
+> names the file, with `SiftError::InFile`, branch
+> `fix-1226-18-sift-files-checked`._
 
 ## Spec
 

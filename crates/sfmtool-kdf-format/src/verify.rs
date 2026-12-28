@@ -266,8 +266,9 @@ pub fn verify_sift_sources(
         }
         let (_, metadata, hashes) = sfmtool_sift_format::read_sift_metadata(&sift_path)?;
         let sift_hash = |hex: &str| {
-            sfmtool_archive_io::parse_hash_bytes(hex)
-                .map_err(|e| KdfError::InvalidFormat(format!("SIFT source: hash is {e}")))
+            sfmtool_archive_io::parse_hash_bytes(hex).map_err(|e| {
+                KdfError::InvalidFormat(format!("SIFT source {}: hash is {e}", sift_path.display()))
+            })
         };
         let tool = sift_hash(&hashes.feature_tool_xxh128)?;
         let content = sift_hash(&hashes.content_xxh128)?;

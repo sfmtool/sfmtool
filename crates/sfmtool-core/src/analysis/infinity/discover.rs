@@ -680,10 +680,7 @@ impl SfmrReconstruction {
                         sfmtool_sift_format::SiftError::Cancelled(_) => {
                             ReconstructionError::Cancelled
                         }
-                        e => ReconstructionError::SiftRead {
-                            path: sift_path.clone(),
-                            source: e.to_string(),
-                        },
+                        e => ReconstructionError::sift_read(sift_path.clone(), e),
                     })?;
 
             let n = sift.positions_xy.nrows();

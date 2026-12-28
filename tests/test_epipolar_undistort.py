@@ -162,6 +162,7 @@ def _with_a_few_tracks(recon):
     assert len(chosen) == TRACK_COUNT
 
     track_points = np.asarray(recon.track_point_indexes)
+    hashes = list(recon.sift_content_hashes)
     for i in (0, 1):
         path = get_sift_path_from_recon(recon, recon.image_names[i])
         sift = read_sift(path)
@@ -173,6 +174,9 @@ def _with_a_few_tracks(recon):
         keys += ("descriptors", "thumbnail_y_x_rgb")
         path.unlink()
         write_sift(path, {"positions_xy": moved, **{key: sift[key] for key in keys}})
+        with SiftFile(path) as reader:
+            hashes[i] = bytes.fromhex(reader.content_hash["content_xxh128"])
+    recon = recon.clone_with_changes(sift_content_hashes=hashes)
 
     mask = np.zeros(recon.point_count, dtype=bool)
     mask[shared[chosen]] = True

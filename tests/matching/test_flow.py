@@ -675,6 +675,19 @@ class TestFlowE2E:
         result = CliRunner().invoke(main, args)
         assert "is not the one" not in result.output
 
+    def test_an_embedded_patches_reconstruction_is_refused(
+        self, seoul_bull_ground_truth_sfmr
+    ):
+        """Before a photograph is read: the images are not images."""
+        images = sorted(seoul_bull_ground_truth_sfmr.parent.glob("*.jpg"))[:2]
+        for image in images:
+            image.write_bytes(b"fake")
+        args = ["flow", *map(str, images), "-r", str(seoul_bull_ground_truth_sfmr)]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 2
+        assert "requires a sift_files reconstruction" in result.output
+        assert "embedded_patches" in result.output
+
     def test_nested_workspace_image_is_compared_by_the_reconstruction_features(
         self, seoul_bull_workspace
     ):

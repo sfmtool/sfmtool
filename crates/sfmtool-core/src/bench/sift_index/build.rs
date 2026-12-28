@@ -49,7 +49,7 @@ pub enum BuildSiftIndexError {
     SiftFile {
         /// The file.
         path: PathBuf,
-        /// What went wrong.
+        /// The reader's message, which names the file.
         problem: String,
     },
     /// The forest cannot be built.
@@ -76,7 +76,7 @@ pub enum BuildSiftIndexError {
 
 impl BuildSiftIndexError {
     fn sift_file(path: &Path, error: SiftError) -> Self {
-        match error {
+        match error.in_file(path) {
             SiftError::Cancelled(_) => Self::Cancelled,
             error => Self::SiftFile {
                 path: path.to_path_buf(),
@@ -104,9 +104,7 @@ impl fmt::Display for BuildSiftIndexError {
                 f,
                 "Every .sift file of this reconstruction is empty, so there is nothing to index."
             ),
-            Self::SiftFile { path, problem } => {
-                write!(f, "Cannot read {}: {problem}", path.display())
-            }
+            Self::SiftFile { problem, .. } => write!(f, "{problem}"),
             Self::Forest(e) => write!(f, "Cannot build the forest: {e}"),
             Self::Write { path, problem } => {
                 write!(f, "Cannot write {}: {problem}", path.display())
@@ -442,15 +440,16 @@ fn read_features(
             // here rather than trusted, because the alternative is descriptors
             // landing in another image's rows.
             if data.positions_xy.len() != slot.geometry.len() {
-                return Err(BuildSiftIndexError::SiftFile {
-                    path: slot.path.to_path_buf(),
-                    problem: format!(
-                        "it holds {} features and held {} a moment ago, so it was written while \
-                         this index was being built. Build it again.",
-                        data.positions_xy.len(),
-                        slot.geometry.len()
-                    ),
-                });
+                let problem = format!(
+                    "it holds {} features and held {} a moment ago, so it was written while \
+                     this index was being built. Build it again.",
+                    data.positions_xy.len(),
+                    slot.geometry.len()
+                );
+                return Err(BuildSiftIndexError::sift_file(
+                    slot.path,
+                    SiftError::InvalidFormat(problem),
+                ));
             }
             slot.descriptors.copy_from_slice(&data.descriptors);
             for ((row, centre), shape) in slot
@@ -465,10 +464,8 @@ fn read_features(
             // descriptors came out of: the index's key is made of these, so it
             // names the features the index holds whatever is written meanwhile.
             let content = parse_hash_bytes(&data.content_hash.content_xxh128).map_err(|e| {
-                BuildSiftIndexError::SiftFile {
-                    path: slot.path.to_path_buf(),
-                    problem: format!("content hash {e}"),
-                }
+                let problem = format!("content hash {e}");
+                BuildSiftIndexError::sift_file(slot.path, SiftError::InvalidFormat(problem))
             })?;
             tally.one();
             Ok(Some(Identities {

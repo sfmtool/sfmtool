@@ -170,12 +170,8 @@ impl SfmrReconstruction {
     ) -> Result<Vec<[f32; 2]>, ReconstructionError> {
         let read_count = self.point_set.max_track_feature_index[image_index] as usize + 1;
         let sift_path = self.sift_path_for_image(image_index);
-        sfmtool_sift_format::read_sift_positions(&sift_path, read_count).map_err(|e| {
-            ReconstructionError::SiftRead {
-                path: sift_path,
-                source: e.to_string(),
-            }
-        })
+        sfmtool_sift_format::read_sift_positions(&sift_path, read_count)
+            .map_err(|e| ReconstructionError::sift_read(sift_path, e))
     }
 
     /// Where each observation sits in its image, one `(u, v)` row per entry of

@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
+from .._feature_source import require_sift_files
 from ._sfmr_path import check_sfmr_path
 from ..visualization._flow_display import draw_flow_visualization, flow_image_paths
 from ._output_path import OutputImage
@@ -51,7 +52,8 @@ def _check_drawn_images(ctx, param, value):
     "reconstruction_path",
     type=click.Path(exists=True),
     help="Compare flow against correspondences from this .sfmr reconstruction. "
-    "Both images must be images of it, in its workspace.",
+    "Both images must be images of it, in its workspace. Only for a sift_files "
+    "reconstruction.",
 )
 @click.option(
     "--max-features",
@@ -163,6 +165,7 @@ def flow(
         from .._sfmtool.reconstruction import SfmrReconstruction
 
         recon = SfmrReconstruction.load(reconstruction_path)
+        require_sift_files(recon, "--reconstruction")
 
     click.echo(f"Image 1: {image1_path}")
     click.echo(f"Image 2: {image2_path}")

@@ -15,7 +15,6 @@ declines to (a bearing behind a camera, a fit with no usable point). The
 discovery and the bench all decide on the test.
 """
 
-import re
 import textwrap
 from dataclasses import dataclass
 
@@ -81,14 +80,6 @@ class PointOrBearingReport:
         return np.flatnonzero(~self.at_infinity & self.scored & ~self.is_finite)
 
 
-def _io_reason(error: OSError) -> str:
-    """A short reason for a failed pixel read, naming a missing .sift file once."""
-    match = re.search(r"failed to read SIFT file '([^']+)'", str(error))
-    if match:
-        return f"cannot read {match.group(1)}"
-    return str(error)
-
-
 def no_noise_reason(recon: SfmrReconstruction) -> str:
     """Why ``reprojection_noise()`` measured nothing: no observation of a finite
     point at all, or observations whose pixels gave no usable residual."""
@@ -138,7 +129,7 @@ def point_or_bearing_report(
         # An OSError too, but the caller's cancellation rather than a failed read.
         raise
     except OSError as e:
-        noise_error = f"the reprojection noise could not be measured: {_io_reason(e)}"
+        noise_error = f"the reprojection noise could not be measured: {e}"
 
     scores = None
     scores_error = None
@@ -155,7 +146,7 @@ def point_or_bearing_report(
         except InterruptedError:
             raise
         except OSError as e:
-            scores_error = f"the points could not be scored: {_io_reason(e)}"
+            scores_error = f"the points could not be scored: {e}"
         except ValueError as e:
             scores_error = str(e)
 

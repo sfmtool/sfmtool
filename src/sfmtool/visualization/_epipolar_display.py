@@ -20,28 +20,19 @@ from ..camera.cameras import (
 )
 from .._image_load import require_camera_size
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
-from ..sift.file import get_sift_path_from_recon
+from ..sift.file import checked_sift_path_from_recon
 from ..fileio import SiftFile
 from .._sfmtool.analysis import epipolar_curves
 from .._sfmtool.flow import WarpMap
 from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
 from .._undistort_images import _features_in_frame
-from ._common import get_color_palette
+from ._common import covering_pixel, covering_pixels, get_color_palette
 from ._rectification import compute_stereo_rectification
 
 
 # Two camera centres closer than this fraction of the distance to the points the
 # images see are one centre, which has no epipolar lines.
 _MIN_BASELINE = 1e-9
-
-
-def _covering_pixel(position: np.ndarray) -> tuple[int, int]:
-    """The `(column, row)` of the pixel that covers an image position.
-
-    Pixel (0, 0) covers [0, 1) x [0, 1), and OpenCV draws at column and row
-    numbers.
-    """
-    return math.floor(position[0]), math.floor(position[1])
 
 
 def _draw_epipolar_line(
@@ -71,7 +62,7 @@ def _draw_epipolar_line(
     # The outer halves of the border pixels are inside the image.
     if max(across) < -0.5 or min(across) > size - 0.5:
         return
-    start, end = [_covering_pixel((x + 0.5, y + 0.5)) for x, y in ends]
+    start, end = [covering_pixel((x + 0.5, y + 0.5)) for x, y in ends]
     cv2.line(image, start, end, color, thickness)
 
 
@@ -137,8 +128,7 @@ def _draw_polyline(
     """
     if polyline is None or len(polyline) < 2:
         return
-    pts = np.floor(np.asarray(polyline, dtype=np.float64)).astype(np.int32)
-    pts = pts.reshape(-1, 1, 2)
+    pts = covering_pixels(polyline).reshape(-1, 1, 2)
     cv2.polylines(image, [pts], False, color, thickness)
 
 
@@ -308,17 +298,6 @@ class _UndistortedPair:
         return img1, img2
 
 
-def _require_sift_path(recon, image_idx: int, image_name: str) -> Path:
-    """The image's `.sift` path in the feature folder the reconstruction
-    records, raising `FileNotFoundError` if it is missing."""
-    sift_path = get_sift_path_from_recon(recon, recon.image_names[image_idx])
-    if not sift_path.exists():
-        raise FileNotFoundError(
-            f"SIFT file not found for {image_name}. Expected at: {sift_path}."
-        )
-    return sift_path
-
-
 def _read_and_undistort(
     recon, image1_idx: int, image2_idx: int, image1_path: Path, image2_path: Path
 ) -> _UndistortedPair:
@@ -393,16 +372,14 @@ def _shared_observations(
     return rows1[first1], rows2[first2], points.astype(np.int64)
 
 
-def _observed_pixels(
-    recon, image_idx: int, image_name: str, rows: np.ndarray
-) -> np.ndarray:
+def _observed_pixels(recon, image_idx: int, rows: np.ndarray) -> np.ndarray:
     """The `(N, 2)` pixels of the observations of one image at `rows` of the
     track arrays: the keypoints of an `embedded_patches` reconstruction, which
     has no `.sift` files, and the features of a `sift_files` one."""
     if recon.feature_source == "embedded_patches":
         pixels = np.asarray(recon.keypoints_xy)[rows]
     else:
-        with SiftFile(_require_sift_path(recon, image_idx, image_name)) as reader:
+        with SiftFile(checked_sift_path_from_recon(recon, image_idx)) as reader:
             positions = np.asarray(reader.read_positions())
         pixels = positions[np.asarray(recon.track_feature_indexes)[rows], :2]
     return np.ascontiguousarray(pixels, dtype=np.float64)
@@ -558,8 +535,8 @@ def _draw_rectified(
         p1 = rect_pts1[i]
         p2 = rect_pts2[i]
 
-        cv2.circle(img1, _covering_pixel(p1), feature_size, color, -1)
-        cv2.circle(img2, _covering_pixel(p2), feature_size, color, -1)
+        cv2.circle(img1, covering_pixel(p1), feature_size, color, -1)
+        cv2.circle(img2, covering_pixel(p2), feature_size, color, -1)
 
         if draw_lines:
             y = math.floor((p1[1] + p2[1]) / 2)
@@ -604,7 +581,7 @@ def _draw_undistorted(
 
     for i in range(len(pts1)):
         color = colors[i]
-        cv2.circle(img1, _covering_pixel(pts1[i]), feature_size, color, -1)
+        cv2.circle(img1, covering_pixel(pts1[i]), feature_size, color, -1)
         pos1 = pts1[i] - 0.5
         pos2 = pts2[i] - 0.5
 
@@ -613,7 +590,7 @@ def _draw_undistorted(
             epipolar_line2 = F_undist @ p1_homog
             _draw_epipolar_line(img2, epipolar_line2, color, line_thickness)
 
-        cv2.circle(img2, _covering_pixel(pts2[i]), feature_size, color, -1)
+        cv2.circle(img2, covering_pixel(pts2[i]), feature_size, color, -1)
 
         if draw_lines:
             p2_homog = np.array([pos2[0], pos2[1], 1.0])
@@ -687,8 +664,8 @@ def _draw_on_original(
     for i, color in enumerate(colors):
         p1 = pts1[i]
         p2 = pts2[i]
-        cv2.circle(img1, _covering_pixel(p1), feature_size, color, -1)
-        cv2.circle(img2, _covering_pixel(p2), feature_size, color, -1)
+        cv2.circle(img1, covering_pixel(p1), feature_size, color, -1)
+        cv2.circle(img2, covering_pixel(p2), feature_size, color, -1)
 
         if draw_lines:
             _draw_polyline(img2, curves_in_2[i], color, line_thickness)
@@ -764,8 +741,9 @@ def draw_epipolar_visualization(
 
     Raises `ValueError`, before anything is written, for a pair that cannot be
     drawn: one with no shared track, one with a photograph that is not its
-    camera's size, or, with `rectify`, one whose images have the same camera
-    centre.
+    camera's size, one with a `.sift` file that is not the one a `sift_files`
+    reconstruction was built from, or, with `rectify`, one whose images have
+    the same camera centre.
 
     A file at `output_path` is replaced. When the second image goes to a file
     of its own, named with `_other`, and that file exists, this raises
@@ -858,8 +836,8 @@ def draw_epipolar_visualization(
         sweep = _sweep_matches(
             cam1_intrinsics,
             cam2_intrinsics,
-            _require_sift_path(recon, image1_idx, image1_name),
-            _require_sift_path(recon, image2_idx, image2_name),
+            checked_sift_path_from_recon(recon, image1_idx),
+            checked_sift_path_from_recon(recon, image2_idx),
             poses,
             sweep_max_features,
             sweep_window_size,
@@ -877,8 +855,8 @@ def draw_epipolar_visualization(
         rows1, rows2, track_point_indexes = _shared_observations(
             recon, image1_idx, image2_idx, image1_name, image2_name
         )
-        pts1 = _observed_pixels(recon, image1_idx, image1_name, rows1)
-        pts2 = _observed_pixels(recon, image2_idx, image2_name, rows2)
+        pts1 = _observed_pixels(recon, image1_idx, rows1)
+        pts2 = _observed_pixels(recon, image2_idx, rows2)
         if views is not None:
             keep = _seen_in_both(views, pts1, pts2)
             pts1, pts2 = pts1[keep], pts2[keep]
