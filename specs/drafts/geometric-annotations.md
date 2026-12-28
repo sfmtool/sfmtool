@@ -378,15 +378,15 @@ either way.
 | A cliff | fits: a cliff is true in one photograph | allows a cliff with vertices in several photographs, which § 2 says has no meaning on a rounded object |
 | Deleting an image | the edge is dropped, by the rule a measurement follows | by that rule the edge is dropped whole; clearing only its vertices in that image would be a second rule |
 
-**Recommended: one image per edge.** Each use named under "What sfmtool
-wants it for" reads an edge as a curve in one photograph, the only place a
-person can draw a segment is in one photograph, and a cliff on a rounded
-object has no meaning across photographs (§ 2). The cost is the fourth row: the same crease marked in
-three photographs is three edges. A way to say that edges in different
-photographs are the same edge of the scene is left out of this draft; a
-shared label is the informal way until one is needed. In memory a vertex can
-still be an image and a pixel, the endpoint's form, with the rule that an
-edge's vertices name one image.
+**Recommended: one image per edge.** Each use named under "What sfmtool wants
+it for" reads an edge as a curve in one photograph, the only place a person
+can draw a segment is in one photograph, and a cliff on a rounded object has
+no meaning across photographs (§ 2). The cost is the fourth row: the same
+crease marked in three photographs is three edges. A way to say that edges in
+different photographs are the same edge of the scene is left out of this
+draft; a shared label is the informal way until one is needed. In memory a
+vertex can still be an image and a pixel, the endpoint's form, with the rule
+that an edge's vertices name one image.
 
 **Lifting a vertex to a 3D position is ambiguous at a cliff.** The endpoint
 rule resolves a pixel through the squares of the observations that hold it,
