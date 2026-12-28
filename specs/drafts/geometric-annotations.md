@@ -960,7 +960,8 @@ What follows from it is this draft's, and each part is in the section named:
 - **An image that is dropped** holds some of an edge's vertices and not
   others, which the measurements' rule does not cover as it stands. Each of
   those vertices is switched to another image that shows the same place,
-  and dropped if there is none (decided, tentatively, § 7).
+  and dropped if there is none (decided, tentatively, § 7; whether the
+  vertex is dropped by itself or with its whole edge is open there).
 
 **Not chosen: one image per edge.** The alternative was the draft's first
 proposal: every vertex of an edge in one image, a vertex in another image
@@ -1188,9 +1189,9 @@ vertex is **open**. The options:
   ticked, and the first vertex takes what they show, drawn before the press
   with its two ticks as the offered tangent is drawn. Of the three values a
   vertex may hold this is the one that leaves out neither side's candidates
-  when its position is read (§ 8). Its cost is that a person who does not look at the
-  toggles stores "a surface on both sides" at a vertex where a surface
-  ends, an answer nobody gave.
+  when its position is read (§ 8). Its cost is that a person who does not
+  look at the toggles stores "a surface on both sides" at a vertex where a
+  surface ends, an answer nobody gave.
 - *Given with the tangent, in the same gesture.* The drag that sets the
   first vertex's tangent also states its sides, for example by a modifier
   key held during it. No vertex then has a side the person did not state.
@@ -1483,7 +1484,8 @@ tangent carried into that image (below).
   draft reads "the endpoint" as the vertex, which the maintainer's earlier
   sentence calls an "endpoint" like a measurement's (§ 3). So a vertex in a
   dropped image is first looked for in another image, and is dropped only
-  where no other image is available for it.
+  where no other image is available for it. Whether that drop is of the
+  vertex alone or of its whole edge is open (below).
 
   **The code that sentence names, as it is today.** Measurement View's
   *Switch image…* popup lists, for an endpoint of a measurement item on the
@@ -1519,8 +1521,8 @@ tangent carried into that image (below).
     in the order of their image indexes
     ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md), "Tracks
     must be sorted lexicographically"). Within one point's views the order
-    says nothing about which view shows the place best; the popup shows `ℓ` and the viewing angle so
-    that a person chooses.
+    says nothing about which view shows the place best; the popup shows `ℓ`
+    and the viewing angle so that a person chooses.
 
   **It offers no view** in these cases. Where the rule refuses the
   endpoint's own pixel, `endpoint_views` returns that refusal and no list:
@@ -2594,7 +2596,8 @@ group with fewer open questions first.
    Python binding; the reading in the tool that reads an edge; and the
    offer of a tangent from a neighbour in another image, which needs the
    neighbour's position. Needs steps 2 and 6, and step 7 on measured
-   surfaces. *Waits on:* in question 11, whether a flag counts a far
+   surfaces; the offer extends the function of step 3, and the tool is one
+   of step 4. *Waits on:* in question 11, whether a flag counts a far
    surface, what the reading returns where the two sides differ, and which
    side a candidate is on; and whether the extended candidates are
    returned beside a square that holds the pixel (question 9).
@@ -2613,10 +2616,11 @@ group with fewer open questions first.
     image, each vertex in it is switched to a view in a kept image, with
     its tangent carried and its flags tested, and dropped where there is
     none; the same for an item on the bench; and the report of what was
-    switched and dropped. Needs steps 2 and 8. *Waits on:* the open points
-    of question 8 on the switch; whether an extrapolated position has
-    views in other images (question 10), without which few vertices on an
-    edge can be switched; and the least number of vertices (question 3).
+    switched and dropped. Needs steps 2 and 8, and steps 3 and 4 for the
+    item on the bench. *Waits on:* the open points of question 8 on the
+    switch; whether an extrapolated position has views in other images
+    (question 10), without which few vertices on an edge can be switched;
+    and the least number of vertices (question 3).
 
 The questions that block the first step are the ones to settle first: the
 names still open, the format version, the tangent's tolerance and type, and
