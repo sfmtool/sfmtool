@@ -241,5 +241,5 @@ fn content_hash(path: &Path) -> Result<u128, KdfError> {
 pub(crate) fn read_sift_content_hash(path: &Path) -> Result<u128, SiftError> {
     let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(path)?;
     parse_hash(&hashes.content_xxh128)
-        .map_err(|e| SiftError::InvalidFormat(format!("{}: content hash {e}", path.display())))
+        .map_err(|e| SiftError::InvalidFormat(format!("content hash {e}")).in_file(path))
 }

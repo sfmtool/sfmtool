@@ -145,6 +145,15 @@ fn paths(problems: &[FileProblem]) -> Vec<PathBuf> {
     problems.iter().map(|p| p.path.clone()).collect()
 }
 
+/// The paths of `problems`, whose reasons do not name the file again.
+fn paths_named_once(problems: &[FileProblem]) -> Vec<PathBuf> {
+    for problem in problems {
+        let name = problem.path.file_name().unwrap().to_str().unwrap();
+        assert!(!problem.reason.contains(name), "{problem:?}");
+    }
+    paths(problems)
+}
+
 fn set<const N: usize>(paths: [PathBuf; N]) -> BTreeSet<PathBuf> {
     paths.into()
 }
@@ -350,7 +359,7 @@ fn what_an_unreadable_file_may_use_is_kept_and_the_file_is_named() {
         let report = clean(&fixture);
         assert_eq!(deleted(&report), set([orphan]));
         assert_eq!(kept(&report).len(), 5, "{:?}", report.files);
-        assert_eq!(paths(&report.failed), [locked]);
+        assert_eq!(paths_named_once(&report.failed), [locked]);
         assert_eq!(report.refused, []);
         drop(held);
     }
@@ -362,7 +371,7 @@ fn what_an_unreadable_file_may_use_is_kept_and_the_file_is_named() {
         let [index, patches] = inner_entries;
         assert_eq!(deleted(&report), set([orphan, index, patches]));
         assert_eq!(kept(&report).len(), 3, "{:?}", report.files);
-        assert_eq!(paths(&report.failed), [locked]);
+        assert_eq!(paths_named_once(&report.failed), [locked]);
         drop(held);
 
         // Once it reads, what it does not use goes.
@@ -382,12 +391,16 @@ fn a_file_the_reader_refuses_uses_no_entry_and_is_named() {
     let used = write_entries(&other, &fixture.root);
     let broken_sift = recon.sift_path_for_image(0);
     std::fs::write(&broken_sift, b"not an archive").unwrap();
+    // Whoever has only the error learns from it, once, which file it is of.
+    let named = broken_sift.display().to_string();
+    let error = read_sift_content_hash(&broken_sift).unwrap_err();
+    assert_eq!(error.to_string().matches(&named).count(), 1, "{error}");
     let broken = fixture.write("broken.sfmr");
 
     let report = clean(&fixture);
     assert_eq!(deleted(&report), set([index, patches]));
     assert_eq!(kept(&report), set(used));
-    assert_eq!(paths(&report.refused), [broken_sift, broken]);
+    assert_eq!(paths_named_once(&report.refused), [broken_sift, broken]);
     assert_eq!(report.failed, []);
 }
 

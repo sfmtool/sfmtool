@@ -22,6 +22,8 @@ use std::sync::{Mutex, PoisonError};
 
 use rayon::prelude::*;
 use serde::Serialize;
+use sfmtool_sfmr_format::SfmrError;
+use sfmtool_sift_format::SiftError;
 
 use super::tree::{find_root, is_file_system_error, read_workspace_version, walk, WalkError};
 use super::{
@@ -502,7 +504,7 @@ fn find_keys(
         .collect();
     let mut reconstructions = Vec::new();
     for (path, read) in sfmr.iter().zip(read) {
-        let read: Result<_, sfmtool_sfmr_format::SfmrError> = read;
+        let read: Result<_, SfmrError> = read;
         match read {
             Ok((metadata, names, dir)) => {
                 // One that records a workspace outside the tree uses no entry in it.
@@ -516,6 +518,11 @@ fn find_keys(
                 }
             }
             Err(e) if is_file_system_error(&e) => {
+                // The report names the file, so the reason does not repeat it.
+                let e = match e {
+                    SfmrError::IoPath { source, .. } => SfmrError::Io(source),
+                    e => e,
+                };
                 // Which workspace it records is not known, so none is cleaned.
                 workspaces.iter_mut().for_each(|w| w.keep_all = true);
                 report.failed.push(FileProblem {
@@ -644,12 +651,18 @@ fn read_sift_file(path: &Path) -> SiftFile {
             }
         }
     }
-    match read_sift_content_hash(path) {
-        Ok(hash) => SiftFile::Read(hash),
-        Err(e) if is_file_system_error(&e) => {
-            SiftFile::Unreadable(std::io::Error::other(e.to_string()))
+    // The report names the file, so the reason does not repeat it.
+    let error = match read_sift_content_hash(path) {
+        Ok(hash) => return SiftFile::Read(hash),
+        Err(SiftError::InFile { source, .. }) => *source,
+        Err(e) => e,
+    };
+    match error {
+        SiftError::Io(e) | SiftError::IoPath { source: e, .. } if is_file_system_error(&e) => {
+            SiftFile::Unreadable(e)
         }
-        Err(e) => SiftFile::Refused(e.to_string()),
+        e if is_file_system_error(&e) => SiftFile::Unreadable(std::io::Error::other(e.to_string())),
+        e => SiftFile::Refused(e.to_string()),
     }
 }
 
