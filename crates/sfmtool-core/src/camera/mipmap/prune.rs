@@ -152,7 +152,7 @@ pub fn prune_mipmaps(
             Err(e) => {
                 report.failed.push((
                     root.join(WORKSPACE_FILE_NAME),
-                    format!("its mipmap directory was not searched: {e}"),
+                    format!("its mipmap directory was not searched: {}", e.reason()),
                 ));
                 continue;
             }

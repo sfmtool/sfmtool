@@ -5,7 +5,7 @@
 
 use ndarray::{Array2, Array3};
 use serde::{Deserialize, Serialize};
-use sfmtool_archive_io::version_no_longer_read_message;
+use sfmtool_archive_io::{version_no_longer_read_message, version_no_longer_read_reason};
 use thiserror::Error;
 
 /// Edge length, in pixels, of the square RGB thumbnail every `.sift` carries.
@@ -152,6 +152,24 @@ sfmtool_archive_io::impl_archive_file_error!(
 );
 
 impl SiftError {
+    /// What is wrong, without the path of the file, for a report that gives the
+    /// path beside the reason. The error's own message names the file.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::IoPath {
+                operation, source, ..
+            } => format!("{operation}: {source}"),
+            Self::InFile { source, .. } => source.reason(),
+            Self::VersionNoLongerRead { version, .. } => version_no_longer_read_reason(
+                ".sift",
+                *version,
+                SIFT_OLDEST_READ_VERSION,
+                SIFT_LAST_RELEASE_READING_OLDER_VERSIONS,
+            ),
+            other => other.to_string(),
+        }
+    }
+
     /// Whether this is [`Self::OtherExtraction`], as it is or in the
     /// [`Self::InFile`] that names the file.
     pub fn is_other_extraction(&self) -> bool {

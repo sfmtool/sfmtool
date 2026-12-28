@@ -341,6 +341,11 @@ its file already, or one that is not about the file, such as a cancel. So the
 message names the file once however many callers pass the error on through
 `in_file`, and a caller prints a reader's error without adding the path.
 
+A report that lists the path beside each reason, as
+[`sfm ws clean`](../cli/workspace/ws-clean-command.md)'s does, takes the reason from
+`SfmrError::reason` or `SiftError::reason`: what is wrong with the file, without its
+path.
+
 `.kdf` opens a `KdfFile` that reads its blocks later, so the handle keeps the
 path and names the file in the errors of those reads itself. A verifier's list
 of reasons does not name the file, except for a version no longer read, since
@@ -364,11 +369,14 @@ pub enum VersionRefusal {
     Unsupported,                    // 0, or above CURRENT
 }
 
-// The two messages that `.sfmr`, `.matches`, `.sift` and `.camrig` word alike.
+// The messages that `.sfmr`, `.matches`, `.sift` and `.camrig` word alike.
 // `format` is the extension, such as ".sfmr".
 pub fn unsupported_version_message(format: &str, version: u64, oldest: u32, current: u32)
     -> String;
 pub fn version_no_longer_read_message(path: &Path, format: &str, version: u32, oldest: u32,
+    last_release: &str) -> String;
+// The second without the path: "it is a version 15 .sfmr file, …".
+pub fn version_no_longer_read_reason(format: &str, version: u32, oldest: u32,
     last_release: &str) -> String;
 ```
 

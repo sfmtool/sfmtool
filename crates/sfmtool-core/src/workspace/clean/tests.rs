@@ -154,6 +154,32 @@ fn paths_named_once(problems: &[FileProblem]) -> Vec<PathBuf> {
     paths(problems)
 }
 
+/// Write the archive at `path` again with `key` of its JSON entry `entry` set to
+/// `value`.
+fn set_json_key(path: &Path, entry: &str, key: &str, value: serde_json::Value) {
+    use std::io::{Cursor, Read, Write};
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(std::fs::read(path).unwrap())).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let name = file.name().unwrap().to_string();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        if name == entry {
+            let mut json: serde_json::Value =
+                serde_json::from_slice(&zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+            json[key] = value.clone();
+            bytes = zstd::encode_all(&serde_json::to_vec(&json).unwrap()[..], 3).unwrap();
+        }
+        out.start_file(&name, stored).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+}
+
 fn set<const N: usize>(paths: [PathBuf; N]) -> BTreeSet<PathBuf> {
     paths.into()
 }
@@ -404,6 +430,102 @@ fn a_file_the_reader_refuses_uses_no_entry_and_is_named() {
     assert_eq!(report.failed, []);
 }
 
+/// A file of a version that is no longer read is refused, and its reason says so
+/// without the path the report gives beside it.
+#[test]
+fn a_file_of_an_older_version_is_refused_and_named_once() {
+    let fixture = fixture();
+    let recon = fixture.save("scene.sfmr", ".", "a");
+    let entries = write_entries(&recon, &fixture.root);
+    let sift = recon.sift_path_for_image(0);
+    set_json_key(&sift, "metadata.json.zst", "version", 1.into());
+    let older = fixture.path("older.sfmr");
+    std::fs::copy(fixture.path("scene.sfmr"), &older).unwrap();
+    set_json_key(&older, "metadata.json.zst", "version", 15.into());
+
+    let report = clean(&fixture);
+    assert_eq!(deleted(&report), set(entries));
+    assert_eq!(paths_named_once(&report.refused), [sift, older]);
+    let says = [
+        "it is a version 1 .sift file",
+        "it is a version 15 .sfmr file",
+    ];
+    for (problem, says) in report.refused.iter().zip(says) {
+        assert!(problem.reason.starts_with(says), "{problem:?}");
+    }
+    assert_eq!(report.failed, []);
+}
+
+/// A `.sift` file that opens and records no readable content hash is refused by
+/// a request, whose error names it once, and by the run.
+#[test]
+fn a_content_hash_that_cannot_be_parsed_is_refused_and_the_file_named_once() {
+    let fixture = fixture();
+    let recon = fixture.save("scene.sfmr", ".", "a");
+    let entries = write_entries(&recon, &fixture.root);
+    let sift = recon.sift_path_for_image(0);
+    let entry = "content_hash.json.zst";
+    set_json_key(&sift, entry, "content_xxh128", "not a hash".into());
+
+    let error = SiftIndexKey::of(&recon, &Progress::none()).unwrap_err();
+    let error = error.to_string();
+    let named = sift.display().to_string();
+    assert_eq!(error.matches(&named).count(), 1, "{error}");
+    assert!(error.contains("content hash"), "{error}");
+
+    let report = clean(&fixture);
+    assert_eq!(deleted(&report), set(entries));
+    assert_eq!(paths_named_once(&report.refused), [sift]);
+    let reason = &report.refused[0].reason;
+    assert!(reason.contains("content hash"), "{reason}");
+}
+
+/// A `.sift` file that the reader refuses is not one that is missing. The entries
+/// made before image 0 had a file are in use while it has none, and not once it
+/// has a damaged one, with which a request for them fails.
+#[test]
+fn a_refused_sift_file_is_not_taken_as_missing() {
+    let fixture = fixture();
+    let recon = fixture.save("scene.sfmr", ".", "a");
+    let sift = recon.sift_path_for_image(0);
+    std::fs::remove_file(&sift).unwrap();
+    let without = write_entries(&recon, &fixture.root);
+    assert_eq!(kept(&clean(&fixture)), set(without.clone()));
+
+    std::fs::write(&sift, b"not an archive").unwrap();
+    assert!(SiftIndexKey::of(&recon, &Progress::none()).is_err());
+    let report = clean(&fixture);
+    assert_eq!(deleted(&report), set(without));
+    assert_eq!(paths(&report.refused), [sift]);
+}
+
+/// A reconstruction with a `.sift` file it was not built from cannot use its
+/// feature indexes there, and a request still gives the key of the files on disk,
+/// so the entries with that key are in use.
+#[test]
+fn a_sift_file_of_another_extraction_keeps_the_entries_a_request_finds() {
+    let fixture = fixture();
+    let mut recon = fixture.save("scene.sfmr", ".", "a");
+    for image in WITH_SIFT..recon.image_set.images.len() {
+        write_sift(&recon, image, 1, image as u8);
+    }
+    recon.record_sift_content_hashes();
+    let file = fixture.path("scene.sfmr");
+    recon.save(&file, &Progress::none()).unwrap();
+    let recon = SfmrReconstruction::load(&file, &Progress::none()).unwrap();
+    recon.checked_sift_path(1).unwrap();
+    let before = write_entries(&recon, &fixture.root);
+
+    write_sift(&recon, 1, 1, 99);
+    let error = recon.checked_sift_path(1).unwrap_err().to_string();
+    assert!(error.contains("its content hash differs"), "{error}");
+    let after = write_entries(&recon, &fixture.root);
+    let report = clean(&fixture);
+    assert_eq!(kept(&report), set(after));
+    assert_eq!(deleted(&report), set(before));
+    assert_eq!((&report.failed, &report.refused), (&vec![], &vec![]));
+}
+
 /// Without valid `mipmap_options` the key of the cluster patches is not known,
 /// so they are all kept. The key of an index does not depend on them.
 #[test]
@@ -420,7 +542,8 @@ fn invalid_mipmap_options_keep_the_cluster_patches() {
     assert_eq!(deleted(&report), set([other_index]));
     assert_eq!(kept(&report), set([index, patches, other_patches]));
     let file = fixture.path(WORKSPACE_FILE_NAME);
-    assert!(paths(&report.failed).contains(&file), "{report:?}");
+    // One reason is the run's and the other the mipmap prune's.
+    assert_eq!(paths_named_once(&report.failed), [file.clone(), file]);
 }
 
 /// Make `link` a link to the directory `target`: a junction on Windows, which

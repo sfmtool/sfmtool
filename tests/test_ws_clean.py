@@ -8,6 +8,8 @@ the output and exit status of each run."""
 import json
 import re
 import shutil
+import zipfile
+from compression import zstd
 
 import numpy as np
 import pytest
@@ -17,6 +19,7 @@ from sfmtool import ops
 from sfmtool.cli import main
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
+from sfmtool.sift.file import get_sift_path_from_recon
 from sfmtool.workspace import clean_workspace
 from tests.conftest import SEOUL_BULL_DIR
 
@@ -117,6 +120,37 @@ def test_a_nested_workspace_is_cleaned_from_the_current_directory(
     assert re.search(r"^  broken\.sfmr: .+", refused, re.MULTILINE)
 
 
+def _write_version(path, version):
+    """An archive that holds a format version and nothing else."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as out:
+        metadata = json.dumps({"version": version}).encode()
+        out.writestr("metadata.json.zst", zstd.compress(metadata))
+
+
+def test_a_file_of_an_older_version_is_named_once(workspace):
+    shutil.copy(SEOUL_BULL_DIR / SOLVE, workspace)
+    shutil.copy(SEOUL_BULL_DIR / ".sfm-workspace.json", workspace)
+    recon = SfmrReconstruction.load(str(workspace / SOLVE))
+    sift = get_sift_path_from_recon(recon, recon.image_names[0])
+    _write_version(sift, 1)
+    older = workspace / "older.sfmr"
+    _write_version(older, 15)
+
+    report = clean_workspace(workspace, dry_run=True)
+    refused = {entry["path"]: entry["reason"] for entry in report["refused"]}
+    assert set(refused) == {str(sift), str(older)}
+    assert refused[str(sift)].startswith("it is a version 1 .sift file, and ")
+    assert refused[str(older)].startswith("it is a version 15 .sfmr file, and ")
+
+    result = _run(workspace)
+    assert result.exit_code == 0, result.output
+    for path in (sift, older):
+        assert result.output.count(path.name) == 1, result.output
+        name = path.relative_to(workspace).as_posix()
+        assert f"\n  {name}: {refused[str(path)]}\n" in result.output
+
+
 def test_a_file_that_cannot_be_judged_is_a_warning_and_a_failure(workspace):
     marker = {"version": 2, "mipmap_options": 3}
     (workspace / ".sfm-workspace.json").write_text(json.dumps(marker))
@@ -124,6 +158,8 @@ def test_a_file_that_cannot_be_judged_is_a_warning_and_a_failure(workspace):
     assert result.exit_code == 1
     assert _entries(workspace) == [f".sfm-cluster-patches/{UNUSED}.matches"]
     assert "Warning: .sfm-workspace.json: every cluster-patches file" in result.stderr
+    # A warning of the run and one of the mipmap prune, each with the name once.
+    assert result.stderr.count(".sfm-workspace.json") == 2, result.stderr
     assert re.search(r"Error: \d path\(s\) failed; see the warnings\.", result.stderr)
 
 

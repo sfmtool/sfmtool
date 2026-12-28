@@ -453,7 +453,7 @@ fn an_invalid_object_searches_nothing() {
     };
     assert_eq!(path, &root.join(crate::workspace::WORKSPACE_FILE_NAME));
     assert!(
-        why.starts_with("its mipmap directory was not searched: "),
+        why.starts_with("its mipmap directory was not searched: mipmap_options."),
         "{why}"
     );
     assert!(stray.is_file());

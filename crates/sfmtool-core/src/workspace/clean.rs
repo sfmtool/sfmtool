@@ -23,7 +23,6 @@ use std::sync::{Mutex, PoisonError};
 use rayon::prelude::*;
 use serde::Serialize;
 use sfmtool_sfmr_format::SfmrError;
-use sfmtool_sift_format::SiftError;
 
 use super::tree::{find_root, is_file_system_error, read_workspace_version, walk, WalkError};
 use super::{
@@ -90,7 +89,7 @@ pub struct CleanedFile {
 pub struct FileProblem {
     /// The file or directory.
     pub path: PathBuf,
-    /// What is wrong.
+    /// What is wrong, without the path again.
     pub reason: String,
 }
 
@@ -475,7 +474,7 @@ enum SiftFile {
     /// The reader refuses the file.
     Refused(String),
     /// The file system will not give it up.
-    Unreadable(std::io::Error),
+    Unreadable(String),
 }
 
 /// Mark the entries of `workspaces` that have the key of one of the `.sfmr`
@@ -518,24 +517,20 @@ fn find_keys(
                 }
             }
             Err(e) if is_file_system_error(&e) => {
-                // The report names the file, so the reason does not repeat it.
-                let e = match e {
-                    SfmrError::IoPath { source, .. } => SfmrError::Io(source),
-                    e => e,
-                };
                 // Which workspace it records is not known, so none is cleaned.
                 workspaces.iter_mut().for_each(|w| w.keep_all = true);
                 report.failed.push(FileProblem {
                     path: path.clone(),
                     reason: format!(
                         "it cannot be read, so every SIFT index and cluster-patches file in \
-                         the tree is kept: {e}"
+                         the tree is kept: {}",
+                        e.reason()
                     ),
                 });
             }
             Err(e) => report.refused.push(FileProblem {
                 path: path.clone(),
-                reason: e.to_string(),
+                reason: e.reason(),
             }),
         }
     }
@@ -573,14 +568,14 @@ fn find_keys(
                     reason,
                 });
             }
-            SiftFile::Unreadable(e) => {
+            SiftFile::Unreadable(reason) => {
                 hashes.insert(path, Err(()));
                 unreadable.push(*workspace);
                 report.failed.push(FileProblem {
                     path: path_buf,
                     reason: format!(
                         "it cannot be read, so every SIFT index and cluster-patches file of \
-                         its workspace is kept: {e}"
+                         its workspace is kept: {reason}"
                     ),
                 });
             }
@@ -628,7 +623,10 @@ fn find_keys(
                 workspace.keep_cluster_patches = true;
                 report.failed.push(FileProblem {
                     path: workspace.dir.join(WORKSPACE_FILE_NAME),
-                    reason: format!("every cluster-patches file of its workspace is kept: {e}"),
+                    reason: format!(
+                        "every cluster-patches file of its workspace is kept: {}",
+                        e.reason()
+                    ),
                 });
             }
         }
@@ -647,22 +645,14 @@ fn read_sift_file(path: &Path) -> SiftFile {
                 ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename => {
                     SiftFile::Missing
                 }
-                _ => SiftFile::Unreadable(e),
+                _ => SiftFile::Unreadable(e.to_string()),
             }
         }
     }
-    // The report names the file, so the reason does not repeat it.
-    let error = match read_sift_content_hash(path) {
-        Ok(hash) => return SiftFile::Read(hash),
-        Err(SiftError::InFile { source, .. }) => *source,
-        Err(e) => e,
-    };
-    match error {
-        SiftError::Io(e) | SiftError::IoPath { source: e, .. } if is_file_system_error(&e) => {
-            SiftFile::Unreadable(e)
-        }
-        e if is_file_system_error(&e) => SiftFile::Unreadable(std::io::Error::other(e.to_string())),
-        e => SiftFile::Refused(e.to_string()),
+    match read_sift_content_hash(path) {
+        Ok(hash) => SiftFile::Read(hash),
+        Err(e) if is_file_system_error(&e) => SiftFile::Unreadable(e.reason()),
+        Err(e) => SiftFile::Refused(e.reason()),
     }
 }
 

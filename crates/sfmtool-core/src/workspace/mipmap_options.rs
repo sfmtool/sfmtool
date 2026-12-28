@@ -32,22 +32,29 @@ pub enum WorkspaceConfigError {
     },
 }
 
-impl fmt::Display for WorkspaceConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl WorkspaceConfigError {
+    /// What is wrong, without the path of the file, for a report that gives the
+    /// path beside the reason. The error's own message names the file.
+    pub fn reason(&self) -> String {
         match self {
-            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
-            Self::Json { path, error } => write!(f, "{}: {error}", path.display()),
+            Self::Io { error, .. } | Self::Json { error, .. } => error.clone(),
             Self::MipmapOptions {
-                path,
                 key: Some(key),
                 problem,
-            } => write!(f, "{}: mipmap_options.{key} {problem}", path.display()),
+                ..
+            } => format!("mipmap_options.{key} {problem}"),
             Self::MipmapOptions {
-                path,
-                key: None,
-                problem,
-            } => write!(f, "{}: mipmap_options {problem}", path.display()),
+                key: None, problem, ..
+            } => format!("mipmap_options {problem}"),
         }
+    }
+}
+
+impl fmt::Display for WorkspaceConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::Io { path, .. } | Self::Json { path, .. } | Self::MipmapOptions { path, .. }) =
+            self;
+        write!(f, "{}: {}", path.display(), self.reason())
     }
 }
 

@@ -105,8 +105,13 @@ What the run cannot judge it keeps, with a warning that names the file it could 
 A `.sfmr` file that the reader refuses, as one that is damaged or of an older version,
 uses nothing, because nothing can open it. A `.sift` file that the reader refuses gives no
 key, so the reconstructions with that image use nothing either: a step that needs their
-index fails until the file is extracted again. The report lists these files, and they are
-no warnings.
+index fails until the file is extracted again. It is not taken as a missing file, whose
+image is left out of the key. The report lists these files, and they are no warnings.
+
+A `.sift` file that reads and is not the one a reconstruction was built from
+([its content hash](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only)
+is another) is no such case. A request for the index takes the files on disk as they are,
+and so does the run.
 
 ## Output
 
@@ -170,10 +175,11 @@ pub struct CleanWorkspaceReport {
     pub failed: Vec<FileProblem>,   // what could not be read, judged or deleted
     pub links: Vec<PathBuf>,
 }
+// A reason does not name the file again: "it is a version 15 .sfmr file, …".
+pub struct FileProblem { pub path: PathBuf, pub reason: String }
 pub struct CleanedFile { pub path: PathBuf, pub kind: CacheFileKind, pub outcome: CleanOutcome }
 pub enum CacheFileKind { SiftIndex, ClusterPatches, MipLevel }
 pub enum CleanOutcome { Deleted(String), Kept }
-pub struct FileProblem { pub path: PathBuf, pub reason: String }
 ```
 
 ```rust
@@ -233,7 +239,11 @@ few bytes under the name that a request looks for.
   alone when `mipmap_options` change.
 - A `.sfmr` file that cannot be read keeps the entries of the whole tree, and a `.sift`
   file those of its workspace. Each is named, and the mipmaps are pruned all the same.
-- A `.sfmr` or `.sift` file the reader refuses is named and uses nothing.
+- A `.sfmr` or `.sift` file the reader refuses, as one that is damaged, of an older
+  version or without a readable content hash, is named once and uses nothing. A refused
+  `.sift` file is not taken as a missing one.
+- The entries of a reconstruction whose `.sift` file is of another extraction stay, since
+  a request finds them.
 - Invalid `mipmap_options` keep the cluster patches and not the indexes.
 - A cache directory that is a link, and a link in one, are not entered, and a directory
   with an entry's name stays.
@@ -241,8 +251,9 @@ few bytes under the name that a request looks for.
   deleted, and a cancelled run keeps what it has not reached.
 
 [test_ws_clean.py](../../../tests/test_ws_clean.py) checks the output, the exit status and
-the binding's dict and exceptions, and that the index and the cluster patches that *Resect
-Image* built stay while the reconstruction is in the workspace and go after it is deleted.
+the binding's dict and exceptions, that a line names its file once, and that the index
+and the cluster patches that *Resect Image* built stay while the reconstruction is in the
+workspace and go after it is deleted.
 
 ## Non-goals
 
