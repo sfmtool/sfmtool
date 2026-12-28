@@ -4,13 +4,14 @@
 //! The sort rule the viewer's tables share: which way a click on a heading
 //! orders the rows, and the triangle that marks the sorted column.
 //!
-//! Track View's observation table (`specs/gui/track-view.md`) and the Track
-//! Table panel (`specs/gui/track-table.md`) both follow it. A first click on a
+//! Track View's observation table (`specs/gui/track-view.md`), the Track
+//! Table panel (`specs/gui/track-table.md`) and the Colour Model panel's image
+//! table (`specs/gui/colour-model-panel.md`) follow it. A first click on a
 //! column puts its bad end first where it has one and is increasing
 //! otherwise; a second click on the same column reverses the order. Each table
 //! keeps its own column type and says, through [`SortRule`], which of its
 //! columns start decreasing. Where the rows with no value go is the table's
-//! own business: both put them last in either order.
+//! own business: all three put them last in either order.
 
 /// A table's column type, and which of its columns a first click orders
 /// decreasing.
@@ -19,6 +20,12 @@ pub(crate) trait SortRule: Copy + Eq {
     /// orders them decreasing: true for a column whose large values are the
     /// bad end.
     fn worst_first_descending(self) -> bool;
+
+    /// Whether the bad end of a column a first click orders increasing is its
+    /// small values, so that the first click puts the worst first there too.
+    fn worst_first_ascending(self) -> bool {
+        false
+    }
 }
 
 /// The order a table's rows are drawn in: by which column, and which way.
@@ -52,6 +59,31 @@ impl<C: SortRule> TableSort<C> {
         } else {
             Self::first_click(column)
         }
+    }
+}
+
+/// The accessible name of the heading called `title`: *Sort by* and the
+/// heading's own text, so `get_widgets` and a screen reader call it by the
+/// word a person sees.
+pub(crate) fn sort_name(title: &str) -> String {
+    format!("Sort by {title}")
+}
+
+/// The last paragraph of a heading's hover text: what a click on it does with
+/// the order `sort` stands at, `None` where no column orders the rows.
+pub(crate) fn sort_hover<C: SortRule>(sort: Option<TableSort<C>>, column: C) -> &'static str {
+    match sort.filter(|sort| sort.column == column) {
+        Some(TableSort {
+            descending: false, ..
+        }) => "The rows are in increasing order by this column. Click to reverse it.",
+        Some(_) => "The rows are in decreasing order by this column. Click to reverse it.",
+        None if column.worst_first_descending() => {
+            "Click to put the rows in decreasing order by this column, worst first."
+        }
+        None if column.worst_first_ascending() => {
+            "Click to put the rows in increasing order by this column, worst first."
+        }
+        None => "Click to put the rows in increasing order by this column.",
     }
 }
 

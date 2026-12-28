@@ -937,11 +937,12 @@ impl Viewer3D {
     }
 
     /// The image menu on `image`, laid out by [`crate::image_menu::show`], the
-    /// function a Scene tree image row and an Image Browser thumbnail call,
-    /// so the three places offer one menu (G8).
+    /// function every place that has the menu calls, so they offer one menu
+    /// (G8).
     ///
-    /// Clicking a greyed entry to read why leaves the menu up, as it does in
-    /// those two places. Returns whether the menu is shown on this frame.
+    /// Clicking a greyed entry to read why leaves the menu up, as it does on a
+    /// Scene tree image row and an Image Browser thumbnail. Returns whether
+    /// the menu is shown on this frame.
     fn show_image_entries(
         &mut self,
         response: &egui::Response,

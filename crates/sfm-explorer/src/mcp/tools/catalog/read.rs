@@ -221,6 +221,80 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "get_colour_model",
+            description: "One reconstruction's colour model, as the Colour Model panel shows it: \
+                          how many of its camera_images are calibrated_images; calibration, the \
+                          last joint calibration's figures (the points and observations it used, \
+                          the held-out leftover per channel in stops and in stored 8-bit \
+                          levels, and its common and chromatic parts and view spreads; null \
+                          when no image is calibrated, and a figure an older file does not hold \
+                          is null); view_direction_term, the figures the points' \
+                          view-direction terms were fitted under (null when no point has one); \
+                          per camera_intrinsics_index the vignetting (log2 v = a1 r^2 + a2 r^4 \
+                          + a3 r^6 stops, coefficients_rgb a row per channel, r the distance \
+                          from the image centre over the centre-to-corner distance, held level \
+                          past covered_radius; kept is false for a curve that is zero) and the \
+                          response (its coefficient in stops, covered_level the stored value it \
+                          is held level past, calibrated); and connected_sets, largest first, \
+                          the images whose exposures can be compared, each with the mean, edges \
+                          and counts of the panel's histograms of its images' offsets in stops. \
+                          Bin k runs from edges[k] to edges[k + 1]; over 400 images the first \
+                          or last bin can be wider than the rest, holding every value past the \
+                          1st or 99th percentile's bin. get_colour_records lists each image.",
+            kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
+            schema: object(
+                &[("reconstruction_label", reconstruction_label_schema())],
+                &[],
+            ),
+            examples: vec![example(
+                "Read the colour model's leftover, camera curves and offset histograms",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
+            name: "get_colour_records",
+            description: "Each camera image's colour record in one reconstruction's colour model, \
+                          a page at a time, in index order: calibrated, \
+                          exposure_offset_stops (how much brighter the photograph is than the \
+                          common colour space) with its standard error, \
+                          channel_offsets_stops_rgb (its colour balance, which sums to zero) \
+                          with the one standard error that holds for each channel, and \
+                          connected_set, the images whose exposures can be compared. Every \
+                          figure of an image that is not calibrated is null, and so is a \
+                          standard error that is not known.",
+            kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
+            schema: object(
+                &[
+                    ("reconstruction_label", reconstruction_label_schema()),
+                    (
+                        "offset",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "First image index to return. Defaults to 0.",
+                        }),
+                    ),
+                    (
+                        "limit",
+                        json!({
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": crate::mcp::read::MAX_LIMIT,
+                            "description":
+                                "How many images to return. Defaults to 50, capped at 500.",
+                        }),
+                    ),
+                ],
+                &[],
+            ),
+            examples: vec![example(
+                "List the first 50 camera images' exposure and channel offsets",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
             name: "get_point",
             description: "One 3D point: position, colour, rms_error_px (the root mean square \
                           of its observations' reprojection errors, in pixels), whether it is \

@@ -59,8 +59,8 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 
 | The target denotes | A Ctrl-click on the selected one clears |
 |---|---|
-| A reconstruction (its Scene tree row) | Nothing. A reconstruction is selected whenever one is loaded, since it is what the panels show, so a Ctrl-click on one is a click: on the selected one it keeps the reconstruction and every selection inside it, and writes no row. |
-| An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
+| A reconstruction (its Scene tree row, or its Colour Model row, whose click selects it) | Nothing. A reconstruction is selected whenever one is loaded, since it is what the panels show, so a Ctrl-click on one is a click: on the selected one it keeps the reconstruction and every selection inside it, and writes no row. |
+| An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode, a row or a histogram bin in the Colour Model panel, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
 | A camera (a Camera Intrinsics row in the Scene tree) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | The point. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
@@ -76,12 +76,13 @@ first.** It is the click, then one action chosen by what the target denotes:
 
 | The target denotes | The double-click |
 |---|---|
-| An image (a thumbnail, an image row, a frustum, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
+| An image (a thumbnail, an image row, a frustum, a Colour Model panel row, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
 | A pixel of an image (a Track View observation row, a Measurement View endpoint block) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Measurement View for a measurement), and move the 3D view onto a track's point under G4. |
 | A stored measurement (a Measurements row) | Put it on the bench when it is not there already, which pushes a version, raise Measurement View on it, and frame its endpoints in the 3D view. |
 | A set of things (a reconstruction, a camera's images) | Frame the set in the 3D view. |
+| A part of the reconstruction that one panel shows (the Colour Model row in the Scene tree) | Raise that panel, which follows the reconstruction the click selected. |
 | A position inside a picture with nothing on it (empty photograph in Image Detail) | Zoom the picture about the pointer. |
 
 A double-click raises a panel only through `AppState::show_panel_beside`, so
@@ -219,7 +220,7 @@ rule stays one code path (G8):
   `overlay::draw_tooltip`.
 - [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs): `image_menu::show`,
   the one image menu (G8), which a Scene tree image row, an Image Browser
-  thumbnail and a frustum in the 3D view open; [scene-graph.md](scene-graph.md)
+  thumbnail, a frustum in the 3D view and a Colour Model panel row open; [scene-graph.md](scene-graph.md)
   § "Tree rows" describes it.
 - [point_menu.rs](../../crates/sfm-explorer/src/point_menu.rs):
   `point_menu::show`, the one point menu (G8), which a point in the 3D view

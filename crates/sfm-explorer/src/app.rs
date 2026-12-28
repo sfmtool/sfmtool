@@ -1158,6 +1158,7 @@ impl App {
         let track_table = &mut self.track_table;
         let measurement_view = &mut self.measurement_view;
         let intrinsics_detail = &mut self.intrinsics_detail;
+        let colour_model = &mut self.colour_model;
 
         // Both close paths are collected here rather than acted on in the menu
         // closure, because a dirty node turns either of them into a question
@@ -1215,6 +1216,7 @@ impl App {
                     track_table,
                     measurement_view,
                     intrinsics_detail,
+                    colour_model,
                     frame: *progress,
                     scene_texture_id,
                     hover_depth,
@@ -1314,6 +1316,11 @@ impl App {
                 if let Some(measurement) = scene_graph.take_measurement_open() {
                     let current_time = ui.input(|i| i.time);
                     apply_measurement_open(app_state, viewer_3d, measurement, current_time);
+                }
+                // A double-click on the Colour Model row, whose click has
+                // selected the reconstruction the panel follows.
+                if scene_graph.take_colour_model_open().is_some() {
+                    app_state.show_panel_beside(dock::Tab::ColourModel, dock::Tab::SceneGraph);
                 }
                 // A Camera Intrinsics row's `Switch Camera Model…`, which
                 // raises the Camera Intrinsics panel on the proposal.

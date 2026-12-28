@@ -469,7 +469,8 @@ fn a_proposal_lists_each_histogram_bin_once() {
     let listing = drawn.listing(|_, ui| {
         let node = &state.scene[0];
         let proposal = state.camera_model_proposal.as_mut();
-        panel.show(ui, node, Some(0), None, proposal, None);
+        let images = crate::histogram::Highlight::default();
+        panel.show(ui, node, Some(0), images, proposal, None);
     });
     let bins: Vec<(&str, &Value)> = entries(&listing)
         .into_iter()

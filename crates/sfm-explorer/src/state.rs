@@ -2142,6 +2142,15 @@ impl AppState {
         self.hovered_image?.index_in(recon)
     }
 
+    /// The images of `recon` a histogram marks the bins of: the selected one
+    /// and the hovered one.
+    pub(crate) fn highlighted_images(&self, recon: ReconId) -> crate::histogram::Highlight {
+        crate::histogram::Highlight {
+            selected: self.selected_image_in(recon),
+            hovered: self.hovered_image_in(recon),
+        }
+    }
+
     /// The hovered point's local index, when it belongs to `recon`.
     pub(crate) fn hovered_point_in(&self, recon: ReconId) -> Option<usize> {
         self.hovered_point?.index_in(recon)

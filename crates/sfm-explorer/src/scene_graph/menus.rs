@@ -76,6 +76,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_convert_entry(ui, node, out);
     show_patch_surface_entries(ui, node, out);
     show_colour_model_entries(ui, node, out);
+    show_clear_inconsistent_colour_entry(ui, node, out);
     ui.separator();
     if out
         .hit(row_id(node.id, "close_node"), ui.button("Close"))
@@ -656,11 +657,12 @@ pub(crate) const DROP_COLOUR_MODEL: &str = "Drop Colour Model";
 /// Each is greyed rather than hidden when it cannot run, on the sentence of
 /// its own gate (`state::edits::calibrate_colour_model_refusal`,
 /// `calibrate_images_not_calibrated_refusal`, `drop_colour_model_refusal`),
-/// which the wire's tools and the edits ask too. The drop's hover text ends
+/// which the wire's tools and the edits ask too. The Colour Model row's menu
+/// is these three and nothing else. The drop's hover text ends
 /// with what the model holds (`state::edits::colour_model_state`), and on a
 /// node that holds the identity model it is greyed saying so, so the entry is
 /// where a person reads the model's state.
-fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+pub(super) fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     use crate::state::edits::ColourCalibrationKind;
     let edit = out.edit_refusal(node.id).map(str::to_string);
     let refusal = crate::state::edits::calibrate_colour_model_refusal(node, edit.as_deref());
@@ -722,7 +724,6 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         out.response.drop_colour_model = Some(node.id);
         ui.close();
     }
-    show_clear_inconsistent_colour_entry(ui, node, edit.as_deref(), out);
 }
 
 /// `Clear Inconsistent Colour`, directly under `Drop Colour Model`: it reads
@@ -732,16 +733,12 @@ fn show_colour_model_entries(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
 /// (`state::edits::clear_inconsistent_colour_refusal`), which the wire's tool
 /// and the edit ask too: on a model that calibrates no image the sentence
 /// names `Calibrate Colour Model`, directly above.
-fn show_clear_inconsistent_colour_entry(
-    ui: &mut egui::Ui,
-    node: &SceneNode,
-    edit: Option<&str>,
-    out: &mut TreeOutput,
-) {
+fn show_clear_inconsistent_colour_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     use sfmtool_core::reconstruction::inconsistent_colour::{
         MAX_FLAGGED_SHARE_FLAT, MAX_FLAGGED_SHARE_SURFACE,
     };
-    let refusal = crate::state::edits::clear_inconsistent_colour_refusal(node, edit);
+    let refusal =
+        crate::state::edits::clear_inconsistent_colour_refusal(node, out.edit_refusal(node.id));
     let entry = ui
         .add_enabled(
             refusal.is_none(),

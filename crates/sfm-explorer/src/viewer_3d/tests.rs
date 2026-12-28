@@ -758,7 +758,7 @@ fn a_right_click_on_a_frustum_opens_the_image_menu_and_selects_nothing() {
 }
 
 /// An entry chosen on a frustum's image menu reports that image and that
-/// entry, for the dock to carry out through the path the other two places
+/// entry, for the dock to carry out through the path the other three places
 /// take.
 #[test]
 fn choosing_an_image_menu_entry_reports_the_image_the_menu_opened_on() {

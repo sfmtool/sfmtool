@@ -28,7 +28,7 @@ use sfmtool_core::reconstruction::measurement_scale::{
 };
 use sfmtool_core::LengthUnit;
 
-use crate::intrinsics_detail::histogram::{self, Histogram};
+use crate::histogram::{self, Histogram};
 use crate::measurements::{self, DistanceRow, MeasurementRef};
 use crate::scene::{ReconId, SceneNode};
 
@@ -469,7 +469,7 @@ fn body(ui: &mut egui::Ui, recon: ReconId, view: &ScaleView) {
         egui::Id::unique("measurement_scale_histogram"),
         &shown,
         &labels,
-        None,
+        histogram::Highlight::default(),
         width,
     );
     ui.add_space(6.0);
@@ -489,7 +489,7 @@ fn body(ui: &mut egui::Ui, recon: ReconId, view: &ScaleView) {
 }
 
 /// The histogram the dialog draws: each usable measurement's signed deviation
-/// from the median, in percent, drawn with the Camera Intrinsics panel's
+/// from the median, in percent, drawn with the panels' histogram
 /// painter, with the median as the solid line at `0` and the disagreement bar,
 /// [`SCALE_DISAGREEMENT_PERCENT`] either side, as the dashed ones.
 ///
@@ -554,6 +554,7 @@ pub(crate) fn deviation_histogram(scale: &DistanceMeasurementScale) -> Histogram
     Histogram {
         edges,
         bins,
+        ends: [false; 2],
         mean: 0.0,
         two_sd: [-bound, bound],
     }

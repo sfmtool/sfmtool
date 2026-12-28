@@ -266,6 +266,7 @@ struct Panels {
     image_browser: ImageBrowser,
     image_detail: ImageDetail,
     intrinsics_detail: IntrinsicsDetail,
+    colour_model: ColourModelPanel,
     track_table: crate::track_table_panel::TrackTablePanel,
     measurement_view: crate::measurement_view::MeasurementView,
 }
@@ -279,6 +280,7 @@ impl Default for Panels {
             image_browser: ImageBrowser::new(),
             image_detail: ImageDetail::new(),
             intrinsics_detail: IntrinsicsDetail::new(),
+            colour_model: ColourModelPanel::new(),
             track_table: crate::track_table_panel::TrackTablePanel::new(),
             measurement_view: crate::measurement_view::MeasurementView::new(),
         }
@@ -295,13 +297,27 @@ impl Panels {
         input: egui::RawInput,
         apply: impl FnOnce(&mut TabContext<'_>, &mut egui::Ui),
     ) -> Vec<crate::test_support::PaintedText> {
+        let mut apply = Some(apply);
+        let output = self.output(state, track_view, input, |tabs, ui| {
+            if let Some(apply) = apply.take() {
+                apply(tabs, ui);
+            }
+        });
+        crate::test_support::output_text_rects(&output)
+    }
+
+    /// Run `draw` over the dock in each pass of one headless frame given
+    /// `input`, and give back what the frame output.
+    fn output(
+        &mut self,
+        state: &mut AppState,
+        track_view: &mut TrackView,
+        input: egui::RawInput,
+        mut draw: impl FnMut(&mut TabContext<'_>, &mut egui::Ui),
+    ) -> egui::FullOutput {
         let scroll_input = platform::ScrollInput::default();
         let ctx = self.ctx.clone();
-        let mut apply = Some(apply);
-        crate::test_support::painted_text_rects(&ctx, input, |ui| {
-            let Some(apply) = apply.take() else {
-                return;
-            };
+        let mut output = ctx.run_ui(input, |ui| {
             let mut tabs = TabContext {
                 state: &mut *state,
                 viewer_3d: &mut self.viewer_3d,
@@ -312,6 +328,7 @@ impl Panels {
                 track_table: &mut self.track_table,
                 measurement_view: &mut self.measurement_view,
                 intrinsics_detail: &mut self.intrinsics_detail,
+                colour_model: &mut self.colour_model,
                 frame: Progress::none(),
                 scene_texture_id: None,
                 hover_depth: None,
@@ -321,8 +338,10 @@ impl Panels {
                 diagnostics: None,
                 handler_ok: true,
             };
-            apply(&mut tabs, ui);
-        })
+            draw(&mut tabs, ui);
+        });
+        output.textures_delta.clear();
+        output
     }
 }
 
@@ -476,6 +495,23 @@ fn a_menu_that_opens_looks_for_the_index_files() {
         };
         let drawn = texts.iter().any(|t| t.text == entry);
         assert!(drawn, "{name}: the menu does not offer {entry}");
+    }
+
+    // The Colour Model panel's rows open the image menu too. This node's model
+    // is the identity, which has no row to click, so what a click reports is
+    // applied here; `colour_model_panel/tests.rs` clicks one.
+    std::fs::rename(&sift, &aside).unwrap();
+    state.look_for_index_files(id);
+    std::fs::rename(&aside, &sift).unwrap();
+    for (menu_opened, index) in [(false, Absent), (true, Current)] {
+        let response = ColourModelResponse {
+            menu_opened,
+            ..Default::default()
+        };
+        with_tabs(&mut state, &mut TrackView::new(), |tabs, ui| {
+            tabs.apply_colour_model_response(ui, id, response)
+        });
+        assert_eq!(state.sift_index_state(id), index, "opened: {menu_opened}");
     }
 }
 
@@ -1066,4 +1102,179 @@ fn an_edit_history_jump_resnaps_camera_view_onto_the_version_it_lands_on() {
             );
         }
     });
+}
+
+/// What the Colour Model panel reports goes where the other panels' goes: a
+/// hovered image is hovered everywhere, with the point hover cleared, a click
+/// selects the image, a Ctrl-click on it clears it, and an entry of the image
+/// menu is the edit the other panels' menus make.
+#[test]
+fn the_colour_model_panels_gestures_go_through_the_shared_paths() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let image = ImageRef::new(id, 2);
+    let apply = |state: &mut AppState, response: ColourModelResponse| {
+        with_tabs(state, &mut TrackView::new(), |tabs, ui| {
+            tabs.apply_colour_model_response(ui, id, response)
+        });
+    };
+    state.hovered_point = Some(PointRef::new(id, 0));
+    apply(
+        &mut state,
+        ColourModelResponse {
+            hovered_image: Some(2),
+            has_pointer: true,
+            select_image: Some(2),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.hovered_image, Some(image));
+    assert_eq!(state.hovered_point, None);
+    assert_eq!(state.selected_image, Some(image));
+    let toggled = ColourModelResponse {
+        select_image: Some(2),
+        click: crate::click::Click::Toggle,
+        ..Default::default()
+    };
+    apply(&mut state, toggled);
+    assert_eq!(state.selected_image, None);
+
+    let deleted = ColourModelResponse {
+        menu_action: Some((2, ImageMenuAction::Delete)),
+        ..Default::default()
+    };
+    apply(&mut state, deleted);
+    let images = &state.node(id).expect("loaded").recon().image_set.images;
+    assert_eq!(images.len(), 4);
+}
+
+/// The images whose bins and rows a panel marks are the selected and the
+/// hovered one of the reconstruction asked for, and none of another's.
+#[test]
+fn highlighted_images_are_those_of_the_reconstruction_asked_for() {
+    let (shown, other) = (ReconId::from_raw(1), ReconId::from_raw(2));
+    let mut state = AppState::new();
+    state.selected_image = Some(ImageRef::new(shown, 3));
+    state.own_hover(Some(ImageRef::new(shown, 5)), None);
+    let both = crate::histogram::Highlight {
+        selected: Some(3),
+        hovered: Some(5),
+    };
+    assert_eq!(state.highlighted_images(shown), both);
+    let neither = crate::histogram::Highlight::default();
+    assert_eq!(state.highlighted_images(other), neither);
+}
+
+/// A frame of the tab `draw` draws, once its layout has settled, with its
+/// context: `selected` and `hovered` are the images of `state`'s only
+/// reconstruction that are selected and hovered, and the pointer is nowhere.
+fn marked_tab(
+    state: &mut AppState,
+    [selected, hovered]: [usize; 2],
+    draw: impl Fn(&mut TabContext<'_>, &mut egui::Ui),
+) -> (egui::FullOutput, egui::Context) {
+    let id = state.scene[0].id;
+    state.select_image(Some(ImageRef::new(id, selected)));
+    state.own_hover(Some(ImageRef::new(id, hovered)), None);
+    let mut panels = Panels::default();
+    panels.ctx.enable_accesskit();
+    let mut frame = || {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        panels.output(state, &mut TrackView::new(), input, &draw)
+    };
+    for _ in 0..4 {
+        frame();
+    }
+    let output = frame();
+    (output, panels.ctx)
+}
+
+/// Check the marks of each of `histograms`, a histogram with the start of its
+/// bins' names, in a frame of [`marked_tab`].
+fn assert_bin_marks(
+    output: &egui::FullOutput,
+    ctx: &egui::Context,
+    histograms: &[(String, crate::histogram::Histogram)],
+    [selected, hovered]: [usize; 2],
+) {
+    use crate::test_support::{expected_bin_marks, output_bin_marks};
+    let mut apart = 0;
+    for (named, histogram) in histograms {
+        let expected = expected_bin_marks(histogram, selected, hovered);
+        apart += usize::from(!expected.iter().any(|bin| bin.outlined && bin.brighter));
+        assert_eq!(output_bin_marks(output, ctx, named), expected, "{named}");
+    }
+    assert!(apart > 0, "the two images share a bin in every histogram");
+}
+
+/// The Colour Model tab hands its panel the selected and the hovered image:
+/// their bins are marked, and their rows filled.
+#[test]
+fn the_colour_model_tab_marks_the_selected_and_the_hovered_images() {
+    use crate::colour_model_panel::figures::{connected_sets, image_figures, COMPONENTS};
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+    let (mut state, _) = colour_state_of(calibrated_demo().clone());
+    let images = [0, 4];
+    let (output, ctx) = marked_tab(&mut state, images, |tabs, ui| tabs.show_colour_model(ui));
+
+    let recon = state.scene[0].recon();
+    let figures = image_figures(&recon.image_set.colour_model_in_step());
+    let set = connected_sets(&figures).swap_remove(0);
+    let named = COMPONENTS.iter().map(|component| format!("{component} "));
+    let histograms: Vec<_> = named.zip(set.histograms).collect();
+    assert_bin_marks(&output, &ctx, &histograms, images);
+
+    // The fills painted over the whole of an image's row.
+    let rects = crate::test_support::output_rects(&output);
+    let update = output.platform_output.accesskit_update.as_ref();
+    let nodes = &update.expect("AccessKit is on").nodes;
+    let fills = |image: usize| -> Vec<egui::Color32> {
+        let named = format!("Image #{image} ");
+        let row = nodes
+            .iter()
+            .find(|(_, node)| node.label().is_some_and(|label| label.starts_with(&named)))
+            .and_then(|(_, node)| node.bounds())
+            .unwrap_or_else(|| panic!("no row of image {image}"));
+        let row = egui::Rect::from_min_max(
+            egui::pos2(row.x0 as f32, row.y0 as f32),
+            egui::pos2(row.x1 as f32, row.y1 as f32),
+        );
+        let over = rects.iter().filter(|shape| {
+            (shape.rect.min - row.min).length() < 0.1 && (shape.rect.max - row.max).length() < 0.1
+        });
+        over.map(|shape| shape.fill).collect()
+    };
+    let visuals = &ctx.global_style().visuals;
+    let [selection, hover] = [
+        visuals.selection.bg_fill,
+        visuals.widgets.hovered.weak_bg_fill,
+    ];
+    for image in 0..figures.len() {
+        assert_eq!(
+            [selection, hover].map(|fill| fills(image).contains(&fill)),
+            images.map(|marked| marked == image),
+            "the row of image {image}"
+        );
+    }
+}
+
+/// The Camera Intrinsics tab hands its panel the selected and the hovered
+/// image: their bins are marked.
+#[test]
+fn the_camera_intrinsics_tab_marks_the_selected_and_the_hovered_images() {
+    use crate::intrinsics_detail::tests::{seoul_bull_histograms, seoul_bull_v02};
+    let mut state = AppState::new();
+    state.append_node(seoul_bull_v02());
+    let images = [0, 16];
+    let (output, ctx) = marked_tab(&mut state, images, |tabs, ui| {
+        tabs.show_intrinsics_detail(ui)
+    });
+    let histograms = seoul_bull_histograms(&state.scene[0]);
+    assert_bin_marks(&output, &ctx, &histograms, images);
 }

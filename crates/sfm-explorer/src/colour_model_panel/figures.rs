@@ -1,0 +1,140 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The figures of a colour model that the Colour Model panel draws and the
+//! MCP tools `get_colour_model` and `get_colour_records` report, read from the
+//! stored model without opening a file. Both ask these functions, so the wire
+//! and the panel give one answer.
+
+use std::collections::BTreeMap;
+
+use sfmtool_core::reconstruction::colour_model::StoredColourModel;
+use sfmtool_core::reconstruction::image_adjustment_statistics::ComponentStatistics;
+
+use crate::histogram::Histogram;
+
+/// The four quantities a connected set has a histogram of, as the panel names
+/// them, in the order of [`ConnectedSet::histograms`]: the exposure offset,
+/// then the offset of each channel.
+pub(crate) const COMPONENTS: [&str; 4] = ["exposure offset", "R offset", "G offset", "B offset"];
+
+/// One image's colour record, in stops. An image that is not calibrated has
+/// no figures: every field but [`Self::calibrated`] is `None`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ImageFigures {
+    /// Whether the image is calibrated.
+    pub(crate) calibrated: bool,
+    /// How much brighter the photograph is than the common colour space.
+    pub(crate) exposure_offset: Option<f32>,
+    /// The standard error of the exposure offset, `None` where it is not
+    /// known.
+    pub(crate) exposure_error: Option<f32>,
+    /// The offset of each of R, G and B, which sum to zero.
+    pub(crate) channel_offsets: Option<[f32; 3]>,
+    /// The one standard error that holds for each channel offset, `None`
+    /// where it is not known.
+    pub(crate) channel_error: Option<f32>,
+    /// The image's connected set, as the calibration numbered it.
+    pub(crate) set: Option<u32>,
+}
+
+impl ImageFigures {
+    pub(super) const NOT_CALIBRATED: Self = Self {
+        calibrated: false,
+        exposure_offset: None,
+        exposure_error: None,
+        channel_offsets: None,
+        channel_error: None,
+        set: None,
+    };
+
+    /// The value of component `component` of [`COMPONENTS`].
+    pub(crate) fn component(&self, component: usize) -> Option<f32> {
+        match component {
+            0 => self.exposure_offset,
+            c => self.channel_offsets?.get(c - 1).copied(),
+        }
+    }
+}
+
+/// The figures of each image of `model`, in image order.
+pub(crate) fn image_figures(model: &StoredColourModel) -> Vec<ImageFigures> {
+    let known = |v: f32| v.is_finite().then_some(v);
+    let errors = model.image_record_standard_errors();
+    let sets = model
+        .calibration()
+        .map_or(&[][..], |record| &record.image_connected_sets);
+    model
+        .model()
+        .images()
+        .iter()
+        .enumerate()
+        .map(|(i, record)| {
+            if !record.calibrated {
+                return ImageFigures::NOT_CALIBRATED;
+            }
+            let error = errors.get(i);
+            ImageFigures {
+                calibrated: true,
+                exposure_offset: Some(record.exposure_offset),
+                exposure_error: error.and_then(|e| known(e.exposure_offset_stops)),
+                channel_offsets: Some(record.channel_offsets),
+                channel_error: error.and_then(|e| known(e.channel_offset_stops)),
+                set: sets.get(i).copied(),
+            }
+        })
+        .collect()
+}
+
+/// The calibrated images whose records are in one common colour space.
+///
+/// The exposure of an image of one set relative to an image of another is
+/// unknown, so a mean, a spread or a histogram is of one set.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ConnectedSet {
+    /// The set's number, as the calibration gave it.
+    pub(crate) set: u32,
+    /// Its images' indexes, increasing.
+    pub(crate) images: Vec<usize>,
+    /// The mean of its images' exposure offsets, in stops.
+    pub(crate) mean_exposure: f64,
+    /// The histogram of each of [`COMPONENTS`] over its images, in stops.
+    pub(crate) histograms: [Histogram; COMPONENTS.len()],
+}
+
+/// The connected sets of the images `figures` describes, the one with the most
+/// images first and equal ones by their numbers.
+pub(crate) fn connected_sets(figures: &[ImageFigures]) -> Vec<ConnectedSet> {
+    let mut members: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (i, image) in figures.iter().enumerate() {
+        if let Some(set) = image.set {
+            members.entry(set).or_default().push(i);
+        }
+    }
+    let mut sets: Vec<ConnectedSet> = members
+        .into_iter()
+        .map(|(set, images)| {
+            let mut means = [0.0; COMPONENTS.len()];
+            let histograms = std::array::from_fn(|component| {
+                let values: Vec<(usize, f64)> = images
+                    .iter()
+                    .filter_map(|&i| Some((i, f64::from(figures[i].component(component)?))))
+                    .collect();
+                let plain: Vec<f64> = values.iter().map(|(_, v)| *v).collect();
+                let (mean, std) =
+                    ComponentStatistics::of(&plain).map_or((0.0, 0.0), |s| (s.mean, s.std));
+                means[component] = mean;
+                Histogram::new(values, mean, [mean - 2.0 * std, mean + 2.0 * std])
+            });
+            ConnectedSet {
+                set,
+                images,
+                mean_exposure: means[0],
+                histograms,
+            }
+        })
+        .collect();
+    // The sort is stable, so sets of one size keep the map's order.
+    sets.sort_by_key(|set| std::cmp::Reverse(set.images.len()));
+    sets
+}

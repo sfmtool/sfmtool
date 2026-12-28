@@ -139,6 +139,14 @@ pub(crate) fn rig_node() -> SceneNode {
     node
 }
 
+/// `image` selected, and none hovered.
+fn selecting(image: Option<usize>) -> crate::histogram::Highlight {
+    crate::histogram::Highlight {
+        selected: image,
+        hovered: None,
+    }
+}
+
 /// Every string the panel painted in one frame.
 fn texts(
     panel: &mut IntrinsicsDetail,
@@ -152,7 +160,7 @@ fn texts(
         ..Default::default()
     };
     crate::test_support::painted_texts(ctx, input, |ui| {
-        panel.show(ui, node, camera, image, None, None);
+        panel.show(ui, node, camera, selecting(image), None, None);
     })
 }
 
@@ -1001,7 +1009,14 @@ fn proposal_frame_at(
     let mut proposal = state.camera_model_proposal.as_mut();
     let painted = crate::test_support::painted_text_rects(ctx, input, |ui| {
         action = panel
-            .show(ui, node, Some(camera), None, proposal.as_deref_mut(), None)
+            .show(
+                ui,
+                node,
+                Some(camera),
+                selecting(None),
+                proposal.as_deref_mut(),
+                None,
+            )
             .proposal;
     });
     (painted, action)
@@ -1693,7 +1708,7 @@ const SEOUL_BULL_V02: &str = concat!(
     "/../../test-data/images/seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr"
 );
 
-fn seoul_bull_v02() -> SceneNode {
+pub(crate) fn seoul_bull_v02() -> SceneNode {
     let path = std::path::Path::new(SEOUL_BULL_V02);
     let recon = SfmrReconstruction::load(path, &sfmtool_core::progress::Progress::none())
         .expect("the ground truth loads");
@@ -1733,11 +1748,11 @@ fn frame_at(node: &SceneNode, width: f32) -> Vec<crate::test_support::PaintedTex
     };
     for _ in 0..4 {
         crate::test_support::painted_text_rects(&ctx, input(), |ui| {
-            panel.show(ui, node, Some(0), None, None, None);
+            panel.show(ui, node, Some(0), selecting(None), None, None);
         });
     }
     crate::test_support::painted_text_rects(&ctx, input(), |ui| {
-        panel.show(ui, node, Some(0), None, None, None);
+        panel.show(ui, node, Some(0), selecting(None), None, None);
     })
 }
 
@@ -2052,113 +2067,6 @@ fn a_signed_number_never_reads_minus_zero() {
 
 // ── The per-image histograms ────────────────────────────────────────────
 
-use super::histogram::{bin_edges, Histogram};
-
-/// Values `0, 1, …, 8`: nine values aim for three bins, the spread of 8 over
-/// three is nearest 2 on the ladder, and the bins run from the step below the
-/// lower two-standard-deviation bound to the step past the upper one.
-#[test]
-fn the_bins_are_round_and_hold_every_value() {
-    let values: Vec<(usize, f64)> = (0..9).map(|i| (i, i as f64)).collect();
-    let histogram = Histogram::new(values, 4.0, [-1.16, 9.16]);
-    assert_eq!(histogram.edges, [-2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
-    assert_eq!(histogram.counts(), [0, 2, 2, 2, 2, 1]);
-    // A value on an edge is in the bin above it, and a bin is ordered by
-    // value.
-    assert_eq!(histogram.bins[3], [(4, 4.0), (5, 5.0)]);
-    assert_eq!(histogram.bins[5], [(8, 8.0)]);
-    // The nearest step on a log scale, not the next one up.
-    assert_eq!(super::histogram::nearest_step(2.04), 2.0);
-    assert_eq!(super::histogram::nearest_step(3.3), 5.0);
-    assert_eq!(super::histogram::nearest_step(0.0012), 0.001);
-    // A hundred values aim for ten bins, every edge a multiple of the step.
-    let many: Vec<f64> = (0..100).map(|i| (i as f64 * 0.37).sin() * 3.0).collect();
-    let edges = bin_edges(&many, [-4.5, 4.5]);
-    let step = edges[1] - edges[0];
-    assert_eq!(step, 0.5, "{edges:?}");
-    for edge in &edges {
-        assert!(
-            (edge / step - (edge / step).round()).abs() < 1e-9,
-            "{edges:?}"
-        );
-    }
-    assert!(
-        edges[0] <= -4.5 && *edges.last().unwrap() > 4.5,
-        "{edges:?}"
-    );
-}
-
-/// Two images still bin apart, and values that are all equal, a single
-/// image's among them, make one bin centred on the value.
-#[test]
-fn few_and_equal_values_still_bin() {
-    let two = Histogram::new(vec![(0, -1.0), (1, 1.0)], 0.0, [-2.0, 2.0]);
-    assert_eq!(two.edges, [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0]);
-    assert_eq!(two.counts(), [0, 1, 0, 1, 0]);
-
-    let zeros = Histogram::new(vec![(0, 0.0), (1, 0.0), (2, 0.0)], 0.0, [0.0, 0.0]);
-    assert_eq!(zeros.edges, [-0.5, 0.5]);
-    assert_eq!(zeros.counts(), [3]);
-
-    let one = Histogram::new(vec![(4, 0.003)], 0.003, [0.003, 0.003]);
-    assert_eq!(one.counts(), [1]);
-    let [lo, hi] = [one.edges[0], one.edges[1]];
-    assert!(
-        (lo - 0.0025).abs() < 1e-12 && (hi - 0.0035).abs() < 1e-12,
-        "{one:?}"
-    );
-
-    // Values whose spread is a hundred-millionth of their size, where
-    // rounding puts the edges a hair inside them, are still all binned.
-    let close = Histogram::new(
-        vec![(0, 0.99999999), (1, 1.00000001)],
-        1.0,
-        [0.99999999, 1.00000001],
-    );
-    assert_eq!(close.counts().iter().sum::<usize>(), 2, "{close:?}");
-
-    // A value that is not a number is in no bin.
-    let gap = Histogram::new(vec![(0, 1.0), (1, f64::NAN), (2, 2.0)], 1.5, [0.5, 2.5]);
-    assert_eq!(gap.counts().iter().sum::<usize>(), 2);
-    assert!(Histogram::new(Vec::new(), 0.0, [0.0, 0.0]).edges.is_empty());
-}
-
-/// An outlier far past the rest sits alone in the last bin, and the bin
-/// count stays within the cap.
-#[test]
-fn an_outlier_sits_alone_in_its_bin() {
-    let mut values: Vec<(usize, f64)> = (0..16).map(|i| (i, 0.1 * (i as f64 - 8.0))).collect();
-    values.push((16, 10.0));
-    let plain: Vec<f64> = values.iter().map(|(_, v)| *v).collect();
-    let s =
-        sfmtool_core::reconstruction::image_adjustment_statistics::ComponentStatistics::of(&plain)
-            .unwrap();
-    let histogram = Histogram::of_component(values, &s, 1.0, false);
-    let counts = histogram.counts();
-    assert_eq!(counts.iter().sum::<usize>(), 17);
-    let last = counts.iter().rposition(|&c| c > 0).unwrap();
-    assert_eq!(histogram.bins[last], [(16, 10.0)], "{histogram:?}");
-    assert!(counts.len() <= 3 * super::histogram::MAX_BINS, "{counts:?}");
-    assert!(histogram.two_sd[1] < 10.0, "the outlier is past two sd");
-}
-
-/// A click on a bin selects its first image, and a click with one of its
-/// images selected selects the next, wrapping round.
-#[test]
-fn a_click_steps_through_a_bins_images() {
-    let histogram = Histogram::new(
-        vec![(7, 0.12), (3, 0.11), (9, 0.13), (1, 1.0)],
-        0.34,
-        [0.0, 0.8],
-    );
-    let k = histogram.bins.iter().position(|b| b.len() == 3).unwrap();
-    assert_eq!(histogram.next_in_bin(k, None), Some(3));
-    assert_eq!(histogram.next_in_bin(k, Some(3)), Some(7));
-    assert_eq!(histogram.next_in_bin(k, Some(7)), Some(9));
-    assert_eq!(histogram.next_in_bin(k, Some(9)), Some(3));
-    assert_eq!(histogram.next_in_bin(k, Some(42)), Some(3));
-}
-
 /// The seoul_bull camera's `per image` rows, read off the panel's own
 /// computation.
 fn seoul_bull_rows(node: &SceneNode) -> Vec<super::parameters::StatisticsRow> {
@@ -2176,6 +2084,17 @@ fn seoul_bull_rows(node: &SceneNode) -> Vec<super::parameters::StatisticsRow> {
     super::parameters::statistics_rows(&recon.image_set.cameras[0], &per_image)
 }
 
+/// The histograms the panel draws for camera 0 of `node`, each with the start
+/// of its bins' names.
+pub(crate) fn seoul_bull_histograms(
+    node: &SceneNode,
+) -> Vec<(String, crate::histogram::Histogram)> {
+    seoul_bull_rows(node)
+        .into_iter()
+        .filter_map(|row| Some((format!("{} ", row.label.trim_start()), row.histogram?)))
+        .collect()
+}
+
 /// What one frame of the panel painted, its AccessKit nodes and its
 /// response.
 type HistogramFrame = (
@@ -2185,8 +2104,7 @@ type HistogramFrame = (
 );
 
 /// One frame of the panel on camera 0 of `node`, `width` wide, with `image`
-/// selected and `events` in its input. Tooltips show at once, since a
-/// headless frame has no clock to wait out their delay.
+/// selected and `events` in its input.
 fn histogram_frame(
     panel: &mut IntrinsicsDetail,
     ctx: &egui::Context,
@@ -2195,6 +2113,30 @@ fn histogram_frame(
     width: f32,
     events: Vec<egui::Event>,
 ) -> HistogramFrame {
+    let (output, response) = histogram_output(panel, ctx, node, selecting(image), width, events);
+    let painted = crate::test_support::output_text_rects(&output);
+    let nodes = output
+        .platform_output
+        .accesskit_update
+        .expect("AccessKit is on")
+        .nodes
+        .into_iter()
+        .map(|(_, node)| node)
+        .collect();
+    (painted, nodes, response)
+}
+
+/// [`histogram_frame`]'s whole output, with `images` selected and hovered.
+/// Tooltips show at once, since a headless frame has no clock to wait out
+/// their delay.
+fn histogram_output(
+    panel: &mut IntrinsicsDetail,
+    ctx: &egui::Context,
+    node: &SceneNode,
+    images: crate::histogram::Highlight,
+    width: f32,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, super::IntrinsicsDetailResponse) {
     ctx.enable_accesskit();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -2210,19 +2152,10 @@ fn histogram_frame(
     };
     let mut response = None;
     let mut output = ctx.run_ui(input, |ui| {
-        response = Some(panel.show(ui, node, Some(0), image, None, None));
+        response = Some(panel.show(ui, node, Some(0), images, None, None));
     });
     output.textures_delta.clear();
-    let painted = crate::test_support::output_text_rects(&output);
-    let nodes = output
-        .platform_output
-        .accesskit_update
-        .expect("AccessKit is on")
-        .nodes
-        .into_iter()
-        .map(|(_, node)| node)
-        .collect();
-    (painted, nodes, response.expect("the panel ran"))
+    (output, response.expect("the panel ran"))
 }
 
 /// The bins a frame drew, by their names, with their rectangles.
@@ -2314,6 +2247,41 @@ fn every_varied_component_draws_its_histogram() {
             .count();
         assert_eq!(drawn, filled, "{named}: {bins:?}");
     }
+}
+
+/// In every component's histogram the selected image's bin is outlined, the
+/// bin of an image hovered in another panel has a brighter bar, and no other
+/// bin is marked.
+#[test]
+fn the_selected_and_the_hovered_images_bins_are_marked() {
+    let node = seoul_bull_v02();
+    let (selected, hovered) = (0, 16);
+    let images = crate::histogram::Highlight {
+        selected: Some(selected),
+        hovered: Some(hovered),
+    };
+    let mut panel = IntrinsicsDetail::new();
+    let ctx = egui::Context::default();
+    // The first frames size the table's columns.
+    for _ in 0..4 {
+        histogram_output(&mut panel, &ctx, &node, images, 482.0, Vec::new());
+    }
+    let (output, _) = histogram_output(&mut panel, &ctx, &node, images, 482.0, Vec::new());
+    let mut apart = 0;
+    for row in seoul_bull_rows(&node) {
+        let Some(histogram) = &row.histogram else {
+            continue;
+        };
+        let expected = crate::test_support::expected_bin_marks(histogram, selected, hovered);
+        apart += usize::from(!expected.iter().any(|bin| bin.outlined && bin.brighter));
+        let named = format!("{} ", row.label.trim_start());
+        assert_eq!(
+            crate::test_support::output_bin_marks(&output, &ctx, &named),
+            expected,
+            "{named}"
+        );
+    }
+    assert!(apart > 0, "the two images share a bin in every histogram");
 }
 
 /// At the stock window's width the histograms go under their statistics and
@@ -2553,7 +2521,14 @@ fn drop_frame(
     let node = &state.scene[0];
     let mut proposal = state.camera_model_proposal.as_mut();
     let mut output = ctx.run_ui(input, |ui| {
-        panel.show(ui, node, Some(0), None, proposal.as_deref_mut(), None);
+        panel.show(
+            ui,
+            node,
+            Some(0),
+            selecting(None),
+            proposal.as_deref_mut(),
+            None,
+        );
     });
     output.textures_delta.clear();
     let painted = crate::test_support::output_text_rects(&output);
@@ -3011,8 +2986,8 @@ fn the_parameter_tables_edges_print_with_their_widths_decimals() {
         }
         let width = histogram.edges[1] - histogram.edges[0];
         assert_eq!(
-            super::histogram::edge_decimals(&histogram.edges),
-            super::histogram::decimals_for(width),
+            crate::histogram::edge_decimals(&histogram.edges),
+            crate::histogram::decimals_for(width),
             "{}: {:?}",
             row.label,
             histogram.edges
@@ -3026,27 +3001,9 @@ fn the_parameter_tables_edges_print_with_their_widths_decimals() {
     ] {
         let edges: Vec<f64> = (-3..=4).map(|k| k as f64 * width).collect();
         assert_eq!(
-            super::histogram::edge_decimals(&edges),
-            super::histogram::decimals_for(width),
+            crate::histogram::edge_decimals(&edges),
+            crate::histogram::decimals_for(width),
             "{width}"
         );
     }
-}
-
-/// A camera with one image makes a one-bin histogram whose edges are half a
-/// width either side of its value, which no count of decimals prints exactly:
-/// they print with one decimal more than the width gives, and no more.
-#[test]
-fn a_one_bin_histogram_prints_one_decimal_past_its_width() {
-    use super::histogram::{decimals_for, edge_decimals};
-    for (value, width) in [
-        (1234.5678912, 200.0),
-        (std::f64::consts::FRAC_1_SQRT_2, 0.1),
-    ] {
-        let edges = [value - width / 2.0, value + width / 2.0];
-        assert_eq!(edge_decimals(&edges), decimals_for(width) + 1, "{edges:?}");
-    }
-    // A focal of 1234.5678912 in a bin 200 wide reads 1134.6 to 1334.6.
-    let decimals = edge_decimals(&[1134.5678912, 1334.5678912]);
-    assert_eq!(format!("{:.decimals$}", 1134.5678912), "1134.6");
 }

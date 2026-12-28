@@ -2785,6 +2785,39 @@ fn the_proposals_drop_row_ticks_and_greys_what_the_target_cannot_carry() {
     }
 }
 
+// --- Colour Model ---
+
+/// A double-click on the Colour Model row in the Scene tree raises the Colour
+/// Model panel, which starts behind Track View, and the panel draws. The demo
+/// scene's colour model is the identity, so what it draws is its header.
+#[test]
+fn a_double_click_on_the_colour_model_row_raises_its_panel() {
+    let viewer = McpViewer::launch_demo();
+    let layout = viewer.ok("get_window_layout", json!({}));
+    assert_eq!(
+        layout["panels"]["colour_model"],
+        json!({ "open": true, "active": false }),
+        "{layout}"
+    );
+    let row = viewer.wait_for(
+        json!({ "panel_name": "scene" }),
+        "the Scene tree never listed the Colour Model row",
+        |listing| find_widget(listing, "button", "Colour Model not calibrated").cloned(),
+    );
+    viewer.click(json!({ "widget": row["widget"], "count": 2 }));
+    let layout = viewer.ok("get_window_layout", json!({}));
+    assert_eq!(
+        layout["panels"]["colour_model"],
+        json!({ "open": true, "active": true }),
+        "{layout}"
+    );
+    viewer.wait_for(
+        json!({ "panel_name": "colour_model" }),
+        "the Colour Model panel never drew its header",
+        |listing| find_widget(listing, "label", "No image is calibrated.").map(|_| ()),
+    );
+}
+
 // --- Measurement View ---
 
 /// A copy of the seoul bull ground truth with two artificial distance

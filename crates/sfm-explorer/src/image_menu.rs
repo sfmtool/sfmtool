@@ -3,11 +3,12 @@
 
 //! The image menu: the context menu of one image of a reconstruction.
 //!
-//! One menu shown in three places, a Scene tree image row (under a
+//! One menu shown in four places, a Scene tree image row (under a
 //! reconstruction's *Camera Images* group), a thumbnail of the Image Browser
-//! strip and a camera frustum in the 3D view. All three call [`show`], so the
+//! strip, a camera frustum in the 3D view and a row of the Colour Model
+//! panel's image table. All four call [`show`], so the
 //! entries, their order, their greyed states and their hover reasons are the
-//! same by construction, and all three hand the chosen [`ImageMenuAction`] to
+//! same by construction, and all four hand the chosen [`ImageMenuAction`] to
 //! the dock, which carries it out through one path. See
 //! `specs/gui/scene-graph.md`, `specs/gui/multi-panel-image-browser.md` and
 //! `specs/gui/viewport-navigation.md`.

@@ -132,7 +132,7 @@ notation outside `1e-4` to `1e7` (`measurement_scale_prompt::number_text`).
 ### Binning
 
 The histogram reuses the Camera Intrinsics panel's painter
-([histogram.rs](../../../crates/sfm-explorer/src/intrinsics_detail/histogram.rs))
+([histogram.rs](../../../crates/sfm-explorer/src/histogram.rs))
 and its rule for the width of a bin, the painter generalised so a bin
 names its items (*measurements* rather than *images*) and so a bin that selects
 nothing senses only the hover. It fits because the two ask the same question,

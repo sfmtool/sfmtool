@@ -47,7 +47,7 @@ const DEFAULT_JSON: &str = r#"{
             "active": "viewer_3d"
           },
           "second": {
-            "tabs": ["track_view", "measurement_view", "camera_intrinsics"],
+            "tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
             "active": "track_view"
           }
         },
@@ -180,7 +180,12 @@ fn the_viewport_opens_with_image_detail_behind_it_and_the_tables_beside_it() {
         .expect("no leaf holds Track View");
     assert_eq!(
         right.0,
-        vec![Tab::TrackView, Tab::MeasurementView, Tab::IntrinsicsDetail]
+        vec![
+            Tab::TrackView,
+            Tab::MeasurementView,
+            Tab::IntrinsicsDetail,
+            Tab::ColourModel
+        ]
     );
     assert_eq!(right.1, Tab::TrackView);
 }
@@ -306,7 +311,8 @@ fn every_panel_appears_exactly_once_in_the_default() {
 }
 
 /// The menu lists the panels in this fixed order, Measurement View after
-/// Track View and the Track Table, the eleventh panel, last.
+/// Track View and the Track Table and the Colour Model, the eleventh panel and
+/// the twelfth, last.
 #[test]
 fn tab_all_is_in_the_menus_order() {
     assert_eq!(
@@ -323,6 +329,7 @@ fn tab_all_is_in_the_menus_order() {
             Tab::ActionLog,
             Tab::EditHistory,
             Tab::TrackTable,
+            Tab::ColourModel,
         ]
     );
 }
@@ -655,8 +662,28 @@ fn an_unknown_panel_name_lists_them_all() {
         message,
         "layout.main: unknown panel \"viewer3d\"; the panels are scene, background_tasks, viewer_3d, \
          image_browser, image_detail, track_view, measurement_view, camera_intrinsics, action_log, \
-         edit_history, track_table"
+         edit_history, track_table, colour_model"
     );
+}
+
+/// A layout file saved before the Colour Model panel existed, which names
+/// every other panel, still loads at the same version, with the panel closed.
+#[test]
+fn a_layout_saved_before_the_colour_model_panel_loads_with_it_closed() {
+    let earlier = DEFAULT_JSON.replace(r#", "colour_model""#, "");
+    assert_ne!(earlier, DEFAULT_JSON, "the fixture did not change");
+    let document = WindowLayout::from_json(&earlier).expect("it loads");
+    let Some(LayoutSection::Layout(layout)) = document.layout else {
+        panic!("the file names an arrangement");
+    };
+    let dock = layout.to_dock();
+    for tab in Tab::ALL {
+        assert_eq!(
+            dock.find_tab(&tab).is_some(),
+            tab != Tab::ColourModel,
+            "{tab:?}"
+        );
+    }
 }
 
 /// The two panels Track View took the place of, and the Background Task panel
@@ -687,7 +714,7 @@ fn a_retired_panel_name_is_refused_whole() {
 #[test]
 fn the_earlier_stock_layout_is_refused_and_leaves_the_dock_alone() {
     let earlier = DEFAULT_JSON.replace(
-        r#""tabs": ["track_view", "measurement_view", "camera_intrinsics"],
+        r#""tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
             "active": "track_view""#,
         r#""tabs": ["point_track", "camera_intrinsics", "track_edit"],
             "active": "point_track""#,
@@ -698,7 +725,7 @@ fn the_earlier_stock_layout_is_refused_and_leaves_the_dock_alone() {
         message,
         "layout.main.second.first.second: unknown panel \"point_track\"; the panels are scene, \
          background_tasks, viewer_3d, image_browser, image_detail, track_view, measurement_view, \
-         camera_intrinsics, action_log, edit_history, track_table"
+         camera_intrinsics, action_log, edit_history, track_table, colour_model"
     );
 }
 

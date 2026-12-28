@@ -51,8 +51,9 @@ root, and everything below describes the arrangement to its right.
   ([track-table.md](track-table.md)); the middle is the area with the height
   for its rows.
 - **Track View**: top-right, ~1/3 width, sharing a tab group with Measurement
-  View ([measurement-view.md](measurement-view.md)) and Camera
-  Intrinsics, and the active member of it. The column beside the
+  View ([measurement-view.md](measurement-view.md)), Camera
+  Intrinsics and Colour Model ([colour-model-panel.md](colour-model-panel.md)),
+  and the active member of it. The column beside the
   pictures is where the tables about the selection go.
 - **Image Browser**: bottom strip, full width, ~20% of the height.
   Horizontally-scrollable strip of 128×128 thumbnails. It shares its tab group

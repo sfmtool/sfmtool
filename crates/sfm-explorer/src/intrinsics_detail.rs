@@ -12,7 +12,7 @@
 //! The panel is a detail view of a selection, like its two dock neighbours, and
 //! it is driven by [`crate::state::AppState::selected_camera`]. This module
 //! owns the panel state and the [`IntrinsicsDetail::show`] entry point that
-//! orchestrates one frame; the work lives in nine children:
+//! orchestrates one frame; the work lives in seven children:
 //!
 //! - [`derived`] — the per-camera derived report ([`sfmtool_core::camera::report`]),
 //!   computed once per camera and cached.
@@ -25,31 +25,29 @@
 //! - [`parameters`] — the parameter table, with the statistics of the
 //!   camera's per-image values beside the parameters they adjust, the derived
 //!   table and `K`.
-//! - [`histogram`] — the histogram of each per-image component's values that
-//!   the parameter table draws beside its statistics, and its bins, which MCP
-//!   reports too.
 //! - [`mod@projection_plot`] — the radial map, the residual and the domain
 //!   the model can be held to; while a proposal is open, both cameras drawn
 //!   against each other, the change plot and the observation rug.
-//! - [`plot`] — what the projection plot and the histograms share: the
-//!   palette, the linear scale and the 1/2/5 tick ladder.
 //! - [`extrinsics`] — the selected image's pose, the node-transform toggle and
 //!   the rig block.
 //! - [`mod@format`] — the number, matrix and vector spellings the tables share.
+//!
+//! The histogram the parameter table draws of each per-image component's
+//! values is [`crate::histogram`], which the Colour Model panel draws too, and
+//! what the plots share is [`crate::plot`].
 
 use std::collections::HashMap;
 
 use crate::camera_model_proposal::CameraModelProposal;
 use crate::click::Click;
+use crate::histogram;
 use crate::scene::{CameraRef, ImageRef, SceneNode};
 
 mod derived;
 mod extrinsics;
-mod format;
+pub(crate) mod format;
 mod header;
-pub(crate) mod histogram;
 mod parameters;
-mod plot;
 mod projection_plot;
 pub(crate) mod proposal;
 
@@ -141,12 +139,14 @@ impl IntrinsicsDetail {
         }
     }
 
-    /// Show the panel for `node`'s `selected_camera`, with `selected_image`
-    /// driving the extrinsics block.
+    /// Show the panel for `node`'s `selected_camera`, with the selected
+    /// image of `images` driving the extrinsics block.
     ///
-    /// Both indices are local to `node`: the dock resolves them out of
+    /// The indices are local to `node`: the dock resolves them out of
     /// [`crate::state::AppState`], which by the selection coupling guarantees
-    /// that a selected image's camera is the selected camera. `proposal` is the
+    /// that a selected image's camera is the selected camera. Each
+    /// per-image histogram marks the bins of the selected image and of the one
+    /// hovered in any panel. `proposal` is the
     /// open camera model proposal, drawn when it is for the camera shown, and
     /// `switch_refusal` is why `Switch Model…` is greyed for that camera.
     pub(crate) fn show(
@@ -154,7 +154,7 @@ impl IntrinsicsDetail {
         ui: &mut egui::Ui,
         node: &SceneNode,
         selected_camera: Option<usize>,
-        selected_image: Option<usize>,
+        images: histogram::Highlight,
         proposal: Option<&mut CameraModelProposal>,
         switch_refusal: Option<&str>,
     ) -> IntrinsicsDetailResponse {
@@ -204,7 +204,8 @@ impl IntrinsicsDetail {
         // uses as well as by range: the coupling invariant already guarantees
         // it, and a panel that would otherwise print one lens's `K` beside
         // another lens's pose should not depend on that guarantee holding.
-        let image = selected_image
+        let image = images
+            .selected
             .filter(|&i| i < node.recon().image_set.images.len())
             .filter(|&i| node.recon().image_set.images[i].camera_index as usize == index);
         let pose = image.map(|i| {
@@ -235,6 +236,10 @@ impl IntrinsicsDetail {
                 images: &node.recon().image_set.images,
             });
         let mut histograms = histogram::HistogramResponse::default();
+        let highlight = histogram::Highlight {
+            selected: image,
+            ..images
+        };
 
         egui::ScrollArea::vertical()
             .id_salt("intrinsics_detail")
@@ -306,7 +311,7 @@ impl IntrinsicsDetail {
                             [(camera, derived), (proposed, &proposed_report.derived)],
                             per_image.as_ref(),
                             proposed_note.as_deref(),
-                            image,
+                            highlight,
                             aspect_row,
                         );
                     }
@@ -316,7 +321,7 @@ impl IntrinsicsDetail {
                             camera,
                             per_image.as_ref(),
                             None,
-                            image,
+                            highlight,
                             "current",
                         );
                         ui.separator();
@@ -418,13 +423,13 @@ impl IntrinsicsDetail {
 /// histograms, whose response is returned; the proposed camera's table says
 /// instead which of them the proposal keeps and which it drops,
 /// `proposed_note` ([`parameters::proposed_per_image_note`]).
-/// `selected_image` as for [`parameters::show_parameters`].
+/// `highlight` as for [`parameters::show_parameters`].
 fn compare_tables(
     ui: &mut egui::Ui,
     cameras: [(&sfmtool_core::camera::CameraIntrinsics, &Derived); 2],
     per_image: Option<&parameters::PerImage<'_>>,
     proposed_note: Option<&str>,
-    selected_image: Option<usize>,
+    highlight: histogram::Highlight,
     aspect_row: bool,
 ) -> histogram::HistogramResponse {
     let per_image_of = |k: usize| if k == 0 { per_image } else { None };
@@ -454,7 +459,7 @@ fn compare_tables(
                 camera,
                 per_image_of(k),
                 note_of(k),
-                None,
+                histogram::Highlight::default(),
                 salt,
             );
             parameters::show_derived(&mut sizing, camera, derived, salt, aspect_row);
@@ -476,7 +481,7 @@ fn compare_tables(
                     camera,
                     per_image_of(k),
                     note_of(k),
-                    selected_image,
+                    highlight,
                     SALTS[k],
                 ));
             }
@@ -498,7 +503,7 @@ fn compare_tables(
                 camera,
                 per_image_of(k),
                 note_of(k),
-                selected_image,
+                highlight,
                 SALTS[k],
             ));
             ui.separator();

@@ -21,8 +21,9 @@ use super::super::widgets::WidgetFrame;
 use super::*;
 use crate::scene_graph::SceneGraphPanel;
 
-/// The window, in points.
-const SCREEN: egui::Vec2 = egui::vec2(1200.0, 800.0);
+/// The window, in points: wide enough that the right-hand group's tab bar
+/// shows all of its tabs.
+const SCREEN: egui::Vec2 = egui::vec2(2100.0, 800.0);
 
 /// Physical pixels per point: not 1, so a listing that forgot to convert
 /// would be caught.

@@ -256,7 +256,7 @@ while a camera is in hand.
 A right **click** on a camera frustum opens the **image menu** on that
 frustum's image, the menu a Scene tree image row and an Image Browser thumbnail
 open ([scene-graph.md](scene-graph.md) § "Tree rows", which owns its entries).
-The three places are one menu (G8): the viewport lays it out with the same
+Every place that has it shows one menu (G8): the viewport lays it out with the same
 `image_menu::show` in
 [image_menu.rs](../../crates/sfm-explorer/src/image_menu.rs), and the dock
 carries the chosen entry out through the same `apply_image_menu_action`. The
@@ -275,7 +275,7 @@ index files first, which *Resect Image* goes by ([sift-index.md](sift-index.md)
 image without doubt, no point is drawn as the menu's target (G3).
 The menu closes when its node is closed
 or its image no longer exists, and clicking a greyed entry to read why leaves
-it up, as it does in the other two places.
+it up, as it does in the other three places.
 
 ### Measurements in the view
 

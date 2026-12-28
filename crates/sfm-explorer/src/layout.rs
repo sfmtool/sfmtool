@@ -182,15 +182,20 @@ pub(crate) enum Home {
 const GROUPS: [&[Tab]; 4] = [
     &[Tab::SceneGraph, Tab::BackgroundTasks],
     &[Tab::Viewer3D, Tab::ImageDetail, Tab::TrackTable],
-    &[Tab::TrackView, Tab::MeasurementView, Tab::IntrinsicsDetail],
+    &[
+        Tab::TrackView,
+        Tab::MeasurementView,
+        Tab::IntrinsicsDetail,
+        Tab::ColourModel,
+    ],
     &[Tab::ImageBrowser, Tab::ActionLog, Tab::EditHistory],
 ];
 
 impl Tab {
     /// Every panel, in the Panels menu's order: the default layout's order for
-    /// the first ten, Measurement View after Track View, then the Track Table,
-    /// the eleventh panel, last.
-    pub(crate) const ALL: [Tab; 11] = [
+    /// the first ten, Measurement View after Track View, then the Track Table
+    /// and the Colour Model, the eleventh panel and the twelfth.
+    pub(crate) const ALL: [Tab; 12] = [
         Tab::SceneGraph,
         Tab::BackgroundTasks,
         Tab::Viewer3D,
@@ -202,6 +207,7 @@ impl Tab {
         Tab::ActionLog,
         Tab::EditHistory,
         Tab::TrackTable,
+        Tab::ColourModel,
     ];
 
     /// The panel's name on the wire: its title, lower-cased and joined with
@@ -222,6 +228,7 @@ impl Tab {
             Tab::ActionLog => "action_log",
             Tab::EditHistory => "edit_history",
             Tab::TrackTable => "track_table",
+            Tab::ColourModel => "colour_model",
         }
     }
 
@@ -257,12 +264,14 @@ impl Tab {
                 edge: Split::Below,
                 share: 0.20,
             },
-            Tab::ImageDetail | Tab::TrackView | Tab::MeasurementView | Tab::IntrinsicsDetail => {
-                Home::Edge {
-                    edge: Split::Right,
-                    share: 0.33,
-                }
-            }
+            Tab::ImageDetail
+            | Tab::TrackView
+            | Tab::MeasurementView
+            | Tab::IntrinsicsDetail
+            | Tab::ColourModel => Home::Edge {
+                edge: Split::Right,
+                share: 0.33,
+            },
         }
     }
 
@@ -288,7 +297,7 @@ impl Tab {
 const LEFT_COLUMN_SPLIT: f32 = 0.72;
 
 impl Default for Layout {
-    /// The stock eleven-panel grid:
+    /// The stock twelve-panel grid:
     ///
     /// ```text
     /// ┌────────┬──────────────────────────────────────┬──────────────┐
@@ -306,7 +315,7 @@ impl Default for Layout {
     /// node opens on the Image Browser with the Action Log and the Edit History
     /// behind it, the middle node on the 3D Viewer with Image Detail and the
     /// Track Table behind it, and the right-hand node on Track View with
-    /// Measurement View and Camera Intrinsics behind it.
+    /// Measurement View, Camera Intrinsics and the Colour Model behind it.
     ///
     /// The viewport and Image Detail share a node because they are the two
     /// large pictures of the same selection and each wants the width: flipping
@@ -343,6 +352,7 @@ impl Default for Layout {
                             Tab::TrackView,
                             Tab::MeasurementView,
                             Tab::IntrinsicsDetail,
+                            Tab::ColourModel,
                         ])),
                     }),
                     second: Box::new(LayoutNode::leaf(&[
