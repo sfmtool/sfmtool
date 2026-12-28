@@ -184,7 +184,7 @@ fn the_instances_follow_a_new_base_and_an_edited_point() {
         |renderer: &SceneRenderer| term_of(bundle(renderer).patch.as_ref().unwrap(), point);
     assert_term(of_base(&renderer), 1.0, [0.4, 1.1]);
 
-    // A move of the point by its own camera's height keeps its term, and the
+    // A move of the point 1 along its normal keeps its term, and the
     // reference still sees it squarely.
     let mut edited = first.clone();
     let mut record = edited.point(point as u32).unwrap().to_record();
@@ -195,7 +195,7 @@ fn the_instances_follow_a_new_base_and_an_edited_point() {
     let (term, [lo, hi]) = term_of(additions.patch.as_ref().unwrap(), added as usize);
     assert_eq!(term[..3], TERM);
     assert!((term[3] - 1.0).abs() < 1e-5, "{term:?}");
-    // From 1 lower the camera at (3, 0, 4) is at (3, 0, 3), and the one at
+    // From there the camera at (3, 0, 4) is at (3, 0, 3), and the one at
     // (0, 4, 3) at (0, 4, 2).
     let expected = [(-1.0 + 2.0) / 20f32.sqrt(), 1.5 / 2f32.sqrt()];
     assert!((lo - expected[0]).abs() < 1e-5, "{lo}, not {expected:?}");
