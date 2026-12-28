@@ -2078,7 +2078,8 @@ gives the reasons:
   where the settings ask for it, or reported in the values. Expand All Track
   Views reports it, and asks its other source alone.
   [workspace-cache.md](workspace-cache.md) proposes to replace the
-  declarations with a cache that a run loads through, as the two normal steps do.
+  declarations with a cache that a run loads through, as the two normal steps and
+  Refine All Normals do.
 - **What `check` covers**: the settings alone (`check_params`), and the settings
   with the inputs, which refuses all that the run refuses without reading a
   file. The op gives the reason; a surface may add its own remedy.

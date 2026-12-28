@@ -119,7 +119,6 @@ pub trait Resources<'a>: Sized {
     fn for_run(ctx: &OpContext<'a>, reads: OpReads) -> Result<Self, OpError>;
 }
 // Implemented by (), which reads nothing, by SiftIndex<'a>, and by:
-pub struct ObservedPhotographs<'a>(pub Photographs<'a>);
 pub struct AllPhotographs<'a>(pub Photographs<'a>);
 // and, for resources types A, B and R, by (A, B), which holds both, and by
 // Option<R>, which holds R only in a run that reads it.
@@ -337,8 +336,8 @@ pub struct SiftIndexViewSourceOptions {
   op's port, from which a run can ask for photographs or the SIFT index as it works. A
   caller with photographs in memory makes one with
   `WorkspaceCache::with_photographs`. Every op's `run` receives the context. The two
-  normal steps read through its cache and declare `()`. Refine All Normals and Expand
-  All Track Views read the resources below, which the surface prepares from that same
+  normal steps and Refine All Normals read through its cache and declare `()`. Expand
+  All Track Views reads the resources below, which the surface prepares from that same
   cache. [drafts/workspace-cache.md](drafts/workspace-cache.md) proposes that every op
   reads through the cache instead of declaring resources.
 - **An op that loads for itself asks for everything before it works.** Its `run` asks
@@ -347,13 +346,16 @@ pub struct SiftIndexViewSourceOptions {
   there fails the run at the cost of one look per file, before anything is decoded, and
   with nothing of the kernel's work lost; and a run decodes each photograph at most once.
   What fails is `OpError::WorkspaceCache`, which holds the cache's error, and a request
-  that was cancelled is `OpError::Cancelled`. The op divides its own `Progress`, half to
-  the read and half to the kernel, and writes the phases `decode images`, whose note says
+  that was cancelled is `OpError::Cancelled`. The op divides its own `Progress` between
+  the read and the kernel, half each for a normal step and one part to nine for Refine
+  All Normals, whose kernel runs a step on every point, and writes the phases
+  `decode images`, whose note says
   how many photographs were read from disk and how many the cache already had, and
   `read regions`, after the kernel, whose note says how the kernel's reads reached their
-  pixels. So a surface that runs it opens neither phase. The run asks the op's check
-  before it reads, because a typed caller of `Op::run` may not have. `read_views`
-  decodes in a parallel loop of its own, so such an op is not run from inside
+  pixels. So a surface that runs it opens neither phase. That holds for
+  photographs the caller supplied too, which the phase counts as reused. The run asks
+  the op's check before it reads, because a typed caller of `Op::run` may not have.
+  `read_views` decodes in a parallel loop of its own, so such an op is not run from inside
   another; Refine All Normals calls the core step of a point, not the op.
 - **What the caller prepares for a run is a type.** `Op::Resources` names the
   context resources the op reads, and `run` receives them as that type. The resources
@@ -528,9 +530,14 @@ would hold too much memory for one point of this input even with grey
 photographs, and it refuses a
 `point_indexes` entry that names no
 live point of the input: one deleted or replaced, or past the last. Its run
-makes the same check of `point_indexes`, materialises a reconstruction with
-pending point edits, runs `refine_normals_by` with the member, and writes a
-reconstruction with no edits. Its values are core's `RefineNormalsReport`.
+makes the same check, loads the photographs of the images that some live point
+observes through the workspace cache, materialises a reconstruction with
+pending point edits, runs `refine_normals_by` with the member and a region pool
+of its own, and writes a
+reconstruction with no edits. It loads those photographs whatever
+`point_indexes` asks for, since the masked plane's colour test needs the
+photograph of every image a point observes. Its values are core's
+`RefineNormalsReport`.
 
 The input's points and the output's are numbered separately. `point_indexes`
 are indexes into the input as it is given, pending edits included, and the
@@ -690,13 +697,14 @@ if done.changed:
   makes its cache of them (`WorkspaceCache::with_photographs`). Both are taken and
   checked alike for every op, so a caller need not know what an op reads. Anything else
   as `cache`, a `PhotographCache` included, is a `TypeError` that names the class.
-- **The photographs** are prepared where the run reads them
-  ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)). The run
-  reads the files `workspace_dir / image_name` of the images in the op's
-  `PhotographScope`, in colour, with the workspace cache's `read_views`
-  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). The file of
-  an image outside the scope need not exist. Of a run given `images` it takes those,
-  and reads no photograph file.
+- **The photographs** are the files `workspace_dir / image_name`, read in colour with
+  the workspace cache's `read_views`
+  ([core/workspace/workspace-cache.md](core/workspace/workspace-cache.md)). An op that
+  loads for itself, as Refine All Normals does, asks for them inside its run. For an op
+  that declares them they are prepared before it
+  ([ops/photographs.rs](../crates/sfmtool-py/src/ops/photographs.rs)), those of the
+  images in its `PhotographScope`. The file of an image that the op does not read need
+  not exist. A run given `images` takes those, and reads no photograph file.
 - **The SIFT index** is prepared where the run reads it, and the caller names none.
   The run asks the workspace cache for the
   index of the reconstruction's images, as their `.sift` files are now
@@ -708,8 +716,10 @@ if done.changed:
   the reason. An index file that is no `.kdf` is an `OSError`.
 - **The progress** has the phase `find the SIFT index` where the run reads the index,
   with `build SIFT features` and `build SIFT index` after it for what is built, then
-  `decode images`, with its count of `images`, where the run reads files, and then the
-  op's own phases. The index comes first because a build can take minutes. It has three
+  `decode images`, with its count of `images`, where the run reads photographs, and then
+  the op's own phases. Expand All Track Views has no `decode images` in a run given
+  `images`. Refine All Normals has it there too, with a note that all were reused, and
+  ends with `read regions`. The index comes first because a build can take minutes. It has three
   quarters of the bar where anything is built. Cancelling it, or a
   signal handler that raises, stops the read as it stops the op.
 - **What it refuses**: an id that names no op, listing the ids, and an op whose
@@ -819,16 +829,19 @@ taken. Every surface of the viewer goes through it:
   settings each op was checked at, which are as many as a frame asks about, the
   menu entry's defaults and the open dialog's settings, and they go with the node
   when it closes. The busy sentence and the refusal by the ports are not kept.
-- **What the run reads** is prepared once for every op, from `DynOp::run_reads` at
+- **What the run reads** comes from the node's workspace cache, which the context of
+  every run holds. An op that declares nothing, as Refine All Normals does, loads
+  inside its run, on the worker, and has the whole bar and all the phases to itself.
+  For an op that declares resources the job prepares them, from `DynOp::run_reads` at
   the run's settings. For the photographs the start lists the images
   `PhotographScope::images` gives and where each one's photograph is, and the job
   decodes them on the worker, through the photograph cache and in a `decode
-  images` phase that has a tenth of the progress bar. A photograph that cannot be
-  read refuses the run and names the image. The job runs the op with a region pool
+  images` phase that has a tenth of the progress bar. The job runs the op with a region pool
   it makes for the call, and a `read regions` phase after the run notes how its
   reads reached their pixels ([gui/bench.md](gui/bench.md) § "The two steps that
-  read photographs"). The context of every run holds the node's workspace cache
-  (`AppState::workspace_cache`), the one that a look for the index and *Build Index
+  read photographs"). Whether the op or the job asks for it, a photograph that cannot be
+  read fails the run in the same sentence, which names the image. The node's workspace
+  cache (`AppState::workspace_cache`) is the one that a look for the index and *Build Index
   Files* use. The start takes a handle of it, which reads no file of the workspace. The
   SIFT index is the one the workspace has of the node's
   images, which the job asks that cache for on the worker, before the
@@ -939,8 +952,8 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, and that the normal steps declare no
-photographs; that every member,
+members in order, with consistent ports and params schemas, and that the
+normal steps and Refine All Normals declare no photographs; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
 is good for; that each normal op, loading from the files of a workspace that holds the
 photographs of the track's images alone, gives the same track, its
@@ -957,9 +970,15 @@ swapped or missing object and a bad, unknown or out-of-range param are refused
 by port or by path, on a normal op and on Refine All Normals; that Refine All
 Normals' op choice lists the two members with their schemas and defaults to
 the masked plane; that Refine All Normals through the typed op and through
-`DynOp` gives, for three points, the report and normals of `refine_normals`
+`DynOp` gives, for three points, the report and the reconstruction, by its content
+hash, of `refine_normals` called directly on photographs decoded beforehand,
 with each step (for the masked plane,
-points turned by both of its stages); that on an input with deleted, replaced
+points turned by both of its stages), loading from the files of a workspace, each
+decoded once, and from photographs the cache was given; that with every point but
+one deleted, the deletions pending, it does so in a workspace that holds the
+photographs of that point's images alone; that what the cache cannot answer and a
+cancel end it as they end a normal op, before the pending edits are merged; that on
+an input with deleted, replaced
 and added points it refines
 the points at the asked indexes of the input, found again in the output by
 position, and reports them by the output's indexes; that a run asked only about
@@ -967,7 +986,8 @@ points at infinity, on an input with points deleted and replaced, says that its
 input is unchanged, with one entry per live point at the index the point has in
 the input and the two points asked about among them; which counts of a report
 say that a point was written; that its check and its run
-refuse a deleted, a replaced and an out-of-range index; and that the reports'
+refuse a deleted, a replaced and an out-of-range index, the run before it asks for a
+photograph; and that the reports'
 schemas state no default and no range and write `null` for a measurement the run
 did not make.
 [`tests/expand_ops.rs`](../crates/sfmtool-ops/tests/expand_ops.rs) runs Expand
@@ -1000,17 +1020,18 @@ one feature per image, is asked and adds nothing; and that an index of
 another count of images fails the run and is not a refusal.
 [`tests/run_contract.rs`](../crates/sfmtool-ops/tests/run_contract.rs) checks
 what a surface relies on for any op, on every op whose one input is a
-reconstruction, over seoul_bull's solve file and with no photograph read. It
+reconstruction, over seoul_bull's solve file and with no photograph's file read. It
 checks that settings are refused with no input at hand; that each input that a
 run refuses (no inline keypoints, no patch frames, no posed image, an
 observation of an image the value does not hold, too much memory for one
 point) is refused by the check with the same error as the run's; that for
-memory a run is refused by the channels of the photographs it is given, and
+memory a run is refused by the channels of the photographs it loads, and
 not by those of an image that no point observes; that a run
-without the photographs its op reads is refused, naming them, before it
+without the photographs its op declares is refused, naming them, before it
 reports any progress; the images whose photographs each scope names, for an
 input with deleted points too; that a run cancelled before it starts, and one
-cancelled at its first stage, are both `OpError::Cancelled`; that the map of a
+cancelled at its first stage after a load of its own, are both
+`OpError::Cancelled`; that the map of a
 prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives
@@ -1096,7 +1117,10 @@ a cache of another workspace a `ValueError`; that an `OpRefusedError` is raised 
 for no failure; that it decodes the photographs of the op's scope and no
 others, a deleted point's left out; that a missing file and one of another size are
 refused, and the settings and the reconstruction before
-any file is read; and the phase and count of the read, and a cancel in it.
+any file is read; the phase and count of the read, and a cancel in it, for an op that
+loads for itself with files and with `images`, and for one that does not; and that
+what the cache cannot answer inside a run of Refine All Normals is the exception of
+reading the photographs, and no `OpRefusedError`, before a point is refined.
 [`test_op_functions_rust_bindings.py`](../tests/rust_bindings/ops/test_op_functions_rust_bindings.py)
 checks, for the function of every op, that it gives what `run` gives at the same
 settings and at the defaults, that its signature has the schema's settings and

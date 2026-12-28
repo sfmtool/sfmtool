@@ -220,15 +220,15 @@ The operation is `Operation::REFINE_ALL_NORMALS` (`Refine all normals`,
 cancellable, `Kind::Edit`, on the slow queue, locking the node), one operation
 for both steps, started by `AppState::start_op` with the op Refine All Normals,
 as every op that edits a reconstruction is ([../../ops.md](../../ops.md) §
-"The surfaces"). The job prepares what the op says it reads, here the photographs
-of the images some live point observes: on the GUI thread it asks the gate, clones
-the value at the cursor and builds a `ViewSources` naming those images; on the
-worker it
+"The surfaces"). On the GUI thread the start asks the gate and clones
+the value at the cursor. On the worker the job runs the op with the node's
+workspace cache, and the op
 
-1. **decodes the photographs** in a `decode images` phase, and a photograph
+1. **loads the photographs** of the images some live point observes, in a
+   `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*, pushing
    no version;
-2. runs the op, which folds the overlay in where it is not empty, in a
+2. folds the overlay in where it is not empty, in a
    `materialise` phase, and calls
    [`bench::refine_normals_by`](../../core/bench/refine-normals.md) on that value
    with the chosen step, which for a menu entry is at the options Track View's
@@ -236,18 +236,18 @@ worker it
    `write back`, with `colour test` before them where the masked-plane
    normal runs over a value that holds patch surfaces and whose colour
    model calibrates an image and stores no colour test) nest under the
-   operation's. The images the job decodes are those some point observes,
+   operation's. The images the op loads are those some point observes,
    which is what reading the colour test takes; where the model stores no
    test and one of them lacks its photograph, the run would decide
    every visibility bit by cell shift and its Action Log sentence would end
    `, visibility bits decided by cell shift, as the colour test was not
-   read and needs the photograph of every image a point observes`. The job runs
-   the op with a region pool it makes for
+   read and needs the photograph of every image a point observes`. The op makes a
+   region pool for
    the call; a `read regions` phase after it notes how the run's reads
    reached their pixels ([../bench.md](../bench.md) § "The two steps that
    read photographs").
 
-The bar splits 1 : 9 between the decode and the rest. The job answers with
+The op splits the bar 1 : 9 between the decode and the rest. The job answers with
 `Finished::RanOp`, which holds the op's output: for a run that wrote a point the
 next value with the fold's map, since the refinement moves no index, and for one
 that wrote none (`RefineNormalsReport::changed` is false) that the input is
@@ -386,7 +386,12 @@ over Refit All Points' fixture, and beside the other entries' tests.
   one, and Undo leaves the deletions.
 - **A cancelled run**, of either step, pushes no version and writes the failed
   `cancelled` entry.
-- **A photograph that cannot be read** fails the run and names the image.
+- **The photographs are loaded inside the op's run**: the job reports `decode
+  images`, `materialise`, `refine normals`, `write back` and `read regions`, and
+  gives the reconstruction and the sentence of core's refinement on the merged
+  value with the photographs decoded beforehand.
+- **A photograph that cannot be read**, and one of another size than its camera,
+  fails the run and names the image, in the sentence the viewer's other steps have.
 - **A node with no inline keypoints** is refused in the sentence the greyed
   entry carries.
 - **The entry's counts**, tested with the op in

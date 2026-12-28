@@ -329,7 +329,8 @@ def test_a_point_the_step_refuses_names_the_refusal_and_keeps_its_columns(
 
 
 def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, images):
-    """The run reports its two stages, a count of points that climbs in
+    """The run reports its load of the photographs, its two stages and what its
+    reads cost, a count of points that climbs in
     order to the points refined, each listed point counted once, and its
     totals as an info message; the events reach ``on_event`` on the calling
     thread."""
@@ -343,13 +344,18 @@ def test_the_progress_receives_the_stages_and_the_points_in_order(ground_truth, 
         point_indexes=finite[:20].tolist() * 2,
         progress=progress,
     )
-    counts = [e for e in events if isinstance(e, Event.Count)]
+    counts = [e for e in events if isinstance(e, Event.Count) and e.unit != "images"]
     assert [(c.total, c.unit) for c in counts] == [(20, "points")] * len(counts)
     done = [c.done for c in counts]
     assert done == sorted(set(done)), done
     assert done[-1] == report["read"] == 20
     entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["refine normals", "write back"]
+    assert entered == [
+        "decode images",
+        "refine normals",
+        "write back",
+        "read regions",
+    ]
     [message] = [e for e in events if isinstance(e, Event.Message)]
     assert message.level == "info"
     assert message.text.startswith(f"{report['turned']} of 20 finite points turned")
@@ -389,8 +395,10 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
     phases = progress.collected().phases()
     top = [p.name for p in phases if p.depth == 0]
     assert top == [
+        "decode images",
         "refine normals",
         "write back",
+        "read regions",
         "photograph reads",
         "photograph cache",
     ]
@@ -435,8 +443,10 @@ def test_a_detailed_run_reports_write_back_and_what_its_reads_cost(
         surfaced, pyramids, point_indexes=points, progress=plain
     )
     assert [p.name for p in plain.collected().phases()] == [
+        "decode images",
         "refine normals",
         "write back",
+        "read regions",
     ]
 
     def saved_hash(recon, name):

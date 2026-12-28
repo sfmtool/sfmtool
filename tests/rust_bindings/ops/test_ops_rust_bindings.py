@@ -224,10 +224,10 @@ def test_the_photographs_are_the_same_wherever_they_come_from(few, op_id):
             )
 
 
-def test_an_op_reads_the_photographs_it_declares(few, tmp_path):
-    """Refine All Normals declares the images a point observes, so the file of
-    another image need not exist and is not read; Expand All Track Views
-    declares every image."""
+def test_an_op_reads_only_the_photographs_it_needs(few, tmp_path):
+    """Refine All Normals reads those of the images a point observes, so the
+    file of another image need not exist and is not read; Expand All Track Views
+    reads every image's."""
     recon, unobserved = few
     observed = len(set(recon.track_image_indexes.tolist()))
     cache = WorkspaceCache(recon.workspace_dir)
@@ -379,6 +379,46 @@ def test_a_cache_of_another_workspace_is_refused(few, tmp_path_factory):
     assert cache.photographs.stats()["misses"] == 0
 
 
+def test_what_the_cache_cannot_answer_an_op_that_loads_is_its_exception(few, tmp_path):
+    """Refine All Normals asks the cache inside its run. What the cache cannot
+    answer is the exception that reading the photographs raises anywhere else, is
+    no refusal of the op, and comes before the run refines a point."""
+    recon, _ = few
+    image = int(recon.track_image_indexes[0])
+    name = recon.image_names[image]
+    photograph = _photograph(recon, image, tmp_path)
+
+    def failure(**source):
+        entered = []
+
+        def collect(event):
+            if isinstance(event, Event.Enter):
+                entered.append(event.phase)
+
+        progress = Progress(on_event=collect)
+        with pytest.raises(Exception) as raised:
+            ops.refine_all_normals(
+                EditedReconstruction(recon),
+                **READING_OPS[REFINE],
+                progress=progress,
+                **source,
+            )
+        assert entered == ["decode images"]
+        return type(raised.value), str(raised.value)
+
+    error, says = failure(cache=WorkspaceCache(tmp_path / ".sfm-elsewhere"))
+    assert error is ValueError and "workspace" in says
+    write_image_rgb(photograph, np.zeros((8, 6, 3), np.uint8))
+    error, says = failure()
+    assert error is ValueError and f"image {image} is 6x8 but its camera is" in says
+    photograph.write_bytes(b"no photograph")
+    error, says = failure()
+    assert error is OSError and name in says
+    photograph.unlink()
+    error, says = failure()
+    assert error is FileNotFoundError and name in says
+
+
 def test_runs_on_one_cache_decode_each_photograph_once(few):
     recon, _ = few
     cache = WorkspaceCache(recon.workspace_dir)
@@ -411,6 +451,39 @@ def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
     progress = Progress(on_event=cancel_in_the_read)
     with pytest.raises(InterruptedError):
         ops.run(EXPAND, EditedReconstruction(recon), settings, progress=progress)
+    assert entered == ["decode images"]
+
+
+def test_an_op_that_loads_reports_its_load_and_can_be_cancelled_in_it(few):
+    """Refine All Normals has the phase whether it reads files or is given
+    ``images``, and its note says which."""
+    recon, _ = few
+    observed = len(set(recon.track_image_indexes.tolist()))
+    settings = READING_OPS[REFINE]
+    given = ImagePyramidSet.read(recon)
+    for source, found in (
+        ({}, f"{observed} read from disk, 0 reused"),
+        ({"images": given}, f"0 read from disk, {observed} reused"),
+    ):
+        progress = Progress()
+        ops.run(
+            REFINE, EditedReconstruction(recon), settings, progress=progress, **source
+        )
+        load = progress.collected().phases()[0]
+        assert load.name == "decode images"
+        assert load.note.startswith(f"{found} from the cache, cache "), load.note
+
+    entered = []
+    progress = None
+
+    def cancel_in_the_read(event):
+        if isinstance(event, Event.Enter):
+            entered.append(event.phase)
+        progress.cancel()
+
+    progress = Progress(on_event=cancel_in_the_read)
+    with pytest.raises(InterruptedError):
+        ops.run(REFINE, EditedReconstruction(recon), settings, progress=progress)
     assert entered == ["decode images"]
 
 

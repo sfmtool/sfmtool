@@ -1166,12 +1166,13 @@ SfM Explorer holds one cache, `AppState::photographs` in
 reconstruction's photographs goes through it except the ones under
 "Non-goals":
 
-- **The bench's normal steps** ask a workspace cache over this one from inside
-  the run of their ops, on the worker ([ops.md](../../ops.md)), with the phase and the
+- **The bench's normal steps and *Refine All Normals*** ask a workspace cache over
+  this one from inside the run of their ops, on the worker
+  ([ops.md](../../ops.md)), with the phase and the
   note of the other background steps.
 - **Background steps** (the bench's fits, stage changes, evaluations and
   searches, *Create Track Here*, *Find Nearby Tracks*, *Add image to tracks*,
-  and the whole-reconstruction edits *Refine All Normals*, *Refit All
+  and the whole-reconstruction edits *Refit All
   Points*, *Convert to Patch Surfaces*, *Fill Surface Gaps* and *Expand All
   Track Views* in
   [state/edits/](../../../crates/sfm-explorer/src/state/edits/))

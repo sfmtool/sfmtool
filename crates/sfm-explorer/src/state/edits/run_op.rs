@@ -180,12 +180,13 @@ impl AppState {
     /// The run of `op` on `id`, and the operation it runs as.
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
-    /// `base` is the `Arc` the node goes on drawing, the settings, where the
-    /// photographs the run reads are to come from
-    /// ([`ViewSources`](super::ViewSources)), and the cache of its workspace. It
-    /// prepares on the worker what the op says a run at these settings reads
-    /// ([`DynOp::run_reads`]): the SIFT index with every image's `.sift`
-    /// keypoints, or why there is none, and the decoded photographs.
+    /// `base` is the `Arc` the node goes on drawing, the settings, and the cache
+    /// of its workspace, through which an op that loads for itself reads its
+    /// photographs inside its run, with the bar and the phases its own. For an op
+    /// that declares what it reads, the job prepares on the worker what a run at
+    /// these settings reads ([`DynOp::run_reads`]): the SIFT index with every
+    /// image's `.sift` keypoints, or why there is none, and the decoded
+    /// photographs, from the [`ViewSources`](super::ViewSources) made here.
     ///
     /// The index is asked for on the worker, as the run starts, so a run that
     /// waited behind a build of it finds it, and no file of it is read on the GUI
@@ -263,6 +264,10 @@ impl AppState {
             match ran {
                 Ok(run) => landed(op.op, run, &label),
                 Err(OpError::Cancelled) => Finished::Cancelled,
+                // In the sentence a photograph the job itself reads gets.
+                Err(OpError::WorkspaceCache(error)) => {
+                    Finished::Failed(refused(&label, super::refusal_sentence(error)))
+                }
                 Err(error) => Finished::Failed(refused(&label, sentence(&error))),
             }
         });
