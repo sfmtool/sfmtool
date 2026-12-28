@@ -278,11 +278,10 @@ members unless a caller asks otherwise:
   drawn from the file and bands its clusters by feature radius, read off the
   members' affine shapes against the refine radius recorded in the
   `cluster_patches/` metadata.
-- The viewer's *Build Index Files*, and a run of Resect Image that finds none, build the
-  cluster patches of a reconstruction's images in the
-  workspace, as one of its [index files](../../gui/index-files.md). Resect Image, Create
-  Track Here, which runs the track-at-pixel cascade, and Find Nearby Tracks read the file
-  from there.
+- Resect Image, Create Track Here, which runs the track-at-pixel cascade, and Find Nearby
+  Tracks read the cluster patches of a reconstruction's images from the workspace, where
+  they are one of its [index files](../../gui/index-files.md). A run of any of the three
+  that finds none builds them there, as the viewer's *Build Index Files* does.
 
 `sfm match --derive-pairs`, `sfm embed-patches` and `sfm solve` do not read the
 patch statuses or warps: the derived pairs come from every member of every

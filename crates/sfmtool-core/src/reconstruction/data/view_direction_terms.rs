@@ -18,6 +18,8 @@
 //! `specs/core/reconstruction/colour-model.md` § "The view-direction terms"
 //! is the design.
 
+use std::borrow::Cow;
+
 use nalgebra::{Matrix3, Vector3};
 use ndarray::{Array1, Array2};
 use sfmtool_sfmr_format::{
@@ -25,8 +27,14 @@ use sfmtool_sfmr_format::{
     ViewDirectionTermColumns, ViewDirectionTermContext, ViewDirectionTermFigures,
 };
 
-use super::{PatchFrameEdit, PointSet, SfmrReconstruction, StoredPatchFrame};
+use super::{ImageSet, PatchFrameEdit, PointSet, SfmrReconstruction, StoredPatchFrame};
+use crate::geometry::RigidTransform;
 use crate::reconstruction::colour_model::ColourModelError;
+use crate::reconstruction::inconsistent_colour::direction_term::{
+    direction_to_camera, in_patch_frame,
+};
+use crate::reconstruction::PointView;
+use crate::{CameraIntrinsics, RotQuaternion};
 
 /// The largest relative change of a half-extent's length that is the
 /// rounding of its three `float32` components rather than a change of the
@@ -119,7 +127,106 @@ pub fn carry_view_direction_term(
     turned.iter().all(storable).then_some(turned)
 }
 
+/// The size of the view-direction term `coefficients`: their length,
+/// `√(b_u² + b_v² + b_n²)`, in stops. It is the most the term can change a
+/// patch's brightness by, between a direction square to the vector they make
+/// and that vector's own.
+pub fn view_direction_term_size_stops(coefficients: [f32; 3]) -> f32 {
+    Vector3::from(coefficients.map(f64::from)).norm() as f32
+}
+
+/// What a point's view-direction term says of one of its views.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDirectionTermValue {
+    /// The term from the view's direction, `b · d`, in stops.
+    pub stops: f64,
+    /// Whether the colour model holds the view's image as calibrated. A
+    /// calibration fits the term to such views alone, so
+    /// [`view_direction_term_range_stops`] reads no other.
+    pub image_calibrated: bool,
+}
+
+/// What `view`'s view-direction term says of each of its observations, in
+/// their stored order, or `None` where the point has no term, is at infinity
+/// or has no patch frame.
+///
+/// An observation's direction is the one the colour model fits and applies
+/// the term by: from the centre of the patch slid onto the observation's
+/// keypoint
+/// ([`OrientedPatch::seen_at_keypoint`](crate::patch::cloud::OrientedPatch::seen_at_keypoint)),
+/// where it has one, to the camera centre, along the patch's `u`, `v` and
+/// normal. An entry is `None` for an observation of an image that is not
+/// posed or that `image_set` does not hold.
+///
+/// `intrinsics` is `image_set`'s
+/// [`all_image_intrinsics`](ImageSet::all_image_intrinsics), which a caller
+/// that reads many points builds once.
+///
+/// ```
+/// use sfmtool_core::reconstruction::{
+///     view_direction_term_range_stops, view_direction_term_values, EditedReconstruction,
+/// };
+///
+/// # fn read(recon: &EditedReconstruction, index: u32) {
+/// let image_set = &recon.base.image_set;
+/// let intrinsics = image_set.all_image_intrinsics();
+/// let range = recon
+///     .point(index)
+///     .and_then(|view| view_direction_term_values(image_set, &intrinsics, &view))
+///     .and_then(|values| view_direction_term_range_stops(&values));
+/// # let _ = range;
+/// # }
+/// ```
+pub fn view_direction_term_values(
+    image_set: &ImageSet,
+    intrinsics: &[Cow<'_, CameraIntrinsics>],
+    view: &PointView<'_>,
+) -> Option<Vec<Option<ViewDirectionTermValue>>> {
+    let term = Vector3::from(view.view_direction_term()?.map(f64::from));
+    let patch = view.patch_frame().filter(|patch| patch.w != 0.0)?;
+    let records = image_set.colour_model().model().images();
+    let value = |k: usize, i: usize| {
+        let image = image_set.images.get(i).filter(|image| image.is_posed())?;
+        let cam_from_world = RigidTransform::new(
+            RotQuaternion::from_nalgebra(image.quaternion_wxyz),
+            image.translation_xyz,
+        );
+        let keypoint = view.keypoint_xy(k).map(|xy| xy.map(f64::from));
+        let seen = patch.seen_at_keypoint(intrinsics.get(i)?, &cam_from_world, keypoint);
+        let direction = direction_to_camera(&patch, seen.center.coords, &cam_from_world);
+        Some(ViewDirectionTermValue {
+            stops: term.dot(&Vector3::from(in_patch_frame(&patch, &direction))),
+            image_calibrated: records.get(i).is_some_and(|record| record.calibrated),
+        })
+    };
+    Some(
+        (view.observations().iter().enumerate())
+            .map(|(k, observation)| value(k, observation.image_index as usize))
+            .collect(),
+    )
+}
+
+/// The range over the views of a view-direction term, in stops: the largest
+/// less the smallest of its `values` over the observations of calibrated
+/// images, or `None` with no such observation. It is `0` with one.
+pub fn view_direction_term_range_stops(values: &[Option<ViewDirectionTermValue>]) -> Option<f32> {
+    let calibrated = (values.iter().flatten()).filter(|value| value.image_calibrated);
+    let (lo, hi) = calibrated.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| {
+        (lo.min(value.stops), hi.max(value.stops))
+    });
+    (lo <= hi).then_some((hi - lo) as f32)
+}
+
 impl PointSet {
+    /// Whether a calibration of the colour model can fit point `p` a term,
+    /// given enough views: the point is finite, its patch frame gives a
+    /// normal, and no constraint holds or ranges it.
+    pub fn can_have_view_direction_term(&self, p: usize) -> bool {
+        self.stored_patch_frame(p)
+            .is_some_and(|frame| frame.w != 0.0 && frame.has_patch_surface())
+            && !self.is_held_or_ranged(p)
+    }
+
     /// Point `p`'s view-direction coefficients along its patch frame's unit
     /// `u`, unit `v` and outward normal, in stops, or `None` where its term is
     /// not fitted.
@@ -314,6 +421,65 @@ pub(crate) mod test_support {
         out.set_view_direction_terms(&columns).unwrap();
         assert!(out.point_set.has_view_direction_terms());
         out
+    }
+
+    /// The demo's four points with frames whose `u`, `v` and normal are the
+    /// world's axes, no keypoints, and hand-placed cameras that all look along
+    /// `-z`.
+    ///
+    /// - Point 0 is at the origin with the term `[0.5, -0.25, 1]`, seen by
+    ///   images 0 to 4 at `(0, 0, 2)`, `(0, 0, -2)`, `(3, 0, 4)`, `(0, 4, 3)`
+    ///   and no pose. Image 1 is the one image not calibrated.
+    /// - Point 1's term is fitted at zero; image 0 sees it.
+    /// - Point 2 has no term; image 0 sees it.
+    /// - Point 3 has a term; image 1, not calibrated, alone sees it.
+    pub(crate) fn hand_placed_terms() -> SfmrReconstruction {
+        let mut recon = SfmrReconstruction::demo_without_keypoints(4);
+        let halfvec = |axis: usize| {
+            Array2::from_shape_fn((4, 3), |(_, a)| if a == axis { 0.25_f32 } else { 0.0 })
+        };
+        recon.point_set.patch_u_halfvec_xyz = Some(halfvec(0));
+        recon.point_set.patch_v_halfvec_xyz = Some(halfvec(1));
+        recon.point_set.points[0].position = nalgebra::Point3::origin();
+        let centres = [
+            [0.0, 0.0, 2.0],
+            [0.0, 0.0, -2.0],
+            [3.0, 0.0, 4.0],
+            [0.0, 4.0, 3.0],
+        ];
+        for (image, centre) in recon.image_set.images.iter_mut().zip(centres) {
+            image.quaternion_wxyz = nalgebra::UnitQuaternion::identity();
+            image.translation_xyz = -Vector3::from(centre);
+        }
+        recon.image_set.images[4].translation_xyz = Vector3::repeat(f64::NAN);
+        assert!(!recon.image_set.images[4].is_posed());
+        let seen = [
+            (0, 0),
+            (0, 1),
+            (0, 2),
+            (0, 3),
+            (0, 4),
+            (1, 0),
+            (2, 0),
+            (3, 1),
+        ];
+        for (row, (point, image)) in recon.point_set.tracks.iter_mut().zip(seen) {
+            (row.point_index, row.image_index) = (point, image);
+        }
+        recon.point_set.observation_counts = vec![5, 1, 1, 1];
+        recon.rebuild_derived_fields();
+        let mut recon = with_test_view_direction_terms(&recon);
+        let records = recon.colour_model().model().images();
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|i| records[i].calibrated),
+            [true, false, true, true, true]
+        );
+        let mut columns = recon.point_set.view_direction_term_columns();
+        columns.coefficients =
+            ndarray::arr2(&[[0.5, -0.25, 1.0], [0.0; 3], [0.0; 3], [0.25, 0.25, 0.25]]);
+        columns.status[2] = ViewDirectionStatus::NotFitted.code();
+        recon.set_view_direction_terms(&columns).unwrap();
+        recon
     }
 
     /// The brightness, in stops, point `p`'s term gives the unit direction

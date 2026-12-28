@@ -58,8 +58,8 @@ rendered and in the reference photograph's colours (§ "Colour Correction"),
 [`patch_surface.rs`](../../crates/sfm-explorer/src/track_view/body/patch_surface.rs)
 the pictures of the track's patch surface (§ "The patch surface"),
 [`masked_plane_cells.rs`](../../crates/sfm-explorer/src/track_view/body/masked_plane_cells.rs)
-the cells a *Masked Plane Normal* read, drawn over a row's tile and its hover
-view (§ "The masked-plane cells"), `reference.rs` the
+the cells a *Masked Plane Normal* read, drawn in a row's *Heights* cell and
+its hover view (§ "The masked-plane cells"), `reference.rs` the
 *Reference* column's cells, hover text and sort key,
 [`zncc_hover.rs`](../../crates/sfm-explorer/src/track_view/body/zncc_hover.rs)
 the *ZNCC* cell's hover at the track stage, and `patch.rs` the warp a
@@ -586,6 +586,7 @@ set of numbers. The differences are these:
 | Row click | select image, reveal, pick into the split selection; a Ctrl-click, Shift-click or Ctrl+Shift-click changes the selection as G12 says, along the rows as drawn | select image, reveal; a Ctrl-click on the selected image's row clears the image (G1) |
 | Row double-click | camera view toward the observation | same, except that a Ctrl double-click is two Ctrl-clicks and enters no camera view (G1) |
 | Row context menu | searches, *Accept walk*, unpin | absent |
+| *Heights* column | the cells the track's last *Masked Plane Normal* read (§ "The masked-plane cells") | absent: the cells are kept for a bench track |
 | *From* column | provenance | absent: every row came from the point |
 
 **The viewed track** is core's `create_track` applied to the selected point in
@@ -623,7 +624,7 @@ nothing else on the bench: the bench as a list is the Scene tree's.
 and the viewed track and its bars are `AppState`'s, so a step taken anywhere, in
 this panel, in the Scene tree or by an undo, shows here on the next frame. What
 the body owns is about looking rather than about the track: where the boxes
-stand during a drag, whether *Lock*, *Colour Correction* and *Masked Plane Cells* are ticked, the tiles
+stand during a drag, whether *Lock* and *Colour Correction* are ticked, the tiles
 and crops it has rendered, the header's summary, and the bars' judgement of each row.
 
 #### The header
@@ -726,8 +727,7 @@ a direction before any number is read.
 **The track's own patch stands at the left, under the header**, 64 points
 square (`STORED_PATCH_SIZE`) with nearest filtering and no label, since the
 picture says what it is, with the *Colour Correction* box under it (§
-"Colour Correction") and, while the track has masked-plane cells to draw, the
-*Masked Plane Cells* box under that (§ "The masked-plane cells"). The line under the header, the toolbar and the
+"Colour Correction"). The line under the header, the toolbar and the
 two geometry search boxes stand to its right, and the table's separator runs directly
 under it. At the track stage it is the patch bitmap
 (`TrackPayload::bitmap`): for the viewed track that is the point's stored patch,
@@ -1108,9 +1108,11 @@ the cell at
 ([`../core/bench/masked-plane-normal.md`](../core/bench/masked-plane-normal.md)
 § "The classes and the mask", § "The cells' positions in the photographs").
 The step's Action Log row gives only counts and shares of them. After the step
-runs on a bench track, Track View draws the cells over each row's tile and its
-hover view, so a person can see which cells the fit took as the surface, where
-the surface leaves the plane, and where a view did not match a cell.
+runs on a bench track, Track View draws the cells in each row's *Heights*
+cell, beside the row's *Patch* tile, and in that cell's hover view, so a
+person can see which cells the fit took as the surface, where the surface
+leaves the plane, and where a view did not match a cell, with the patch
+beside them.
 
 **What is kept, and where.** The viewer keeps, per bench track and for the
 session, what the track's last *Masked Plane Normal* read: the per-cell state
@@ -1132,10 +1134,35 @@ without them and the same to within 3 ms with them, the median of seven runs
 of each (measured on 2026-12-27), and they are 8 bytes per cell and view, 3 to
 22 KB for those tracks. *Refine All Normals* asks for none.
 
-**When they are drawn.** The cells describe the patch as the step left it and
+**The *Heights* column** stands beside *Patch*, between it and *Keep*, in
+Edited mode, whether or not the focused track has cells to draw: a column is
+drawn by the mode and never by what a track holds, as *From* is, so no column
+moves when a step leaves cells or an Undo takes them away. Viewed mode has no
+*Heights* column, since the cells are kept for a bench track, and its columns
+after *Patch* stand one tile cell (52 points) further left than Edited mode's
+(§ "The observation table"). The column is named for what its colours show,
+each cell's height off the fitted plane. Its heading orders nothing, as the
+other picture columns' do not, and no bar stands under it in the threshold
+row. Its hover text says what each mark is, when a row's cell is empty, and
+what the cell's hover view adds.
+
+A row's *Heights* cell is a square the size of its tile (48 points) on the
+table's faint ground, the empty frame a tile or a crop with nothing to render
+draws, with the row's marks over it and no photograph under them: the marks
+are packed closely at this size, so the patch under them would show only in
+the gaps, and the *Patch* tile beside the cell shows it whole. A row that
+draws no cells (the cases under "When a row draws them") keeps the empty frame
+and has no hover view. No check box turns the marks off: they cover no
+other picture, and the *Patch* tile beside them is drawn without them.
+`get_bench_track`'s
+`masked_plane_cells` says whether the track has cells to draw and which rows
+draw them ([`mcp-server.md`](mcp-server.md)), and a `screenshot` of the panel
+shows them.
+
+**When a row draws them.** The cells describe the patch as the step left it and
 each view as the step read it, so:
 
-- They are drawn only in Edited mode, for the focused bench track, and only
+- A row draws cells only in Edited mode, for the focused bench track, and only
   while the track has the patch frame the step left it at, the rule the next
   press's start follows (§ "The toolbar"). Any change that places the patch
   elsewhere, such as *Grown Plane Normal*, *Fit*, or a drag of the outline or
@@ -1152,19 +1179,6 @@ each view as the step read it, so:
   row is matched to the fit's row by its image.
 - Viewed mode draws none: the cells are kept for a bench track.
 
-**The *Masked Plane Cells* box** stands under *Colour Correction*, and is
-drawn only while the focused track has cells to draw, as the *Visibility* box
-is drawn only for a measured surface. It is ticked when the viewer starts, so
-the cells show as soon as a step has left them. It is a control (G10 of
-[`interaction-rules.md`](interaction-rules.md)) and a tool setting of the body
-for the reason *Lock* is: kept for the session, not in a version, not saved
-with the layout, and, like *Visibility*, not on the wire; an agent reads it
-from `get_widgets`, where it is the check box named `Masked Plane Cells`, and
-clears or ticks it with `click`, and a `screenshot` of the panel shows the
-cells it draws. `get_bench_track`'s `masked_plane_cells` says whether the
-track has cells to draw and which rows draw them
-([`mcp-server.md`](mcp-server.md)). Its hover text says what each mark is.
-
 **Where a cell is drawn.** Each cell a view matched is drawn at the
 photograph position the fit reported for it in that view, read into the row's
 hover view as that view's dot and ring are (§ "The observation table"): the
@@ -1177,13 +1191,20 @@ cell off the plane is drawn where its content is, displaced from the regular
 grid by its parallax. A cell with no match in a view (`[NaN, NaN]`) is not
 drawn in that view's row.
 
-The hover view is three patch widths across (`CONTEXT_FACTOR`), which is the
+Hovering a *Heights* cell that holds marks shows the hover view of the row's
+*Patch* tile (§ "The observation table", "Hovering a tile shows it in
+context") with the marks over its picture, under the photograph's name
+(`TrackBody::tile_hover`). That view is three patch widths across
+(`CONTEXT_FACTOR`), which is the
 read square at the step's default *Read half extents*, so it shows every cell;
-with a wider read square the cells past its edge are clipped. The tile is the
-patch's own square, the middle third of that picture, and the marks over it
-are the same marks clipped to the tile: mostly the cells of the patch's own
+with a wider read square the cells past its edge are clipped. The *Heights*
+cell is the patch's own square, as the tile beside it is, the middle third of
+that picture, and the marks in it
+are the same marks clipped to the cell: mostly the cells of the patch's own
 square, with any other cell whose content the photograph shows inside the
-tile.
+square. So a mark in the cell and the texel at the same place in the row's
+*Patch* tile are the same part of the photograph. The *Patch* tile and its
+hover view draw no cells.
 
 **What a mark says.** The mark's shape is the cell's class, and for the two
 classes that have a height its colour is the height
@@ -1215,11 +1236,14 @@ distance between neighbouring cells in radius, and a cell of the rest of the
 read square at 0.26, so the patch's cells are the larger marks; the hover
 view's box still marks the patch's square as the row's keypoint places it.
 
-The tile's hover view ends with a bullet that says what each mark is, the
+The *Heights* cell's hover view adds, under the picture's own bullets, a
+bullet that says what each mark is, the
 height the colours are full at (`full at ±0.012 half-extents`) and how many of
-the fit's cells this view matched. No reading, bar or verdict is taken from
-the marks, and nothing is clicked on them: a click on a tile is the row's, as
-without them.
+the fit's cells this view matched, and after it the bullet *Colour
+Correction* gives the tile's hover view, where it gives one. No
+reading, bar or verdict is taken from
+the marks, and nothing is clicked on them: the cell's hover region takes no
+click, so a click on a *Heights* cell is the row's.
 
 #### The toolbar
 
@@ -1482,8 +1506,8 @@ unused, and the press starts afresh. A Redo back onto the step's own version
 finds the frame again and uses the state. Closing or replacing the
 reconstruction forgets its states. The state is not part of any version and is
 not saved. With the state the viewer keeps where each view of the fit shows
-each cell in its photograph, which Track View draws over the rows' tiles
-(§ "The masked-plane cells"); asking the step for them changes nothing else it
+each cell in its photograph, which Track View draws in the rows' *Heights*
+cells (§ "The masked-plane cells"); asking the step for them changes nothing else it
 does or reports. On a node with patch surfaces, a press on a track that carries a
 measured surface stated in the patch's own frame skips the Grown Plane stage
 with no state, whatever produced the surface: after *Fit*, which keeps the
@@ -1917,8 +1941,8 @@ name is *Sort by* and the heading's text, *Sort by Proj. err*. The keys are what
 | Status | the Status cell's text, compared character by character |
 | Name | the image's file name, compared character by character |
 
-*Crop* and *Patch* are pictures and *From* is provenance, so they order
-nothing. A row with no key in the column -- a reading that is not there or is
+*Crop*, *Patch* and *Heights* are pictures and *From* is provenance, so they
+order nothing. A row with no key in the column -- a reading that is not there or is
 `NaN`, a row nothing has measured, or every reading of a viewed track whose
 evaluation was refused -- sorts after every row with one, whichever way the
 order runs. Rows that tie stay in increasing order of image, then of
@@ -1948,7 +1972,9 @@ so a drag of either is added to its offset by the panel.
 
 The image's index is the first column, at the table's left edge, under
 *Img*; the crop of the photograph around the patch's outline is the second,
-under *Crop*; the rendered tile is the third, under *Patch*; and the verdict
+under *Crop*; the rendered tile is the third, under *Patch*; in Edited mode
+the cells the track's last *Masked Plane Normal* read are the fourth, under
+*Heights* (§ "The masked-plane cells"); and the verdict
 column follows them, *Keep* in Edited mode and *Verdict* in Viewed mode. The
 crop comes before the tile because it is the photograph as it is, and the tile
 beside it is that patch warped square, so the eye reads from the raw pixels to
@@ -1958,15 +1984,22 @@ the readings the verdict is most often decided by; the reprojection error, the
 shift, the patch's zoom, the *Reference* column, the status and, in Edited
 mode, the provenance follow them. The image's name is the last column, 220 points wide: hovering it or the
 *Img* cell shows the name whole, so the room in the middle of the table goes to
-the readings. The columns stand at the same offsets in both modes, and Viewed
-mode has no *From* column, since every row of a committed point came from the
-point; *Name* moves left into the room *From* leaves. The headings are drawn at
+the readings. The columns up to *Patch* stand at the same offsets in both
+modes. Viewed mode has no *Heights* column, since the cells are kept for a
+bench track, so each of its later columns stands 52 points, one tile cell,
+left of its place in Edited mode; and it has no *From* column, since every row
+of a committed point came from the
+point, so *Name* moves left into the room *From* leaves as well
+(`table::ColumnLayout`). To the end of *Name* the table is 1512 points wide
+in Edited mode and 1350 in Viewed mode, and in a narrower panel it scrolls
+sideways (above). The headings are drawn at
 the cells' own body size, in the weak text colour so they still read as
 headings. Each heading has hover text over the width of its
 column, running to where the next heading starts, saying what the column holds:
 the *Crop* heading's says what the crop shows and what its hover view adds, the
 *Patch* heading's what the tile is at each stage and that the numbers are read
-from it, the *Keep* heading's says
+from it, the *Heights* heading's what each mark is, when a row's cell is
+empty and what its hover view adds, the *Keep* heading's says
 what a kept observation is used for, when the thresholds set the switch, what a
 click on the switch, on the pin and on the heading's own pin does, and what the
 cell's colour means, and the *Verdict* heading's says what the column shows,
@@ -2015,6 +2048,7 @@ that is not there prints a bare `-`, with no unit.
 |---|---|---|
 | Crop | the photograph around the observation's parallelogram, with the parallelogram over it; hovering it shows it in context, with the patch's two axes in pixels | the photograph around the patch's outline as Image Detail draws it, with the outline over it; hovering it shows it in context, with the projection and the patch's two axes in pixels |
 | Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection; with *Colour Correction* ticked, in the reference photograph's colours where the row's image is calibrated, as rendered on the reference's own row, and marked `not calibrated` where the row's image is not calibrated (§ "Colour Correction") |
+| Heights (Edited) | the empty frame: no *Masked Plane Normal* runs on a cluster | the cells the track's last *Masked Plane Normal* read, each where this photograph shows it, on the table's faint ground; hovering a cell that holds marks shows them over the tile's hover view; the empty frame on a row that draws none (§ "The masked-plane cells") |
 | Keep (Edited) | a switch, on for `in` and off for `out`, then a pushpin, solid on a verdict set by hand and a faint outline otherwise; each takes clicks over the whole height of the row; the cell is tinted by what the bars propose | same |
 | Verdict (Viewed) | absent: a cluster has no Viewed mode | `in` or `out`, the verdict the read-only bars give the row, with the number of bars an `out` row fails in brackets (`out (2)`), in a cell tinted green or red by it; `-` untinted where nothing has measured the row, or on the pinned reference row the bars cannot judge until the bitmap is rendered again |
 | Img | the image's index; hovering it shows the file name whole, as hovering *Name* does | the same |
@@ -2884,9 +2918,9 @@ In Edited mode only:
   the track stage where a search of each photograph finds the patch,
   with `search (N)` in *From*; it is a row gesture because what a search searches
   from is one sighting's patch. With no index of the node's images in the workspace
-  the entry is the remedy instead, *Build Index Files* or *Rebuild Index
-  Files*, which starts the build of the node's index files and runs no search
-  ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above it
+  the search builds one first. The menu then also has, below it, *Build Index Files* or
+  *Rebuild Index Files*, which starts the build of the node's index files and runs no search
+  ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above that
   stands *Build SIFT Files* (*Switch SIFT Extraction to sfmtool and Build SIFT
   Files* on a node whose `.sfmr` records another feature tool), with the same
   label, gate and behaviour as in the Scene tree, so a build greyed because no
@@ -2899,7 +2933,7 @@ In Edited mode only:
   carries a measured one
   ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
   "Searching by geometry"); it is absent at the cluster stage, which has no
-  geometry to project, and needs no index. Both searches run as cancellable
+  geometry to project, and reads no index. Both searches run as cancellable
   background tasks, push one version labelled by their report sentence and write
   one `Bench` row.
 - **Accept walk**, in the same menu on a track-stage row the last fit kept at
@@ -3174,13 +3208,18 @@ texels, so their geometry is checked without reading pixels off the screen.
   beyond the scale is drawn at the end of its side; only the middle cell is
   of the patch's own square; the caption gives the scale and the matched
   count; and an observation with no row, or whose keypoint is not the row's,
-  has no marks. Whole frames on a bench track of the demo scene draw no box
-  before a step; after *Masked Plane Normal* they draw the box and build
-  marks for all four rows, the reference's each as far from the middle of its
-  picture as its cell's centre is from the middle of the read square; with
-  the box cleared no marks are built; in Viewed mode, with the item no longer
-  focused, there is no box and no marks; after one sighting is moved that row
-  alone has none; and after *Grown Plane Normal* there is no box and no
+  has no marks. Whole frames on a bench track of the demo scene draw the
+  *Heights* heading and four empty cells before a step; after *Masked Plane
+  Normal* they build marks for all four rows and each row draws its own in
+  its *Heights* cell, the reference's each as far from the middle of its
+  picture as its cell's centre is from the middle of the read square;
+  hovering a row's *Heights* cell shows the tile's hover view with the
+  cells' bullet, hovering its *Patch* tile shows that view without it, and a
+  click on the *Heights* cell picks the row; in
+  Viewed mode, with the item no longer
+  focused, there is no *Heights* heading and no marks; after one sighting is
+  moved that row alone draws none, and its empty cell has no hover view; and
+  after *Grown Plane Normal* the heading stays and every cell is empty with no
   marks. [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs)
   checks what is kept and when it is handed out: one row per view of the fit
   with the keypoint it was read at, none after an Undo of the step, the same
@@ -3312,7 +3351,11 @@ texels, so their geometry is checked without reading pixels off the screen.
     after which the live evaluation renders from the pick and the pick is the
     reference; and a row click and double-click reporting the image and the
     pixel.
-  - § "The observation table": the order of the columns and the heading size;
+  - § "The observation table": the order of the columns, with *Heights*
+    beside *Patch* in Edited mode, Viewed mode's headings being Edited
+    mode's without *Heights* and *From*, each later column moved left into
+    the room they leave, no heading's word running into the next heading's,
+    and the heading size;
     one row per observation, in index order, a verdict set on a row staying
     under that observation's index, pinned; the cells following the stage; the
     ZNCC cell's `whole` and `mid` percent form and `-` for a missing middle; the
@@ -3494,8 +3537,8 @@ texels, so their geometry is checked without reading pixels off the screen.
 - **A second tile beside the first**, the cluster template and each member warped
   onto it side by side, and **the remaining searches**, both proposed in
   [`../drafts/sfm-explorer-track-editing.md`](../drafts/sfm-explorer-track-editing.md).
-- **Keeping the SIFT index in step with the workspace.** *Build* is asked for;
-  the viewer does not watch the `.sift` files.
+- **Keeping the SIFT index in step with the workspace.** An index is built when a step
+  reads it or a person asks for it; the viewer does not watch the `.sift` files.
 - **Editing the patch by hand in this panel.** The hand edits that move it are
   the two bench layers' handles and the wire's patch tools
   ([`bench.md`](bench.md) § "The wire").

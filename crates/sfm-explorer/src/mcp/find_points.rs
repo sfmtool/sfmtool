@@ -324,6 +324,12 @@ fn value(table: &TrackTable, column: TrackTableColumn, row: usize) -> Value {
         | TrackTableColumn::RepeatObservations
         | TrackTableColumn::BackFacingObservations
         | TrackTableColumn::NormalConfidence => json!(v as i64),
-        _ => json!(v.to_string().parse::<f64>().unwrap_or(f64::from(v))),
+        _ => json!(shortest(v)),
     }
+}
+
+/// `v` as its shortest `f32` spelling reads, so that a reply says `0.7` rather
+/// than `0.699999988079071`.
+pub(super) fn shortest(v: f32) -> f64 {
+    v.to_string().parse().unwrap_or(f64::from(v))
 }

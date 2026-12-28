@@ -40,6 +40,48 @@ fn the_bins_are_round_and_hold_every_value() {
     );
 }
 
+/// The bounds of a bin, both included, are its edges where they hold the same
+/// items, its own largest value where its upper edge is the next bin's
+/// smallest, and open past an end bin.
+#[test]
+fn a_bins_inclusive_bounds_hold_its_items_alone() {
+    let values = [0.1, 0.3, 0.5, 0.7, 1.2];
+    let histogram = Histogram::new(values.into_iter().enumerate().collect(), 0.5, [f64::NAN; 2]);
+    assert_eq!(histogram.edges, [0.0, 0.5, 1.0, 1.5]);
+    let bounds = |k| histogram.inclusive_bounds(k);
+    assert_eq!(bounds(0), Some([Some(0.0), Some(0.3)]));
+    assert_eq!(bounds(1), Some([Some(0.5), Some(1.0)]));
+    assert_eq!(bounds(2), Some([Some(1.0), Some(1.5)]));
+    assert_eq!(bounds(3), None);
+    // Edges at 0.15 and 0.45 print as they are, and no value of an empty bin
+    // bounds it.
+    let one = Histogram::new(vec![(4, 0.3)], 0.3, [0.3, 0.3]);
+    let [Some(lo), Some(hi)] = one.inclusive_bounds(0).unwrap() else {
+        panic!("a bin that is not an end bin is bounded")
+    };
+    assert!(lo < 0.3 && hi > 0.3, "{lo} {hi}");
+    let gap = Histogram::new(vec![(0, 0.0), (1, 10.0)], 5.0, [f64::NAN; 2]);
+    assert_eq!(gap.counts()[1], 0);
+    assert_eq!(gap.inclusive_bounds(1), None);
+
+    // Five hundred values in 0 to 1 and one far past each end.
+    let near = (0..500).map(|i| (i, i as f64 / 500.0));
+    let far = near.chain([(500, -50.0), (501, 50.0)]).collect();
+    let far = Histogram::new(far, 0.5, [f64::NAN; 2]);
+    assert_eq!(far.ends, [true, true]);
+    for k in 0..far.bins.len() {
+        let Some([lo, hi]) = far.inclusive_bounds(k) else {
+            continue;
+        };
+        assert_eq!(lo.is_none(), k == 0);
+        assert_eq!(hi.is_none(), k + 1 == far.bins.len());
+        let kept =
+            |(_, v): &&(usize, f64)| lo.is_none_or(|lo| *v >= lo) && hi.is_none_or(|hi| *v <= hi);
+        let held: Vec<_> = far.bins.iter().flatten().filter(kept).copied().collect();
+        assert_eq!(held, far.bins[k], "bin {k}");
+    }
+}
+
 /// Two images still bin apart, and values that are all equal, a single
 /// image's among them, make one bin centred on the value.
 #[test]

@@ -22,7 +22,6 @@ use crate::bench::track_at_pixel::tests::{
     run_reported, textured_pixel, Reported, FAR_PIXEL,
 };
 use crate::bench::track_at_pixel::{NOT_EMBEDDED_PATCHES, NOT_POSED};
-use crate::resect::tests::{give_cluster_patches, take_cluster_patches};
 use crate::scene::{ImageRef, ReconId, SceneNode};
 use crate::sift_index::tests::write_sift;
 use crate::state::AppState;
@@ -277,6 +276,13 @@ fn a_find_with_nothing_usable_pushes_no_version() {
                 .starts_with("Found no nearby tracks at (2.0, 125.0) in image_0.jpg"),
         "{rows:?}"
     );
+    // Nor were there features to build the index files from, and it says so.
+    let note = format!(
+        ". There was no SIFT index: no image has SIFT features to index. There were no cluster \
+         patches: no image has SIFT features to make them from. {}",
+        state.sift_files_remedy(id)
+    );
+    assert!(rows[0].2.ends_with(&note), "{rows:?}");
 }
 
 // ── Refusals ───────────────────────────────────────────────────────────
@@ -337,14 +343,12 @@ fn find_nearby_tracks_is_refused_where_create_track_here_is() {
 
 // ── Its bar ────────────────────────────────────────────────────────────
 
-/// The worker counts the `.sift` files it reads inside its `read .sift files`
-/// phase, and that count moves the bar over a share of its own. The read of the
-/// cluster patches, which counts nothing, moves the bar over its share when it
-/// ends. Both leave room for the find, whose stages move the bar on to its end
-/// one after another. Guided matching, which counts too, leaves room for the
-/// stages after it. A read the run does not make has no share: with no
-/// cluster patches or a `.sift` file missing, the other stages have it,
-/// and with both the find has the whole of what the decode leaves.
+/// A run that builds the SIFT index gives the build three quarters of the bar.
+/// With them there, the worker counts the `.sift` files it reads inside its `read
+/// .sift files` phase, over a share of what the decode leaves, and the find has
+/// the rest, whose stages move the bar on to its end one after another. Guided
+/// matching, which counts too, leaves room for the stages after it. With a
+/// `.sift` file missing the read is not made and has no share.
 #[test]
 fn the_reads_leave_the_find_its_share_of_the_bar() {
     let dir = tempfile::tempdir().expect("a directory");
@@ -389,31 +393,27 @@ fn the_reads_leave_the_find_its_share_of_the_bar() {
     let every = images as u64;
     let expected: Vec<_> = (0..=every).map(|done| (done, Some(every))).collect();
 
-    // The decode has the first half; the weights of what follows it are 1 for
-    // the `.sift` files, 4 for the cluster patches and 5 for the find.
+    // The build of the index has the first three quarters, and the decode half of
+    // the rest.
+    crate::resect::tests::give_cluster_patches(&mut state, id);
+    let reported = run(&mut state);
+    ends_at(&reported, "decode images", 0.875);
+
     let reported = run(&mut state);
     assert_eq!(reported.counts_in("read .sift files"), expected);
     ends_at(&reported, "decode images", 0.5);
     ends_at(&reported, "read .sift files", 0.5 + 0.5 / 6.0);
-
-    give_cluster_patches(&mut state, id);
-    let reported = run(&mut state);
-    ends_at(&reported, "read .sift files", 0.55);
-    ends_at(&reported, "read cluster patches", 0.75);
     let guided = reported.last_in("guided");
-    assert!(0.76 < guided && guided < 0.95, "guided ends at {guided}");
+    assert!(0.6 < guided && guided < 0.95, "guided ends at {guided}");
 
-    // The images left with features have cluster patches of their own.
+    // The images left with features have index files of their own.
     std::fs::remove_file(&paths[1]).unwrap();
-    let patches = give_cluster_patches(&mut state, id);
+    crate::resect::tests::give_cluster_patches(&mut state, id);
+    run(&mut state);
     let reported = run(&mut state);
     assert_eq!(reported.counts_in("read .sift files"), []);
-    ends_at(&reported, "read cluster patches", 0.5 + 0.5 * 4.0 / 9.0);
-
-    take_cluster_patches(&mut state, id, &patches);
-    let reported = run(&mut state);
     // The points source, the first stage after the decode, is a small part of
-    // the find, so it ends short of where a share for the reads would.
+    // the find, so it ends short of where a share for the read would.
     let after_decode = reported
         .fractions
         .iter()

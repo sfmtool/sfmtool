@@ -16,8 +16,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the view carries the unit its positions and distances are in; either \
                           is null for scene units, a length of whatever size the solve gave it. \
                           Each also carries its colour_model: how many images are calibrated, \
-                          how many cameras have a calibrated response, and the last joint \
-                          calibration's held-out leftover per channel. \
+                          how many cameras have a calibrated response, the last joint \
+                          calibration's held-out leftover per channel, and how many points \
+                          have a view-direction term. \
                           The view's unit is the selected reconstruction's, as its display \
                           transform draws it: null with no selection, for a selection that \
                           declares none, or for a display scale that lands between the units. \
@@ -237,8 +238,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           response (its coefficient in stops, covered_level the stored value it \
                           is held level past, calibrated); and connected_sets, largest first, \
                           the images whose exposures can be compared, each with the mean, edges \
-                          and counts of the panel's histograms of its images' offsets in stops. \
-                          Bin k runs from edges[k] to edges[k + 1]; over 400 images the first \
+                          and counts of the panel's histograms of its images' offsets in stops; \
+                          and points, how many have a view-direction term and how many do not, \
+                          how many of those have fewer than min_views views of calibrated \
+                          images (null where min_views is not stated), and the histogram of the \
+                          terms' sizes in stops (null when no point has one). \
+                          Bin k runs from edges[k] to edges[k + 1]; over 400 values the first \
                           or last bin can be wider than the rest, holding every value past the \
                           1st or 99th percentile's bin. get_colour_records lists each image.",
             kind: Read,
@@ -248,7 +253,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 &[],
             ),
             examples: vec![example(
-                "Read the colour model's leftover, camera curves and offset histograms",
+                "Read the colour model's leftover, camera curves, and offset and term histograms",
                 json!({ "reconstruction_label": DINO }),
             )],
         },
@@ -301,7 +306,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           a point at \
                           infinity, its patch frame (centre, unit u and v axes, outward \
                           normal and half_extent; null with no patch frame) with its \
-                          normal_confidence, and its full track — every observing camera image \
+                          normal_confidence, its view_direction_term (null for a point with \
+                          none, else the coefficients_stops along the patch's u, v and \
+                          normal, size_stops their length, and range_stops the largest less \
+                          the smallest brightness they give its views of calibrated images, \
+                          null with no such view), and its full track — every observing camera \
+                          image \
                           with the pixel it was seen at and that observation's reprojection \
                           error. When the point is the one Track View is showing with Edit \
                           clear (the viewed point), the reply adds an evaluation block: the \
@@ -347,7 +357,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           max_zncc_self_similarity_radius, \
                           reference_zncc_self_similarity_radius, \
                           reference_zncc_self_similarity_elongation, max_ray_angle_deg, \
-                          max_viewing_angle_deg, condition_number and inverse_depth_z. \
+                          max_viewing_angle_deg, condition_number, inverse_depth_z, \
+                          view_direction_term_size_stops and view_direction_term_range_stops. \
                           repeat_observations is the track's observations beyond one per \
                           image, and back_facing_observations the observations that see the \
                           point's patch at a viewing angle of 90 degrees or more; anything but \
@@ -367,7 +378,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           which reads 3 or further, or one whose region ran off the square \
                           searched or met a gap); the elongation is null where its short axis \
                           may be longer than it reads, as a flat patch's is. Sorts and bounds \
-                          compare the number whatever the flag says. A bound keeps the points whose \
+                          compare the number whatever the flag says. \
+                          The two view_direction_term_ columns are what get_point's \
+                          view_direction_term gives as size_stops and range_stops, null for a \
+                          point with no term. A bound keeps the points whose \
                           value is at least min and at most max, both inclusive; a point with \
                           no value in a column fails any bound on it and sorts last whichever \
                           way the sort runs. A value is null where the point has none: x, y, z, \
@@ -1023,7 +1037,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           stage_data.patch_surface, the patch surface a commit writes as \
                           {status, included_texels}, null where it writes none), \
                           masked_plane_cells, the cells of the track's last masked_plane_normal \
-                          that Track View draws over its rows, as {cells_per_side, height_scale, \
+                          that Track View draws in its rows' Heights column, as \
+                          {cells_per_side, height_scale, \
                           observations: [{observation, camera_image, matched_cells}]} with one \
                           entry per row that draws cells, null where it draws none, the point \
                           it came from, the thresholds, the observations selected in Track \

@@ -143,7 +143,7 @@ fn viewed_mode_draws_the_point_id_and_no_steps() {
     // click there is only the row's.
     assert!(panel.rows().iter().all(|row| row.verdict_text.is_some()));
     let y = super::row_y(&mut panel, &ctx, &state, 0);
-    let x = ColumnLayout::new().keep_x() + 20.0;
+    let x = ColumnLayout::new(BodyMode::Viewed).keep_x() + 20.0;
     let clicked = super::at_pointer(&mut panel, &ctx, &state, egui::pos2(x, y), true);
     assert_eq!(clicked.set_verdict, None, "a verdict cell took a click");
     assert_eq!(clicked.unpin_verdicts, None, "a verdict cell took a click");
@@ -190,20 +190,34 @@ fn viewed_mode_offers_the_two_patch_file_actions() {
     assert_eq!(response.load_patch, Some(id));
 }
 
-/// Viewed mode's headings are Edited mode's at the same offsets, with
-/// *Verdict* for *Keep* and no *From*; *Name*, the last column, moves left
-/// into the room *From* leaves.
+/// Viewed mode's headings are Edited mode's with *Verdict* for *Keep* and
+/// no *Heights* and no *From*. The columns up to *Patch* stand at the same
+/// offsets, each later one stands left of its Edited-mode place by the room
+/// *Heights* leaves, and *Name*, the last column, stands where Edited
+/// mode's *From* would, moved left by the same room.
 #[test]
 fn the_viewed_headings_are_edited_mode_s_with_verdict_for_keep() {
-    let cols = ColumnLayout::new();
-    let edited: Vec<_> = cols
-        .headers(BodyMode::Edited)
+    let cols = ColumnLayout::new(BodyMode::Edited);
+    let heights = cols.heights_x().expect("Edited mode has a Heights column");
+    // The room the *Heights* column takes: it stands where the verdict
+    // column would without it.
+    let room = heights - cols.tile_x();
+    assert!(room > 0.0);
+    let headers = cols.headers();
+    let from = headers
+        .iter()
+        .find(|&&(_, heading, _)| heading == "From")
+        .expect("Edited mode has a From column")
+        .0;
+    let edited: Vec<_> = headers
         .into_iter()
-        .filter(|&(_, heading, _)| heading != "From")
+        .filter(|&(_, heading, _)| heading != "From" && heading != "Heights")
         .map(|(x, heading, _)| {
             (
                 if heading == "Name" {
-                    cols.name_x(BodyMode::Viewed)
+                    from - room
+                } else if x > heights {
+                    x - room
                 } else {
                     x
                 },
@@ -215,12 +229,16 @@ fn the_viewed_headings_are_edited_mode_s_with_verdict_for_keep() {
             )
         })
         .collect();
-    let viewed: Vec<_> = cols
-        .headers(BodyMode::Viewed)
+    let viewed_cols = ColumnLayout::new(BodyMode::Viewed);
+    assert_eq!(viewed_cols.heights_x(), None);
+    let viewed: Vec<_> = viewed_cols
+        .headers()
         .into_iter()
         .map(|(x, heading, _)| (x, heading))
         .collect();
     assert_eq!(viewed, edited);
+    // To the end of *Name*, in points.
+    assert_eq!((cols.width(), viewed_cols.width()), (1512.0, 1350.0));
     assert_eq!(viewed.last().map(|&(_, h)| h), Some("Name"));
 
     let (state, _id, mut panel, ctx) = viewing();

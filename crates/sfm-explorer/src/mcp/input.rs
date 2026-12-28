@@ -55,6 +55,11 @@ const MAX_SCROLL_COAST_FRAMES: usize = 120;
 /// latest, so this is far more than the wait takes.
 const MAX_MENU_PICK_FRAMES: usize = 30;
 
+/// The most times the pointer moves again to a widget that has slid from under
+/// it, for the reason a drag's path is bounded. egui folds a section in about a
+/// fifth of a second, and 60 frames is half a second at 120 frames a second.
+const MAX_FOLLOW_FRAMES: usize = 60;
+
 /// Where `hover` with `leave: true` puts the tracked pointer: above and left
 /// of the window, inside no panel's rectangle, in points and in pixels alike.
 const OFF_WINDOW: egui::Pos2 = egui::pos2(-1.0, -1.0);
@@ -394,6 +399,13 @@ pub(crate) struct PendingInput {
     coasted: usize,
     /// How many frames a right click has waited on the 3D view's pick.
     picked: usize,
+    /// Whether the last frame drawn is the one the pointer moved in.
+    arrived: bool,
+    /// How many times the pointer has moved again to a widget that slid from
+    /// under it.
+    followed: usize,
+    /// The Action Log row of a `hover`, written once the pointer has arrived.
+    hover_row: Option<String>,
 }
 
 /// What a command needs to know of egui's input state as the frame before
@@ -437,14 +449,18 @@ impl PendingInput {
             before: None,
             coasted: 0,
             picked: 0,
+            arrived: false,
+            followed: 0,
+            hover_row: None,
         }
     }
 
     /// The events of the coming frame, or the refusal that ends the command.
     ///
     /// `held` is what egui holds now. A refusal records one failed
-    /// Action Log row, as the agent's; it is reached before any input has been
-    /// delivered, so nothing the command did is left half done.
+    /// Action Log row, as the agent's. A refusal to aim is reached before any
+    /// button, wheel or key event has been delivered, with at most the pointer
+    /// moved, so nothing the command did is left half done.
     pub(crate) fn before_pass(
         &mut self,
         state: &mut AppState,
@@ -472,6 +488,7 @@ impl PendingInput {
     /// was the last one the command needed.
     pub(crate) fn after_pass(&mut self, frame: Arc<WidgetFrame>) -> Option<Reply> {
         let drawn = self.drawn.take()?;
+        self.arrived = drawn == Step::Move;
         self.frame = Some(frame);
         (drawn == Step::Settle).then(|| self.reply())
     }
@@ -482,9 +499,19 @@ impl PendingInput {
         held: EguiHeld,
         names: &WidgetNames,
     ) -> Result<Vec<egui::Event>, ToolError> {
-        let Some(step) = self.steps.pop_front() else {
+        let Some(mut step) = self.steps.pop_front() else {
             return Ok(Vec::new());
         };
+        if self.arrived {
+            if let Some(value) = self.slid_away() {
+                if self.followed == MAX_FOLLOW_FRAMES {
+                    return Err(self.still_moving(value, names));
+                }
+                self.followed += 1;
+                self.steps.push_front(step);
+                step = Step::Move;
+            }
+        }
         self.drawn = Some(step);
         let modifiers = self.command.modifiers().to_egui();
         match step {
@@ -508,8 +535,7 @@ impl PendingInput {
                 if let InputCommand::Hover { .. } = self.command {
                     self.hit = frame.hit_block(frame.topmost_at(aim.window_px));
                     let on = on_text(frame.name_at(aim.window_px));
-                    let text = format!("hover {}{on}", self.where_text(aim));
-                    state.action_log.record_as(Actor::Mcp, Kind::Input, text);
+                    self.hover_row = Some(format!("hover {}{on}", self.where_text(aim)));
                 }
                 crate::platform::move_tracked_pointer(aim.pos, aim.window_px);
                 Ok(vec![egui::Event::PointerMoved(aim.pos)])
@@ -787,11 +813,16 @@ impl PendingInput {
                 );
                 Ok(vec![egui::Event::Text(text.clone())])
             }
-            Step::Settle => Ok(self
-                .before
-                .map(egui::Event::ModifiersChanged)
-                .into_iter()
-                .collect()),
+            Step::Settle => {
+                if let Some(text) = self.hover_row.take() {
+                    state.action_log.record_as(Actor::Mcp, Kind::Input, text);
+                }
+                Ok(self
+                    .before
+                    .map(egui::Event::ModifiersChanged)
+                    .into_iter()
+                    .collect())
+            }
         }
     }
 
@@ -804,6 +835,35 @@ impl PendingInput {
         }
         self.before.get_or_insert(held);
         Some(egui::Event::ModifiersChanged(modifiers.to_egui()))
+    }
+
+    /// The widget the pointer was moved to, when the frame that move was drawn
+    /// in no longer has it under the pointer: it is part of something still
+    /// moving, such as the title below a section that is folding, or it is
+    /// gone. A press now would land on whatever took its place, since egui
+    /// resolves it against that frame.
+    fn slid_away(&self) -> Option<u64> {
+        let Some(PointerTarget::Widget(value)) = self.command.target() else {
+            return None;
+        };
+        let (frame, aim) = (self.frame.as_deref()?, self.aim?);
+        let under = frame
+            .find_value(value)
+            .is_some_and(|widget| widget.contains(aim.pos));
+        (!under).then_some(value)
+    }
+
+    /// The refusal for a widget that moved in every frame it was followed for.
+    fn still_moving(&self, value: u64, names: &WidgetNames) -> ToolError {
+        let frame = self.frame.as_deref().expect("a look precedes every move");
+        let Some(widget) = frame.find_value(value) else {
+            return unknown_widget(frame, value, names);
+        };
+        ToolError::new(format!(
+            "Widget {value:016x} ({}) was still moving after {MAX_FOLLOW_FRAMES} frames, so the \
+             pointer could not be put on it. Only the pointer has moved.",
+            frame.describe(widget)
+        ))
     }
 
     /// Resolve the target against the frame last drawn.
@@ -1075,12 +1135,16 @@ impl WidgetNames {
 /// The input commands waiting on `App`, run one after another.
 #[derive(Default)]
 pub(crate) struct InputQueue {
-    pending: VecDeque<(PendingInput, tokio::sync::oneshot::Sender<Reply>)>,
+    pending: VecDeque<(Box<PendingInput>, tokio::sync::oneshot::Sender<Reply>)>,
     names: WidgetNames,
 }
 
 impl InputQueue {
-    pub(crate) fn push(&mut self, input: PendingInput, reply: tokio::sync::oneshot::Sender<Reply>) {
+    pub(crate) fn push(
+        &mut self,
+        input: Box<PendingInput>,
+        reply: tokio::sync::oneshot::Sender<Reply>,
+    ) {
         self.pending.push_back((input, reply));
     }
 

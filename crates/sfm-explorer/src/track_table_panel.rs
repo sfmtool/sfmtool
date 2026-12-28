@@ -144,7 +144,8 @@ pub(crate) const SCROLL_SETTLE_S: f64 = 0.15;
 impl SortRule for TrackTableColumn {
     /// The columns whose large values are the bad end: the defect counts,
     /// the errors, the condition number, the self-similarity radii and the
-    /// elongation, and the viewing angle.
+    /// elongation, the viewing angle, and the view-direction term's size and
+    /// range.
     fn worst_first_descending(self) -> bool {
         matches!(
             self,
@@ -157,6 +158,8 @@ impl SortRule for TrackTableColumn {
                 | TrackTableColumn::ReferenceZnccSelfSimilarityRadius
                 | TrackTableColumn::ReferenceZnccSelfSimilarityElongation
                 | TrackTableColumn::MaxViewingAngleDeg
+                | TrackTableColumn::ViewDirectionTermSizeStops
+                | TrackTableColumn::ViewDirectionTermRangeStops
         )
     }
 
@@ -203,6 +206,8 @@ fn column_title(column: TrackTableColumn) -> &'static str {
         TrackTableColumn::MaxViewingAngleDeg => "Viewing angle (\u{b0})",
         TrackTableColumn::ConditionNumber => "Cond.",
         TrackTableColumn::InverseDepthZ => "Inv. depth z",
+        TrackTableColumn::ViewDirectionTermSizeStops => "Dir. term (stops)",
+        TrackTableColumn::ViewDirectionTermRangeStops => "Dir. range (stops)",
     }
 }
 
@@ -311,6 +316,20 @@ fn column_description(column: TrackTableColumn) -> &'static str {
              length. Below about 3 to 4 the point cannot be told from one at infinity. A point \
              at infinity, or a track with fewer than two usable rays, has no value. Computed \
              after the stored columns."
+        }
+        TrackTableColumn::ViewDirectionTermSizeStops => {
+            "The size of the point's view-direction term, in stops: the most the term brightens \
+             or darkens the point from any one direction. Two directions can differ by up to \
+             twice that. A point with few views has a small term partly because the fit draws \
+             it toward zero. A point with no term has no value, and one whose term was fitted \
+             at zero is at 0."
+        }
+        TrackTableColumn::ViewDirectionTermRangeStops => {
+            "The range of the point's view-direction term over its views of calibrated images, \
+             in stops: the largest less the smallest brightness it gives those views. It says \
+             how much of the term the photographs show, where the size can lie along a \
+             direction none was taken from. A point with no term has no value. Computed after \
+             the stored columns."
         }
     }
 }
@@ -542,8 +561,8 @@ impl TrackTableQuery {
 }
 
 /// The panel's query where the wire reaches it, on `AppState`: the query as
-/// the panel last published it, and whether `set_track_table_query` has
-/// written one there since for the panel to take.
+/// the panel last published it, and whether a `set_track_table_query` call or
+/// another panel's control has written one there since for the panel to take.
 ///
 /// The panel keeps its query in its own state, since its widgets edit it in
 /// place while they borrow the scene, and `App` owns the panel where the MCP
@@ -553,10 +572,40 @@ impl TrackTableQuery {
 /// while the panel is closed is kept for when it opens.
 #[derive(Debug, Default)]
 pub(crate) struct PublishedQuery {
-    /// The query as of the last frame, or as the last call left it.
+    /// The query as of the last frame, or as the last call or control left it.
     query: TrackTableQuery,
-    /// Whether a call has written `query` since the panel last took it.
-    set_over_wire: bool,
+    /// Whether one has written `query` since the panel last took it.
+    is_new: bool,
+    /// The column another panel's control listed the points by, for the panel
+    /// to scroll sideways to; `None` once the panel has taken it.
+    into_view: Option<TrackTableColumn>,
+}
+
+impl PublishedQuery {
+    /// Leave the query another panel's control asks for: the points whose
+    /// `column` lies between the two `bounds`, both included and each `None`
+    /// for no bound, the largest first.
+    ///
+    /// Every other bound is cleared and *Seen in selected image* is turned
+    /// off, since either would leave out points that were asked for. `column`
+    /// is shown, so that it does not filter or order the rows unseen; the
+    /// other columns shown and *Filter the 3D view* stay as they are. The
+    /// table scrolls sideways once to bring `column` into view, since a column
+    /// shown last can lie past the panel's edge.
+    pub(crate) fn list_largest(&mut self, column: TrackTableColumn, bounds: [Option<f64>; 2]) {
+        let query = &mut self.query;
+        query.bounds = std::array::from_fn(|_| BoundText::default());
+        let [min, max] = bounds.map(|end| end.map_or_else(String::new, |v| v.to_string()));
+        *query.bound_mut(column) = BoundText { min, max };
+        query.sort = Some(TableSort {
+            column,
+            descending: true,
+        });
+        query.seen_in_selected_image = false;
+        query.set_shown(column, true);
+        self.is_new = true;
+        self.into_view = Some(column);
+    }
 }
 
 /// What the row list was computed from. Compared once per frame, which costs
@@ -832,6 +881,9 @@ pub(crate) struct TrackTablePanel {
     /// Whether rows computed again while the panel was hidden put other rows
     /// first, so the panel scrolls to the top when it next draws.
     scroll_to_top: bool,
+    /// The column the next frame that draws up-to-date rows scrolls sideways
+    /// to, once ([`PublishedQuery::list_largest`]).
+    into_view: Option<TrackTableColumn>,
     /// A row's double-click, kept for `app.rs` to apply after the dock is back
     /// in the state. See [`Self::take_point_open`].
     point_open: Option<PointRef>,
@@ -945,7 +997,7 @@ impl TrackTablePanel {
 
     /// The matched point indexes, in order, as of the last frame drawn.
     #[cfg(test)]
-    fn rows(&self) -> &[u32] {
+    pub(crate) fn rows(&self) -> &[u32] {
         &self.rows.rows
     }
 
@@ -1024,13 +1076,14 @@ impl TrackTablePanel {
         (inputs, unapplied)
     }
 
-    /// Take the query a `set_track_table_query` call left on `AppState`, if
-    /// one did since the last frame.
+    /// Take the query a `set_track_table_query` call or another panel's
+    /// control left on `AppState`, if one did since the last frame.
     fn take_published_query(&mut self, state: &mut AppState) {
         let published = &mut state.track_table_query;
-        if std::mem::take(&mut published.set_over_wire) {
+        if std::mem::take(&mut published.is_new) {
             self.query = published.query.clone();
         }
+        self.into_view = published.into_view.take().or(self.into_view);
     }
 
     /// Publish the query to `AppState`, where the wire reads it.
@@ -1245,6 +1298,9 @@ impl TrackTablePanel {
         let heading_band = reserve_band(ui, heading_height(ui));
         let bounds_band = reserve_band(ui, bounds_height(ui));
         let mut left = heading_band.left();
+        // Kept while the rows are out of date, since the new version's table
+        // can have other columns; dropped where no row is there to scroll.
+        let into_view = if stale { None } else { self.into_view.take() };
         if self.rows.rows.is_empty() {
             ui.label(egui::RichText::new("No point passes the bounds.").weak());
         } else {
@@ -1261,6 +1317,7 @@ impl TrackTablePanel {
                 rows: &self.rows.rows,
                 document,
                 layout: &layout,
+                into_view,
                 selected,
                 hovered,
                 stale,
@@ -1731,6 +1788,14 @@ struct ColumnLayout {
 }
 
 impl ColumnLayout {
+    /// The left edge and the width of value column `column`, `None` where it
+    /// is not drawn.
+    fn value_column(&self, column: TrackTableColumn) -> Option<(f32, f32)> {
+        (self.slots.iter())
+            .find(|(slot, _, _)| *slot == Slot::Value(column))
+            .map(|&(_, x, width)| (x, width))
+    }
+
     /// The Point column, then each picture column of `pictures` at
     /// `picture_size`, then each shown column `edited` can supply, each value
     /// column wide enough for its heading, its sort triangle and its two bound
@@ -1800,6 +1865,8 @@ struct RowsView<'a> {
     /// to date, the version before an edit while they are not.
     document: VersionSerial,
     layout: &'a ColumnLayout,
+    /// The column this frame scrolls sideways to, if any.
+    into_view: Option<TrackTableColumn>,
     selected: Option<PointRef>,
     hovered: Option<PointRef>,
     /// Whether the rows are of a version the node has left, kept on show
@@ -1840,17 +1907,37 @@ struct RowsShown {
 type DrawnPicture = (PictureColumn, egui::Rect, CellPicture);
 
 impl RowsView<'_> {
-    /// Draw the visible rows, scrolling row `scroll_to` into view. With no
-    /// row to scroll to and a row height other than the last frame's
-    /// (`last_scroll`, the height and offset it was drawn at), the offset is
-    /// scaled to the new height, so the same rows stay at the top. A click
-    /// and a hover go into `asked`. The pinned cells are drawn at the
-    /// viewport's left edge rather than the rows', so they stay there while
-    /// the rest scrolls sideways. The pictures of the drawn rows come from
-    /// `pictures`, which makes the ones it lacks for rows that are up to
-    /// date. `motion` says whether the rows drawn have stopped changing; until
-    /// they have, a crop asks for no photograph and no pick, and a repaint is
-    /// asked for the moment they will count as stopped.
+    /// Ask the rows' scroll area, whose contents `ui` draws, to scroll
+    /// sideways by the least that shows the value column at `left`, `width`
+    /// wide, whole and clear of the pinned columns; not at all where it is
+    /// shown so already. In a panel too narrow for both, its right end shows,
+    /// where the values are.
+    fn scroll_to_column(&self, ui: &egui::Ui, left: f32, width: f32) {
+        let view = ui.clip_rect();
+        let right = left + width;
+        let past_right = right - view.right();
+        let under_pinned = view.left() + self.layout.pinned_width - left;
+        let by = if past_right > 0.0 {
+            -past_right
+        } else {
+            under_pinned.clamp(0.0, -past_right)
+        };
+        if by != 0.0 {
+            ui.scroll_with_delta(egui::vec2(by, 0.0));
+        }
+    }
+
+    /// Draw the visible rows, scrolling row `scroll_to` into view, and column
+    /// [`Self::into_view`] from the next frame on. With no row to scroll to
+    /// and a row height other than the last frame's (`last_scroll`, the height
+    /// and offset it was drawn at), the offset is scaled to the new height, so
+    /// the same rows stay at the top. A click and a hover go into `asked`. The
+    /// pinned cells are drawn at the viewport's left edge rather than the
+    /// rows', so they stay there while the rest scrolls sideways. The pictures
+    /// of the drawn rows come from `pictures`, which makes the ones it lacks
+    /// for rows that are up to date. `motion` says whether the rows drawn have
+    /// stopped changing; until they have, a crop asks for no photograph and no
+    /// pick, and a repaint is asked for the moment they will count as stopped.
     fn show(
         &self,
         ui: &mut egui::Ui,
@@ -1867,7 +1954,9 @@ impl RowsView<'_> {
         // Both ways: the columns can be wider than the panel.
         let mut area = egui::ScrollArea::both()
             .id_salt("track_table_rows")
-            .auto_shrink([false, false]);
+            .auto_shrink([false, false])
+            // The next frame draws the column in view.
+            .animated(self.into_view.is_none());
         if let Some(row) = scroll_to {
             let centred = row as f32 * row_height - 0.5 * ui.available_height() + row_height;
             area = area.vertical_scroll_offset(centred.max(0.0));
@@ -1885,6 +1974,9 @@ impl RowsView<'_> {
             let top = ui.max_rect().top();
             let left = ui.max_rect().left();
             drawn_left = left;
+            if let Some((x, width)) = self.into_view.and_then(|c| self.layout.value_column(c)) {
+                self.scroll_to_column(ui, left + x, width);
+            }
             if let Some(wait) = motion.observe(range.clone(), now) {
                 settled = false;
                 ui.ctx()

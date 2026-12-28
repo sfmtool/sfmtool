@@ -3604,9 +3604,9 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
         error.starts_with("Cannot create a track at (2.0, 125.0) in image_0.jpg: every member refused; the last, constellation, at constellation: "),
         "{error}"
     );
-    // The index files' remedy, the first step missing: this fixture has no
+    // What makes the `.sift` files, which is the step missing: this fixture has no
     // workspace, so no step can make them, and the sentence says why.
-    let remedy = state.index_files_remedy(state.scene[0].id, "both");
+    let remedy = state.sift_files_remedy(state.scene[0].id);
     assert!(remedy.contains("workspace directory"), "{remedy}");
     assert!(error.contains(&remedy), "{error}");
     let lines: Vec<&str> = error.lines().filter(|l| l.starts_with("- ")).collect();
@@ -5793,8 +5793,8 @@ fn a_commit_of_a_measured_surface_writes_the_bitmap_rendered_through_it() {
     assert_eq!(bitmap_of(&state, point).0, bitmap);
 }
 
-/// `get_bench_track`'s `masked_plane_cells` is what Track View's *Masked
-/// Plane Cells* box draws: null before a `masked_plane_normal` has run on the
+/// `get_bench_track`'s `masked_plane_cells` is what Track View's *Heights*
+/// column draws: null before a `masked_plane_normal` has run on the
 /// track, then the grid, the height the colours are full at and one entry
 /// per row that draws cells, with how many cells its view matched. A row
 /// whose sighting is moved leaves the list, and the block is null again once

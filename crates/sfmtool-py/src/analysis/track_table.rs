@@ -41,9 +41,10 @@ fn all_names() -> String {
 /// ``max_zncc_self_similarity_radius``,
 /// ``reference_zncc_self_similarity_radius``,
 /// ``reference_zncc_self_similarity_elongation``, ``max_ray_angle_deg``,
-/// ``max_viewing_angle_deg``, ``condition_number`` and
-/// ``inverse_depth_z``. These are the numbers the viewer shows for the same
-/// points. A point with no value in a column (a point at infinity has no
+/// ``max_viewing_angle_deg``, ``condition_number``,
+/// ``inverse_depth_z``, ``view_direction_term_size_stops`` and
+/// ``view_direction_term_range_stops``. These are the numbers the viewer shows
+/// for the same points. A point with no value in a column (a point at infinity has no
 /// ``x``, a point with no patch frame no ``max_viewing_angle_deg``) holds
 /// NaN there; a point at infinity's ``centroid_distance`` is ``inf``.
 ///
@@ -80,7 +81,8 @@ fn all_names() -> String {
 ///         readings, the two ``reference_zncc_self_similarity_`` columns
 ///         without readings or patch bitmaps, ``max_error_px`` without
 ///         inline keypoints, ``max_viewing_angle_deg`` and
-///         ``back_facing_observations`` without patch frames,
+///         ``back_facing_observations`` without patch frames, the two
+///         ``view_direction_term_`` columns where no point has a term,
 ///         ``centroid_distance`` with no posed image).
 ///     TypeError: where ``recon`` is neither reconstruction type.
 #[pyfunction]

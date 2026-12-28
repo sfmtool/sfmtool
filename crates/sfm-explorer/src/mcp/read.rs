@@ -19,7 +19,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use sfmtool_core::progress::{Level, Progress};
+use sfmtool_core::reconstruction::{
+    view_direction_term_range_stops, view_direction_term_size_stops, view_direction_term_values,
+    ImageSet, PointView,
+};
 
+use super::find_points::shortest;
 use super::{
     render, resolve_camera_image, resolve_camera_intrinsics, resolve_point, CameraImageSel,
     JsonReply, ToolError,
@@ -815,12 +820,29 @@ pub(super) fn get_point(state: &mut AppState, query: &crate::goto_point::PointQu
         "at_infinity": point.is_at_infinity(),
         "patch_frame": render::patch_frame(view.patch_frame().as_ref()),
         "normal_confidence": view.normal_confidence(),
+        "view_direction_term": view_direction_term_json(&recon.image_set, &view),
         "track": track,
     });
     if let Some(evaluation) = viewed_evaluation(state, point_ref) {
         reply["evaluation"] = evaluation;
     }
     Ok(reply)
+}
+
+/// A point's view-direction term as `get_point` reports it, `null` where it
+/// has none: its coefficients, their size, and its range over the point's
+/// views of calibrated images, `null` with no such view. The last two are
+/// `find_points`' two columns of the term, spelled as it spells them.
+fn view_direction_term_json(image_set: &ImageSet, view: &PointView<'_>) -> Option<Value> {
+    let coefficients = view.view_direction_term()?;
+    let intrinsics = image_set.all_image_intrinsics();
+    let range = view_direction_term_values(image_set, &intrinsics, view)
+        .and_then(|values| view_direction_term_range_stops(&values));
+    Some(json!({
+        "coefficients_stops": coefficients.map(shortest),
+        "size_stops": shortest(view_direction_term_size_stops(coefficients)),
+        "range_stops": range.map(shortest),
+    }))
 }
 
 /// One observation's stored readings as `get_point` reports them, under the

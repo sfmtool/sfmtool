@@ -69,6 +69,10 @@ impl WorkspaceCache {
     pub fn sift_index_and_rest<'p>(&self, recon: &SfmrReconstruction, progress: &Progress<'p>)
         -> Result<(Result<OpenSiftIndex, SiftIndexAbsent>, Progress<'p>), WorkspaceCacheError>;
 
+    /// Whether `sift_index` would build something, by the files as they are now.
+    pub fn would_build_sift_index(&self, recon: &SfmrReconstruction,
+        progress: &Progress<'_>) -> bool;
+
     /// Whether the index is there now. Builds nothing and waits for no build.
     pub fn look_for_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> SiftIndexLook;
@@ -232,8 +236,10 @@ Why it is shaped this way:
 - **An absent index is an answer and not an error**, because an operation with
   another source goes on without one. What the caller cannot do anything about,
   such as a damaged file, is an error.
-- **`would_build_cluster_patches` is a question of its own**, because the viewer gives a
-  run that builds another queue than one that does not, before the run starts
+- **`would_build_sift_index` and `would_build_cluster_patches` are questions of their own**,
+  because the viewer gives a run that builds another queue than one that does not,
+  before the run starts. Each says `false` where the request could build nothing,
+  because no image has a `.sift` file and none can be extracted
   ([background-tasks.md](../../gui/background-tasks.md#two-queues)).
 - **A look and a request are two methods.** A panel that shows whether there is an
   index must not build one and must not wait for a build, and an operation that
@@ -406,8 +412,8 @@ patches cannot be, the answer is the cluster patches just made, with the warning
 cluster patches are not kept: ..."*, and the next request makes them again.
 
 **`read_cluster_patches` builds nothing**, whatever `build_missing` says: a missing file is
-`NotBuilt`, or `NoFeatures` where no image has a `.sift` file. It opens no phase. The
-viewer's steps that do without cluster patches read them with it.
+`NotBuilt`, or `NoFeatures` where no image has a `.sift` file. It opens no phase. It is what
+the request reads the file with, for a caller that wants only what is there.
 
 **`build_cluster_patches`** makes them from an index the caller has, for the viewer's
 *Build Index Files*. It waits for a running build of the cache as a request for
@@ -470,15 +476,16 @@ what was given. The class has no method: an op's run asks the requests. It has n
 | The colour calibrations, *Clear Inconsistent Colour* and the display bitmap render in core, which take a `&PhotographCache` | `read_available`, the crate's own form of `read_available_views` | `decode photographs` |
 
 The SIFT index is read through it by the runs of an op that asks for the index, in the
-viewer and from Python, with `sift_index_and_rest`; by the viewer's rows and its other
-steps that read the index, which look and build nothing
+viewer and from Python, and by the runs of the viewer's descriptor search, *Create Track
+Here* and *Find Nearby Tracks*, all with `sift_index_and_rest`; by the viewer's rows, which
+look and build nothing
 ([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)); and by *Build
 Index Files*, with `build_sift_index`.
 
 The cluster patches are read through it by the runs of
-[*Resect Image*](../../gui/edits/resect-image.md), in the viewer and from Python, with
-`cluster_patches_and_rest`; by *Create Track Here* and *Find Nearby Tracks*, with
-`read_cluster_patches`; by the viewer's rows, which look; and *Build Index Files* builds
+[*Resect Image*](../../gui/edits/resect-image.md), in the viewer and from Python, and by
+those of *Create Track Here* and *Find Nearby Tracks*, all with
+`cluster_patches_and_rest`; by the viewer's rows, which look; and *Build Index Files* builds
 them with `build_cluster_patches`.
 
 - **The viewer has one cache for each workspace** of its loaded nodes
@@ -558,7 +565,8 @@ the file changes, and the key and the build. Of the requests:
 
 - One builds the features, the index and the cluster patches that are missing, each in its
   phase and in that order, and nothing that is there, and `would_build_cluster_patches`
-  says beforehand whether it does.
+  says beforehand whether it does, as `would_build_sift_index` does for the index. Neither
+  says so where no feature can be extracted and none is there.
 - With `build_missing` off, and by `read_cluster_patches`, nothing is written.
 - A cancel in each of the builds keeps the files that were finished and no partial one,
   and the next request builds the rest.

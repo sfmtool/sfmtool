@@ -173,7 +173,12 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
     let (_dir, recon) = scene(3);
     let cache = cache_of(&recon);
     let names = ["image_0.png.sift", "image_1.png.sift", "image_2.png.sift"];
+    let would = |expected: bool| {
+        let builds = cache.would_build_sift_index(&recon, &Progress::none());
+        assert_eq!(builds, expected);
+    };
 
+    would(true);
     let (answer, reported) = request(&cache, &recon);
     let first = present(answer);
     assert_eq!(
@@ -198,6 +203,7 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
     assert!(features > 0, "test setup");
 
     // Everything is there: nothing is written, opened or read again.
+    would(false);
     let before = written(&recon);
     let (answer, reported) = request(&cache, &recon);
     let second = present(answer);
@@ -211,6 +217,7 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
     // One file is missing, and another is older than its photograph.
     let sift = |image| recon.sift_path_for_image(image);
     std::fs::remove_file(sift(1)).unwrap();
+    would(true);
     let old = stamp(&sift(0));
     let photograph = std::fs::File::options()
         .write(true)
@@ -226,6 +233,9 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
         .filter(|status| status.starts_with("Extracting"))
         .collect();
     assert_eq!(extracted, ["Extracting SIFT features from image_1.png"]);
+
+    std::fs::remove_dir_all(recon.workspace_dir.join(SIFT_INDEX_DIR_NAME)).unwrap();
+    would(true);
 }
 
 /// The range a caller is left with: the last quarter after a build, and all of
@@ -470,6 +480,10 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
         assert!(warning.contains("the 2 of 2 images"), "{warning}");
         assert!(warning.contains(says), "{warning}");
         assert!(written(recon).is_empty());
+        // With nothing to extract or index, neither request would build.
+        let (cache, none) = (cache_of(recon), Progress::none());
+        assert!(!cache.would_build_sift_index(recon, &none));
+        assert!(!cache.would_build_cluster_patches(recon, &none));
     }
 
     // The file of one image is there: the index is of that one.

@@ -65,6 +65,8 @@ def test_a_run_places_the_images_and_reports_each_step(seoul_bull):
     refined = out["refined"]
     assert [r["image"] for r in refined] == [i for i in range(n_img) if i not in subset]
     assert all(r["end"] == "fitting" for r in refined)
+    for key in ("carried", "refined_from_carried"):
+        assert out[key].dtype == np.int64 and len(out[key]) == 0
     assert out["passes"]["end"] == "settled"
     assert 0 < out["sigma_px"] < out["placement_sigma_px"]
     counts = [len(out[k]) for k in ("adjusted", "triangulated", "kept")]
@@ -161,10 +163,31 @@ def test_settings_reach_the_steps(seoul_bull):
     assert len(out["passes"]["passes"]) == 1
     assert [r["end"] for r in out["refined"]] == ["unconstrained"] * 11
     outside = [i for i in range(len(positional[2])) if i not in out["subset"]]
-    # Kept, up to the rounding of the quaternions' normalization.
-    np.testing.assert_allclose(
-        out["quaternions_wxyz"][outside], start[2][outside], rtol=0, atol=1e-15
-    )
+    assert list(out["carried"]) == outside
+    # An image with too few observations is not refined from there either.
+    assert len(out["refined_from_carried"]) == 0
+
+
+def test_an_image_that_cannot_be_refined_is_carried_with_the_subset(seoul_bull):
+    """The start is the ground truth in another frame, so the subset's
+    adjustment hardly moves it, but for image 5, which is turned by 20°. Its
+    keypoints are mirrored, so no pose fits them."""
+    positional, keywords = seoul_bull
+    uv = positional[5].copy()
+    of_5 = positional[6] == 5
+    uv[of_5] = uv[of_5].max(axis=0) + uv[of_5].min(axis=0) - uv[of_5]
+    uv[of_5, 0] = np.roll(uv[of_5, 0], 7)
+    start = (*positional[:5], uv, *positional[6:])
+    subset = np.array([i for i in range(17) if i not in (5, 9)], np.uint32)
+    out = bundle_adjust_image_subset(*start, subset=subset, **keywords)
+    assert [(r["image"], r["end"]) for r in out["refined"]] == [
+        (5, "stuck"),
+        (9, "fitting"),
+    ]
+    assert list(out["carried"]) == [5]
+    assert len(out["refined_from_carried"]) == 0
+    errors = _relative_rotation_errors_deg(out["quaternions_wxyz"], positional[2])
+    assert errors[5] < 0.1, errors
 
 
 def test_refusals_are_value_errors(seoul_bull):

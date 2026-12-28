@@ -3,6 +3,7 @@
 
 """Epipolar geometry visualization for SfM reconstructions."""
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from ..camera.cameras import (
     colmap_camera_from_intrinsics,
     get_intrinsic_matrix,
 )
+from .._image_load import require_camera_size
 from .._sfmtool.fileio import read_image_rgb, write_image_rgb
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
@@ -28,9 +30,18 @@ from ._common import get_color_palette
 from ._rectification import compute_stereo_rectification
 
 
-# Camera centres closer than this have no epipolar geometry, as for the curves of
-# `epipolar_curves`.
+# Two camera centres closer than this fraction of the distance to the points the
+# images see are one centre, which has no epipolar lines.
 _MIN_BASELINE = 1e-9
+
+
+def _covering_pixel(position: np.ndarray) -> tuple[int, int]:
+    """The `(column, row)` of the pixel that covers an image position.
+
+    Pixel (0, 0) covers [0, 1) x [0, 1), and OpenCV draws at column and row
+    numbers.
+    """
+    return math.floor(position[0]), math.floor(position[1])
 
 
 def _draw_epipolar_line(
@@ -39,7 +50,11 @@ def _draw_epipolar_line(
     color: tuple[int, int, int],
     thickness: int = 1,
 ) -> None:
-    """Draw the line `a x + b y + c = 0`, given as `(a, b, c)`, across an image."""
+    """Draw the line `a x + b y + c = 0`, given as `(a, b, c)`, across an image.
+
+    `x` and `y` are column and row numbers, so (0, 0) is the centre of pixel
+    (0, 0).
+    """
     h, w = image.shape[:2]
     a, b, c = line
     if a == 0 and b == 0:
@@ -56,7 +71,7 @@ def _draw_epipolar_line(
     # The outer halves of the border pixels are inside the image.
     if max(across) < -0.5 or min(across) > size - 0.5:
         return
-    start, end = [(int(round(x)), int(round(y))) for x, y in ends]
+    start, end = [_covering_pixel((x + 0.5, y + 0.5)) for x, y in ends]
     cv2.line(image, start, end, color, thickness)
 
 
@@ -117,11 +132,12 @@ def _draw_polyline(
     """Draw an epipolar curve on an image.
 
     The Rust sampler returns vertices that are already inside the image
-    rectangle, so no clipping is needed here — just round and call polylines.
+    rectangle, so no clipping is needed here: each is drawn at the pixel that
+    covers it.
     """
     if polyline is None or len(polyline) < 2:
         return
-    pts = np.round(np.asarray(polyline, dtype=np.float64)).astype(np.int32)
+    pts = np.floor(np.asarray(polyline, dtype=np.float64)).astype(np.int32)
     pts = pts.reshape(-1, 1, 2)
     cv2.polylines(image, [pts], False, color, thickness)
 
@@ -182,6 +198,34 @@ class _PairPoses:
         R_rel = self.R2_cv @ self.R1_cv.T
         t_rel = self.t2_cv - R_rel @ self.t1_cv
         return R_rel, t_rel
+
+
+def _has_baseline(recon, image1_idx: int, image2_idx: int, poses: _PairPoses) -> bool:
+    """Whether two images have camera centres that are apart.
+
+    The centres of two images taken from one place, such as tiles of a
+    panorama, differ by rounding error, whose direction means nothing. A
+    reconstruction can be in any unit, so the distance is compared with the
+    median distance from the images to the finite points they see, and with
+    the rounding error of the centres' own coordinates, which are large in a
+    geographic frame. Images that see no finite point give no such distance;
+    one unit stands in for it.
+    """
+    centres = [-poses.R1.T @ poses.t1, -poses.R2.T @ poses.t2]
+    track_images = np.asarray(recon.track_image_indexes)
+    track_points = np.asarray(recon.track_point_indexes)
+    at_infinity = np.asarray(recon.point_is_at_infinity)
+    positions = np.asarray(recon.positions)
+    distances = []
+    for image_idx, centre in zip((image1_idx, image2_idx), centres):
+        seen = track_points[track_images == image_idx]
+        seen = seen[~at_infinity[seen]]
+        distances.append(np.linalg.norm(positions[seen] - centre, axis=1))
+    distances = np.concatenate(distances)
+    distance = np.median(distances) if len(distances) else 1.0
+    rounding = 100 * np.finfo(np.float64).eps * max(map(np.linalg.norm, centres))
+    baseline = np.linalg.norm(centres[1] - centres[0])
+    return bool(baseline > _MIN_BASELINE * distance + rounding)
 
 
 @dataclass
@@ -284,15 +328,8 @@ def _read_and_undistort(
     if bitmap1 is None or bitmap2 is None:
         raise ValueError("Could not read image files as Bitmaps.")
 
-    h1, w1 = bitmap1.to_array().shape[:2]
-    h2, w2 = bitmap2.to_array().shape[:2]
-
-    cam1 = colmap_camera_from_intrinsics(
-        recon.image_intrinsics(image1_idx), width=w1, height=h1
-    )
-    cam2 = colmap_camera_from_intrinsics(
-        recon.image_intrinsics(image2_idx), width=w2, height=h2
-    )
+    cam1 = colmap_camera_from_intrinsics(recon.image_intrinsics(image1_idx))
+    cam2 = colmap_camera_from_intrinsics(recon.image_intrinsics(image2_idx))
 
     options = pycolmap.UndistortCameraOptions()
     options.blank_pixels = 0
@@ -321,71 +358,69 @@ def _compute_rectification(undistorted: _UndistortedPair, poses: _PairPoses):
     )
 
 
-def _subsample_evenly(items: list, max_count: int | None) -> np.ndarray | None:
-    """Indexes of `max_count` evenly spaced items, or `None` to keep them all."""
-    if max_count is None or len(items) <= max_count:
+def _subsample_evenly(count: int, max_count: int | None) -> np.ndarray | None:
+    """Indexes of `max_count` evenly spaced items of `count`, or `None` to keep
+    them all."""
+    if max_count is None or count <= max_count:
         return None
-    return np.linspace(0, len(items) - 1, max_count, dtype=int)
+    return np.linspace(0, count - 1, max_count, dtype=int)
 
 
-def _shared_track_pairs(
+def _shared_observations(
     recon,
     image1_idx: int,
     image2_idx: int,
     image1_name: str,
     image2_name: str,
-) -> tuple[list[tuple[int, int]], np.ndarray]:
-    """Feature pairs that observe the same 3D point in both images.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The observations of the 3D points that both images see.
 
-    Returns the `(feature in image 1, feature in image 2)` pairs and, for each
-    pair, the index of the 3D point they observe.
+    Returns three arrays with one entry per shared point: the row of image 1's
+    observation in the track arrays, the row of image 2's, and the index of the
+    point. An image's first observation of a point is taken.
     """
-    observations = np.column_stack(
-        [recon.track_image_indexes, recon.track_feature_indexes]
+    track_images = np.asarray(recon.track_image_indexes)
+    track_points = np.asarray(recon.track_point_indexes)
+    rows1 = np.flatnonzero(track_images == image1_idx)
+    rows2 = np.flatnonzero(track_images == image2_idx)
+    points, first1, first2 = np.intersect1d(
+        track_points[rows1], track_points[rows2], return_indices=True
     )
-    point_ids = recon.track_point_indexes
-
-    obs1_mask = observations[:, 0] == image1_idx
-    obs2_mask = observations[:, 0] == image2_idx
-
-    obs1 = observations[obs1_mask]
-    obs2 = observations[obs2_mask]
-
-    point_ids1 = point_ids[obs1_mask]
-    point_ids2 = point_ids[obs2_mask]
-
-    shared_point_ids = np.intersect1d(point_ids1, point_ids2)
-
-    if len(shared_point_ids) == 0:
+    if len(points) == 0:
         raise ValueError(
             f"No shared features found between '{image1_name}' and '{image2_name}'"
         )
+    return rows1[first1], rows2[first2], points.astype(np.int64)
 
-    feature_pairs = []
-    track_point_indexes = []
-    for point_id in shared_point_ids:
-        feat1_idx = obs1[point_ids1 == point_id, 1][0]
-        feat2_idx = obs2[point_ids2 == point_id, 1][0]
-        feature_pairs.append((feat1_idx, feat2_idx))
-        track_point_indexes.append(point_id)
 
-    return feature_pairs, np.asarray(track_point_indexes, dtype=np.int64)
+def _observed_pixels(
+    recon, image_idx: int, image_name: str, rows: np.ndarray
+) -> np.ndarray:
+    """The `(N, 2)` pixels of the observations of one image at `rows` of the
+    track arrays: the keypoints of an `embedded_patches` reconstruction, which
+    has no `.sift` files, and the features of a `sift_files` one."""
+    if recon.feature_source == "embedded_patches":
+        pixels = np.asarray(recon.keypoints_xy)[rows]
+    else:
+        with SiftFile(_require_sift_path(recon, image_idx, image_name)) as reader:
+            positions = np.asarray(reader.read_positions())
+        pixels = positions[np.asarray(recon.track_feature_indexes)[rows], :2]
+    return np.ascontiguousarray(pixels, dtype=np.float64)
 
 
 def _seen_in_both(
     views: tuple[_UndistortedView, _UndistortedView],
-    feature_pairs: list[tuple[int, int]],
-    positions1: np.ndarray,
-    positions2: np.ndarray,
+    pts1: np.ndarray,
+    pts2: np.ndarray,
 ) -> np.ndarray:
-    """Which feature pairs lie inside both undistorted pictures, as a mask.
+    """Which rows of `pts1` and `pts2`, the pixels of the shared features in the
+    two photographs, lie inside both undistorted pictures, as a mask.
 
     Prints how many do not, and raises `ValueError` when none does.
     """
-    pairs = np.asarray(feature_pairs)
-    keep = np.ones(len(pairs), dtype=bool)
-    for view, positions, features in zip(views, (positions1, positions2), pairs.T):
-        keep &= view.holds(view.undistort_points(positions[features]))
+    keep = np.ones(len(pts1), dtype=bool)
+    for view, pts in zip(views, (pts1, pts2)):
+        keep &= view.holds(view.undistort_points(pts))
     if not keep.any():
         raise ValueError(
             f"None of the {len(keep)} shared features lies inside both "
@@ -487,7 +522,7 @@ def _sweep_matches(
     if not mutual_matches:
         raise ValueError(f"No mutual matches found using {match_method}.")
 
-    indices = _subsample_evenly(mutual_matches, max_features)
+    indices = _subsample_evenly(len(mutual_matches), max_features)
     if indices is not None:
         mutual_matches = [mutual_matches[i] for i in indices]
 
@@ -523,11 +558,11 @@ def _draw_rectified(
         p1 = rect_pts1[i]
         p2 = rect_pts2[i]
 
-        cv2.circle(img1, (int(p1[0]), int(p1[1])), feature_size, color, -1)
-        cv2.circle(img2, (int(p2[0]), int(p2[1])), feature_size, color, -1)
+        cv2.circle(img1, _covering_pixel(p1), feature_size, color, -1)
+        cv2.circle(img2, _covering_pixel(p2), feature_size, color, -1)
 
         if draw_lines:
-            y = int((p1[1] + p2[1]) / 2)
+            y = math.floor((p1[1] + p2[1]) / 2)
             cv2.line(img1, (0, y), (img1.shape[1], y), color, 1)
             cv2.line(img2, (0, y), (img2.shape[1], y), color, 1)
 
@@ -548,12 +583,9 @@ def _draw_undistorted(
     """Draw features and straight epipolar lines on an undistorted pair.
 
     `pts1` and `pts2` are feature positions in the undistorted images, whose
-    cameras are `pinhole1` and `pinhole2`. Two images with one camera centre,
-    such as tiles of a panorama, have no epipolar lines, so none is drawn.
+    cameras are `pinhole1` and `pinhole2`. The caller sets `draw_lines` only for
+    a pair that `_has_baseline`, since any other has no epipolar lines.
     """
-    baseline = np.linalg.norm(poses.R1.T @ poses.t1 - poses.R2.T @ poses.t2)
-    draw_lines = draw_lines and baseline >= _MIN_BASELINE
-
     from ..feature_match._geometry import get_fundamental_matrix
 
     F_undist = get_fundamental_matrix(
@@ -569,24 +601,19 @@ def _draw_undistorted(
     # drawn at (0, 0), so a drawing position is a camera position less 0.5.
     from_drawing = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
     F_undist = from_drawing.T @ F_undist @ from_drawing
-    pts1 = pts1 - 0.5
-    pts2 = pts2 - 0.5
 
     for i in range(len(pts1)):
         color = colors[i]
-        pos1 = pts1[i]
-        pos2 = pts2[i]
-
-        pt1 = (int(round(pos1[0])), int(round(pos1[1])))
-        cv2.circle(img1, pt1, feature_size, color, -1)
+        cv2.circle(img1, _covering_pixel(pts1[i]), feature_size, color, -1)
+        pos1 = pts1[i] - 0.5
+        pos2 = pts2[i] - 0.5
 
         if draw_lines:
             p1_homog = np.array([pos1[0], pos1[1], 1.0])
             epipolar_line2 = F_undist @ p1_homog
             _draw_epipolar_line(img2, epipolar_line2, color, line_thickness)
 
-        pt2 = (int(round(pos2[0])), int(round(pos2[1])))
-        cv2.circle(img2, pt2, feature_size, color, -1)
+        cv2.circle(img2, _covering_pixel(pts2[i]), feature_size, color, -1)
 
         if draw_lines:
             p2_homog = np.array([pos2[0], pos2[1], 1.0])
@@ -660,12 +687,8 @@ def _draw_on_original(
     for i, color in enumerate(colors):
         p1 = pts1[i]
         p2 = pts2[i]
-        cv2.circle(
-            img1, (int(round(p1[0])), int(round(p1[1]))), feature_size, color, -1
-        )
-        cv2.circle(
-            img2, (int(round(p2[0])), int(round(p2[1]))), feature_size, color, -1
-        )
+        cv2.circle(img1, _covering_pixel(p1), feature_size, color, -1)
+        cv2.circle(img2, _covering_pixel(p2), feature_size, color, -1)
 
         if draw_lines:
             _draw_polyline(img2, curves_in_2[i], color, line_thickness)
@@ -739,6 +762,11 @@ def draw_epipolar_visualization(
     on rectified images (`rectify`), on undistorted images (`undistort`), or
     on the original images with epipolar curves through the full camera model.
 
+    Raises `ValueError`, before anything is written, for a pair that cannot be
+    drawn: one with no shared track, one with a photograph that is not its
+    camera's size, or, with `rectify`, one whose images have the same camera
+    centre.
+
     A file at `output_path` is replaced. When the second image goes to a file
     of its own, named with `_other`, and that file exists, this raises
     `ValueError` before anything is written, since the caller did not name it.
@@ -755,7 +783,9 @@ def draw_epipolar_visualization(
         undistort: Whether to remove lens distortion. Features outside either
             undistorted image are left out
         side_by_side: Whether to combine images side-by-side or save separately
-        sweep_max_features: If set, runs sort-and-sweep matching with this many features
+        sweep_max_features: If set, runs sort-and-sweep matching with this many
+            features of each image's `.sift` file, so only for a `sift_files`
+            reconstruction
         sweep_window_size: Window size for sort-and-sweep matching
         save_which: Which image(s) to save - "both", "first", or "second"
     """
@@ -802,8 +832,19 @@ def draw_epipolar_visualization(
 
     image1_path = workspace_dir / image_names[image1_idx]
     image2_path = workspace_dir / image_names[image2_idx]
-    sift1_path = _require_sift_path(recon, image1_idx, image1_name)
-    sift2_path = _require_sift_path(recon, image2_idx, image2_name)
+    try:
+        require_camera_size(image1_path, image1_name, cam1_intrinsics)
+        require_camera_size(image2_path, image2_name, cam2_intrinsics)
+    except OSError as e:
+        raise ValueError(f"Failed to load image files: {e}") from e
+
+    has_baseline = _has_baseline(recon, image1_idx, image2_idx, poses)
+    if rectify and not has_baseline:
+        raise ValueError(
+            f"--rectify cannot draw '{image1_name}' and '{image2_name}': they have "
+            "the same camera centre, so there is no baseline to rectify by. Use "
+            "the default visualization or --undistort."
+        )
 
     views = None
     if undistort:
@@ -817,41 +858,37 @@ def draw_epipolar_visualization(
         sweep = _sweep_matches(
             cam1_intrinsics,
             cam2_intrinsics,
-            sift1_path,
-            sift2_path,
+            _require_sift_path(recon, image1_idx, image1_name),
+            _require_sift_path(recon, image2_idx, image2_name),
             poses,
             sweep_max_features,
             sweep_window_size,
             max_features,
             views,
         )
-        feature_pairs = sweep.feature_pairs
-        positions1 = sweep.positions1
-        positions2 = sweep.positions2
+        features1, features2 = np.asarray(sweep.feature_pairs).T
+        pts1 = np.asarray(sweep.positions1, dtype=np.float64)[features1]
+        pts2 = np.asarray(sweep.positions2, dtype=np.float64)[features2]
         # Sweep matches aren't tied to triangulated 3D points, so per-feature
         # track depth is unavailable; -1 sentinel routes the caller to the
         # baseline-length fallback.
-        track_point_indexes = np.full(len(feature_pairs), -1, dtype=np.int64)
+        track_point_indexes = np.full(len(pts1), -1, dtype=np.int64)
     else:
-        feature_pairs, track_point_indexes = _shared_track_pairs(
+        rows1, rows2, track_point_indexes = _shared_observations(
             recon, image1_idx, image2_idx, image1_name, image2_name
         )
-        with SiftFile(sift1_path) as reader:
-            positions1 = reader.read_positions()
-        with SiftFile(sift2_path) as reader:
-            positions2 = reader.read_positions()
+        pts1 = _observed_pixels(recon, image1_idx, image1_name, rows1)
+        pts2 = _observed_pixels(recon, image2_idx, image2_name, rows2)
         if views is not None:
-            keep = _seen_in_both(views, feature_pairs, positions1, positions2)
-            feature_pairs = [pair for pair, kept in zip(feature_pairs, keep) if kept]
+            keep = _seen_in_both(views, pts1, pts2)
+            pts1, pts2 = pts1[keep], pts2[keep]
             track_point_indexes = track_point_indexes[keep]
-        indices = _subsample_evenly(feature_pairs, max_features)
+        indices = _subsample_evenly(len(pts1), max_features)
         if indices is not None:
-            feature_pairs = [feature_pairs[i] for i in indices]
+            pts1, pts2 = pts1[indices], pts2[indices]
             track_point_indexes = track_point_indexes[indices]
 
-    colors = get_color_palette(len(feature_pairs))
-    feat1_indices = [f[0] for f in feature_pairs]
-    feat2_indices = [f[1] for f in feature_pairs]
+    colors = get_color_palette(len(pts1))
 
     if rectify and sweep is not None and not sweep.rectification_safe:
         print(
@@ -865,8 +902,8 @@ def draw_epipolar_visualization(
             recon, image1_idx, image2_idx, image1_path, image2_path
         )
         rectification = _compute_rectification(undistorted, poses)
-        rect_pts1 = rectification.rectify_points_1(positions1[feat1_indices])
-        rect_pts2 = rectification.rectify_points_2(positions2[feat2_indices])
+        rect_pts1 = rectification.rectify_points_1(pts1)
+        rect_pts2 = rectification.rectify_points_2(pts2)
         img1, img2 = undistorted.rgb_images()
         img1 = rectification.rectify_image_1(img1)
         img2 = rectification.rectify_image_2(img2)
@@ -890,12 +927,12 @@ def draw_epipolar_visualization(
             view1.pinhole,
             view2.pinhole,
             poses,
-            view1.undistort_points(positions1[feat1_indices]),
-            view2.undistort_points(positions2[feat2_indices]),
+            view1.undistort_points(pts1),
+            view2.undistort_points(pts2),
             colors,
             feature_size,
             line_thickness,
-            draw_lines,
+            draw_lines and has_baseline,
         )
     elif not rectify:
         _draw_on_original(
@@ -905,8 +942,8 @@ def draw_epipolar_visualization(
             cam1_intrinsics,
             cam2_intrinsics,
             poses,
-            np.ascontiguousarray(positions1[feat1_indices, :2], dtype=np.float64),
-            np.ascontiguousarray(positions2[feat2_indices, :2], dtype=np.float64),
+            pts1,
+            pts2,
             track_point_indexes,
             colors,
             feature_size,
@@ -917,8 +954,8 @@ def draw_epipolar_visualization(
     _save_output(img1, img2, output_path, side_by_side, save_which)
 
     if sweep is not None:
-        print(f"Visualized {len(feature_pairs)} sweep matches")
+        print(f"Visualized {len(pts1)} sweep matches")
     else:
-        print(f"Visualized {len(feature_pairs)} shared features")
+        print(f"Visualized {len(pts1)} shared features")
     print(f"  Image 1: {image1_name}")
     print(f"  Image 2: {image2_name}")

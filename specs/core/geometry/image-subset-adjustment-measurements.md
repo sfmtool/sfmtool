@@ -7,7 +7,8 @@ how its images end, and the work it does beside the full adjustment's. They
 were taken when the function was built, the first half of step 8 of
 [drafts/bundle-adjustment-scaling.md](../../drafts/bundle-adjustment-scaling.md#steps),
 with a script that is not in the repository, but for [the spread
-choice](#the-spread-choice), measured when that was added, on the four
+choice](#the-spread-choice) and [the carried poses](#the-carried-poses), each
+measured when it was added, on the four
 test-data ground truths (the seoul bull's `_v02`, the dino's, seattle's and
 Kerry Park's `_v02`), on the 333-image walking video that draft measures and on
 an early solve of a 143-image capture. The walking video's file was written by
@@ -15,6 +16,11 @@ a development build whose colour model the reader does not accept, so it was
 read from a copy whose colour model the reader accepts, and the early solve's
 likewise from a copy with another version's colour model put in; neither the
 run nor the adjuster reads the colour model.
+
+The tables before § [The carried poses](#the-carried-poses) were taken when an
+image the refinement could not fit was left at the pose the refinement reached,
+or at the one given, and was not refined again, so their figures over all images
+and their counts of fitting images are of that rule.
 
 ## The setup
 
@@ -173,7 +179,7 @@ images that have no observations and about 30 with fewer than 10, one run
 does not place the capture, from its own poses or from a perturbed start, at
 any size measured: the subset's points are seen by too few of the other
 images, so 63 to 134 of them have fewer than 6 observations of the adjusted
-points, are reported `Unconstrained` and keep their poses, and 2,800 to
+points and are reported `Unconstrained`, and 2,800 to
 5,200 of its 5,206 points are seen by too few posed images to be
 triangulated and are kept. Of its own subset 3 to 16 images are classed
 unconstrained by the passes. The median image is 0.22° to 2.3° off from its
@@ -428,3 +434,229 @@ through the Python binding, on a machine loaded by other work:
 At the sizes a subset has, most of the time is the pass over the observations
 that finds what each unit sees and the points it shares, which does not depend
 on the size.
+
+## The carried poses
+
+What an image that the run cannot refine should be given
+([image-subset-adjustment.md § The carried
+poses](image-subset-adjustment.md#the-carried-poses)), measured on the four
+test-data captures and on the 12,310-image one. Three poses of each image are
+compared: the one its *first refinement* left, or for an `Unconstrained` image
+the pose given; the *carried* one; and the one the function *returns*, chosen
+among the carried pose and the two refinements'. The poses of every other image
+are the same in the three, bit for bit.
+
+The starts are 0.2° and 0.5% of the extent off (*0.2°*), the same with 10% of
+the keypoints moved to random pixels (*0.2°, 10% wrong*), the same with 3 images
+turned by 20° and moved by 10% (*3 images 20°*), 2° and 2% off independently
+(*2°*), 2° and 2% off by a smooth function of the image's place in the capture
+(*drift*), each from three seeds with the points triangulated at the start's
+poses, and the frozen solve file of each capture that has one, as it stands
+(*solve file*). From each start ran subsets of 3, 6 and 10 images, or 2, 3 and 6
+frames of Kerry Park, random from seeds 0, 1 and 2 and spread: 756 runs, of
+which 750 left at least 3 images fitting, 2 of them in the subset. In these the
+first refinement leaves 9,139 images not fitting, 6,244 of them stuck, 2,868
+unconstrained and 27 not converged. Errors are against the ground truth in the
+frame of the images the first refinement left fitting, a centre's in percent of
+the extent.
+
+| Images | Count | Pose | Within 1° | Within 5° | Rotation: median, 99%, worst | Centre: median, 99% |
+|---|---|---|---|---|---|---|
+| not fitting | 9,139 | first refinement | 5,348 | 8,341 | 0.58°, 31.7°, 165° | 1.29, 77 |
+| | | carried | 5,122 | 8,888 | 0.48°, 20.0°, 23° | 0.98, 12 |
+| | | **returned** | 6,214 | 8,839 | 0.31°, 20.0°, 23° | 0.75, 13 |
+| stuck | 6,244 | first refinement | 3,733 | 5,595 | 0.53°, 40.3°, 165° | 1.23, 91 |
+| | | carried | 3,461 | 6,069 | 0.44°, 20.0°, 21° | 1.01, 13 |
+| | | **returned** | 4,550 | 6,020 | 0.25°, 20.0°, 21° | 0.62, 15 |
+| unconstrained | 2,868 | given | 1,612 | 2,741 | 0.72°, 20.0°, 24° | 1.36, 21 |
+| | | **carried, returned** | 1,650 | 2,801 | 0.60°, 20.0°, 23° | 0.93, 11 |
+| not converged | 27 | first refinement | 3 | 5 | 44°, 122°, 123° | 99,000, 630,000 |
+| | | carried | 11 | 18 | 2.6°, 20.1°, 20° | 1.60, 11 |
+| | | **returned** | 14 | 18 | 0.65°, 20.1°, 20° | 0.88, 11 |
+| all | 32,975 | first refinement | 28,478 | 32,058 | 0.06°, 19.2°, 165° | 0.05, 21 |
+| | | carried | 28,252 | 32,605 | 0.06°, 5.5°, 62° | 0.06, 10 |
+| | | **returned** | 29,344 | 32,556 | 0.06°, 6.1°, 62° | 0.04, 10 |
+
+The images over 5° fall from 798 to 300, where carrying every image leaves 251,
+and those within 1° rise by 1,092 over the carried poses and by 866 over the
+first refinement's. The images still 20° off are those the start turned by 20°,
+which no neighbour shares. The worst of all images, 62° off, is one whose
+refinement ended fitting. The worst centre the first refinement left is 3·10⁹% of
+the extent off. The observations within the inlier bound over all runs are
+0.7% fewer than with the first refinement's poses, and 2.7% fewer with every
+image carried: a refinement moves an image to fit what it can, wherever that is.
+
+3,564 of the images are given their first refinement's pose, 5,234 the carried
+one, 2,868 of them unconstrained, and 341 the second refinement's. 260 of the last come to
+fit, 257 of them on the dino; they were 2.2° off at the median, 112° at the
+worst, and are 0.03° and 3°.
+
+By capture and by start, the images not fitting, first refinement → carried →
+returned:
+
+| | Count | Within 1° | Within 5° | Median rotation | 99% rotation | Median centre |
+|---|---|---|---|---|---|---|
+| seoul bull | 978 | 489 → 520 → 538 | 895 → 939 → 935 | 1.00° → 0.66° → 0.61° | 32° → 20° → 20° | 2.00 → 1.24 → 1.15 |
+| dino | 3,822 | 1,849 → 1,805 → 2,281 | 3,456 → 3,701 → 3,662 | 1.11° → 1.12° → 0.39° | 51° → 20° → 20° | 0.96 → 0.95 → 0.57 |
+| seattle | 1,562 | 1,082 → 998 → 1,102 | 1,425 → 1,495 → 1,495 | 0.30° → 0.31° → 0.29° | 43° → 20° → 20° | 0.87 → 1.01 → 0.74 |
+| Kerry Park | 2,777 | 1,928 → 1,799 → 2,293 | 2,565 → 2,753 → 2,747 | 0.42° → 0.31° → 0.25° | 23° → 4.4° → 5.5° | 1.72 → 0.94 → 0.85 |
+| 0.2° | 1,354 | 1,130 → 1,353 → 1,338 | 1,276 → 1,354 → 1,354 | 0.23° → 0.23° → 0.19° | 19° → 0.5° → 1.1° | 0.62 → 0.57 → 0.46 |
+| 0.2°, 10% wrong | 1,845 | 1,512 → 1,839 → 1,805 | 1,710 → 1,845 → 1,844 | 0.26° → 0.23° → 0.20° | 29° → 0.6° → 1.4° | 0.64 → 0.59 → 0.47 |
+| 3 images 20° | 1,571 | 1,102 → 1,332 → 1,317 | 1,323 → 1,364 → 1,362 | 0.32° → 0.23° → 0.22° | 51° → 20° → 20° | 1.12 → 0.71 → 0.68 |
+| 2° | 1,701 | 616 → 153 → 759 | 1,591 → 1,700 → 1,690 | 1.64° → 2.07° → 1.28° | 78° → 4.4° → 4.8° | 2.67 → 2.52 → 2.00 |
+| drift | 1,934 | 697 → 143 → 709 | 1,775 → 1,913 → 1,881 | 1.75° → 2.20° → 1.69° | 20° → 5.1° → 5.6° | 2.38 → 2.82 → 2.07 |
+| solve file | 734 | 291 → 302 → 286 | 666 → 712 → 708 | 1.20° → 1.14° → 1.21° | 9.4° → 5.4° → 8.0° | 0.96 → 0.86 → 0.87 |
+
+Over all of each capture's images, those within 1° go from 2,384 with the first
+refinement to 2,433 as returned of the seoul bull's 3,230, from 14,079 to 14,511
+of the dino's 16,235, from 4,432 to 4,452 of seattle's 4,966 and from 7,583 to
+7,948 of Kerry Park's 8,544; those within 5° from 3,076 to 3,116, from 15,850 to
+16,056, from 4,816 to 4,886 and from 8,316 to 8,498.
+
+**Where it is worse.** The carried pose keeps the part of the image's error that
+its neighbours do not share, which is all of it in the *2°* starts and much of it
+in the *drift* with 3 to 10 images to carry by: carrying every image takes the
+images within 1° from 1,313 to 296 of the 3,635 of those two starts, and the pose
+returned has 1,468. Against the first refinement three figures are still worse on
+these captures.
+From the solve files 286 of 734 images are within 1° in place of 291, with 708
+in place of 666 within 5°. Seattle's stuck images alone, which have 19
+observations of adjusted points at the median, have 609 of 811 within 1° in place
+of 611, and a median centre of 0.42% in place of 0.29%, with a median rotation of
+0.26° in place of 0.27° and 758 in place of 705 within 5°. And the passes from
+seattle's results leave more images over 1° ([below](#the-passes-from-the-result)).
+On the large capture one of the two draws has 248 images within 1° in place of
+259, with none over 5° in place of 116
+([below](#carried-poses-on-a-12310-image-capture)).
+Against carrying every image, 49 more of the 9,139 are over 5°.
+
+### The rules for carrying compared
+
+The stuck images of the same runs carried by other rules, computed by a script
+from the runs' poses. It gives each image of Kerry Park its own neighbours, where
+the function takes a frame's; elsewhere the two agree within 3·10⁻⁶°.
+
+| Rule | Rotation: median, 99% | Over 1° | Over 5° | Centre: median, over 5% |
+|---|---|---|---|---|
+| the first refinement's pose | 0.53°, 40.3° | 2,511 | 649 | 1.23, 1,202 |
+| the pose given | 0.62°, 20.0° | 2,867 | 223 | 1.50, 713 |
+| carried by the 5 nearest | 0.45°, 20.0° | 2,773 | 183 | 1.03, 440 |
+| **carried by the 7 nearest** | 0.44°, 20.0° | 2,783 | 175 | 1.01, 435 |
+| carried by the 9 nearest | 0.44°, 20.0° | 2,777 | 175 | 1.01, 438 |
+| carried by the 15 nearest | 0.44°, 20.0° | 2,780 | 175 | 1.01, 438 |
+| by the 7 nearest of every fitting image | 0.43°, 20.0° | 2,606 | 160 | 0.93, 393 |
+
+The last lets the images outside the subset that ended fitting carry too. It is
+nearer here, and on the large capture below it leaves images over 5° off where
+the subset's own leave none, since an image called fitting can itself be placed
+wrongly.
+
+### The reach
+
+Which pose an image is given, by other rules, computed by a script from the
+three poses of each image and their counts of observations, for the 9,139
+images; and for the images not fitting on the large capture
+([below](#carried-poses-on-a-12310-image-capture)), 2,285 and 855 with one call
+from the drifted poses and 198 and 175 with the subset adjusted before the call,
+how many are within 1° and over 5°. *Most observations* is the refined pose with
+the larger count where that is over the carried pose's.
+
+| Rule | Within 1° | Within 5° | Median rotation | Within 1°, starts 2° off | Large: within 1° | Large: over 5° |
+|---|---|---|---|---|---|---|
+| the first refinement's pose | 5,348 | 8,341 | 0.58° | 1,313 | 585, 259, 102, 95 | 412, 116, 38, 40 |
+| the carried pose | 5,122 | 8,888 | 0.48° | 296 | 963, 250, 30, 11 | 0, 0, 0, 2 |
+| the second refinement's, always | 5,651 | 8,449 | 0.45° | 1,587 | 584, 259, 103, 95 | 409, 116, 37, 40 |
+| most observations, no reach | 5,974 | 8,645 | 0.34° | 1,610 | 656, 263, 103, 95 | 357, 92, 35, 33 |
+| reach 2 medians | 6,033 | 8,882 | 0.31° | 1,237 | 966, 253, 99, 71 | 0, 0, 0, 2 |
+| reach 3 medians | 6,180 | 8,867 | 0.30° | 1,407 | 959, 251, 121, 100 | 0, 0, 0, 2 |
+| **reach 4 medians** | 6,214 | 8,839 | 0.31° | 1,468 | 966, 248, 122, 105 | 0, 0, 0, 2 |
+| reach 5 medians | 6,197 | 8,815 | 0.31° | 1,495 | 967, 245, 123, 105 | 0, 0, 0, 6 |
+| reach 6 medians | 6,193 | 8,797 | 0.31° | 1,519 | 946, 246, 122, 105 | 0, 0, 2, 7 |
+| reach the 95% quantile | 5,932 | 8,865 | 0.33° | 1,220 | 920, 249, 120, 104 | 0, 0, 0, 2 |
+| 4 medians, a lead of over 1 | 6,212 | 8,849 | 0.30° | 1,446 | 968, 248, 122, 105 | 0, 0, 0, 2 |
+| 4 medians, a lead of over 3 | 6,150 | 8,864 | 0.30° | 1,356 | 968, 249, 122, 105 | 0, 0, 0, 2 |
+| 4 medians, second refinement only | 6,177 | 8,824 | 0.31° | 1,442 | 964, 248, 122, 105 | 0, 0, 0, 2 |
+
+The second refinement alone helps little: it mostly returns to the pose the
+first one reached, on the large capture nearly always. The count of observations
+helps on the test data and hardly at all on the large capture, where a wrong pose
+finds many that agree. With the reach every rule leaves only the two images over
+5° there that the carried poses leave, up to 4 medians. The medians themselves,
+over the fitting images outside the subset, are 0.18° and 0.19° with one call and
+1.5° and 2.2° with the subset adjusted before it, where those images start about
+that much further off than the subset: a fixed angle would fit one of the two. In
+place of every fitting image, the largest of the seven nearest subset images' own
+distances was tried as the reach, over three observations' lead, and has 801
+images within 1° from the starts 2° off and gains nothing with the subset
+adjusted before the call, since the subset's images hardly moved in it.
+
+### The passes from the result
+
+`bundle_adjust_in_passes` over every image, from the result under each rule, for
+the runs at the two larger sizes from the random subset of seed 0 and the spread
+one, 221 runs that left 1,667 images not fitting:
+
+| Pose | Images over 1° | Over 5° | Centres over 5% | Worst image nearer, further |
+|---|---|---|---|---|
+| the first refinement's | 391 | 53 | 104 | |
+| the one given | 448 | 40 | 93 | 18, 55 |
+| the carried one | 445 | 35 | 93 | 20, 64 |
+| **as returned** | 400 | 31 | 96 | 25, 27 |
+| 4 medians, a lead of over 1 | 403 | 34 | 99 | 26, 27 |
+| 4 medians, a lead of over 3 | 422 | 35 | 97 | 26, 31 |
+
+The last column counts the runs whose worst image ends nearer or further than
+from the first refinement's poses, by more than 0.1° and a quarter of the larger
+of the two. The passes bring most images to the same place from any of them. By
+capture, the images over 1° go from 163 with the first refinement's poses to 159
+as returned on the seoul bull, stay at 119 on the dino and at none on Kerry Park,
+and go from 109 to 122 on seattle, whose images over 5° go from 19 to 10.
+
+### Carried poses on a 12,310-image capture
+
+The capture and the drift of [the spread choice's
+measurement](#a-12310-image-capture), from two draws of the drift, with a random
+subset of 1,000 images and one call of `bundle_adjust_image_subset` from the
+drifted poses at three passes of 60 iterations. The passes end at that limit
+without settling, all images are still about 1° off at the median, and 2,285 and
+855 images outside the subset end not fitting.
+
+| Draw | Pose | Rotation: median, 90%, 99%, worst | Within 1° | Within 5° | Centre: median, 90%, 99% | Within 5% |
+|---|---|---|---|---|---|---|
+| 0 | the first refinement's | 1.92°, 9.4°, 25°, 143° | 585 | 1,873 | 1.44, 5.9, 287 | 1,986 |
+| | the one given | 1.43°, 3.3°, 4.0°, 4.8° | 823 | 2,285 | 1.19, 3.0, 7.1 | 2,200 |
+| | carried by the 7 nearest | 1.21°, 2.8°, 4.1°, 5.0° | 963 | 2,285 | 0.85, 3.2, 22 | 2,183 |
+| | carried by the 15 nearest | 1.40°, 2.8°, 4.2°, 4.9° | 818 | 2,285 | 0.91, 3.2, 7.6 | 2,181 |
+| | by the 7 nearest of every fitting image | 1.20°, 3.0°, 4.6°, 9.2° | 927 | 2,272 | 0.95, 3.6, 37 | 2,117 |
+| | **as returned** | 1.21°, 2.8°, 4.1°, 5.0° | 966 | 2,285 | 0.86, 3.2, 22 | 2,183 |
+| 1 | the first refinement's | 1.53°, 6.0°, 18°, 35° | 259 | 739 | 1.40, 36, 295 | 625 |
+| | the one given | 2.01°, 2.6°, 3.7°, 4.6° | 61 | 855 | 0.68, 2.4, 5.0 | 846 |
+| | carried by the 7 nearest | 1.40°, 2.6°, 4.1°, 4.7° | 250 | 855 | 0.68, 2.3, 7.7 | 820 |
+| | carried by the 15 nearest | 1.57°, 2.6°, 4.6°, 5.7° | 158 | 847 | 0.60, 2.6, 6.9 | 816 |
+| | by the 7 nearest of every fitting image | 1.42°, 3.8°, 8.5°, 11.0° | 289 | 840 | 0.96, 8.0, 103 | 764 |
+| | **as returned** | 1.39°, 2.6°, 4.1°, 4.7° | 248 | 855 | 0.70, 2.3, 7.7 | 820 |
+
+542 and 146 of the images are given the first refinement's pose and the others
+the carried one. Over all 12,310 images, from the first refinement's poses to
+those returned, the median goes from 1.10° to 1.04° and from 0.79° to 0.80°, the
+99% error from 15.4° to 3.7° and from 5.5° to 4.0°, those within 1° from 5,515 to
+5,896 and from 7,221 to 7,210, and those within 5° from 11,864 to 12,276 and from
+12,167 to 12,283.
+
+**A subset adjusted before the call.** Where the subset's images were already
+adjusted by a plain solve and the call is given their new poses beside the other
+images' old ones, as in the runs of the spread choice's measurement, the call
+itself hardly moves the subset, and there is little motion to carry by. 198 and
+175 images end not fitting there:
+
+| Draw | Pose | Rotation: median, 90%, 99%, worst | Within 1° | Within 5° | Centre: median, 90%, 99% |
+|---|---|---|---|---|---|
+| 0 | the first refinement's | 0.90°, 9.7°, 23°, 140° | 102 | 160 | 1.17, 102, 153 |
+| | carried | 1.66°, 3.5°, 4.8°, 4.9° | 30 | 198 | 1.83, 4.2, 8.1 |
+| | **as returned** | 0.81°, 2.3°, 4.8°, 4.9° | 122 | 198 | 0.98, 4.2, 8.1 |
+| 1 | the first refinement's | 0.88°, 14.9°, 78°, 165° | 95 | 135 | 0.52, 135, 1.3·10⁹ |
+| | carried | 2.21°, 3.0°, 3.8°, 5.1° | 11 | 173 | 0.67, 4.1, 8.8 |
+| | **as returned** | 0.80°, 2.0°, 3.8°, 5.1° | 105 | 173 | 0.50, 4.1, 8.8 |
+
+137 and 123 of them are given the first refinement's pose and 0 and 1 the
+second's.

@@ -26,6 +26,7 @@ mod crop;
 mod filter_3d;
 mod pictures;
 mod quality;
+mod view_direction;
 
 /// How many points the fixture holds.
 const POINTS: usize = 40;

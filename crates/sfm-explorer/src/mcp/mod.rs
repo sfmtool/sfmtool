@@ -1476,7 +1476,7 @@ pub(crate) enum Deferred {
     /// deferred calls: input commands run one after another, and the frame
     /// feeds their events to egui before its pass rather than reading
     /// anything after it.
-    Input(input::PendingInput),
+    Input(Box<input::PendingInput>),
 }
 
 /// A `set_image_detail_view` call waiting for the panel to draw the photograph
@@ -2600,7 +2600,7 @@ pub(crate) fn apply_with_window(
                     }
                 }
             }
-            Outcome::Deferred(Deferred::Input(input::PendingInput::new(command)))
+            Outcome::Deferred(Deferred::Input(Box::new(input::PendingInput::new(command))))
         }
     }
 }

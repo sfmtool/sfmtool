@@ -141,10 +141,11 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // refine_all_normals with masked_plane_normal stores what it measures.
         "patch_surfaces": node.edited().has_patch_surface(),
         // What the colour model holds: how many images are calibrated, how
-        // many cameras' responses are, and the held-out leftover of the last
-        // joint calibration, null where no image is. What calibrate_colour_model,
+        // many cameras' responses are, the held-out leftover of the last
+        // joint calibration, null where no image is, and how many points have
+        // a view-direction term. What calibrate_colour_model,
         // calibrate_uncalibrated_images and drop_colour_model change.
-        "colour_model": colour_model(recon),
+        "colour_model": colour_model(node),
         // The workspace's SIFT index of this node's images and the cluster
         // patches of its images, in the shape `get_bench` reports them:
         // the files a bench search reads are a fact about the reconstruction,
@@ -164,12 +165,22 @@ fn transform(transform: &sfmtool_core::Se3Transform) -> Value {
 
 /// A scene entry's `colour_model` block: `calibrated_images`, how many images
 /// the model holds as calibrated, `cameras_with_response`, how many cameras
-/// it holds a calibrated response for, and `held_out_leftover_stops_rgb`, the
+/// it holds a calibrated response for, `held_out_leftover_stops_rgb`, the
 /// last joint calibration's held-out leftover per channel in stops, `null`
 /// where the model holds no calibration record, which is exactly where no
-/// image is calibrated.
-fn colour_model(recon: &SfmrReconstruction) -> Value {
-    let model = recon.image_set.colour_model_in_step();
+/// image is calibrated, and `points_with_view_direction_term`, how many live
+/// points have a term.
+fn colour_model(node: &SceneNode) -> Value {
+    let model = node.recon().image_set.colour_model_in_step();
+    let edited = node.edited();
+    let has_term = |&index: &u32| {
+        (edited.point(index)).is_some_and(|point| point.view_direction_term().is_some())
+    };
+    let points_with_term = if edited.has_view_direction_terms() {
+        edited.live_indexes().filter(has_term).count()
+    } else {
+        0
+    };
     let calibrated = (model.model().images().iter())
         .filter(|record| record.calibrated)
         .count();
@@ -182,6 +193,7 @@ fn colour_model(recon: &SfmrReconstruction) -> Value {
         "held_out_leftover_stops_rgb": model
             .calibration()
             .map(|record| record.held_out_leftover_stops_rgb),
+        "points_with_view_direction_term": points_with_term,
     })
 }
 

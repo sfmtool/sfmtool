@@ -256,12 +256,16 @@ impl WorkspaceCache {
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> bool {
+        // A look in a workspace with no directory of cluster patches does not ask
+        // whether there are features to make them from.
+        let has_features = || images_without_features(recon).len() < recon.image_set.images.len();
         self.shared.options.build_missing
             && (needs_extraction(recon, &Progress::none())
-                || matches!(
-                    self.look_for_cluster_patches(recon, progress).found,
-                    Ok(Err(SiftIndexAbsent::NotBuilt))
-                ))
+                || has_features()
+                    && matches!(
+                        self.look_for_cluster_patches(recon, progress).found,
+                        Ok(Err(SiftIndexAbsent::NotBuilt))
+                    ))
     }
 
     /// The `.sift` files, the index and the cluster patches of `recon` that are not
