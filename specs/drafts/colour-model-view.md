@@ -1,14 +1,18 @@
-# The Colour Model Panel's Other Sections, and the Colour Model in Track View and the 3D View
+# The Colour Model Panel's Residuals Section, and the Colour Model in Track View and the 3D View
 
-**Status:** Draft. The panel, its Images and Cameras sections, the Scene tree's
-row, `get_colour_model` and `get_colour_records` are built and described in
-[gui/colour-model-panel.md](../gui/colour-model-panel.md). Nothing proposed
-here is built. The colour model, its calibration and its storage are, and so are
+**Status:** Draft. The panel, its Images, Cameras and Points sections, the Scene
+tree's row, `get_colour_model` and `get_colour_records` are built and described
+in [gui/colour-model-panel.md](../gui/colour-model-panel.md), and the size and
+the range of a point's view-direction term, as two Track Table columns and in
+`get_point`, in
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms)
+and [gui/track-table.md](../gui/track-table.md). Nothing proposed here is built.
+The colour model, its calibration and its storage are, and so are
 the *Colour Correction* boxes of Track View and of the 3D view's HUD.
 
 Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
-the panel shows the images' records and the cameras' curves only and links this
-draft. If built, it also changes
+the panel shows the images' records, the cameras' curves and the sizes of the
+points' terms only and links this draft. If built, it also changes
 [gui/track-view.md](../gui/track-view.md),
 [gui/track-table.md](../gui/track-table.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
@@ -27,10 +31,11 @@ and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
 SfM Explorer shows the images' and the cameras' parts of this in the Colour
-Model panel. A person cannot see which points carry a large view-direction term,
-or how one view of a point compares with what the model predicts for it.
+Model panel, with a histogram of the sizes of the points' terms. A person cannot
+see in which directions a point's term brightens it, or how one view of a point
+compares with what the model predicts for it.
 
-This draft proposes two more sections for that panel, three additions to
+This draft proposes one more section for that panel, three additions to
 Track View for the point it shows, and a display setting of the 3D view that
 brightens or darkens each patch by its view-direction term as the user orbits.
 
@@ -47,17 +52,16 @@ opening a file.
 
 ## The panel's layout
 
-Under the header and the *Images* and *Cameras* sections, the panel gains the
-sections *Points* and *Residuals*, in the one scrolling column, each of which can
-be collapsed (the numbers here and below are illustrations):
+Under the header and the *Images*, *Cameras* and *Points* sections, the panel
+gains the section *Residuals*, in the one scrolling column, which can be
+collapsed (the numbers here and below are illustrations):
 
 ```
 kerry_park · 48 of 48 images calibrated
 held-out leftover R 0.162, G 0.162, B 0.183 stops
 ▾ Images      (built)
 ▾ Cameras     (built)
-▾ Points      316 with a view-direction term · 64 without
-              [histogram: term size]                   [List in Track Table]
+▾ Points      (built)
 ▾ Residuals   [Compute Residuals]
 ```
 
@@ -65,46 +69,6 @@ With no image calibrated there is still no section. The histograms are those of
 the Images section
 ([colour-model-panel.md](../gui/colour-model-panel.md#the-histograms)), with its
 end bins for a population over 400 values.
-
-## Points
-
-A term is three coefficients `b = (b_u, b_v, b_n)`, in stops, along the unit
-vectors of the patch's `u` and `v` and along its outward normal. The patch is
-`b · d` stops brighter from the unit direction `d` than the light the term
-leaves
-([formats/sfmr-file-format.md](../formats/sfmr-file-format.md#the-view-direction-term)).
-The coefficients are first-order spherical-harmonic coefficients up to a
-constant factor; the interface says *view-direction term*, the
-[glossary](../GLOSSARY.md)'s word.
-
-**The size of a term** is the length of that vector,
-
-```
-size = √(b_u² + b_v² + b_n²)      stops
-```
-
-It is the largest value `b · d` takes over all directions, and it does not
-depend on which way the patch's `u` axis points. Two directions differ by at
-most twice the size.
-
-Beside it the panel uses the term's **range over the views**, the largest less
-the smallest `b · d_j` over the directions `d_j` of the point's calibrated
-views. A term can be large along a direction no photograph was taken from, and
-the range says how much of it the photographs show.
-
-The section has the count of points with a term and without, the count that
-have none because fewer than the stored `min_views` of their views are of
-calibrated images, and the histogram of the sizes. A note under it says that a
-point with few views has a small term partly because the fit draws its
-coefficients toward zero.
-
-- **Click** a bin selects one of its points through `AppState::click_point`,
-  and further clicks step through the bin in order of size.
-- **List in Track Table**, a control (G10), sets the Track Table's query to
-  the bin last clicked, or to all points with a term, sorted by size, and
-  raises that panel through `show_panel_beside`. The table is where many points
-  are listed, dimmed in the 3D view and selected, so this section has no list.
-- **Hover** a bin sets `hovered_point` to the point a click would select.
 
 ## The residual
 
@@ -315,12 +279,13 @@ so a term of 0.98 on each of the three axes has a size of 1.7. It could change
 a patch surface seen from behind by 3.4 stops, a factor of ten, and a flat
 square, which is seen only from in front, by 3.1, at a direction no photograph
 was taken from. The term says nothing of such directions. The clamp therefore
-holds the term within the values it takes over
-the point's own views, whose width is the term's *range over the views*
-([§ Points](#points)), as the vignetting curve is held past its covered radius.
-It is read from each point's data and has no constant to choose. It limits the
-brightness and not the direction: a direction far from every view can still
-give a value inside the range, which nothing has checked.
+holds the term within the values it takes over the point's own views, whose
+width is the term's *range over the views*
+([colour-model.md § The view-direction terms](../core/reconstruction/colour-model.md#the-view-direction-terms)),
+as the vignetting curve is held past its covered radius. It is read from each
+point's data and has no constant to choose. It limits the brightness and not the
+direction: a direction far from every view can still give a value inside the
+range, which nothing has checked.
 
 **Where nothing changes.** The gain is 1 for:
 
@@ -363,12 +328,13 @@ following:
 - **Per patch, six `f32`**: the three coefficients, `b · d_ref`, `lo` and `hi`,
   all zero where the gain is 1. They join `PatchInstance`, which is 64 bytes
   now, and add 24 bytes a patch, 2.4 MB at 100,000 patches. `d_ref` and the
-  `d_j` are computed on the CPU, by the rule of the calibration's
-  `direction_to_camera`
-  ([direction_term.rs](../../crates/sfmtool-core/src/reconstruction/inconsistent_colour/direction_term.rs)),
-  in one pass over the observations of the points with a term. The surfel
-  pipelines use 14 vertex attributes of wgpu's default limit of 16, and these
-  fill the two that are left (a `Float32x4` and a `Float32x2`).
+  `d_j` are computed on the CPU. `view_direction_term_values`
+  ([colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms))
+  gives the `b · d_j` by the calibration's own rule, one per observation, of
+  which `b · d_ref` is the reference observation's and `lo` and `hi` are the
+  smallest and the largest of a calibrated image, in one pass over the
+  observations of the points with a term. The surfel pipelines use 14 vertex
+  attributes of wgpu's default limit of 16, and these fill the two that are left (a `Float32x4` and a `Float32x2`).
 - **Per frame, one flag** in `PatchUniforms`: the box.
 
 The vertex stage computes the gain, after the node's transform, and passes it
@@ -468,18 +434,17 @@ same light.
 
 ## Track Table
 
-Three columns, hidden until chosen in the *Columns* menu:
+The columns of the view-direction term, *Dir. term* and *Dir. range*, are built
+([track-table.md](../gui/track-table.md)). One more, hidden until chosen in the
+*Columns* menu:
 
 | Heading | Column | Kind |
 |---|---|---|
-| Dir. term (stops) | `view_direction_term_size_stops` | stored: read straight off the coefficients |
-| Dir. range (stops) | `view_direction_term_range_stops` | computed, from the coefficients and the cameras' positions |
 | Max. colour res. (stops) | `max_colour_residual_level_stops` | the largest magnitude of the level residual over the point's views |
 
-A point with no term has no value in the first two, rather than 0, which is a
-term fitted at zero. All three sort largest first.
+It sorts largest first.
 
-The third differs from every column there is: `TrackTable::compute` takes the
+It differs from every column there is: `TrackTable::compute` takes the
 reconstruction alone, and this column needs the photographs. It is read from
 the residual cache. Until residuals are computed for the version, its cells
 read `…` and the line under the header says that *Compute Residuals* in the
@@ -492,16 +457,13 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 
 | Tool | Proposed |
 |---|---|
-| `get_scene` | `colour_model` gains `points_with_view_direction_term` |
-| `get_point` | `view_direction_term`: `null`, or its `coefficients_stops`, `size_stops` and `range_stops` |
 | `get_bench_track` | Per observation, `colour_residual`: `null`, or `level_stops`, `chroma_stops`, their uncertainties and `stops_rgb` |
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
-| `find_points` | The three columns. A query that names the residual column while the cache has none is refused with a sentence naming `get_colour_residuals` |
+| `find_points` | The residual's column. A query that names it while the cache has none is refused with a sentence naming `get_colour_residuals` |
 | `get_viewer_3d_display`, `set_viewer_3d_display` | `patch_view_direction`, a boolean: the 3D view's *View Direction* box |
 
-`get_colour_model` gains the histogram of the terms' sizes. Each bin, mark and
-box is a named widget, so `get_widgets` lists it and `click` presses it. The two
-Track View settings are read and set that way, as *Colour Correction* is.
+Each bin, mark and box is a named widget, so `get_widgets` lists it and `click`
+presses it. The two Track View settings are read and set that way, as *Colour Correction* is.
 
 ## Decisions
 
@@ -551,7 +513,7 @@ Each step is a pull request that is useful without the ones after it.
    `get_colour_records`. Built.
 2. The Cameras section. Built.
 3. The term's size and range as Track Table columns and in `get_point`, and the
-   Points section.
+   Points section. Built.
 4. The 3D view's *View Direction* box, with its HUD control and its
    `patch_view_direction` field. It takes the term's values over the views from
    step 3 and needs nothing else of the steps before it.

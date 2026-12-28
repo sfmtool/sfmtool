@@ -693,6 +693,7 @@ addressable. No arguments.
       "colour_model": {                   // what the colour model holds (calibrate_colour_model)
         "calibrated_images": 17,          //   the images it holds as calibrated
         "cameras_with_response": 0,       //   the cameras whose response it holds as calibrated
+        "points_with_view_direction_term": 0, //  the points that have a view-direction term
         "held_out_leftover_stops_rgb": [0.086, 0.075, 0.113]  // the last joint calibration's; null where none is
       },
       "index_files": {                   // the files a bench search of this node reads
@@ -948,6 +949,9 @@ looking at is the one at the cursor, and this block reports it.
                    "normal": [0.0, -0.8, 0.6],
                    "half_extent": [0.004, 0.004] }, // null with no patch frame
   "normal_confidence": 212,                         // null without the column
+  "view_direction_term": {                          // null for a point with none
+    "coefficients_stops": [0.12, -0.04, 0.3],       // along the patch's u, v and normal
+    "size_stops": 0.326, "range_stops": 0.11 },     // the range is null with no calibrated view
   "track": [ { "camera_image_index": 3, "name": "images/IMG_0042.jpg",
                "xy": [131.4, 208.9], "reproj_error": 0.44,
                // with the file's observation readings only; null where not
@@ -1224,7 +1228,12 @@ point, and the refusal says that rather than quoting a count.
       "exposure_offset_stops": { "mean": 0.0, "edges": [/* … */], "counts": [/* … */] },
       "channel_offset_r_stops": { /* … */ },
       "channel_offset_g_stops": { /* … */ },
-      "channel_offset_b_stops": { /* … */ } } } ] }
+      "channel_offset_b_stops": { /* … */ } } } ],
+  "points": {
+    "with_view_direction_term": 316, "without_view_direction_term": 64,
+    "with_too_few_calibrated_views": 12, // of those without; null where no min_views is stored
+    "histograms": {                      // null where no point has a term
+      "view_direction_term_size_stops": { "mean": 0.31, "edges": [/* … */], "counts": [/* … */] } } } }
 
 // get_colour_records { "reconstruction_label": "kerry_park", "limit": 1 }
 { "reconstruction_label": "kerry_park", "total": 48, "offset": 0,
@@ -1238,13 +1247,16 @@ point, and the refusal says that rather than quoting a count.
 
 The numbers above are illustrations. Both tools report what the Colour Model
 panel shows ([colour-model-panel.md](colour-model-panel.md)), from the same
-functions, `image_figures`, `camera_figures` and `connected_sets` in
+functions, `image_figures`, `camera_figures`, `connected_sets` and
+`point_figures` in
 [figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs), and
 read only what the reconstruction stores, no photograph.
 
-`get_colour_model`'s histograms are of one connected set each, since the
-exposure of one set relative to another is unknown. `edges` is one longer than
-`counts`. Over 400 images the first or last bin can be an end bin, which holds
+`get_colour_model`'s histograms of the images are of one connected set each,
+since the exposure of one set relative to another is unknown. That of the
+points' view-direction terms is of every point with a term, and `find_points`
+lists the points of a bin by `view_direction_term_size_stops`. `edges` is one
+longer than `counts`. Over 400 images, or points, the first or last bin can be an end bin, which holds
 every value past that end and runs to the step past the farthest one, so it can
 be wider than the others, though the panel draws it as wide as they are. With
 the identity model `calibration` is `null` and `connected_sets` is empty. A
@@ -1322,7 +1334,8 @@ cache and the operation it starts are in
   `max_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_elongation`, `max_ray_angle_deg`,
-  `max_viewing_angle_deg`, `condition_number` and `inverse_depth_z`, each
+  `max_viewing_angle_deg`, `condition_number`, `inverse_depth_z`,
+  `view_direction_term_size_stops` and `view_direction_term_range_stops`, each
   defined in [core/analysis/track-table.md](../core/analysis/track-table.md)
   § "The columns". The tool's description names them all, with a sentence on
   each column a reader could take for another: `back_facing_observations` is a
@@ -1360,7 +1373,8 @@ cache and the operation it starts are in
   `inverse_depth_z` and `0` for `max_ray_angle_deg`, as the core table defines
   them, a track no observation of which was measured has `null` for
   `min_zncc`, and a point with no patch frame has `null` for
-  `max_viewing_angle_deg` and `back_facing_observations`. JSON has no infinity either, so the `+∞` a point at infinity
+  `max_viewing_angle_deg` and `back_facing_observations`, and a point with no
+  view-direction term has `null` for its size and its range. JSON has no infinity either, so the `+∞` a point at infinity
   has for `centroid_distance` is sent as the string `"inf"`, which is a value,
   not "no value". A count and a byte (`track_length`, `repeat_observations`,
   `back_facing_observations`, `normal_confidence`) are integers. The positions are the `f64`

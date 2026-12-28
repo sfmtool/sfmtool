@@ -47,13 +47,14 @@ pub enum TrackTableColumn {
     MinBlurMatchedBitmapZncc, MaxZnccSelfSimilarityRadius,
     ReferenceZnccSelfSimilarityRadius, ReferenceZnccSelfSimilarityElongation,
     MaxRayAngleDeg, MaxViewingAngleDeg, ConditionNumber, InverseDepthZ,
+    ViewDirectionTermSizeStops, ViewDirectionTermRangeStops,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ColumnCost { Stored, Computed }
 
 impl TrackTableColumn {
-    pub const ALL: [TrackTableColumn; 19];
+    pub const ALL: [TrackTableColumn; 21];
     pub fn wire_name(self) -> &'static str;
     pub fn from_wire_name(name: &str) -> Option<Self>;
     pub fn cost(self) -> ColumnCost;
@@ -223,8 +224,8 @@ not computed again. The viewer's track table cache does this
 A column belongs to one of two **cost classes**. A **stored** column is read
 from data the reconstruction already holds, in O(1) or O(track length) per
 point. A **computed** column costs a triangulation, a pass over every pair of
-observations, a projection or a viewing angle of every observation, or a
-self-similarity reading of a patch bitmap, per point. The class decides only
+observations, a projection, a viewing angle or a view-direction term's value of
+every observation, or a self-similarity reading of a patch bitmap, per point. The class decides only
 where a caller runs the work; it makes no difference to what a column means.
 The class is the column's, not the reconstruction's: the two reference
 columns are computed though most of their values may come from a stored
@@ -250,6 +251,8 @@ work the table does.
 | `max_viewing_angle_deg` | computed | the most oblique view of the point's patch: the largest **viewing angle** over the track's observations, in degrees, as Track View's *Reference* column prints it (§ "The viewing angle") | defined: the angle to the bearing, the same from every camera | the reconstruction has no patch frames; no value for a point whose frame is zero |
 | `condition_number` | computed | condition number of the point's triangulation from those rays (`compute_point_diagnostics`) | no value | never |
 | `inverse_depth_z` | computed | inverse-depth z-score from the same triangulation, with per-ray angular noise `max(rms_error_px, 1) / f` | no value | never |
+| `view_direction_term_size_stops` | stored | the size of the point's view-direction term, the length of its three coefficients, in stops (`view_direction_term_size_stops`, [colour-model.md](../reconstruction/colour-model.md#the-view-direction-terms)). A term fitted at zero is `0` | no value | no point of the reconstruction has a term; no value for a point without one |
+| `view_direction_term_range_stops` | computed | the largest less the smallest value of that term over the point's views of calibrated images, in stops (`view_direction_term_range_stops`) | no value | as `view_direction_term_size_stops`; no value also for a point with no posed view of a calibrated image |
 
 A column that is **absent** for a whole reconstruction is reported by
 `TrackTableColumn::is_available`, and `compute` skips it rather than failing, so
@@ -480,8 +483,10 @@ that scripts and tests read exactly the numbers the viewer shows. It lives in
 
 The Rust tests in
 [track_table/tests.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests.rs)
-and
+,
 [track_table/tests/observation_quality.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/observation_quality.rs)
+and
+[track_table/tests/view_direction_terms.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/view_direction_terms.rs)
 build small reconstructions from the demo reconstruction and check each column
 against the stored data or the per-point function it is defined by: a point
 at infinity (no position or diagnostics, a distance of `+∞`, a ray angle of
@@ -502,7 +507,10 @@ circle), and a zero row having no value; the lower-bound flags from the
 stored rows and the bitmap reading, the elongation exact, a lower bound or
 with no value by its axes' flags, the largest radius flagged by any measured
 row's flag, and `merge` moving the flags with their column; and a sort and a bound on
-`back_facing_observations` putting the frameless points last. They check the query's inclusive bounds, NaN against a bound, a bound with
+`back_facing_observations` putting the frameless points last. The two columns of
+the view-direction term are checked against a size and a range worked out by
+hand for cameras placed by hand, with a term fitted at zero, a point with no
+term and one with no calibrated view. They check the query's inclusive bounds, NaN against a bound, a bound with
 neither end, `+∞` against a `min` and a finite `max`, `seen_in_image`, ties in
 both sort orders, `+∞` sorting as the largest value ahead of the no-value
 rows, no-value rows last in both orders and both refusals; that `merge`

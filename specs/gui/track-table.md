@@ -36,7 +36,8 @@ a point is triangulated (the largest ray angle, the condition number and the
 inverse-depth z), how well its worst observation fits (the largest
 reprojection error) and how good its patch is (the reference view's
 self-similarity radius and elongation, the largest viewing angle and the count
-of back-facing observations), and two picture columns: **Crop**, the point's reference
+of back-facing observations) and how far its brightness changes between its
+views by its view-direction term, and two picture columns: **Crop**, the point's reference
 photograph cut around its patch (§ "The Crop column"), and **Patch**, its patch
 bitmap (§ "The Patch column"). A box under the header applies the table's
 filter to the 3D Viewer, dimming or hiding the points it does not list
@@ -132,9 +133,11 @@ are still loading.
   | Viewing angle (°) | `max_viewing_angle_deg` | as Ray angle; `-` for a point with no patch frame |
   | Cond. | `condition_number` | three significant digits, at most three decimals, and from 10⁵ on in scientific notation (`1.23e7`); `-` for a point at infinity |
   | Inv. depth z | `inverse_depth_z` | as Cond.; `∞` where the depth uncertainty is 0; `-` for a point at infinity |
+  | Dir. term (stops) | `view_direction_term_size_stops` | three significant digits, at most three decimals; `0` for a term fitted at zero; `-` for a point with no term |
+  | Dir. range (stops) | `view_direction_term_range_stops` | as Dir. term; `-` also for a point with no view of a calibrated image |
 
   Back-facing obs., Max. error, the two Ref. columns, Ray angle, Viewing
-  angle, Cond. and Inv. depth z are the computed columns
+  angle, Cond., Inv. depth z and Dir. range are the computed columns
   ([core/analysis/track-table.md](../core/analysis/track-table.md) § "The
   columns"). Their hover texts say what makes a value bad and what a point at
   infinity holds: its sightings cast one ray, so its widest pair is 0°, and
@@ -163,6 +166,13 @@ are still loading.
   - *Viewing angle (°)*: the most oblique view of the patch, the angle between
     its normal and the direction to an observing camera as Track View's
     *Reference* column shows it, 0 facing and 90 edge on.
+  - *Dir. term (stops)*: the size of the point's view-direction term, the most
+    the colour model says its brightness can change with the direction it is
+    seen from, and that a point with few views has a small term partly because
+    the fit draws it toward zero.
+  - *Dir. range (stops)*: the largest less the smallest brightness the term
+    gives the point's views of calibrated images, which says how much of the
+    term the photographs show.
 
   **A lower bound** in the three self-similarity columns, a row the core
   table flags with `TrackTable::is_at_least`
@@ -231,8 +241,9 @@ are still loading.
   `max_error_px`, `condition_number`,
   `max_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_radius`,
-  `reference_zncc_self_similarity_elongation` and
-  `max_viewing_angle_deg` descending, `track_length`,
+  `reference_zncc_self_similarity_elongation`,
+  `max_viewing_angle_deg`, `view_direction_term_size_stops` and
+  `view_direction_term_range_stops` descending, `track_length`,
   `max_ray_angle_deg`, `inverse_depth_z`, `min_zncc`,
   `min_blur_matched_bitmap_zncc` and `normal_confidence` ascending. The inverse-depth z is the depth over its
   uncertainty, and a small one is a point that cannot be told from one at
@@ -851,6 +862,15 @@ closed or behind another tab is the one it shows. A set opens a closed panel.
 The bounds a set writes go into the boxes as a person would type them, so the
 panel shows them and parses them as it does any other.
 
+**Another panel's control can leave a query the same way.** *List in Track
+Table* in the Colour Model panel
+([colour-model-panel.md](colour-model-panel.md#gestures)) calls
+`PublishedQuery::list_largest`, which bounds one column and sorts by it, the
+largest first. So that the rows are all the points asked for, it clears every
+other bound and turns *Seen in selected image* off. It shows the column it
+bounds, and leaves the other columns and *Filter the 3D view* as they are. Like
+the panel's own boxes and headings, it writes no Action Log row for the query.
+
 ## Computing the columns
 
 The panel reads the **track table cache** that `find_points` reads: one core
@@ -1100,6 +1120,14 @@ readings:
 - each defect count shows itself by its own defects, unticking one leaves the
   other showing itself, and an unticked Back-facing obs. is no longer computed
   for the panel.
+
+[track_table_panel/tests/view_direction.rs](../../crates/sfm-explorer/src/track_table_panel/tests/view_direction.rs)
+runs *Dir. term* and *Dir. range* over the demo reconstruction with terms on
+three points: neither is shown by default, neither is offered where no point
+has a term, and the first click on each sorts the largest first; a point with
+no term shows `-` and sorts last in both orders, where one whose term is zero
+shows `0`; and `list_largest` replaces the bounds and the order, turns *Seen in
+selected image* off, shows its column and leaves the others.
 
 The MCP tests hold that a `find_points` call ordered by `max_ray_angle_deg`
 answers in the frame from the column the panel's job computed, and that a
