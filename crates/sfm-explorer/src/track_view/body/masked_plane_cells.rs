@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The masked-plane cells drawn over a row's tile and its hover view: what
+//! The masked-plane cells drawn in a row's *Heights* cell and its hover view: what
 //! the last *Masked Plane Normal* of a bench track read of the square around
 //! its patch, each cell at the place that row's photograph shows it.
 //!
@@ -18,18 +18,6 @@ use sfmtool_core::SfmrReconstruction;
 
 use crate::bench::masked_plane_states::MaskedPlaneCells;
 use crate::patch_pictures::marks::CONTEXT_FACTOR;
-
-/// The *Masked Plane Cells* box's label.
-pub(super) const CELLS_LABEL: &str = "Masked Plane Cells";
-
-/// The *Masked Plane Cells* box's hover text.
-pub(super) const CELLS_HOVER: &str = "Draw the cells the last Masked Plane Normal of this \
-     track read, over each row's tile and its hover view, where that row's photograph shows \
-     them: a disc is a member cell, on the plane, and a square a cell off the plane, each red \
-     above the plane and blue below it; a cross is a cell no one height fits, and a ring a \
-     cell with too little texture or baseline to measure. The larger marks are the cells of \
-     the patch's own square. Shown until the patch is moved or turned again, and on a row \
-     until its keypoint moves";
 
 /// A mark's radius as a share of the distance between neighbouring cells:
 /// for a cell of the patch's own square, and for a cell of the rest of the
@@ -75,7 +63,8 @@ pub(super) struct CellMark {
     /// The cell, row-major on the fit's grid.
     pub(super) cell: usize,
     /// Where it is drawn, as a share of the hover view's picture from its
-    /// top-left corner; the row's tile is the middle [`CONTEXT_FACTOR`]th.
+    /// top-left corner; the row's *Heights* cell, as its tile, is the middle
+    /// [`CONTEXT_FACTOR`]th.
     pub(super) at: [f32; 2],
     pub(super) kind: MarkKind,
     /// The colour of a member's disc and of an off cell's square, by the
@@ -165,9 +154,9 @@ pub(super) fn row_marks(
 
 impl RowMarks {
     /// Draw the marks with `painter`, which clips them, over the hover
-    /// view's picture laid on `picture`. The tile passes the rectangle its
-    /// hover view's picture would cover around it
-    /// ([`tile_picture_rect`]) and a painter clipped to the tile.
+    /// view's picture laid on `picture`. The *Heights* cell passes the
+    /// rectangle its hover view's picture would cover around it
+    /// ([`tile_picture_rect`]) and a painter clipped to the cell.
     pub(super) fn paint(&self, painter: &egui::Painter, picture: egui::Rect) {
         let step = self.step * picture.width();
         let dark = egui::Color32::from_black_alpha(200);
@@ -214,7 +203,7 @@ impl RowMarks {
         }
     }
 
-    /// The bullet a tile's hover view adds for the cells: what the marks
+    /// The bullet the *Heights* cell's hover view adds for the cells: what the marks
     /// are, the height their colours are full at, and how many cells this
     /// view matched.
     pub(super) fn caption(&self) -> String {

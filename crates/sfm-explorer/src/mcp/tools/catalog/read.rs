@@ -1023,7 +1023,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           stage_data.patch_surface, the patch surface a commit writes as \
                           {status, included_texels}, null where it writes none), \
                           masked_plane_cells, the cells of the track's last masked_plane_normal \
-                          that Track View draws over its rows, as {cells_per_side, height_scale, \
+                          that Track View draws in its rows' Heights column, as \
+                          {cells_per_side, height_scale, \
                           observations: [{observation, camera_image, matched_cells}]} with one \
                           entry per row that draws cells, null where it draws none, the point \
                           it came from, the thresholds, the observations selected in Track \

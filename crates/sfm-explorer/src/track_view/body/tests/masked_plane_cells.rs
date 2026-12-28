@@ -1,20 +1,19 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests for the masked-plane cells Track View draws over a row's tile and
-//! its hover view: the marks built headless from hand-made cells, and the
-//! box and the rows' marks in whole frames after a *Masked Plane Normal* on
-//! the demo scene.
+//! Tests for the masked-plane cells Track View draws in a row's *Heights*
+//! cell and its hover view: the marks built headless from hand-made cells,
+//! and the column, the rows' marks and the hover views in whole frames after
+//! a *Masked Plane Normal* on the demo scene.
 
 use std::sync::Arc;
 
 use sfmtool_core::bench::{EditableTrack, MaskedPlaneCellClass, MaskedPlaneState};
 
-use super::super::masked_plane_cells::{
-    row_marks, tile_picture_rect, CellMark, MarkKind, CELLS_LABEL,
-};
+use super::super::masked_plane_cells::{row_marks, tile_picture_rect, CellMark, MarkKind};
+use super::super::table::{ColumnLayout, HEIGHTS_HEADING, TILE_SIZE};
 use super::super::{BodyMode, TrackBody};
-use super::run_frame;
+use super::{at_pointer, painted, row_y, run_frame};
 use crate::bench::geometry::PatchEdit;
 use crate::bench::masked_plane_states::{CellRow, MaskedPlaneCells};
 use crate::normal_step::NormalStep;
@@ -171,9 +170,9 @@ fn a_rows_marks_follow_its_photograph_positions_and_carry_class_and_height() {
     assert!(row_marks(recon, &track, observation, None, &moved).is_none());
 }
 
-/// The picture a tile's marks are laid on is the tile widened three times
-/// about its centre, so the middle of the picture is the middle of the tile
-/// and the tile's edges are a third and two thirds of the way across it.
+/// The picture a *Heights* cell's marks are laid on is the cell widened three
+/// times about its centre, so the middle of the picture is the middle of the
+/// cell and the cell's edges are a third and two thirds of the way across it.
 #[test]
 fn a_tiles_marks_are_laid_on_its_hover_views_picture() {
     let tile = egui::Rect::from_min_size(egui::pos2(100.0, 40.0), egui::vec2(64.0, 64.0));
@@ -185,47 +184,85 @@ fn a_tiles_marks_are_laid_on_its_hover_views_picture() {
     assert_eq!(at(2.0 / 3.0), tile.max.x);
 }
 
-/// The labels of the check boxes one frame of `panel` drew.
-fn boxes(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState) -> Vec<String> {
-    let output = ctx.run_ui(super::input(Vec::new()), |ui| {
-        panel.show(ui, state);
-    });
-    output
-        .platform_output
-        .accesskit_update
-        .expect("AccessKit is on")
-        .nodes
+/// Whether one frame of `panel` painted the *Heights* heading.
+fn heights_heading(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState) -> bool {
+    painted(panel, ctx, state, Vec::new())
         .iter()
-        .filter(|(_, node)| node.role() == egui::accesskit::Role::CheckBox)
-        .filter_map(|(_, node)| node.label().map(str::to_string))
+        .any(|text| text == HEIGHTS_HEADING)
+}
+
+/// How many cells each row drew in its *Heights* cell on the last frame, by
+/// observation.
+fn heights_drawn(panel: &TrackBody, rows: usize) -> Vec<Option<usize>> {
+    (0..rows)
+        .map(|observation| {
+            panel
+                .rows()
+                .iter()
+                .find(|row| row.observation == observation)
+                .unwrap_or_else(|| panic!("row {observation} was not drawn"))
+                .heights
+        })
         .collect()
 }
 
-/// After a *Masked Plane Normal* on the demo scene's ground point, the
-/// focused track's header draws the *Masked Plane Cells* box and every row
-/// of a view of the fit builds its marks: each at the distance from the
+/// The bullets of the tooltip shown with the pointer at rest on `at`: the
+/// strings the panel painted that open with a bullet.
+fn hover_bullets(
+    panel: &mut TrackBody,
+    ctx: &egui::Context,
+    state: &AppState,
+    at: egui::Pos2,
+) -> Vec<String> {
+    at_pointer(panel, ctx, state, at, false);
+    // egui shows a tooltip once the pointer has come to rest, so a few
+    // frames with no movement in them.
+    for _ in 0..12 {
+        run_frame(panel, ctx, state);
+    }
+    painted(panel, ctx, state, Vec::new())
+        .into_iter()
+        .filter(|text| text.starts_with('\u{2022}'))
+        .collect()
+}
+
+/// Edited mode draws the *Heights* column beside *Patch* whether or not the
+/// track has cells, and before any step every row's cell is empty. After a
+/// *Masked Plane Normal* on the demo scene's ground point every row of a
+/// view of the fit draws its marks there: each at the distance from the
 /// middle of its hover view's picture that its cell lies from the middle of
 /// the read square, as the reference's positions are the cells' centres
-/// projected. Clearing the box builds none, a row whose keypoint has moved
-/// builds none, Viewed mode draws no box and builds none, and after another
-/// step turns the patch the box is gone.
-/// Before the step there is no box.
+/// projected. Hovering a row's *Heights* cell shows the tile's hover view
+/// with the cells' bullet, and hovering its *Patch* tile shows that view
+/// without it. Viewed mode draws no *Heights* column and builds no marks, a
+/// row whose keypoint has moved draws an empty cell with no hover view, and
+/// after another step turns the patch every row's cell is empty again.
 #[test]
-fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() {
+fn the_rows_draw_the_cells_a_masked_plane_normal_left_in_the_heights_column() {
     let (mut state, id, label, _) = crate::bench::tests::scene_bench_with_turned_normal(
         crate::bench::tests::scene_ground_point(),
         15.0,
     );
     let mut panel = TrackBody::new();
     let ctx = egui::Context::default();
-    ctx.enable_accesskit();
+    // A tooltip waits out `tooltip_delay` before it shows, which a headless
+    // frame has no wall clock to pass.
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+    });
     run_frame(&mut panel, &ctx, &state);
+    let rows = state
+        .bench_track(id, &label)
+        .expect("on the bench")
+        .observations
+        .len();
+    assert_eq!(rows, 4);
     assert!(
-        !boxes(&mut panel, &ctx, &state)
-            .iter()
-            .any(|b| b == CELLS_LABEL),
-        "the box is drawn before any step left cells"
+        heights_heading(&mut panel, &ctx, &state),
+        "no Heights heading before any step left cells"
     );
+    assert_eq!(heights_drawn(&panel, rows), vec![None; rows]);
     assert!(panel.cell_marks.is_empty());
 
     state
@@ -234,23 +271,24 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() 
     state.finish_background_tasks();
     run_frame(&mut panel, &ctx, &state);
     assert!(
-        boxes(&mut panel, &ctx, &state)
-            .iter()
-            .any(|b| b == CELLS_LABEL),
-        "no box after the step"
+        heights_heading(&mut panel, &ctx, &state),
+        "no Heights heading after the step"
     );
     let track = Arc::clone(state.bench_track(id, &label).expect("on the bench"));
     let cells = state
         .masked_plane_states
         .cells_for_track(id, &label, &track)
         .expect("the step left cells");
-    let rows = track.observations.len();
-    assert_eq!(rows, 4);
-    for observation in 0..rows {
+    for (observation, &drawn) in heights_drawn(&panel, rows).iter().enumerate() {
         let marks = panel
             .cell_marks(observation)
             .unwrap_or_else(|| panic!("row {observation} built no marks"));
         assert!(!marks.marks.is_empty(), "row {observation} draws no cell");
+        assert_eq!(
+            drawn,
+            Some(marks.marks.len()),
+            "row {observation} did not draw its marks in its Heights cell"
+        );
     }
     // The reference's row: each cell at its own distance from the middle.
     let reference = (0..rows)
@@ -281,32 +319,62 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() 
     assert!(marks.marks.iter().any(|mark| mark.in_patch));
     assert!(marks.marks.iter().any(|mark| !mark.in_patch));
 
-    // Cleared, no row builds marks.
-    panel.show_cells = false;
-    panel.cell_marks.clear();
-    run_frame(&mut panel, &ctx, &state);
-    assert!(
-        panel.cell_marks.is_empty(),
-        "marks were built with the box clear"
+    // Hovering a row's Heights cell shows the tile's hover view with the
+    // cells' bullet; hovering its Patch tile shows that view without it.
+    let cols = ColumnLayout::new(BodyMode::Edited);
+    let hovered = 0;
+    let y = row_y(
+        &mut panel,
+        &ctx,
+        &state,
+        track.observations[hovered].image as usize,
     );
-    panel.show_cells = true;
+    // Inside the cell: its column's left edge plus half a tile, and far
+    // enough below the top of the row to be within the tile's height.
+    let in_cell = |x: f32| egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
+    let heights_x = cols.heights_x().expect("Edited mode has a Heights column");
+    let over_heights = hover_bullets(&mut panel, &ctx, &state, in_cell(heights_x));
+    let caption = panel.cell_marks(hovered).expect("built above").caption();
+    assert!(
+        over_heights.contains(&caption),
+        "the Heights cell's hover view has no bullet for the cells: {over_heights:?}"
+    );
+    assert!(
+        over_heights
+            .iter()
+            .any(|t| t.starts_with("\u{2022} Box: the patch")),
+        "the Heights cell's hover view is not the tile's: {over_heights:?}"
+    );
+    let over_patch = hover_bullets(&mut panel, &ctx, &state, in_cell(cols.tile_x()));
+    assert!(
+        over_patch
+            .iter()
+            .any(|t| t.starts_with("\u{2022} Box: the patch")),
+        "no hover view over the Patch tile: {over_patch:?}"
+    );
+    assert!(
+        !over_patch.iter().any(|t| t.contains("Cells:")),
+        "the Patch tile's hover view has a bullet for the cells: {over_patch:?}"
+    );
 
     // Viewed mode draws none: with the item no longer focused the panel
     // shows the point it was read from, whose observations sit at the
-    // keypoints the views were read at, with no box and no marks.
+    // keypoints the views were read at, with no Heights column and no marks.
     state.unfocus_bench_item();
     state.refresh_viewed_track();
     let viewed = run_frame(&mut panel, &ctx, &state);
     assert_eq!(viewed.mode, Some(BodyMode::Viewed), "test setup");
     assert!(
-        !boxes(&mut panel, &ctx, &state)
-            .iter()
-            .any(|b| b == CELLS_LABEL),
-        "the box is drawn in Viewed mode"
+        !heights_heading(&mut panel, &ctx, &state),
+        "the Heights heading is drawn in Viewed mode"
     );
     assert!(
         panel.cell_marks.is_empty(),
         "marks were built in Viewed mode"
+    );
+    assert!(
+        panel.rows().iter().all(|row| row.heights.is_none()),
+        "a row drew cells in Viewed mode"
     );
     state
         .focus_bench_item(id, &label)
@@ -315,7 +383,8 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() 
     let edited = run_frame(&mut panel, &ctx, &state);
     assert_eq!(edited.mode, Some(BodyMode::Edited), "test setup");
 
-    // One sighting moved: its row draws no cells, the others still do.
+    // One sighting moved: its row draws no cells and has no hover view on
+    // its Heights cell, the others still draw theirs.
     let moved = 1;
     let [x, y] = track.observations[moved].site().expect("a keypoint");
     state
@@ -329,25 +398,47 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() 
         )
         .expect("a sighting on the photograph");
     run_frame(&mut panel, &ctx, &state);
-    for observation in 0..rows {
+    for (observation, &drawn) in heights_drawn(&panel, rows).iter().enumerate() {
         assert_eq!(
             panel.cell_marks(observation).is_some(),
             observation != moved,
             "row {observation} after observation {moved} moved"
         );
+        assert_eq!(
+            drawn.is_some(),
+            observation != moved,
+            "row {observation}'s Heights cell after observation {moved} moved"
+        );
     }
+    let y = row_y(
+        &mut panel,
+        &ctx,
+        &state,
+        track.observations[moved].image as usize,
+    );
+    let over_empty = hover_bullets(
+        &mut panel,
+        &ctx,
+        &state,
+        egui::pos2(heights_x + TILE_SIZE / 2.0 + 8.0, y + 20.0),
+    );
+    assert_eq!(
+        over_empty,
+        Vec::<String>::new(),
+        "an empty Heights cell has a hover view"
+    );
 
-    // Another step turns the patch: nothing to draw, and no box.
+    // Another step turns the patch: the column stays and every cell is
+    // empty.
     state
         .start_bench_normal(id, &label, NormalStep::grown_plane())
         .expect("a framed finite track");
     state.finish_background_tasks();
     run_frame(&mut panel, &ctx, &state);
     assert!(
-        !boxes(&mut panel, &ctx, &state)
-            .iter()
-            .any(|b| b == CELLS_LABEL),
-        "the box is drawn after the patch was turned again"
+        heights_heading(&mut panel, &ctx, &state),
+        "no Heights heading after the patch was turned again"
     );
     assert!((0..rows).all(|observation| panel.cell_marks(observation).is_none()));
+    assert_eq!(heights_drawn(&panel, rows), vec![None; rows]);
 }

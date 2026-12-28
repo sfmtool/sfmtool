@@ -195,7 +195,7 @@ fn drawn_pictures_equal_the_whole_pyramids(state: &AppState, id: ReconId, label:
             .map(|&image| row_y(&mut finder, &ctx, state, image))
             .collect()
     };
-    let layout = ColumnLayout::new();
+    let layout = ColumnLayout::new(super::super::BodyMode::Edited);
     for panel_pool in [true, false] {
         let mut panel = TrackBody::new();
         if !panel_pool {
@@ -342,7 +342,7 @@ fn a_photograph_that_cannot_be_read_draws_the_cells_error_state() {
     assert_eq!(unreadable, 2, "{texts:?}");
 
     let y = row_y(&mut panel, &ctx, &state, image);
-    let layout = ColumnLayout::new();
+    let layout = ColumnLayout::new(super::super::BodyMode::Edited);
     let said = super::super::table::read_failure_text(&why);
     for x in [layout.tile_x(), layout.crop_x()] {
         let at = egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
@@ -646,7 +646,7 @@ fn a_hover_view_whose_tiles_are_not_there_says_it_is_loading() {
     let y = row_y(&mut panel, &ctx, &state, image);
     assert!(panel.tiles[&0].is_some() && panel.crops[&0].is_some());
     state.photographs.forget(&path);
-    let layout = ColumnLayout::new();
+    let layout = ColumnLayout::new(super::super::BodyMode::Edited);
     let loading = super::super::table::HOVER_LOADING.to_string();
     for x in [layout.tile_x(), layout.crop_x()] {
         let at = egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
@@ -716,7 +716,7 @@ fn out_of_core_bench(
 /// the header turns while the track is evaluated. The table starts 8
 /// points in from the panel's left edge.
 fn spinners(output: &egui::FullOutput, rows_from: f32) -> [usize; 2] {
-    let layout = ColumnLayout::new();
+    let layout = ColumnLayout::new(super::super::BodyMode::Edited);
     let spinners = crate::test_support::output_spinner_rects(output);
     [layout.tile_x(), layout.crop_x()].map(|x| {
         let left = x + 8.0;
@@ -786,7 +786,7 @@ fn rows_whose_photographs_wait_for_their_mipmaps_draw_a_spinner_and_ask_for_no_t
         assert_eq!(waiting, paths, "{budget}: each queued once");
 
         let at = egui::pos2(
-            ColumnLayout::new().tile_x() + TILE_SIZE / 2.0 + 8.0,
+            ColumnLayout::new(super::super::BodyMode::Edited).tile_x() + TILE_SIZE / 2.0 + 8.0,
             y + 20.0,
         );
         let mut texts = Vec::new();
