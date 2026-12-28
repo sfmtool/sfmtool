@@ -2540,7 +2540,7 @@ fn the_column_headings_are_drawn_outside_the_scrolling_rows() {
     // above that viewport is one that cannot scroll out of it. The name cell
     // is the row text furthest from any widget, so it is the one asked.
     let name = find("image_000.jpg");
-    for (_, heading, _) in super::table::ColumnLayout::new().headers(super::BodyMode::Edited) {
+    for (_, heading, _) in super::table::ColumnLayout::new(super::BodyMode::Edited).headers() {
         let painted = find(heading);
         assert!(
             painted.clip != name.clip,
@@ -2559,7 +2559,7 @@ fn the_column_headings_are_drawn_outside_the_scrolling_rows() {
 /// its two numbers are.
 #[test]
 fn every_heading_carries_hover_text() {
-    for (_, heading, tip) in super::table::ColumnLayout::new().headers(super::BodyMode::Edited) {
+    for (_, heading, tip) in super::table::ColumnLayout::new(super::BodyMode::Edited).headers() {
         assert!(!tip.is_empty(), "the {heading:?} heading has no hover text");
     }
     let tip = super::table::ZNCC_TIP;
@@ -3445,7 +3445,7 @@ fn a_self_similarity_cell_marks_its_major_axis() {
 /// bar judges them.
 #[test]
 fn the_self_similarity_heading_says_what_it_shows() {
-    let headings = super::table::ColumnLayout::new().headers(super::BodyMode::Edited);
+    let headings = super::table::ColumnLayout::new(super::BodyMode::Edited).headers();
     assert!(headings
         .iter()
         .any(|&(_, heading, _)| heading == "Self-similarity"));
@@ -3462,7 +3462,7 @@ const NARROW: egui::Vec2 = egui::vec2(600.0, 900.0);
 
 /// How far from the panel's left edge the pointer is put over the rows to
 /// scroll or drag them: in the *ZNCC* column, clear of every control.
-const OVER_THE_ROWS_X: f32 = 260.0;
+const OVER_THE_ROWS_X: f32 = 312.0;
 
 /// What the tests watch move: the self-similarity heading, the
 /// self-similarity box's unit, the first row's self-similarity cell and the
@@ -3647,7 +3647,7 @@ fn a_left_drag_off_the_controls_moves_the_table() {
 /// the table where it is.
 #[test]
 fn a_left_drag_begun_on_a_switch_does_not_move_the_table() {
-    let keep = super::table::ColumnLayout::new().keep_x();
+    let keep = super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x();
     let on_a_switch = egui::pos2(keep + 16.0, over_the_rows().y);
     let (before, after) = drag_the_table(egui::PointerButton::Primary, on_a_switch);
     assert_eq!(before.heading, after.heading, "the switch's drag scrolled");
@@ -3836,7 +3836,7 @@ fn clicking_the_keep_switch_turns_a_kept_row_out() {
     assert_eq!(panel.rows()[1].verdict, Verdict::In);
     let y = row_y(&mut panel, &ctx, &state, 1);
     // Left of the switch itself, still in its cell.
-    let x = super::table::ColumnLayout::new().keep_x() + 1.0;
+    let x = super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x() + 1.0;
     let response = at_pointer(&mut panel, &ctx, &state, egui::pos2(x, y + 8.0), true);
     assert_eq!(response.set_verdict, Some((1, Verdict::Out)));
     assert_eq!(
@@ -3857,7 +3857,7 @@ fn a_pinned_row_offers_to_unpin_from_the_switch_and_from_the_row() {
     assert!(panel.rows()[0].pinned);
 
     let y = row_y(&mut panel, &ctx, &state, 0);
-    let switch = super::table::ColumnLayout::new().keep_x() + 12.0;
+    let switch = super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x() + 12.0;
     for x in [switch, 400.0] {
         let at = egui::pos2(x, y + 8.0);
         open_row_menu(&mut panel, &ctx, &state, at);
@@ -3935,7 +3935,10 @@ fn the_pin_pins_a_verdict_and_unpins_a_pinned_one() {
         .expect("observation 1 exists");
     run_frame(&mut panel, &ctx, &state);
     let y = row_y(&mut panel, &ctx, &state, 1);
-    let pin = egui::pos2(super::table::ColumnLayout::new().keep_x() + 52.0, y + 8.0);
+    let pin = egui::pos2(
+        super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x() + 52.0,
+        y + 8.0,
+    );
     let response = at_pointer(&mut panel, &ctx, &state, pin, true);
     assert_eq!(response.set_verdict, Some((1, Verdict::In)));
     assert_eq!(
@@ -3955,11 +3958,8 @@ fn the_pin_pins_a_verdict_and_unpins_a_pinned_one() {
 /// the name whole. Hovering the image's index shows the same name.
 #[test]
 fn hovering_a_name_shows_it_whole() {
-    let cols = super::table::ColumnLayout::new();
-    for (column, x) in [
-        ("Name", cols.name_x(super::BodyMode::Edited)),
-        ("Img", cols.image_x()),
-    ] {
+    let cols = super::table::ColumnLayout::new(super::BodyMode::Edited);
+    for (column, x) in [("Name", cols.name_x()), ("Img", cols.image_x())] {
         let (state, id, _, mut panel, ctx) = on_the_bench();
         // A tooltip waits out `tooltip_delay` before it shows, which a
         // headless frame has no wall clock to pass.
@@ -4252,7 +4252,8 @@ fn hovering_a_tile_shows_it_in_context_and_keeps_the_row() {
     let y = row_y(&mut panel, &ctx, &state, 1);
     // Inside the tile: the tile column's left edge plus half a tile, and far
     // enough below the top of the row to be within the tile's height.
-    let x = super::table::ColumnLayout::new().tile_x() + super::table::TILE_SIZE / 2.0;
+    let x = super::table::ColumnLayout::new(super::BodyMode::Edited).tile_x()
+        + super::table::TILE_SIZE / 2.0;
     let at = egui::pos2(x + 8.0, y + 20.0);
     let response = at_pointer(&mut panel, &ctx, &state, at, false);
     assert_eq!(response.hovered_image, Some(1), "the row lost its hover");
@@ -4570,11 +4571,12 @@ fn a_row_that_clears_every_bar_but_loses_its_image_says_so() {
 }
 
 /// The image's index stands at the table's left edge under *Img*, the crop
-/// after it under *Crop*, the patch tile after that under *Patch*, and the
-/// *Keep* column after them, none of them overlapping.
+/// after it under *Crop*, the patch tile after that under *Patch*, the
+/// masked-plane cells beside it under *Heights*, and the *Keep* column after
+/// them, none of them overlapping.
 #[test]
 fn the_crop_and_patch_columns_come_first_under_their_headings() {
-    let cols = super::table::ColumnLayout::new();
+    let cols = super::table::ColumnLayout::new(super::BodyMode::Edited);
     let size = super::table::TILE_SIZE;
     assert_eq!(cols.image_x(), 0.0);
     assert!(cols.crop_x() > cols.image_x(), "the crop overlaps Img");
@@ -4582,18 +4584,24 @@ fn the_crop_and_patch_columns_come_first_under_their_headings() {
         cols.tile_x() >= cols.crop_x() + size,
         "the patch overlaps the crop"
     );
+    let heights = cols.heights_x().expect("Edited mode has a Heights column");
     assert!(
-        cols.keep_x() >= cols.tile_x() + size,
-        "the Keep column overlaps the patch"
+        heights >= cols.tile_x() + size,
+        "the Heights column overlaps the patch"
     );
-    let headers = cols.headers(super::BodyMode::Edited);
-    let firsts: Vec<(f32, &str)> = headers[..4].iter().map(|&(x, h, _)| (x, h)).collect();
+    assert!(
+        cols.keep_x() >= heights + size,
+        "the Keep column overlaps the Heights column"
+    );
+    let headers = cols.headers();
+    let firsts: Vec<(f32, &str)> = headers[..5].iter().map(|&(x, h, _)| (x, h)).collect();
     assert_eq!(
         firsts,
         vec![
             (cols.image_x(), "Img"),
             (cols.crop_x(), "Crop"),
             (cols.tile_x(), "Patch"),
+            (heights, "Heights"),
             (cols.keep_x(), "Keep"),
         ]
     );
@@ -4616,6 +4624,43 @@ fn the_headings_are_as_large_as_the_cells() {
     assert_eq!(height("Name"), height("image_000.jpg"));
 }
 
+/// Each heading's word ends before the next heading's begins, so the
+/// heading of a column one tile wide, such as *Heights*, does not run into
+/// its neighbour's.
+#[test]
+fn no_heading_runs_into_the_next() {
+    let (state, _id, _label, mut panel, ctx) = on_the_bench();
+    let painted = crate::test_support::painted_text_rects(&ctx, input(Vec::new()), |ui| {
+        panel.show(ui, &state);
+    });
+    // The headings are the texts on the *Keep* heading's line.
+    let line = painted
+        .iter()
+        .find(|painted| painted.text == "Keep")
+        .expect("the Keep heading was painted")
+        .rect
+        .center()
+        .y;
+    let rect = |text: &str| {
+        painted
+            .iter()
+            .find(|painted| painted.text == text && (painted.rect.center().y - line).abs() < 1.0)
+            .unwrap_or_else(|| panic!("the {text:?} heading was not painted"))
+            .rect
+    };
+    let headings = super::table::ColumnLayout::new(super::BodyMode::Edited).headers();
+    assert!(headings.iter().any(|&(_, heading, _)| heading == "Heights"));
+    for pair in headings.windows(2) {
+        let (one, next) = (pair[0].1, pair[1].1);
+        assert!(
+            rect(one).max.x <= rect(next).min.x,
+            "the {one:?} heading runs into {next:?}: {:?} and {:?}",
+            rect(one),
+            rect(next)
+        );
+    }
+}
+
 /// Where the *Keep* heading's pin is drawn: over the rows' pin column, on the
 /// heading's line.
 fn heading_pin_pos(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState) -> egui::Pos2 {
@@ -4627,7 +4672,7 @@ fn heading_pin_pos(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState)
     .expect("the Keep heading was painted")
     .rect;
     egui::pos2(
-        super::table::ColumnLayout::new().keep_x() + 52.0,
+        super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x() + 52.0,
         keep.center().y,
     )
 }
@@ -4820,7 +4865,10 @@ fn the_row_menu_unpins_every_pinned_row_of_a_selection() {
     rows.sort_unstable();
     assert_eq!(rows, vec![0, 2], "the pinned rows of the selection");
 
-    let switch = egui::pos2(super::table::ColumnLayout::new().keep_x() + 12.0, y + 8.0);
+    let switch = egui::pos2(
+        super::table::ColumnLayout::new(super::BodyMode::Edited).keep_x() + 12.0,
+        y + 8.0,
+    );
     open_row_menu(&mut panel, &ctx, &state, switch);
     let entry = menu_entry_pos(&mut panel, &ctx, &state, super::table::UNPIN_LABEL);
     let response = at_pointer(&mut panel, &ctx, &state, entry, true);
@@ -5137,7 +5185,8 @@ fn hovering_a_crop_shows_it_in_context_and_keeps_the_row() {
         style.interaction.tooltip_grace_time = 0.0;
     });
     let y = row_y(&mut panel, &ctx, &state, 1);
-    let x = super::table::ColumnLayout::new().crop_x() + super::table::TILE_SIZE / 2.0;
+    let x = super::table::ColumnLayout::new(super::BodyMode::Edited).crop_x()
+        + super::table::TILE_SIZE / 2.0;
     let at = egui::pos2(x + 8.0, y + 20.0);
     let response = at_pointer(&mut panel, &ctx, &state, at, false);
     assert_eq!(response.hovered_image, Some(1), "the row lost its hover");
@@ -5693,11 +5742,11 @@ fn a_row_with_no_reading_sorts_last_both_ways_and_ties_go_by_image() {
 #[test]
 fn the_sortable_headings_are_the_ones_with_readings() {
     use super::table::SortColumn;
-    for (_, heading, _) in super::table::ColumnLayout::new().headers(super::BodyMode::Edited) {
+    for (_, heading, _) in super::table::ColumnLayout::new(super::BodyMode::Edited).headers() {
         let sortable = SortColumn::of_heading(heading).is_some();
         assert_eq!(
             sortable,
-            !matches!(heading, "Crop" | "Patch" | "From"),
+            !matches!(heading, "Crop" | "Patch" | "Heights" | "From"),
             "{heading:?}"
         );
     }
@@ -5727,8 +5776,8 @@ fn a_sortable_heading_is_named_after_the_text_it_shows() {
         .filter_map(|(_, node)| node.label()?.strip_prefix("Sort by ").map(str::to_string))
         .collect();
     named.sort_unstable();
-    let mut sortable: Vec<String> = super::table::ColumnLayout::new()
-        .headers(super::BodyMode::Edited)
+    let mut sortable: Vec<String> = super::table::ColumnLayout::new(super::BodyMode::Edited)
+        .headers()
         .into_iter()
         .map(|(_, heading, _)| heading)
         .filter(|heading| SortColumn::of_heading(heading).is_some())

@@ -5793,8 +5793,8 @@ fn a_commit_of_a_measured_surface_writes_the_bitmap_rendered_through_it() {
     assert_eq!(bitmap_of(&state, point).0, bitmap);
 }
 
-/// `get_bench_track`'s `masked_plane_cells` is what Track View's *Masked
-/// Plane Cells* box draws: null before a `masked_plane_normal` has run on the
+/// `get_bench_track`'s `masked_plane_cells` is what Track View's *Heights*
+/// column draws: null before a `masked_plane_normal` has run on the
 /// track, then the grid, the height the colours are full at and one entry
 /// per row that draws cells, with how many cells its view matched. A row
 /// whose sighting is moved leaves the list, and the block is null again once

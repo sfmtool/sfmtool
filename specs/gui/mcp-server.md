@@ -7019,12 +7019,12 @@ after the track was put on the bench), where a commit writes none
 ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) § "The
 patch surface").
 
-**`masked_plane_cells` says what Track View's *Masked Plane Cells* box
+**`masked_plane_cells` says what Track View's *Heights* column
 draws for the track**, beside `stage_data` and not in it, since it is session
 state kept beside the track and no part of what a commit writes
 ([track-view.md](track-view.md) § "The masked-plane cells"). It is `null`
-where the box draws nothing: no `masked_plane_normal` has run on the track in
-the session, or the track no longer has the patch frame the last one left it
+where the column's cells are all empty: no `masked_plane_normal` has run on
+the track in the session, or the track no longer has the patch frame the last one left it
 at. Otherwise it is `{"cells_per_side": 35, "height_scale": 0.012,
 "observations": [{"observation": 0, "camera_image": 3, "matched_cells":
 1201}, …]}`: the cells along one side of the square the step read, the height
@@ -7033,8 +7033,8 @@ of the plane, and the rows that draw cells, each with how many of the cells
 its view matched. A row is left out where the fit has no positions for its
 image, and where its keypoint has moved since the step read it. An agent reads
 it to know that a `screenshot` of `track_view` shows the cells and on which
-rows; the box itself is the check box named `Masked Plane Cells` in
-`get_widgets`, ticked when the viewer starts.
+rows. The column has no widget in `get_widgets`: its heading orders nothing,
+so it is no button.
 
 **`stage_data.reference_observation` is the reference in use**, the row the
 track's stored bitmap is rendered from, and `stage_data.has_bitmap` says whether

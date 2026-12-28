@@ -5,8 +5,9 @@
 //! verdict cell each row carries.
 //!
 //! The image's index comes first, at the table's left edge, then the crop of
-//! the photograph around the patch's outline, the rendered patch tile and the
-//! verdict cell. After them come the stage's own photometric numbers, the ZNCC
+//! the photograph around the patch's outline, the rendered patch tile, in
+//! Edited mode the masked-plane cells under *Heights*, and the verdict cell.
+//! After them come the stage's own photometric numbers, the ZNCC
 //! and then the self-similarity, whose column opens with its surface plot;
 //! then the reprojection error, the shift, the zoom the tile gives the
 //! photograph at its centre, what the reference-view rule decided about the
@@ -34,7 +35,7 @@
 //! are ordered by carries a triangle pointing up for increasing and down for
 //! decreasing. A row with no reading in the column sorts after every row with
 //! one, either way, and rows that tie stay in increasing order of image.
-//! *Crop*, *Patch* and *From* order nothing.
+//! *Crop*, *Patch*, *Heights* and *From* order nothing.
 //!
 //! A cell with two readings, the whole patch's and its middle's, prints them
 //! on two lines, each with its unit and its name (`93% whole` over `89% mid`),
@@ -172,6 +173,10 @@ pub(crate) struct RowSummary {
     /// Whether the row drew a rendered tile, rather than the empty frame that
     /// stands in when there is nothing to render.
     pub(crate) tile: bool,
+    /// How many masked-plane cells the row drew in its *Heights* cell;
+    /// `None` for a row that drew the empty frame there, and in Viewed mode,
+    /// which has no such column.
+    pub(crate) heights: Option<usize>,
     /// How the tile was coloured: as rendered, in the reference photograph's
     /// colours, as rendered on the reference's own row, or as rendered and
     /// marked not calibrated (*Colour Correction*).
@@ -189,11 +194,18 @@ pub(crate) struct RowSummary {
     pub(crate) zncc_hover: Option<ZnccHoverText>,
 }
 
-/// Fixed column x-offsets, relative to the left edge of the table.
+/// Fixed column x-offsets in one mode, relative to the left edge of the
+/// table. The two modes differ by the columns only Edited mode draws:
+/// *Heights*, after which every later column stands one tile cell further
+/// right, and *From*.
 pub(super) struct ColumnLayout {
+    mode: BodyMode,
     image: f32,
     crop: f32,
     tile: f32,
+    /// The *Heights* column, which Edited mode alone draws: the cells are
+    /// kept for a bench track.
+    heights: Option<f32>,
     keep: f32,
     zncc: f32,
     zncc_grid: f32,
@@ -209,12 +221,13 @@ pub(super) struct ColumnLayout {
 }
 
 impl ColumnLayout {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(mode: BodyMode) -> Self {
         let image = 0.0;
         // Room for the *Img* heading and the sort triangle after it.
         let crop = image + 44.0;
         let tile = crop + TILE_SIZE + 4.0;
-        let keep = tile + TILE_SIZE + 8.0;
+        let heights = (mode == BodyMode::Edited).then_some(tile + TILE_SIZE + 4.0);
+        let keep = heights.unwrap_or(tile) + TILE_SIZE + 8.0;
         let zncc = keep + KEEP_WIDTH + 6.0;
         // Room for `100% whole`, then the ZNCC grid.
         let zncc_grid = zncc + 72.0;
@@ -237,9 +250,11 @@ impl ColumnLayout {
         // it is given room for one and elided to it.
         let from = status + 270.0;
         Self {
+            mode,
             image,
             crop,
             tile,
+            heights,
             keep,
             zncc,
             zncc_grid,
@@ -255,17 +270,17 @@ impl ColumnLayout {
         }
     }
 
-    /// The table's width in `mode`, to the end of *Name*. What the table
-    /// scrolls sideways over when the panel is narrower.
-    pub(super) fn width(&self, mode: BodyMode) -> f32 {
-        self.name_x(mode) + NAME_WIDTH
+    /// The table's width, to the end of *Name*. What the table scrolls
+    /// sideways over when the panel is narrower.
+    pub(super) fn width(&self) -> f32 {
+        self.name_x() + NAME_WIDTH
     }
 
-    /// The *Name* column's offset from the table's left edge in `mode`. It is
-    /// the last column, after *From* in Edited mode and after *Status* in
-    /// Viewed mode, which draws no *From*.
-    pub(super) fn name_x(&self, mode: BodyMode) -> f32 {
-        match mode {
+    /// The *Name* column's offset from the table's left edge. It is the last
+    /// column, after *From* in Edited mode and after *Status* in Viewed
+    /// mode, which draws no *From*.
+    pub(super) fn name_x(&self) -> f32 {
+        match self.mode {
             BodyMode::Edited => self.from + FROM_WIDTH,
             BodyMode::Viewed => self.from,
         }
@@ -283,6 +298,13 @@ impl ColumnLayout {
         self.tile
     }
 
+    /// The *Heights* column's offset from the table's left edge; `None` in
+    /// Viewed mode, which draws none.
+    #[cfg(test)]
+    pub(super) fn heights_x(&self) -> Option<f32> {
+        self.heights
+    }
+
     /// The crop column's offset from the table's left edge.
     #[cfg(test)]
     pub(super) fn crop_x(&self) -> f32 {
@@ -295,11 +317,12 @@ impl ColumnLayout {
         self.keep
     }
 
-    /// The header's cells for `mode`, each at the offset its column is drawn
-    /// at, with the hover text that says what the column holds: *Keep* and
-    /// *From* in Edited mode, *Verdict* in *Keep*'s place and no *From* in
-    /// Viewed mode.
-    pub(super) fn headers(&self, mode: BodyMode) -> Vec<(f32, &'static str, &'static str)> {
+    /// The header's cells, each at the offset its column is drawn at, with
+    /// the hover text that says what the column holds: *Heights*, *Keep* and
+    /// *From* in Edited mode, *Verdict* in *Keep*'s place and no *Heights*
+    /// or *From* in Viewed mode.
+    pub(super) fn headers(&self) -> Vec<(f32, &'static str, &'static str)> {
+        let mode = self.mode;
         let verdict = match mode {
             BodyMode::Edited => (self.keep, "Keep", KEEP_TIP),
             BodyMode::Viewed => (self.keep, "Verdict", VERDICT_TIP),
@@ -312,6 +335,11 @@ impl ColumnLayout {
             ),
             (self.crop, "Crop", CROP_TIP),
             (self.tile, "Patch", PATCH_TIP),
+        ];
+        if let Some(heights) = self.heights {
+            headers.push((heights, HEIGHTS_HEADING, HEIGHTS_TIP));
+        }
+        headers.extend([
             verdict,
             (self.zncc, "ZNCC", ZNCC_TIP),
             (
@@ -324,11 +352,11 @@ impl ColumnLayout {
             (self.zoom, "Zoom", ZOOM_TIP.as_str()),
             (self.reference, "Reference", REFERENCE_TIP),
             (self.status, "Status", STATUS_TIP),
-        ];
+        ]);
         if mode == BodyMode::Edited {
             headers.push((self.from, "From", FROM_TIP));
         }
-        headers.push((self.name_x(mode), "Name", "The image's file name."));
+        headers.push((self.name_x(), "Name", "The image's file name."));
         headers
     }
 }
@@ -366,7 +394,8 @@ pub(crate) enum SortColumn {
 
 impl SortColumn {
     /// The column the heading `heading` orders the rows by, or `None` for
-    /// one that orders nothing: *Crop* and *Patch*, which are pictures, and
+    /// one that orders nothing: *Crop*, *Patch* and *Heights*, which are
+    /// pictures, and
     /// *From*.
     pub(super) fn of_heading(heading: &str) -> Option<Self> {
         Some(match heading {
@@ -609,6 +638,22 @@ pub(super) const PATCH_TIP: &str = "The patch as this photograph sees it, warped
     and self-similarity numbers are read from.\n\n\
     Hover a patch to see it in three times its width of the photograph, with a dot where the \
     observation sits and a ring where the track's point projects.";
+
+/// The *Heights* heading's text.
+pub(super) const HEIGHTS_HEADING: &str = "Heights";
+
+/// The *Heights* heading's hover text.
+pub(super) const HEIGHTS_TIP: &str = "The cells the last Masked Plane Normal of this track \
+    read, each where this photograph shows it, over the same square as the patch beside it: \
+    a disc is a member cell, on the plane, and a square a cell off the plane, each coloured \
+    by its height off the plane, red above it and blue below it; a cross is a cell no one \
+    height fits, and a ring a cell with too little texture or baseline to measure.\n\n\
+    A row is empty until Masked Plane Normal has run on the track, once the patch is moved \
+    or turned again, once the row's keypoint moves, and where the step did not read the \
+    row's image.\n\n\
+    Hover the cells to see them over three times the patch's width of the photograph, the \
+    whole square the step read at its default settings, where the larger marks are the \
+    cells of the patch's own square.";
 
 /// The ZNCC heading's hover text, in one constant so the tests aim at the text
 /// shown.
@@ -1160,9 +1205,9 @@ impl TrackBody {
         bars_hover: BoxHover<'_>,
         response: &mut TrackBodyResponse,
     ) -> BoxesMoved {
-        let cols = ColumnLayout::new();
         let stage = track.stage_kind();
         let mode = self.mode().unwrap_or(BodyMode::Viewed);
+        let cols = ColumnLayout::new(mode);
         let hovered = state
             .hovered_image
             .filter(|i| i.recon == id)
@@ -1188,7 +1233,7 @@ impl TrackBody {
         let header_band = reserve_band(ui, header_height(ui));
         let bars_band = reserve_band(ui, threshold_row_height(ui));
         let (header_rect, bars_rect) = (header_band.rect, bars_band.rect);
-        let width = cols.width(mode);
+        let width = cols.width();
 
         // Both ways: the table is wider than a narrow dock cell, and the
         // controls above it fit the cell's width rather than the table's. A
@@ -1648,6 +1693,64 @@ impl TrackBody {
         hover
     }
 
+    /// The hover view of observation `observation`'s tile, under the
+    /// photograph's name `name`: the picture in the colours `colour` says
+    /// the tile is drawn in, with the row's masked-plane cells over it where
+    /// `cells` gives them, or, where there is no picture, why. The *Patch*
+    /// tile's hover passes no cells and the *Heights* cell's passes the
+    /// row's.
+    #[allow(clippy::too_many_arguments)]
+    fn tile_hover(
+        &mut self,
+        ui: &mut egui::Ui,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+        observation: usize,
+        state: &AppState,
+        name: &str,
+        colour: TileColour,
+        cells: Option<&super::masked_plane_cells::RowMarks>,
+    ) {
+        ui.label(egui::RichText::new(name).strong());
+        let drawn = match colour {
+            TileColour::Corrected => self
+                .correction_reference(recon, track)
+                .and_then(|reference| super::row_correction(recon, track, observation, reference))
+                .and_then(|correction| {
+                    self.ensure_corrected_context(
+                        ui.ctx(),
+                        recon,
+                        track,
+                        observation,
+                        state,
+                        &correction,
+                    )
+                }),
+            TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
+                self.ensure_context(ui.ctx(), recon, track, observation, state)
+            }
+        };
+        match drawn {
+            Some(drawn) => drawn.show(ui, cells),
+            // Asked about in the arm, not in a guard, which would borrow the
+            // panel while the answer does.
+            None => {
+                if self.building_mipmap(observation) {
+                    crate::patch_pictures::show_building_mipmap(ui);
+                } else {
+                    ui.label(match self.read_failure(observation) {
+                        Some(why) => read_failure_text(why),
+                        // Not drawn yet: its photograph tiles are loading.
+                        None if !self.context_asked(observation, colour) => {
+                            HOVER_LOADING.to_string()
+                        }
+                        None => "Nothing around this patch could be rendered.".to_string(),
+                    });
+                }
+            }
+        }
+    }
+
     /// One observation: its painting, its verdict control, its tile and its
     /// cells. `shown` is every row's observation in the order they are drawn,
     /// which a Shift-click's range runs along (G12).
@@ -1694,7 +1797,7 @@ impl TrackBody {
         // As wide as the table, or the panel when it is wider, so the scroll
         // area knows how far there is to scroll sideways.
         let available = ui.available_rect_before_wrap();
-        let width = available.width().max(cols.width(mode));
+        let width = available.width().max(cols.width());
         let rect = egui::Rect::from_min_size(available.min, egui::vec2(width, ROW_HEIGHT));
         let row_response = ui.allocate_rect(rect, egui::Sense::click());
 
@@ -1811,7 +1914,6 @@ impl TrackBody {
             egui::vec2(TILE_SIZE, TILE_SIZE),
         );
         let (tile, colour) = self.ensure_shown_tile(ui.ctx(), recon, track, observation, state);
-        let fit_cells = self.ensure_cell_marks(recon, track, observation);
         match tile {
             Some(texture) => {
                 ui.painter().image(
@@ -1830,17 +1932,6 @@ impl TrackBody {
                         tile_rect,
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                         egui::Color32::WHITE,
-                    );
-                }
-                // The masked-plane cells this view matched, where the bench
-                // track has them and *Masked Plane Cells* is ticked, each
-                // where this photograph shows it. The tile is the middle of
-                // its hover view's picture, which the places are stated in,
-                // and the marks are clipped to the tile.
-                if let Some(fit_cells) = &fit_cells {
-                    fit_cells.paint(
-                        &ui.painter_at(tile_rect),
-                        super::masked_plane_cells::tile_picture_rect(tile_rect),
                     );
                 }
                 if colour == TileColour::NotCalibrated {
@@ -1865,56 +1956,60 @@ impl TrackBody {
                 egui::Sense::hover(),
             )
             .on_hover_ui(|ui| {
-                ui.label(egui::RichText::new(&name).strong());
-                let drawn = match colour {
-                    TileColour::Corrected => self
-                        .correction_reference(recon, track)
-                        .and_then(|reference| {
-                            super::row_correction(recon, track, observation, reference)
-                        })
-                        .and_then(|correction| {
-                            self.ensure_corrected_context(
-                                ui.ctx(),
-                                recon,
-                                track,
-                                observation,
-                                state,
-                                &correction,
-                            )
-                        }),
-                    TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
-                        self.ensure_context(ui.ctx(), recon, track, observation, state)
-                    }
-                };
-                match drawn {
-                    Some(drawn) => drawn.show(ui, fit_cells.as_deref()),
-                    // Asked about in the arm, not in a guard, which would
-                    // borrow the panel while the answer does.
-                    None => {
-                        if self.building_mipmap(observation) {
-                            crate::patch_pictures::show_building_mipmap(ui);
-                        } else {
-                            ui.label(match self.read_failure(observation) {
-                                Some(why) => read_failure_text(why),
-                                // Not drawn yet: its photograph tiles are loading.
-                                None if !self.context_asked(observation, colour) => {
-                                    HOVER_LOADING.to_string()
-                                }
-                                None => "Nothing around this patch could be rendered.".to_string(),
-                            });
-                        }
-                    }
-                }
+                self.tile_hover(ui, recon, track, observation, state, &name, colour, None);
                 if let Some(caption) = self.visibility_caption(row.image) {
                     ui.label(caption);
-                }
-                if let Some(fit_cells) = &fit_cells {
-                    ui.label(fit_cells.caption());
                 }
                 if let Some(caption) = colour.caption() {
                     ui.label(caption);
                 }
             });
+        }
+
+        // The masked-plane cells this view matched, in Edited mode's
+        // *Heights* column, on a plain ground: each where this photograph
+        // shows it. The cell is the patch's own square, as the tile beside it
+        // is, the middle of the hover view's picture the places are stated
+        // in, and the marks are clipped to it. A row with no cells draws the
+        // empty frame, so the columns beside it do not shift.
+        let fit_cells = self.ensure_cell_marks(recon, track, observation);
+        if let Some(heights) = cols.heights {
+            let heights_rect = egui::Rect::from_min_size(
+                egui::pos2(x0 + heights, cy - TILE_SIZE / 2.0),
+                egui::vec2(TILE_SIZE, TILE_SIZE),
+            );
+            ui.painter()
+                .rect_filled(heights_rect, 2.0, ui.visuals().faint_bg_color);
+            if let Some(fit_cells) = &fit_cells {
+                fit_cells.paint(
+                    &ui.painter_at(heights_rect),
+                    super::masked_plane_cells::tile_picture_rect(heights_rect),
+                );
+                // Hovering the cells shows them over the tile's hover view,
+                // the whole square the step read at its default settings. A
+                // hover sense takes no click, so a click is still the row's.
+                ui.interact(
+                    heights_rect,
+                    ui.scope_id().with(("track_view_heights", observation)),
+                    egui::Sense::hover(),
+                )
+                .on_hover_ui(|ui| {
+                    self.tile_hover(
+                        ui,
+                        recon,
+                        track,
+                        observation,
+                        state,
+                        &name,
+                        colour,
+                        Some(fit_cells),
+                    );
+                    ui.label(fit_cells.caption());
+                    if let Some(caption) = colour.caption() {
+                        ui.label(caption);
+                    }
+                });
+            }
         }
 
         // The crop: the photograph around the patch's outline as it lands
@@ -1994,7 +2089,7 @@ impl TrackBody {
             );
         };
         text(cols.image, &format!("{}", row.image), text_color);
-        let name_x = cols.name_x(mode);
+        let name_x = cols.name_x();
         let shown = crate::elide::middle(&name, NAME_WIDTH - 8.0, |value| {
             ui.ctx().fonts_mut(|fonts| {
                 fonts
@@ -2267,6 +2362,7 @@ impl TrackBody {
             checks,
             grids,
             tile: tile.is_some(),
+            heights: fit_cells.as_ref().map(|cells| cells.marks.len()),
             tile_colour: colour,
             crop: cropped,
             self_similarity_plot: plotted,
@@ -2585,7 +2681,7 @@ fn draw_header(
     busy: Option<&str>,
 ) -> HeaderClicks {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let headers = cols.headers(mode);
+    let headers = cols.headers();
     let mut clicks = HeaderClicks::default();
     for (k, &(x, label, tip)) in headers.iter().enumerate() {
         // The heading's region runs to where the next one starts, so the
