@@ -132,6 +132,12 @@ pub(crate) enum QueueRule {
     /// deleted while it waits builds them in the fast queue, and one whose files
     /// another task has built meanwhile is quick in the slow one.
     SlowToBuildClusterPatches,
+    /// The same by the SIFT index and the features it is made from, for a step that
+    /// reads no cluster patches.
+    SlowToBuildSiftIndex,
+    /// The same by both, for a step that reads the SIFT index and the cluster
+    /// patches: either can be there without the other.
+    SlowToBuildIndexFiles,
 }
 
 /// One of the two queues a background task runs from.
@@ -140,15 +146,15 @@ pub(crate) enum QueueRule {
 /// (`specs/gui/background-tasks.md` § "Two queues"). The slow queue holds the
 /// operations whose cost grows with the whole reconstruction and that use
 /// every core: the whole-reconstruction edits, Build SIFT files, Build index
-/// files and a Resect Image that builds files first. The fast queue holds opening
-/// files, the other bench steps, the other runs of Resect Image and the quiet
-/// tasks.
+/// files, and a Resect Image or a bench step that builds files first. The fast
+/// queue holds opening files, the other runs of Resect Image and of the bench
+/// steps, and the quiet tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Queue {
-    /// The whole-reconstruction edits, Build SIFT files, Build index files and a
-    /// Resect Image that builds files first.
+    /// The whole-reconstruction edits, Build SIFT files, Build index files, and a
+    /// Resect Image or a bench step that builds files first.
     Slow,
-    /// Opening files, the other bench steps, the other runs of Resect Image and
+    /// Opening files, the other runs of Resect Image and of the bench steps, and
     /// the quiet tasks.
     Fast,
 }
@@ -783,7 +789,8 @@ impl Operation {
     /// (`specs/core/bench/editable-track.md` § "Searching the SIFT
     /// index").
     ///
-    /// Cancellable in front of the forest query and between the candidates it
+    /// Cancellable in the builds of the `.sift` files and the index that are
+    /// missing, in front of the forest query and between the candidates it
     /// found. The query itself is one call into the forest and runs to its end
     /// once entered, so a cancel lands either before it or after it -- which is
     /// still the difference between a step that stops and a button that does
@@ -792,7 +799,7 @@ impl Operation {
         name: "Search descriptors",
         cancellable: true,
         kind: Kind::Bench,
-        queue: QueueRule::Fast,
+        queue: QueueRule::SlowToBuildSiftIndex,
         locks: true,
         quiet: false,
     };
@@ -859,8 +866,8 @@ impl Operation {
     /// cascade, then put on the node's bench and committed
     /// ([`crate::bench::track_at_pixel`]).
     ///
-    /// Cancellable on either side of the decode and of the reads of the
-    /// keypoints and the cluster patches, and inside the cascade, which polls
+    /// Cancellable in the builds of the index files that are missing, on either
+    /// side of the decode, and inside the cascade, which polls
     /// the flag in front of each member and hands back
     /// `TrackAtPixelError::Cancelled`. A member once entered runs to its end,
     /// so a cancel lands between two of them. A cancelled run puts nothing on
@@ -869,7 +876,7 @@ impl Operation {
         name: "Create track at pixel",
         cancellable: true,
         kind: Kind::Bench,
-        queue: QueueRule::Fast,
+        queue: QueueRule::SlowToBuildIndexFiles,
         locks: true,
         quiet: false,
     };
@@ -878,8 +885,8 @@ impl Operation {
     /// node's bench and the new ones committed, as one version
     /// ([`crate::bench::nearby_tracks`]).
     ///
-    /// Cancellable on either side of the decode and of the reads of the
-    /// `.sift` files and the cluster patches, and inside the search, which
+    /// Cancellable in the builds of the index files that are missing, on either
+    /// side of the decode and of the reads of the `.sift` files, and inside the search, which
     /// polls the flag between its sources, in the far-field sweep and in
     /// front of building the tracks, and hands back
     /// `NearbyTracksError::Cancelled`. A cancelled run puts nothing on the
@@ -892,7 +899,7 @@ impl Operation {
         name: "Find nearby tracks",
         cancellable: true,
         kind: Kind::Bench,
-        queue: QueueRule::Fast,
+        queue: QueueRule::SlowToBuildIndexFiles,
         locks: true,
         quiet: false,
     };
@@ -1849,26 +1856,31 @@ impl AppState {
     }
 
     /// The queue a task of `operation` on `node` runs from, by the workspace's
-    /// files as they are now. For [`QueueRule::SlowToBuildClusterPatches`] that
-    /// looks for the cluster patches of the version at the node's cursor, on the
-    /// threads of [`on_look_threads`], and costs one stat for each image and each
+    /// files as they are now. For a rule that goes by the index files that looks
+    /// for those of the version at the node's cursor, on the threads of
+    /// [`on_look_threads`], and costs a few stats for each image and one for each
     /// file; the metadata of a `.sift` file is read where it has changed.
     fn queue_of(&self, operation: Operation, node: Option<ReconId>) -> Queue {
-        match operation.queue {
-            QueueRule::Slow => Queue::Slow,
-            QueueRule::Fast => Queue::Fast,
-            QueueRule::SlowToBuildClusterPatches => {
-                let Some(node) = node.and_then(|id| self.node(id)) else {
-                    return Queue::Fast;
-                };
-                let recon = &node.history.current().base;
-                let cache = self.workspace_cache(&recon.workspace_dir);
-                let none = Progress::none();
-                match on_look_threads(|| cache.would_build_cluster_patches(recon, &none)) {
-                    true => Queue::Slow,
-                    false => Queue::Fast,
-                }
-            }
+        let (index, patches) = match operation.queue {
+            QueueRule::Slow => return Queue::Slow,
+            QueueRule::Fast => return Queue::Fast,
+            QueueRule::SlowToBuildSiftIndex => (true, false),
+            QueueRule::SlowToBuildClusterPatches => (false, true),
+            QueueRule::SlowToBuildIndexFiles => (true, true),
+        };
+        let Some(node) = node.and_then(|id| self.node(id)) else {
+            return Queue::Fast;
+        };
+        let recon = &node.history.current().base;
+        let cache = self.workspace_cache(&recon.workspace_dir);
+        let none = Progress::none();
+        let builds = on_look_threads(|| {
+            index && cache.would_build_sift_index(recon, &none)
+                || patches && cache.would_build_cluster_patches(recon, &none)
+        });
+        match builds {
+            true => Queue::Slow,
+            false => Queue::Fast,
         }
     }
 

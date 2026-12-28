@@ -2884,9 +2884,9 @@ In Edited mode only:
   the track stage where a search of each photograph finds the patch,
   with `search (N)` in *From*; it is a row gesture because what a search searches
   from is one sighting's patch. With no index of the node's images in the workspace
-  the entry is the remedy instead, *Build Index Files* or *Rebuild Index
-  Files*, which starts the build of the node's index files and runs no search
-  ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above it
+  the search builds one first. The menu then also has, below it, *Build Index Files* or
+  *Rebuild Index Files*, which starts the build of the node's index files and runs no search
+  ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above that
   stands *Build SIFT Files* (*Switch SIFT Extraction to sfmtool and Build SIFT
   Files* on a node whose `.sfmr` records another feature tool), with the same
   label, gate and behaviour as in the Scene tree, so a build greyed because no
@@ -2899,7 +2899,7 @@ In Edited mode only:
   carries a measured one
   ([`../core/bench/editable-track.md`](../core/bench/editable-track.md) §
   "Searching by geometry"); it is absent at the cluster stage, which has no
-  geometry to project, and needs no index. Both searches run as cancellable
+  geometry to project, and reads no index. Both searches run as cancellable
   background tasks, push one version labelled by their report sentence and write
   one `Bench` row.
 - **Accept walk**, in the same menu on a track-stage row the last fit kept at
@@ -3494,8 +3494,8 @@ texels, so their geometry is checked without reading pixels off the screen.
 - **A second tile beside the first**, the cluster template and each member warped
   onto it side by side, and **the remaining searches**, both proposed in
   [`../drafts/sfm-explorer-track-editing.md`](../drafts/sfm-explorer-track-editing.md).
-- **Keeping the SIFT index in step with the workspace.** *Build* is asked for;
-  the viewer does not watch the `.sift` files.
+- **Keeping the SIFT index in step with the workspace.** An index is built when a step
+  reads it or a person asks for it; the viewer does not watch the `.sift` files.
 - **Editing the patch by hand in this panel.** The hand edits that move it are
   the two bench layers' handles and the wire's patch tools
   ([`bench.md`](bench.md) § "The wire").

@@ -9,31 +9,29 @@
 //! run on a worker through the background machinery. What this module adds is
 //! what the viewer owns around it:
 //!
-//! - **the sources**: the node's index files, as its workspace has them, so a
-//!   member whose file is missing refuses and names what it lacked;
+//! - **the sources**: the node's index files, which the workspace's cache builds
+//!   where they are missing ([`crate::index_files::IndexFilesRequest`]), so a
+//!   member refuses for want of its file only where that could not be built;
 //! - **the landing**: the track put on the bench as the focused item (one bench
 //!   version), and then committed by [`AppState::commit_bench_track`], the step
 //!   Track View's *Commit* button takes (one edit version), so an Undo takes
 //!   back the point first and leaves the track on the bench;
 //! - **the refusal**: one failed Action Log row in one sentence, the last
 //!   member's stage and reason, with every member's refusal among the row's
-//!   detail lines and the index files named when they were missing.
+//!   detail lines, and why an index file was missing when one was.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use sfmtool_core::bench::{
-    build_track_at_pixel, BenchItem, ClusterSeed, EditableTrack, MatchesClusters, MemberRefusal,
-    StageRecord, TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelReport, TrackAtPixelSources,
+    build_track_at_pixel, BenchItem, ClusterSeed, EditableTrack, MemberRefusal, StageRecord,
+    TrackAtPixelError, TrackAtPixelOptions, TrackAtPixelReport, TrackAtPixelSources,
 };
-use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::{version_step_text, Actor, Kind};
 use crate::background::{Finished, Job, Operation};
-use crate::cluster_patches::ClusterPatchesHandle;
+use crate::index_files::IndexFiles;
 use crate::scene::{ImageRef, ReconId};
-use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
 use crate::state::AppState;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -85,8 +83,8 @@ pub(crate) struct TrackAtPixelRun {
     /// The label the caller named for the track, before the collision
     /// suffix, or `None` to mint one from the image stem and the pixel.
     pub(crate) label: Option<String>,
-    /// What the node's index files lacked when the run started, or `None` when
-    /// both were current.
+    /// Which index files the run went without and why ([`IndexFiles::note`]), or
+    /// `None` when it had both.
     pub(crate) index_note: Option<String>,
     /// The track and how it was built, or every member's refusal in order.
     pub(crate) result: Result<(EditableTrack, TrackAtPixelReport), Vec<MemberRefusal>>,
@@ -147,9 +145,9 @@ impl AppState {
     ///
     /// What greys the Image Detail entry with its hover text and what the step
     /// and the wire refuse with, so the three say one thing. The index files
-    /// are not asked about: two of the cascade's four members read neither
-    /// file, so a node without them can still have a track built, and a run
-    /// they would have helped says so in its own refusal.
+    /// are not asked about: the run builds those that are missing, and two of the
+    /// cascade's four members read neither, so a node that cannot have them can
+    /// still have a track built.
     pub(crate) fn create_track_here_refusal(&self, image: ImageRef) -> Option<String> {
         if let Some(why) = self.posed_image_refusal(image) {
             return Some(why);
@@ -233,9 +231,10 @@ impl AppState {
     /// test that holds the operation's cancellable declaration to its claim
     /// runs the real work.
     ///
-    /// **An index file that is missing is left out**, so the member that reads it
-    /// refuses and names what it lacked, and the note saying which files those
-    /// were is taken now, as the run starts, for the refusal's sentence.
+    /// **An index file that is missing is built first**, in front of the decode, so
+    /// that the photographs are not held through a build. One that cannot be is
+    /// left out, so the member that reads it refuses, and the refusal's sentence
+    /// says why.
     pub(crate) fn create_track_at_pixel_job(
         &mut self,
         image: ImageRef,
@@ -258,37 +257,15 @@ impl AppState {
                 pixel[0], pixel[1], camera.width, camera.height
             ));
         }
-        // Looked for again as they are on disk now, so the states read below
-        // are the node's as it stands.
-        self.look_for_index_files(id);
-        let index_note = self.index_files_note(id);
-        let sift_index = self.sift_index(id).map(SiftIndex::handle);
-        let cluster_patches = self.cluster_patches_handle(id);
-
+        let index_files = self.index_files_request(id)?;
         let node = self
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        let recon = node.recon();
-        let image_names: Vec<String> = recon
-            .image_set
-            .images
-            .iter()
-            .map(|row| row.name.clone())
-            .collect();
-        // Every image's `.sift` file, for the keypoints the constellation
-        // member queries the index with; read on the worker, and only when
-        // there is an index to query.
-        let sift_files: Vec<PathBuf> = match sift_index {
-            Some(_) => (0..image_names.len())
-                .map(|i| recon.sift_path_for_image(i))
-                .collect(),
-            None => Vec::new(),
-        };
+        let every: Vec<usize> = (0..node.recon().image_count()).collect();
         let edited = node.edited().clone();
         let image_stem = std::path::Path::new(&image_name)
             .file_stem()
             .map_or_else(|| image_name.clone(), |s| s.to_string_lossy().into_owned());
-        let every: Vec<usize> = (0..image_names.len()).collect();
         let views = self.view_sources_for(id, &every)?;
         let plan = Plan {
             image: image.index() as u32,
@@ -296,17 +273,16 @@ impl AppState {
             image_name,
             image_stem,
             label: label.map(str::to_string),
-            index_note,
-            sift_index,
-            sift_files,
-            cluster_patches,
-            image_names,
         };
         Ok(Box::new(move |progress| {
             if progress.is_cancelled() {
                 return Finished::Cancelled;
             }
-            let [p_decode, p_work] = progress.split(DECODE_AND_STEP);
+            let (index_files, rest) = match index_files.both_and_rest(progress) {
+                Ok(found) => found,
+                Err(finished) => return finished,
+            };
+            let [p_decode, p_work] = rest.split(DECODE_AND_STEP);
             let decoded = match views.decode(&p_decode) {
                 Ok(decoded) => decoded,
                 Err(_) if progress.is_cancelled() => return Finished::Cancelled,
@@ -320,50 +296,8 @@ impl AppState {
             if progress.is_cancelled() {
                 return Finished::Cancelled;
             }
-            run(plan, &edited, &decoded.views(), &p_work)
+            run(plan, &index_files, &edited, &decoded.views(), &p_work)
         }))
-    }
-
-    /// What the node's index files lack, as the clause a refusal carries, or
-    /// `None` when both are current.
-    ///
-    /// Each file is named with the member that reads it, because that is why a
-    /// person reading the refusal should care: the constellation member
-    /// queries the SIFT index and the clusters member reads the cluster
-    /// patches. It ends on what makes them, the first step missing
-    /// ([`AppState::index_files_remedy`]).
-    pub(crate) fn index_files_note(&self, id: ReconId) -> Option<String> {
-        let index = match (self.sift_index(id), self.sift_index_look_error(id)) {
-            (Some(_), _) => None,
-            (None, Some(why)) => Some(format!(
-                "{why}. The constellation member had no SIFT index to read."
-            )),
-            (None, None) => Some(
-                "The workspace had no SIFT index of these images when the run started, so the \
-                 constellation member had nothing to read."
-                    .to_string(),
-            ),
-        };
-        let patches = match (
-            self.cluster_patches(id),
-            self.cluster_patches_look_error(id),
-        ) {
-            (Some(_), _) => None,
-            (None, Some(why)) => Some(format!(
-                "{why}. The clusters member had no cluster patches to read."
-            )),
-            (None, None) => Some(
-                "The workspace had no cluster patches of these images when the run started, so \
-                 the clusters member had nothing to read."
-                    .to_string(),
-            ),
-        };
-        let mut sentences: Vec<String> = [index, patches].into_iter().flatten().collect();
-        if sentences.is_empty() {
-            return None;
-        }
-        sentences.push(self.index_files_remedy(id, "both"));
-        Some(sentences.join(" "))
     }
 
     /// Land a finished run on the node at `index`: the track put on the bench
@@ -488,143 +422,20 @@ struct Plan {
     image_name: String,
     image_stem: String,
     label: Option<String>,
-    index_note: Option<String>,
-    /// The SIFT index, when the workspace has it.
-    sift_index: Option<SiftIndexHandle>,
-    /// Every image's `.sift` path, in the node's order, when there is an index.
-    sift_files: Vec<PathBuf>,
-    /// The cluster patches, when the workspace has them.
-    cluster_patches: Option<ClusterPatchesHandle>,
-    /// Every image's name, in the node's order, which the clusters are
-    /// indexed onto.
-    image_names: Vec<String>,
 }
 
-/// How the worker of this step and of *Find Nearby Tracks* divides what the
-/// decode leaves of its bar, as weights for [`Progress::split`]: the reads of
-/// the `.sift` files, the read of the cluster patches, and the cascade or the
-/// find after them.
-///
-/// Which of the last two is the longer depends on the capture. On
-/// `dino_dog_toy`'s 85 images with up to 2,500 features each, the dataset's
-/// own setting, the read of the cluster patches took on average 12 percent of
-/// the three stages' time in this step and 20 percent in *Find Nearby Tracks*
-/// (a 4.5 MB file in 0.06 to 0.11 s), and with up to 30,000 features each 62
-/// and 75 percent (36 MB in 1.0 to 1.4 s). Single runs vary widely around
-/// these. The weights lie between the two inputs.
-const READS_AND_STEP: [f32; 3] = [1.0, 4.0, 5.0];
-
-/// The shares of `progress` for the reads of the `.sift` files, the read of
-/// the cluster patches and the step after them ([`READS_AND_STEP`]). A read
-/// that the run does not make gets no share, so the bar has no gap for it.
-pub(super) fn split_reads_and_step<'a>(
-    progress: &Progress<'a>,
-    reads_sift: bool,
-    reads_cluster_patches: bool,
-) -> [Progress<'a>; 3] {
-    let [sift, cluster_patches, step] = READS_AND_STEP;
-    progress.split([
-        if reads_sift { sift } else { 0.0 },
-        if reads_cluster_patches {
-            cluster_patches
-        } else {
-            0.0
-        },
-        step,
-    ])
-}
-
-/// The clusters of the `cluster_patches`, indexed onto the images named
-/// `image_names`, or `None`, with a warning, when they do not read.
-///
-/// The reader reports nothing of its own, so the end of `progress`'s range is
-/// reported here once the read is over.
-pub(super) fn read_cluster_patches(
-    cluster_patches: &ClusterPatchesHandle,
-    image_names: &[String],
-    progress: &Progress<'_>,
-) -> Option<MatchesClusters> {
-    let phase = progress.phase("read cluster patches");
-    let names: Vec<&str> = image_names.iter().map(String::as_str).collect();
-    let read = cluster_patches
-        .read(&phase)
-        .and_then(|data| MatchesClusters::new(&data, &names).map_err(|e| e.to_string()));
-    phase.set_fraction(1.0);
-    match read {
-        Ok(clusters) => Some(clusters),
-        Err(e) => {
-            if !progress.is_cancelled() {
-                sfmtool_core::progress_warn!(progress, "Cannot read the cluster patches: {e}");
-            }
-            None
-        }
-    }
-}
-
-/// Every image's `.sift` keypoints, in the order of `files`, or `None` when
-/// `progress` was cancelled. A file that does not read is warned of and leaves
-/// its image with no keypoints.
-///
-/// `progress` counts the files read, as `image`, over the whole of the range
-/// it is given, and is checked for cancellation before each file. Core's
-/// `read_sift_files`, which *Find Nearby Tracks* reads with, does not fit: it
-/// stops at the first file that does not read, and reads the descriptors,
-/// which the cascade has no use for.
-fn read_keypoints(files: &[PathBuf], progress: &Progress<'_>) -> Option<Vec<ImageKeypoints>> {
-    let total = files.len() as u64;
-    let mut read = Vec::with_capacity(files.len());
-    for path in files {
-        progress.count(read.len() as u64, Some(total), "image");
-        if progress.is_cancelled() {
-            return None;
-        }
-        read.push(ImageKeypoints::read(path).unwrap_or_else(|e| {
-            sfmtool_core::progress_warn!(
-                progress,
-                "{e}; that image has no keypoints to query with"
-            );
-            ImageKeypoints::default()
-        }));
-    }
-    progress.count(total, Some(total), "image");
-    Some(read)
-}
-
-/// The worker's half after the decode: read what the members need, run the
-/// cascade, and hand back the track or every refusal.
+/// The worker's half after the decode: run the cascade, and hand back the track
+/// or every refusal.
 fn run(
     plan: Plan,
+    index_files: &IndexFiles,
     edited: &sfmtool_core::EditedReconstruction,
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
 ) -> Finished {
-    let [p_sift, p_clusters, p_build] = split_reads_and_step(
-        progress,
-        plan.sift_index.is_some(),
-        plan.cluster_patches.is_some(),
-    );
-    let keypoints = if plan.sift_index.is_some() {
-        let phase = p_sift.phase("read keypoints");
-        read_keypoints(&plan.sift_files, &phase)
-    } else {
-        None
-    };
-    if progress.is_cancelled() {
-        return Finished::Cancelled;
-    }
-    let clusters = plan
-        .cluster_patches
-        .as_ref()
-        .and_then(|patches| read_cluster_patches(patches, &plan.image_names, &p_clusters));
-    if progress.is_cancelled() {
-        return Finished::Cancelled;
-    }
     let sources = TrackAtPixelSources {
-        sift_index: match (&plan.sift_index, &keypoints) {
-            (Some(index), Some(keypoints)) => Some(index.source(keypoints)),
-            _ => None,
-        },
-        clusters: clusters.as_ref(),
+        sift_index: index_files.sift_index.as_ref().ok().map(|i| i.source()),
+        clusters: index_files.clusters.as_ref().ok(),
     };
     let pool = RegionPool::for_kernel_call();
     let result = build_track_at_pixel(
@@ -635,7 +446,7 @@ fn run(
         plan.image,
         plan.pixel,
         &TrackAtPixelOptions::default(),
-        &p_build,
+        progress,
     );
     note_region_reads(progress, &pool);
     let result = match result {
@@ -662,7 +473,12 @@ fn run(
         image_name: plan.image_name,
         image_stem: plan.image_stem,
         label: plan.label,
-        index_note: plan.index_note,
+        // Each file is named with the member that reads it, because that is why a
+        // person reading the refusal should care.
+        index_note: index_files.note(
+            "The constellation member had no SIFT index",
+            "The clusters member had no cluster patches",
+        ),
         result,
     }))
 }

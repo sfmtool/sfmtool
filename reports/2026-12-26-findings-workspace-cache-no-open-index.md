@@ -13,6 +13,8 @@ viewer, on branch `workspace-cache-no-open-index`, and outside that change.
 - Risk: medium: the bench steps decide their refusals from the index in the caller's own hand today.
 
 > _Status (2026-12-26): **Partially done** — starting a run of an op no longer looks on the GUI thread: its worker asks the workspace cache for the index. The row, the menus, the wire's replies and the other steps still look on the GUI thread, and so does the look at the node when such a run ends, branch `workspace-cache-index-on-demand`._
+>
+> _Status (2026-12-27): **Partially done** — a descriptor search, *Create Track Here* and *Find Nearby Tracks* ask on their worker too. To choose the queue, their start stats every `.sift` file on the GUI thread, as that of *Resect Image* does, and reads the files' metadata there when one has changed. The row, the menus, the wire's replies and the look when a run ends are as before, branch `workspace-cache-viewer-steps-build`._
 
 **An unreadable `.sift` file is reported as "invalid KDF format"**
 - Location: `content_hash_of` in `crates/sfmtool-core/src/bench/sift_index/key.rs`, which turns every error of `read_sift_metadata` that is not an I/O error into `KdfError::InvalidFormat`.

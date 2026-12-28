@@ -1851,10 +1851,11 @@ fn a_geometry_search_needs_no_sift_index_and_finds_the_sighting_the_track_lacks(
     );
 }
 
-/// With no index the gesture is refused in the caller's own hand, naming
-/// the row that would give the node one, and starts no task.
+/// On a node with no `.sift` file and a feature tool the run cannot extract
+/// with, the search has nothing to ask: the task fails, saying why and what makes
+/// the files, and pushes no version.
 #[test]
-fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
+fn a_descriptor_search_that_cannot_have_an_index_fails_saying_why() {
     use crate::sift_index::tests as fixture;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1863,22 +1864,19 @@ fn a_descriptor_search_with_no_index_is_refused_before_the_worker() {
     state.action_log.clear();
     let before = versions(&state, id);
 
-    let why = state
-        .bench_search_refusal(id, &label, 0)
-        .expect("nothing to search");
-    assert!(why.contains("The workspace has no SIFT index"), "{why}");
-    let refusal = state
-        .start_bench_descriptor_search(id, &label, 0, None, None)
-        .expect_err("the step asks the same question the menu does");
-    // The menu greys with the sentence alone; the step's row leads it with
-    // the step it refused, since the row is the only one written.
-    assert_eq!(refusal, format!("Cannot search {label}: {why}"));
-    assert!(
-        state.running_tasks().next().is_none(),
-        "a refusal started a task"
+    let task = state.start_bench_descriptor_search(id, &label, 0, None, None);
+    let task = task.expect("it starts").expect("a task");
+    state.finish_background_tasks();
+    let failure = format!(
+        "Cannot search {label}: the workspace has no SIFT index of these images: no image has \
+         SIFT features to index. {}",
+        state.sift_files_remedy(id)
     );
-    assert_eq!(versions(&state, id), before, "a refusal pushed a version");
-    assert_eq!(rows(&state), vec![(Kind::Bench, refusal)]);
+    assert_eq!(rows(&state), vec![(Kind::Bench, failure)]);
+    assert_eq!(versions(&state, id), before, "a failure pushed a version");
+    // Nothing could be built, so it did not take the slow queue.
+    let finished = state.finished_task(task).expect("it is over");
+    assert_eq!(finished.queue, crate::background::Queue::Fast);
 }
 
 /// Each normal step runs on the worker and comes home under its own name.

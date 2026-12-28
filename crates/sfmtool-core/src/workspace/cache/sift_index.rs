@@ -399,6 +399,23 @@ impl WorkspaceCache {
         self.request(recon, progress, BUILD_SHARE)
     }
 
+    /// Whether [`Self::sift_index`] would build something for `recon` as the
+    /// workspace is now, for a caller that decides where to run the request. It
+    /// costs a [`Self::look_for_sift_index`] and one stat for each image. An error
+    /// of the look is none of this answer's: the request meets it at once.
+    pub fn would_build_sift_index(
+        &self,
+        recon: &SfmrReconstruction,
+        progress: &Progress<'_>,
+    ) -> bool {
+        self.shared.options.build_missing
+            && (needs_extraction(recon, &Progress::none())
+                || matches!(
+                    self.look_for_sift_index(recon, progress).found,
+                    Ok(Err(SiftIndexAbsent::NotBuilt))
+                ))
+    }
+
     /// [`Self::sift_index_and_rest`], with `share` of the range for a build.
     #[allow(clippy::type_complexity)]
     fn request<'p>(

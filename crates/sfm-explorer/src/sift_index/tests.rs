@@ -471,7 +471,8 @@ fn a_build_indexes_every_sift_file_and_opens_what_it_wrote() {
     assert_eq!(index.feature_count(), 3 * PLANTED + unrelated * UNRELATED);
     // A row for every image that has features, and none for the other.
     let table = index.forest.image_table().expect("the build wrote one");
-    let mut expected: Vec<&str> = image_names(recon);
+    let images = recon.image_set.images.iter();
+    let mut expected: Vec<&str> = images.map(|image| image.name.as_str()).collect();
     expected.remove(UNINDEXED_IMAGE as usize);
     assert_eq!(table.names, expected);
     assert_eq!(index.images, expected.len());
@@ -486,13 +487,12 @@ fn a_build_indexes_every_sift_file_and_opens_what_it_wrote() {
 }
 
 /// What the build is for: an index it has just written, over the node it read,
-/// is current, and a search runs.
+/// is current.
 #[test]
 fn a_built_index_is_current_over_an_embedded_patches_node() {
     let dir = tempfile::tempdir().unwrap();
     let (state, id, _) = searchable(dir.path());
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
-    assert_eq!(state.sift_index_search_refusal(id), None);
 }
 
 /// The same over a `sift_files` node, whose observations name features in the
@@ -550,7 +550,6 @@ fn removing_an_image_lets_go_of_the_index_and_undo_finds_it_again() {
         .expect("an image the node can lose");
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    assert!(state.sift_index_search_refusal(id).is_some());
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
 
     state.undo(id).expect("the removal is undone");
@@ -633,11 +632,8 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     state.refresh_sift_index(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
 
-    // The images in another order are the same images: the forest is kept,
-    // and its rows are matched to them again.
+    // The images in another order are the same images: the forest is kept.
     let forest = Arc::clone(&held(&state, id).forest);
-    let row_of_0 = |state: &AppState| held(state, id).rows.image(0);
-    assert_eq!(row_of_0(&state), Some(0));
     let node = state.scene.first_mut().expect("one node");
     let mut reversed = (*recon).clone();
     reversed.image_set.images.reverse();
@@ -646,7 +642,6 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     node.history.push(edited, points, "reversed");
     state.refresh_sift_index(id);
     assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
-    assert_eq!(row_of_0(&state), Some(7));
 
     // One that does move the image set asks, and finds none.
     state
@@ -681,7 +676,6 @@ fn nodes_with_the_same_images_share_the_index_files() {
     let [one, other] = [id, unsaved].map(|id| state.cluster_patches(id));
     assert!(one.is_some());
     assert_eq!(other, one);
-    assert_eq!(state.sift_index_search_refusal(unsaved), None);
 }
 
 /// The index file a release before the workspace's directory wrote, beside the
@@ -737,7 +731,7 @@ fn a_look_logs_what_is_wrong_with_the_files() {
         "{text}"
     );
     assert!(text.contains(&sift.display().to_string()), "{text}");
-    assert_eq!(state.sift_index_search_refusal(id), Some(text));
+    assert_eq!(state.sift_index_look_error(id), Some(text));
 
     let rows = state.action_log.entries().count();
     state.look_for_sift_index(id);
@@ -780,11 +774,6 @@ fn a_frame_sees_the_index_file_go_and_appear() {
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::Current);
-    let why = state.sift_index_search_refusal(id).expect("none is there");
-    assert!(
-        why.starts_with("The workspace has no SIFT index of the images of demo. Rebuild Index"),
-        "{why}"
-    );
 
     std::fs::write(&path, &bytes).unwrap();
     state.refresh_index_files(id);
@@ -832,19 +821,38 @@ fn a_look_that_finds_the_same_index_keeps_the_forest() {
     assert_eq!(state.action_log.entries().count(), rows);
 }
 
-/// A search asks about the `.sift` files as they are when it starts, with no
-/// frame and no look before it.
+/// A search asks about the `.sift` files as they are when it runs, with no frame
+/// and no look before it: with one gone it builds the index of the others, which
+/// the node's row then has, and with that of the searched image gone, which this
+/// node's feature tool cannot extract, it fails naming the image.
 #[test]
 fn a_search_looks_at_the_sift_files_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, label) = searchable(dir.path());
-    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
-    std::fs::remove_file(&sift).unwrap();
-    assert_eq!(state.sift_index_search_refusal(id), None, "test setup");
-    let why = state
-        .start_bench_descriptor_search(id, &label, 0, None, None)
-        .expect_err("there is no index of the files that are left");
-    assert!(why.contains("The workspace has no SIFT index"), "{why}");
+    let recon = state.node(id).unwrap().recon().clone();
+    let built = held(&state, id).path.clone();
+    let mut search_without = |image: u32| {
+        std::fs::remove_file(recon.sift_path_for_image(image as usize)).unwrap();
+        let task = state.start_bench_descriptor_search(id, &label, 0, None, None);
+        let task = task.expect("it starts").expect("a task");
+        state.finish_background_tasks();
+        let outcome = state.finished_task(task).expect("it is over");
+        let outcome = outcome.outcome.clone();
+        (outcome, held(&state, id).path.clone())
+    };
+    let (outcome, path) = search_without(4);
+    outcome.expect("the patch is in the others");
+    assert_ne!(path, built);
+
+    let (outcome, _) = search_without(QUERY_IMAGE);
+    let name = &recon.image_set.images[QUERY_IMAGE as usize].name;
+    assert_eq!(
+        outcome.expect_err("there is nothing to search from"),
+        format!(
+            "Cannot search {label}: {name} has no .sift file, so there are no keypoints to \
+             search from."
+        )
+    );
 }
 
 /// A look does not wait for the global rayon pool, which a long run of an op

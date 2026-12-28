@@ -1442,64 +1442,61 @@ impl TrackBody {
                 ui.close();
             }
             ui.separator();
-            match state.sift_index_state(id) {
-                crate::index_files::IndexFileState::Current => {
-                    let button = egui::Button::new(super::SEARCH_DESCRIPTORS_LABEL);
-                    let clicked = match state.bench_search_refusal(id, &label, observation) {
-                        None => ui
-                            .add(button)
-                            .on_hover_text(
-                                "Ask the SIFT index which other photographs hold the patch \
-                                 around this observation, and add each to the track",
-                            )
-                            .clicked(),
-                        Some(why) => {
-                            ui.add_enabled(false, button).on_disabled_hover_text(why);
-                            false
-                        }
-                    };
-                    if clicked {
-                        response.search_descriptors = Some(observation);
-                        ui.close();
-                    }
+            let button = egui::Button::new(super::SEARCH_DESCRIPTORS_LABEL);
+            let clicked = match &refusal {
+                None => ui
+                    .add(button)
+                    .on_hover_text(
+                        "Ask the SIFT index which other photographs hold the patch around this \
+                         observation, and add each to the track. Builds the index first where \
+                         the workspace has none.",
+                    )
+                    .clicked(),
+                Some(why) => {
+                    ui.add_enabled(false, button).on_disabled_hover_text(why);
+                    false
                 }
-                _ => {
-                    // The `.sift` build directly above the index build, which
-                    // is greyed for want of `.sift` files where it is needed.
-                    let change = state.sift_record_change(id);
-                    let button = egui::Button::new(state.sift_files_build_label(id));
-                    let clicked = match state.build_sift_files_refusal(id) {
-                        None => ui
-                            .add(button)
-                            .on_hover_text(crate::sift_files::build_sift_files_hover(&change))
-                            .clicked(),
-                        Some(why) => {
-                            ui.add_enabled(false, button).on_disabled_hover_text(why);
-                            false
-                        }
-                    };
-                    if clicked {
-                        response.build_sift_files = true;
-                        ui.close();
+            };
+            if clicked {
+                response.search_descriptors = Some(observation);
+                ui.close();
+            }
+            if state.sift_index_state(id) == crate::index_files::IndexFileState::None {
+                // The `.sift` build directly above the index build, which
+                // is greyed for want of `.sift` files where it is needed.
+                let change = state.sift_record_change(id);
+                let button = egui::Button::new(state.sift_files_build_label(id));
+                let clicked = match state.build_sift_files_refusal(id) {
+                    None => ui
+                        .add(button)
+                        .on_hover_text(crate::sift_files::build_sift_files_hover(&change))
+                        .clicked(),
+                    Some(why) => {
+                        ui.add_enabled(false, button).on_disabled_hover_text(why);
+                        false
                     }
-                    let text = state.index_files_build_label(id);
-                    let hint = "No SIFT index of this reconstruction's images was found. Build \
-                                its index files, the SIFT index and the cluster patches, in \
-                                the workspace. Runs on a worker thread, and does not then run \
-                                the search.";
-                    let refusal = state.busy_refusal(id).or(sources.clone());
-                    let button = egui::Button::new(text);
-                    let clicked = match refusal {
-                        None => ui.add(button).on_hover_text(hint).clicked(),
-                        Some(why) => {
-                            ui.add_enabled(false, button).on_disabled_hover_text(why);
-                            false
-                        }
-                    };
-                    if clicked {
-                        response.build_index_files = true;
-                        ui.close();
+                };
+                if clicked {
+                    response.build_sift_files = true;
+                    ui.close();
+                }
+                let text = state.index_files_build_label(id);
+                let hint = "No SIFT index of this reconstruction's images was found. Build \
+                            its index files, the SIFT index and the cluster patches, in \
+                            the workspace. Runs on a worker thread, and does not then run \
+                            the search.";
+                let refusal = state.busy_refusal(id).or(sources.clone());
+                let button = egui::Button::new(text);
+                let clicked = match refusal {
+                    None => ui.add(button).on_hover_text(hint).clicked(),
+                    Some(why) => {
+                        ui.add_enabled(false, button).on_disabled_hover_text(why);
+                        false
                     }
+                };
+                if clicked {
+                    response.build_index_files = true;
+                    ui.close();
                 }
             }
             if stage == StageKind::Track {

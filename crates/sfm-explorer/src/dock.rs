@@ -1103,7 +1103,7 @@ impl TabContext<'_> {
         let Some(body) = response.body else {
             return;
         };
-        // A row's menu offers the search or the builds by the index files as
+        // A row's menu offers the builds by the index files as
         // they are when it opens. It is laid out from this look on the next
         // frame.
         if body.row_menu_opened {

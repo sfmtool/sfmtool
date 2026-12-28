@@ -246,9 +246,6 @@ impl AppState {
     pub(crate) fn start_bench_descriptor_search(
         &mut self, id: ReconId, label: &str, observation: usize,
         radius_px: Option<f64>, min_inliers: Option<usize>) -> Result<(), String>;
-    /// Why that search cannot run, or `None`: what greys the row's menu entry.
-    pub(crate) fn bench_search_refusal(&self, id: ReconId, label: &str,
-                                       observation: usize) -> Option<String>;
 }
 
 // The live evaluation, in
@@ -389,8 +386,8 @@ impl AppState {
 impl AppState {
     pub(crate) fn sift_index(&self, id: ReconId) -> Option<&SiftIndex>;
     pub(crate) fn sift_index_state(&self, id: ReconId) -> IndexFileState;
-    /// Look for the node's index files: a panel's each frame, and a step's
-    /// that reads them as it starts.
+    /// Look for the node's index files: a panel's each frame, and one that
+    /// stats every `.sift` file.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn look_for_index_files(&mut self, id: ReconId);
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
@@ -1314,7 +1311,9 @@ the `.sift` files and then the photographs ([`index-files.md`](index-files.md)),
 and `Create track at pixel`, which reads the photographs and the index files
 (§ "Create Track Here"), and `Find nearby tracks`, which reads the photographs,
 the index files and the `.sift` files (§ "Find Nearby Tracks").
-All but `Build index files` run from the fast queue, and it from the slow one
+They run from the fast queue, except `Build index files`, and a descriptor search, a
+*Create track at pixel* or a *Find nearby tracks* that has index files to build first,
+which run from the slow one
 ([`background-tasks.md`](background-tasks.md) § "Two queues"), so a bench step
 starts while a whole-reconstruction edit runs on another node, one started
 while another fast task runs waits behind it, and each locks its own node from
@@ -1451,14 +1450,13 @@ named or not at all.
 cancellable. What crosses to the worker is what a photometric step's worker gets
 (`ViewSources` for every image of the node, since the cascade may look in any of
 them, and a clone of the value at the cursor), plus what the members read beside
-the photographs: the SIFT index's forest handle and rows and every image's `.sift`
-path, read there into the keypoints the constellation member queries with, and the
-workspace cache, which reads the cluster patches there into the clusters the clusters
-member searches ([`index-files.md`](index-files.md)). An index file that is missing is
-left out, and the member that reads it refuses and names what it
-lacked; the transfer and sweep members read neither and run as usual. The node's
-files are looked for when the run starts
-(`look_for_index_files`), so the states it reads are the node's as it stands.
+the photographs: a request to the workspace cache for the cluster patches the clusters
+member searches and for the SIFT index and the keypoints the constellation member queries
+with ([`index-files.md`](index-files.md) § "What reads them"). The worker makes it first,
+and what is missing is built then, the `.sift` files among it. The operation is in the
+slow queue where that is so when it is started, and in the fast one otherwise. An index
+file that could not be built is left out, and the member that reads it refuses; the
+transfer and sweep members read neither and run as usual.
 
 **The track arrives with its bitmap.** `build_track_at_pixel` renders the
 patch bitmap and colour where the track stands before it returns
@@ -1483,18 +1481,14 @@ stays on the bench as.
 
 **A run every member refuses pushes nothing** and writes one failed `Bench` row
 in one sentence: the pixel, the last member tried with the stage it refused at
-and its reason, and then what the index files lacked when the run started,
-naming the member each would have fed and ending on what makes them, the first
-step missing ([index-files.md](index-files.md) § "Naming the first missing
-step"): *Build Index Files* under its present name on a node with `.sift`
-files, as here, *Build SIFT Files* before it on one with none, or why the node
-cannot have them yet:
+and its reason, and then, where the run had no index file, why, naming the member it
+would have fed ([index-files.md](index-files.md) § "Naming the first missing
+step"), as here in a workspace where the cluster patches do not read:
 
 > Cannot create a track at (135.0, 6.0) in IMG_0042.jpg: every member refused;
 > the last, constellation, at constellation: no indexed keypoint sits within 30
-> px of the observation, out of 2352 in the image. The workspace had no cluster
-> patches of these images when the run started, so the clusters member had nothing
-> to read. Build Index Files (the Index Files row in the Scene tree) makes both.
+> px of the observation, out of 2352 in the image. The clusters member had no cluster
+> patches: ‹the error, which names the file›.
 
 Every member's refusal is one of the row's detail lines, `clusters refused at
 clusters: no cluster has a member within 16 px of the pixel` and so on in the
@@ -1537,14 +1531,14 @@ clamped.
 
 **It runs on a worker** as the background operation `Find nearby tracks`,
 cancellable. It gets what *Create Track Here*'s worker gets -- `ViewSources`
-for every image, a clone of the value at the cursor, the SIFT index's forest
-handle and the workspace cache that reads the cluster patches, each where the
-workspace has the file -- and
-every image's `.sift` path, which it reads there with core's `read_sift_files`,
+for every image, a clone of the value at the cursor and the request to the workspace
+cache for the index files, which builds what is missing first, in the queue chosen the
+same way -- and
+every image's `.sift` path, which it then reads with core's `read_sift_files`,
 when every image has one, into the keypoints and descriptors guided matching
-reads and the keypoints the constellation source queries the index with. A
+reads. A
 source whose input is missing is skipped and named in core's report, not
-refused: a node with no index files and no `.sift` files still gets its own
+refused: a node that can have no index files and no `.sift` files still gets its own
 points and the far-field sweep. The grey
 images the far-field sweep and the layers sample, and the rays through the
 keypoints, are built on the worker for the run and dropped with it, since
@@ -1602,10 +1596,14 @@ selection after the row, as a commit selects the point it wrote, so Track View
 opens on it.
 
 **A find with nothing usable pushes no version** and writes one row saying so,
-with the sources that were skipped for want of their input:
+with the sources that were skipped for want of their input, and why there was no index
+file where there was none ([index-files.md](index-files.md) § "Naming the first missing
+step"):
 
 > Found no nearby tracks at (2.0, 125.0) in image_0.jpg; skipped clusters (no
-> clusters), guided (no descriptors), constellation (no SIFT index)
+> clusters), guided (no descriptors), constellation (no SIFT index). There was no SIFT
+> index: the workspace cannot be written. There were no cluster patches: the workspace
+> cannot be written.
 
 A run core refuses (a pixel that is not a place on the photograph, inputs that
 do not match the reconstruction) is one failed row in core's words.
@@ -2116,10 +2114,9 @@ bench steps.
 part of the value, so the build changes neither the reconstruction nor the bench, and its
 reply is the `index_files` object -- per file its path, its state and its counts --
 rather than a version. `get_bench` reports the same object under `index_files`; its paths are
-spelled in one convention, the platform's own. A search with no index is
-refused with what makes one ([`sift-index.md`](sift-index.md),
-[`index-files.md`](index-files.md)). The search itself is an ordinary bench step
-and answers as one.
+spelled in one convention, the platform's own. A search with no index builds one first
+([`sift-index.md`](sift-index.md) § "The search entry"). The search itself is an
+ordinary bench step and answers as one.
 
 **The steps that read a file answer in two levels**, as the bundle
 adjustment does: with the version they pushed when they finish inside the reply
@@ -2360,12 +2357,11 @@ pixel the run is two versions, a `Bench` row then the commit's `Edit` row and a
 has no index files), the item is focused and seated on the point, and one undo
 takes the point back and leaves the track on the bench. At a pixel further from
 every point than any member looks, nothing is pushed, one failed row gives the
-last member's stage and reason and names both missing index files, and its
-detail lines carry each member's refusal. Over a node with both index files, the
-reads of the keypoints count every `.sift` file and take their share of the bar,
-the read of the cluster patches takes its share when it ends, whether or not the
-file reads, the image with no `.sift` file is warned of and does not end the
-run, and a cancel after the first file reads no other. The greyed states are the
+last member's stage and reason and why there was neither index file, and its
+detail lines carry each member's refusal. Over a node with both index files the
+decode has the first half of the bar, and with the index missing the build of it has
+three quarters and the decode half of the rest; cluster patches that do not read are
+warned of and do not end the run. The greyed states are the
 unposed image, the `sift_files` node and the busy node, and a pixel off the
 photograph is refused with no task.The panel's side is in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs):
@@ -2392,9 +2388,8 @@ on the bench under the caller's group label and nothing is written, and a
 second find takes the ` (2)` suffix. At a pixel far from every point on the
 near plane nothing usable is found: one row, no version, the bench untouched.
 The bar never runs backwards and ends full: the reads of the `.sift` files are
-counted over their share, the read of the cluster patches takes its share when it
-ends, guided matching ends short of the end, and a read the run does not make
-leaves its share to the other stages.
+counted over their share, guided matching ends short of the end, a build of the index
+files has three quarters, and a read the run does not make leaves its share to the find.
 The refusals are *Create Track Here*'s, and a `sift_files` node refuses only a
 find that commits. The panel's side, in
 [image_detail/tests.rs](../../crates/sfm-explorer/src/image_detail/tests.rs),

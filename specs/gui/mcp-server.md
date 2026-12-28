@@ -365,7 +365,7 @@ Every tool is annotated: the twenty-eight reads and `screenshot` carry
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
-undo. Two of them do write files on disk: `build_index_files` writes the node's
+undo. Two of them are for writing files on disk: `build_index_files` writes the node's
 SIFT index and its cluster patches in its workspace, replacing
 the ones there, and `build_sift_files` writes the images' `.sift` files in the
 workspace, rewriting only those older than their photographs. Every one of these
@@ -6741,8 +6741,8 @@ on the bench: no effect, each is on the bench already`.
 **`create_track_at_pixel` is Image Detail's *Create Track Here*.** It takes a
 `camera_image` and a `pixel` and runs `AppState::start_create_track_at_pixel`,
 the call the panel's menu entry and its Control+Shift click make: the
-track-at-pixel cascade on a worker, reading the node's index files only where
-`get_bench` reports them `current`, then the track put on the bench,
+track-at-pixel cascade on a worker, which first builds the index files that are missing
+([index-files.md](index-files.md) § "What reads them"), then the track put on the bench,
 focused, and committed, two versions. It answers as `commit_bench_track`
 does, with the commit's version, the `item` the track stays on the bench as and
 the `point` it wrote, plus the `member` of the cascade that built it and a
@@ -6754,17 +6754,17 @@ with no pose, a pixel off the photograph (not clamped: a track is built at the
 pixel named or nowhere) and a node whose observations are `.sift` features,
 which no commit can write. After the worker: every member refusing, which is a
 tool error whose first line is the Action Log row's sentence, the last member's
-stage and reason followed by what the index files lacked, and whose next lines
-are each member's stage and reason in the order tried. Nothing is pushed then.
-It answers in two levels like the other steps that run on a worker, and a
-handle's `get_background_tasks` reports `Create track at pixel`.
+stage and reason followed by why an index file was missing where one was, and whose next
+lines are each member's stage and reason in the order tried. Nothing is pushed then. It
+answers in two levels like the other steps that run on a worker, and a handle's
+`get_background_tasks` reports `Create track at pixel`.
 
 **`find_nearby_tracks` is Image Detail's *Find Nearby Tracks*.** It takes a
 `camera_image` and a `pixel`, and two arguments the menu entry does not offer:
 `commit` (default `true`) and `label`, the group label in place of
 `<stem>@<x>,<y>`. It runs `AppState::start_find_nearby_tracks`, the call the
-entry makes: core's `find_nearby_tracks` on a worker, reading the node's index
-files only where `get_bench` reports them `current` and the `.sift` files when
+entry makes: core's `find_nearby_tracks` on a worker, which first builds the index files
+that are missing and reads the `.sift` files when
 every image has one, then every usable track put on the bench under its label
 and, with `commit`, the ones that are not existing points committed, all as one
 version ([bench.md](bench.md) § "Find Nearby Tracks"). With `commit: false`
@@ -7274,8 +7274,12 @@ is, with `changed: true` only then.
 
 **The reply says which state each file is in**, as they are on disk when it is made:
 `current` when the workspace has one of this node's images, and `none`
-otherwise ([sift-index.md](sift-index.md), [index-files.md](index-files.md)). A search
-needs the index. The path and the counts are `null` when there is no file.
+otherwise ([sift-index.md](sift-index.md), [index-files.md](index-files.md)). The three
+bench steps that read the files, `search_bench_track_descriptors`,
+`create_track_at_pixel` and `find_nearby_tracks`, build what is `none` in their run, the
+search the index alone, as `resect_camera_image` builds the cluster patches: from the slow
+queue where there is something to build when they are started, with the build as the phase
+that `get_background_tasks` shows. The path and the counts are `null` when there is no file.
 
 **`search_bench_track_descriptors` is the third way an observation reaches a
 track**, beside the pixel and the point, and the only one that proposes several

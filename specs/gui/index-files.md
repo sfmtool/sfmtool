@@ -80,38 +80,41 @@ until a build writes the workspace's.
 
 ## What reads them
 
-Four steps read the files. Each looks for them as it starts. *Resect Image* builds the
-ones it is missing, and the other three build none: to them a file that is not there is
-absent.
+Four steps read the files. Each asks the workspace cache for them on its worker, as it
+runs, and the cache builds what is missing, without a prompt: the `.sift` files of the
+images that have none, then the index, then the cluster patches, each in a phase of its
+own ([workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches)). The
+builds can take minutes, so a run that has something to build when it is started is given
+the slow queue ([background-tasks.md](background-tasks.md#two-queues)). A cancel stops the
+step, which pushes no version, and keeps the files that are finished. When a run ends, the
+node's rows look for what it built.
 
 - **The descriptor search** (`search_bench_track_descriptors`, Track View's row
-  menu) queries the SIFT index ([sift-index.md](sift-index.md)). With no index
-  it is refused, and the refusal ends on what makes one (§ "Naming the first
-  missing step").
+  menu) queries the SIFT index and reads no cluster patches, so it builds the index
+  alone. With no index it has nothing to ask, and fails with the reason
+  ([sift-index.md](sift-index.md) § "The search entry").
 - **Create Track Here** (Image Detail's menu entry and its Control+Shift click,
   and `create_track_at_pixel` on the wire) reads both: the cluster patches for
   the track-at-pixel cascade's clusters member, and the SIFT index, with every
   image's `.sift` keypoints, for its constellation member
-  ([bench.md](bench.md) § "Create Track Here"). It is not refused when they are
-  missing, because its transfer and sweep members read neither: the
-  member that would have read a file refuses and names what it lacked, and when
-  every member refuses, the refusal says which files were missing and ends
-  on what makes them (§ "Naming the first missing step"). The
-  contents are read on the worker, the clusters out of the `.matches` through the
-  workspace cache and the keypoints out of the `.sift` files; what the node holds is
-  the forest handle and the file's facts, as below. A file that has gone or been
-  damaged by the time the worker reads it is a warning in the run's row.
+  ([bench.md](bench.md) § "Create Track Here"). It goes on without a file that could
+  not be built, because its transfer and sweep members read neither: the
+  member that would have read it refuses, and when every member refuses, the refusal
+  says why each file was missing (§ "Naming the first missing step"). A file that is
+  damaged, or whose build fails, is missing for the run too, and is a warning in the
+  run's row.
 - **Find Nearby Tracks** ([bench.md](bench.md)) reads both in the same way, the cluster
   patches for its clusters source and the SIFT index for its constellation source, and
-  goes on without a source whose file is missing.
+  goes on without a source whose file it could not get. A find with nothing usable says
+  why in its row.
 - **Resect Image** (the image menu's entry, and `resect_camera_image` on the
   wire) reads the cluster patches, whose clusters it uses beside the tracks as
   correspondences, each cluster as a track of its own
-  ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file, and where there
-  is none its run builds one, with the `.sift` files and the index it is made from where
-  they are missing too. The run is a background task, and the workspace cache keeps the
-  `.matches` it read for the next run. The SIFT index is not read where the cluster patches
-  are there. When the run ends, the node's rows look for what it built.
+  ([edits/resect-image.md](edits/resect-image.md)). It **needs** the file, and fails with
+  the reason where it cannot get one. The SIFT index is not read where the cluster patches
+  are there.
+
+The workspace cache keeps the `.matches` that a step read for the next one.
 
 ## none and current
 
@@ -134,22 +137,22 @@ keeps both files.
 `AppState::refresh_index_files` looks for the index and then the cluster
 patches when the Scene tree draws, when Track View
 draws, and when the first item goes onto the node's bench.
-`AppState::look_for_index_files` is the same look asked by a step that reads the files
-as it starts, by a menu or a tooltip that goes by them as it opens, and by a reply that
-reports them. What each asks, and when it is read again, is
-[sift-index.md](sift-index.md) § "When it is looked for again", which holds for both
-files. For the cluster patches a frame stats one path for each node, and looks again only
-when the file there has moved or a version has moved the node's images. A look
-(`WorkspaceCache::look_for_cluster_patches`,
-[workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches)) stats the
-`.sift` files, reads the file's metadata where it has changed, and reads no cluster. Its
-parallel part runs on the threads that the index's look has for itself, so it does not
-wait for a task that keeps the others busy.
+`AppState::look_for_index_files` is the same look asked by the build of the files
+as it starts, at the end of a run that asked for one of them, by a menu or a tooltip
+that goes by them as it opens, and by a reply that reports them. What each asks, and
+when it is read again, is [sift-index.md](sift-index.md) § "When it is looked for
+again", which holds for both files. For the cluster patches a frame stats one path for
+each node, and looks again only when the file there has moved or a version has moved the
+node's images. A look (`WorkspaceCache::look_for_cluster_patches`,
+[workspace-cache.md](../core/workspace/workspace-cache.md#the-cluster-patches)) stats
+the `.sift` files, reads the file's metadata where it has changed, and reads no cluster.
+Its parallel part runs on the threads that the index's look has for itself, so it does
+not wait for a task that keeps the others busy.
 
-A look builds nothing. The outcome is kept per node, and the clusters by the workspace
-cache once a step has read them. The rows a look writes are attributed to the viewer, for
-the reason the index's are: *"Found the cluster patches of ‹label›: ‹path› with ‹n›
-clusters"* when it finds a file the node did not have, and nothing when there is none.
+A look builds nothing. The outcome is kept per node. The rows a look writes are
+attributed to the viewer, for the reason the index's are: *"Found the cluster patches of
+‹label›: ‹path› with ‹n› clusters"* when it finds a file the node did not have, and
+nothing when there is none.
 
 **Nobody opens or closes either file.** Each is found in the workspace by whatever needs
 it, so there is nothing to open and none to close, and a cluster-patches file made
@@ -159,7 +162,8 @@ A file that is there and does not read is not a third state: the node reads `non
 for it, one failed Action Log row names the file and what the reader
 said about it, and the row's hover says the same:
 *"Cannot look for the cluster patches of ‹label›: ‹why›"*. *Build Index Files* replaces it.
-*Resect Image* does not: its run fails, naming the file.
+A step does not: *Resect Image* fails, naming the file, and the others go on without it,
+with a warning that names it.
 
 ## Building them
 
@@ -247,8 +251,8 @@ renames over the target only once the file is whole.
 The index is read out of the node's `.sift` files, so a node whose images have
 none cannot have its index files built. *Build SIFT Files* is the remedy, and it
 sits directly above *Build Index Files* in every menu that offers that entry:
-the Scene tree's four, and Track View's row menu, where *Build Index Files*
-stands in for the search. It is one background task, `Build SIFT files`, from
+the Scene tree's four, and Track View's row menu, which has both below the search on a
+node with no index. It is one background task, `Build SIFT files`, from
 the slow queue ([background-tasks.md](background-tasks.md)), which runs
 `sfmtool_core::features::sift::build_sift_files`
 ([core/features/sift.md](../core/features/sift.md) § "Building `.sift`
@@ -323,36 +327,34 @@ conversion ends *", moved from ‹old prefix›"*.
 ## Naming the first missing step
 
 The index files are made at the end of a chain of steps: the node's
-images get `.sift` files, and the index files are built from those. A
-refusal that wants the index files ends on one sentence that names the
-**first** step of that chain still missing, so the entry it names is one a
-person can take (`AppState::index_files_remedy`). *Create Track
-Here*'s refusal when every member refuses and the descriptor search with no
-index both end on it:
+images get `.sift` files, and the index files are built from those. A run builds the whole
+chain itself, except that it extracts no features for a node whose recorded feature tool is
+not `sfmtool`, or is `sfmtool` with version 1 settings. So where no image has a `.sift` file
+and the run could extract none, what it says ends on one sentence that names what makes
+them (`AppState::sift_files_remedy`): *"Build SIFT Files (the Index Files row in the Scene
+tree) makes them."*, under that entry's present name (*Switch SIFT Extraction to sfmtool
+and Build SIFT Files* on a node of another tool), or, where the `.sift` files cannot be
+built, the sentence that greys the entry, such as the one for version 1 `sfmtool` settings
+(§ "Building the .sift files").
 
-- On a node none of whose images has a `.sift` file, *"No .sift file of
-  ‹label› could be found to index: Build SIFT Files and then Build Index Files
-  (the Index Files row in the Scene tree) make it."*, each entry under its
-  present name (*Switch SIFT Extraction to sfmtool and Build SIFT Files*, or
-  *Rebuild Index Files*). When the `.sift` files cannot be built, the sentence
-  after *"…could be found to index."* is instead the one that greys *Build SIFT
-  Files*, such as the one for version 1 `sfmtool` settings (§ "Building the
-  .sift files"), and neither build is named.
-- Otherwise, *"Build Index Files (the Index Files row in the Scene tree) makes
-  it."*, under the entry's present name.
+These say it: the descriptor search's failure, *Create Track Here*'s refusal when every
+member refuses, *Find Nearby Tracks*' row when it found nothing usable, and the refusal
+that greys *Build Index Files*, *"No .sift file of ‹label› could be found, so there are no
+descriptors to index."*, in every menu that offers the build and on the wire.
 
-The last words say what the build makes for that refusal: *both* for Create Track Here's
-two files, *one* for
-the search's index. A busy node is not a missing step: the entry it greys says
-so itself, and a refusal that ends on the remedy names the step to take once
-the node is free.
+In front of it, a run says why it had no file, for each one it went without:
 
-The same rule greys *Build Index Files* itself. Its refusal for want of `.sift`
-files, *"No .sift file of ‹label› could be found, so there are no descriptors
-to index."*, ends with *"Build SIFT Files (the Index Files row in the Scene
-tree) makes them."* under that entry's present name, or with why the `.sift`
-files cannot be built (`AppState::sift_files_remedy`), in every menu that
-offers the build and in the `build_index_files` refusal on the wire.
+| Why | Of the index | Of the cluster patches |
+|-----|--------------|------------------------|
+| no image has a `.sift` file | *"no image has SIFT features to index"* | *"no image has SIFT features to make them from"* |
+| the workspace cannot be written | *"the workspace cannot be written"* | the same |
+| a file does not read, or a build failed | the error, which names the file | the same |
+
+A run that found nothing over a node of another feature tool ends, for example:
+
+> There was no SIFT index: no image has SIFT features to index. There were no cluster
+> patches: no image has SIFT features to make them from. Switch SIFT Extraction to sfmtool
+> and Build SIFT Files (the Index Files row in the Scene tree) makes them.
 
 ## The Scene tree rows
 
@@ -391,18 +393,42 @@ pub(crate) const REBUILD_INDEX_FILES: &str = "Rebuild Index Files";
 /// The directory of `node`'s workspace that its cluster patches are in.
 pub(crate) fn cluster_patches_directory(node: &SceneNode) -> PathBuf;
 
-/// The cluster patches a job reads on its worker, through the workspace cache.
-pub(crate) struct ClusterPatchesHandle { /* … */ }
+/// What a bench step asks for the files it reads, on its worker. Each request builds
+/// what is missing and gives back what is left of the progress bar for the step.
+pub(crate) struct IndexFilesRequest { /* … */ }
+
+impl IndexFilesRequest {
+    pub(crate) fn recon(&self) -> &SfmrReconstruction;
+    /// For a step that needs the index: the task's end where there is none.
+    pub(crate) fn sift_index_and_rest<'p>(&self, progress: &Progress<'p>)
+        -> Result<(OpenSiftIndex, Progress<'p>), Finished>;
+    /// For a step that can do without either file. Only a cancel ends it.
+    pub(crate) fn both_and_rest<'p>(&self, progress: &Progress<'p>)
+        -> Result<(IndexFiles, Progress<'p>), Finished>;
+}
+
+/// Each file, or why the run goes without it.
+pub(crate) struct IndexFiles {
+    pub(crate) sift_index: Result<OpenSiftIndex, String>,
+    pub(crate) clusters: Result<MatchesClusters, String>,
+    pub(crate) remedy: Option<String>,
+}
+
+impl IndexFiles {
+    /// The sentences of the files it went without, or `None` when it had both.
+    pub(crate) fn note(&self, no_index: &str, no_patches: &str) -> Option<String>;
+}
 
 impl AppState {
-    /// The look for both files, the index first: a panel's each frame, and a
-    /// step's as it starts.
+    /// What a step on this node asks with, made when the step is started.
+    pub(crate) fn index_files_request(&self, id: ReconId) -> Result<IndexFilesRequest,
+    String>;
+
+    /// The look for both files, the index first: a panel's each frame, and one
+    /// that stats every `.sift` file.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn look_for_index_files(&mut self, id: ReconId);
     pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
-    /// The sentence a refusal that wants the index files ends on: the first
-    /// step missing, with `made` the words for what the build makes there.
-    pub(crate) fn index_files_remedy(&self, id: ReconId, made: &str) -> String;
     pub(crate) fn index_files_build_label(&self, id: ReconId) -> &'static str;
     pub(crate) fn start_build_index_files(&mut self, id: ReconId) -> Result<Option<u64>, String>;
     /// The build's work, owning what it reads, for the starter and the tests.
@@ -413,9 +439,13 @@ impl AppState {
     pub(crate) fn cluster_patches_state(&self, id: ReconId) -> IndexFileState;
     /// Why the last look could not tell, or `None` when it could.
     pub(crate) fn cluster_patches_look_error(&self, id: ReconId) -> Option<String>;
-    pub(crate) fn cluster_patches_handle(&self, id: ReconId) -> Option<ClusterPatchesHandle>;
 }
 ```
+
+**`both_and_rest` asks for the cluster patches first.** Their build makes the index too and
+divides the bar between the two. Where it came to nothing to index, or to a workspace that
+cannot be written, there is no index either, and the run does not try to build one a second
+time. The step asks before it reads its photographs, so they are not held through a build.
 
 The `.sift` build is in
 [sift_files.rs](../../crates/sfm-explorer/src/sift_files.rs):
@@ -531,13 +561,19 @@ photograph per image.
   saved built as any other; fractions in both halves under all eight phases, ending at the
   end; a cancel in the cluster half handing back the index it wrote and writing no cluster
   patches; and a missing photograph failing the cluster half naming the file.
-- **The remedy:** on a node with no `.sift` file, the search's refusal and
-  Create Track Here's note naming the `.sift` build before the index build, and the index
-  build's own refusal ending on the `.sift` build; on version 1 `sfmtool` settings, naming
-  neither build; and with a `.sift` file, the build alone, as *Rebuild* once the workspace
-  has one of the two files.
+- **The remedy:** the index build's refusal on a node with no `.sift` file ending on the
+  `.sift` build, and naming no build on version 1 `sfmtool` settings.
+- **The bench steps that read the files**, in
+  [index_files/tests/steps.rs](../../crates/sfm-explorer/src/index_files/tests/steps.rs),
+  over a copy of six photographs with nothing built: the search building the features and
+  the index alone, and the other two the cluster patches too; each given the slow queue
+  where the index, the cluster patches or one `.sift` file is missing and the fast one
+  otherwise, and keeping it; a file that comes back while the task waits built by nobody,
+  and one that goes built in the fast queue; a cancel during the extraction leaving no
+  index file; and, in a workspace that cannot be written, the search failing with the reason
+  and the other two going on and naming it.
 
-The readers are tested with their own steps. The rows are tested in
+What the readers find is tested with their own steps. The rows are tested in
 [scene_graph/tests.rs](../../crates/sfm-explorer/src/scene_graph/tests.rs), and the wire
 in [mcp/tests/render.rs](../../crates/sfm-explorer/src/mcp/tests/render.rs) (the
 `index_files` object on `get_bench` and `get_scene`, no tool that opens or closes a file,

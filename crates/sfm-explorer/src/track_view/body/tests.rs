@@ -2620,10 +2620,10 @@ fn the_panel_draws_no_sift_index_row() {
     }
 }
 
-/// With no index beside the node, the entry a row offers is the build, because
-/// a person who finds the search missing has no reason to look anywhere else.
+/// With no index of the node's images the row offers the search, which builds one,
+/// live, and the build beside it.
 #[test]
-fn a_row_s_menu_offers_the_build_when_the_node_has_no_index() {
+fn a_row_s_menu_offers_the_search_and_the_build_when_the_node_has_no_index() {
     let (state, _id, _label, mut panel, ctx) = on_the_bench();
     let texts = row_menu(&mut panel, &ctx, &state);
     assert!(
@@ -2633,13 +2633,12 @@ fn a_row_s_menu_offers_the_build_when_the_node_has_no_index() {
         "the build entry is not in the row's menu: {texts:?}"
     );
     assert!(
-        !texts.iter().any(|t| t == super::SEARCH_DESCRIPTORS_LABEL),
-        "the search is offered with no index to run it against: {texts:?}"
-    );
-    assert!(
         texts.iter().any(|t| t == super::SEARCH_GEOMETRY_LABEL),
         "geometry search wrongly depends on the SIFT index: {texts:?}"
     );
+    let entry = menu_entry_pos(&mut panel, &ctx, &state, super::SEARCH_DESCRIPTORS_LABEL);
+    let response = at_pointer(&mut panel, &ctx, &state, entry, true);
+    assert_eq!(response.search_descriptors, Some(0));
 }
 
 /// With a current index the entry is the search itself, live.
@@ -7132,7 +7131,7 @@ fn a_row_s_menu_offers_the_sift_files_build_above_the_index_build() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = crate::sift_index::tests::searchable(dir.path());
     cache_photographs(&mut state, id);
-    // With no index the row offers the rebuild in place of the search.
+    // With no index the row offers the rebuild below the search.
     std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
     state.look_for_index_files(id);
 

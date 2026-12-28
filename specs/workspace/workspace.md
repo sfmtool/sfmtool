@@ -709,12 +709,12 @@ images span several image directories still has one index.
 It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
 `sfm ws upgrade` does not enter it. The files are optional and nothing creates one
 as part of `sfm ws init` or `sfm sift`. A run of an op that reads the index, from the SfM
-Explorer, Python or `sfm xform`, finds the one of its reconstruction's images, and builds
-it where it is missing, with the `.sift` files that the images lack
+Explorer, Python or `sfm xform`, or of a step of SfM Explorer that does, finds the one
+of its reconstruction's images, and builds it where it is missing, with the `.sift`
+files that the images lack
 ([`../core/workspace/workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index)).
 The SfM Explorer says on the node's Scene tree row whether there is one, and offers to
-build one for its other steps that read it
-([`../gui/sift-index.md`](../gui/sift-index.md)).
+build one in advance ([`../gui/sift-index.md`](../gui/sift-index.md)).
 
 ### The Cluster Patches
 
@@ -731,9 +731,9 @@ settings, the workspace's `mipmap_options` and the `.matches` format version
 
 It is a cache directory as the SIFT index's is: it holds a `CACHEDIR.TAG`, can be
 deleted at any time, and is not entered by `sfm ws upgrade`. SfM Explorer's *Build
-Index Files* writes a file there, and so does a run of *Resect Image*, there or from
-Python, that finds none. *Create Track Here* and *Find
-Nearby Tracks* read one. `sfm cluster-patches` writes its output where it is told to and
+Index Files* writes a file there, and so does a run that reads one and finds none: of
+*Resect Image*, there or from Python, and of SfM Explorer's *Create Track Here* and *Find
+Nearby Tracks*. `sfm cluster-patches` writes its output where it is told to and
 neither reads nor writes this directory.
 
 ## Workspace Discovery
