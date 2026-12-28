@@ -1140,7 +1140,10 @@ own row, whose gain is 1, and a row of an image that is not calibrated are drawn
 as *Colour Correction* draws them. The hover view's line on the colour ends, for
 a row it changes, `and at the brightness the point's view-direction term predicts
 from the reference's direction, so that where the colour model is right it
-matches the track's patch`.
+matches the track's patch`. A *Heights* cell draws no photograph, so neither
+*Colour Correction* nor *View Direction* changes its marks, whose colours are
+heights and not light. Its hover view is the tile's (§ "The masked-plane cells"),
+so the photograph under the marks there is drawn as the tile is.
 
 **The term and the directions** are those of the picture below: the term a
 commit of the track would write, and for each row the direction from its patch,
@@ -3415,8 +3418,9 @@ texels, so their geometry is checked without reading pixels off the screen.
   one a commit would write, the picture opened by a click and kept open across
   tracks, the marks' shapes counted among the painted shapes, a mark's hover and
   clicks against its row's, the box greyed without *Colour Correction* or a term,
-  and each tile against the light *Colour Correction* maps times the gain of
-  core's values. [mcp/tests/names.rs](../../crates/sfm-explorer/src/mcp/tests/names.rs)
+  each tile against the light *Colour Correction* maps times the gain of
+  core's values, and a *Heights* cell whose marks are the same with both boxes
+  ticked and whose hover view is the tile's as drawn. [mcp/tests/names.rs](../../crates/sfm-explorer/src/mcp/tests/names.rs)
   reads and presses all of it as widgets.
 - **Colour Correction** (§ "Colour Correction"):
   [track_view/body/tests/colour_correction.rs](../../crates/sfm-explorer/src/track_view/body/tests/colour_correction.rs),

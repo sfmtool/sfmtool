@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use egui::accesskit::Role;
 use sfmtool_core::bench::{
-    committed_view_direction_term, BenchItem, EditableTrack, Provenance, Stage, StageKind, Verdict,
+    committed_view_direction_term, BenchItem, EditableTrack, MaskedPlaneCellClass, Provenance,
+    Stage, StageKind, Verdict,
 };
 use sfmtool_core::reconstruction::{
     view_direction_in_patch_frame, view_direction_term_range_stops, view_direction_term_size_stops,
@@ -23,19 +24,22 @@ use sfmtool_core::reconstruction::{
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
 use super::super::patch::PATCH_RES;
+use super::super::table::{ColumnLayout, TILE_SIZE};
 use super::super::term_picture::{
     HOVERED_MARK_RADIUS, MARK_FILL, MARK_RADIUS, NOT_IN_STRENGTH, PICTURE_NAME,
 };
 use super::super::{
-    TileColour, TrackBody, TrackBodyResponse, COLOUR_CORRECTION_LABEL, VIEW_DIRECTION_LABEL,
-    VIEW_DIRECTION_NO_TERM, VIEW_DIRECTION_WITHOUT_CORRECTION,
+    BodyMode, TileColour, TrackBody, TrackBodyResponse, COLOUR_CORRECTION_LABEL,
+    VIEW_DIRECTION_LABEL, VIEW_DIRECTION_NO_TERM, VIEW_DIRECTION_WITHOUT_CORRECTION,
 };
 use super::colour_correction::{
     click_at, colours, drawn_tile, encoded, frames, image_of, on_the_bench, other_than_reference,
     reference_of, reference_reading, rendered_and_common, track,
 };
+use super::masked_plane_cells::{a_state, hover_bullets};
 use super::region_reads::Uploaded;
-use super::{input, menu_entry_pos};
+use super::{input, menu_entry_pos, row_y};
+use crate::bench::masked_plane_states::{CellRow, MaskedPlaneCells};
 use crate::click::{Click, RowClick};
 use crate::scene::{ImageRef, PointRef, ReconId};
 use crate::state::edits::colour_model_tests::{
@@ -920,4 +924,79 @@ fn the_box_brings_each_tile_to_the_references_direction() {
     assert!(Arc::ptr_eq(&self::track(&state, id, &label), &track));
     frames(&mut panel, &ctx, &state, &mut uploaded);
     check(&panel, &uploaded, &state, 0.5);
+}
+
+/// A row's *Heights* cell draws no photograph, so *Colour Correction* and
+/// *View Direction* leave its marks as they are. Its hover view is the
+/// tile's, in the light the tile is drawn in, and says so.
+#[test]
+fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
+    let (state, id, label) = on_the_bench(termed());
+    let track = track(&state, id, &label);
+    let row = other_than_reference(&track);
+    let keypoint = track.observations[row].site().expect("a keypoint");
+    let at = keypoint.map(|c| c as f32);
+    // The middle cell is above the plane, and the one beside it below.
+    let mut heights = [0.0; 9];
+    (heights[4], heights[5]) = (0.2, -0.2);
+    let mut positions = vec![[f32::NAN; 2]; 9];
+    (positions[4], positions[5]) = (at, [at[0] + 1.0, at[1]]);
+    let cells = MaskedPlaneCells {
+        state: a_state([MaskedPlaneCellClass::Member; 9], heights),
+        rows: vec![CellRow {
+            image: track.observations[row].image,
+            keypoint: Some(keypoint),
+            positions,
+        }],
+    };
+    (state.masked_plane_states).keep(id, &label, &track, Some(cells));
+
+    let mut panel = TrackBody::new();
+    let ctx = egui::Context::default();
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+    });
+    frames(&mut panel, &ctx, &state, &mut Uploaded::new());
+    let y = row_y(&mut panel, &ctx, &state, image_of(&track, row));
+    let x = ColumnLayout::new(BodyMode::Edited).heights_x().unwrap();
+    let cell = egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
+    // The discs drawn in the row's *Heights* cell.
+    let discs = |panel: &mut TrackBody| -> Vec<(egui::Pos2, f32, egui::Color32)> {
+        let mut output = ctx.run_ui(input(Vec::new()), |ui| {
+            panel.show(ui, &state);
+        });
+        output.textures_delta.clear();
+        (output.shapes.iter())
+            .filter(|s| s.clip_rect.contains(cell) && s.clip_rect.width() < TILE_SIZE + 1.0)
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Circle(c) => Some((c.center, c.radius, c.fill)),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = discs(&mut panel);
+    assert_eq!(before.len(), 2, "a disc per matched cell: {before:?}");
+    assert_ne!(before[0].2, before[1].2, "red above the plane, blue below");
+
+    panel.colour_correction = true;
+    panel.view_direction = true;
+    frames(&mut panel, &ctx, &state, &mut Uploaded::new());
+    assert_eq!(
+        colours(&panel)[row],
+        TileColour::CorrectedToReferenceDirection
+    );
+    assert_eq!(discs(&mut panel), before);
+
+    let bullets = hover_bullets(&mut panel, &ctx, &state, cell);
+    let of_cells = panel.cell_marks(row).expect("the row's marks").caption();
+    let of_colour = TileColour::CorrectedToReferenceDirection.caption().unwrap();
+    for bullet in [of_cells.as_str(), of_colour] {
+        assert!(bullets.iter().any(|b| b == bullet), "{bullet}: {bullets:?}");
+    }
+    assert!(matches!(
+        panel.corrected_contexts.get(&(row, true)),
+        Some(Some(_))
+    ));
+    assert!(panel.contexts.is_empty(), "the hover view as rendered");
 }
