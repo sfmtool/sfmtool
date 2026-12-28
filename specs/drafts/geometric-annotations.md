@@ -11,7 +11,8 @@ maintainer said earlier that two kinds of edge should be distinguished, one
 where the photograph shows both of the surfaces that meet at the edge, and one
 where a surface ends and a different surface is seen behind it. That is kept
 as the reason a type may be added later, and the type is a possible future
-addition
+addition. A second possibility the maintainer raised, not adopted and not
+decided, is a flag on each vertex for a surface on each side of the edge
 (§ "[An edge is its polyline, with no type](#2-an-edge-is-its-polyline-with-no-type)").
 Proposed and not decided: every other name here, the section's included.
 Open: whether an edge lies in one image or has an image per vertex; how a
@@ -397,10 +398,11 @@ to answer:
 
 - **Which side of a cliff is the near surface.** The two sides are not
   alike: one is the near surface, which ends, and the other is the far one,
-  which goes on behind it. The polyline as stored does not say which side is
-  which. A convention on the drawing order (the near surface on the left of
-  the direction of drawing, say), or a stored side, would. A reader that
-  compares the cells on the two sides of a cliff needs it.
+  which goes on behind it. Neither the polyline as stored nor a type says
+  which side is which. A convention on the drawing order (the near surface
+  on the left of the direction of drawing, say), or a stored side, would,
+  and so would the side flags of the second possibility below. A reader
+  that compares the cells on the two sides of a cliff needs it.
 - **A sharp rim or a rounded outline.** Whether a further type, or a flag,
   says which a cliff is.
 - **The end of a surface with nothing behind it**: the top of a wall against
@@ -427,9 +429,54 @@ to answer:
   gives it without a stored side, and fails where the near surface has no
   observation near the vertex in this image, since the far surface's
   candidates are then the front layer. With a stored side the reader takes
-  only candidates whose keypoints lie on that side of the polyline. Whether
-  depth alone is enough, and whether a type should do more than choose
-  among the rule's candidates, would be open then.
+  only candidates whose keypoints lie on that side of the polyline, which
+  is the use the side flags below are raised for. Whether depth alone is
+  enough, and whether a type should do more than choose among the rule's
+  candidates, would be open then.
+
+### A second possibility: side flags on each vertex
+
+Not adopted for the first version, and not decided. The maintainer raised
+it beside the type: "Another possibility is to have flags for each edge
+vertex, whether there is a surface to the right and/or to the left. That
+would help resolve the endpoint values: if there is only a surface to the
+left or right, only look for patches on that side of the edge. If there are
+both, we ideally find patches on both sides, that share a point at the
+edge."
+
+Open, all of it. Before it could be specified, these would need an answer:
+
+- **What left and right mean.** They need a direction along the polyline,
+  so the order of an edge's vertices would carry meaning, which it does not
+  in the first version beyond the order of drawing. They also need a
+  convention for the image's axes: a pixel's `y` increases downward, so
+  left of a direction as a person sees it in the photograph and left by the
+  sign of a cross product in `(x, y)` are opposite.
+- **Whether a side belongs to a vertex or to a segment.** The words put the
+  flags on a vertex. A side is defined along a segment, between two
+  vertices; at a vertex where the polyline turns, the two segments that
+  meet there have different left and right, and at an end vertex there is
+  one segment. What a flag means at a turn is open.
+- **How it relates to a type.** Both sides set is the crease's case, the
+  edge where both connected surfaces are seen. One side set is the cliff's
+  case, and it also says which side is the near surface, which a type
+  alone does not. Flags can change along one edge, and a type cannot.
+  Whether the flags replace a type, or the two are stored together and
+  have to agree, is open, and so is what neither side set means.
+- **How it would be stored.** For example an array of flags parallel to
+  `vertices_xy`, one row per vertex. Like the type, it adds an entry and
+  changes none that the first version writes, and it still changes the
+  format version, since a new entry does
+  ([format-versions.md § "When a format's version changes"](../formats/format-versions.md#when-a-formats-version-changes));
+  and a file written before it holds vertices with no flags, which the
+  addition has to give a meaning.
+- **How the rule of § 8 would use it.** With one side set, the candidates
+  for the vertex would be only those of squares on that side of the edge.
+  With both set, the reading would take candidates from each side, which
+  should give one position at the vertex, and what it does where they
+  disagree is open. Which side a square is on (by its keypoint, or by the
+  place the ray meets it) is open, and so is whether a measurement
+  endpoint, which has no edge, gets anything like it.
 
 ## 3. One image for a whole edge, or an image per vertex
 
@@ -946,7 +993,8 @@ answers need not agree: each is a plane or surface extrapolated, and the
 two meet on a line only if both are right. At a cliff the candidates of the
 far surface may lie as close in the photograph as those of the near one,
 and one of them may hold the pixel where no near square does. What a type
-could choose there is kept with the type (§ 2).
+or a side flag could choose there is kept with the two possible additions
+(§ 2).
 
 **Open: whether the rule returns the extended candidates beside a square
 that holds the pixel.** Proposed: every observation in the image whose
@@ -1029,8 +1077,8 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 ## Not in this draft
 
-- **A type for an edge.** The first version stores the polyline only; the
-  type is a possible future addition (§ 2).
+- **A type for an edge, and side flags on its vertices.** The first version
+  stores the polyline only; both are possible future additions (§ 2).
 - **Detecting edges automatically**, in a photograph or from the patches.
 - **A stored 3D curve.** § 8 reads each vertex's position against the
   reconstruction as it stands, by the endpoint rule; nothing of it is
@@ -1084,3 +1132,6 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 A type for an edge, and the questions that come with one, are under
 § "[A possible future addition: the type of an edge](#a-possible-future-addition-the-type-of-an-edge)".
+Which side of an edge has a surface, the near side of a cliff included, is
+also what the side flags would say, and their questions are under
+§ "[A second possibility: side flags on each vertex](#a-second-possibility-side-flags-on-each-vertex)".
