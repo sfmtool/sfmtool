@@ -105,7 +105,8 @@ struct PatchInstance {
 }
 ```
 
-The last two fields are for the HUD's [View Direction](#view-direction) box.
+The last two fields are for the HUD's [View Direction](#view-direction) box, and
+take 24 of the instance's 88 bytes, 2.4 MB at 100,000 patches.
 With them the surfel pipelines use the 16 vertex attributes that wgpu's default
 limit allows, so a further per-patch value needs a place in one of these or a
 buffer binding.
@@ -835,12 +836,11 @@ reference observation's direction, and `lo` and `hi` are its smallest and
 largest over the point's views of calibrated images and the reference
 observation (`view_direction_term_bounds`). The gain applies to both ways a
 patch is drawn, the surfel (`fs_main`) and the marched surface (`fs_surface`),
-and both take the direction from the patch centre, as the fit does, and not
-from the texel. It multiplies the texel before the node's tint and the patch
-opacity, and a channel it takes past white is drawn white, as *Colour
-Correction* draws it. The outline, the eraser brush's reds, the depth and the
-pick id do not change. Only the drawing changes: no stored bitmap, reading or
-file is modified.
+and both take the direction from the patch centre and not from the texel. It
+multiplies the texel before the node's tint and the patch opacity, and a channel
+it takes past white is drawn white, as *Colour Correction* draws it. The
+outline, the eraser brush's reds, the depth and the pick id do not change. Only
+the drawing changes: no stored bitmap, reading or file is modified.
 
 - **The gain is 1 at the reference photograph's direction.** The stored bitmap
   is the render of the reference observation with no view-direction term
@@ -868,7 +868,9 @@ file is modified.
   at the patch centre takes the normal as its direction.
 - **The projection.** The 3D camera has a perspective projection and no
   orthographic one, so the direction is always the one to the eye, and a change
-  of the field of view changes no gain.
+  of the field of view changes no gain. Looking through a calibrated
+  photograph's camera, each patch with a term that the photograph observes has
+  the brightness the term predicts for the photograph's direction.
 
 **Patches whose gain is 1** from every direction, and which are drawn exactly as
 with the box clear:
