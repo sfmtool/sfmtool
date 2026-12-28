@@ -28,8 +28,11 @@ use crate::track_view::{TrackBodyResponse, TrackView};
 use crate::viewer_3d::Viewer3D;
 use crate::widget_name::set_widget_name;
 
+mod tab_bars;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use tab_bars::TabBars;
 
 /// Tabs that can appear in the dock area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -136,6 +139,10 @@ impl TabViewer for TabContext<'_> {
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
         tab.title().into()
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
+        self.state.tab_bars.note(*tab, response);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {

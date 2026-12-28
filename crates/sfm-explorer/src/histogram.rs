@@ -374,9 +374,10 @@ pub(crate) struct Labels<'a> {
 /// The items a histogram marks the bins of, by index.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Highlight {
-    /// The selected item, whose bin is outlined.
+    /// The selected item, whose bin is outlined over the height of the plot.
     pub(crate) selected: Option<usize>,
-    /// The item hovered in any panel, whose bin has a brighter bar.
+    /// The item hovered in any panel, whose bin has a brighter bar and a
+    /// translucent band behind it over the height of the plot.
     pub(crate) hovered: Option<usize>,
 }
 
@@ -398,8 +399,10 @@ pub(crate) struct HistogramResponse {
 /// colour of the projection plot's ideal map, and zero a grey line, each where
 /// it is on the axis, which an end bin is not. The bin holding the
 /// selected item is outlined, and the one holding the hovered item has a
-/// brighter bar. Hovering a bin brightens and outlines it
-/// and lists its items in a tooltip, and where
+/// brighter bar with a translucent band behind it. The outline and the band
+/// span the height of the plot rather than the bar's: a bin of one item in 50
+/// can have a bar a pixel tall, and a mark that size is not seen. Hovering a
+/// bin gives it both marks and lists its items in a tooltip, and where
 /// [`Labels::selects`] holds a click selects the next of them
 /// ([`Histogram::next_in_bin`]).
 pub(crate) fn show_histogram(
@@ -535,7 +538,16 @@ pub(crate) fn show_histogram(
             (column.left() + 0.5)..=(column.right() - 0.5),
             (bars.bottom() - height)..=bars.bottom(),
         );
+        // The bar's own column over the height of the plot, which the marks
+        // take, so they are seen whatever the count is and the bar's height
+        // stays the count's.
+        let mark = Rect::from_x_y_ranges(bar.x_range(), bars.y_range());
         let fill = if under_pointer || hovered_bin == Some(k) {
+            shapes.push(Shape::rect_filled(
+                mark,
+                0.0,
+                palette.model.gamma_multiply(0.3),
+            ));
             palette.model
         } else {
             palette.model.gamma_multiply(0.6)
@@ -543,7 +555,7 @@ pub(crate) fn show_histogram(
         shapes.push(Shape::rect_filled(bar, 0.0, fill));
         if under_pointer || selected_bin == Some(k) {
             shapes.push(Shape::rect_stroke(
-                bar,
+                mark,
                 0.0,
                 Stroke::new(1.0, ui.visuals().strong_text_color()),
                 egui::StrokeKind::Outside,

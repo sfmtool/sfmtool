@@ -417,6 +417,100 @@ fn a_selection_made_elsewhere_scrolls_to_its_row() {
     assert!(!fixture.rows().contains(&50), "{:?}", fixture.rows());
 }
 
+/// Turn a trackpad sideways over the middle of the panel until the table is at
+/// the end of its sideways scroll.
+fn scroll_to_the_last_column(fixture: &mut Fixture) {
+    let over = (fixture.size / 2.0).to_pos2();
+    fixture.frame(vec![
+        egui::Event::PointerMoved(over),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(-2000.0, 0.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::default(),
+        },
+    ]);
+    for _ in 0..60 {
+        fixture.frame(Vec::new());
+    }
+}
+
+/// The painted text `text`, and whether all of it is inside its clip.
+fn painted(fixture: &mut Fixture, text: &str) -> (Rect, bool) {
+    let texts = fixture.frame(Vec::new()).0;
+    let found = texts.iter().find(|p| p.text == text);
+    let p = found.unwrap_or_else(|| panic!("{text} was not painted: {texts:?}"));
+    let clip = p
+        .clip
+        .intersect(Rect::from_min_size(egui::Pos2::ZERO, fixture.size));
+    (p.rect, clip.contains_rect(p.rect))
+}
+
+/// In a panel narrower than the table, a sideways scroll brings the last
+/// column into view and moves nothing but the columns right of *Name*, which
+/// pass under it; a selection made elsewhere scrolls down to its row and
+/// leaves the sideways scroll alone.
+#[test]
+fn a_sideways_scroll_moves_only_the_numbers() {
+    // Two connected sets, so the chooser is on show, and 60 rows, so the panel
+    // scrolls down as well.
+    let records: Vec<Record> = (0..60)
+        .map(|i| Some((i as f32 / 100.0, [0.0; 3], u32::from(i > 40))))
+        .collect();
+    let mut fixture = Fixture::sized(node_with(&records), vec2(341.0, 500.0));
+    let header = format!("{} \u{b7} 60 of 60 images calibrated", fixture.node.label);
+    let still = [
+        header.as_str(),
+        "held-out leftover R 0.183, G 0.151, B 0.210 stops",
+        "Images",
+        "Connected set",
+        "Exposure, stops",
+        "R, stops",
+        "Img",
+        "Name",
+        "img_000.jpg",
+    ];
+    let before = still.map(|text| painted(&mut fixture, text).0);
+    let (red, _) = painted(&mut fixture, "R");
+    assert!(!painted(&mut fixture, "Set").1, "the table fits the panel");
+
+    scroll_to_the_last_column(&mut fixture);
+    for (text, before) in still.into_iter().zip(before) {
+        assert_eq!(painted(&mut fixture, text), (before, true), "{text}");
+    }
+    let (set, in_view) = painted(&mut fixture, "Set");
+    assert!(in_view, "{set:?}");
+    let (moved, in_view) = painted(&mut fixture, "R");
+    assert!(moved.left() < red.left() - 100.0 && !in_view);
+
+    // *R* lies under *Name* now and takes no click there.
+    fixture.click(moved.center(), egui::Modifiers::default(), 1);
+    assert_eq!(fixture.panel.sort.column, Column::Name);
+    fixture.click(set.center(), egui::Modifiers::default(), 1);
+    assert_eq!(fixture.panel.sort.column, Column::Set);
+
+    fixture.highlight.selected = Some(50);
+    for _ in 0..60 {
+        fixture.frame(Vec::new());
+    }
+    assert!(fixture.rows().contains(&50), "{:?}", fixture.rows());
+    assert_eq!(painted(&mut fixture, "Set").0.left(), set.left());
+}
+
+/// Where *Name* would leave no room for the widest column of numbers beside
+/// it, it scrolls with them and *Img* alone stays.
+#[test]
+fn a_very_narrow_panel_pins_the_index_alone() {
+    let mut fixture = Fixture::sized(five(), vec2(250.0, 500.0));
+    let (index, _) = painted(&mut fixture, "Img");
+    let (name, _) = painted(&mut fixture, "Name");
+    scroll_to_the_last_column(&mut fixture);
+    assert_eq!(painted(&mut fixture, "Img"), (index, true));
+    assert!(painted(&mut fixture, "Name").0.left() < name.left() - 100.0);
+    assert!(painted(&mut fixture, "\u{b1}").1, "the last column");
+}
+
 /// A new version of the reconstruction shows its own figures.
 #[test]
 fn a_new_version_replaces_the_figures() {

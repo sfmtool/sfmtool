@@ -2788,7 +2788,8 @@ fn the_proposals_drop_row_ticks_and_greys_what_the_target_cannot_carry() {
 // --- Colour Model ---
 
 /// A double-click on the Colour Model row in the Scene tree raises the Colour
-/// Model panel, which starts behind Track View, and the panel draws. The demo
+/// Model panel, which starts behind Track View with its tab past the end of
+/// the tab bar; the tab scrolls into view, and the panel draws. The demo
 /// scene's colour model is the identity, so what it draws is its header.
 #[test]
 fn a_double_click_on_the_colour_model_row_raises_its_panel() {
@@ -2804,6 +2805,9 @@ fn a_double_click_on_the_colour_model_row_raises_its_panel() {
         "the Scene tree never listed the Colour Model row",
         |listing| find_widget(listing, "button", "Colour Model not calibrated").cloned(),
     );
+    let tab = |listing: &Value| find_widget(listing, "tab", "Colour Model").map(|_| ());
+    let before = viewer.ok("get_widgets", json!({}));
+    assert_eq!(tab(&before), None, "the bar has room for its tabs");
     viewer.click(json!({ "widget": row["widget"], "count": 2 }));
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
@@ -2816,6 +2820,7 @@ fn a_double_click_on_the_colour_model_row_raises_its_panel() {
         "the Colour Model panel never drew its header",
         |listing| find_widget(listing, "label", "No image is calibrated.").map(|_| ()),
     );
+    viewer.wait_for(json!({}), "the raised tab stayed out of view", tab);
 }
 
 // --- Measurement View ---

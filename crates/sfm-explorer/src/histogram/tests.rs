@@ -265,51 +265,39 @@ fn an_end_bin_is_labelled_as_one() {
     );
 }
 
-/// The filled bars of a frame, left to right: each one's fill and whether it
-/// is outlined.
-fn bars(output: &egui::FullOutput) -> Vec<(egui::Color32, bool)> {
-    let mut filled: Vec<(f32, egui::Color32)> = Vec::new();
-    let mut outlined: Vec<f32> = Vec::new();
-    for clipped in &output.shapes {
-        if let Shape::Rect(rect) = &clipped.shape {
-            if rect.fill.a() > 0 && rect.rect.width() < WIDTH / 2.0 {
-                filled.push((rect.rect.center().x, rect.fill));
-            } else if rect.stroke.width > 0.0 {
-                outlined.push(rect.rect.center().x);
-            }
-        }
-    }
-    filled
-        .into_iter()
-        .map(|(x, fill)| (fill, outlined.iter().any(|o| (o - x).abs() < 1.0)))
-        .collect()
-}
-
-/// The bin of the selected item is outlined, the bin of the item hovered in
-/// another panel has a brighter bar, and the two are told apart.
+/// The bin of the selected item is outlined and the bin of the item hovered in
+/// another panel has a brighter bar over a band. Both marks span the plot
+/// though each of the two bins holds one item of 82, whose bar is under a
+/// pixel tall, and the bars keep the height of their counts.
 #[test]
-fn the_selected_and_the_hovered_items_bins_are_marked() {
-    let histogram = Histogram::new(
-        vec![(0, 0.0), (1, 1.0), (2, 2.0), (3, 3.0)],
-        1.5,
-        [0.5, 2.5],
-    );
-    let plain = bars(&draw(&histogram, Highlight::default()));
-    assert!(plain.len() >= 2, "{plain:?}");
-    assert!(
-        plain.iter().all(|bar| *bar == (plain[0].0, false)),
-        "{plain:?}"
+fn the_marks_of_a_bin_with_one_item_span_the_plot() {
+    let mut values: Vec<(usize, f64)> = (0..80).map(|i| (i, 5.0 + 0.001 * i as f64)).collect();
+    values.extend([(80, 0.0), (81, 10.0)]);
+    let histogram = Histogram::new(values, 5.0, [4.0, 6.0]);
+    let (selected, hovered) = (80, 81);
+    let highlight = Highlight {
+        selected: Some(selected),
+        hovered: Some(hovered),
+    };
+    let output = draw(&histogram, highlight);
+    let ctx = egui::Context::default();
+    assert_eq!(
+        crate::test_support::output_bin_marks(&output, &ctx, "offset "),
+        crate::test_support::expected_bin_marks(&histogram, selected, hovered)
     );
 
-    let marked = bars(&draw(
-        &histogram,
-        Highlight {
-            selected: Some(0),
-            hovered: Some(3),
-        },
-    ));
-    assert_eq!(marked.len(), plain.len());
-    assert_eq!(marked[0], (plain[0].0, true), "selected: outlined only");
-    let last = marked[marked.len() - 1];
-    assert!(last.0 != plain[0].0 && !last.1, "hovered: brighter only");
+    // The bars are the shortest filled rectangle of each bin.
+    let height = |output: &egui::FullOutput, x: std::ops::Range<f32>| {
+        crate::test_support::output_rects(output)
+            .iter()
+            .filter(|r| r.fill.a() > 0 && x.contains(&r.rect.center().x))
+            .map(|r| r.rect.height())
+            .fold(f32::INFINITY, f32::min)
+    };
+    let plain = draw(&histogram, Highlight::default());
+    for x in [0.0..WIDTH / 3.0, 2.0 * WIDTH / 3.0..WIDTH] {
+        let marked = height(&output, x.clone());
+        assert!(marked < 1.0, "the bar of one item is {marked} tall");
+        assert_eq!(marked, height(&plain, x));
+    }
 }

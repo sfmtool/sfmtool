@@ -1035,6 +1035,7 @@ impl AppState {
     /// group-mate; else split the main surface's root along its home edge.
     /// Records `Raised …` or `Opened …`.
     pub(crate) fn show_panel(&mut self, tab: Tab) {
+        self.tab_bars.raise(tab);
         // Rule 1: already open. Nothing moves; it comes to the front.
         if let Some(path) = self.dock.find_tab(&tab) {
             let _ = self.dock.set_active_tab(path);
@@ -1170,6 +1171,7 @@ impl AppState {
     /// `Reset layout`.
     pub(crate) fn reset_layout(&mut self) {
         self.dock = Layout::default().to_dock();
+        self.tab_bars.forget();
         self.action_log.record(Kind::Layout, "Reset layout");
     }
 
@@ -1181,6 +1183,7 @@ impl AppState {
     pub(crate) fn apply_layout(&mut self, layout: &Layout) -> Result<(), LayoutError> {
         layout.validate("layout")?;
         self.dock = layout.to_dock();
+        self.tab_bars.forget();
         Ok(())
     }
 

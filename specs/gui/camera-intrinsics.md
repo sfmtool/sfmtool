@@ -1332,7 +1332,8 @@ wide from −6 to 6 px:
   posed images or all of them where none is posed. An unposed image's values
   are left out, as they are of the statistics and of the mean a drop folds, so
   a histogram's counts add up to the `of 17` the row states.
-- **Hover.** Hovering a bin outlines it, brightens its bar and shows a tooltip
+- **Hover.** Hovering a bin outlines it, brightens its bar, draws a translucent
+  band behind the bar and shows a tooltip
   naming the component, the bin's range and its count, `Δcy from 2 to 4 px: 3
   of 17 images`, then each of its images with its value in the row's
   spelling, ordered by value, up to twelve and then `… and 5 more`, and last
@@ -1347,7 +1348,10 @@ wide from −6 to 6 px:
   bin and an outlier alone in its bin is one click from Image Detail. Its
   camera is the camera shown, so the panel keeps showing it, and its pose block
   appears below. The bin holding the selected image is outlined, and the bin
-  holding the image hovered in any panel has a brighter bar.
+  holding the image hovered in any panel has a brighter bar with the band
+  behind it. The outline and the band span the height of the plot rather than
+  the bar's, so they show on a bin of one image, whose bar can be a pixel tall,
+  and every bar's height stays its count's.
 - **On the wire.** Each bin is a button named for what it holds, `per image Δcy
   2 to 4 px: 3 images`, so `get_widgets` lists it and `click` can press it, and
   `get_camera_intrinsics` reports each component's bins
@@ -1884,7 +1888,7 @@ Two caveats remain, both named in the tests rather than left implicit:
   equal (zeros among them) make one bin centred on them, a value that is not
   a number is in no bin, and an outlier sits alone in its bin; repeated clicks
   step through a bin's images; the bins of the selected and the hovered image
-  are marked, and no others; on the seoul_bull ground truth `_v02` each of
+  are marked, and no others, over the height of the plot; on the seoul_bull ground truth `_v02` each of
   the eight varied components has a histogram of all 17 images whose dashed
   bounds leave out exactly the images its row counts past 2 sd, the focal's
   mapped back from `ln(1 + s)`, and the panel draws a named bin for each
