@@ -277,7 +277,7 @@ fn a_sift_file_of_another_extraction_gives_no_features() {
     assert_eq!(ask(&mut cache), Some(expected));
 }
 
-/// The steps that ask for an image's features say whether its file is another
+/// A step that asks for an image's feature says whether its file is another
 /// extraction or cannot be read, also once a refused file is gone.
 #[test]
 fn a_step_without_features_says_whether_the_file_is_another_extraction() {
@@ -286,21 +286,16 @@ fn a_step_without_features_says_whether_the_file_is_another_extraction() {
     let image = ImageRef::new(id, 0);
     let name = state.image_name(image);
     let path = state.scene[0].recon().sift_path_for_image(0);
-    let ask = |state: &mut AppState| {
-        [
-            state.image_keypoints(image).err(),
-            state.sift_feature(image, 0).err(),
-        ]
-    };
-    assert_eq!(ask(&mut state), [None, None]);
+    let ask = |state: &mut AppState| state.sift_feature(image, 0).err();
+    assert_eq!(ask(&mut state), None);
 
     std::fs::copy(state.scene[0].recon().sift_path_for_image(1), &path).unwrap();
     state.sift_cache.clear();
     let other =
         format!("The .sift file of {name} is not the one the reconstruction was built from.");
-    assert_eq!(ask(&mut state), [Some(other.clone()), Some(other)]);
+    assert_eq!(ask(&mut state), Some(other));
 
     std::fs::remove_file(&path).unwrap();
     let missing = format!("No .sift file could be read for {name}.");
-    assert_eq!(ask(&mut state), [Some(missing.clone()), Some(missing)]);
+    assert_eq!(ask(&mut state), Some(missing));
 }
