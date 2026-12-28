@@ -251,8 +251,10 @@ cannot handle.
 
 ## Rectification and Fisheye
 
-A single rectifying homography exists only for pinhole/radial cameras. For
-fisheye inputs `--rectify` fails fast (the display layer checks the camera
+A rectifying homography exists only for a perspective image without lens
+distortion, so `--rectify` removes the distortion first
+([epipolar-command.md](../../cli/visualization/epipolar-command.md#rectified-pictures)).
+For fisheye inputs `--rectify` fails fast (the display layer checks the camera
 model name) with a clear message rather than silently undistorting to a cropped
 pinhole image. `--undistort` may still be offered for fisheye, with the caveat
 that it discards the wide-FOV periphery; the default — curves on the original

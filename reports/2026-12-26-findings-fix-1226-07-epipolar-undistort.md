@@ -23,6 +23,15 @@ branch `fix-1226-07-epipolar-undistort`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-28): **Done** — `--rectify` starts from the undistorted
+> pictures, features and pinhole cameras that `--undistort` draws, for every
+> perspective model and with the per-image adjustments. The two rectified
+> pictures share a camera that keeps both whole pictures in view: OpenCV's left
+> the pictures of bull images 1 and 9 out of view, so both were black. A pair
+> that no rectified view shows is refused, where it was drawn as streaks or,
+> with `--sweep-with-max-features`, as the default picture, branch
+> `fix-1226-25-rectify-any-camera`._
+
 **`sfm epipolar` cannot draw an `embedded_patches` reconstruction**
 
 - **Location:** `draw_epipolar_visualization` in

@@ -369,53 +369,6 @@ class TestIntrinsicMatrix:
         np.testing.assert_allclose(K, expected)
 
 
-# ===== Rectification Tests =====
-
-
-class TestStereoRectification:
-    def test_compute_rectification(self):
-        import pycolmap
-        from sfmtool.visualization._rectification import compute_stereo_rectification
-
-        cam1 = pycolmap.Camera(
-            model="PINHOLE", width=640, height=480, params=[500, 500, 320, 240]
-        )
-        cam2 = pycolmap.Camera(
-            model="PINHOLE", width=640, height=480, params=[500, 500, 320, 240]
-        )
-
-        R_rel = np.eye(3)
-        t_rel = np.array([1.0, 0.0, 0.0])
-
-        rect = compute_stereo_rectification(cam1, cam2, cam1, cam2, R_rel, t_rel)
-
-        assert rect.K1.shape == (3, 3)
-        assert rect.K2.shape == (3, 3)
-        assert rect.R1_rect.shape == (3, 3)
-        assert rect.R2_rect.shape == (3, 3)
-        assert rect.P1.shape == (3, 4)
-        assert rect.P2.shape == (3, 4)
-        assert rect.Q.shape == (4, 4)
-
-    def test_rectify_points(self):
-        import pycolmap
-        from sfmtool.visualization._rectification import compute_stereo_rectification
-
-        cam = pycolmap.Camera(
-            model="PINHOLE", width=640, height=480, params=[500, 500, 320, 240]
-        )
-
-        R_rel = np.eye(3)
-        t_rel = np.array([1.0, 0.0, 0.0])
-
-        rect = compute_stereo_rectification(cam, cam, cam, cam, R_rel, t_rel)
-
-        # Principal point should map close to itself
-        pts = np.array([[320.0, 240.0]])
-        rect_pts = rect.rectify_points_1(pts)
-        assert rect_pts.shape == (1, 2)
-
-
 # ===== Resolve Image Name Tests =====
 
 
@@ -831,27 +784,24 @@ class TestEpipolarE2E:
         if single_img is not None:
             assert img.shape[1] > single_img.shape[1]
 
-    def test_unreadable_image_on_rectify_path_raises(
-        self, seoul_bull_workspace, monkeypatch
-    ):
-        """`--rectify` reports an unreadable image as a ValueError."""
-        import pycolmap
-
+    @pytest.mark.parametrize("mode", [{}, {"undistort": True}, {"rectify": True}])
+    def test_a_truncated_photograph_is_an_error(self, seoul_bull_workspace, mode):
+        """Its header can be read, and so its size, but not its pixels."""
         from sfmtool.visualization._epipolar_display import draw_epipolar_visualization
         from sfmtool.reconstruction import SfmrReconstruction
 
-        sfmr_path = seoul_bull_workspace
-        workspace_dir = sfmr_path.parent
-        recon = SfmrReconstruction.load(sfmr_path)
-        image_names = recon.image_names
-
-        monkeypatch.setattr(pycolmap.Bitmap, "read", lambda *args, **kwargs: None)
-
-        with pytest.raises(ValueError, match="Could not read image files"):
+        workspace_dir = seoul_bull_workspace.parent
+        recon = SfmrReconstruction.load(seoul_bull_workspace)
+        photograph = workspace_dir / recon.image_names[0]
+        jpeg = photograph.read_bytes()
+        photograph.write_bytes(jpeg[: jpeg.index(b"\xff\xda")])  # start of scan
+        output_path = workspace_dir / "epipolar_unreadable.png"
+        with pytest.raises(ValueError, match="Failed to load image files"):
             draw_epipolar_visualization(
                 recon=recon,
-                image1_name=image_names[0],
-                image2_name=image_names[1],
-                output_path=str(workspace_dir / "epipolar_unreadable.png"),
-                rectify=True,
+                image1_name=recon.image_names[0],
+                image2_name=recon.image_names[1],
+                output_path=output_path,
+                **mode,
             )
+        assert not output_path.exists()
