@@ -2339,6 +2339,16 @@ fn the_identity_colour_model_reads_as_not_calibrated() {
     assert_eq!(model["calibrated_images"], 0);
     assert_eq!(model["calibration"], Value::Null);
     assert_eq!(model["connected_sets"], json!([]));
+    let points = state.scene[0].recon().point_count();
+    assert_eq!(
+        model["points"],
+        json!({
+            "with_view_direction_term": 0,
+            "without_view_direction_term": points,
+            "with_too_few_calibrated_views": null,
+            "histograms": { "view_direction_term_size_stops": null },
+        })
+    );
     assert_eq!(model["camera_intrinsics"][0]["vignetting"]["kept"], false);
     assert_eq!(
         model["camera_intrinsics"][0]["response"]["calibrated"],
@@ -2427,6 +2437,7 @@ fn the_colour_model_tools_calibrate_and_drop() {
             "calibrated_images": 0,
             "cameras_with_response": 0,
             "held_out_leftover_stops_rgb": null,
+            "points_with_view_direction_term": 0,
         })
     );
     assert_eq!(calibrated_0(&mut state, &mut viewer), json!(false));

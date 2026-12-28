@@ -9,9 +9,11 @@
 //!   the pointer did, which `dock.rs` applies.
 //! - [`cameras`] — the *Cameras* section: each camera's vignetting and
 //!   response, plotted.
+//! - [`points`] — the *Points* section: the sizes of the points'
+//!   view-direction terms.
 //! - [`figures`] — the numbers: each image's record, the connected sets and
-//!   their histograms, and each camera's curves, which the MCP tools report
-//!   too.
+//!   their histograms, each camera's curves and the points' terms, which the
+//!   MCP tools report too.
 //!
 //! The histograms are [`crate::histogram`]'s, and the table sorts by the rule
 //! of [`crate::table_sort`].
@@ -30,11 +32,12 @@ use crate::table_sort::{
 
 mod cameras;
 pub(crate) mod figures;
+mod points;
 
 #[cfg(test)]
 mod tests;
 
-use figures::{CameraFigures, ConnectedSet, ImageFigures, COMPONENTS};
+use figures::{CameraFigures, ConnectedSet, ImageFigures, PointFigures, COMPONENTS};
 
 /// The height of a row and of the headings.
 const ROW_HEIGHT: f32 = 20.0;
@@ -214,6 +217,7 @@ struct View {
     /// The connected sets, the largest first.
     sets: Vec<ConnectedSet>,
     cameras: Vec<CameraFigures>,
+    points: PointFigures,
 }
 
 impl View {
@@ -225,6 +229,7 @@ impl View {
             document: node.history.current_version().document_serial,
             sets: figures::connected_sets(&images),
             cameras: figures::camera_figures(&model),
+            points: figures::point_figures(node.edited()),
             images,
         }
     }
@@ -283,15 +288,17 @@ impl View {
 }
 
 /// What the pointer did in the panel this frame, for the dock to apply. Each
-/// image and each camera is an index into the shown reconstruction's.
+/// image, camera and point is an index into the shown reconstruction's.
 #[derive(Debug, Default)]
 pub(crate) struct ColourModelResponse {
     /// The image a clicked row shows, or a clicked bin gives.
     pub(crate) select_image: Option<usize>,
     /// The camera whose title was clicked.
     pub(crate) select_camera: Option<usize>,
-    /// Which of rule G1's clicks `select_image` or `select_camera` was made
-    /// with.
+    /// The point a clicked bin of the terms' sizes gives.
+    pub(crate) select_point: Option<usize>,
+    /// Which of rule G1's clicks `select_image`, `select_camera` or
+    /// `select_point` was made with.
     pub(crate) click: Click,
     /// The image whose row was double-clicked without Ctrl held.
     pub(crate) request_camera_view: Option<usize>,
@@ -301,6 +308,12 @@ pub(crate) struct ColourModelResponse {
     /// The image of the row under the pointer, or the one a click on the bin
     /// under it would select.
     pub(crate) hovered_image: Option<usize>,
+    /// The point a click on the bin under the pointer would select.
+    pub(crate) hovered_point: Option<usize>,
+    /// The least and the greatest size, both included and each `None` for no
+    /// bound, of the view-direction terms the Track Table is asked to list, on
+    /// the frame its control was clicked.
+    pub(crate) list_in_track_table: Option<[Option<f64>; 2]>,
     /// Whether the pointer is over the panel.
     pub(crate) has_pointer: bool,
     /// The entry chosen in the image menu, and the image it was opened on.
@@ -319,6 +332,9 @@ pub(crate) struct ColourModelPanel {
     /// was chosen in. The largest is shown where the choice is of another
     /// reconstruction, or of a set the version on show does not have.
     chosen_set: Option<(ReconId, u32)>,
+    /// The bin of the terms' sizes last clicked in the version on show, which
+    /// *List in Track Table* lists; dropped with [`Self::view`].
+    chosen_bin: Option<usize>,
     /// The figures of the version last shown, kept until another is.
     view: Option<View>,
     /// The table's order, with the sort it is in; dropped with [`Self::view`].
@@ -336,6 +352,7 @@ impl ColourModelPanel {
         Self {
             sort: TableSort::first_click(Column::Image),
             chosen_set: None,
+            chosen_bin: None,
             view: None,
             order: None,
             seen_selection: None,
@@ -345,7 +362,8 @@ impl ColourModelPanel {
     }
 
     /// Show the colour model of `node`, with the bins and rows of its images
-    /// `highlight` marked and the title of `selected_camera` drawn as selected.
+    /// `highlight` and the bins of its points `points` marked, and the title of
+    /// `selected_camera` drawn as selected.
     /// `menu` gives the node's image menu, and is asked only while a row's menu
     /// is up.
     pub(crate) fn show(
@@ -353,6 +371,7 @@ impl ColourModelPanel {
         ui: &mut egui::Ui,
         node: &SceneNode,
         highlight: Highlight,
+        points: Highlight,
         selected_camera: Option<usize>,
         menu: &dyn Fn() -> Option<ImageMenu>,
     ) -> ColourModelResponse {
@@ -368,6 +387,7 @@ impl ColourModelPanel {
             Some(view) => view,
             None => {
                 self.order = None;
+                self.chosen_bin = None;
                 View::of(node)
             }
         };
@@ -391,6 +411,7 @@ impl ColourModelPanel {
                     node,
                     &view,
                     highlight,
+                    points,
                     selected_camera,
                     scrolled,
                     menu,
@@ -410,8 +431,9 @@ impl ColourModelPanel {
         response
     }
 
-    /// The header and the *Images* and *Cameras* sections, the table's columns
-    /// `scrolled` sideways; the width of the table, or zero with none on show.
+    /// The header and the *Images*, *Cameras* and *Points* sections, the
+    /// table's columns `scrolled` sideways; the width of the table, or zero with
+    /// none on show.
     #[allow(clippy::too_many_arguments)]
     fn show_contents(
         &mut self,
@@ -419,6 +441,7 @@ impl ColourModelPanel {
         node: &SceneNode,
         view: &View,
         highlight: Highlight,
+        points: Highlight,
         selected_camera: Option<usize>,
         scrolled: f32,
         menu: &dyn Fn() -> Option<ImageMenu>,
@@ -447,6 +470,14 @@ impl ColourModelPanel {
             .default_open(true)
             .show_unindented(ui, |ui| {
                 cameras::show_cameras(ui, node, &view.cameras, selected_camera, response);
+            });
+        egui::CollapsingHeader::new("Points")
+            .id_salt("colour_model_points")
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                let clicked =
+                    points::show_points(ui, &view.points, points, self.chosen_bin, response);
+                self.chosen_bin = clicked.or(self.chosen_bin);
             });
         table_width
     }

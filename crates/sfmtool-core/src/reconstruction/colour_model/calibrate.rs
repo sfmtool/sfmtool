@@ -1189,7 +1189,6 @@ fn render_point(
         return Ok(counts);
     }
     let mut tiles = point_tiles(point, &rendered, &own, &kept, &texels, recon);
-    let frame = set.stored_patch_frame(p);
     let resolution = set.default_bitmap_resolution() as usize;
     tiles.directions = Some(PointDirections {
         of_views: (kept.iter())
@@ -1201,8 +1200,7 @@ fn render_point(
         second_half: (texels.iter())
             .map(|&t| tile_half(t, resolution) == 1)
             .collect(),
-        can_have_term: frame.is_some_and(|f| f.w != 0.0 && f.has_patch_surface())
-            && !set.is_held_or_ranged(p),
+        can_have_term: set.can_have_view_direction_term(p),
     });
     Ok(RenderedPoint {
         tiles: Some(tiles),
@@ -1330,7 +1328,7 @@ impl RenderedView {
         let centre = self.tile.patch_frame.center.coords;
         Vector3::from(in_patch_frame(
             patch,
-            &direction_to_camera(patch, centre, view),
+            &direction_to_camera(patch, centre, view.cam_from_world),
         ))
     }
 

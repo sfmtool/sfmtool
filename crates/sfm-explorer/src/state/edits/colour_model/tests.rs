@@ -18,6 +18,7 @@ use sfmtool_core::reconstruction::colour_model::{
     UncalibratedResponseReason, ViewDirectionTermFigures, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
+use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
 
 use super::{
     colour_model_state, dropped_text, images_not_calibrated_text, joint_label, joint_text,
@@ -79,6 +80,36 @@ pub(crate) fn calibrated_demo() -> &'static SfmrReconstruction {
         assert!(!failed, "{text}");
         state.scene[0].recon().clone()
     })
+}
+
+/// `recon`, whose colour model is calibrated, with the view-direction term
+/// each entry of `terms` gives a point, by its index, and none on the others,
+/// fitted from at least 4 views.
+pub(crate) fn with_direction_terms(
+    recon: &SfmrReconstruction,
+    terms: &[(usize, [f32; 3])],
+) -> SfmrReconstruction {
+    let figures = ViewDirectionTermFigures {
+        leftover_stops: 0.0625,
+        leftover_without_term_stops: 0.125,
+        coefficient_spread_stops: 0.25,
+        gain_noise_factor: 1.5,
+        min_views: 4,
+        point_count: terms.len() as u64,
+    };
+    let model = (recon.colour_model())
+        .with_view_direction_figures(Some(figures))
+        .unwrap();
+    let mut out = recon.with_colour_model(model).unwrap();
+    let mut columns = ViewDirectionTermColumns::not_fitted(out.point_count());
+    for &(point, term) in terms {
+        columns.status[point] = ViewDirectionStatus::Fitted.code();
+        for (axis, b) in term.into_iter().enumerate() {
+            columns.coefficients[[point, axis]] = b;
+        }
+    }
+    out.set_view_direction_terms(&columns).unwrap();
+    out
 }
 
 /// `recon`, whose colour model is calibrated, with `images` reset to not

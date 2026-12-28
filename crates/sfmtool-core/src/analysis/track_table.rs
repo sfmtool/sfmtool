@@ -18,7 +18,10 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 use crate::progress::{Cancelled, Progress};
-use crate::reconstruction::{EditedReconstruction, PointView};
+use crate::reconstruction::{
+    view_direction_term_range_stops, view_direction_term_size_stops, view_direction_term_values,
+    EditedReconstruction, PointView,
+};
 use crate::CameraIntrinsics;
 
 mod observation_quality;
@@ -109,6 +112,14 @@ pub enum TrackTableColumn {
     /// Inverse-depth z-score of the point's triangulation
     /// ([`compute_point_diagnostics`]). No value at infinity.
     InverseDepthZ,
+    /// The size of the point's view-direction term, in stops
+    /// ([`view_direction_term_size_stops`]); no value for a point with no
+    /// term, absent without terms.
+    ViewDirectionTermSizeStops,
+    /// The range of the point's view-direction term over its views of
+    /// calibrated images, in stops ([`view_direction_term_range_stops`]); no
+    /// value for a point with no term or no such view, absent without terms.
+    ViewDirectionTermRangeStops,
 }
 
 /// Where a column's work runs: what it costs per point.
@@ -124,7 +135,7 @@ pub enum ColumnCost {
 }
 
 /// The number of columns, the length of [`TrackTableColumn::ALL`].
-const COLUMN_COUNT: usize = 19;
+const COLUMN_COUNT: usize = 21;
 
 impl TrackTableColumn {
     /// Every column, in the order the spec's catalogue lists them.
@@ -148,6 +159,8 @@ impl TrackTableColumn {
         TrackTableColumn::MaxViewingAngleDeg,
         TrackTableColumn::ConditionNumber,
         TrackTableColumn::InverseDepthZ,
+        TrackTableColumn::ViewDirectionTermSizeStops,
+        TrackTableColumn::ViewDirectionTermRangeStops,
     ];
 
     /// The column's stable name on the wire and in the Python bindings.
@@ -176,6 +189,8 @@ impl TrackTableColumn {
             TrackTableColumn::MaxViewingAngleDeg => "max_viewing_angle_deg",
             TrackTableColumn::ConditionNumber => "condition_number",
             TrackTableColumn::InverseDepthZ => "inverse_depth_z",
+            TrackTableColumn::ViewDirectionTermSizeStops => "view_direction_term_size_stops",
+            TrackTableColumn::ViewDirectionTermRangeStops => "view_direction_term_range_stops",
         }
     }
 
@@ -194,7 +209,8 @@ impl TrackTableColumn {
             | TrackTableColumn::MaxRayAngleDeg
             | TrackTableColumn::MaxViewingAngleDeg
             | TrackTableColumn::ConditionNumber
-            | TrackTableColumn::InverseDepthZ => ColumnCost::Computed,
+            | TrackTableColumn::InverseDepthZ
+            | TrackTableColumn::ViewDirectionTermRangeStops => ColumnCost::Computed,
             _ => ColumnCost::Stored,
         }
     }
@@ -234,6 +250,8 @@ impl TrackTableColumn {
             TrackTableColumn::BackFacingObservations | TrackTableColumn::MaxViewingAngleDeg => {
                 recon.has_patch_frames()
             }
+            TrackTableColumn::ViewDirectionTermSizeStops
+            | TrackTableColumn::ViewDirectionTermRangeStops => recon.has_view_direction_terms(),
             TrackTableColumn::TrackLength
             | TrackTableColumn::RepeatObservations
             | TrackTableColumn::RmsErrorPx
@@ -635,6 +653,15 @@ fn point_values(
                     .get_or_insert_with(|| compute_point_diagnostics(image_set, view))
                     .1,
             ),
+            TrackTableColumn::ViewDirectionTermSizeStops => (view.view_direction_term())
+                .map_or(f64::NAN, |term| {
+                    f64::from(view_direction_term_size_stops(term))
+                }),
+            TrackTableColumn::ViewDirectionTermRangeStops => {
+                view_direction_term_values(image_set, &context.intrinsics, view)
+                    .and_then(|values| view_direction_term_range_stops(&values))
+                    .map_or(f64::NAN, f64::from)
+            }
         };
         row.values[column.ordinal()] = value;
         row.is_at_least[column.ordinal()] = is_at_least && !value.is_nan();

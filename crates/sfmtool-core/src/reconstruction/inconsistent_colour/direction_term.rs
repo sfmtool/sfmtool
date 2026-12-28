@@ -28,9 +28,9 @@ use sfmtool_sfmr_format::ViewDirectionTermFigures;
 
 use super::statistic::View;
 use super::tile_gain::{read_gains, GainReading, MEDIAN_CHI2_1};
+use crate::geometry::RigidTransform;
 use crate::numeric::{median, median_in_place};
 use crate::patch::cloud::OrientedPatch;
-use crate::patch::normal_refine::ProjectedImage;
 use crate::progress::{Cancelled, Progress};
 
 /// The fewest views with a gain a point needs for its coefficients to be
@@ -498,21 +498,19 @@ pub(in crate::reconstruction) fn directions_give_term(
     spread2 > ONE_DIRECTION_SPREAD2
 }
 
-/// The unit direction from `centre`, in the world, to the camera of `view`,
-/// for the patch `patch`: its normal for a patch at infinity, all of whose
-/// views share one direction, and for a camera at the centre.
+/// The unit direction from `centre`, in the world, to the centre of the camera
+/// posed by `cam_from_world`, for the patch `patch`: its normal for a patch at
+/// infinity, all of whose views share one direction, and for a camera at the
+/// centre.
 pub(in crate::reconstruction) fn direction_to_camera(
     patch: &OrientedPatch,
     centre: Vector3<f64>,
-    view: &ProjectedImage<'_>,
+    cam_from_world: &RigidTransform,
 ) -> Vector3<f64> {
     if patch.w == 0.0 {
         return patch.normal();
     }
-    let camera = view
-        .cam_from_world
-        .rotation
-        .camera_center(&view.cam_from_world.translation);
+    let camera = (cam_from_world.rotation).camera_center(&cam_from_world.translation);
     (camera - centre)
         .try_normalize(0.0)
         .unwrap_or_else(|| patch.normal())

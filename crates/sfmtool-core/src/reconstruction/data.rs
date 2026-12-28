@@ -90,7 +90,10 @@ pub use readings::{
 /// of, defined by the format crate beside the derived normals that read it.
 pub use sfmtool_sfmr_format::patch_frame_is_stored;
 pub use sift_keypoints::SiftKeypointFill;
-pub use view_direction_terms::carry_view_direction_term;
+pub use view_direction_terms::{
+    carry_view_direction_term, view_direction_term_range_stops, view_direction_term_size_stops,
+    view_direction_term_values, ViewDirectionTermValue,
+};
 
 // Re-exported at the old path: `analysis::infinity::discover` imports it as
 // `crate::reconstruction::data::observation_reprojection_error`.

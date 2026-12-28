@@ -1148,6 +1148,66 @@ fn the_colour_model_panels_gestures_go_through_the_shared_paths() {
     assert_eq!(images.len(), 4);
 }
 
+/// A bin of the terms' sizes hovers and selects its point through the shared
+/// paths, a Ctrl-click clearing it, and *List in Track Table* sets that panel's
+/// query, clearing the bounds it had, and brings the panel to the front, whose
+/// rows are then the bin's points, the largest term first.
+#[test]
+fn the_colour_model_panels_points_reach_the_track_table() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state_of, with_direction_terms,
+    };
+    let terms = [
+        (3, [0.1, 0.0, 0.0]),
+        (5, [0.0, 0.0, -0.12]),
+        (9, [0.0, 0.72, 0.96]),
+    ];
+    let (mut state, id) = colour_state_of(with_direction_terms(calibrated_demo(), &terms));
+    let point = PointRef::new(id, 5);
+    let mut panels = Panels::default();
+    let mut apply = |state: &mut AppState, response: ColourModelResponse| {
+        let mut response = Some(response);
+        panels.output(state, &mut TrackView::new(), frame_input(), |tabs, ui| {
+            if let Some(response) = response.take() {
+                tabs.apply_colour_model_response(ui, id, response);
+            }
+            tabs.track_table.show(ui, tabs.state);
+        });
+        state.settle_track_table_columns();
+        panels.output(state, &mut TrackView::new(), frame_input(), |tabs, ui| {
+            tabs.track_table.show(ui, tabs.state);
+        });
+        panels.track_table.rows().to_vec()
+    };
+    state.hovered_image = Some(ImageRef::new(id, 0));
+    let click = |click, bounds| ColourModelResponse {
+        hovered_point: Some(5),
+        has_pointer: true,
+        select_point: Some(5),
+        click,
+        list_in_track_table: bounds,
+        ..Default::default()
+    };
+    let every = apply(&mut state, click(crate::click::Click::Select, None));
+    assert_eq!(every.len(), calibrated_demo().point_count());
+    assert_eq!(state.hovered_point, Some(point));
+    assert_eq!(state.hovered_image, None);
+    assert_eq!(state.selected_point, Some(point));
+    apply(&mut state, click(crate::click::Click::Toggle, None));
+    assert_eq!(state.selected_point, None);
+
+    let list = |bounds| ColourModelResponse {
+        list_in_track_table: Some(bounds),
+        ..Default::default()
+    };
+    state.hide_panel(Tab::TrackTable);
+    assert!(!state.is_panel_open(Tab::TrackTable));
+    assert_eq!(apply(&mut state, list([Some(0.0), None])), [9, 5, 3]);
+    assert!(state.is_panel_open(Tab::TrackTable));
+    assert_eq!(apply(&mut state, list([Some(0.0), Some(0.5)])), [5, 3]);
+    assert_eq!(apply(&mut state, list([Some(1.0), Some(1.5)])), [9]);
+}
+
 /// A click on a camera's title in the Colour Model tab selects the camera and
 /// a double-click frames its images in the 3D view, as in the Scene tree. The
 /// title of the selected camera is drawn as selected and no other is. The
@@ -1244,10 +1304,11 @@ fn the_colour_model_tabs_camera_titles_select_and_frame() {
     assert_eq!(selected(&output), [false, false]);
 }
 
-/// The images whose bins and rows a panel marks are the selected and the
-/// hovered one of the reconstruction asked for, and none of another's.
+/// The images whose bins and rows a panel marks, and the points whose bins it
+/// does, are the selected and the hovered one of the reconstruction asked for,
+/// and none of another's.
 #[test]
-fn highlighted_images_are_those_of_the_reconstruction_asked_for() {
+fn highlighted_images_and_points_are_those_of_the_reconstruction_asked_for() {
     let (shown, other) = (ReconId::from_raw(1), ReconId::from_raw(2));
     let mut state = AppState::new();
     state.selected_image = Some(ImageRef::new(shown, 3));
@@ -1259,6 +1320,11 @@ fn highlighted_images_are_those_of_the_reconstruction_asked_for() {
     assert_eq!(state.highlighted_images(shown), both);
     let neither = crate::histogram::Highlight::default();
     assert_eq!(state.highlighted_images(other), neither);
+
+    state.selected_point = Some(PointRef::new(shown, 3));
+    state.own_hover(None, Some(PointRef::new(shown, 5)));
+    assert_eq!(state.highlighted_points(shown), both);
+    assert_eq!(state.highlighted_points(other), neither);
 }
 
 /// A frame of the tab `draw` draws, once its layout has settled, with its

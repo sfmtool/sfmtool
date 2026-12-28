@@ -36,6 +36,8 @@ ALL_COLUMNS = (
     "max_viewing_angle_deg",
     "condition_number",
     "inverse_depth_z",
+    "view_direction_term_size_stops",
+    "view_direction_term_range_stops",
 )
 
 #: The columns that can hold lower bounds, each returned with a bool

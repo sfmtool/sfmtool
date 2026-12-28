@@ -144,7 +144,8 @@ pub(crate) const SCROLL_SETTLE_S: f64 = 0.15;
 impl SortRule for TrackTableColumn {
     /// The columns whose large values are the bad end: the defect counts,
     /// the errors, the condition number, the self-similarity radii and the
-    /// elongation, and the viewing angle.
+    /// elongation, the viewing angle, and the view-direction term's size and
+    /// range.
     fn worst_first_descending(self) -> bool {
         matches!(
             self,
@@ -157,6 +158,8 @@ impl SortRule for TrackTableColumn {
                 | TrackTableColumn::ReferenceZnccSelfSimilarityRadius
                 | TrackTableColumn::ReferenceZnccSelfSimilarityElongation
                 | TrackTableColumn::MaxViewingAngleDeg
+                | TrackTableColumn::ViewDirectionTermSizeStops
+                | TrackTableColumn::ViewDirectionTermRangeStops
         )
     }
 
@@ -203,6 +206,8 @@ fn column_title(column: TrackTableColumn) -> &'static str {
         TrackTableColumn::MaxViewingAngleDeg => "Viewing angle (\u{b0})",
         TrackTableColumn::ConditionNumber => "Cond.",
         TrackTableColumn::InverseDepthZ => "Inv. depth z",
+        TrackTableColumn::ViewDirectionTermSizeStops => "Dir. term (stops)",
+        TrackTableColumn::ViewDirectionTermRangeStops => "Dir. range (stops)",
     }
 }
 
@@ -311,6 +316,19 @@ fn column_description(column: TrackTableColumn) -> &'static str {
              length. Below about 3 to 4 the point cannot be told from one at infinity. A point \
              at infinity, or a track with fewer than two usable rays, has no value. Computed \
              after the stored columns."
+        }
+        TrackTableColumn::ViewDirectionTermSizeStops => {
+            "The size of the point's view-direction term, in stops: the most its brightness can \
+             change with the direction it is seen from, by the colour model. A point with few \
+             views has a small term partly because the fit draws it toward zero. A point with \
+             no term has no value, and one whose term was fitted at zero is at 0."
+        }
+        TrackTableColumn::ViewDirectionTermRangeStops => {
+            "The range of the point's view-direction term over its views of calibrated images, \
+             in stops: the largest less the smallest brightness it gives those views. It says \
+             how much of the term the photographs show, where the size can lie along a \
+             direction none was taken from. A point with no term has no value. Computed after \
+             the stored columns."
         }
     }
 }
@@ -542,8 +560,8 @@ impl TrackTableQuery {
 }
 
 /// The panel's query where the wire reaches it, on `AppState`: the query as
-/// the panel last published it, and whether `set_track_table_query` has
-/// written one there since for the panel to take.
+/// the panel last published it, and whether a `set_track_table_query` call or
+/// another panel's control has written one there since for the panel to take.
 ///
 /// The panel keeps its query in its own state, since its widgets edit it in
 /// place while they borrow the scene, and `App` owns the panel where the MCP
@@ -553,10 +571,34 @@ impl TrackTableQuery {
 /// while the panel is closed is kept for when it opens.
 #[derive(Debug, Default)]
 pub(crate) struct PublishedQuery {
-    /// The query as of the last frame, or as the last call left it.
+    /// The query as of the last frame, or as the last call or control left it.
     query: TrackTableQuery,
-    /// Whether a call has written `query` since the panel last took it.
-    set_over_wire: bool,
+    /// Whether one has written `query` since the panel last took it.
+    is_new: bool,
+}
+
+impl PublishedQuery {
+    /// Leave the query another panel's control asks for: the points whose
+    /// `column` lies between the two `bounds`, both included and each `None`
+    /// for no bound, the largest first.
+    ///
+    /// Every other bound is cleared and *Seen in selected image* is turned
+    /// off, since either would leave out points that were asked for. `column`
+    /// is shown, so that it does not filter or order the rows unseen; the
+    /// other columns shown and *Filter the 3D view* stay as they are.
+    pub(crate) fn list_largest(&mut self, column: TrackTableColumn, bounds: [Option<f64>; 2]) {
+        let query = &mut self.query;
+        query.bounds = std::array::from_fn(|_| BoundText::default());
+        let [min, max] = bounds.map(|end| end.map_or_else(String::new, |v| v.to_string()));
+        *query.bound_mut(column) = BoundText { min, max };
+        query.sort = Some(TableSort {
+            column,
+            descending: true,
+        });
+        query.seen_in_selected_image = false;
+        query.set_shown(column, true);
+        self.is_new = true;
+    }
 }
 
 /// What the row list was computed from. Compared once per frame, which costs
@@ -945,7 +987,7 @@ impl TrackTablePanel {
 
     /// The matched point indexes, in order, as of the last frame drawn.
     #[cfg(test)]
-    fn rows(&self) -> &[u32] {
+    pub(crate) fn rows(&self) -> &[u32] {
         &self.rows.rows
     }
 
@@ -1024,11 +1066,11 @@ impl TrackTablePanel {
         (inputs, unapplied)
     }
 
-    /// Take the query a `set_track_table_query` call left on `AppState`, if
-    /// one did since the last frame.
+    /// Take the query a `set_track_table_query` call or another panel's
+    /// control left on `AppState`, if one did since the last frame.
     fn take_published_query(&mut self, state: &mut AppState) {
         let published = &mut state.track_table_query;
-        if std::mem::take(&mut published.set_over_wire) {
+        if std::mem::take(&mut published.is_new) {
             self.query = published.query.clone();
         }
     }

@@ -10,6 +10,7 @@
 //! the default grid, the Panels menu, the layout file — is [`crate::layout`].
 
 use egui_dock::TabViewer;
+use sfmtool_core::analysis::track_table::TrackTableColumn;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::Kind;
@@ -1498,10 +1499,10 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Colour Model tab: the images and the cameras of the selected
-    /// reconstruction's colour model, and the selection, hover, camera view,
-    /// framing and image menu its rows, histograms and camera titles report
-    /// back.
+    /// The Colour Model tab: the images, the cameras and the points of the
+    /// selected reconstruction's colour model, and the selection, hover, camera
+    /// view, framing, image menu and Track Table query its rows, histograms,
+    /// camera titles and controls report back.
     fn show_colour_model(&mut self, ui: &mut egui::Ui) {
         let node = selected_node(&self.state.scene, self.state.selected_recon);
         let Some(id) = node.map(|node| node.id) else {
@@ -1514,15 +1515,16 @@ impl TabContext<'_> {
         let state = &*self.state;
         let Some(node) = state.node(id) else { return };
         let selected_camera = state.selected_camera.and_then(|c| c.index_in(id));
-        let images = state.highlighted_images(id);
+        let (images, points) = (state.highlighted_images(id), state.highlighted_points(id));
+        let menu = || state.image_menu(id);
         let response = self
             .colour_model
-            .show(ui, node, images, selected_camera, &|| state.image_menu(id));
+            .show(ui, node, images, points, selected_camera, &menu);
         self.apply_colour_model_response(ui, id, response);
     }
 
-    /// Apply what the Colour Model panel reported of the images and the cameras
-    /// of `id`.
+    /// Apply what the Colour Model panel reported of the images, the cameras
+    /// and the points of `id`.
     fn apply_colour_model_response(
         &mut self,
         ui: &egui::Ui,
@@ -1531,10 +1533,20 @@ impl TabContext<'_> {
     ) {
         let image = |index| ImageRef::new(id, index);
         if response.has_pointer {
-            // The panel raises an image and never a point, so owning the
-            // pointer means setting the one and clearing the other.
+            self.state.own_hover(
+                response.hovered_image.map(image),
+                response.hovered_point.map(|index| PointRef::new(id, index)),
+            );
+        }
+        if let Some(index) = response.select_point {
+            let point = PointRef::new(id, index);
+            self.state.click_point(point, response.click);
+        }
+        if let Some(bounds) = response.list_in_track_table {
+            let size = TrackTableColumn::ViewDirectionTermSizeStops;
+            self.state.track_table_query.list_largest(size, bounds);
             self.state
-                .own_hover(response.hovered_image.map(image), None);
+                .show_panel_beside(Tab::TrackTable, Tab::ColourModel);
         }
         if let Some(index) = response.select_camera {
             let camera = CameraRef::new(id, index);

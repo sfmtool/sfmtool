@@ -274,6 +274,7 @@ mod render;
 mod server;
 mod track_table_query;
 mod view;
+mod view_direction;
 mod widgets;
 mod write;
 

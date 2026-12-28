@@ -13,10 +13,14 @@ use sfmtool_core::SfmrReconstruction;
 use super::figures::{connected_sets, image_figures};
 use super::*;
 use crate::scene::ImageRef;
-use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+use crate::state::edits::colour_model_tests::{
+    calibrated_demo, colour_state_of, with_direction_terms, with_images_not_calibrated,
+};
 use crate::test_support::{
     expected_bin_marks, output_bin_marks, output_rects, output_text_rects, PaintedText,
 };
+
+mod points;
 
 // -- Fixtures ----------------------------------------------------------------
 
@@ -143,6 +147,7 @@ struct Fixture {
     node: SceneNode,
     size: egui::Vec2,
     highlight: Highlight,
+    points: Highlight,
     camera: Option<usize>,
     menu: Option<ImageMenu>,
     time: f64,
@@ -160,6 +165,7 @@ impl Fixture {
             node,
             size,
             highlight: Highlight::default(),
+            points: Highlight::default(),
             camera: None,
             menu: None,
             time: 0.0,
@@ -186,8 +192,11 @@ impl Fixture {
         let mut response = None;
         let mut output = self.ctx.run_ui(input, |ui| {
             let menu = || self.menu.clone();
-            let (node, camera) = (&self.node, self.camera);
-            response = Some(self.panel.show(ui, node, self.highlight, camera, &menu));
+            let (node, images, points) = (&self.node, self.highlight, self.points);
+            let shown = self
+                .panel
+                .show(ui, node, images, points, self.camera, &menu);
+            response = Some(shown);
         });
         output.textures_delta.clear();
         (output, response.expect("the panel ran"))

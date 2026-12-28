@@ -12,6 +12,8 @@ use sfmtool_core::reconstruction::colour_model::{
     CameraResponse, CameraVignetting, StoredColourModel,
 };
 use sfmtool_core::reconstruction::image_adjustment_statistics::ComponentStatistics;
+use sfmtool_core::reconstruction::view_direction_term_size_stops;
+use sfmtool_core::EditedReconstruction;
 
 use crate::histogram::Histogram;
 
@@ -167,4 +169,70 @@ pub(crate) fn connected_sets(figures: &[ImageFigures]) -> Vec<ConnectedSet> {
     // The sort is stable, so sets of one size keep the map's order.
     sets.sort_by_key(|set| std::cmp::Reverse(set.images.len()));
     sets
+}
+
+/// What a reconstruction's points hold of the colour model: their
+/// view-direction terms. A point is named by its index in the version, which
+/// an edit leaves gaps in.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PointFigures {
+    /// How many points have a term, one fitted at zero among them.
+    pub(crate) with_term: usize,
+    /// How many points have none.
+    pub(crate) without_term: usize,
+    /// How many of those have none because too few of their views are of
+    /// calibrated images, and the fewest a point's term was fitted from;
+    /// `None` where the model does not state that.
+    pub(crate) too_few_views: Option<(usize, u32)>,
+    /// The histogram of the terms' sizes, in stops, `None` where no point has
+    /// a term.
+    pub(crate) sizes: Option<Histogram>,
+}
+
+/// The figures of the points of `edited`.
+pub(crate) fn point_figures(edited: &EditedReconstruction) -> PointFigures {
+    let model = edited.base.image_set.colour_model_in_step();
+    let images = model.model().images();
+    let min_views = model
+        .calibration()
+        .and_then(|record| record.view_direction_term)
+        .map(|term| term.min_views);
+    let mut sizes = Vec::new();
+    let (mut without_term, mut too_few) = (0, 0);
+    for index in edited.live_indexes() {
+        let Some(point) = edited.point(index) else {
+            continue;
+        };
+        if let Some(term) = point.view_direction_term() {
+            let size = view_direction_term_size_stops(term);
+            sizes.push((index as usize, f64::from(size)));
+            continue;
+        }
+        without_term += 1;
+        // A point at infinity, one with no normal and one a constraint holds
+        // or ranges have none whatever their views are.
+        if !point.can_have_view_direction_term() {
+            continue;
+        }
+        let calibrated = (point.observations().iter())
+            .filter(|o| {
+                (images.get(o.image_index as usize)).is_some_and(|record| record.calibrated)
+            })
+            .count();
+        too_few += usize::from(min_views.is_some_and(|min| calibrated < min as usize));
+    }
+    let with_term = sizes.len();
+    let plain: Vec<f64> = sizes.iter().map(|(_, size)| *size).collect();
+    PointFigures {
+        with_term,
+        without_term,
+        too_few_views: min_views.map(|min| (too_few, min)),
+        sizes: ComponentStatistics::of(&plain).map(|s| {
+            // No size is below zero, so a lower mark there would say nothing
+            // and lengthen the axis.
+            let low = s.mean - 2.0 * s.std;
+            let low = if low < 0.0 { f64::NAN } else { low };
+            Histogram::new(sizes, s.mean, [low, s.mean + 2.0 * s.std])
+        }),
+    }
 }
