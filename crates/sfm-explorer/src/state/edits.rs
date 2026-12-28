@@ -439,7 +439,8 @@ fn release_clause(cameras: &[sfmtool_core::CameraAdjustment]) -> String {
 }
 
 /// What deleting an image did to the bench, as a clause the delete's own
-/// sentence ends with: empty when no bench observation was in the image, since
+/// sentence ends with: empty when no bench observation, measurement endpoint
+/// or edge vertex was in the image, since
 /// moving the later ones down by one is bookkeeping a reader need not be told.
 fn bench_deletion_text(deletion: &ImageDeletion) -> String {
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
@@ -458,13 +459,25 @@ fn bench_deletion_text(deletion: &ImageDeletion) -> String {
             plural(deletion.endpoints_cleared, "endpoint", "endpoints")
         ));
     }
+    if deletion.vertices_dropped > 0 {
+        parts.push(format!(
+            "removed {} bench edge {} in it",
+            deletion.vertices_dropped,
+            plural(deletion.vertices_dropped, "vertex", "vertices")
+        ));
+    }
     if parts.is_empty() {
         return String::new();
     }
     let mut text = format!("; {}", parts.join(" and "));
-    let left = match (deletion.dropped > 0, deletion.endpoints_cleared > 0) {
-        (true, false) => "no other observations",
-        (false, true) => "no other endpoint",
+    let left = match (
+        deletion.dropped > 0,
+        deletion.endpoints_cleared > 0,
+        deletion.vertices_dropped > 0,
+    ) {
+        (true, false, false) => "no other observations",
+        (false, true, false) => "no other endpoint",
+        (false, false, true) => "no other vertex",
         _ => "nothing in another image",
     };
     if !deletion.discarded.is_empty() {
@@ -1347,10 +1360,16 @@ impl AppState {
                 bench,
                 None,
                 map,
-                crate::document::MeasurementMap::of(
-                    crate::measurements::MeasurementKind::Distance,
-                    measurement_rows.clone(),
-                ),
+                crate::document::StoredRowMaps {
+                    measurements: crate::document::MeasurementMap::of(
+                        crate::measurements::MeasurementKind::Distance,
+                        measurement_rows.clone(),
+                    ),
+                    annotations: crate::document::AnnotationMap::of(
+                        crate::annotations::AnnotationKind::Edge,
+                        edge_rows.clone(),
+                    ),
+                },
                 text.clone(),
                 None,
             )
@@ -1966,9 +1985,12 @@ impl AppState {
         let tracks_origin = self.focused_item().is_some_and(|f| f.node == id)
             && self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Measurement)
             && self.selected_measurement == self.focused_measurement_origin();
+        // The same for a focused annotation item and the selected annotation.
+        let tracks_annotation_origin = self.focused_item().is_some_and(|f| f.node == id)
+            && self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Annotation)
+            && self.selected_annotation == self.focused_annotation_origin();
         let step = collector.phase(kind.phase());
         while self.scene[index].history.cursor() != target {
-            let annotation_rows = self.selected_annotation_kind_count(id);
             let node = &mut self.scene[index];
             let stepping_back = target < node.history.cursor();
             let stepped = {
@@ -1982,12 +2004,13 @@ impl AppState {
             if stepping_back {
                 self.follow_selection_backward(id, left);
                 self.follow_measurement_step(id, left, true);
+                self.follow_annotation_step(id, left, true);
             } else {
                 self.follow_selection_forward(id);
                 let landed = self.scene[index].history.current_version().serial;
                 self.follow_measurement_step(id, landed, false);
+                self.follow_annotation_step(id, landed, false);
             }
-            self.follow_annotation_step(id, annotation_rows);
             // Per step rather than once at the end, so the stage's row counts
             // the steps like every other stage's. The name is the one the move
             // started from at each of them, so what decides is the version the
@@ -2017,6 +2040,12 @@ impl AppState {
                 self.selected_measurement = origin;
                 self.selected_endpoint = None;
             }
+        }
+        if tracks_annotation_origin
+            && focused_here
+            && self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Annotation)
+        {
+            self.selected_annotation = self.focused_annotation_origin();
         }
         // A selection on a row the version landed on does not hold (one an
         // undone commit had appended) is cleared now, so a reply to the move

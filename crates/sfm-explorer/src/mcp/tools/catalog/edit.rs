@@ -226,6 +226,33 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "delete_annotation",
+            description: "Delete one stored annotation from the reconstruction, as Delete in \
+                          its Scene tree row's menu does: a direct edit, one version labelled \
+                          like \"Deleted edge #2 in dino\", undoable. Each row after it takes \
+                          the index one lower, and the selected annotation and every \
+                          annotation item's origin follow; an item whose origin was the \
+                          deleted row stays on the bench, and committing it adds the \
+                          annotation back as a new row. Allowed on a sift_files \
+                          reconstruction; refused while a background task or a camera model \
+                          proposal holds the node.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("annotation_kind", annotation_kind_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("annotation_index", annotation_index_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Delete stored edge 0",
+                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "delete_points",
             description: "Delete many 3D points of one reconstruction, and their tracks, as one \
                           version that one undo reverses. The same point edit as delete_point, \

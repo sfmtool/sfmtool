@@ -618,20 +618,31 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and surface_left and surface_right, whether there is a surface to \
                           the left and to the right of the edge there, left and right being \
                           a driver's when driving along the tangent on the image. It gives \
-                          no 3D position.",
+                          no 3D position. Name item instead of annotation_index for an \
+                          annotation item on the bench, read as the item holds it: item, \
+                          kind, focused, annotation_kind, origin (the row its commit would \
+                          replace, null where it would append one), label, counts (vertices \
+                          and camera_images) and the same vertices, each pixel as the item's \
+                          own float64.",
             kind: Read,
             category: ToolCategory::Annotations,
             schema: object(
                 &[
                     ("reconstruction_label", reconstruction_label_schema()),
                     ("annotation_kind", annotation_kind_schema()),
+                    ("annotation_index", annotation_index_schema()),
+                    ("item", bench_item_schema()),
                 ],
-                &[("annotation_index", annotation_index_schema())],
+                &[],
             ),
             examples: vec![
                 example(
                     "Read stored edge 0 with its vertices",
                     json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                ),
+                example(
+                    "Read the annotation item `edge #0` on the bench",
+                    json!({ "reconstruction_label": DINO, "item": "edge #0" }),
                 ),
             ],
         },
@@ -1062,8 +1073,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_bench",
             description: "The bench beside one reconstruction: every item on it by label, with \
-                          its kind, the stage it is at, the point it came from where it came \
-                          from one, its observation and verdict counts, and focused_item: the \
+                          its kind (track, measurement or annotation), for a track the stage \
+                          it is at, the point it came from where it came from one and its \
+                          observation and verdict counts, for a measurement its \
+                          measurement_kind, origin, label and placed endpoint count, for an \
+                          annotation its annotation_kind, origin (the stored row its commit \
+                          would replace, or null), label and its counts of vertices and of \
+                          the camera_images they are in, and focused_item: the \
                           focused item's label when it is on this bench, else null. The bench is a place beside the reconstruction rather \
                           than part of it — nothing on it is saved, and a commit is how it \
                           reaches the file.",

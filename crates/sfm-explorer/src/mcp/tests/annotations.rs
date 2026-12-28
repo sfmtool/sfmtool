@@ -15,6 +15,13 @@ fn edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
     (state, id, Viewer3D::new())
 }
 
+/// The same edges on a reconstruction with embedded patches, whose bench
+/// takes every step.
+fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
+    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    (state, id, Viewer3D::new())
+}
+
 /// `get_scene` counts the stored annotations of each kind on every
 /// reconstruction, zero on one that stores none.
 #[test]
@@ -391,4 +398,451 @@ fn the_listing_follows_an_image_sort() {
     );
     let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
     assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+}
+
+/// `put_annotation_on_bench` puts a stored edge on the bench as one version
+/// and names its item; `get_bench` lists the item with its origin and
+/// counts, and `get_annotation` with `item` gives its vertices as the item
+/// holds them. A second put pushes no version and says so.
+#[test]
+fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
+    let (mut state, _, mut viewer) = editable();
+    let put = call(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "edged", "annotation_index": 1 }),
+    );
+    assert_eq!(put["item"], "edge #1");
+    assert_eq!(put["changed"], true);
+    assert_eq!(put["label"], "Put edge #1 on the bench");
+
+    let bench = call(
+        &mut state,
+        &mut viewer,
+        "get_bench",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(bench["focused_item"], "edge #1");
+    let entry = json!({
+        "item": "edge #1",
+        "kind": "annotation",
+        "focused": true,
+        "annotation_kind": "edge",
+        "origin": { "annotation_index": 1 },
+        "label": "sill",
+        "counts": { "vertices": 2, "camera_images": 2 },
+    });
+    assert_eq!(bench["items"], json!([entry]));
+
+    let read = call(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "item": "edge #1" }),
+    );
+    assert_eq!(read["reconstruction_label"], "edged");
+    assert_eq!(read["origin"], json!({ "annotation_index": 1 }));
+    assert_eq!(read["counts"], json!({ "vertices": 2, "camera_images": 2 }));
+    assert_eq!(
+        read["vertices"],
+        json!([
+            {
+                "vertex": 0,
+                "camera_image": 1,
+                "camera_image_name": "image_001.jpg",
+                "pixel": [13.0, 20.0],
+                "tangent": SLANTED,
+                "surface_left": false,
+                "surface_right": true,
+            },
+            {
+                "vertex": 1,
+                "camera_image": 2,
+                "camera_image_name": "image_002.jpg",
+                "pixel": [14.0, 20.0],
+                "tangent": SLANTED,
+                "surface_left": false,
+                "surface_right": true,
+            },
+        ])
+    );
+    let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
+    assert_eq!(scene["selection"]["annotation"]["annotation_index"], 1);
+
+    let again = call(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "edged", "annotation_index": 1 }),
+    );
+    assert_eq!(again["item"], "edge #1");
+    assert_eq!(again["changed"], false);
+    assert!(put["serial"].is_string(), "{put}");
+    assert_eq!(again["serial"], put["serial"]);
+    assert_eq!(
+        again["report"],
+        "Put edge #1 on the bench: no effect, it is on the bench already as edge #1, now the \
+         focused item"
+    );
+}
+
+/// `create_bench_edge` starts an edge with one vertex, answers with the
+/// vertex as the item holds it, and the item is listed with no origin; its
+/// commit is refused in core's sentence, since a stored edge has two.
+#[test]
+fn a_new_edge_is_started_listed_and_not_yet_committable() {
+    let (mut state, _, mut viewer) = editable();
+    let made = call(
+        &mut state,
+        &mut viewer,
+        "create_bench_edge",
+        json!({
+            "reconstruction_label": "edged",
+            "camera_image": "image_002.jpg",
+            "pixel": [14.6, 20.2],
+            "tangent": [3, 4],
+            "surface_left": false,
+            "surface_right": true,
+        }),
+    );
+    assert_eq!(made["item"], "edge from image_002@15,20");
+    assert_eq!(made["changed"], true);
+    assert_eq!(made["camera_image"], 2);
+    assert_eq!(made["pixel"], json!([14.6, 20.2]));
+    assert_eq!(made["tangent"], json!([0.6f32, 0.8f32]));
+    assert_eq!(made["surface_left"], false);
+    assert_eq!(made["surface_right"], true);
+
+    let bench = call(
+        &mut state,
+        &mut viewer,
+        "get_bench",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(
+        bench["items"],
+        json!([{
+            "item": "edge from image_002@15,20",
+            "kind": "annotation",
+            "focused": true,
+            "annotation_kind": "edge",
+            "origin": null,
+            "label": "edge 1",
+            "counts": { "vertices": 1, "camera_images": 1 },
+        }])
+    );
+    let read = call(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "item": "edge from image_002@15,20" }),
+    );
+    assert_eq!(
+        read["vertices"],
+        json!([{
+            "vertex": 0,
+            "camera_image": 2,
+            "camera_image_name": "image_002.jpg",
+            "pixel": [14.6, 20.2],
+            "tangent": [0.6f32, 0.8f32],
+            "surface_left": false,
+            "surface_right": true,
+        }])
+    );
+    // Naming no item commits the focused one.
+    let refused = refused_call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(
+        refused.0,
+        "Cannot commit edge from image_002@15,20: a stored edge has at least 2 vertices, and \
+         this one has 1."
+    );
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(listed["annotation_counts"], json!({ "edge": 3 }));
+}
+
+/// `delete_annotation` deletes a stored edge as one version, an item whose
+/// row it was is listed with no origin, and `commit_bench_annotation` then
+/// appends the edge again and names the row written; a second commit writes
+/// nothing. `discard_bench_item` takes the item off the bench.
+#[test]
+fn an_edge_is_deleted_committed_back_and_its_item_discarded() {
+    let (mut state, _, mut viewer) = editable();
+    call(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+    );
+    let deleted = call(
+        &mut state,
+        &mut viewer,
+        "delete_annotation",
+        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+    );
+    assert_eq!(deleted["changed"], true);
+    assert_eq!(deleted["label"], "Deleted edge #0 in edged");
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(listed["annotation_counts"], json!({ "edge": 2 }));
+    assert_eq!(listed["annotations"][0]["label"], "sill");
+    let bench = call(
+        &mut state,
+        &mut viewer,
+        "get_bench",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(bench["items"][0]["origin"], Value::Null);
+
+    let committed = call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({ "reconstruction_label": "edged", "item": "edge #0" }),
+    );
+    assert_eq!(committed["item"], "edge #0");
+    assert_eq!(committed["changed"], true);
+    assert_eq!(committed["label"], "Added edge #2 in edged");
+    assert_eq!(
+        committed["annotation"],
+        json!({ "annotation_kind": "edge", "annotation_index": 2, "replaced": false })
+    );
+    let listed = call(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(
+        listed["annotations"][2]["row_text"],
+        "Edge #2  ridge  3 vertices in 3 images"
+    );
+    let again = call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({ "reconstruction_label": "edged", "item": "edge #0" }),
+    );
+    assert_eq!(again["changed"], false);
+    assert_eq!(
+        again["annotation"],
+        json!({ "annotation_kind": "edge", "annotation_index": 2, "replaced": true })
+    );
+
+    // Undo takes the commit back, and the item's origin names no row again.
+    call(
+        &mut state,
+        &mut viewer,
+        "undo",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    let bench = call(
+        &mut state,
+        &mut viewer,
+        "get_bench",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(bench["items"][0]["origin"], Value::Null);
+
+    call(
+        &mut state,
+        &mut viewer,
+        "discard_bench_item",
+        json!({ "reconstruction_label": "edged", "item": "edge #0" }),
+    );
+    let bench = call(
+        &mut state,
+        &mut viewer,
+        "get_bench",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert_eq!(bench["items"], json!([]));
+    assert_eq!(bench["focused_item"], Value::Null);
+}
+
+/// A call the bench tools cannot run is refused with a sentence, never a
+/// panic: a row past the rows, an image or pixel outside, a tangent that is
+/// no direction, both flags clear, a missing or mistyped argument, and an
+/// item that is missing or of another kind.
+#[test]
+fn the_annotation_bench_tools_refuse_what_they_cannot_do() {
+    let (mut state, id, mut viewer) = editable();
+    let versions = state.node(id).unwrap().history.versions().len();
+    for tool in ["put_annotation_on_bench", "delete_annotation"] {
+        for (arguments, expected) in [
+            (
+                json!({ "reconstruction_label": "edged", "annotation_index": 3 }),
+                "edged stores 3 edge annotations, so there is no annotation_index 3",
+            ),
+            (
+                json!({ "reconstruction_label": "edged", "annotation_index": u64::MAX }),
+                "annotation_index",
+            ),
+            (
+                json!({ "reconstruction_label": "edged", "annotation_index": "0" }),
+                "annotation_index",
+            ),
+            (
+                json!({ "reconstruction_label": "edged" }),
+                "annotation_index",
+            ),
+            (json!({ "annotation_index": 0 }), "reconstruction_label"),
+            (
+                json!({ "reconstruction_label": "nowhere", "annotation_index": 0 }),
+                "nowhere",
+            ),
+            (
+                json!({
+                    "reconstruction_label": "edged",
+                    "annotation_index": 0,
+                    "annotation_kind": "corner",
+                }),
+                "does not know the annotation_kind \"corner\"",
+            ),
+        ] {
+            let error = refused_call(&mut state, &mut viewer, tool, arguments.clone());
+            assert!(error.0.contains(expected), "{tool} {arguments}: {error}");
+        }
+    }
+
+    let good = json!({
+        "reconstruction_label": "edged",
+        "camera_image": 2,
+        "pixel": [14.6, 20.2],
+        "tangent": [1.0, 0.0],
+        "surface_left": true,
+        "surface_right": false,
+    });
+    for (key, value, expected) in [
+        ("camera_image", json!(99), "99"),
+        (
+            "pixel",
+            json!([1920.0, 20.0]),
+            "Cannot start an edge there: vertex 0's pixel (1920, 20) is outside image 2, which \
+             is [0, 1920) x [0, 1080).",
+        ),
+        ("pixel", json!([1.0]), "pixel"),
+        ("pixel", json!("here"), "pixel"),
+        (
+            "tangent",
+            json!([0.0, 0.0]),
+            "Cannot start an edge there: vertex 0's tangent (0, 0) is not a direction: it must \
+             be finite and not zero.",
+        ),
+        ("tangent", json!([1.0, 0.0, 0.0]), "tangent"),
+        ("tangent", json!(["a", "b"]), "tangent"),
+        ("tangent", json!(1.0), "tangent"),
+        (
+            "surface_left",
+            json!(false),
+            "Cannot start an edge there: vertex 0 has neither side flag set: a vertex states a \
+             surface to the left of the edge, to the right, or both.",
+        ),
+        ("surface_left", json!("yes"), "surface_left"),
+        ("surface_right", json!(1), "surface_right"),
+    ] {
+        let mut arguments = good.clone();
+        arguments[key] = value;
+        let error = refused_call(
+            &mut state,
+            &mut viewer,
+            "create_bench_edge",
+            arguments.clone(),
+        );
+        assert!(error.0.contains(expected), "{arguments}: {error}");
+    }
+    for missing in [
+        "reconstruction_label",
+        "camera_image",
+        "pixel",
+        "tangent",
+        "surface_left",
+        "surface_right",
+    ] {
+        let mut arguments = good.clone();
+        arguments.as_object_mut().unwrap().remove(missing);
+        let error = refused_call(&mut state, &mut viewer, "create_bench_edge", arguments);
+        assert!(error.0.contains(missing), "{missing}: {error}");
+    }
+    assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
+
+    // An item that is missing, and one of another kind.
+    let none_focused = refused_call(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({ "reconstruction_label": "edged" }),
+    );
+    assert!(
+        none_focused
+            .0
+            .starts_with("No item on edged's bench is focused."),
+        "{none_focused}"
+    );
+    let measurement = call(
+        &mut state,
+        &mut viewer,
+        "create_bench_measurement",
+        json!({ "reconstruction_label": "edged", "camera_image": 0, "pixel": [10.0, 20.0] }),
+    );
+    let measurement = measurement["item"].as_str().unwrap().to_string();
+    for (tool, arguments, expected) in [
+        (
+            "commit_bench_annotation",
+            json!({ "reconstruction_label": "edged", "item": measurement }),
+            format!("{measurement} is a measurement, not an annotation."),
+        ),
+        (
+            "commit_bench_annotation",
+            json!({ "reconstruction_label": "edged", "item": 7 }),
+            "item".to_string(),
+        ),
+        (
+            "get_annotation",
+            json!({ "item": measurement }),
+            format!("{measurement} is a measurement, not an annotation."),
+        ),
+        (
+            "get_annotation",
+            json!({ "item": "nope" }),
+            "Nothing on edged's bench is called nope.".to_string(),
+        ),
+        (
+            "get_annotation",
+            json!({}),
+            "Name a stored annotation with annotation_index, or an item on the bench with item."
+                .to_string(),
+        ),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, tool, arguments.clone());
+        assert!(error.0.contains(&expected), "{tool} {arguments}: {error}");
+    }
+    // And the track and measurement reads name an annotation item as one.
+    call(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": "edged", "annotation_index": 0 }),
+    );
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "get_bench_track",
+        json!({ "reconstruction_label": "edged", "track": "edge #0" }),
+    );
+    assert_eq!(
+        error.0,
+        "edge #0 is an annotation, not a track. Read it with get_annotation and item."
+    );
+    let error = refused_call(
+        &mut state,
+        &mut viewer,
+        "get_measurement",
+        json!({ "item": "edge #0" }),
+    );
+    assert!(
+        error
+            .0
+            .contains("edge #0 is an annotation, not a measurement."),
+        "{error}"
+    );
 }

@@ -1,11 +1,13 @@
 # The bench in the viewer
 
 Beside each loaded reconstruction the viewer keeps a **bench**: a place where
-things that are not settled yet are held and worked on. Two kinds of thing are
+things that are not settled yet are held and worked on. Three kinds of thing are
 put on it: an **editable track** -- a track taken out of the reconstruction, or
 started from a pixel, with the measurements that judge each sighting and the
-person's verdict on each -- and an **editable measurement**, a stored
-measurement taken out to have its endpoints worked on (§ "Measurement items").
+person's verdict on each -- an **editable measurement**, a stored
+measurement taken out to have its endpoints worked on (§ "Measurement items"),
+and an **editable annotation**, an edge a person marks in the photographs
+(§ "Annotation items").
 For each, the one step that crosses back is its commit. The bench is a value
 beside the reconstruction rather than part of it: a save does not write it, the
 point count does not include it, and no panel that reads the reconstruction
@@ -350,6 +352,29 @@ impl AppState {
         -> Result<(), String>;
 }
 
+// Annotation items, in
+// [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
+// (§ "Annotation items").
+impl AppState {
+    /// The row an annotation item's origin names at the cursor.
+    pub(crate) fn resolved_annotation_origin(&self, node: &SceneNode,
+                                             item: &EditableAnnotation) -> Option<u32>;
+    /// Put a stored annotation on the bench and focus it, or focus the item
+    /// it already made.
+    pub(crate) fn put_annotation_on_bench(&mut self, annotation: AnnotationRef)
+        -> Result<PutAnnotation, String>;
+    /// Put a new edge item on the bench with one vertex and focus it; the
+    /// item's label.
+    pub(crate) fn start_edge(&mut self, image: ImageRef, pixel: [f64; 2],
+                             tangent: [f64; 2], sides: EdgeSides)
+        -> Result<String, String>;
+    pub(crate) fn commit_bench_annotation(&mut self, id: ReconId, label: &str)
+        -> Result<AnnotationCommitted, String>;
+    /// A direct edit of the reconstruction, not a bench step.
+    pub(crate) fn delete_annotation(&mut self, annotation: AnnotationRef)
+        -> Result<(), String>;
+}
+
 // The selected observations, held in `AppState::bench_rows`
 // (§ "The selected observations").
 pub(crate) struct BenchRows {
@@ -550,15 +575,22 @@ So the bench goes through core's `Bench::delete_image`
 - a measurement item's endpoint in the deleted image is cleared, one in a later
   image moves down by one, and an item left with neither endpoint is discarded
   as a track with no observation left is; a measurement item's origin is
-  followed through the delete's measurement row map (§ "Measurement items").
+  followed through the delete's measurement row map (§ "Measurement items");
+- an annotation item's vertices in the deleted image are removed, one in a
+  later image moves down by one, and an item left with no vertex is discarded;
+  an item left with one vertex stays on the bench, where its commit is refused
+  until it has two. An annotation item's origin is followed through the
+  delete's annotation row map, so it names no row where the delete dropped its
+  stored edge (§ "Annotation items").
 
 The changed items get a new `Arc` and the version a new document serial, so
 the live evaluation reads them again on the next frame. The delete's Action Log
 row says what it did to the bench when any bench observation was in the image:
 `Deleted image IMG_0007.jpg from run_a; dropped 3 bench observations in it and
 discarded IMG_0007@142,198, which had no other observations`, and names the
-measurement endpoints it cleared the same way (`cleared 1 bench measurement
-endpoint in it`). A delete that reaches no bench observation or endpoint says
+measurement endpoints it cleared and the edge vertices it removed the same way
+(`cleared 1 bench measurement endpoint in it`, `removed 2 bench edge vertices
+in it`). A delete that reaches no bench observation, endpoint or vertex says
 nothing about the bench, and a delete no item reaches an image at or after
 leaves the bench the same `Arc`.
 
@@ -722,6 +754,8 @@ step (`bench::ViewOnlyStep`):
 | Starting a measurement at a pixel (`NewMeasurement`) | *then start the measurement again.* |
 | An edit of a measurement item (`MeasurementEdit`) | *then edit the measurement again.* |
 | Committing a measurement item (`MeasurementCommit`) | *then commit the measurement again.* |
+| Starting an edge at a pixel (`NewEdge`) | *then start the edge again.* |
+| Committing an annotation item (`AnnotationCommit`) | *then commit the annotation again.* |
 
 A track put on the bench from a point is rebuilt with a patch frame when its
 point is put on the bench again (below). A start at a pixel put nothing on the
@@ -814,8 +848,8 @@ and the item a bench panel's gesture or a wire call means when it names none,
 is the **focused item**: `AppState::focused_item`, a `FocusedItem` naming a node
 and an item on that node's bench by its `ItemId`. There is **at most one for
 the whole viewer**, not one per bench and not one per kind: focusing a
-measurement unfocuses a track, and the reverse. A track, a cluster and a
-measurement are focused alike, and an item with no point in the reconstruction
+measurement unfocuses a track, and the reverse. A track, a cluster, a
+measurement and an annotation are focused alike, and an item with no point in the reconstruction
 is focused like any other, since a `FocusedItem` names an item and never a
 point. Track View's *Edit* box is ticked only for a track
 (`focused_track_label`), and Measurement View's only for a measurement
@@ -842,11 +876,15 @@ is its node. While a track is focused, the selected point is its origin followed
 to the cursor (`AppState::focused_origin`), or no point. While a measurement is
 focused, the selected measurement is its origin followed to the cursor
 (`AppState::focused_measurement_origin`), or none, and the selected point is
-left alone. Focusing and unfocusing move the selection to keep that true, and a
+left alone. While an annotation is focused, the selected annotation is its
+origin followed to the cursor (`AppState::focused_annotation_origin`), or
+none, and the selected point and measurement are left alone. Focusing and
+unfocusing move the selection to keep that true, and a
 selection that would break it unfocuses the item
 ([`track-view.md`](track-view.md) § "Transitions"): for a measurement, a
 selection on another node, or `select_measurement` of any measurement but its
-origin.
+origin; for an annotation, a selection on another node, or
+`select_annotation` of any annotation but its origin.
 
 What changes it:
 
@@ -1720,12 +1758,89 @@ view-only or busy bench draws them and offers no handle
 
 ---
 
+## Annotation items
+
+An edge goes on the bench as an `EditableAnnotation`
+([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
+which holds the edge's label and its vertices, each with its image, pixel,
+tangent and two side flags, and nothing derived from them. The viewer's steps
+are in
+[bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs), and
+each follows the measurement item's step of the same name (§ "Measurement
+items").
+
+**Putting a stored edge on the bench** (`AppState::put_annotation_on_bench`)
+is the one call behind a double-click on an Annotations row, *Edit on Bench*
+in its menu and the wire's `put_annotation_on_bench`
+([`scene-graph.md`](scene-graph.md) § "Tree rows"). It selects the annotation,
+then puts it on in one version (`Put edge #2 on the bench`), labelled by its
+kind and row, and focuses it. Putting an annotation on the bench twice focuses
+the item it already made, with no version: the test is the item's origin
+followed to the cursor (`bench_item_from_annotation`). No panel is raised and
+no view moves, since no panel edits an annotation item and no view draws one.
+
+**Following the origin.** The origin names a row at the version the item was
+read from. The viewer follows it with `History::follow_annotation`, a walk of
+the version graph over each step's annotation row map
+([`document-model.md`](document-model.md)). Two edits renumber rows and push a
+map: deleting an image drops the edges left with fewer than two vertices, and
+deleting an annotation drops one row. An origin whose row was dropped resolves
+to none, and the item's commit then appends.
+
+**Starting an edge** (`AppState::start_edge`) puts a new annotation item on
+the bench with one vertex, at an image and a pixel with a tangent and the two
+side flags, through core's `start_edge`, and focuses it, in one version (`Put
+edge from IMG_0042@142,198 on the bench`). Its label is minted from where it
+starts, the image stem and the rounded pixel after `edge from `, with the
+collision suffix ([`../core/bench/bench.md`](../core/bench/bench.md) §
+"Labels"). It has no origin, so focusing it clears the selected annotation and
+its commit appends a row. The wire's `create_bench_edge` makes it. It is
+refused while a background task holds the node, on a view-only bench, and in
+core's sentence for a pixel outside its image, a tangent that is zero or not
+finite, and both side flags clear.
+
+**The commit** (`AppState::commit_bench_annotation`) writes the item named
+into the reconstruction. It follows the origin to a row, calls core's
+`commit_annotation`, and pushes the value and the bench in one version: one
+`Edit` row (`Committed edge #2 in dino`, or `Added edge #4 in dino` for an
+appended row), the node marked dirty, undone like any other edit. No point
+index and no row moves, so the step's maps are the identity. The item stays
+on the bench, its origin re-seated on the row written, which is selected. A
+commit of what the row already holds pushes no version and writes the
+no-effect row. It is refused while a background task or a camera model
+proposal holds the node, on a view-only bench, and with core's refusals (an
+edge with fewer than two vertices, an empty label, a vertex's image past the
+image set or its pixel outside its image). **An annotation item is committed
+only by this call**: Measurement View's Auto-Commit is that panel's setting
+for measurement items and does not apply to it.
+
+**Deleting a stored annotation** (`AppState::delete_annotation`) is a direct
+edit of the reconstruction, not a bench step: one version (`Deleted edge #2 in
+dino`), one `Edit` row, refused while a task or a proposal holds the node and
+allowed on a view-only bench. The selected annotation follows the row map, and
+every item's origin follows it through the version graph; an item whose origin
+was the deleted row stays on the bench with none.
+
+**The editing steps are core's alone.** Adding, moving and removing a vertex,
+setting a tangent or the side flags, reversing an edge and setting its label
+are functions of `sfmtool_core::bench`
+([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md))
+that no viewer gesture and no wire tool calls. An edge put on the bench from a
+stored one is therefore committed back as it was read, and an edge started
+with one vertex cannot be committed, so the viewer builds no edge of two or
+more vertices from nothing
+([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
+step 4 of its step plan, holds the tools for these steps).
+
+---
+
 ## The Bench groups in the Scene tree
 
-Each node gains up to three **Bench** children beside its Camera Intrinsics,
-Camera Images, Points and Measurements groups ([`scene-graph.md`](scene-graph.md)):
+Each node gains up to four **Bench** children beside its Camera Intrinsics,
+Camera Images, Points, Measurements and Annotations groups ([`scene-graph.md`](scene-graph.md)):
 `Bench Points (2)` for the track-stage items, `Bench Clusters (1)` for the
-cluster-stage ones and `Bench Measurements (1)` for the measurement items. The
+cluster-stage ones, `Bench Measurements (1)` for the measurement items and
+`Bench Annotations (1)` for the annotation items. The
 tree says which of the two track stages an item is at because the two are
 different things -- a track stands at a position and a cluster is a set of
 image patches with no geometry behind them -- and an item taken up or down moves
@@ -1735,7 +1850,9 @@ expansion.
 
 Inside each is one row per item of that group, in the bench's own order, by
 label, the focused item marked as a selected row: a track's row gives its `in`
-count, and a measurement's hover text says which image each endpoint is in. There
+count, a measurement's hover text says which image each endpoint is in, and an
+annotation's gives its kind, its own label and how many vertices it has in how
+many images. There
 is no eye: nothing on the bench is drawn from these rows, and an item is not
 part of the reconstruction.
 
@@ -1746,7 +1863,8 @@ pass of clicks down the tree pushes no versions. A Ctrl-click on the focused ite
 row unfocuses it, as clearing *Edit* does, and on any other row is a click
 (`AppState::click_bench_item`). A **double-click** focuses the item, selects the node and
 raises the panel that edits it on it, Track View for a track and Measurement
-View for a measurement (`AppState::edit_bench_item_at`), with no version and
+View for a measurement, and no panel for an annotation, which none edits
+(`AppState::edit_bench_item_at`), with no version and
 the one `Selection` row a focus writes; on the item that is focused already it
 writes no row, since the gesture asked for the panel. On a track-stage item the
 double-click also moves the 3D viewport onto the track's own point
@@ -1774,7 +1892,9 @@ An agent gets the same bench a human does, through forty-three MCP tools
 ([mcp-server.md](mcp-server.md) § "The bench family"), in
 [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs) and, for a
 measurement item,
-[mcp/measurements.rs](../../crates/sfm-explorer/src/mcp/measurements.rs).
+[mcp/measurements.rs](../../crates/sfm-explorer/src/mcp/measurements.rs),
+and for an annotation item
+[mcp/annotations.rs](../../crates/sfm-explorer/src/mcp/annotations.rs).
 **Each one is one of
 the `AppState` methods above**, which is the whole of what makes an agent's
 verdict, split or commit a version in the history the human is looking at.
@@ -1916,7 +2036,11 @@ holding items can be. It is **one flat list** in the
 bench's own order, with the stage on each item, rather than the tree's two
 groups: a reader that wants them apart has the field to do it with, and a
 grouping on the wire would be the panel's layout rather than the bench's own
-state. Both carry each track's `evaluation`: its `state` (`current`, `evaluating`,
+state. A measurement item's entry has its `measurement_kind`, `origin`,
+`label` and `counts.endpoints`, and an annotation item's its
+`annotation_kind`, `origin`, `label` and `counts` of `vertices` and
+`camera_images` ([mcp-server.md](mcp-server.md) § "The bench family"). The
+two reads both carry each track's `evaluation`: its `state` (`current`, `evaluating`,
 `refused` or `failed`, § "Live evaluation"), the `reason` sentence where it is
 refused or failed, `running` for whether an evaluation of the current inputs is
 on a worker now rather than waiting to start.
@@ -2449,6 +2573,29 @@ an open camera model proposal, and a deleted row added back by the next step.
 `get_measurement_auto_commit` and `set_measurement_auto_commit` with the step
 tools following them, `get_bench` listing a measurement item, and a track tool
 refusing one.
+
+**Annotation items.** `bench/annotation/tests.rs` covers, on a reconstruction
+with embedded patches that stores three edges: a put copying the row, focusing
+the item and selecting its row; a second put focusing the item there; a put of
+a row past the rows; a new edge holding its one vertex with the tangent
+normalised, and its refusals in core's sentences (an image past the image set,
+a pixel outside its image or not finite, a tangent that is zero or not finite,
+both flags clear); a commit replacing the origin's row, writing nothing the
+second time and undone by one undo; a commit of a new edge appending a row and
+then replacing it; the commit's refusals for one vertex, a label that names no
+item and a measurement item; a delete renumbering the rows with the selected
+annotation and an item's origin following it forward and across an undo and a
+redo, and the commit that adds a deleted edge back; an image delete removing
+an item's vertices, moving the later ones, following each origin and
+discarding an item left with none; an image sort; selecting another edge
+unfocusing a focused annotation item; a view-only bench taking a put and a
+delete and refusing a new edge and a commit; and each step's refusal while a
+background task holds the node. `mcp/tests/annotations.rs` covers
+`put_annotation_on_bench`, `create_bench_edge`, `commit_bench_annotation`,
+`delete_annotation`, `get_annotation` with `item`, `get_bench` listing an
+annotation item, `discard_bench_item` on one, the tools' refusals of an
+argument that is missing, mistyped or out of range, and a track tool and a
+measurement tool refusing an annotation item.
 
 ---
 

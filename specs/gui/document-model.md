@@ -100,11 +100,11 @@ impl History {
                      bench: Arc<Bench>, transform: Option<Se3Transform>,
                      map: PointMap, label: impl Into<String>,
                      created: Option<CreatedPoints>) -> VersionSerial;
-    /// `push_pair` for a step that renumbered measurement rows: deleting an
-    /// image, and deleting a measurement.
+    /// `push_pair` for a step that renumbered measurement or annotation rows:
+    /// deleting an image, a measurement or an annotation.
     pub fn push_renumbering(&mut self, value: Option<EditedReconstruction>,
                             bench: Arc<Bench>, transform: Option<Se3Transform>,
-                            map: PointMap, measurements: MeasurementMap,
+                            map: PointMap, rows: StoredRowMaps,
                             label: impl Into<String>,
                             created: Option<CreatedPoints>) -> VersionSerial;
     /// Where a point index of one version is in another, over the point maps.
@@ -113,6 +113,10 @@ impl History {
     /// The same walk over the measurement maps, for one kind's rows.
     pub fn follow_measurement(&self, from: VersionSerial, to: VersionSerial,
                               kind: MeasurementKind, index: u32)
+        -> Result<u32, VersionSerial>;
+    /// And over the annotation maps.
+    pub fn follow_annotation(&self, from: VersionSerial, to: VersionSerial,
+                             kind: AnnotationKind, index: u32)
         -> Result<u32, VersionSerial>;
     /// Whether the **document** half at the cursor is not the one on disk.
     pub fn is_dirty(&self) -> bool;
@@ -179,6 +183,17 @@ item seated on the new row lives only in the commit's descendants.
 `follow_measurement` walks the version graph over these maps as `follow` walks
 it over the point maps, which is how a measurement item's origin is followed to
 the cursor ([bench.md](bench.md) § "Measurement items").
+
+**A step keeps an annotation map the same way.** A stored annotation is named
+by its kind and row too, and two edits renumber its rows: deleting an image
+drops the edges left with fewer than two vertices, and deleting an annotation
+drops one row. The two maps of a step are one `StoredRowMaps`, each a
+`KindRowMap` of its own kind (`MeasurementMap`, `AnnotationMap`), the identity
+unless the step pushed one. `follow_annotation` walks the annotation maps,
+which is how an annotation item's origin is followed to the cursor, and an
+undo or a redo carries the selected annotation through each step's map
+([bench.md](bench.md) § "Annotation items",
+[scene-graph.md](scene-graph.md) § "Tree rows").
 
 The node offers the reads every panel makes:
 

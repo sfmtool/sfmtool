@@ -142,6 +142,10 @@ impl Command {
             Command::SelectBenchObservations { .. } => "select_bench_observations",
             Command::CommitBenchTrack { .. } => "commit_bench_track",
             Command::PutMeasurementOnBench { .. } => "put_measurement_on_bench",
+            Command::PutAnnotationOnBench { .. } => "put_annotation_on_bench",
+            Command::CreateBenchEdge { .. } => "create_bench_edge",
+            Command::CommitBenchAnnotation { .. } => "commit_bench_annotation",
+            Command::DeleteAnnotation { .. } => "delete_annotation",
             Command::CreateBenchMeasurement { .. } => "create_bench_measurement",
             Command::GetMeasurementAutoCommit => "get_measurement_auto_commit",
             Command::SetMeasurementAutoCommit { .. } => "set_measurement_auto_commit",
@@ -319,6 +323,15 @@ impl Command {
                 ..
             }
             | Command::DeleteMeasurement {
+                reconstruction_label,
+                ..
+            }
+            // The two annotation edits, for the same reason.
+            | Command::CommitBenchAnnotation {
+                reconstruction_label,
+                ..
+            }
+            | Command::DeleteAnnotation {
                 reconstruction_label,
                 ..
             }
@@ -524,6 +537,8 @@ impl Command {
             | Command::CommitBenchTrack { .. }
             | Command::CommitBenchMeasurement { .. }
             | Command::DeleteMeasurement { .. }
+            | Command::CommitBenchAnnotation { .. }
+            | Command::DeleteAnnotation { .. }
             | Command::CancelBackgroundTasks { .. } => Kind::Edit,
             // Every other bench step writes the bench beside the
             // reconstruction, which is the kind the panel's own refusals carry.
@@ -538,6 +553,8 @@ impl Command {
             | Command::FindNearbyTracks { .. }
             | Command::PutMeasurementOnBench { .. }
             | Command::CreateBenchMeasurement { .. }
+            | Command::PutAnnotationOnBench { .. }
+            | Command::CreateBenchEdge { .. }
             | Command::SetBenchMeasurementLabel { .. }
             | Command::SetBenchMeasurementDistance { .. }
             | Command::SetBenchMeasurementEndpoint { .. }
@@ -716,11 +733,18 @@ pub(crate) fn query_text(state: &AppState, viewer: &Viewer3D, command: &Command)
             reconstruction_label,
             annotation_kind,
             annotation_index,
-        } => format!(
-            "get_annotation {} {} #{annotation_index}",
-            named(reconstruction_label),
-            annotation_kind.name()
-        ),
+            item,
+        } => match (item, annotation_index) {
+            (Some(item), _) => {
+                format!("get_annotation {} item {item}", named(reconstruction_label))
+            }
+            (None, index) => format!(
+                "get_annotation {} {} #{}",
+                named(reconstruction_label),
+                annotation_kind.name(),
+                index.map_or_else(|| "?".to_string(), |i| i.to_string())
+            ),
+        },
         Command::GetMeasurementEndpointViews {
             reconstruction_label,
             item,

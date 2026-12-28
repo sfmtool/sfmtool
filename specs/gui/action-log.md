@@ -215,14 +215,16 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Edit | — | User / MCP | `Redo: {what the version was labelled} ({from} → {to})` |
 | Edit | — | User / MCP | `Go to: {what the version was labelled} ({from} → {to})` -- an Edit History panel jump |
 | Edit | — | User / MCP | `Committed track: {n} observations in {label}, replacing point {index} ({from} → {to})` -- the bench's one edit ([edits/commit-track.md](edits/commit-track.md)) |
+| Edit | — | MCP | `Committed edge #{n} in {label} ({from} → {to})`, or `Added edge #{n} in {label} ({from} → {to})` where the commit appended the row: an annotation item written into the reconstruction ([bench.md](bench.md#annotation-items)) |
+| Edit | — | User / MCP | `Deleted edge #{n} in {label} ({from} → {to})`: *Delete* in an Annotations row's menu, and `delete_annotation` |
 | Edit | — | User / MCP | the reason an edit, undo, redo or jump was refused — **failed** |
-| Bench | — | User / MCP | one row per bench step, in that step's own words: `Put point {index} on the bench as {item}`, `Turned {image} out of {item}`, `Fitted {item}: …`, `Set {item} to the {stage} stage`, `Discarded {item} from the bench`, each with ` ({from} → {to})` ([bench.md](bench.md)). The evaluation that follows each step writes no row: it runs on its own after every change and pushes no version ([bench.md](bench.md) § "Live evaluation") |
+| Bench | — | User / MCP | one row per bench step, in that step's own words: `Put point {index} on the bench as {item}`, `Turned {image} out of {item}`, `Fitted {item}: …`, `Set {item} to the {stage} stage`, `Put edge #{n} on the bench`, `Put edge from {image stem}@{x},{y} on the bench`, `Discarded {item} from the bench`, each with ` ({from} → {to})` ([bench.md](bench.md)). The evaluation that follows each step writes no row: it runs on its own after every change and pushes no version ([bench.md](bench.md) § "Live evaluation") |
 | Bench | — | User / MCP | the reason a bench step was refused, and a report that came home to a bench its item had left — **failed** |
 | Selection | `reconstruction` | User / MCP | `Selected reconstruction {label}` |
 | Selection | `image` | User / MCP | `Selected image {name} in {label}` |
 | Selection | `camera intrinsics` | User / MCP | `Selected camera intrinsics #{k} in {label}` |
 | Selection | `point` | User / MCP | `Selected point {pt3d_id}` |
-| Selection | `annotation` | User | `Selected edge #{n} in {label}`, from a click on an Annotations row of the Scene tree ([scene-graph.md](scene-graph.md#tree-rows)) |
+| Selection | `annotation` | User / MCP | `Selected edge #{n} in {label}`, from a click on an Annotations row of the Scene tree ([scene-graph.md](scene-graph.md#tree-rows)), and from putting that edge on the bench or committing an item onto it where it was not selected ([bench.md](bench.md#annotation-items)) |
 | Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` / `Deselected measurement` / `Deselected endpoint` / `Deselected edge`, the last three from a Ctrl-click alone (G1 of [interaction-rules.md](interaction-rules.md)) |
 | View | — | User / MCP | `Framed the scene` / `Framed {label}` / `Framed camera #{k} of {label}` |
 | View | — | User / MCP | `Looking through {name}` / `Left camera view` |

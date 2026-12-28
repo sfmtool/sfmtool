@@ -204,11 +204,12 @@ fn the_row_map_of_a_delete_follows_the_subset() {
     );
 }
 
-/// An undo or a redo keeps the selected edge where the step leaves the
-/// number of edges as it was, and clears it where the number changes, since
-/// the row at its index may then be another edge.
+/// An undo or a redo carries the selected edge through the row map of each
+/// step: it stays at its row across a step that moves no row, moves with its
+/// edge across an image delete that dropped an earlier edge, and is cleared
+/// where the step it crosses dropped its edge.
 #[test]
-fn undo_and_redo_keep_the_selected_edge_only_where_the_rows_stand() {
+fn undo_and_redo_carry_the_selected_edge_through_each_steps_row_map() {
     let (mut state, id) = edged_state();
     // Image 5 holds no vertex, so the delete drops nothing.
     state
@@ -220,7 +221,7 @@ fn undo_and_redo_keep_the_selected_edge_only_where_the_rows_stand() {
     state.redo(id).expect("a redo");
     assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
 
-    // Image 1's delete drops `sill`, so row 1 is `eave` after it and `sill`
+    // Image 1's delete drops `sill`, so `eave` is row 1 after it and row 2
     // before it.
     state
         .delete_image(ImageRef::new(id, 1))
@@ -228,12 +229,17 @@ fn undo_and_redo_keep_the_selected_edge_only_where_the_rows_stand() {
     state.select_annotation(AnnotationRef::edge(id, 1));
     assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
     state.undo(id).expect("an undo");
-    assert_eq!(stored(&state, id)[1].label, "sill", "test setup");
-    assert_eq!(state.selected_annotation, None);
+    assert_eq!(stored(&state, id)[2].label, "eave", "test setup");
+    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 2)));
+    state.redo(id).expect("a redo");
+    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
 
-    // Selected before the redo, `sill` is row 1 of three; the redo leaves two,
-    // and row 1 of those is `eave`, which the prune alone would keep selected.
+    // Selected before the redo, `sill` is row 1 of three; the redo drops it,
+    // and row 1 of the two left is `eave`, which the prune alone would keep
+    // selected.
+    state.undo(id).expect("an undo");
     state.select_annotation(AnnotationRef::edge(id, 1));
+    assert_eq!(stored(&state, id)[1].label, "sill", "test setup");
     state.redo(id).expect("a redo");
     assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
     assert_eq!(state.selected_annotation, None);

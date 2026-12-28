@@ -1,7 +1,7 @@
 # Geometric annotations: edges drawn in the photographs
 
 **Status:** Draft. Steps 1 to 3 of the [step plan](#step-plan) and the
-first part of step 4 are built:
+first two parts of step 4 are built:
 the `.sfmr` file has the `annotations/edge/` section, a reconstruction in
 memory holds it, and every command that changes the images or rewrites a
 reconstruction keeps the stored edges valid or says what it dropped
@@ -10,17 +10,23 @@ counts the edges, and `sfm merge` merges its inputs' edges (step 2); and an
 edge is an item of core's bench, made, edited and committed from Rust and
 Python (step 3); and SfM Explorer lists a reconstruction's stored edges in
 its Scene tree, where one can be selected, and reads them over MCP (the
-listing and reading part of step 4). Their text is in
+listing and reading part of step 4), and puts a stored edge on its bench,
+starts an edge of one vertex, commits an item and deletes a stored edge,
+from the Scene tree's rows and over MCP (the bench part of step 4). Their
+text is in
 [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
 [core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations),
 [core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
-[gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows) and
+[gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
+[gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) and
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Nothing else here is built: SfM Explorer
-puts no edge on its bench and has no tool that makes, edits or deletes one,
-nothing draws one, and nothing reads a vertex as a 3D position.
+has no gesture and no tool that adds, moves or removes a vertex of an edge
+on its bench or sets its tangent, flags or label, so no edge of two or more
+vertices is made in it from nothing; nothing draws an edge; and nothing
+reads a vertex as a 3D position.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -2923,10 +2929,11 @@ can carry the edges.
    [`scene_graph/annotations.rs`](../../crates/sfm-explorer/src/scene_graph/annotations.rs)
    and
    [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-   *Not built:* an edge on the viewer's bench, the group of annotation items,
-   the item in the node's history with its row map, the tools that put an
-   edge on the bench, make each step, commit and delete, and a panel if
-   there is to be one. For each point the step waited on that this part
+   *Not built by that part:* an edge on the viewer's bench, the group of
+   annotation items, the item in the node's history with its row map, the
+   tools that put an edge on the bench, make each step, commit and delete,
+   and a panel if there is to be one; the bench part below built some of
+   them. For each point the step waited on that this part
    touches, it took this draft's proposal where the draft has one, and where
    it has none it did what the stored measurements do in the same place.
    Each is this part's choice and stays the maintainer's to change:
@@ -2972,18 +2979,104 @@ can carry the edges.
      selects a measurement; `clear_selection` clears it.
    - *A double-click and a right-click on a row.* A measurement's row puts
      the measurement on the bench on a double-click and has a menu with
-     *Edit on Bench* and *Delete*. Both wait on the bench part, so here a
-     double-click does nothing after its clicks and a row has no menu. The
-     interaction rules gained a row for a stored annotation under G1 and
-     under G2, which the bench part would change.
+     *Edit on Bench* and *Delete*. Both waited on the bench part, so in the
+     first part a double-click did nothing after its clicks and a row had no
+     menu. The interaction rules gained a row for a stored annotation under
+     G1 and under G2, which the bench part changed.
    - *Undo and redo with an edge selected.* A version records a map of its
      measurement rows and none of its annotation rows, which is the row map
-     of the bench part. Until then the selected edge is kept across a step
-     that leaves the number of edges as it was and cleared across one that
-     changes it, so it never moves to another edge. A selected measurement is
-     carried back to its own row by its map; a selected edge is not.
+     of the bench part. In the first part the selected edge was kept across
+     a step that left the number of edges as it was and cleared across one
+     that changed it; the bench part replaced that with the row map.
    - *A panel or none* and *commit on request or with each step* (question
      7) are not touched by this part.
+
+   *Built: the bench part.* An annotation item on the viewer's bench, listed
+   in the Scene tree under a Bench Annotations group; the item in the node's
+   history, with an annotation row map on each step, which an item's origin
+   and the selected annotation follow through an annotation delete, an image
+   delete, an image sort, an undo and a redo; an Annotations row's
+   double-click and its menu (*Edit on Bench*, *Delete*); and the tools
+   `put_annotation_on_bench`, `create_bench_edge`, `commit_bench_annotation`
+   and `delete_annotation`, with `get_annotation` reading an item by `item`
+   and `get_bench` listing annotation items. Their text is
+   [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items),
+   [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
+   [gui/document-model.md](../gui/document-model.md) and
+   [gui/mcp-server.md](../gui/mcp-server.md#put_annotation_on_bench--create_bench_edge--commit_bench_annotation--delete_annotation);
+   the code is
+   [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs),
+   [`scene_graph/annotations.rs`](../../crates/sfm-explorer/src/scene_graph/annotations.rs)
+   and
+   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
+   *Not built:* the tools for the other steps on an item, which are the
+   third part of this step: adding, moving and removing a vertex, setting a
+   vertex's tangent and flags and the whole edge's flags, reversing the
+   edge, setting its label, and the offered tangent. Until they exist an
+   item put on the bench from a stored edge is committed back as it was
+   read, an edge started with `create_bench_edge` has one vertex and cannot
+   be committed, and so no edge of two or more vertices is made over MCP
+   from nothing. Also not built: a panel, and anything drawn. As in the
+   first part, each point below is this part's choice, taken from this
+   draft's proposal where it has one and from the editable measurement in
+   the viewer where it has none, and stays the maintainer's to change:
+
+   - *The tools and their names* (question 7). Named after the measurement
+     tools: `put_annotation_on_bench` and `delete_annotation` take
+     `annotation_kind` and `annotation_index`; `commit_bench_annotation`
+     takes `item`, the focused item where it names none; an item is taken
+     off the bench by the existing `discard_bench_item`. The tool that
+     starts an edge is `create_bench_edge`, named for the kind as core's
+     `start_edge` is, where the measurement's is `create_bench_measurement`.
+     It takes `camera_image`, `pixel`, `tangent` as `[dx, dy]` and
+     `surface_left` and `surface_right`.
+   - *What the first vertex of a new edge has for flags* (question 7), over
+     MCP only: both flags are required arguments with no default, the third
+     of the draft's three proposals ("no starting value"). What the viewer's
+     own gesture starts with is step 5's.
+   - *A panel or none* (question 7). None, as this draft proposes in § 6. A
+     double-click on a stored edge's row, and *Edit on Bench*, put the edge
+     on the bench and focus it; they raise no panel and move no view, where
+     a measurement's raise Measurement View and frame its endpoints. A
+     double-click on a Bench Annotations row focuses the item and raises
+     nothing.
+   - *Commit on request or with each step* (question 7). On request: an
+     item is written only by `commit_bench_annotation`. The draft proposes
+     neither. The viewer's measurement items follow Measurement View's
+     Auto-Commit, which is a checkbox of that panel, ticked at launch; this
+     part does not apply it to annotation items. Neither of this part's two
+     steps could be committed with itself: after a put the row already
+     holds the item, and a new edge has one vertex, which a commit refuses.
+     The third part, whose steps can be committed, has this to settle.
+   - *The group of annotation items and its rows.* `Bench Annotations (N)`,
+     the fourth bench group, after Bench Measurements. A row is the item's
+     label, and its hover text gives the item's kind, its own label and how
+     many vertices it has in how many images.
+   - *The selection and the focused item.* As a focused measurement item
+     keeps the selected measurement: focusing an annotation item selects the
+     stored annotation its origin names, or clears the selected annotation
+     where it names none, and selecting any other stored annotation
+     unfocuses the item.
+   - *A view-only bench* (a reconstruction whose patches are in `.sift`
+     files). As for a measurement: a stored edge is put on the bench and a
+     stored edge is deleted, and starting an edge and committing an item are
+     refused in the bench's sentence.
+   - *The Action Log.* Each step's row is the measurement step's with the
+     edge's title: `Put edge #2 on the bench`, `Put edge from
+     IMG_0042@142,198 on the bench`, `Committed edge #2 in dino`, `Added
+     edge #4 in dino`, `Deleted edge #2 in dino`. An image delete's row says
+     `removed N bench edge vertices in it` where it removed vertices of
+     annotation items.
+   - *What the tools answer.* `get_bench` lists an annotation item with
+     `kind: "annotation"`, `annotation_kind`, `origin`, `label` and
+     `counts` (`vertices`, `camera_images`), and `get_annotation` with
+     `item` adds the vertices in the shape a stored edge's have, each
+     `pixel` the item's `float64`. `create_bench_edge` answers the vertex as
+     the item holds it, the tangent normalised.
+   - *Track View's recent items strip* lists every bench item, so an
+     annotation item has a chip there, whose hover text says it is an edge
+     annotation and how many vertices it has. A click on the chip focuses
+     the item, as it does for a measurement item.
 5. **Edges in Image Detail.** Drawing first: the marks, the segments
    between consecutive vertices in the image shown, the tangent arrows and
    the ticks of the flagged sides, *Show all edges* and the option for the

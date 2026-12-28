@@ -947,3 +947,39 @@ fn a_focused_measurement_is_neither_counted_nor_offered() {
         "{texts:?}"
     );
 }
+
+/// An annotation item that was focused has a chip in the strip, whose hover
+/// lines give its label, that it is an edge annotation, and its number of
+/// vertices, in the singular for one.
+#[test]
+fn an_annotation_items_chip_says_its_kind_and_vertex_count() {
+    use sfmtool_core::bench::EdgeSides;
+    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    state
+        .put_annotation_on_bench(crate::annotations::AnnotationRef::edge(id, 0))
+        .expect("the put runs");
+    let sides = EdgeSides {
+        left: true,
+        right: false,
+    };
+    let started = state
+        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], sides)
+        .expect("the start runs");
+    // The item focused last is left out of the strip, so unfocus it.
+    state.unfocus_bench_item();
+    assert_eq!(
+        super::recent::hover_lines_of_each(&state),
+        [
+            vec![
+                started,
+                "An edge annotation".to_string(),
+                "1 vertex".to_string()
+            ],
+            vec![
+                "edge #0".to_string(),
+                "An edge annotation".to_string(),
+                "3 vertices".to_string()
+            ],
+        ]
+    );
+}

@@ -448,14 +448,15 @@ To the right of the *Edit* box, on the same row, the panel draws the items most
 recently focused, most recent first, leaving out the focused item
 ([recent.rs](../../crates/sfm-explorer/src/track_view/recent.rs)). They are the
 entries of the recent list (§ "Transitions") whose item is on its node's bench
-at the cursor, from any loaded node, measurement items beside tracks. The strip
+at the cursor, from any loaded node, measurement and annotation items beside tracks. The strip
 is drawn in both modes and in the empty state, so after the box is cleared its
 first chip is the item just left.
 
 **What a chip shows.** The item's patch at 24 points square, the same picture
 the header's patch slot draws for that item (the patch bitmap at the track
 stage, the template at the cluster stage, an empty frame when there is neither,
-through `body::track_patch_image`, and an empty frame for a measurement item),
+through `body::track_patch_image`, and an empty frame for a measurement or an
+annotation item),
 drawn with nearest filtering, and the label
 beside it, shortened by a cut out of the middle so that the start and the end
 both survive (`pt3d_…_1207`, `IMG_0…@142,198`), by the same middle elision the
@@ -476,13 +477,15 @@ infinity`, as the Edited headline writes them (`body::position_text`); where the
 item's evaluation stands (*Evaluated*, *Evaluating…*, or the refusal or failure
 sentence); and *Click to edit*. A measurement item's hover gives, after its
 label and node, `A distance measurement` and the image of each endpoint
-(`Endpoint A: IMG_0004.jpg`, or `not placed`).
+(`Endpoint A: IMG_0004.jpg`, or `not placed`). An annotation item's gives `An
+edge annotation` and its number of vertices (`3 vertices`).
 
 **Click** reports the item in `TrackViewResponse::focus_item`, and the dock
 focuses it through `AppState::focus_bench_item`, which selects the item's node
 first when it is on another one, then its origin, or clears the point selection
 for an item with no origin. A measurement item focused from its chip is shown
-in Measurement View, and Track View's box is then clear. A focus is no
+in Measurement View, and Track View's box is then clear; an annotation item
+focused from its chip is shown in no panel, and both boxes are clear. A focus is no
 version, so a chip is never greyed while a background task holds the node.
 
 **Double-click** is a click: the chip is a control (G10 of

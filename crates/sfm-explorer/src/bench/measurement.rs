@@ -262,8 +262,7 @@ pub(crate) fn not_a_measurement(label: &str) -> String {
 }
 
 /// The sentence a step asked for a track or a measurement (`wanted`) names an
-/// annotation item with. The viewer puts no annotation on a bench, so this is
-/// reached only through a bench some other code built.
+/// annotation item with.
 pub(crate) fn an_annotation_not(label: &str, wanted: &str) -> String {
     format!("{label} is an annotation, not a {wanted}.")
 }
@@ -1181,7 +1180,7 @@ impl AppState {
             bench,
             None,
             crate::document::PointMap::Removed(Vec::new()),
-            MeasurementMap::of(measurement.kind, rows.clone()),
+            MeasurementMap::of(measurement.kind, rows.clone()).into(),
             text.clone(),
             None,
         );

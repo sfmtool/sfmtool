@@ -80,14 +80,11 @@ pub(super) fn get_bench(state: &mut AppState, label: &str) -> JsonReply {
                     });
                 }
                 sfmtool_core::bench::BenchItem::Measurement(measurement) => measurement,
-                // The viewer puts no annotation on a bench. One that some
-                // other code put there is listed by its label and kind alone.
-                sfmtool_core::bench::BenchItem::Annotation(_) => {
-                    return json!({
-                        "item": entry.label,
-                        "kind": "annotation",
-                        "focused": focused == Some(entry.label.as_str()),
-                    });
+                // An annotation item: its kind, the row its origin names at
+                // the cursor, its label and its vertex count. get_annotation
+                // with item reads it whole.
+                sfmtool_core::bench::BenchItem::Annotation(annotation) => {
+                    return super::annotations::bench_entry(state, id, &entry.label, annotation);
                 }
             };
             // A measurement item: its kind, the row its origin names at the
@@ -172,9 +169,10 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
             )))
         }
         Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
-            return Err(ToolError::new(
-                crate::bench::measurement::an_annotation_not(&item, "track"),
-            ))
+            return Err(ToolError::new(format!(
+                "{} Read it with get_annotation and item.",
+                crate::bench::measurement::an_annotation_not(&item, "track")
+            )))
         }
         None => return Err(no_such_item(bench, &item)),
     };

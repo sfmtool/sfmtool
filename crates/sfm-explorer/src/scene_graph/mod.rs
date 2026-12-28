@@ -363,6 +363,12 @@ pub(crate) struct SceneGraphResponse {
     /// An Annotations row was clicked: select that annotation and nothing
     /// else.
     pub(crate) select_annotation: Option<AnnotationRef>,
+    /// An Annotations row was double-clicked, or *Edit on Bench* chosen in its
+    /// menu: put the annotation on the bench and focus it. It raises no panel
+    /// and moves no view, so the dock applies it with the row's click.
+    pub(crate) open_annotation: Option<AnnotationRef>,
+    /// *Delete* chosen in an Annotations row's menu.
+    pub(crate) delete_annotation: Option<AnnotationRef>,
 }
 
 /// Scene Graph panel state.
@@ -1214,23 +1220,24 @@ fn show_node_header(
 /// bench ([`crate::state::AppState::clear_bench`]).
 pub(crate) const CLEAR_THE_BENCH_LABEL: &str = "Clear the Bench";
 
-/// The bench, as three groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`
-/// and `[▸] Bench Measurements (1)`.
+/// The bench, as four groups: `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)`,
+/// `[▸] Bench Measurements (1)` and `[▸] Bench Annotations (1)`.
 ///
 /// Tracks are split by stage because the stages are two different things -- a
 /// track-stage item stands at a position and a cluster-stage one is a set of
 /// image patches with no geometry behind them (`specs/gui/bench.md`) -- and one
 /// mixed list said which only in a row's hover text. An item that is taken up
-/// or down moves between the two. Measurements are a third kind of item and
-/// have a group of their own.
+/// or down moves between the two. Measurements and annotations are two more
+/// kinds of item, and each has a group of its own.
 ///
 /// A group with nothing in it is not drawn, which is what the one bench group
-/// did when the bench was empty. The three are one bench all the same: the
+/// did when the bench was empty. The four are one bench all the same: the
 /// focused item is drawn selected in whichever group holds it.
 fn show_bench_groups(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
     show_bench_stage_group(ui, node, out, BenchGroup::Points);
     show_bench_stage_group(ui, node, out, BenchGroup::Clusters);
     show_bench_stage_group(ui, node, out, BenchGroup::Measurements);
+    show_bench_stage_group(ui, node, out, BenchGroup::Annotations);
 }
 
 /// One of the Scene tree's Bench groups.
@@ -1242,6 +1249,8 @@ enum BenchGroup {
     Clusters,
     /// Measurements.
     Measurements,
+    /// Annotations.
+    Annotations,
 }
 
 impl BenchGroup {
@@ -1251,6 +1260,7 @@ impl BenchGroup {
             BenchGroup::Points => "Bench Points",
             BenchGroup::Clusters => "Bench Clusters",
             BenchGroup::Measurements => "Bench Measurements",
+            BenchGroup::Annotations => "Bench Annotations",
         }
     }
 
@@ -1260,6 +1270,7 @@ impl BenchGroup {
             BenchGroup::Points => "bench_points",
             BenchGroup::Clusters => "bench_clusters",
             BenchGroup::Measurements => "bench_measurements",
+            BenchGroup::Annotations => "bench_annotations",
         }
     }
 
@@ -1271,6 +1282,7 @@ impl BenchGroup {
                 track.stage_kind() == StageKind::Cluster
             }
             (BenchGroup::Measurements, BenchItem::Measurement(_)) => true,
+            (BenchGroup::Annotations, BenchItem::Annotation(_)) => true,
             _ => false,
         }
     }
@@ -1311,8 +1323,27 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
                 format!("{} · {}", entry.label, images.join(", ")),
             )
         }
-        // No group of the Bench draws an annotation (`BenchGroup::holds`).
-        BenchItem::Annotation(_) => (entry.label.clone(), entry.label.clone()),
+        BenchItem::Annotation(annotation) => {
+            let vertices = annotation.vertex_count();
+            let mut images: Vec<u32> = annotation
+                .as_edge()
+                .map(|edge| edge.vertices.iter().map(|v| v.image).collect())
+                .unwrap_or_default();
+            images.sort_unstable();
+            images.dedup();
+            (
+                entry.label.clone(),
+                format!(
+                    "{} · {} \"{}\" · {vertices} {} in {} {}",
+                    entry.label,
+                    annotation.kind(),
+                    annotation.label,
+                    if vertices == 1 { "vertex" } else { "vertices" },
+                    images.len(),
+                    if images.len() == 1 { "image" } else { "images" },
+                ),
+            )
+        }
     }
 }
 
@@ -1327,7 +1358,8 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
 /// A click on a row selects the node it is under and does nothing to the
 /// bench, the way a click on the node's own row selects it; a double-click
 /// focuses the item and raises the panel that edits it on it, Track View for a
-/// track and Measurement View for a measurement, and a secondary click offers
+/// track and Measurement View for a measurement (no panel edits an annotation,
+/// so its double-click focuses it and raises nothing), and a secondary click offers
 /// *Discard*. A secondary click on the group's own header offers *Clear the
 /// Bench*, which takes off every item of every group, since they are one
 /// bench. An item is named by its **position on the bench**, which is the

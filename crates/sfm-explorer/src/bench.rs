@@ -56,6 +56,7 @@ use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, refusal_sentence, version_before, DECODE_AND_STEP};
 use crate::state::AppState;
 
+pub(crate) mod annotation;
 pub(crate) mod geometry;
 pub(crate) mod live;
 pub(crate) mod masked_plane_states;
@@ -106,6 +107,13 @@ pub(crate) enum ViewOnlyStep {
     /// Committing a measurement item, which the conversion leaves on the
     /// bench as it is.
     MeasurementCommit,
+    /// Starting an edge at a pixel, which put nothing on the bench.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    NewEdge,
+    /// Committing an annotation item, which the conversion leaves on the
+    /// bench as it is.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    AnnotationCommit,
 }
 
 impl ViewOnlyStep {
@@ -117,6 +125,8 @@ impl ViewOnlyStep {
             Self::NewMeasurement => "start the measurement again",
             Self::MeasurementEdit => "edit the measurement again",
             Self::MeasurementCommit => "commit the measurement again",
+            Self::NewEdge => "start the edge again",
+            Self::AnnotationCommit => "commit the annotation again",
         }
     }
 }
@@ -623,20 +633,28 @@ impl AppState {
             self.select_recon(focused.node);
         }
         // A measurement item selects its origin, the stored measurement, or
-        // none, and leaves the point selection alone.
-        if self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Measurement) {
-            match self.focused_measurement_origin() {
-                Some(origin) => self.select_measurement(origin),
-                None => {
-                    self.selected_measurement = None;
-                    self.selected_endpoint = None;
+        // none, and leaves the point selection alone. An annotation item does
+        // the same with the stored annotation.
+        match self.focused_item_kind() {
+            Some(sfmtool_core::bench::ItemKind::Measurement) => {
+                match self.focused_measurement_origin() {
+                    Some(origin) => self.select_measurement(origin),
+                    None => {
+                        self.selected_measurement = None;
+                        self.selected_endpoint = None;
+                    }
                 }
             }
-        } else {
-            match self.focused_origin() {
+            Some(sfmtool_core::bench::ItemKind::Annotation) => {
+                match self.focused_annotation_origin() {
+                    Some(origin) => self.select_annotation(origin),
+                    None => self.selected_annotation = None,
+                }
+            }
+            Some(sfmtool_core::bench::ItemKind::Track) | None => match self.focused_origin() {
                 Some(origin) => self.select_point(origin),
                 None => self.selected_point = None,
-            }
+            },
         }
         self.action_log.unmute();
     }
@@ -2113,7 +2131,8 @@ impl AppState {
     /// Focus the item at `position` on `id`'s bench, which selects the node it
     /// is on, and raise the panel that edits it on it, Track View for a track
     /// and Measurement View for a measurement: a Scene tree double-click on a
-    /// Bench row.
+    /// Bench row. No panel edits an annotation, so an annotation item is
+    /// focused and nothing is raised.
     ///
     /// An item already focused writes no row: the gesture asked for the panel,
     /// and the panel is what it gets. Applied by `app.rs` once the dock is
@@ -2131,7 +2150,8 @@ impl AppState {
         // Beside the Scene tree, never over it (G2, G9).
         let tab = match self.focused_item_kind() {
             Some(sfmtool_core::bench::ItemKind::Measurement) => crate::dock::Tab::MeasurementView,
-            _ => crate::dock::Tab::TrackView,
+            Some(sfmtool_core::bench::ItemKind::Annotation) => return,
+            Some(sfmtool_core::bench::ItemKind::Track) | None => crate::dock::Tab::TrackView,
         };
         self.show_panel_beside(tab, crate::dock::Tab::SceneGraph);
     }
