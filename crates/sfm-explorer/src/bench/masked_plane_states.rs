@@ -83,11 +83,11 @@ impl MaskedPlaneCells {
     /// The height at which Track View draws a cell in the full colour of
     /// its side of the plane, in patch half-extents: the largest height,
     /// above or below the plane, of the member cells. The member cells are
-    /// the ones the fit took as on the plane, so the ramp is spent on how
-    /// far the surface it fitted stands off the plane, and a cell off the
-    /// plane, which is further from it than the members beside it, is drawn
-    /// in full colour. `0` where no member cell has a height, and every
-    /// height is then drawn at the ramp's middle.
+    /// the ones the fit took as on the plane, so the ramp shows how far the
+    /// surface it fitted stands off the plane, and a cell off the plane,
+    /// which is further from it than the members beside it, is usually
+    /// drawn in full colour. `0` where no member cell has a height, and
+    /// every height is then drawn at the ramp's middle.
     pub(crate) fn height_scale(&self) -> f64 {
         (self.state.classes.iter().zip(&self.state.heights))
             .filter(|(class, height)| **class == MaskedPlaneCellClass::Member && height.is_finite())

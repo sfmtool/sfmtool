@@ -1128,7 +1128,7 @@ closed or replaced reconstruction's are forgotten. The viewer asks every
 entry, the settings dialog, Surface Tiling Mode or `fit_bench_track_normal`.
 They cost nothing that can be measured: on three points of
 `seoul_bull_sculpture_ground_truth_v02.sfmr`, the step took 60 to 228 ms
-without them and the same to within 2 ms with them, the median of seven runs
+without them and the same to within 3 ms with them, the median of seven runs
 of each (measured on 2026-12-27), and they are 8 bytes per cell and view, 3 to
 22 KB for those tracks. *Refine All Normals* asks for none.
 
@@ -1203,7 +1203,7 @@ red above it, along the patch's normal, and blue below it. The ramp is full
 at the largest height, above or below, of the `member` cells
 (`MaskedPlaneCells::height_scale`), and a height beyond that is drawn in the
 full colour of its side. The member cells are the ones the fit took as on the
-plane, so the ramp is spent on how far the fitted surface stands off the
+plane, so the ramp shows how far the fitted surface stands off the
 plane, and an `off` cell, which is further from the plane than the members
 beside it, usually shows the full colour of its side. With no member cell
 that has a height the scale is `0` and every height is drawn pale grey. The
@@ -3178,7 +3178,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   before a step; after *Masked Plane Normal* they draw the box and build
   marks for all four rows, the reference's each as far from the middle of its
   picture as its cell's centre is from the middle of the read square; with
-  the box cleared no marks are built; after one sighting is moved that row
+  the box cleared no marks are built; in Viewed mode, with the item no longer
+  focused, there is no box and no marks; after one sighting is moved that row
   alone has none; and after *Grown Plane Normal* there is no box and no
   marks. [bench/tests.rs](../../crates/sfm-explorer/src/bench/tests.rs)
   checks what is kept and when it is handed out: one row per view of the fit

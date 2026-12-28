@@ -13,7 +13,7 @@ use sfmtool_core::bench::{EditableTrack, MaskedPlaneCellClass, MaskedPlaneState}
 use super::super::masked_plane_cells::{
     row_marks, tile_picture_rect, CellMark, MarkKind, CELLS_LABEL,
 };
-use super::super::TrackBody;
+use super::super::{BodyMode, TrackBody};
 use super::run_frame;
 use crate::bench::geometry::PatchEdit;
 use crate::bench::masked_plane_states::{CellRow, MaskedPlaneCells};
@@ -207,7 +207,8 @@ fn boxes(panel: &mut TrackBody, ctx: &egui::Context, state: &AppState) -> Vec<St
 /// middle of its hover view's picture that its cell lies from the middle of
 /// the read square, as the reference's positions are the cells' centres
 /// projected. Clearing the box builds none, a row whose keypoint has moved
-/// builds none, and after another step turns the patch the box is gone.
+/// builds none, Viewed mode draws no box and builds none, and after another
+/// step turns the patch the box is gone.
 /// Before the step there is no box.
 #[test]
 fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() {
@@ -289,6 +290,30 @@ fn the_rows_draw_the_cells_a_masked_plane_normal_left_while_the_box_is_ticked() 
         "marks were built with the box clear"
     );
     panel.show_cells = true;
+
+    // Viewed mode draws none: with the item no longer focused the panel
+    // shows the point it was read from, whose observations sit at the
+    // keypoints the views were read at, with no box and no marks.
+    state.unfocus_bench_item();
+    state.refresh_viewed_track();
+    let viewed = run_frame(&mut panel, &ctx, &state);
+    assert_eq!(viewed.mode, Some(BodyMode::Viewed), "test setup");
+    assert!(
+        !boxes(&mut panel, &ctx, &state)
+            .iter()
+            .any(|b| b == CELLS_LABEL),
+        "the box is drawn in Viewed mode"
+    );
+    assert!(
+        panel.cell_marks.is_empty(),
+        "marks were built in Viewed mode"
+    );
+    state
+        .focus_bench_item(id, &label)
+        .expect("the item is on the bench");
+    state.refresh_viewed_track();
+    let edited = run_frame(&mut panel, &ctx, &state);
+    assert_eq!(edited.mode, Some(BodyMode::Edited), "test setup");
 
     // One sighting moved: its row draws no cells, the others still do.
     let moved = 1;
