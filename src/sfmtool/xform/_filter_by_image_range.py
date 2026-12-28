@@ -9,6 +9,7 @@ import numpy as np
 
 from ..workspace import number_from_filename
 from .._sfmtool.reconstruction import RangeExpr, SfmrReconstruction
+from .._stored_edges import dropped_edges_note
 
 
 class IncludeRangeFilter:
@@ -158,6 +159,10 @@ def _filter_images(
     unlike a manual rebuild from the ``(N, 3)`` Euclidean positions, which would
     force ``w = 1`` — it preserves points at infinity (``w = 0`` directions),
     rather than silently materialising them.
+
+    A stored edge follows the images: a vertex in a removed image is dropped,
+    and an edge left with fewer than two vertices is dropped whole. What was
+    dropped is printed.
     """
     before = recon.point_count
     result = recon.subset_by_image_indices(
@@ -169,4 +174,7 @@ def _filter_images(
         f"  Keeping {result.point_count} of {before} points "
         f"(removed {removed} points with no remaining observations)"
     )
+    note = dropped_edges_note(recon, result)
+    if note is not None:
+        print(f"  {note}")
     return result

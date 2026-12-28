@@ -89,6 +89,12 @@ pub use sfmtool_sfmr_format::{
     DistanceMeasurementsData, LengthUnit, MeasurementsData, LENGTH_UNIT_CM, LENGTH_UNIT_FT,
     LENGTH_UNIT_IN, LENGTH_UNIT_M, LENGTH_UNIT_MM,
 };
+/// Re-exported alongside [`ImageSet::annotations`], whose kinds are these
+/// types, for the same reason.
+pub use sfmtool_sfmr_format::{
+    AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, EDGE_MIN_VERTEX_COUNT,
+    EDGE_TANGENT_LENGTH_TOLERANCE,
+};
 /// Re-exported for the same reason, one level up: [`ImageSet::rig_frame_data`]
 /// is a public field whose type nothing downstream could otherwise name, so a
 /// consumer wanting to read — or build — a rig had to depend on `sfmtool-sfmr-format`

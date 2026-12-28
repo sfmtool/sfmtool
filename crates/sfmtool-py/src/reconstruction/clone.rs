@@ -208,6 +208,8 @@ struct DeferredChanges {
     /// passed" and the value what it was passed with, every kind `None` for
     /// `None`, which drops them.
     measurements: Option<sfmtool_core::MeasurementsData>,
+    /// `annotations`, applied and validated with the measurements.
+    annotations: Option<sfmtool_core::AnnotationsData>,
     /// `colour_model`, applied last, once every image and camera is settled:
     /// the outer `Option` is "was the kwarg passed", the inner one "with a
     /// dict, or with `None` for the identity model".
@@ -617,6 +619,9 @@ fn apply_image_field(
         "measurements" => {
             deferred.measurements = Some(crate::measurements::measurements_from_py(value)?);
         }
+        "annotations" => {
+            deferred.annotations = Some(crate::annotations::annotations_from_py(value)?);
+        }
         "colour_model" => {
             deferred.colour_model = Some(crate::colour_model::colour_model_from_py(py, value)?);
         }
@@ -922,6 +927,7 @@ fn finalize(
         sharpness,
         gradient_structure_tensors_xx_yy_xy,
         measurements,
+        annotations,
         colour_model,
         point_view_direction_coefficients,
         point_view_direction_status,
@@ -957,15 +963,18 @@ fn finalize(
         pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"))
     })?;
 
-    // Apply `measurements` (if passed) and validate against the settled cameras
-    // and image camera assignments, whether replaced or kept from `inner`, so
-    // shrinking `image_names` or changing `cameras` / `camera_indexes` cannot
-    // leave invalid measurements behind.
+    // Apply `measurements` and `annotations` (if passed) and validate each
+    // against the settled cameras and image camera assignments, whether
+    // replaced or kept from `inner`, so shrinking `image_names` or changing
+    // `cameras` / `camera_indexes` cannot leave an invalid measurement or
+    // edge behind.
     if let Some(new_measurements) = measurements {
         recon.image_set.measurements = new_measurements;
     }
-    if !recon.image_set.measurements.is_empty() {
-        let m = &recon.image_set.measurements;
+    if let Some(new_annotations) = annotations {
+        recon.image_set.annotations = new_annotations;
+    }
+    if !recon.image_set.measurements.is_empty() || !recon.image_set.annotations.is_empty() {
         let img_cam_indexes: Vec<u32> = recon
             .image_set
             .images
@@ -978,13 +987,28 @@ fn finalize(
             .iter()
             .map(sfmtool_sfmr_format::SfmrCamera::from)
             .collect();
-        sfmtool_sfmr_format::validate_measurements(m, &img_cam_indexes, &sfmr_cameras).map_err(
-            |e| pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}")),
-        )?;
+        let refused =
+            |e| pyo3::exceptions::PyValueError::new_err(format!("clone_with_changes(): {e}"));
+        sfmtool_sfmr_format::validate_measurements(
+            &recon.image_set.measurements,
+            &img_cam_indexes,
+            &sfmr_cameras,
+        )
+        .map_err(refused)?;
+        sfmtool_sfmr_format::validate_annotations(
+            &recon.image_set.annotations,
+            &img_cam_indexes,
+            &sfmr_cameras,
+        )
+        .map_err(refused)?;
     }
     recon
         .image_set
         .measurements
+        .set_metadata_counts(&mut recon.metadata);
+    recon
+        .image_set
+        .annotations
         .set_metadata_counts(&mut recon.metadata);
 
     // Recombine the observation-source columns into the enum once the image

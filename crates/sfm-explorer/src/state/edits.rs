@@ -476,6 +476,26 @@ fn bench_deletion_text(deletion: &ImageDeletion) -> String {
     text
 }
 
+/// What deleting an image did to the stored edges, as a clause of the
+/// delete's own sentence: how many of the edges' vertices and how many of the
+/// edges themselves `after` no longer holds. A vertex in the deleted image is
+/// dropped, and an edge left with fewer than two vertices is dropped whole
+/// (`SfmrReconstruction::subset_by_image_indices`). Empty when nothing was
+/// dropped, as for a reconstruction with no edges.
+fn stored_edge_deletion_text(before: &SfmrReconstruction, after: &SfmrReconstruction) -> String {
+    let vertices = before.edge_vertex_count();
+    let edges = before.annotation_edge_count();
+    let dropped_vertices = vertices.saturating_sub(after.edge_vertex_count());
+    let dropped_edges = edges.saturating_sub(after.annotation_edge_count());
+    if dropped_vertices == 0 && dropped_edges == 0 {
+        return String::new();
+    }
+    format!(
+        "; dropped {dropped_vertices} of {vertices} edge vertices and {dropped_edges} of {edges} \
+         edges"
+    )
+}
+
 /// How many rules [`direction_rule`] names.
 const DIRECTION_RULES: usize = 4;
 
@@ -1308,7 +1328,8 @@ impl AppState {
 
         let label = node.label.clone();
         let text = format!(
-            "Deleted image {name} from {label}{}",
+            "Deleted image {name} from {label}{}{}",
+            stored_edge_deletion_text(source, &subset),
             bench_deletion_text(&deletion)
         );
         // Read before the new base is installed, so the photograph on screen

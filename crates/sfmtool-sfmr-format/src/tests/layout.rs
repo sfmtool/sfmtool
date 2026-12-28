@@ -68,6 +68,7 @@ fn make_full_test_data() -> SfmrData {
     }));
     data.observation_confidence = Some(Array1::from_iter((0..m).map(|i| (i * 30) as u8)));
     data.measurements.distance = Some(measurements::sample_measurements(3));
+    data.annotations.edge = Some(annotations::sample_edges());
     data
 }
 
@@ -114,6 +115,12 @@ fn to_non_standard(data: &mut SfmrData) {
     swap(&mut meas.units);
     swap(&mut meas.image_indexes);
     swap(&mut meas.endpoints_xy);
+    let edges = data.annotations.edge.as_mut().unwrap();
+    swap(&mut edges.vertex_counts);
+    swap(&mut edges.image_indexes);
+    swap(&mut edges.vertices_xy);
+    swap(&mut edges.vertex_tangents_xy);
+    swap(&mut edges.vertex_sides_left_right);
 }
 
 #[test]
@@ -175,6 +182,8 @@ fn test_write_arrays_out_of_standard_layout() {
     assert_eq!(rb.image_sensor_indexes, ra.image_sensor_indexes);
     assert_eq!(rb.image_frame_indexes, ra.image_frame_indexes);
     assert_eq!(b.measurements, a.measurements);
+    assert_eq!(b.annotations, a.annotations);
+    assert_eq!(a.annotations.edge_vertex_count(), 5);
     // The sort ran: the tracks were handed in reversed.
     assert_eq!(
         a.point_indexes,

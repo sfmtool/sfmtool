@@ -16,6 +16,9 @@ use sfmtool_archive_io::{
 };
 use sfmtool_progress::Progress;
 
+use crate::annotations::{
+    validate_annotations, AnnotationsData, EdgeAnnotationsData, EdgeAnnotationsMetadata,
+};
 use crate::depth_stats::{compute_depth_statistics, DepthStatsResult};
 use crate::entries::{self, ReadingColumn};
 use crate::measurements::{
@@ -531,6 +534,29 @@ fn write_sfmr_into<S: EntrySink>(
             "metadata.distance_measurement_count is set, but measurements.distance is None".into(),
         ));
     }
+    // Annotations (optional), validated before the sink is opened as the
+    // measurements are.
+    validate_annotations(
+        &data.annotations,
+        &row_major_elements(&data.camera_indexes),
+        &data.cameras,
+    )
+    .map_err(SfmrError::InvalidFormat)?;
+    if let Some(edge) = &data.annotations.edge {
+        let n = edge.len() as u32;
+        if let Some(declared) = data.metadata.annotation_edge_count {
+            if declared != n {
+                return Err(SfmrError::ShapeMismatch(format!(
+                    "metadata.annotation_edge_count ({declared}) != edges len ({n})"
+                )));
+            }
+        }
+        data.metadata.annotation_edge_count = Some(n);
+    } else if data.metadata.annotation_edge_count.is_some() {
+        return Err(SfmrError::InvalidFormat(
+            "metadata.annotation_edge_count is set, but annotations.edge is None".into(),
+        ));
+    }
     // The colour model, against the image and camera counts. A value that
     // holds none is written with the identity model, and so is a value that
     // holds an identity model of other counts, as one whose images or
@@ -665,6 +691,10 @@ fn write_sfmr_into<S: EntrySink>(
     if let Some(hash) = measurements_hash {
         section_digests.push(hash);
     }
+    let annotations_hash = write_annotations(&mut sink, &data.annotations)?;
+    if let Some(hash) = annotations_hash {
+        section_digests.push(hash);
+    }
     let colour_model = data
         .colour_model
         .as_ref()
@@ -695,6 +725,7 @@ fn write_sfmr_into<S: EntrySink>(
         points3d_xxh128: format_hash(points3d_hash),
         tracks_xxh128: format_hash(tracks_hash),
         measurements_xxh128: measurements_hash.map(format_hash),
+        annotations_xxh128: annotations_hash.map(format_hash),
         colour_model_xxh128: Some(format_hash(colour_model_hash)),
         derived_xxh128: format_hash(derived_hash),
         content_xxh128: format_hash(content_hash_value),
@@ -1553,6 +1584,90 @@ fn write_measurements<S: EntrySink>(
         write_distance_measurements(sink, distance, &mut measurements_hasher)?;
     }
     Ok(Some(measurements_hasher.digest128()))
+}
+
+/// Write the `annotations/` section, every kind present, and return its hash
+/// over all their entries in lexicographic path order; `None` when no kind is
+/// present, so the file has no section.
+fn write_annotations<S: EntrySink>(
+    sink: &mut S,
+    annotations: &AnnotationsData,
+) -> Result<Option<u128>, SfmrError> {
+    if annotations.is_empty() {
+        return Ok(None);
+    }
+    // The kinds are written in the order of their directory names, so one
+    // hasher sees every entry in lexicographic path order.
+    let mut annotations_hasher = Xxh3::new();
+    if let Some(edge) = &annotations.edge {
+        write_edge_annotations(sink, edge, &mut annotations_hasher)?;
+    }
+    Ok(Some(annotations_hasher.digest128()))
+}
+
+/// Write the edge kind's entries under `annotations/edge/`, in lexicographic
+/// path order, into `annotations_hasher`.
+fn write_edge_annotations<S: EntrySink>(
+    sink: &mut S,
+    edges: &EdgeAnnotationsData,
+    annotations_hasher: &mut Xxh3,
+) -> Result<(), SfmrError> {
+    let n = edges.len();
+    let v = edges.vertex_count();
+
+    // annotations/edge/image_indexes
+    binary_hashed(
+        sink,
+        &entries::edge_annotations_image_indexes(v),
+        &row_major_bytes(&edges.image_indexes),
+        annotations_hasher,
+    )?;
+
+    // annotations/edge/labels.json
+    let bytes = sink.write_json(entries::edge_annotations_labels(), &edges.labels)?;
+    annotations_hasher.update(&bytes);
+
+    // annotations/edge/metadata.json
+    let meta = EdgeAnnotationsMetadata {
+        annotation_edge_count: n as u32,
+        edge_vertex_count: v as u32,
+    };
+    let bytes = sink.write_json(entries::edge_annotations_metadata(), &meta)?;
+    annotations_hasher.update(&bytes);
+
+    // annotations/edge/vertex_counts
+    binary_hashed(
+        sink,
+        &entries::edge_annotations_vertex_counts(n),
+        &row_major_bytes(&edges.vertex_counts),
+        annotations_hasher,
+    )?;
+
+    // annotations/edge/vertex_sides_left_right
+    binary_hashed(
+        sink,
+        &entries::edge_annotations_vertex_sides_left_right(v),
+        &row_major_bytes(&edges.vertex_sides_left_right),
+        annotations_hasher,
+    )?;
+
+    // annotations/edge/vertex_tangents_xy
+    binary_hashed(
+        sink,
+        &entries::edge_annotations_vertex_tangents_xy(v),
+        &row_major_bytes(&edges.vertex_tangents_xy),
+        annotations_hasher,
+    )?;
+
+    // annotations/edge/vertices_xy
+    binary_hashed(
+        sink,
+        &entries::edge_annotations_vertices_xy(v),
+        &row_major_bytes(&edges.vertices_xy),
+        annotations_hasher,
+    )?;
+
+    Ok(())
 }
 
 /// Write the distance kind's entries under `measurements/distance/`, in

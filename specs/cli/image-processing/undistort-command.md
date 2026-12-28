@@ -347,6 +347,15 @@ With `--fit outside`, dropped counts are typically zero (all source features
 project inside the enlarged pinhole frame). With `--fit inside`, corner
 features get dropped in rough proportion to the distortion magnitude.
 
+### Edges
+
+A stored
+[edge](../../formats/sfmr-file-format.md#edges-annotationsedge)'s vertices
+are pixels of the distorted images, with tangents in those images' pixel
+axes. The command does not map them into the undistorted images, so the
+output `.sfmr` holds no edges, and the closing summary says how many the
+input stores ([Stdout](#stdout)).
+
 ### `.sfmr` metadata
 
 The output `.sfmr`'s metadata block records:
@@ -425,6 +434,13 @@ Undistorted 17 images
 Output directory: sfmr/solve_001_undistorted
 Reconstruction: sfmr/solve_001_undistorted/sfmr/undistorted.sfmr
   1 cameras, 780 3D points, 4512 observations
+```
+
+When the input stores edges, one more line follows
+([Edges](#edges)):
+
+```
+Note: `sfm undistort` does not carry edges over, so the output leaves out the 3 edges stored in the input.
 ```
 
 ## Implementation

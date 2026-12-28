@@ -79,6 +79,7 @@ pub(crate) mod format_errors;
 
 pub(crate) mod csr_args;
 
+pub(crate) mod annotations;
 pub(crate) mod colour_model;
 pub(crate) mod inconsistent_colour;
 pub(crate) mod measurements;

@@ -14,6 +14,7 @@ compile_error!(
     "sfmtool-sfmr-format requires a little-endian target (binary arrays are stored as little-endian)"
 );
 
+mod annotations;
 mod colour_model;
 mod depth_stats;
 mod entries;
@@ -30,6 +31,11 @@ mod verify;
 mod view_direction_terms;
 mod write;
 
+pub use annotations::{
+    validate_annotations, validate_edge_annotations, AnnotationsData, EdgeAnnotationRow,
+    EdgeAnnotationsData, EdgeAnnotationsMetadata, EdgeVertex, EDGE_MIN_VERTEX_COUNT,
+    EDGE_TANGENT_LENGTH_TOLERANCE,
+};
 pub use colour_model::{
     colour_response_is_increasing, colour_response_light, colour_response_log2_gain,
     colour_srgb_decode, validate_colour_model, ColourCalibrationRecord, ColourImageStatus,

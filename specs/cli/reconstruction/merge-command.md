@@ -206,6 +206,20 @@ A measurement's endpoint is a place on a patch, and the merged file has no
 patch frames, so a length is not compared with the reconstruction's scale
 until patches are made for the merged file.
 
+### Edges
+
+The merged file holds no
+[edges](../../formats/sfmr-file-format.md#edges-annotationsedge): the merge
+gives the images new indexes and does not merge the inputs' edges. When an
+input stores any, the command prints, in its last step, how many the inputs
+store together:
+
+```
+  Note: `sfm merge` does not carry edges over, so the output leaves out the 3 edges stored in the inputs.
+```
+
+It prints nothing about edges otherwise.
+
 ### World-space unit
 
 The inputs are aligned to one frame and the merge scales nothing, so the

@@ -12,8 +12,9 @@ use std::sync::Arc;
 
 use ndarray::Array4;
 use sfmtool_sfmr_format::{
-    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData, LengthUnit,
-    NO_REFERENCE_IMAGE, POINT_CONSTRAINT_RANGED,
+    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData,
+    EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, LengthUnit, NO_REFERENCE_IMAGE,
+    POINT_CONSTRAINT_RANGED,
 };
 
 use super::{images_in_name_order, sort_images_by_name, SortImagesError};
@@ -33,8 +34,8 @@ fn test_data(path: &str) -> PathBuf {
 /// image reference has something to follow: a thumbnail column whose row `i`
 /// is filled with `i`, an observation confidence that differs between
 /// neighbouring observations, a patch surface whose visibility bits differ
-/// between observations, a distance measurement between images 1 and 15, and
-/// point 0 measured from image 2.
+/// between observations, a distance measurement between images 1 and 15, an
+/// edge through images 3, 9 and 3 again, and point 0 measured from image 2.
 fn ground_truth() -> SfmrReconstruction {
     let recon = SfmrReconstruction::load(
         &test_data("seoul_bull_sculpture/seoul_bull_sculpture_ground_truth_v02.sfmr"),
@@ -62,6 +63,25 @@ fn ground_truth() -> SfmrReconstruction {
     recon
         .image_set
         .measurements
+        .set_metadata_counts(&mut recon.metadata);
+    let vertex = |image: u32, xy: [f32; 2], tangent_xy: [f32; 2]| EdgeVertex {
+        image,
+        xy,
+        tangent_xy,
+        surface_left: true,
+        surface_right: false,
+    };
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[EdgeAnnotationRow {
+        vertices: vec![
+            vertex(3, [10.0, 20.0], [1.0, 0.0]),
+            vertex(9, [30.5, 40.5], [0.0, 1.0]),
+            vertex(3, [50.0, 60.0], [0.6, 0.8]),
+        ],
+        label: "plinth".to_string(),
+    }]));
+    recon
+        .image_set
+        .annotations
         .set_metadata_counts(&mut recon.metadata);
     let mut constraints = PointConstraintColumns::all_free(recon.point_count());
     constraints.point_constraints[0] = POINT_CONSTRAINT_RANGED;
@@ -144,8 +164,8 @@ fn point_facts(recon: &SfmrReconstruction) -> Vec<(Vec<String>, Option<String>)>
         .collect()
 }
 
-/// The image each point is measured from, and each measurement's endpoints,
-/// by name.
+/// The image each point is measured from, each measurement's endpoints and
+/// each edge's vertices, by name.
 fn reference_facts(recon: &SfmrReconstruction) -> Vec<String> {
     let name = |image: u32| recon.image_set.images[image as usize].name.clone();
     let mut facts: Vec<String> = recon
@@ -173,6 +193,16 @@ fn reference_facts(recon: &SfmrReconstruction) -> Vec<String> {
     {
         for endpoint in row.endpoints.iter().flatten() {
             facts.push(format!("{} {:?}", name(endpoint.image), endpoint.xy));
+        }
+    }
+    for row in recon.image_set.annotations.edge.as_ref().unwrap().rows() {
+        for vertex in &row.vertices {
+            facts.push(format!(
+                "{} {:?} {:?}",
+                name(vertex.image),
+                vertex.xy,
+                vertex.tangent_xy
+            ));
         }
     }
     facts
@@ -246,6 +276,8 @@ fn every_image_value_and_reference_follows_its_image() {
     assert_eq!(got.points3d_xxh128, want.points3d_xxh128);
     assert_eq!(got.tracks_xxh128, want.tracks_xxh128);
     assert_eq!(got.measurements_xxh128, want.measurements_xxh128);
+    assert!(got.annotations_xxh128.is_some());
+    assert_eq!(got.annotations_xxh128, want.annotations_xxh128);
     assert_eq!(got.derived_xxh128, want.derived_xxh128);
     assert_eq!(image_facts(&read), image_facts(out));
 }

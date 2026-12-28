@@ -264,6 +264,7 @@ fn build_points(
         sensor_count: None,
         frame_count: None,
         distance_measurement_count: None,
+        annotation_edge_count: None,
         world_space_unit: None,
         feature_source: FEATURE_SOURCE_EMBEDDED_PATCHES.to_string(),
     };
@@ -280,6 +281,7 @@ fn build_points(
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            annotations_xxh128: None,
             colour_model_xxh128: None,
             content_xxh128: String::new(),
         },
@@ -296,6 +298,7 @@ fn build_points(
             depth_histogram_counts: Vec::new(),
             rig_frame_data: None,
             measurements: Default::default(),
+            annotations: Default::default(),
             colour_model: crate::reconstruction::colour_model::StoredColourModel::identity(
                 n_images, 1,
             ),

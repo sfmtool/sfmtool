@@ -14,6 +14,7 @@ use ndarray::Array2;
 use xxhash_rust::xxh3::Xxh3;
 use zip::ZipArchive;
 
+use crate::annotations::{validate_edge_annotations, EdgeAnnotationsData};
 use crate::entries::{self, ReadingColumn};
 use crate::float16::float16_values;
 use crate::image_readings::{f32_values, image_readings_presence_error};
@@ -199,6 +200,60 @@ pub fn verify_sfmr(path: &Path) -> Result<(bool, Vec<String>), SfmrError> {
             errors.push(
                 "content_hash.json.zst sets measurements_xxh128, but the file has no \
                  measurements/ section (no kind of measurement)"
+                    .to_string(),
+            );
+        }
+    }
+
+    if metadata.version < ANNOTATIONS_FORMAT_VERSION {
+        if crate::read::has_annotations_entry(&archive)? {
+            errors.push(format!(
+                "version {} .sfmr file must not carry annotations/ entries (introduced in \
+                 version {ANNOTATIONS_FORMAT_VERSION})",
+                metadata.version
+            ));
+        }
+        if stored.annotations_xxh128.is_some() {
+            errors.push(format!(
+                "version {} .sfmr file must not carry annotations_xxh128 (introduced in \
+                 version {ANNOTATIONS_FORMAT_VERSION})",
+                metadata.version
+            ));
+        }
+    } else {
+        // One hash over every kind's entries in lexicographic path order.
+        let mut annotations_hasher = Xxh3::new();
+        let edge_present = verify_edge_annotations(
+            &mut archive,
+            &metadata,
+            &camera_indexes_raw,
+            &cameras,
+            &mut annotations_hasher,
+            &mut errors,
+        )?;
+        if edge_present {
+            let annotations_hash = annotations_hasher.digest128();
+            match &stored.annotations_xxh128 {
+                Some(stored_hash) => {
+                    if &format_hash(annotations_hash) != stored_hash {
+                        errors.push(format!(
+                            "Annotations hash mismatch: computed {}, stored {}",
+                            format_hash(annotations_hash),
+                            stored_hash
+                        ));
+                    }
+                }
+                None => errors.push(
+                    "content_hash.json.zst has no annotations_xxh128, but the annotations/ \
+                     section is present"
+                        .to_string(),
+                ),
+            }
+            section_digests.push(annotations_hash);
+        } else if stored.annotations_xxh128.is_some() {
+            errors.push(
+                "content_hash.json.zst sets annotations_xxh128, but the file has no \
+                 annotations/ section (no kind of annotation)"
                     .to_string(),
             );
         }
@@ -1922,6 +1977,124 @@ fn verify_distance_measurements<R: Read + Seek>(
                 errors.push(e);
             }
         }
+    }
+
+    Ok(true)
+}
+
+/// Verify the edge kind of the `annotations/` section, feeding its entries
+/// to `annotations_hasher` in lexicographic path order. Returns whether the
+/// kind is present (its `metadata.json` is).
+fn verify_edge_annotations<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    metadata: &SfmrMetadata,
+    camera_indexes_raw: &[u8],
+    cameras: &[SfmrCamera],
+    annotations_hasher: &mut Xxh3,
+    errors: &mut Vec<String>,
+) -> Result<bool, SfmrError> {
+    if archive
+        .index_for_name(entries::edge_annotations_metadata())
+        .is_none()
+    {
+        if crate::read::has_entry_under(archive, entries::edge_annotations_prefix())? {
+            errors.push(
+                "annotations/edge/ entries are present without annotations/edge/metadata.json.zst"
+                    .to_string(),
+            );
+        }
+        if metadata.annotation_edge_count.is_some() {
+            errors.push(
+                "metadata.json.zst sets annotation_edge_count, but the file has no \
+                 annotations/edge/ entries"
+                    .to_string(),
+            );
+        }
+        return Ok(false);
+    }
+
+    let edge_meta_raw = read_zst_entry(archive, entries::edge_annotations_metadata())?;
+    let edge_meta: serde_json::Value = serde_json::from_slice(&edge_meta_raw)?;
+    let (section_count, vertex_count) = match crate::read::edge_annotation_counts(&edge_meta) {
+        Ok(counts) => counts,
+        Err(e) => {
+            errors.push(e);
+            return Ok(true);
+        }
+    };
+    match metadata.annotation_edge_count {
+        Some(top_count) if top_count == section_count => {}
+        Some(top_count) => errors.push(format!(
+            "annotations/edge/metadata.json.zst annotation_edge_count ({section_count}) doesn't \
+             match top-level metadata annotation_edge_count ({top_count})"
+        )),
+        None => errors.push(
+            "annotations/edge/ is present, but metadata.json.zst has no annotation_edge_count"
+                .to_string(),
+        ),
+    }
+
+    let (n, v) = (section_count as usize, vertex_count as usize);
+    let image_indexes_name = entries::edge_annotations_image_indexes(v);
+    let labels_name = entries::edge_annotations_labels();
+    let vertex_counts_name = entries::edge_annotations_vertex_counts(n);
+    let sides_name = entries::edge_annotations_vertex_sides_left_right(v);
+    let tangents_name = entries::edge_annotations_vertex_tangents_xy(v);
+    let vertices_name = entries::edge_annotations_vertices_xy(v);
+
+    // Hash all seven entries in lexicographic path order: image_indexes,
+    // labels.json, metadata.json, vertex_counts, vertex_sides_left_right,
+    // vertex_tangents_xy, vertices_xy.
+    let image_indexes_raw = read_zst_entry(archive, &image_indexes_name)?;
+    annotations_hasher.update(&image_indexes_raw);
+    let labels_raw = read_zst_entry(archive, labels_name)?;
+    annotations_hasher.update(&labels_raw);
+    annotations_hasher.update(&edge_meta_raw);
+    let vertex_counts_raw = read_zst_entry(archive, &vertex_counts_name)?;
+    annotations_hasher.update(&vertex_counts_raw);
+    let sides_raw = read_zst_entry(archive, &sides_name)?;
+    annotations_hasher.update(&sides_raw);
+    let tangents_raw = read_zst_entry(archive, &tangents_name)?;
+    annotations_hasher.update(&tangents_raw);
+    let vertices_raw = read_zst_entry(archive, &vertices_name)?;
+    annotations_hasher.update(&vertices_raw);
+
+    let check = (|| -> Result<(), String> {
+        let labels: Vec<String> = serde_json::from_slice(&labels_raw).map_err(|e| {
+            format!("annotations/edge/labels.json.zst does not parse as a list of strings: {e}")
+        })?;
+        let byte_length = |raw: &[u8], name: &str, expected: usize| {
+            if raw.len() == expected {
+                Ok(())
+            } else {
+                Err(format!("{name} holds {} bytes, not {expected}", raw.len()))
+            }
+        };
+        byte_length(&image_indexes_raw, &image_indexes_name, v * 4)?;
+        byte_length(&vertex_counts_raw, &vertex_counts_name, n * 4)?;
+        byte_length(&sides_raw, &sides_name, v * 2)?;
+        byte_length(
+            camera_indexes_raw,
+            "images/camera_indexes",
+            metadata.image_count as usize * 4,
+        )?;
+        let pairs = |values| {
+            ndarray::Array2::from_shape_vec((v, 2), values).expect("the length was checked")
+        };
+        let edges = EdgeAnnotationsData {
+            vertex_counts: ndarray::Array1::from_vec(raw_to_u32(&vertex_counts_raw).into_owned()),
+            image_indexes: ndarray::Array1::from_vec(raw_to_u32(&image_indexes_raw).into_owned()),
+            vertices_xy: pairs(f32_values(&vertices_raw, &vertices_name, v * 2)?),
+            vertex_tangents_xy: pairs(f32_values(&tangents_raw, &tangents_name, v * 2)?),
+            vertex_sides_left_right: ndarray::Array2::from_shape_vec((v, 2), sides_raw.clone())
+                .expect("the length was checked"),
+            labels,
+        };
+        crate::read::check_edge_vertex_count(&edges, vertex_count)?;
+        validate_edge_annotations(&edges, raw_to_u32(camera_indexes_raw).as_ref(), cameras)
+    })();
+    if let Err(e) = check {
+        errors.push(e);
     }
 
     Ok(true)

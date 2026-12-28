@@ -286,6 +286,7 @@ impl SfmrData {
             depth_statistics: self.depth_statistics.clone(),
             observed_depth_histogram_counts: self.observed_depth_histogram_counts.clone(),
             measurements: self.measurements.clone(),
+            annotations: self.annotations.clone(),
             colour_model: self.colour_model.clone(),
             view_direction_terms: self.view_direction_terms.clone(),
         }

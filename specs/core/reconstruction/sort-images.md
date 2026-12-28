@@ -117,6 +117,9 @@ Every image index is renumbered:
 - **the image a point constraint's distance is measured from**
   (`constraint_reference_images`);
 - **each end of a distance measurement**, which keeps its pixel and its row;
+- **each vertex of a stored edge**, which keeps its pixel, its tangent, its
+  side flags and its place in its edge
+  ([stored-annotations.md](stored-annotations.md));
 - **the feature-to-point maps**, rebuilt for the new rows.
 
 No point moves, so a point index means what it meant, and the per-point values
@@ -140,14 +143,14 @@ and images](../../gui/sift-index.md#rows-and-images),
 takes the seoul_bull v02 ground truth, whose camera varies every per-image
 parameter, gives it in memory a thumbnail column whose rows differ, an
 observation confidence and a patch surface whose values differ between
-observations, a distance measurement and a point measured from an image, and
-turns its images five
+observations, a distance measurement, an edge and a point measured from an
+image, and turns its images five
 places so that none keeps its index. The sort puts the names in order and
 moves all seventeen; read by name, every image's pose, camera, adjustment,
 lens, readings, hash, thumbnail, depth statistics and histogram are the ones it
 had, each point's observations, with their keypoints, readings, confidence and
 visibility bits, and its reference observation are in the same images, and the
-constraint and the measurement name the same images. The tracks are sorted by
+constraint, the measurement and the edge's vertices name the same images. The tracks are sorted by
 point then image and the columns validate. Saved, it verifies, and every
 section hash equals that of the value before the turn. Images in order return
 the identity and the input's content hash; the image name order is checked on

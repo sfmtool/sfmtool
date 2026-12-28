@@ -2293,6 +2293,7 @@ fn an_image_is_posed_only_when_its_whole_pose_is_finite() {
     assert!(!image(1.0, f64::NEG_INFINITY).is_posed());
 }
 
+mod annotations;
 mod measurements;
 
 /// A bitmap row stores a patch where some texel carries colour: with an alpha

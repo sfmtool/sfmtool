@@ -255,6 +255,11 @@ pub struct SfmrMetadata {
     /// measurement has its own `<kind>_measurement_count`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance_measurement_count: Option<u32>,
+    /// Number of edges drawn in the photographs (`>= 1`). Present only when
+    /// the optional `annotations/edge/` kind exists. Each kind of annotation
+    /// has its own `annotation_<kind>_count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation_edge_count: Option<u32>,
     /// Physical unit of 3D world-space coordinates (point positions and camera
     /// translations). One of `"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`. Absent when
     /// the reconstruction is in arbitrary (unscaled) units — the default after
@@ -1043,6 +1048,10 @@ pub const COLOUR_MODEL_FORMAT_VERSION: u32 = 19;
 /// section, top-level `distance_measurement_count` and `measurements_xxh128`.
 pub const MEASUREMENTS_FORMAT_VERSION: u32 = 17;
 
+/// First `.sfmr` format version that defines the optional `annotations/`
+/// section, top-level `annotation_edge_count` and `annotations_xxh128`.
+pub const ANNOTATIONS_FORMAT_VERSION: u32 = 21;
+
 /// First `.sfmr` format version that defines the optional patch surface:
 /// `points3d/patch_height_codes_y_x`, `tracks/patch_visibility_y_x_bits` and the
 /// `has_patch_surface` and `patch_surface_resolution` keys of
@@ -1105,8 +1114,8 @@ fn default_feature_source() -> String {
 /// Content integrity hashes from `content_hash.json.zst`.
 ///
 /// All hash values are plain 32-character lowercase hex strings.
-/// The `rigs_xxh128`, `frames_xxh128` and `measurements_xxh128` fields are only
-/// present when the `.sfmr` file contains the corresponding optional section,
+/// The `rigs_xxh128`, `frames_xxh128`, `measurements_xxh128` and
+/// `annotations_xxh128` fields are only present when the `.sfmr` file contains the corresponding optional section,
 /// and `colour_model_xxh128` in every file of version
 /// [`COLOUR_MODEL_FORMAT_VERSION`] or later.
 ///
@@ -1134,11 +1143,17 @@ pub struct ContentHash {
     /// `content_xxh128` after `tracks_xxh128`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measurements_xxh128: Option<String>,
+    /// Hash of the optional `annotations/` section, over the entries of every
+    /// kind it holds in lexicographic path order. Present only when the
+    /// `.sfmr` file carries at least one kind of annotation, and folded into
+    /// `content_xxh128` after `measurements_xxh128` where the file has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations_xxh128: Option<String>,
     /// Hash of the `colour_model/` section, over its entries in lexicographic
     /// path order. Present in every file of version
     /// [`COLOUR_MODEL_FORMAT_VERSION`] or later and absent from an older one,
     /// and folded into `content_xxh128` last, after `measurements_xxh128`
-    /// where the file has one: the colour model is part of what the
+    /// and `annotations_xxh128` where the file has them: the colour model is part of what the
     /// reconstruction is, not derived from the rest of the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour_model_xxh128: Option<String>,
@@ -1560,6 +1575,12 @@ pub struct SfmrData {
     /// field per kind; every kind `None` (the default) when the file carries
     /// no measurements.
     pub measurements: crate::MeasurementsData,
+
+    // Annotations (optional)
+    /// The geometric annotations stored in the optional `annotations/`
+    /// section, one field per kind; every kind `None` (the default) when the
+    /// file carries no annotations.
+    pub annotations: crate::AnnotationsData,
 
     // Colour model
     /// The colour model stored in the `colour_model/` section. Always `Some`

@@ -43,6 +43,7 @@ import numpy as np
 
 from ._sfmtool import THUMBNAIL_SIZE
 from ._sfmtool.reconstruction import SfmrReconstruction
+from ._stored_edges import edges_left_out_note
 from ._sfmtool.fileio import (
     image_has_alpha,
     read_image_rgb,
@@ -741,5 +742,10 @@ def undistort_reconstruction_images(
         f"  {len(cameras_list)} cameras, {len(positions_xyz)} 3D points, "
         f"{len(track_image_indexes)} observations"
     )
+    # An edge's vertices are pixels of the distorted images, and they are not
+    # moved to the undistorted ones: the output holds no edges.
+    note = edges_left_out_note(recon.annotation_edge_count, "sfm undistort")
+    if note is not None:
+        print(note)
 
     return image_count, str(output_dir), str(sfmr_path)

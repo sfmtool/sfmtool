@@ -1,6 +1,17 @@
 # Geometric annotations: edges drawn in the photographs
 
-**Status:** Draft. Nothing here is built. Decided by the maintainer: the
+**Status:** Draft. Step 1 of the [step plan](#step-plan) is built: the
+`.sfmr` file has the `annotations/edge/` section, a reconstruction in
+memory holds it, and every command that changes the images or rewrites a
+reconstruction keeps the stored edges valid or says what it dropped. Its
+text is in
+[formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21)
+and
+[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md);
+the step's entry under § "[The steps](#the-steps)" lists what it took for
+each point this draft left open. Nothing else here is built: no edge can be
+made or edited but by writing the columns, and nothing draws or reads one.
+Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
 geometric annotation, the edge first and a corner later
@@ -67,8 +78,9 @@ patch surface is continued past its included texels from its nearest point
 as it projects into the image. A vertex's flags restrict which of that
 rule's candidates the vertex takes. The file still stores no 3D position.
 
-New. It would add a section to
-[formats/sfmr-file-format.md](../formats/sfmr-file-format.md) and a third kind
+It added a section to
+[formats/sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)
+(step 1), and would add a third kind
 of item to the bench
 ([core/bench/bench.md](../core/bench/bench.md),
 [gui/bench.md](../gui/bench.md)), and it follows the editable measurement
@@ -336,6 +348,13 @@ show that the layout holds it; this draft does not propose it.
 
 ### The edge kind's entries
 
+*Built in step 1.* The entries, their types and their rules are stated in
+[formats/sfmr-file-format.md § "Edges"](../formats/sfmr-file-format.md#edges-annotationsedge)
+and § "[Presence and validity of the annotations](../formats/sfmr-file-format.md#presence-and-validity-of-the-annotations)"
+there, which is the text to read for what a file holds. What follows is kept
+for the reasons behind each entry, the maintainer's words, and the choices
+still open to change; where it says *proposed*, step 1 built the proposal.
+
 An edge has a variable number of vertices. The format's one precedent is the
 tracks: flat per-element columns and a per-row count. The edge kind follows
 it, with `N` the number of edges and `V` the total number of vertices:
@@ -516,6 +535,9 @@ Two rules are left open because they depend on the editing steps (§ 6):
   vertex only.
 
 ### What a new section costs
+
+*Built in step 1*, at version 21 in place
+([formats/sfmr-file-format.md § "Version 20 → Version 21"](../formats/sfmr-file-format.md#version-20--version-21)).
 
 - **The hash.** A section hash of its own, `annotations_xxh128`, over the
   entries of every kind present in lexicographic path order, present if and
@@ -1444,6 +1466,13 @@ edge's default label is, given that a measurement's is `measurement N`.
   proposes no `sfm` command that draws or edits an edge.
 
 ## 7. Existing commands and files
+
+*Step 1 built the first form of this section's rules*: what each operation
+and command does to the stored edges today is in
+[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md).
+A vertex in a dropped image is dropped there with no other image looked for;
+the switch to another image below is step 10, and `sfm merge`'s rule is
+step 2.
 
 **A file without annotations reads as before.** The section is optional. A
 file of an older version has none, and no reader of annotations is on the
@@ -2625,6 +2654,45 @@ can carry the edges.
    between this step and step 10 is acceptable is the maintainer's to say;
    the alternative is to refuse, until step 10, to drop an image that holds
    a vertex.
+
+   *Built.* The section's types and rules are in
+   [`annotations.rs`](../../crates/sfmtool-sfmr-format/src/annotations.rs),
+   read, written and verified beside the measurements; the format's text is
+   [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
+   and what a reconstruction in memory, each operation, the Python surface
+   and each command do with the edges is
+   [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md).
+   For each point the step waited on, it took this draft's proposal, and
+   each stays the maintainer's to change:
+
+   - *The names* (question 1): as § 1 has them, `annotations/`, `edge`,
+     `annotation_edge_count`, `edge_vertex_count`, `annotations_xxh128` and
+     the six entries; `AnnotationsData` and `EdgeAnnotationsData` in Rust;
+     the key `"annotations"` and the keyword `annotations=` in Python; and
+     `uint8` for the flags.
+   - *The tangent* (question 2): `float32`, its length within `1e-5` of `1`.
+   - *The vertices* (question 3): an edge has at least two; two neighbouring
+     vertices may be at one pixel of one image; the format does not say
+     whether a polyline is closed.
+   - *The format version* (question 5): version 21 in place, since no
+     release writes version 21 and no file under `test-data/` holds an
+     annotation.
+   - *A vertex in a dropped image* (question 8) is dropped, and an edge left
+     with fewer than two vertices is dropped whole. No image is refused a
+     drop for holding a vertex.
+   - *The counts dropped.* `subset_by_image_indices` keeps its signature and
+     returns no counts: a caller compares the number of edges and of
+     vertices before and after. `sfm xform`'s image filters print what was
+     dropped, and the viewer's image delete says it in its Action Log row.
+     The range options of `sfm to-colmap-bin` and `sfm to-nerfstudio` and
+     `sfm panorama` print nothing, since their outputs hold no edges.
+   - *Python.* Beyond the key of `read_sfmr` and `write_sfmr` and the
+     keyword of `clone_with_changes`, the step added the two counts
+     `SfmrReconstruction.annotation_edge_count` and `edge_vertex_count`,
+     which the commands need to say what they dropped or left out. The
+     getter of the section is left to step 2.
+   - *The release note* is still to be written, with the release that ships
+     the section: the repository holds no release-notes file to add it to.
 2. **The rest of the Python surface, `sfm inspect` and `sfm merge`'s
    rule.** The section's getters on `SfmrReconstruction` in Python and a
    count per kind; the line of `sfm inspect`; `sfm merge` merging the

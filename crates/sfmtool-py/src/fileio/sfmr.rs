@@ -86,7 +86,10 @@ where
 ///   rig_frame_data (a dict or `None`), and
 ///   measurements (a dict of kinds, `{"distance": {...}}` with the
 ///   `distances`, `units`, `image_indexes`, `endpoints_xy` and `labels`
-///   columns, or `None`), and
+///   columns, or `None`),
+///   annotations (a dict of kinds, `{"edge": {...}}` with the
+///   `vertex_counts`, `image_indexes`, `vertices_xy`, `vertex_tangents_xy`,
+///   `vertex_sides_left_right` and `labels` columns, or `None`), and
 ///   colour_model (a dict of the ten columns of the file's `colour_model/`
 ///   section, named as the file names them, and `calibration`, the record
 ///   of the last joint calibration as a dict, or `None` where no image is
@@ -350,6 +353,12 @@ pub fn read_sfmr(py: Python<'_>, path: PathBuf) -> PyResult<Py<PyAny>> {
     dict.set_item(
         "measurements",
         crate::measurements::measurements_to_py(py, &data.measurements)?,
+    )?;
+
+    // Annotations (optional): a dict of kinds, or None
+    dict.set_item(
+        "annotations",
+        crate::annotations::annotations_to_py(py, &data.annotations)?,
     )?;
 
     // The colour model: a dict of its columns and its calibration record.
@@ -754,6 +763,9 @@ pub(crate) fn parse_sfmr_data_from_dict(
     // Extract optional measurements from the dict
     let measurements = crate::measurements::extract_measurements(data)?;
 
+    // Extract optional annotations from the dict
+    let annotations = crate::annotations::extract_annotations(data)?;
+
     // The colour model, absent or `None` for the identity model
     let colour_model = crate::colour_model::extract_colour_model(py, data)?;
     let view_direction_terms =
@@ -792,6 +804,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
             points3d_xxh128: String::new(),
             tracks_xxh128: String::new(),
             measurements_xxh128: None,
+            annotations_xxh128: None,
             colour_model_xxh128: None,
             derived_xxh128: String::new(),
             content_xxh128: String::new(),
@@ -846,6 +859,7 @@ pub(crate) fn parse_sfmr_data_from_dict(
         depth_statistics,
         observed_depth_histogram_counts,
         measurements,
+        annotations,
         colour_model,
         view_direction_terms,
     })
@@ -873,7 +887,11 @@ pub(crate) fn parse_sfmr_data_from_dict(
 /// zero rows), and optional `measurements` (a dict with one
 /// key per kind present: `"distance"`, a dict with `distances`, `units`,
 /// `image_indexes`, `endpoints_xy` and `labels`, where `units` holds canonical
-/// codes indexing `LENGTH_UNIT_NAMES`).
+/// codes indexing `LENGTH_UNIT_NAMES`), and optional `annotations` (a dict with
+/// one key per kind present: `"edge"`, a dict with `vertex_counts` (`(N,)`
+/// uint32), `image_indexes` (`(V,)` uint32), `vertices_xy` and
+/// `vertex_tangents_xy` (`(V, 2)` float32), `vertex_sides_left_right`
+/// (`(V, 2)` uint8) and `labels`, where `V` is the sum of `vertex_counts`).
 /// The view-direction terms (`point_view_direction_coefficients` and
 /// `point_view_direction_status`) are given together or not at all, which
 /// writes every point as not fitted; the coefficients are rounded to the

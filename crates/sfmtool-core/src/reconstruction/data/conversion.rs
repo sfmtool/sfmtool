@@ -649,6 +649,16 @@ impl SfmrReconstruction {
             )
             .map_err(SfmrError::InvalidFormat)?;
         }
+        // The annotations, for the same reason.
+        if !data.annotations.is_empty() {
+            let image_camera_indexes: Vec<u32> = images.iter().map(|im| im.camera_index).collect();
+            sfmtool_sfmr_format::validate_annotations(
+                &data.annotations,
+                &image_camera_indexes,
+                &data.cameras,
+            )
+            .map_err(SfmrError::InvalidFormat)?;
+        }
 
         // The colour model, checked against the images and cameras: the
         // format reader has done so for a file, and the raw PyO3 `from_data`
@@ -671,6 +681,7 @@ impl SfmrReconstruction {
 
         let mut metadata = data.metadata;
         data.measurements.set_metadata_counts(&mut metadata);
+        data.annotations.set_metadata_counts(&mut metadata);
 
         let infinity_point_count = count_points_at_infinity(&points);
         let has_patch_frame = data.patch_u_halfvec_xyz.is_some();
@@ -689,6 +700,7 @@ impl SfmrReconstruction {
                 depth_histogram_counts,
                 rig_frame_data: data.rig_frame_data,
                 measurements: data.measurements,
+                annotations: data.annotations,
                 colour_model,
             },
             point_set: PointSet {
@@ -809,6 +821,9 @@ impl SfmrReconstruction {
         metadata.infinity_point_count = self.point_set.infinity_point_count as u32;
         self.image_set
             .measurements
+            .set_metadata_counts(&mut metadata);
+        self.image_set
+            .annotations
             .set_metadata_counts(&mut metadata);
 
         let colour_model = self.colour_model_columns();
@@ -1052,6 +1067,7 @@ impl SfmrReconstruction {
             depth_statistics: self.image_set.depth_statistics.clone(),
             observed_depth_histogram_counts,
             measurements: self.image_set.measurements.clone(),
+            annotations: self.image_set.annotations.clone(),
             colour_model: Some(colour_model),
             view_direction_terms: Some(self.point_set.view_direction_term_columns()),
         }

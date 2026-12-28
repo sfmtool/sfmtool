@@ -139,6 +139,18 @@ combinations. Also removes 3D points with no remaining observations and remaps i
 Rig metadata is pruned alongside the images: any rig frame whose images are all removed
 is dropped, and partially-kept frames are retained with the surviving sensors.
 
+A stored edge follows the images
+([stored-annotations.md](../../../core/reconstruction/stored-annotations.md)):
+a vertex in a removed image is dropped, and an edge left with fewer than two
+vertices is dropped whole. When an image filter drops any, it prints what it
+dropped after its line about the points, and nothing otherwise:
+
+```
+  Dropped 3 of 8 edge vertices and 1 of 3 edges: a vertex in a removed image is dropped, and so is an edge left with fewer than two vertices
+```
+
+The other image filters below do the same.
+
 ```bash
 --include-range 10-50
 --exclude-range "23-25,47"

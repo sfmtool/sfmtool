@@ -377,6 +377,40 @@ fn an_image_taken_out_is_added_back_unposed_with_its_photographs_values() {
     assert_eq!(read.point_set.points.len(), removed.point_set.points.len());
 }
 
+/// The images already there keep their indexes, so a stored edge is carried
+/// as it is, and the value with the added image saves with it.
+#[test]
+fn an_added_image_leaves_the_stored_edges_as_they_are() {
+    use crate::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
+    let (original, index, workspace) = ground_truth();
+    let mut removed = without(&original, index);
+    let n = removed.image_count() as u32;
+    let vertex = |image: u32, xy: [f32; 2]| EdgeVertex {
+        image,
+        xy,
+        tangent_xy: [0.0, 1.0],
+        surface_left: false,
+        surface_right: true,
+    };
+    let edges = EdgeAnnotationsData::from_rows(&[EdgeAnnotationRow {
+        vertices: vec![vertex(0, [10.0, 20.0]), vertex(n - 1, [30.5, 40.5])],
+        label: "plinth".to_string(),
+    }]);
+    removed.image_set.annotations.edge = Some(edges.clone());
+
+    let added = add_images(&removed, &[add(NAME, None)], &Progress::none()).unwrap();
+    assert_eq!(added.image_count() as u32, n + 1);
+    assert_eq!(added.annotations().edge.as_ref(), Some(&edges));
+
+    let path = workspace.path().join("added.sfmr");
+    added.save(&path, &Progress::none()).unwrap();
+    let (valid, errors) = sfmtool_sfmr_format::verify_sfmr(&path).unwrap();
+    assert!(valid, "{errors:?}");
+    let loaded = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    assert_eq!(loaded.annotations().edge.as_ref(), Some(&edges));
+    assert_eq!(loaded.metadata.annotation_edge_count, Some(1));
+}
+
 #[test]
 fn an_added_image_is_not_calibrated_and_every_other_colour_record_is_kept() {
     use crate::reconstruction::colour_model::{ImageColourRecord, StoredColourModel};
