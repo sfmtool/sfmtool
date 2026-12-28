@@ -1249,7 +1249,7 @@ hemisphere of directions in front of the patch, seen along its normal.
 - **Click.** A click on a mark is a click on its row, by the same code (G8,
   `table::take_row_clicks`): in Viewed mode G1's click, Ctrl-click and G2's
   double-click, and in Edited mode the click and the Ctrl-click a mark takes
-  under G12. It has no menu of its own.
+  under G12, with the same double-click. It has no menu of its own.
 
 The disc is drawn once per track and version, into a texture, and the marks on
 every frame (`term_picture::TermView`, `DrawnDisc`).

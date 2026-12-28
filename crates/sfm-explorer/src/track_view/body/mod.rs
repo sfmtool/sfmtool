@@ -479,10 +479,11 @@ pub(crate) struct TrackBody {
     /// index and whether *View Direction* was in effect, for the rows of
     /// calibrated images other than the reference's, rendered the first time
     /// the row draws so. Both pictures of a row are kept, so that a click on
-    /// *View Direction* partway through a frame draws no row with the other. Kept and dropped with [`TrackBody::tiles`], and also whenever
-    /// the colour model or the reference they were mapped through is not the
-    /// one the node and the track hold ([`TrackBody::corrected_for`]). `None`
-    /// is cached as the tile's is.
+    /// *View Direction* partway through a frame draws no row with the other.
+    /// Kept and dropped with [`TrackBody::tiles`], and also whenever the colour
+    /// model, the reference or the view-direction term they were mapped
+    /// through is not the one the node and the track hold
+    /// ([`TrackBody::corrected_for`]). `None` is cached as the tile's is.
     corrected_tiles: HashMap<(usize, bool), Option<egui::TextureHandle>>,
     /// The hover view of each row's tile in the reference photograph's
     /// colours, keyed as [`TrackBody::corrected_tiles`] is, rendered the first
@@ -1729,10 +1730,10 @@ impl TrackBody {
 
     /// Record the colour model, the reference and the view-direction term a
     /// picture about to be kept was mapped through, `recon`'s and `track`'s,
-    /// where no kept picture has recorded them yet. Every kept picture was mapped on a frame whose
-    /// [`Self::recolour_if_stale`] left the kept ones current, through the
-    /// model `recon` holds and the reference `track` holds on that frame, so
-    /// they all share the ones recorded.
+    /// where no kept picture has recorded them yet. Every kept picture was
+    /// mapped on a frame whose [`Self::recolour_if_stale`] left the kept ones
+    /// current, through the model `recon` holds and the reference and the term
+    /// `track` has on that frame, so they all share the ones recorded.
     fn note_mapped_through(&mut self, recon: &SfmrReconstruction, track: &EditableTrack) {
         if self.corrected_for.is_none() {
             self.corrected_for = Some((
