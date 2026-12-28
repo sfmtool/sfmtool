@@ -1398,12 +1398,9 @@ impl TrackBody {
             .as_ref()
             .map(|showing| showing.label.clone())
             .unwrap_or_default();
-        // When the node's index is absent or out of date the entry itself is
-        // the remedy: a person who finds the search greyed has no reason to
-        // look anywhere else for it, so the row offers the build in its place.
-        // The build does not then run the search -- a build over a large
-        // capture takes long enough that the person has moved on, and
-        // observations landing on a track unasked are a surprise.
+        // The search builds an index that is missing, so it is offered whether
+        // or not there is one. The two build entries below it make the files and
+        // do not then run the search.
         let sources = self.build_refusal.as_ref().and_then(|(_, why)| why.clone());
         // On a row that is one of several selected, the unpin acts on the
         // selection: every pinned verdict among the selected rows, in one step.

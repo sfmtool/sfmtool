@@ -2272,9 +2272,9 @@ point's exact projection and a photograph cached for every image:
 - a descriptor search of a track-stage track fails, naming the image, where the
   photograph of an image it found cannot be read, and runs where one it neither
   found nor aligns to cannot;
-- a descriptor search with no index starts no task and writes one failed
-  row naming the row that would give it one, and an index build on a node with
-  no `.sift` files is refused the same way;
+- a descriptor search on a node with no `.sift` file, whose feature tool the run
+  cannot extract with, fails in its task, from the fast queue, pushes no version
+  and writes one failed row saying why and what makes the files;
 - a fit's **version label** names the item and then says which representation
   the rays earned and on what test, while its **Action Log row** carries the
   whole report, counts and all: the two are different lengths on purpose, and a

@@ -238,8 +238,8 @@ pub(crate) struct TrackBodyResponse {
     /// directly above the index build.
     pub(crate) build_sift_files: bool,
     /// A row's *Build Index Files* / *Rebuild Index Files*: the entry a row
-    /// offers where the search would be when the node's index is absent or out
-    /// of date.
+    /// offers below the search when the workspace has no index of the node's
+    /// images.
     pub(crate) build_index_files: bool,
     /// A row's *Find matches by SIFT query*, carrying the observation it was
     /// opened on.
