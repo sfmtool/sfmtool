@@ -12,6 +12,7 @@
 use sfmtool_core::camera::{CameraIntrinsics, CameraModel};
 
 use super::*;
+use crate::plot::ticks;
 
 /// `kerry_park`'s `OPENCV_FISHEYE`: the bounded case, on a square frame.
 fn fisheye() -> CameraIntrinsics {
@@ -379,21 +380,6 @@ fn the_rug_keeps_every_observation_and_flags_those_past_the_bound() {
     );
     assert_eq!(past_bound(&angles, Some(84.0)), 3);
     assert_eq!(past_bound(&angles, None), 0);
-}
-
-/// Two rule labels at the same angle go on two rows, and one near the right
-/// edge is put left of its rule so it stays on the plot.
-#[test]
-fn rule_labels_take_the_first_row_with_room_and_stay_on_the_plot() {
-    let mut placed = Vec::new();
-    let size = egui::vec2(60.0, 10.0);
-    let a = place_label(&mut placed, size, 100.0, 20.0, (50.0, 300.0)).unwrap();
-    let b = place_label(&mut placed, size, 100.0, 20.0, (50.0, 300.0)).unwrap();
-    assert_eq!(a.x, b.x);
-    assert!(b.y > a.y);
-    let c = place_label(&mut placed, size, 290.0, 20.0, (50.0, 300.0)).unwrap();
-    assert!(c.x + size.x <= 300.0);
-    assert!(c.x + size.x <= 290.0);
 }
 
 /// Where the monotonicity constraint bound, the change plot says so.

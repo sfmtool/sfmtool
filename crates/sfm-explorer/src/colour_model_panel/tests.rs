@@ -5,7 +5,8 @@
 //! the MCP tools.
 
 use sfmtool_core::reconstruction::colour_model::{
-    ColourModel, ImageColourRecord, ImageRecordStandardErrors, StoredColourModel,
+    CameraResponse, CameraVignetting, ColourModel, ImageColourRecord, ImageRecordStandardErrors,
+    StoredColourModel,
 };
 use sfmtool_core::SfmrReconstruction;
 
@@ -88,6 +89,47 @@ fn five() -> SceneNode {
     ])
 }
 
+/// A vignetting that darkens each channel by another amount, fitted to radius
+/// 0.73.
+const DARKENING: CameraVignetting = CameraVignetting {
+    coefficients_rgb: [[-1.0, 0.0, 0.0], [-0.8, 0.0, 0.0], [-0.5, 0.0, 0.0]],
+    covered_radius: 0.73,
+};
+
+/// A calibrated response fitted to stored level 236.
+const SHOULDER: CameraResponse = CameraResponse {
+    coefficient: -1.8,
+    covered_level: 236.0,
+    calibrated: true,
+};
+
+/// [`five`] with one camera per entry of `curves`, the images taken by them in
+/// turn.
+fn node_with_cameras(curves: &[(CameraVignetting, CameraResponse)]) -> SceneNode {
+    let mut recon = five().recon().clone();
+    let stored = recon.colour_model().clone();
+    let template = recon.image_set.cameras[0].clone();
+    recon.image_set.cameras.resize(curves.len(), template);
+    for (i, image) in recon.image_set.images.iter_mut().enumerate() {
+        image.camera_index = (i % curves.len()) as u32;
+    }
+    let model = ColourModel::new(
+        stored.model().images().to_vec(),
+        curves.iter().map(|(vignetting, _)| *vignetting).collect(),
+        curves.iter().map(|(_, response)| *response).collect(),
+    )
+    .unwrap();
+    let errors = stored.image_record_standard_errors().to_vec();
+    let stored = StoredColourModel::new(model, errors, stored.calibration().cloned()).unwrap();
+    recon.set_colour_model(stored).unwrap();
+    SceneNode::demo(recon)
+}
+
+/// Two cameras, the first with both curves and the second with neither.
+fn one_with_curves_and_one_without() -> SceneNode {
+    node_with_cameras(&[(DARKENING, SHOULDER), Default::default()])
+}
+
 fn node(recon: SfmrReconstruction) -> SceneNode {
     SceneNode::demo(recon)
 }
@@ -101,6 +143,7 @@ struct Fixture {
     node: SceneNode,
     size: egui::Vec2,
     highlight: Highlight,
+    camera: Option<usize>,
     menu: Option<ImageMenu>,
     time: f64,
 }
@@ -117,6 +160,7 @@ impl Fixture {
             node,
             size,
             highlight: Highlight::default(),
+            camera: None,
             menu: None,
             time: 0.0,
         };
@@ -142,7 +186,8 @@ impl Fixture {
         let mut response = None;
         let mut output = self.ctx.run_ui(input, |ui| {
             let menu = || self.menu.clone();
-            response = Some(self.panel.show(ui, &self.node, self.highlight, &menu));
+            let (node, camera) = (&self.node, self.camera);
+            response = Some(self.panel.show(ui, node, self.highlight, camera, &menu));
         });
         output.textures_delta.clear();
         (output, response.expect("the panel ran"))
@@ -639,4 +684,268 @@ fn a_greyed_entry_of_the_image_menu_leaves_it_up() {
     fixture.frame(Vec::new());
     let texts = fixture.texts();
     assert!(!texts.iter().any(|t| t == live), "it stayed up: {texts:?}");
+}
+
+// -- The cameras -------------------------------------------------------------
+
+/// The open strokes a frame painted in `color`, each as its points.
+fn strokes(output: &egui::FullOutput, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
+    let paths = output.shapes.iter().filter_map(|clipped| {
+        let egui::Shape::Path(path) = &clipped.shape else {
+            return None;
+        };
+        let stroked = path.stroke.color == egui::epaint::ColorMode::Solid(color);
+        (stroked && !path.closed).then(|| path.points.clone())
+    });
+    paths.collect()
+}
+
+/// The centres of the dots a frame painted in `color`.
+fn dots(output: &egui::FullOutput, color: egui::Color32) -> Vec<egui::Pos2> {
+    let circles = output.shapes.iter().filter_map(|clipped| {
+        let egui::Shape::Circle(circle) = &clipped.shape else {
+            return None;
+        };
+        (circle.fill == color).then_some(circle.center)
+    });
+    circles.collect()
+}
+
+fn palette(fixture: &Fixture) -> crate::plot::Palette {
+    crate::plot::Palette::resolve(&fixture.ctx.global_style().visuals)
+}
+
+/// A camera with both curves says how far each was fitted and has a line per
+/// channel and one for the response, solid as far as that and dotted level
+/// past it, with the channels' names at their ends. A camera with neither says
+/// so, and its plots have the zero line alone.
+#[test]
+fn the_cameras_curves_are_plotted_and_a_missing_one_said() {
+    let mut fixture = Fixture::sized(one_with_curves_and_one_without(), vec2(700.0, 800.0));
+    let (output, _) = fixture.output(Vec::new());
+    let texts = output_text_rects(&output);
+    let model = fixture.node.recon().image_set.cameras[0].model.model_name();
+    let found = |text: &str| -> Vec<Rect> {
+        let same = texts.iter().filter(|t| t.text == text);
+        same.map(|t| t.rect).collect()
+    };
+    for (text, count) in [
+        (format!("Camera #0 \u{b7} {model}").as_str(), 1),
+        (format!("Camera #1 \u{b7} {model}").as_str(), 1),
+        ("Vignetting: kept, to radius 0.73", 1),
+        ("Response: calibrated, to stored level 236", 1),
+        ("Vignetting: not kept", 1),
+        ("Response: not calibrated", 1),
+        ("covered 0.73", 1),
+        ("start 128", 1),
+        ("covered 236", 1),
+        // Every plot has its axes, that of a curve that is not kept included.
+        ("radius", 2),
+        ("stored value", 2),
+        ("stops", 4),
+    ] {
+        assert_eq!(found(text).len(), count, "{text}: {texts:?}");
+    }
+
+    let palette = palette(&fixture);
+    let lines = palette.channels.map(|color| strokes(&output, color));
+    // The response has the colour of the histograms' bars, and shares blue
+    // with the B line of the vignetting.
+    assert_eq!(palette.channels[2], palette.model);
+    assert_eq!(lines.each_ref().map(Vec::len), [1, 1, 2]);
+    let rule = |text: &str| found(text)[0];
+    for (channel, name) in ["R", "G", "B"].into_iter().enumerate() {
+        let (first, last) = (lines[channel][0][0], *lines[channel][0].last().unwrap());
+        // The curve goes down from zero, and the darkest is the lowest.
+        assert!(last.y > first.y + 20.0, "{name}: {first:?} {last:?}");
+        // The rule's name begins 3 points right of the rule.
+        let covered = rule("covered 0.73").left() - 3.0;
+        assert!((last.x - covered).abs() < 0.6, "{name}: {last:?} {covered}");
+        let past: Vec<egui::Pos2> = dots(&output, palette.channels[channel])
+            .into_iter()
+            .filter(|dot| dot.x < found("Response: calibrated, to stored level 236")[0].left())
+            .collect();
+        assert!(past.len() > 5, "{name}: {past:?}");
+        for dot in &past {
+            assert!(dot.x > covered - 0.6 && (dot.y - last.y).abs() < 0.1);
+        }
+        // Its name stands right of the plot, beside its end.
+        let beside = found(name).into_iter().any(|name| {
+            name.left() > past.last().unwrap().x && (name.center().y - last.y).abs() < 12.0
+        });
+        assert!(beside, "{name}: {:?}", found(name));
+    }
+    let ends = lines.each_ref().map(|line| line[0].last().unwrap().y);
+    assert!(ends[0] > ends[1] && ends[1] > ends[2], "{ends:?}");
+
+    // The response is level up to stored value 128 and falls from there.
+    let response = &lines[2][1];
+    let start = rule("start 128").left() - 3.0;
+    let level = |p: &&egui::Pos2| (p.y - response[0].y).abs() < 0.01;
+    let flat = response.iter().take_while(level).last().unwrap();
+    assert!((flat.x - start).abs() < 4.0, "{flat:?} {start}");
+    assert!(response.last().unwrap().y > response[0].y + 20.0);
+}
+
+/// In plots this wide the names of the rules are clear of the curves, their
+/// dotted parts included, for a camera that darkens toward its corners and for
+/// one that brightens. In a narrower plot a name can touch the start of the
+/// response's fall.
+#[test]
+fn a_wide_plots_rule_names_are_clear_of_its_curves() {
+    let brightening = CameraVignetting {
+        coefficients_rgb: DARKENING
+            .coefficients_rgb
+            .map(|channel| channel.map(|a| -a)),
+        ..DARKENING
+    };
+    let curves = [(DARKENING, SHOULDER), (brightening, SHOULDER)];
+    let mut fixture = Fixture::sized(node_with_cameras(&curves), vec2(700.0, 800.0));
+    let (output, _) = fixture.output(Vec::new());
+    let palette = palette(&fixture);
+    let lines = palette.channels.map(|color| strokes(&output, color));
+    let mut points: Vec<egui::Pos2> = lines.into_iter().flatten().flatten().collect();
+    // The vignetting's name is right of its rule, where the lines are dotted.
+    points.extend(
+        palette
+            .channels
+            .iter()
+            .flat_map(|&color| dots(&output, color)),
+    );
+    let texts = output_text_rects(&output);
+    let names: Vec<&PaintedText> = texts
+        .iter()
+        .filter(|t| t.text.starts_with("covered ") || t.text.starts_with("start "))
+        .collect();
+    assert_eq!(names.len(), 6, "{texts:?}");
+    for name in names {
+        // The zero line, on which a response starts, is at a plot's edge.
+        let glyphs = name.rect.shrink(1.0);
+        let under = points.iter().find(|&&point| glyphs.contains(point));
+        assert_eq!(under, None, "{name:?}");
+    }
+}
+
+/// A click on a camera's title selects the camera and nothing else, a
+/// double-click also asks to frame its images, a Ctrl double-click does not,
+/// and the pointer over the section hovers no image (G1, G2, G6).
+#[test]
+fn a_camera_titles_clicks_follow_the_interaction_rules() {
+    let mut fixture = Fixture::sized(one_with_curves_and_one_without(), vec2(700.0, 800.0));
+    let model = fixture.node.recon().image_set.cameras[0].model.model_name();
+    let at = fixture.text_at(&format!("Camera #1 \u{b7} {model}"));
+    let plain = egui::Modifiers::default();
+    let one = fixture.click(at, plain, 1);
+    assert_eq!((one.select_camera, one.click), (Some(1), Click::Select));
+    assert_eq!((one.select_image, one.zoom_to_camera), (None, None));
+    assert_eq!((one.hovered_image, one.has_pointer), (None, true));
+    assert_eq!(fixture.click(at, plain, 2).zoom_to_camera, Some(1));
+
+    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    let two = fixture.click(at, ctrl, 2);
+    assert_eq!((two.select_camera, two.click), (Some(1), Click::Toggle));
+    assert_eq!(two.zoom_to_camera, None);
+}
+
+/// The lines above the plots are not part of the title over them, side by side
+/// or stacked: at the top edge and at the middle of each, the pointer reads that
+/// line's own text, with the curve's values, and a click selects no camera.
+#[test]
+fn a_status_line_reads_its_values_and_does_not_select() {
+    let lines = [
+        (
+            "Vignetting: kept, to radius 0.73",
+            "At radius 0.73, the covered radius: R \u{2212}0.533, G \u{2212}0.426, \
+             B \u{2212}0.266 stops.",
+        ),
+        (
+            "Response: calibrated, to stored level 236",
+            "At 236, the covered level: \u{2212}1.302 stops.",
+        ),
+    ];
+    for size in [vec2(700.0, 800.0), vec2(341.0, 1200.0)] {
+        let mut fixture = Fixture::sized(one_with_curves_and_one_without(), size);
+        for (line, values) in lines {
+            let rect = painted(&mut fixture, line).0;
+            for y in [rect.top() + 0.5, rect.center().y] {
+                let at = pos2(rect.center().x, y);
+                let click = fixture.click(at, egui::Modifiers::default(), 1);
+                assert_eq!(click.select_camera, None, "{line} at {at:?}, {size:?}");
+
+                // Away first, since a tooltip waits for a move after a click,
+                // and then for the pointer to have been still.
+                for to in [pos2(size.x - 2.0, 2.0), at] {
+                    fixture.frame(vec![egui::Event::PointerMoved(to)]);
+                    fixture.time += 5.0;
+                    fixture.frame(Vec::new());
+                }
+                fixture.frame(Vec::new());
+                let texts = fixture.texts();
+                let read = texts.iter().any(|text| text.contains(values));
+                assert!(read, "{line} at {at:?}, {size:?}: {texts:?}");
+            }
+        }
+    }
+}
+
+/// In a panel too narrow for two plots side by side the response stands under
+/// the vignetting, and the table's sideways scroll moves neither.
+#[test]
+fn a_narrow_panel_stacks_a_cameras_plots() {
+    let status = ["Vignetting: not kept", "Response: not calibrated"];
+    let mut wide = Fixture::sized(one_with_curves_and_one_without(), vec2(700.0, 900.0));
+    let [vignetting, response] = status.map(|text| painted(&mut wide, text).0);
+    assert_eq!(vignetting.top(), response.top());
+    assert!(response.left() > vignetting.right());
+
+    let mut fixture = Fixture::sized(one_with_curves_and_one_without(), vec2(341.0, 1200.0));
+    let before = status.map(|text| painted(&mut fixture, text));
+    assert_eq!(before[0].0.left(), before[1].0.left());
+    assert!(before[1].0.top() > before[0].0.bottom() + 100.0);
+    let (red, _) = painted(&mut fixture, "Exposure");
+    scroll_to_the_last_column(&mut fixture);
+    assert!(painted(&mut fixture, "Exposure").0.left() < red.left());
+    assert_eq!(status.map(|text| painted(&mut fixture, text)), before);
+}
+
+/// Only the cameras on screen are laid out, as only the rows are, and the rest
+/// can be scrolled to.
+#[test]
+fn only_the_cameras_on_screen_are_drawn() {
+    let mut fixture = Fixture::sized(
+        node_with_cameras(&[Default::default(); 60]),
+        vec2(700.0, 900.0),
+    );
+    fixture.ctx.enable_accesskit();
+    // egui paints no text off the screen, so what is laid out is read off the
+    // widgets, which it reports wherever they are.
+    let titles = |fixture: &mut Fixture| -> Vec<String> {
+        let (output, _) = fixture.output(Vec::new());
+        let update = output.platform_output.accesskit_update.as_ref();
+        let nodes = update.expect("AccessKit is on").nodes.iter();
+        let mut titles: Vec<String> = nodes
+            .filter_map(|(_, node)| node.label().map(str::to_string))
+            .filter(|label| label.starts_with("Camera #"))
+            .collect();
+        titles.sort_by_key(|title| title[8..].split(' ').next().unwrap().parse::<usize>().ok());
+        titles
+    };
+    let first = titles(&mut fixture);
+    assert!(first[0].starts_with("Camera #0 "), "{first:?}");
+    assert!(first.len() < 8, "{first:?}");
+    fixture.frame(vec![
+        egui::Event::PointerMoved(pos2(300.0, 300.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -50_000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::default(),
+        },
+    ]);
+    for _ in 0..60 {
+        fixture.frame(Vec::new());
+    }
+    let last = titles(&mut fixture);
+    assert!(last.last().unwrap().starts_with("Camera #59 "), "{last:?}");
 }

@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use sfmtool_core::reconstruction::colour_model::StoredColourModel;
+use sfmtool_core::reconstruction::colour_model::{
+    CameraResponse, CameraVignetting, StoredColourModel,
+};
 use sfmtool_core::reconstruction::image_adjustment_statistics::ComponentStatistics;
 
 use crate::histogram::Histogram;
@@ -82,6 +84,34 @@ pub(crate) fn image_figures(model: &StoredColourModel) -> Vec<ImageFigures> {
                 channel_error: error.and_then(|e| known(e.channel_offset_stops)),
                 set: sets.get(i).copied(),
             }
+        })
+        .collect()
+}
+
+/// One camera's two curves, as the model stores them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CameraFigures {
+    pub(crate) vignetting: CameraVignetting,
+    /// The response, whose `calibrated` says whether it is kept.
+    pub(crate) response: CameraResponse,
+}
+
+impl CameraFigures {
+    /// Whether the camera's vignetting is kept. The model stores no status for
+    /// it: one that is not kept has no gain at any radius.
+    pub(crate) fn vignetting_kept(&self) -> bool {
+        !self.vignetting.is_zero()
+    }
+}
+
+/// The curves of each camera of `model`, in camera order.
+pub(crate) fn camera_figures(model: &StoredColourModel) -> Vec<CameraFigures> {
+    let model = model.model();
+    let curves = model.vignetting().iter().zip(model.response());
+    curves
+        .map(|(&vignetting, &response)| CameraFigures {
+            vignetting,
+            response,
         })
         .collect()
 }

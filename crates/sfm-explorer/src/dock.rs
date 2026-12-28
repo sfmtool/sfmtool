@@ -20,7 +20,7 @@ use crate::image_detail::ImageDetail;
 use crate::image_menu::ImageMenuAction;
 use crate::intrinsics_detail::IntrinsicsDetail;
 use crate::platform;
-use crate::scene::{selected_node, ImageRef, PointRef, ReconId, SceneNode};
+use crate::scene::{selected_node, CameraRef, ImageRef, PointRef, ReconId, SceneNode};
 use crate::scene_graph::{SceneGraphPanel, SceneGraphResponse};
 use crate::state::{AppState, FeatureDisplaySettings, IntrinsicsDisplaySettings, OverlayMode};
 use crate::track_table_panel::TrackTablePanel;
@@ -1498,9 +1498,10 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Colour Model tab: the images of the selected reconstruction's
-    /// colour model, and the selection, hover, camera view and image menu its
-    /// rows and histograms report back.
+    /// The Colour Model tab: the images and the cameras of the selected
+    /// reconstruction's colour model, and the selection, hover, camera view,
+    /// framing and image menu its rows, histograms and camera titles report
+    /// back.
     fn show_colour_model(&mut self, ui: &mut egui::Ui) {
         let node = selected_node(&self.state.scene, self.state.selected_recon);
         let Some(id) = node.map(|node| node.id) else {
@@ -1512,15 +1513,16 @@ impl TabContext<'_> {
         self.state.refresh_index_files(id);
         let state = &*self.state;
         let Some(node) = state.node(id) else { return };
+        let selected_camera = state.selected_camera.and_then(|c| c.index_in(id));
+        let images = state.highlighted_images(id);
         let response = self
             .colour_model
-            .show(ui, node, state.highlighted_images(id), &|| {
-                state.image_menu(id)
-            });
+            .show(ui, node, images, selected_camera, &|| state.image_menu(id));
         self.apply_colour_model_response(ui, id, response);
     }
 
-    /// Apply what the Colour Model panel reported of the images of `id`.
+    /// Apply what the Colour Model panel reported of the images and the cameras
+    /// of `id`.
     fn apply_colour_model_response(
         &mut self,
         ui: &egui::Ui,
@@ -1534,8 +1536,15 @@ impl TabContext<'_> {
             self.state
                 .own_hover(response.hovered_image.map(image), None);
         }
+        if let Some(index) = response.select_camera {
+            let camera = CameraRef::new(id, index);
+            self.state.click_camera(camera, response.click);
+        }
         if let Some(index) = response.select_image {
             self.state.click_image(image(index), None, response.click);
+        }
+        if let Some(index) = response.zoom_to_camera {
+            self.zoom_to_camera(ui, CameraRef::new(id, index));
         }
         // Last, because each can need the whole state: ending a held camera
         // move, and an edit.
@@ -1551,6 +1560,20 @@ impl TabContext<'_> {
         if response.menu_opened {
             self.state.look_for_index_files(id);
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// Frame the images that share the lens `camera` in the 3D view, as a
+    /// double-click on a camera does in every panel (G2): for a rig that is one
+    /// sensor's entire trajectory.
+    fn zoom_to_camera(&mut self, ui: &egui::Ui, camera: CameraRef) {
+        if let Some(node) = crate::scene::node_by_id(&self.state.scene, camera.recon) {
+            let centres = crate::scene::FitPoints::positions(crate::scene::camera_world_centres(
+                node,
+                camera.index(),
+            ));
+            let what = format!("Framed camera #{} of {}", camera.index(), node.label);
+            self.zoom_to_fit(ui, &centres, what);
         }
     }
 
@@ -1610,17 +1633,8 @@ impl TabContext<'_> {
                 self.zoom_to_fit(ui, &points, what);
             }
         }
-        // The same framing, over the images that share one lens instead of the
-        // whole node: for a rig that is one sensor's entire trajectory in a
-        // single gesture, which nothing else in the viewer does.
         if let Some(camera) = response.zoom_to_camera {
-            if let Some(node) = crate::scene::node_by_id(&self.state.scene, camera.recon) {
-                let centres = crate::scene::FitPoints::positions(
-                    crate::scene::camera_world_centres(node, camera.index()),
-                );
-                let what = format!("Framed camera #{} of {}", camera.index(), node.label);
-                self.zoom_to_fit(ui, &centres, what);
-            }
+            self.zoom_to_camera(ui, camera);
         }
         // Alignment before the node lifecycle below: both take a `ReconId`, and
         // a frame that somehow reported both should still fit before it closes.

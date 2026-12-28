@@ -2,10 +2,12 @@
 
 A photograph's colours depend on its exposure, its white balance and its lens as
 well as on the scene. A reconstruction's colour model holds, for each image, how
-much brighter it is than the others and in which channels, so that the colours
-of different photographs can be compared. The Colour Model panel of SfM Explorer
-shows those numbers as a table and as histograms, so that a person can see
-which images are far from the rest and how well each image's numbers are known.
+much brighter it is than the others and in which channels, and for each camera
+how it darkens toward its corners and how it stores its highlights, so that the
+colours of different photographs can be compared. The Colour Model panel of SfM
+Explorer shows the images' numbers as a table and as histograms and the cameras'
+curves as plots, so that a person can see which images are far from the rest, how
+well each image's numbers are known, and what each camera does to its colours.
 
 ## What the panel follows
 
@@ -13,7 +15,10 @@ The panel is `Tab::ColourModel`, titled **Colour Model**, wire name
 `colour_model`. It is
 [colour_model_panel.rs](../../crates/sfm-explorer/src/colour_model_panel.rs)
 (`ColourModelPanel`: the drawing, and what the pointer did, which the dock
-applies in `TabContext::apply_colour_model_response`), with its numbers in
+applies in `TabContext::apply_colour_model_response`), with the *Cameras*
+section in
+[colour_model_panel/cameras.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras.rs)
+and its numbers in
 [colour_model_panel/figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs),
 which the MCP tools `get_colour_model` and `get_colour_records` read too.
 
@@ -29,9 +34,9 @@ Everything it shows is stored in the reconstruction
 so it opens no file. The figures are computed once for a version and kept until
 the panel shows another (`(ReconId, document_serial)`).
 
-It shows the images' records only. It does not show the cameras' vignetting and
-response curves, the points' view-direction terms, or how far each view is from
-what the model predicts; sections for those are proposed in
+It shows the images' records and the cameras' curves. It does not show the
+points' view-direction terms, or how far each view is from what the model
+predicts; sections for those are proposed in
 [drafts/colour-model-view.md](../drafts/colour-model-view.md), and nothing in
 the panel stands in for them.
 
@@ -59,8 +64,8 @@ says how to calibrate, naming *Calibrate Colour Model*, and there is no section.
 
 ## Images
 
-A section that can be collapsed and starts open. It has the histograms, then the
-table.
+A section that can be collapsed and starts open, under the header. It has the
+histograms, then the table.
 
 ### The table
 
@@ -68,9 +73,10 @@ One row per image. The headings stay at the top of the panel while the rows
 scroll under them, and only the rows on screen are laid out.
 
 In a panel narrower than the table, only the table scrolls sideways: the
-header, the *Connected set* dropdown and the histograms stay where they are, and
-the sideways scroll bar is at the bottom of the panel. *Img* and *Name* are
-pinned at the panel's left edge, as the Track Table's Point column is
+header, the *Connected set* dropdown, the histograms and the *Cameras* section
+stay where they are, and the sideways scroll bar is at the bottom of the panel.
+*Img* and *Name* are pinned at the panel's left edge, as the Track Table's Point
+column is
 ([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
 them, so each row still says which image it is. In a panel too narrow to show
 the widest of the other columns beside them, one under 306 px wide, *Name*
@@ -137,6 +143,69 @@ matter most here:
   percentiles are equal, as when nearly every value is the same, the whole range
   is binned as for fewer values.
 
+## Cameras
+
+A section under *Images* that can be collapsed and starts open. It has one block
+per camera, in the cameras' order:
+
+```
+Camera #0 · SFMTOOL_FISHEYE
+Vignetting: kept, to radius 0.73      Response: calibrated, to stored level 236
+[plot]                                [plot]
+```
+
+The two plots stand side by side where each has at least 220 px, which holds the
+longest of the lines above them, and otherwise the response stands under the
+vignetting. The lines above the plots are farther below the title than egui's
+`interact_radius`, the distance within which a button takes the pointer, so none
+of a line's height acts as the title. Only the blocks on screen are drawn, since
+a reconstruction can have a camera for every image.
+
+The plots are drawn with the code of the Camera Intrinsics panel's projection
+plot ([camera-intrinsics.md](camera-intrinsics.md#4-projection-plot)), shared in
+[plot.rs](../../crates/sfm-explorer/src/plot.rs), and are as tall as its
+residual. The values are core's, from `CameraVignetting::log2_gains` and
+`CameraResponse::log2_gain`
+([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-model)).
+
+| | Vignetting | Response |
+|---|---|---|
+| x | the normalised radius, 0 at the image centre and 1 at a corner | the pixel's brightest stored value, 0 to 255 |
+| y | `log2 v`, in stops | `log2 w`, in stops |
+| Lines | one per channel, named `R`, `G` and `B` at its end, so that colour is not the only thing that tells them apart | one, since the response is the same for the three channels |
+| Labelled rules | `covered 0.73`, the covered radius | `start 128`, where the curve starts, and `covered 236`, the covered level |
+
+- **Past the covered radius, or the covered level, a line is dotted.** The model
+  keeps the curve at its value there, since almost no observation reaches that
+  far. Each line has a sample at the end of the range, so it is solid exactly up
+  to the rule. The other samples are at 128 radii, as many as the projection
+  plot has angles, and at each stored value.
+- **The y range** is that of the plot's own lines and always includes zero, as
+  that of the projection plot's residual does. So two cameras' plots can differ
+  in scale, and the tick labels have as many decimals as the step between them
+  needs.
+- **The names.** The covered range's stands at the top of the plot where the
+  curves are below zero at the end of that range, and at the bottom otherwise,
+  and `start 128` at the other edge, so that they cover little of a curve. The
+  channels' names are moved apart where they would overlap.
+
+**Kept or not.** The line above a plot reads `Vignetting: kept, to radius 0.73`
+or `Vignetting: not kept`, and `Response: calibrated, to stored level 236` or
+`Response: not calibrated`. A response has a stored status. A vignetting has
+none: it is not kept where it has no gain at any radius
+(`CameraVignetting::is_zero`), so a camera with no calibrated image reads the
+same as one whose vignetting a calibration did not keep. A curve that is not
+kept is the zero line of its plot, from −1 to 1 stop, with no rule. The covered
+radius or level the file may hold for such a camera is not shown, since no curve
+ends there; `get_colour_model` gives it.
+
+The hover text of the line says what the curve is, and for a curve that is kept
+its value at the covered radius in each channel, or at the covered level. The
+file holds neither the reason a curve was not kept nor the curves' standard
+errors, so the panel shows neither. The Action Log row of a calibration made in
+the session gives the reasons
+([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md)).
+
 ## Gestures
 
 By the [interaction rules](interaction-rules.md):
@@ -150,21 +219,33 @@ By the [interaction rules](interaction-rules.md):
 - **Hover a row or a bin**: G6. It sets the hovered image, for a bin the one a
   click would select, and clears the hovered point. The row of an image selected
   or hovered elsewhere is drawn so here.
+- **Click a camera's title**: G1 for a camera, through
+  `AppState::click_camera`. The title of the selected camera is drawn as
+  selected, and since a selected image selects its camera, so is the title of
+  the selected image's.
+- **Double-click a camera's title**: G2, frames the camera's images in the 3D
+  view, as its row in the Scene tree does (`TabContext::zoom_to_camera`).
+- **Hover a camera's title or plots**: G6. No panel hovers a camera, so this
+  clears both hovers and marks nothing.
 - **A heading and the dropdown** are controls (G10).
 
 A selection made in another panel scrolls to its row once, where the row is not
 already on screen. A click in this panel never scrolls it: a click on a bin
 would otherwise move the bin away from the pointer that is stepping through it.
+A selected camera's block is not scrolled to: selecting an image selects its
+camera too, and the panel would have two places to go.
 
 ## On the wire
 
-`get_colour_model` reports the header's figures, the cameras' curves and the
+`get_colour_model` reports the header's figures, each camera's curves as the
+model stores them, which are their coefficients and covered ranges, and the
 histograms, `edges` and `counts` as the panel bins them, for every connected
 set; `get_colour_records` lists the table's rows
 ([mcp-server.md](mcp-server.md#get_colour_model--get_colour_records)). Each row,
-heading and bin is a widget with a name, `Image #3 images/IMG_0003.jpg`, `Sort
-by Exposure`, `exposure offset 0.2 to 0.4 stops: 3 images`, so `get_widgets`
-lists it and `click` presses it.
+heading, bin and camera title is a widget with a name, `Image #3
+images/IMG_0003.jpg`, `Sort by Exposure`, `exposure offset 0.2 to 0.4 stops: 3
+images`, `Camera #0 · SFMTOOL_FISHEYE`, so `get_widgets` lists it and `click`
+presses it.
 
 ## Testing
 
@@ -180,7 +261,15 @@ a live one, which closes it; a click on a bin that leaves the scroll alone, and 
 made elsewhere that moves it once; a sideways scroll in a narrow panel, which
 moves the numbers' columns and nothing else, and one in a panel that pins *Img*
 alone; the bins and rows of the selected and the
-hovered image, marked, and no others; and a new version's figures. The histogram's
+hovered image, marked, and no others; and a new version's figures. Of the
+cameras: a camera with both curves beside one with neither, the lines solid to
+the covered range and dotted past it, and the names; a title's click,
+double-click and Ctrl double-click; the hover text of the lines above the plots,
+and a click on one, which selects nothing; the plots side by side and stacked,
+which a sideways scroll does not move; and only the blocks on screen drawn. The
+curves' samples and the names' heights are tested in
+[cameras/tests.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras/tests.rs).
+The histogram's
 own tests, the end bins and the two marks among them, are in
 [histogram/tests.rs](../../crates/sfm-explorer/src/histogram/tests.rs). The
 dock's side is in
