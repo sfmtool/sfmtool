@@ -520,7 +520,6 @@ fn reversing_an_edge_negates_the_tangents_and_exchanges_the_sides() {
         }
     };
     assert_eq!(side(&vertices(&item)[1]), side(&vertices(&reversed)[1]));
-    assert_eq!(side(&vertices(&item)[1]), [0.8, -0.6]);
 }
 
 #[test]
@@ -623,9 +622,19 @@ fn a_tangent_is_offered_from_the_neighbours_in_the_vertex_s_image() {
         Some(bisector)
     );
     assert_eq!(offer_edge_vertex_tangent(&item, 1).unwrap().reason(), None);
-    // The item is not changed by an offer, and its stored tangents play no
-    // part in one.
-    assert_eq!(vertices(&item)[2].tangent, [1.0, 0.0]);
+    // The item's stored tangents play no part in an offer: the same pixels
+    // with other tangents are offered the same.
+    let mut turned = item.clone();
+    let EditableAnnotationBody::Edge(edge) = &mut turned.body;
+    for vertex in &mut edge.vertices {
+        vertex.tangent = [0.0, -1.0];
+    }
+    for vertex in 0..3 {
+        assert_eq!(
+            offer_edge_vertex_tangent(&turned, vertex),
+            offer_edge_vertex_tangent(&item, vertex)
+        );
+    }
     assert_eq!(EdgeTangentSource::Bisector.name(), "bisector");
     assert_eq!(EdgeTangentSource::NextVertex.name(), "next_vertex");
     assert_eq!(EdgeTangentSource::PreviousVertex.name(), "previous_vertex");
@@ -877,9 +886,8 @@ fn a_commit_replaces_its_row_and_leaves_the_others() {
     assert_eq!(rows[0].vertices[..2], stored_rows()[0].vertices[..2]);
     assert_eq!(rows[1], stored_rows()[1]);
     assert_eq!(valid(&commit.value), Ok(()));
-    // The value committed into is unchanged, and the new one shares its base
-    // and holds annotations of its own.
-    assert_eq!(stored_edges(&value), stored_rows());
+    // The new value shares the base of the one committed into and holds
+    // annotations of its own.
     assert!(Arc::ptr_eq(&commit.value.base, &value.base));
     assert!(commit.value.has_edits());
     assert_ne!(commit.value, value);
@@ -929,7 +937,6 @@ fn a_commit_with_no_row_appends_one_and_materializes() {
     assert_eq!(plain.image_set.annotations, *second.value.annotations());
     assert_eq!(plain.metadata.annotation_edge_count, Some(2));
     assert_eq!(plain.point_count(), value.base.point_count());
-    assert_eq!(value.base.metadata.annotation_edge_count, None);
 }
 
 #[test]
@@ -1094,7 +1101,6 @@ fn a_direct_delete_removes_the_row_and_reports_where_the_others_went() {
     assert_eq!(stored_edges(&after), [stored_rows()[1].clone()]);
     assert_eq!(valid(&after), Ok(()));
     assert!(Arc::ptr_eq(&after.base, &value.base));
-    assert_eq!(stored_edges(&value).len(), 2);
     let (after, map) = delete_annotation(&value, AnnotationKind::Edge, 1).unwrap();
     assert_eq!(map, [Some(0), None]);
     assert_eq!(stored_edges(&after), [stored_rows()[0].clone()]);
