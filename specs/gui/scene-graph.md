@@ -610,7 +610,7 @@ fixed-height for virtualization.
   ([background-tasks.md](background-tasks.md),
   [index-files.md](index-files.md)). It reads *`Rebuild Index Files`* when
   the node has either file. It sits above `Convert to Embedded Patches` because it
-  is where a person looks first when they find a bench search greyed; the
+  is where a person looks for a build of the files a bench search reads; the
   Index Files rows below offer the same entry. It is **live only on a node
   whose images have at least one `.sift` companion, and that nothing is
   running on**, whether or not the node has been saved, and greyed with the reason otherwise; the reason for want of

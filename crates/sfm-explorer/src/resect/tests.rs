@@ -3,7 +3,8 @@
 
 //! *Resect Image* started from the viewer: its refusals, the queue a run is given,
 //! what a run builds, and its Action Log row. Also the fixture the other resection
-//! tests give a node its cluster patches with. What the op does is tested with it
+//! tests give a node its cluster patches with, and the workspace that has nothing
+//! but photographs ([`unbuilt`]). What the op does is tested with it
 //! (`crates/sfmtool-ops/tests/resect_ops.rs`).
 
 use std::cell::RefCell;
@@ -294,17 +295,17 @@ fn with_the_file_at_the_key_s_path_the_log_line_splits_the_correspondences_by_so
 /// seoul_bull's checked-in solve file, cut to its first images, in a workspace of
 /// its own that holds their photographs and nothing else, and another node to hold
 /// a queue with.
-struct Unbuilt {
+pub(crate) struct Unbuilt {
     _dir: tempfile::TempDir,
-    state: AppState,
-    id: ReconId,
+    pub(crate) state: AppState,
+    pub(crate) id: ReconId,
     other: ReconId,
 }
 
 /// Enough images for a resection and for the clusters to corroborate it.
 const IMAGES: usize = 6;
 
-fn unbuilt() -> Unbuilt {
+pub(crate) fn unbuilt() -> Unbuilt {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
         "../../test-data/images/seoul_bull_sculpture/\
          seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr",
@@ -350,17 +351,21 @@ impl Unbuilt {
     fn start(&mut self) -> (u64, Queue) {
         let image = ImageRef::new(self.id, 2);
         let task = self.state.start_resect_image(image).expect("it starts");
-        let queue = match self.state.task(task) {
+        (task, self.queue_of(task))
+    }
+
+    /// The queue of `task`, which is running or waiting.
+    pub(crate) fn queue_of(&self, task: u64) -> Queue {
+        match self.state.task(task) {
             Some(TaskState::Running(task)) => task.queue,
             Some(TaskState::Waiting(task)) => task.queue,
             _ => panic!("it is running or waiting"),
-        };
-        (task, queue)
+        }
     }
 
     /// Hold the queue of `operation` with a task on the other node, until the
     /// sender is dropped.
-    fn hold(&mut self, operation: Operation) -> mpsc::Sender<()> {
+    pub(crate) fn hold(&mut self, operation: Operation) -> mpsc::Sender<()> {
         let (open, held) = mpsc::channel::<()>();
         let job = move |_: &Progress<'_>| {
             let _ = held.recv();
@@ -374,7 +379,7 @@ impl Unbuilt {
     }
 
     /// Wait for `task`, and return its queue and the phases at its top.
-    fn finish(&mut self, task: u64) -> (Queue, Vec<String>) {
+    pub(crate) fn finish(&mut self, task: u64) -> (Queue, Vec<String>) {
         self.state.finish_background_task(task);
         let finished = self.state.finished_task(task).expect("it is over");
         let phases = phase_rows(&finished.detail).into_iter();

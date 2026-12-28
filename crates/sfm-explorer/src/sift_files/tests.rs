@@ -319,7 +319,6 @@ fn undoing_the_switch_looks_for_the_index_again() {
     state.undo(id).expect("the switch is undone");
     state.refresh_index_files(id);
     assert_eq!(state.sift_index_state(id), IndexFileState::None);
-    assert!(state.sift_index_search_refusal(id).is_some());
 
     state.redo(id).expect("the switch is redone");
     state.refresh_index_files(id);

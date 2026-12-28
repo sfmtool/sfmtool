@@ -6,6 +6,8 @@
 //!
 //! Over the SIFT index's workspace fixture ([`crate::sift_index::tests`]).
 
+mod steps;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -434,78 +436,32 @@ fn an_undecodable_photograph_fails_the_cluster_half_naming_it() {
     );
 }
 
-/// Every refusal that names the build as its remedy names the first step
-/// missing, through one sentence: *Build SIFT Files* before the build on a
-/// node none of whose images has a `.sift` file, why those cannot be built
-/// when they cannot, and the build alone, under its present name, once there
-/// is a `.sift` file to index.
+/// The build's greyed entry ends on the step before it: the `.sift` build under its
+/// present name, or why that cannot run.
 #[test]
-fn the_remedy_names_the_first_missing_step() {
+fn the_build_s_refusal_names_the_sift_files_build() {
     use crate::sift_files::{BUILD_SIFT_FILES, SWITCH_AND_BUILD_SIFT_FILES};
-    let row = "(the Index Files row in the Scene tree)";
 
     // No `.sift` file, and the fixture's `none` tool switches and builds them.
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = state_in(dir.path());
+    let refusal = |state: &crate::state::AppState| {
+        state
+            .build_index_files_refusal(id)
+            .expect("nothing to index")
+    };
     let sift = SWITCH_AND_BUILD_SIFT_FILES;
     assert_eq!(state.sift_files_build_label(id), sift);
-    let chain = format!(
-        "No .sift file of demo could be found to index: {sift} and then {BUILD_INDEX_FILES} \
-         {row} make it."
-    );
-    assert_eq!(state.index_files_remedy(id, "it"), chain);
-    // The build's own greyed entry names the step before it.
-    let build = state
-        .build_index_files_refusal(id)
-        .expect("nothing to index");
-    assert!(
-        build.ends_with(&format!("{sift} {row} makes them.")),
-        "{build}"
-    );
-    for refusal in [
-        state.sift_index_search_refusal(id).expect("no index"),
-        state.index_files_note(id).expect("neither file"),
-    ] {
-        let at = |text: &str| refusal.find(text).unwrap_or_else(|| panic!("{refusal}"));
-        assert!(at(sift) < at(BUILD_INDEX_FILES), "{refusal}");
-    }
+    let build = refusal(&state);
+    let remedy = format!("{sift} (the Index Files row in the Scene tree) makes them.");
+    assert!(build.ends_with(&remedy), "{build}");
 
     // Version 1 `sfmtool` settings: no `.sift` file can be built, which is
-    // the step to tell, and neither build is named.
+    // the step to tell.
     let contents = &mut state.scene[0].recon_mut().metadata.workspace.contents;
     contents.feature_tool = "sfmtool".into();
     contents.feature_options = serde_json::json!({});
-    let remedy = state.index_files_remedy(id, "it");
-    assert!(remedy.contains("version 1 sfmtool settings"), "{remedy}");
-    assert!(!remedy.contains(BUILD_SIFT_FILES), "{remedy}");
-    assert!(!remedy.contains(BUILD_INDEX_FILES), "{remedy}");
-    let build = state
-        .build_index_files_refusal(id)
-        .expect("nothing to index");
+    let build = refusal(&state);
     assert!(build.contains("version 1 sfmtool settings"), "{build}");
-
-    // One `.sift` file is enough to index, and the build alone is named, as
-    // *Rebuild* once the workspace has one of the two files. Over the resection
-    // fixture, whose tracks make a file of clusters.
-    let dir = tempfile::tempdir().unwrap();
-    let mut state = crate::state::AppState::new();
-    let mut node = crate::scene_graph::tests::resectable_node("/runs/run_a.sfmr");
-    node.path = Some(dir.path().join("run_a.sfmr"));
-    node.recon_mut().workspace_dir = dir.path().to_path_buf();
-    state.append_node(node);
-    let id = state.scene[0].id;
-    let path = state.node(id).unwrap().recon().sift_path_for_image(0);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    crate::sift_index::tests::write_sift(&path, "a.jpg", &[vec![7; 128]], &[[1.0, 1.0]]);
-    let plain = format!("{BUILD_INDEX_FILES} {row} makes it.");
-    assert_eq!(state.index_files_remedy(id, "it"), plain);
-    let them = format!("{BUILD_INDEX_FILES} {row} makes them.");
-    assert_eq!(state.index_files_remedy(id, "them"), them);
-    assert_eq!(state.build_index_files_refusal(id), None);
-    crate::resect::tests::give_cluster_patches(&mut state, id);
-    let search = state.sift_index_search_refusal(id).expect("no index");
-    assert!(
-        search.ends_with(&format!("{REBUILD_INDEX_FILES} {row} makes one.")),
-        "{search}"
-    );
+    assert!(!build.contains(BUILD_SIFT_FILES), "{build}");
 }

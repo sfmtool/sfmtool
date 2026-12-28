@@ -423,10 +423,14 @@ fn a_run_reads_the_index_s_rows_by_image_name() {
     let by_name = report(&mut state);
     assert!(by_name.0["candidates"].as_u64().expect("a count") > 0);
 
-    let row_of_0 = |state: &AppState| state.sift_index(id).expect("open").rows.row(0);
-    assert_eq!(row_of_0(&state), Some(0));
+    let row_names = |state: &AppState| {
+        let forest = &state.sift_index(id).expect("open").forest;
+        forest.image_table().expect("it has one").names.clone()
+    };
+    let mut names = row_names(&state);
     hold_reversed_index(&mut state, id);
-    assert_ne!(row_of_0(&state), Some(0));
+    names.reverse();
+    assert_eq!(row_names(&state), names);
     assert_eq!(report(&mut state), by_name);
 }
 

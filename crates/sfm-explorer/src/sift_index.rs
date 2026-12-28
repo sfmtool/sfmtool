@@ -18,18 +18,15 @@
 //! [`AppState::refresh_sift_index`] and [`AppState::look_for_sift_index`].
 //!
 //! A look builds nothing. An index that is missing is built by a run of an op
-//! that reads it, through the same cache (`crate::state::edits::run_op`), and by
-//! the background task that builds the node's index files
-//! ([`crate::index_files`]).
+//! that reads it (`crate::state::edits::run_op`) and by a bench step that does
+//! ([`crate::index_files::IndexFilesRequest`]), through the same cache, and by the
+//! background task that builds the node's index files ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use sfmtool_core::bench::{
-    FoundSiftIndex, SiftIndexAbsent, SiftIndexKey, SiftIndexRows, SiftIndexSource,
-    SIFT_INDEX_DIR_NAME,
-};
-use sfmtool_core::features::kdforest::{ImageKeypoints, LazyKdForestU8};
+use sfmtool_core::bench::{FoundSiftIndex, SiftIndexAbsent, SiftIndexKey, SIFT_INDEX_DIR_NAME};
+use sfmtool_core::features::kdforest::LazyKdForestU8;
 use sfmtool_core::progress::{Event, Level, Progress};
 use sfmtool_core::workspace::cache::{SiftIndexLook, WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::SfmrReconstruction;
@@ -54,21 +51,16 @@ pub(crate) struct SiftIndex {
     /// and a bounded decoded-block cache, so nothing opens the file a second
     /// time.
     pub(crate) forest: Arc<LazyKdForestU8>,
-    /// Which of the forest's rows is which of the node's images, by name. Made
-    /// when the file is found or built, and again when a version lands whose
-    /// images are in another order.
-    pub(crate) rows: Arc<SiftIndexRows>,
     /// How many images the index has a row for: those with a `.sift` file.
     pub(crate) images: usize,
 }
 
 impl SiftIndex {
-    fn new(found: &FoundSiftIndex, recon: &SfmrReconstruction) -> Self {
+    fn new(found: &FoundSiftIndex) -> Self {
         let forest = Arc::clone(&found.forest);
         Self {
             path: normalized(&found.path),
             key: found.key,
-            rows: index_rows(&forest, recon),
             images: forest.image_count().unwrap_or(0),
             forest,
         }
@@ -85,14 +77,6 @@ impl SiftIndex {
             path: self.path.clone(),
             key: self.key,
             forest: Arc::clone(&self.forest),
-        }
-    }
-
-    /// The index as a job takes it to a worker.
-    pub(crate) fn handle(&self) -> SiftIndexHandle {
-        SiftIndexHandle {
-            forest: Arc::clone(&self.forest),
-            rows: Arc::clone(&self.rows),
         }
     }
 }
@@ -115,9 +99,6 @@ pub(crate) struct SiftIndexSlot {
     /// The node's images and where their `.sift` files are, in any order, as
     /// the look had them ([`image_set_digest`]).
     image_set: u64,
-    /// The same in the node's order ([`image_fingerprint`]), which is what
-    /// [`SiftIndex::rows`] is for.
-    node_images: u64,
     /// The version the slot was last asked about, so a frame that pushed
     /// nothing costs a `u64` comparison and the stat of one path.
     checked_at: Option<u64>,
@@ -126,7 +107,7 @@ pub(crate) struct SiftIndexSlot {
 impl SiftIndexSlot {
     fn new(recon: &SfmrReconstruction, look: SiftIndexLook) -> Self {
         let found = match &look.found {
-            Ok(Ok(found)) => Ok(Ok(SiftIndex::new(found, recon))),
+            Ok(Ok(found)) => Ok(Ok(SiftIndex::new(found))),
             Ok(Err(absent)) => Ok(Err(*absent)),
             Err(error) => Err(error.to_string()),
         };
@@ -134,27 +115,12 @@ impl SiftIndexSlot {
             found,
             look,
             image_set: image_set_digest(recon),
-            node_images: image_fingerprint(recon),
             checked_at: None,
         }
     }
 
     fn index(&self) -> Option<&SiftIndex> {
         self.found.as_ref().ok()?.as_ref().ok()
-    }
-
-    /// The same outcome for `recon`, whose images are the ones that were looked
-    /// for, matching the index's rows to them again where they are in another
-    /// order.
-    fn matched_to(mut self, recon: &SfmrReconstruction) -> Self {
-        let node_images = image_fingerprint(recon);
-        if node_images != self.node_images {
-            self.node_images = node_images;
-            if let Ok(Ok(index)) = &mut self.found {
-                index.rows = index_rows(&index.forest, recon);
-            }
-        }
-        self
     }
 }
 
@@ -217,29 +183,6 @@ pub(crate) fn with_warnings<T>(work: impl FnOnce(&Progress<'_>) -> T) -> (T, Vec
     (done, warnings.unwrap_or_else(PoisonError::into_inner))
 }
 
-/// An open SIFT index and which of its rows is which of the node's images, as
-/// a job that queries it holds them on its worker.
-pub(crate) struct SiftIndexHandle {
-    pub(crate) forest: Arc<LazyKdForestU8>,
-    pub(crate) rows: Arc<SiftIndexRows>,
-}
-
-impl SiftIndexHandle {
-    /// The form core's queries take, with every image's keypoints.
-    pub(crate) fn source<'a>(&'a self, keypoints: &'a [ImageKeypoints]) -> SiftIndexSource<'a> {
-        SiftIndexSource {
-            forest: &self.forest,
-            rows: &self.rows,
-            keypoints,
-        }
-    }
-}
-
-/// Which row of `forest` is which image of `recon`, by name.
-fn index_rows(forest: &LazyKdForestU8, recon: &SfmrReconstruction) -> Arc<SiftIndexRows> {
-    Arc::new(SiftIndexRows::new(forest, &image_names(recon)))
-}
-
 /// The directory of `node`'s workspace that its index is in, where a build
 /// writes it.
 ///
@@ -297,15 +240,14 @@ impl AppState {
     /// something of the index and by the first item put on a node's bench. A
     /// frame in which nothing moved costs one stat for each node. The `.sift`
     /// files are not asked about here, since that is a stat for each image; a
-    /// step that reads the index, a menu or a tooltip that goes by it, as it
-    /// opens, and a wire reply that reports it ask with
+    /// menu or a tooltip that goes by the index, as it opens, a wire reply that
+    /// reports it and the end of a task that asked for it ask with
     /// [`Self::look_for_sift_index`].
     ///
     /// A version that edits geometry leaves the node with the index it had, and
-    /// so does one that puts the images in another order, which only changes
-    /// which row is which image. One that adds, removes or renames an image, or
-    /// moves where its `.sift` files are, gives the node another key, and
-    /// undoing it gives the first one back with the file it names.
+    /// so does one that puts the images in another order. One that adds, removes
+    /// or renames an image, or moves where its `.sift` files are, gives the node
+    /// another key, and undoing it gives the first one back with the file it names.
     pub(crate) fn refresh_sift_index(&mut self, id: ReconId) {
         let Some(node) = self.scene.iter().find(|node| node.id == id) else {
             return;
@@ -315,26 +257,19 @@ impl AppState {
             None => true,
             Some(slot) if slot.look.index_moved() => true,
             Some(slot) if slot.checked_at == serial => return,
-            Some(slot) => {
-                let recon = node.recon();
-                slot.node_images != image_fingerprint(recon)
-                    && slot.image_set != image_set_digest(recon)
-            }
+            Some(slot) => slot.image_set != image_set_digest(node.recon()),
         };
         if look {
             self.look_for_sift_index(id);
             return;
         }
-        if let Some(slot) = self.sift_indexes.remove(&id) {
-            let mut slot = slot.matched_to(node.recon());
+        if let Some(slot) = self.sift_indexes.get_mut(&id) {
             slot.checked_at = serial;
-            self.sift_indexes.insert(id, slot);
         }
     }
 
-    /// Look for `id`'s index again and hold what is there ([`look`]): what a
-    /// step that reads the index and a reply that reports it call first, so
-    /// that what they go by is what a run from Python would find.
+    /// Look for `id`'s index again and hold what is there ([`look`],
+    /// [`Self::look_for_index_files`]): what a run from Python would find.
     ///
     /// It stats each `.sift` file and reads one only when some have changed. It
     /// **builds nothing** and says nothing when there is no file: an index that
@@ -459,23 +394,6 @@ impl AppState {
         (0..recon.image_set.images.len()).any(|image| recon.sift_path_for_image(image).is_file())
     }
 
-    /// Why a search cannot query `id`'s index, or `None` when it can.
-    ///
-    /// The one place the state turns into a yes or a no for the search, so the
-    /// greyed entry, the step and the wire all say it the same way.
-    pub(crate) fn sift_index_search_refusal(&self, id: ReconId) -> Option<String> {
-        if self.sift_index(id).is_some() {
-            return None;
-        }
-        Some(self.sift_index_look_error(id).unwrap_or_else(|| {
-            let label = self.node(id).map_or("", |node| node.label.as_str());
-            format!(
-                "The workspace has no SIFT index of the images of {label}. {}",
-                self.index_files_remedy(id, "one")
-            )
-        }))
-    }
-
     /// Forget the index of a node that has left the scene, and the workspace
     /// caches that no other node of the scene uses, with the files they hold
     /// open.
@@ -507,33 +425,18 @@ impl AppState {
     }
 }
 
-/// A digest of a reconstruction's image names, in its order, and of where its
-/// `.sift` files are.
+/// A digest of a reconstruction's image names, whatever their order, and of where
+/// its `.sift` files are.
 ///
 /// Touches no file, so a version that lands on a node costs this and nothing
-/// else: only an image set that has gained, lost, renamed or reordered an
-/// image, or a version that moved the workspace definition's
-/// `feature_prefix_dir` (the switch *Build SIFT Files* makes, and its undo),
-/// moves this value.
-fn image_fingerprint(recon: &SfmrReconstruction) -> u64 {
-    digest(recon, image_names(recon))
-}
-
-/// [`image_fingerprint`] with the names in one order whatever the
-/// reconstruction's, so it moves with the images the index is of.
+/// else: only an image set that has gained, lost or renamed an image, or a version
+/// that moved the workspace definition's `feature_prefix_dir` (the switch *Build
+/// SIFT Files* makes, and its undo), moves this value.
 pub(crate) fn image_set_digest(recon: &SfmrReconstruction) -> u64 {
-    let mut names = image_names(recon);
-    names.sort_unstable();
-    digest(recon, names)
-}
-
-fn image_names(recon: &SfmrReconstruction) -> Vec<&str> {
-    let images = &recon.image_set.images;
-    images.iter().map(|image| image.name.as_str()).collect()
-}
-
-fn digest(recon: &SfmrReconstruction, names: Vec<&str>) -> u64 {
     use std::hash::{Hash, Hasher};
+    let images = recon.image_set.images.iter();
+    let mut names: Vec<&str> = images.map(|image| image.name.as_str()).collect();
+    names.sort_unstable();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let contents = &recon.metadata.workspace.contents;
     contents.feature_prefix_dir.hash(&mut hasher);
