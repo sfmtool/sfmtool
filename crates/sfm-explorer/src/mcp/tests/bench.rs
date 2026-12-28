@@ -5792,3 +5792,98 @@ fn a_commit_of_a_measured_surface_writes_the_bitmap_rendered_through_it() {
     call(&mut state, &mut viewer, "redo", label);
     assert_eq!(bitmap_of(&state, point).0, bitmap);
 }
+
+/// `get_bench_track`'s `masked_plane_cells` is what Track View's *Masked
+/// Plane Cells* box draws: null before a `masked_plane_normal` has run on the
+/// track, then the grid, the height the colours are full at and one entry
+/// per row that draws cells, with how many cells its view matched. A row
+/// whose sighting is moved leaves the list, and the block is null again once
+/// another step has turned the patch.
+#[test]
+fn get_bench_track_reports_the_masked_plane_cells_track_view_draws() {
+    let (mut state, id, label, _) = crate::bench::tests::scene_bench_with_turned_normal(
+        crate::bench::tests::scene_ground_point(),
+        15.0,
+    );
+    let mut viewer = Viewer3D::new();
+    viewer.panel_size = [1280, 720];
+    state.window = Some(FakeWindow::default().info());
+    let named = json!({ "reconstruction_label": "demo" });
+    let read = |state: &mut AppState, viewer: &mut Viewer3D| {
+        call(state, viewer, "get_bench_track", named.clone())
+    };
+    let before = read(&mut state, &mut viewer);
+    assert!(before["masked_plane_cells"].is_null(), "{before}");
+
+    worked(
+        &mut state,
+        &mut viewer,
+        "fit_bench_track_normal",
+        json!({ "reconstruction_label": "demo", "normal": { "op": "masked_plane_normal" } }),
+    );
+    let track = read(&mut state, &mut viewer);
+    let block = &track["masked_plane_cells"];
+    let kept = {
+        let on_bench = state.bench_track(id, &label).expect("on the bench");
+        state
+            .masked_plane_states
+            .cells_for_track(id, &label, on_bench)
+            .expect("the step left cells")
+    };
+    assert_eq!(
+        block["cells_per_side"],
+        json!(kept.state.cells_per_side),
+        "{block}"
+    );
+    assert_eq!(block["height_scale"], json!(kept.height_scale()), "{block}");
+    let rows = block["observations"].as_array().expect("the rows");
+    assert_eq!(rows.len(), 4, "{block}");
+    let cells = u64::from(kept.state.cells_per_side).pow(2);
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["observation"], json!(index), "{block}");
+        assert_eq!(
+            row["camera_image"], track["observations"][index]["camera_image"],
+            "{block}"
+        );
+        let of_image = (kept.rows.iter())
+            .find(|kept| json!(kept.image) == row["camera_image"])
+            .expect("a kept row of the image");
+        assert_eq!(row["matched_cells"], json!(of_image.matched()), "{block}");
+        let matched = row["matched_cells"].as_u64().expect("a count");
+        assert!(matched > 0 && matched <= cells, "{block}");
+    }
+
+    let was = track["observations"][1]["pixel"]
+        .as_array()
+        .expect("a pixel")
+        .iter()
+        .map(|c| c.as_f64().expect("a number"))
+        .collect::<Vec<_>>();
+    call(
+        &mut state,
+        &mut viewer,
+        "sight_bench_observation",
+        json!({
+            "reconstruction_label": "demo",
+            "observation": 1,
+            "pixel": [was[0] + 2.0, was[1]],
+        }),
+    );
+    let sighted = read(&mut state, &mut viewer);
+    let drawn: Vec<&Value> = sighted["masked_plane_cells"]["observations"]
+        .as_array()
+        .expect("the rows")
+        .iter()
+        .map(|row| &row["observation"])
+        .collect();
+    assert_eq!(drawn, [&json!(0), &json!(2), &json!(3)], "{sighted}");
+
+    worked(
+        &mut state,
+        &mut viewer,
+        "fit_bench_track_normal",
+        json!({ "reconstruction_label": "demo", "normal": { "op": "grown_plane_normal" } }),
+    );
+    let turned = read(&mut state, &mut viewer);
+    assert!(turned["masked_plane_cells"].is_null(), "{turned}");
+}

@@ -130,8 +130,11 @@ impl NormalStep {
 
     /// Runs the step's op on one track, starting from `warm_start` where it is
     /// given, which only Masked Plane Normal takes
-    /// ([`Self::takes_masked_plane_state`]). The op reads the photographs through
-    /// the cache of `ctx`, so this is for a worker.
+    /// ([`Self::takes_masked_plane_state`]). Masked Plane Normal also reports
+    /// its cells' positions in the photographs, which Track View draws
+    /// (`report_cell_positions`, which changes nothing else the step does or
+    /// reports). The op reads the photographs through the cache of `ctx`, so
+    /// this is for a worker.
     pub(crate) fn run(
         &self,
         inputs: TrackInputs,
@@ -139,9 +142,10 @@ impl NormalStep {
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
     ) -> Result<(TrackOutputs, NormalReport), OpError> {
-        if self.op == MaskedPlaneNormal::ID && warm_start.is_some() {
+        if self.op == MaskedPlaneNormal::ID {
             let options = MaskedPlaneNormalOptions {
                 warm_start,
+                report_cell_positions: true,
                 ..MaskedPlaneNormalOptions::from_value(&self.params)?
             };
             return <MaskedPlaneNormal as Op>::run(inputs, &options, ctx, progress);

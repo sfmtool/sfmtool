@@ -522,6 +522,44 @@ fn a_warm_start_continues_from_the_cells_it_carries() {
     );
 }
 
+/// The state a fit leaves says where each of its cells lies on the read
+/// square: the centres the fit's own grid classed and fitted the cells at,
+/// half a cell apart, the patch's own square within one half-extent.
+#[test]
+fn a_state_gives_its_cells_centres_on_the_read_square() {
+    let grid = grid();
+    let reads = std::cell::Cell::new(0);
+    let fitted = rounds(
+        Vector3::z(),
+        &grid,
+        MaskedPlaneWarmStart::NotGiven,
+        &MaskedPlaneNormalOptions::default(),
+        &Progress::none(),
+        reader(&grid, Vector3::z(), |_| 0.9, &reads),
+    )
+    .expect("no reader error");
+    let mut state = fitted.state.expect("a state");
+    // 48 samples over six half-extents, cells of 8 samples 4 apart.
+    assert_eq!(state.cell_step_half_extents(), Some(0.5));
+    assert_eq!(state.cell_centre_half_extents(0), Some([-2.5, -2.5]));
+    assert_eq!(state.cell_centre_half_extents(1), Some([-2.0, -2.5]));
+    assert_eq!(
+        state.cell_centre_half_extents(at(&grid, 5, 5)),
+        Some([0.0; 2])
+    );
+    for k in 0..grid.cells() {
+        assert_eq!(
+            state.cell_centre_half_extents(k),
+            Some(grid.centre_half_extents(k)),
+            "cell {k}"
+        );
+    }
+    assert_eq!(state.cell_centre_half_extents(grid.cells()), None);
+    state.half_extent = 0.0;
+    assert_eq!(state.cell_step_half_extents(), None);
+    assert_eq!(state.cell_centre_half_extents(0), None);
+}
+
 /// The round limit ends the fit where its last step left it, and every step
 /// taken is counted. Each round's cells describe a plane 5° further round
 /// than the one it reads, so no round settles and no step turns back.

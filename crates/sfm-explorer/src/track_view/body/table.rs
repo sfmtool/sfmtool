@@ -1817,6 +1817,7 @@ impl TrackBody {
             egui::vec2(TILE_SIZE, TILE_SIZE),
         );
         let (tile, colour) = self.ensure_shown_tile(ui.ctx(), recon, track, observation, state);
+        let fit_cells = self.ensure_cell_marks(recon, track, observation);
         match tile {
             Some(texture) => {
                 ui.painter().image(
@@ -1835,6 +1836,17 @@ impl TrackBody {
                         tile_rect,
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                         egui::Color32::WHITE,
+                    );
+                }
+                // The masked-plane cells this view matched, where the bench
+                // track has them and *Masked Plane Cells* is ticked, each
+                // where this photograph shows it. The tile is the middle of
+                // its hover view's picture, which the places are stated in,
+                // and the marks are clipped to the tile.
+                if let Some(fit_cells) = &fit_cells {
+                    fit_cells.paint(
+                        &ui.painter_at(tile_rect),
+                        super::masked_plane_cells::tile_picture_rect(tile_rect),
                     );
                 }
                 if colour == TileColour::NotCalibrated {
@@ -1881,7 +1893,7 @@ impl TrackBody {
                     }
                 };
                 match drawn {
-                    Some(drawn) => drawn.show(ui),
+                    Some(drawn) => drawn.show(ui, fit_cells.as_deref()),
                     // Asked about in the arm, not in a guard, which would
                     // borrow the panel while the answer does.
                     None => {
@@ -1901,6 +1913,9 @@ impl TrackBody {
                 }
                 if let Some(caption) = self.visibility_caption(row.image) {
                     ui.label(caption);
+                }
+                if let Some(fit_cells) = &fit_cells {
+                    ui.label(fit_cells.caption());
                 }
                 if let Some(caption) = colour.caption() {
                     ui.label(caption);

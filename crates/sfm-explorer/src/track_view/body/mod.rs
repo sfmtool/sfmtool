@@ -69,6 +69,7 @@ use crate::track_view::EDIT_LABEL;
 use crate::widget_name::set_widget_name;
 
 mod crop;
+mod masked_plane_cells;
 mod patch;
 mod patch_surface;
 mod reference;
@@ -436,6 +437,23 @@ pub(crate) struct TrackBody {
     /// visibility overlay. A tool setting for the reason [`TrackBody::lock`] is,
     /// on when the viewer starts.
     show_visibility: bool,
+    /// What the last *Masked Plane Normal* of the drawn bench track read of
+    /// its cells, while the track still has the patch frame that step left
+    /// it at (`MaskedPlaneStates::cells_for_track`), as of this frame;
+    /// `None` in Viewed mode. Asked every frame, since a step's worker
+    /// replaces it.
+    cells: Option<Arc<crate::bench::masked_plane_states::MaskedPlaneCells>>,
+    /// The cells each row draws over its tile and its hover view, by
+    /// observation index, built the first time the row draws with *Masked
+    /// Plane Cells* ticked. `None` is a row the cells have no positions
+    /// for. Dropped with [`TrackBody::tiles`], and whenever
+    /// [`TrackBody::cells`] changes.
+    cell_marks: HashMap<usize, Option<Arc<masked_plane_cells::RowMarks>>>,
+    /// Whether the *Masked Plane Cells* box is ticked: each row the cells
+    /// have positions for draws them over its tile and its hover view. A
+    /// tool setting for the reason [`TrackBody::lock`] is, on when the
+    /// viewer starts.
+    show_cells: bool,
     /// Whether the *Colour Correction* box is ticked: each track-stage row of
     /// a calibrated image other than the reference's draws its tile and the
     /// tile's hover view in the reference photograph's colours, through its
@@ -619,6 +637,9 @@ impl TrackBody {
             render_surface: None,
             overlays: HashMap::new(),
             show_visibility: true,
+            cells: None,
+            cell_marks: HashMap::new(),
+            show_cells: true,
             colour_correction: false,
             corrected_tiles: HashMap::new(),
             corrected_contexts: HashMap::new(),
@@ -706,6 +727,8 @@ impl TrackBody {
         self.surface = None;
         self.render_surface = None;
         self.overlays.clear();
+        self.cells = None;
+        self.cell_marks.clear();
         self.corrected_tiles.clear();
         self.corrected_contexts.clear();
         self.corrected_for = None;
@@ -805,6 +828,7 @@ impl TrackBody {
                 .unwrap_or(Evaluation::Evaluating),
         );
         self.recolour_if_stale(node.recon(), track);
+        self.recell_if_stale(state.masked_plane_states.cells_for_track(id, label, track));
         self.recheck_commit_if_stale(label, track, node);
 
         // Why an index cannot be built beside this node, cached against the
@@ -890,6 +914,8 @@ impl TrackBody {
             viewed.evaluation.clone(),
         );
         self.recolour_if_stale(node.recon(), track);
+        // A committed point has no cells: they are kept for a bench track.
+        self.recell_if_stale(None);
 
         let key: SummaryKey = (
             BodyMode::Viewed,
@@ -1602,7 +1628,67 @@ impl TrackBody {
             ui.spacing_mut().item_spacing.y = 2.0;
             show_track_patch(ui, patch, track.stage_kind(), mode, kind);
             self.show_colour_correction(ui, recon, track);
+            self.show_cells_box(ui);
         });
+    }
+
+    /// Take `cells` as what the drawn track's last *Masked Plane Normal*
+    /// read, dropping the marks built from other cells.
+    fn recell_if_stale(
+        &mut self,
+        cells: Option<Arc<crate::bench::masked_plane_states::MaskedPlaneCells>>,
+    ) {
+        let same = match (&self.cells, &cells) {
+            (Some(held), Some(now)) => Arc::ptr_eq(held, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.cells = cells;
+            self.cell_marks.clear();
+        }
+    }
+
+    /// The *Masked Plane Cells* box, under *Colour Correction*: drawn only
+    /// while the track has cells with positions to draw, as the
+    /// *Visibility* box is drawn only for a measured surface.
+    fn show_cells_box(&mut self, ui: &mut egui::Ui) {
+        if (self.cells.as_ref()).is_some_and(|cells| !cells.rows.is_empty()) {
+            ui.checkbox(&mut self.show_cells, masked_plane_cells::CELLS_LABEL)
+                .on_hover_text(masked_plane_cells::CELLS_HOVER);
+        }
+    }
+
+    /// The cells `observation`'s row draws over its tile and its hover
+    /// view, where *Masked Plane Cells* is ticked and the track's cells
+    /// have a row for it, building them the first time the row asks.
+    fn ensure_cell_marks(
+        &mut self,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+        observation: usize,
+    ) -> Option<Arc<masked_plane_cells::RowMarks>> {
+        if !self.show_cells {
+            return None;
+        }
+        let cells = self.cells.as_ref()?;
+        if let Some(cached) = self.cell_marks.get(&observation) {
+            return cached.clone();
+        }
+        let surface = self
+            .render_surface
+            .get_or_insert_with(|| tile::render_surface(recon, track))
+            .as_ref();
+        let marks =
+            masked_plane_cells::row_marks(recon, track, observation, surface, cells).map(Arc::new);
+        self.cell_marks.insert(observation, marks.clone());
+        marks
+    }
+
+    /// The cells `observation`'s row drew, as last built.
+    #[cfg(test)]
+    fn cell_marks(&self, observation: usize) -> Option<&masked_plane_cells::RowMarks> {
+        self.cell_marks.get(&observation)?.as_deref()
     }
 
     /// The *Colour Correction* box, under the track's own patch: ticked, each
@@ -2114,6 +2200,7 @@ impl TrackBody {
         self.surface = None;
         self.render_surface = None;
         self.overlays.clear();
+        self.cell_marks.clear();
         self.corrected_tiles.clear();
         self.corrected_contexts.clear();
         self.tiles_for = Some(key);

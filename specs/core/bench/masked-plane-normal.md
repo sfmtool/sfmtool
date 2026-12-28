@@ -148,6 +148,14 @@ pub struct MaskedPlaneState {
     pub reading: MaskedPlaneReading,         // the settings the cells were read with
 }
 
+impl MaskedPlaneState {
+    /// The centre of cell `k`, row-major, on the read square, in patch
+    /// half-extents from its centre: the patch's own square is -1 ..= 1.
+    pub fn cell_centre_half_extents(&self, k: usize) -> Option<[f64; 2]>;
+    /// The distance between neighbouring cells' centres, patch half-extents.
+    pub fn cell_step_half_extents(&self) -> Option<f64>;
+}
+
 /// The settings that decide the grid and each cell's shift, height and class.
 pub struct MaskedPlaneReading {
     pub read_half_extents: f64,
@@ -267,7 +275,10 @@ impl MaskedPlaneCellPositions<'_> {
   `MaskedPlaneFit::cell_positions`
   (§ [The cells' positions in the photographs](#the-cells-positions-in-the-photographs)),
   for a caller that places something beside the patch from what the views
-  matched there. It is off by default because of its size: two `f32` per cell
+  matched there, or draws the cells where the photographs show them, as the
+  viewer's Track View does for a bench track
+  ([../../gui/track-view.md](../../gui/track-view.md) § "The masked-plane
+  cells"). It is off by default because of its size: two `f32` per cell
   and view, 78 KB for the 35 × 35 cells of the defaults' largest read square
   in eight views, six times the per-cell state, and up to 4 MB at the
   largest grid the settings allow, which a caller that runs the step over
@@ -1986,7 +1997,9 @@ refuses is halved three times and the plane before it kept, the round limit
 ends the fit after its steps, a round with no textured cell ends `TooFewCells`
 and one with no reference `NoReference` with the start kept, a round with no
 textured cell after a step ends `TooFewCells` where the step left the plane,
-and a warm start's first round fits the cells it carries. The cell search
+and a warm start's first round fits the cells it carries; the state a fit
+leaves gives each cell the centre its grid classed it at, half a cell from
+the next, and none for a cell past the last or a half-extent of zero. The cell search
 by ZNCC is pinned to the last bit on a view whose content moves from cell
 to cell, so a change to the ZNCC reading fails there. The colour reading is
 tested in the same file on crops of stated colours, read through the demo

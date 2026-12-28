@@ -88,6 +88,23 @@ pub(super) struct CellGrid {
     pub(super) px_per_sample: f64,
 }
 
+/// The step between neighbouring cells of `cell_side` samples, in samples:
+/// half a cell, at least one.
+pub(super) fn cell_stride(cell_side: u32) -> usize {
+    (cell_side as usize / 2).max(1)
+}
+
+/// The centre of cell `k`, row-major, of a read square of `side` samples cut
+/// into cells of `cell` samples, `per_side` a side: `[x, y]` in samples from
+/// the square's centre. The grid and the state a fit leaves
+/// (`MaskedPlaneState::cell_centre_half_extents`) both read it here.
+pub(super) fn cell_centre_samples(side: usize, cell: usize, per_side: usize, k: usize) -> [f64; 2] {
+    let stride = cell_stride(cell as u32);
+    let (row, col) = (k / per_side, k % per_side);
+    let at = |i: usize| (i * stride + cell / 2) as f64 - side as f64 / 2.0;
+    [at(col), at(row)]
+}
+
 impl CellGrid {
     /// The layout for a read square of `side` samples (even, at least one
     /// cell) of `spacing` scene units each.
@@ -99,7 +116,7 @@ impl CellGrid {
         options: &MaskedPlaneNormalOptions,
     ) -> CellGrid {
         let cell = options.cell_side as usize;
-        let stride = (cell / 2).max(1);
+        let stride = cell_stride(options.cell_side);
         let per_side = (side - cell) / stride + 1;
         let reach = CELL_REACH as usize;
         let offset_reach = (side / 12).max(3);
@@ -135,9 +152,7 @@ impl CellGrid {
     /// Cell `k`'s centre in grid coordinates, samples from the square's
     /// centre.
     pub(super) fn centre(&self, k: usize) -> [f64; 2] {
-        let (row, col) = (k / self.per_side, k % self.per_side);
-        let at = |i: usize| (self.start(i) + self.cell / 2) as f64 - self.side as f64 / 2.0;
-        [at(col), at(row)]
+        cell_centre_samples(self.side, self.cell, self.per_side, k)
     }
 
     /// Cell `k`'s centre in patch half-extents.

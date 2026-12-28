@@ -679,12 +679,11 @@ fn context_through(
             };
             let camera: &CameraIntrinsics = &camera;
             let pose = crate::scene::cam_from_world(image);
-            let anchored = patch_frame.anchored_at_keypoint(camera, &pose, site.pixel);
-            // The frame the row's tile is rendered through
-            // (`super::patch::render_patch_frame`), and that patch frame widened.
-            let tile_patch_frame = anchored.clone().unwrap_or_else(|| patch_frame.clone());
-            let mut wide = tile_patch_frame.clone();
-            wide.half_extent = wide.half_extent.map(|h| h * f64::from(k));
+            let ContextFrames {
+                anchored,
+                tile: tile_patch_frame,
+                wide,
+            } = ContextFrames::of(patch_frame, camera, &pose, site.pixel);
             let tile_side = super::patch::PATCH_RES;
             let side = tile_side * k;
             let sampler = tile_sampler(recon, track, observation, None);
@@ -754,29 +753,14 @@ fn context_through(
             let heights = row_surface.as_ref().map(|surface| &surface.heights);
             let side = side as f32;
             // The pixel of the photograph at `pixel`, as a place in the
-            // picture: its ray met with the widened patch frame's plane, read on
-            // the patch frame's axes, `s` along `u` to the right and `t` along
-            // `v` upward, each `-1 ..= 1` across the picture; inside the box of
-            // a tile that follows a surface, met with the surface instead.
+            // picture, in its texels.
             let to_picture = |pixel: [f64; 2]| {
-                let offset = wide.keypoint_plane_offset(camera, &pose, pixel)?;
-                let mut s = offset.dot(&wide.u_axis) / wide.half_extent[0];
-                let mut t = offset.dot(&wide.v_axis) / wide.half_extent[1];
-                let k = f64::from(k);
-                if let Some((on_s, on_t)) = heights.and_then(|heights| {
-                    surface_place(&tile_patch_frame, heights, camera, &pose, pixel)
-                }) {
-                    s = on_s / k;
-                    t = on_t / k;
-                }
-                let at = egui::pos2(
-                    ((s + 1.0) * 0.5) as f32 * side,
-                    ((1.0 - t) * 0.5) as f32 * side,
-                );
-                (at.x.is_finite() && at.y.is_finite()).then_some(at)
+                let [x, y] =
+                    place_in_context(&wide, &tile_patch_frame, heights, camera, &pose, pixel)?;
+                Some(egui::pos2(x * side, y * side))
             };
-            let keypoint = match (&anchored, heights) {
-                (Some(_), None) => Some(egui::pos2(side / 2.0, side / 2.0)),
+            let keypoint = match (anchored, heights) {
+                (true, None) => Some(egui::pos2(side / 2.0, side / 2.0)),
                 _ => to_picture(site.pixel),
             };
             let target = payload.position.unwrap_or(patch_frame.center);
@@ -837,6 +821,104 @@ fn context_through(
             }))
         }
     }
+}
+
+/// The patch frames a track-stage row's hover view is rendered through.
+struct ContextFrames {
+    /// Whether the row's keypoint slid the patch onto it; `false` where the
+    /// keypoint's ray gives no slid patch and the tile is the patch as it
+    /// stands.
+    anchored: bool,
+    /// The frame the row's tile is rendered through
+    /// (`super::patch::render_patch_frame`).
+    tile: OrientedPatch,
+    /// That frame widened [`CONTEXT_FACTOR`] times about its centre: the
+    /// frame the hover view's picture is rendered through.
+    wide: OrientedPatch,
+}
+
+impl ContextFrames {
+    /// The frames of a row of the track whose patch is `patch_frame`, seen
+    /// by `camera` at `pose` with its observation at `keypoint`.
+    fn of(
+        patch_frame: &OrientedPatch,
+        camera: &CameraIntrinsics,
+        pose: &RigidTransform,
+        keypoint: [f64; 2],
+    ) -> Self {
+        let anchored = patch_frame.anchored_at_keypoint(camera, pose, keypoint);
+        let tile = anchored.clone().unwrap_or_else(|| patch_frame.clone());
+        let mut wide = tile.clone();
+        wide.half_extent = wide.half_extent.map(|h| h * f64::from(CONTEXT_FACTOR));
+        Self {
+            anchored: anchored.is_some(),
+            tile,
+            wide,
+        }
+    }
+}
+
+/// Where photograph pixel `pixel` shows in a track-stage row's hover view,
+/// as a share of the picture's side from its top-left corner, `x` to the
+/// right and `y` downward: the pixel's ray met with the plane of `wide`, the
+/// widened patch frame the picture is rendered on, read on the patch frame's
+/// axes; inside the box of a tile that follows a surface (`heights`, laid on
+/// `tile_patch_frame`), met with the surface instead ([`surface_place`]). The
+/// place can lie outside the picture, under `0` or over `1`. `None` where
+/// the ray does not meet the plane in front of the camera.
+fn place_in_context(
+    wide: &OrientedPatch,
+    tile_patch_frame: &OrientedPatch,
+    heights: Option<&PatchSurfaceHeights>,
+    camera: &CameraIntrinsics,
+    pose: &RigidTransform,
+    pixel: [f64; 2],
+) -> Option<[f32; 2]> {
+    let offset = wide.keypoint_plane_offset(camera, pose, pixel)?;
+    // `s` along `u` to the right and `t` along `v` upward, each `-1 ..= 1`
+    // across the picture.
+    let mut s = offset.dot(&wide.u_axis) / wide.half_extent[0];
+    let mut t = offset.dot(&wide.v_axis) / wide.half_extent[1];
+    if let Some((on_s, on_t)) =
+        heights.and_then(|heights| surface_place(tile_patch_frame, heights, camera, pose, pixel))
+    {
+        let k = f64::from(CONTEXT_FACTOR);
+        s = on_s / k;
+        t = on_t / k;
+    }
+    let at = [((s + 1.0) * 0.5) as f32, ((1.0 - t) * 0.5) as f32];
+    (at[0].is_finite() && at[1].is_finite()).then_some(at)
+}
+
+/// Where each of `pixels`, places in the photograph of one track-stage row,
+/// shows in that row's hover view ([`context()`]), as a share of the
+/// picture's side from its top-left corner: the place the picture shows that
+/// pixel of the photograph at, where the patch's plane or, inside the box of
+/// a tile that follows `surface`, the surface is what the photograph shows
+/// there. The row's tile is the middle [`CONTEXT_FACTOR`]th of the picture,
+/// so the same places serve the tile. An entry is `None` where the pixel is
+/// not finite or its ray does not meet the plane. `None` at the cluster
+/// stage and wherever [`context()`] has no picture. Geometry alone: it reads
+/// no photograph.
+pub(super) fn context_places(
+    recon: &SfmrReconstruction,
+    track: &EditableTrack,
+    observation: usize,
+    surface: Option<&RenderSurface>,
+    pixels: impl Iterator<Item = [f64; 2]>,
+) -> Option<Vec<Option<[f32; 2]>>> {
+    let (patch_frame, camera, pose, keypoint) = track_tile_geometry(recon, track, observation)?;
+    let frames = ContextFrames::of(patch_frame, &camera, &pose, keypoint);
+    let row_surface = row_surface(surface, track, observation);
+    let heights = row_surface.as_ref().map(|surface| &surface.heights);
+    Some(
+        pixels
+            .map(|pixel| {
+                pixel.iter().all(|c| c.is_finite()).then_some(())?;
+                place_in_context(&frames.wide, &frames.tile, heights, &camera, &pose, pixel)
+            })
+            .collect(),
+    )
 }
 
 /// Where photograph pixel `pixel` shows on `heights` laid on `patch_frame`,
@@ -947,7 +1029,8 @@ impl DrawnContext {
         self.texture.id()
     }
 
-    /// Draw the hover view: the picture at [`CONTEXT_HOVER_SIDE`], the patch's
+    /// Draw the hover view: the picture at [`CONTEXT_HOVER_SIDE`], the
+    /// masked-plane cells of the row where `cells` gives them, the patch's
     /// box, the keypoint, the projection and the dashed line between them,
     /// then the caption.
     ///
@@ -955,7 +1038,11 @@ impl DrawnContext {
     /// bright photograph and a dark one alike. The marks are clipped to the
     /// picture, so a projection outside it shows as the line running off the
     /// edge towards it.
-    pub(super) fn show(&self, ui: &mut egui::Ui) {
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        cells: Option<&super::masked_plane_cells::RowMarks>,
+    ) {
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(CONTEXT_HOVER_SIDE, CONTEXT_HOVER_SIDE),
             egui::Sense::hover(),
@@ -967,6 +1054,9 @@ impl DrawnContext {
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
+        if let Some(cells) = cells {
+            cells.paint(&painter, rect);
+        }
         let scale = CONTEXT_HOVER_SIDE / self.side.max(1.0);
         let to_screen = |at: egui::Pos2| rect.min + at.to_vec2() * scale;
         let halo = egui::Stroke::new(3.0, egui::Color32::from_black_alpha(170));

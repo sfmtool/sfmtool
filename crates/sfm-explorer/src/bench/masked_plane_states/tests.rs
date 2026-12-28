@@ -6,7 +6,7 @@
 
 use sfmtool_core::bench::{EditableTrack, MaskedPlaneCellClass, MaskedPlaneState, Stage};
 
-use super::MaskedPlaneStates;
+use super::{MaskedPlaneCells, MaskedPlaneStates};
 
 /// A state of one cell, told apart by its spacing.
 fn a_state(spacing: f64) -> MaskedPlaneState {
@@ -19,6 +19,14 @@ fn a_state(spacing: f64) -> MaskedPlaneState {
         classes: vec![MaskedPlaneCellClass::Member],
         heights: vec![0.0],
         selected: vec![true],
+    }
+}
+
+/// What a step that left `a_state(spacing)` and reported no positions read.
+fn cells(spacing: f64) -> MaskedPlaneCells {
+    MaskedPlaneCells {
+        state: a_state(spacing),
+        rows: Vec::new(),
     }
 }
 
@@ -46,7 +54,7 @@ fn a_state_is_handed_out_only_for_the_patch_it_was_left_at() {
     let states = MaskedPlaneStates::default();
     assert_eq!(states.for_track(id, &label, &track), None, "nothing kept");
 
-    states.keep(id, &label, &track, Some(a_state(0.1)));
+    states.keep(id, &label, &track, Some(cells(0.1)));
     assert_eq!(states.for_track(id, &label, &track), Some(a_state(0.1)));
     assert_eq!(
         states.for_track(id, &label, &other),
@@ -60,17 +68,17 @@ fn a_state_is_handed_out_only_for_the_patch_it_was_left_at() {
     );
 
     // A later step's state replaces the earlier one, for its own frame.
-    states.keep(id, &label, &other, Some(a_state(0.2)));
+    states.keep(id, &label, &other, Some(cells(0.2)));
     assert_eq!(states.for_track(id, &label, &other), Some(a_state(0.2)));
     assert_eq!(states.for_track(id, &label, &track), None);
     // A step that leaves no state drops the track's entry.
     states.keep(id, &label, &other, None);
     assert_eq!(states.len(), 0);
 
-    states.keep(id, &label, &track, Some(a_state(0.1)));
+    states.keep(id, &label, &track, Some(cells(0.1)));
     states.forget_node(id);
     assert_eq!(states.len(), 0, "the node's entries are forgotten");
-    states.keep(id, &label, &track, Some(a_state(0.1)));
+    states.keep(id, &label, &track, Some(cells(0.1)));
     states.clear();
     assert_eq!(states.len(), 0);
 }
