@@ -896,7 +896,8 @@ frame writes. The one per-frame input is a flag in
 (`view_direction_gain` in `patch.wgsl`) after the node's transform and passes it
 flat to the fragment stage; with the flag clear it is exactly 1. A calibration,
 a drop of the model and any other bulk edit give the node a new base, which
-rewrites its instances and keeps its atlas ([the overlay](#the-overlays-additions-get-a-second-atlas)),
+rewrites its instances and keeps its atlas
+([document-model.md § Change detection by identity](document-model.md#change-detection-by-identity)),
 so a changed term costs one instance buffer and no texel. While a camera model
 proposal's preview moves a patch, `d_eye` is from the centre as drawn, and the
 values at the point's views stay those of the stored position.
