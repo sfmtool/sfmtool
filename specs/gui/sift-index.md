@@ -495,16 +495,13 @@ impl AppState {
     /// Why the last look could not tell, such as an unreadable `.sift` file.
     pub(crate) fn sift_index_look_error(&self, id: ReconId) -> Option<String>;
 
-    /// Why there is no `.sift` file to index, which the build's gate asks,
-    /// ending on what makes the `.sift` files.
-    pub(crate) fn sift_sources_refusal(&self, id: ReconId) -> Option<String>;
     /// Whether any image has a `.sift` file where the node looks for it.
     pub(crate) fn has_sift_sources(&self, id: ReconId) -> bool;
 }
 ```
 
-The build and its refusal are the pair's and are in
-[index-files.md](index-files.md) § "The interface".
+What a step asks for the two files is in [index-files.md](index-files.md) § "The
+interface".
 
 `refresh_index_files` is what a panel calls each frame, and `look_for_index_files` what
 the Scene tree calls as a tooltip opens and a reply or the end of a run calls
@@ -560,8 +557,8 @@ The viewer's are in
 [sift_index/tests.rs](../../crates/sfm-explorer/src/sift_index/tests.rs), headless
 over a temporary directory holding a `.sfmr` path, a `.sift` file per image but one, a
 photograph per image for the cluster-patches half of the build, and real built index
-files. Covered: the directory spelled with one kind of separator; the refusals to
-build; the node holding what a build wrote, over both an `embedded_patches` and a
+files. Covered: the directory spelled with one kind of separator; the node holding what
+a build wrote, over both an `embedded_patches` and a
 `sift_files` node; core's look finding it from the saved and loaded `.sfmr`, as a run
 of an op from Python does; two nodes with the same images, one of them never saved,
 sharing it; an image removed and the removal undone; `.sift` files rewritten, added and

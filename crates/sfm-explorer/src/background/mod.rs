@@ -146,8 +146,8 @@ pub(crate) enum QueueRule {
 /// (`specs/gui/background-tasks.md` § "Two queues"). The slow queue holds the
 /// operations whose cost grows with the whole reconstruction and that use
 /// every core: the whole-reconstruction edits, and a Resect Image or a bench
-/// step that builds files first. The fast queue holds opening files, the other runs of Resect Image and of the bench
-/// steps, and the quiet tasks.
+/// step that builds files first. The fast queue holds opening files, the other
+/// runs of Resect Image and of the bench steps, and the quiet tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Queue {
     /// The whole-reconstruction edits, and a Resect Image or a bench step that
@@ -676,8 +676,8 @@ impl Operation {
     /// cluster patches, which the run builds where they are missing.
     ///
     /// Cancellable because the builds poll the flag in every phase but the write
-    /// of the cluster patches, and the op polls it on either side of the resection, which itself takes
-    /// under a second and cannot be stopped.
+    /// of the cluster patches, and the op polls it on either side of the
+    /// resection, which itself takes under a second and cannot be stopped.
     pub(crate) const RESECT_IMAGE: Operation = Operation {
         name: "Resect image",
         cancellable: true,
@@ -2667,9 +2667,9 @@ impl AppState {
             }
             _ => None,
         };
-        // A task that built the `.sift` files it read changed what the node's caches read, however it
-        // ended, so those caches are asked again and the frame drops the
-        // panels' as it does after a version. A run that asked for the SIFT
+        // A task that built the `.sift` files it read changed what the node's
+        // caches read, however it ended, so those caches are asked again and the
+        // frame drops the panels' as it does after a version. A run that asked for the SIFT
         // index or the cluster patches and extracted nothing may have built
         // either, or found another than the node's rows show, so the rows look
         // too.

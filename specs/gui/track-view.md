@@ -35,7 +35,7 @@ and [`../core/bench/editable-track.md`](../core/bench/editable-track.md) (the
 value the body shows and every step it calls), [`panel-layout.md`](panel-layout.md)
 (its tab and its home), [`goto-point.md`](goto-point.md) (the dialog both modes
 reach), [`background-tasks.md`](background-tasks.md) (where Fit, the stage
-change, both searches and the index build run), and
+change and both searches run), and
 [`sift-index.md`](sift-index.md) (the `.kdf` a search queries).
 
 ---
@@ -218,8 +218,8 @@ the state immutably while it draws. The response carries the mode, and the dock
 applies a Viewed frame's response by the few gestures that mode has, so a
 field only Edited mode sets can never act on a track that is on no bench.
 
-**The file chooser is the dock's, not the panel's.** A search's build remedy
-reports the gesture and nothing else. That keeps `show` a pure egui function a
+**The file chooser is the dock's, not the panel's.** An entry that needs a file's
+path reports the gesture and nothing else. That keeps `show` a pure egui function a
 headless frame can run, the same split the resection's `.matches` chooser
 takes.
 

@@ -713,8 +713,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           node's workspace has no SIFT index of its images, or an image has no \
                           .sift file, the run builds them there first, which can take longer \
                           than the rest of it. Features of another tool than sfmtool are not \
-                          extracted; with no index the \
-                          geometry alone is asked, and the report says why. The \
+                          extracted: the .sift files that tool made are used, and the run \
+                          fails where there are none, unless sift_index.enabled is false. \
+                          Where there is no index for another reason, the geometry alone is \
+                          asked and the report says why. The \
                           evaluation adds the candidates that clear the default thresholds of a \
                           track, at most one per camera image, so a descriptor match alone adds \
                           nothing. Removes and moves no observation, and moves no point, no \

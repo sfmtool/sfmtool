@@ -1858,17 +1858,19 @@ bundle from `retain_nodes` on the next frame.
 - **The Index Files rows**, through the same whole frames: the group row and
   both children are drawn, saying `0 of 2 current` and `none` twice on a node
   with neither file, `2 of 2 current` with the descriptor and cluster counts
-  once both are built, and `none` twice once the features changed; the
-  menus of the group row and of both file rows carry the build, and no open or
-  close; a right-click on the SIFT Index row's
-  **name** opens its menu and hovering the name raises each of the three hover
-  texts, both aimed at the left end of the row rather than at its centre,
-  which is where a label that sensed its own clicks would swallow them; the
-  reconstruction row's menu carries the build **above**
-  `Convert to Embedded Patches`, asserted on where the two entries were drawn;
-  a node with no workspace directory names none in the hover; and the build
-  entry of a node with no `.sift` file is dead under the reason. What the states themselves mean is tested in the modules of
-  [index-files.md](index-files.md) and [sift-index.md](sift-index.md).
+  once both are built, and `none` twice once the features changed; a right-click
+  on any of the three opens no menu, with both files there and with neither;
+  hovering the SIFT Index row's **name** raises each of the three hover texts,
+  aimed at the left end of the row rather than at its centre, which is where a
+  label that sensed the pointer itself would swallow it; and a node with no
+  workspace directory names none in the hover. What the states themselves mean is
+  tested in the modules of [index-files.md](index-files.md) and
+  [sift-index.md](sift-index.md).
+- **The reconstruction row's `Switch SIFT Extraction to sfmtool`**, through the
+  same whole frames: drawn **above** `Convert to Embedded Patches` on a node that
+  records another feature tool, asking the dock for the switch; not drawn on a
+  node that records `sfmtool`; and drawn and dead on a node whose observations are
+  `.sift` feature indexes.
 - **The reconstruction row's `Scale to Median Measurement...`**, through the
   same whole frames: live on the measurement fixture, drawn directly **under**
   `Bake Transform`, and reporting the node the menu was opened on while another

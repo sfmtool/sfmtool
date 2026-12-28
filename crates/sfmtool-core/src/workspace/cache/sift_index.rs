@@ -371,8 +371,9 @@ impl WorkspaceCache {
     ///
     /// # Errors
     ///
-    /// [`WorkspaceCacheError::FeaturesOfAnotherTool`]; the photograph of an image without a `.sift` file that cannot be read,
-    /// before anything is extracted where the file is not there; a `.sift` file or
+    /// [`WorkspaceCacheError::FeaturesOfAnotherTool`]; the photograph of an image
+    /// without a `.sift` file that cannot be read, before anything is extracted
+    /// where the photograph is not there; a `.sift` file or
     /// an index that is damaged; another workspace's reconstruction; and
     /// [`WorkspaceCacheError::Cancelled`]. A workspace that cannot be written is
     /// no error: the answer is [`SiftIndexAbsent::NotWritable`], with a warning

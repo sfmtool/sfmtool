@@ -25,7 +25,8 @@ leaves images out of order), [README.md](README.md) (the other edit families).
 
 `Sort Images by Name` is an entry of the **reconstruction row's context menu**
 in the Scene tree (G3 of [../interaction-rules.md](../interaction-rules.md)),
-directly under `Add Images...`, the edit that leaves images out of order. It acts on the node the menu was opened on, not on the selection. Over
+directly under `Add Images...`, the edit that leaves images out of order. It acts
+on the node the menu was opened on, not on the selection. Over
 MCP the same step is `sort_camera_images_by_name`
 ([../mcp-server.md](../mcp-server.md)).
 

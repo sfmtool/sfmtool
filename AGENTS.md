@@ -396,8 +396,8 @@ empty-handed". Name the thing and say what it does.
   solving; only the tests of a solve itself use `kerry_park_solve_once` /
   `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
   abort is a retried attempt rather than a dead pytest worker. Don't run
-  `sfm sift`, a solve, an op that reads the SIFT index or the cluster patches (Expand All Track Views, from the
-  viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
+  `sfm sift`, a solve, an op that reads the SIFT index or the cluster patches
+  (Expand All Track Views, from the viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
   viewer's *Find matches by SIFT query*, *Create Track Here* or *Find Nearby Tracks*, there
   or over MCP, in any of these four directories: the marker would put their output in
   `test-data`. Such an op or step extracts the features and
