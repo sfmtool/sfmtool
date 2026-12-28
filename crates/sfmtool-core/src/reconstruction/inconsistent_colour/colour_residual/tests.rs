@@ -621,7 +621,8 @@ fn views_off_by_errors_of_the_stated_size_have_residuals_of_about_that_size() {
     };
     // A value less the median of five, itself among them, has the variance
     // `1 + 0.287 - 2/5` of one value, for normal values: a root mean square
-    // of 0.94 of the stated size. About 260 of the 300 residuals are free,
+    // of 0.94 of the stated size. The chroma's is 0.93, since the three
+    // channels' medians need not sum to zero. About 260 of the 300 residuals are free,
     // so their root mean square is off by 4% of itself at one standard
     // error, and 13% is three.
     let expected = (1.0 + crate::numeric::median_variance(5) - 0.4).sqrt();

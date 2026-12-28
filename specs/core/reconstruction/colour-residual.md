@@ -184,7 +184,9 @@ are the same for the three channels.
   geometry lets the camera see the texel. The stored visibility bits are not
   read. At the edge of a photograph a texel whose sample falls outside is not
   read.
-- Its light is above zero in every channel, since zero has no logarithm.
+- Its light is above zero in every channel, since zero has no logarithm. The
+  calibration and the colour test, which take no logarithm of a single channel's
+  light, read a texel with a channel at zero.
 - At least two `in` views read the texel. A texel only one view reads has no
   median to be compared with and is not used.
 
@@ -250,7 +252,7 @@ read, so it holds the noise of the readings.
   chroma, the median in each channel lies at or near the same view, and that
   view's own chroma is then in the residual of every other. With errors of the
   stated size drawn for five views, the root mean square of the chroma over its
-  uncertainty is 0.94 where the views do not differ in level, 1.10 where they
+  uncertainty is 0.93 where the views do not differ in level, 1.09 where they
   differ 3.6 times as much in level as in chroma, and `√(8/5) = 1.26` in the
   limit.
 - **The chroma's uncertainty has no term for the noise of the reading.** In a
@@ -303,11 +305,12 @@ definition gives them exactly: a view a stop brighter among two, four and five
 views, records whose channels differ, a term, an `out` view, clipped pixels, a
 measured surface and a point at infinity. It checks each reason and each error,
 that one thread and four give the same residuals, that views off by errors of the
-stated size have residuals of about that size, and that those of the
-calibrated demo scene are within their uncertainty. On
+stated size have residuals of about that size, and that at least 19 in 20 of
+those of the calibrated demo scene are within their uncertainty. On
 `seoul_bull_sculpture`'s photographs, read through a photograph cache, it
 compares the residuals and their uncertainties with a second implementation of
-the definition written in the test.
+the definition written in the test, which takes each view's tile from the same
+`read_view`.
 [test_colour_residuals_rust_bindings.py](../../../tests/rust_bindings/reconstruction/test_colour_residuals_rust_bindings.py)
 checks the binding.
 
