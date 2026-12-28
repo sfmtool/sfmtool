@@ -234,7 +234,9 @@ a pose its own observations were fitted at from the place its neighbours gave
 it, and may have ended fitting there, and one in `carried` alone has a pose that
 none of its observations was fitted at. An entry of `refined` is the report of
 the refinement that reached the returned pose; for an image in `carried` alone
-there is none, and it is the first refinement's.
+there is none, and it is the first refinement's. Where no image of the subset
+ended fitting, `carried` is empty, and the images not fitting have the pose they
+were given, though their entries are the first refinement's too.
 
 A run from a random subset of ten images:
 

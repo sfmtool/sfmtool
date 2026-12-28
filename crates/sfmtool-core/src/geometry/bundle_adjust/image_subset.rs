@@ -162,11 +162,13 @@ pub struct ImageSubsetAdjustment {
     /// the refinement did not run. It is the report of the refinement that
     /// reached the image's returned pose, the second one for an image in
     /// `refined_from_carried`; for an image in `carried` and not in that list
-    /// it is the first one's, whose pose is not the one returned.
+    /// it is the first one's, whose pose is not the one returned, as it is for
+    /// every image not fitting where no image of the subset ended fitting to
+    /// carry it by.
     pub refined: Vec<ImagePoseRefinement>,
     /// The images, ascending, whose pose is **carried** or was refined from
     /// the carried one: those outside the subset whose refinement did not end
-    /// fitting, but for the few that keep the pose it reached. The carried pose
+    /// fitting, but for those that keep the pose it reached. The carried pose
     /// is the one an image was given, moved as the subset's adjustment moved
     /// the subset's images nearest it. Empty where the adjustment left no
     /// image of the subset fitting, so that there is no motion to carry by and
