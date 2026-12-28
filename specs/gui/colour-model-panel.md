@@ -280,6 +280,7 @@ By the [interaction rules](interaction-rules.md):
   Table**. It sets the Track Table's query to the bin last clicked, or to every
   point with a term while no bin has been clicked, sorted by *Dir. term* with
   the largest first, and raises that panel through `AppState::show_panel_beside`
+  once the frame has the dock back (`ColourModelPanel::take_term_list`)
   ([track-table.md](track-table.md#the-query-is-panel-state) says what it does
   to the rest of the query). Its hover text says which points those are. The
   Track Table's bounds include both ends, while a bin leaves out its upper edge.
@@ -340,4 +341,5 @@ own tests, the end bins and the two marks among them, are in
 [histogram/tests.rs](../../crates/sfm-explorer/src/histogram/tests.rs). The
 dock's side is in
 [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs), and `ui_basic`
-raises the panel from the Scene tree's row in a real window.
+raises the panel from the Scene tree's row in a real window, and clicks *List in
+Track Table* there, which brings the Track Table to the front.

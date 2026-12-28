@@ -213,15 +213,16 @@ fn the_list_is_of_the_bin_last_clicked() {
         let at = fixture.text_at(LIST_IN_TRACK_TABLE);
         let response = plain_click(fixture, at);
         assert_eq!((response.select_point, response.select_image), (None, None));
-        response.list_in_track_table
+        fixture.panel.take_term_list()
     };
     let every_term = Some([Some(0.0), None]);
     assert_eq!(list(&mut fixture), every_term);
+    assert_eq!(fixture.panel.take_term_list(), None, "taken once");
 
     for (bin, bounds) in [(LOW_BIN, [0.0, 0.5]), (HIGH_BIN, [1.0, 1.5])] {
         let at = bin_at(&mut fixture, bin);
         let clicked = plain_click(&mut fixture, at);
-        assert_eq!(clicked.list_in_track_table, None);
+        assert_eq!(fixture.panel.take_term_list(), None);
         fixture.points.selected = clicked.select_point;
         assert_eq!(list(&mut fixture), Some(bounds.map(Some)), "{bin}");
     }

@@ -310,10 +310,6 @@ pub(crate) struct ColourModelResponse {
     pub(crate) hovered_image: Option<usize>,
     /// The point a click on the bin under the pointer would select.
     pub(crate) hovered_point: Option<usize>,
-    /// The least and the greatest size, both included and each `None` for no
-    /// bound, of the view-direction terms the Track Table is asked to list, on
-    /// the frame its control was clicked.
-    pub(crate) list_in_track_table: Option<[Option<f64>; 2]>,
     /// Whether the pointer is over the panel.
     pub(crate) has_pointer: bool,
     /// The entry chosen in the image menu, and the image it was opened on.
@@ -335,6 +331,9 @@ pub(crate) struct ColourModelPanel {
     /// The bin of the terms' sizes last clicked in the version on show, which
     /// *List in Track Table* lists; dropped with [`Self::view`].
     chosen_bin: Option<usize>,
+    /// The sizes *List in Track Table* was clicked for, kept for `app.rs` to
+    /// apply after the dock is back in the state. See [`Self::take_term_list`].
+    term_list: Option<[Option<f64>; 2]>,
     /// The figures of the version last shown, kept until another is.
     view: Option<View>,
     /// The table's order, with the sort it is in; dropped with [`Self::view`].
@@ -353,12 +352,24 @@ impl ColourModelPanel {
             sort: TableSort::first_click(Column::Image),
             chosen_set: None,
             chosen_bin: None,
+            term_list: None,
             view: None,
             order: None,
             seen_selection: None,
             #[cfg(test)]
             drawn: Vec::new(),
         }
+    }
+
+    /// Take the click on *List in Track Table* the last frame reported, if any:
+    /// the least and the greatest size of the view-direction terms to list,
+    /// both included and each `None` for no bound (`app::list_terms`).
+    ///
+    /// Drained by `app.rs` once the dock is back in the state, since the click
+    /// ends in raising the Track Table: applied inside the tab body, the raise
+    /// would land on the placeholder dock and be thrown away with it.
+    pub(crate) fn take_term_list(&mut self) -> Option<[Option<f64>; 2]> {
+        self.term_list.take()
     }
 
     /// Show the colour model of `node`, with the bins and rows of its images
@@ -477,7 +488,8 @@ impl ColourModelPanel {
             .show_unindented(ui, |ui| {
                 let clicked =
                     points::show_points(ui, &view.points, points, self.chosen_bin, response);
-                self.chosen_bin = clicked.or(self.chosen_bin);
+                self.chosen_bin = clicked.bin.or(self.chosen_bin);
+                self.term_list = clicked.list.or(self.term_list);
             });
         table_width
     }

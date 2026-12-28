@@ -1180,32 +1180,31 @@ fn the_colour_model_panels_points_reach_the_track_table() {
         panels.track_table.rows().to_vec()
     };
     state.hovered_image = Some(ImageRef::new(id, 0));
-    let click = |click, bounds| ColourModelResponse {
+    let click = |click| ColourModelResponse {
         hovered_point: Some(5),
         has_pointer: true,
         select_point: Some(5),
         click,
-        list_in_track_table: bounds,
         ..Default::default()
     };
-    let every = apply(&mut state, click(crate::click::Click::Select, None));
+    let every = apply(&mut state, click(crate::click::Click::Select));
     assert_eq!(every.len(), calibrated_demo().point_count());
     assert_eq!(state.hovered_point, Some(point));
     assert_eq!(state.hovered_image, None);
     assert_eq!(state.selected_point, Some(point));
-    apply(&mut state, click(crate::click::Click::Toggle, None));
+    apply(&mut state, click(crate::click::Click::Toggle));
     assert_eq!(state.selected_point, None);
 
-    let list = |bounds| ColourModelResponse {
-        list_in_track_table: Some(bounds),
-        ..Default::default()
+    let mut list = |state: &mut AppState, bounds| {
+        crate::app::list_terms(state, bounds);
+        apply(state, ColourModelResponse::default())
     };
     state.hide_panel(Tab::TrackTable);
     assert!(!state.is_panel_open(Tab::TrackTable));
-    assert_eq!(apply(&mut state, list([Some(0.0), None])), [9, 5, 3]);
-    assert!(state.is_panel_open(Tab::TrackTable));
-    assert_eq!(apply(&mut state, list([Some(0.0), Some(0.5)])), [5, 3]);
-    assert_eq!(apply(&mut state, list([Some(1.0), Some(1.5)])), [9]);
+    assert_eq!(list(&mut state, [Some(0.0), None]), [9, 5, 3]);
+    assert!(state.panel_is_in_front(Tab::TrackTable));
+    assert_eq!(list(&mut state, [Some(0.0), Some(0.5)]), [5, 3]);
+    assert_eq!(list(&mut state, [Some(1.0), Some(1.5)]), [9]);
 }
 
 /// A click on a camera's title in the Colour Model tab selects the camera and

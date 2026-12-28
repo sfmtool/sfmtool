@@ -18,15 +18,24 @@ pub(super) const LIST_IN_TRACK_TABLE: &str = "List in Track Table";
 const SMALL_TERMS_NOTE: &str = "A point with few views has a small term partly because the fit \
                                 draws its coefficients toward zero.";
 
+/// What was clicked in the section in one frame.
+#[derive(Debug, Default)]
+pub(super) struct PointsClicked {
+    /// The bin of the terms' sizes.
+    pub(super) bin: Option<usize>,
+    /// The bounds of *List in Track Table* ([`listed_bounds`]).
+    pub(super) list: Option<[Option<f64>; 2]>,
+}
+
 /// The section, with the bins of the points `highlight` names marked and
-/// `chosen` the bin last clicked; answers the bin clicked this frame.
+/// `chosen` the bin last clicked.
 pub(super) fn show_points(
     ui: &mut egui::Ui,
     figures: &PointFigures,
     highlight: Highlight,
     chosen: Option<usize>,
     response: &mut ColourModelResponse,
-) -> Option<usize> {
+) -> PointsClicked {
     ui.label(format!(
         "{} with a view-direction term \u{b7} {} without",
         figures.with_term, figures.without_term
@@ -42,7 +51,10 @@ pub(super) fn show_points(
              constraint, or had too little to compare in their photographs."
         ));
     }
-    let sizes = figures.sizes.as_ref()?;
+    let mut clicked = PointsClicked::default();
+    let Some(sizes) = &figures.sizes else {
+        return clicked;
+    };
     ui.add(egui::Label::new(RichText::new("Size of the term, stops").small()).selectable(false))
         .on_hover_text(
             "The length of a point's three coefficients: the most its brightness can differ from \
@@ -61,14 +73,12 @@ pub(super) fn show_points(
     let id = ui.scope_id().with("colour_model_term_sizes");
     let shown = histogram::show_histogram(ui, id, sizes, &labels, highlight, width);
     response.hovered_point = shown.hovered;
-    let mut clicked = None;
     if let Some((point, click)) = shown.select {
         response.select_point = Some(point);
         response.click = click;
-        clicked = sizes.bin_holding(point);
+        clicked.bin = sizes.bin_holding(point);
     }
     ui.label(RichText::new(SMALL_TERMS_NOTE).weak());
-    let bounds = listed_bounds(sizes, chosen);
     let which = match chosen.map(|k| sizes.bins[k].len()) {
         Some(1) => "the 1 point of the bin last clicked".to_string(),
         Some(count) => format!("the {count} points of the bin last clicked"),
@@ -79,7 +89,7 @@ pub(super) fn show_points(
          and the order it has."
     ));
     if list.clicked() {
-        response.list_in_track_table = Some(bounds);
+        clicked.list = Some(listed_bounds(sizes, chosen));
     }
     clicked
 }

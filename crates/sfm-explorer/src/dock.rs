@@ -10,7 +10,6 @@
 //! the default grid, the Panels menu, the layout file — is [`crate::layout`].
 
 use egui_dock::TabViewer;
-use sfmtool_core::analysis::track_table::TrackTableColumn;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::Kind;
@@ -1501,8 +1500,9 @@ impl TabContext<'_> {
 
     /// The Colour Model tab: the images, the cameras and the points of the
     /// selected reconstruction's colour model, and the selection, hover, camera
-    /// view, framing, image menu and Track Table query its rows, histograms,
-    /// camera titles and controls report back.
+    /// view, framing and image menu its rows, histograms and camera titles
+    /// report back. The click on *List in Track Table* is `app.rs`'s to apply
+    /// ([`ColourModelPanel::take_term_list`]).
     fn show_colour_model(&mut self, ui: &mut egui::Ui) {
         let node = selected_node(&self.state.scene, self.state.selected_recon);
         let Some(id) = node.map(|node| node.id) else {
@@ -1541,12 +1541,6 @@ impl TabContext<'_> {
         if let Some(index) = response.select_point {
             let point = PointRef::new(id, index);
             self.state.click_point(point, response.click);
-        }
-        if let Some(bounds) = response.list_in_track_table {
-            let size = TrackTableColumn::ViewDirectionTermSizeStops;
-            self.state.track_table_query.list_largest(size, bounds);
-            self.state
-                .show_panel_beside(Tab::TrackTable, Tab::ColourModel);
         }
         if let Some(index) = response.select_camera {
             let camera = CameraRef::new(id, index);
