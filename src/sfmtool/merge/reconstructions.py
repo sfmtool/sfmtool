@@ -12,7 +12,6 @@ import numpy as np
 from .correspondences import find_point_correspondences
 from .pose_refinement import refine_camera_poses
 from .._sfmtool.reconstruction import SfmrReconstruction
-from .._stored_edges import edges_left_out_note
 from .._workspace import require_version_2_workspace
 
 
@@ -97,6 +96,7 @@ def merge_reconstructions(
     click.echo("\n[5/7] Merging 3D points and tracks...")
     step_start = time.perf_counter()
     from .._sfmtool.analysis import (
+        merge_annotations as _rust_merge_annotations,
         merge_measurements as _rust_merge_measurements,
         merge_points_and_tracks as _rust_merge_points_and_tracks,
     )
@@ -138,6 +138,7 @@ def merge_reconstructions(
     click.echo("\n[7/7] Creating merged reconstruction...")
     step_start = time.perf_counter()
     merged_measurements = _rust_merge_measurements(reconstructions, image_mapping)
+    merged_annotations = _rust_merge_annotations(reconstructions, image_mapping)
     result = _create_merged_reconstruction(
         cameras=merged_cameras,
         per_image_adjustments=merged_flags,
@@ -146,6 +147,7 @@ def merge_reconstructions(
         points=merged_points,
         tracks=merged_tracks,
         measurements=merged_measurements["measurements"],
+        annotations=merged_annotations["annotations"],
         source_reconstructions=reconstructions,
         camera_mapping=camera_mapping,
     )
@@ -159,15 +161,7 @@ def merge_reconstructions(
     if any(not recon.colour_model_is_identity for recon in reconstructions[1:]):
         click.echo(COLOUR_MODEL_NOTE)
     _report_measurements(result, merged_measurements, reconstructions, labels)
-    # The merged images are renumbered and the edges are not merged, so the
-    # result holds none: say how many the inputs store.
-    note = edges_left_out_note(
-        sum(recon.annotation_edge_count for recon in reconstructions),
-        "sfm merge",
-        source="the inputs",
-    )
-    if note is not None:
-        click.echo(f"  {note}")
+    _report_edges(result, merged_annotations, reconstructions)
     _report_world_space_unit(reconstructions, labels)
     click.echo(f"  Completed in {time.perf_counter() - step_start:.2f}s")
 
@@ -203,6 +197,28 @@ def _report_measurements(result, merged_measurements, reconstructions, labels) -
             f"{labels[c['reconstruction_index']]}; kept "
             f'"{c["kept_label"]}", {c["kept_distance"]:.7g} {c["kept_unit"]}, of '
             f"{labels[c['kept_reconstruction_index']]}"
+        )
+
+
+def _report_edges(result, merged_annotations, reconstructions) -> None:
+    """Print how many edges the merge holds, of how many the inputs store,
+    and what it left out or dropped; nothing when no input stores an edge."""
+    stored = sum(recon.annotation_edge_count for recon in reconstructions)
+    if stored == 0:
+        return
+    click.echo(
+        f"  Edges: {result.annotation_edge_count}, of the {stored} the inputs store"
+    )
+    repeated = merged_annotations["repeated"]
+    if repeated:
+        click.echo(f"    Left out {repeated} that an earlier reconstruction also holds")
+    dropped_vertices = merged_annotations["dropped_vertices"]
+    dropped_edges = merged_annotations["dropped_edges"]
+    if dropped_vertices or dropped_edges:
+        click.echo(
+            f"    Dropped {_count(dropped_vertices, 'vertex', 'vertices')} in an "
+            "image the merged reconstruction does not hold, and "
+            f"{_count(dropped_edges, 'edge')} left with fewer than two vertices"
         )
 
 
@@ -427,9 +443,10 @@ def _rig_layout(rig: dict) -> tuple[int, int]:
     return rig["sensor_count"], rig["sensor_offset"]
 
 
-def _count(n: int, noun: str) -> str:
-    """``1 rig``, ``2 rigs``."""
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+def _count(n: int, noun: str, plural: str | None = None) -> str:
+    """``1 rig``, ``2 rigs``; ``plural`` is the noun for a count other than
+    one when that is not the noun with an ``s``, as in ``2 vertices``."""
+    return f"{n} {noun}" if n == 1 else f"{n} {plural or noun + 's'}"
 
 
 def _describe_rig(rig: dict) -> str:
@@ -764,6 +781,7 @@ def _create_merged_reconstruction(
     points,
     tracks,
     measurements,
+    annotations,
     source_reconstructions,
     camera_mapping,
 ) -> SfmrReconstruction:
@@ -843,9 +861,9 @@ def _create_merged_reconstruction(
         keypoints_xy=tracks["keypoints_xy"],
         observation_readings=tracks["observation_readings"],
         measurements=measurements,
-        # The first reconstruction's edges name its own image indexes, which
-        # the merged images do not keep.
-        annotations=None,
+        # The merged edges, in place of the first reconstruction's, which
+        # name its own image indexes.
+        annotations=annotations,
         rig_frame_data=rig_frame_data,
     )
 

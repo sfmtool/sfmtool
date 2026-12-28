@@ -3,13 +3,15 @@
 
 """Python bindings for `.sfmr` annotations, the edge kind: the dict
 `read_sfmr` returns and `write_sfmr` and `SfmrReconstruction.from_data` take,
-`clone_with_changes(annotations=...)`, the two counts, and an image subset."""
+`clone_with_changes(annotations=...)`, the getter and the two counts, an image
+subset, and `merge_annotations`."""
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from sfmtool.analysis import merge_annotations
 from sfmtool.fileio import read_sfmr, read_sfmr_metadata, verify_sfmr, write_sfmr
 from sfmtool.geometry import CameraIntrinsics
 from sfmtool.reconstruction import SfmrReconstruction
@@ -237,3 +239,69 @@ def test_an_image_subset_renumbers_and_drops_vertices(
     subset = recon.subset_by_image_indices(np.array([0, 1, 2], dtype=np.uint32))
     assert (subset.annotation_edge_count, subset.edge_vertex_count) == (0, 0)
     assert "annotation_edge_count" not in subset.metadata()
+
+
+def test_the_annotations_getter_gives_the_dict_form(seoul_bull_ground_truth_sfmr):
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    assert recon.annotations is None
+    with_edges = recon.clone_with_changes(annotations={"edge": _sample_edges()})
+    _assert_edges_equal(with_edges.annotations, _sample_edges())
+    # Each read builds a new dict, and what it gives is what the clone takes.
+    assert with_edges.annotations is not with_edges.annotations
+    again = recon.clone_with_changes(annotations=with_edges.annotations)
+    _assert_edges_equal(again.annotations, _sample_edges())
+    assert recon.annotations is None
+
+
+def test_merge_annotations_maps_drops_and_leaves_out_a_repeat(
+    seoul_bull_ground_truth_sfmr,
+):
+    """Two inputs with the same images and edges. The mapping names the
+    second input's images in another order and leaves its image 3 out."""
+    recon = SfmrReconstruction.load(seoul_bull_ground_truth_sfmr)
+    first = recon.clone_with_changes(annotations={"edge": _sample_edges()})
+    second_edges = dict(_sample_edges(), labels=["ridge again", "frame again"])
+    second = recon.clone_with_changes(annotations={"edge": second_edges})
+
+    # Merged image i is the first input's image i; the second input's image 7
+    # is that image too, and its images 0 and 5 are merged images 5 and 0.
+    mapping = {f"image {i}": [(0, i)] for i in range(17)}
+    mapping["image 7"].append((1, 7))
+    mapping["image 5"].append((1, 0))
+    mapping["image 0"].append((1, 5))
+    merged = merge_annotations([first, second], mapping)
+    assert (merged["repeated"], merged["dropped_vertices"]) == (1, 1)
+    assert merged["dropped_edges"] == 0
+    edges = merged["annotations"]["edge"]
+    # The first input's two edges; the second's first edge without its vertex
+    # in image 3, its other two in the mapped images; its second edge, both
+    # vertices in image 7, is the first input's and is left out.
+    assert edges["labels"] == ["roof ridge", "door — frame", "ridge again"]
+    assert edges["vertex_counts"].tolist() == [3, 2, 2]
+    assert edges["image_indexes"].tolist() == [0, 3, 5, 7, 7, 5, 0]
+    assert edges["vertices_xy"][5:].tolist() == [[10.5, 20.25], [269.5, 479.5]]
+    assert edges["vertex_tangents_xy"][5:].tolist() == [[1.0, 0.0], [0.0, -1.0]]
+    assert edges["vertex_sides_left_right"][5:].tolist() == [[1, 0], [1, 1]]
+    # The merged dict is the form a clone takes.
+    clone = first.clone_with_changes(annotations=merged["annotations"])
+    assert (clone.annotation_edge_count, clone.edge_vertex_count) == (3, 7)
+
+    # A mapping that names none of the second input's images drops its edges,
+    # and one that names no input with edges gives no annotations.
+    only_first = {f"image {i}": [(0, i)] for i in range(17)}
+    merged = merge_annotations([first, second], only_first)
+    assert merged["annotations"]["edge"]["labels"] == ["roof ridge", "door — frame"]
+    assert (merged["repeated"], merged["dropped_vertices"]) == (0, 5)
+    assert merged["dropped_edges"] == 2
+    merged = merge_annotations([recon, recon], only_first)
+    assert merged == {
+        "annotations": None,
+        "repeated": 0,
+        "dropped_vertices": 0,
+        "dropped_edges": 0,
+    }
+
+    with pytest.raises(ValueError, match="names reconstruction 2"):
+        merge_annotations([first, second], {"image": [(2, 0)]})
+    with pytest.raises(ValueError, match="names image 17 of reconstruction 0"):
+        merge_annotations([first, second], {"image": [(0, 17)]})

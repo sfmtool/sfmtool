@@ -201,21 +201,34 @@ def _absolute_path_text(workspace_info: dict) -> str:
     return absolute if absolute else "(none recorded)"
 
 
-def _sfmr_readings_text(path: Path) -> str:
-    """The default summary's image readings row: the sharpness spread and the
-    conversion."""
-    from .._sfmtool.fileio import read_sfmr
-
-    data = read_sfmr(str(path))
+def _sfmr_readings_text(data: dict) -> str:
+    """The default summary's image readings row, from the dict `read_sfmr`
+    returns: the sharpness spread and the conversion."""
     return (
         f"sharpness {_sharpness_spread_text(np.asarray(data['sharpness']))}  "
         f"({_image_to_gray_text(data['image_to_gray'])})"
     )
 
 
+def _edges_text(annotations: dict | None) -> str | None:
+    """What both reports say of the stored edges, from the annotations dict
+    (`read_sfmr`'s key and `SfmrReconstruction.annotations`): the edges,
+    their vertices and the number of images the vertices are in. `None` when
+    no edge is stored."""
+    from .._stored_edges import edges_text
+
+    edge = (annotations or {}).get("edge")
+    if edge is None:
+        return None
+    image_indexes = edge["image_indexes"]
+    return edges_text(
+        len(edge["vertex_counts"]), len(image_indexes), len(np.unique(image_indexes))
+    )
+
+
 def print_sfmr_summary(path: Path, verbose: bool = False) -> None:
     """Inspect a `.sfmr` reconstruction file."""
-    from .._sfmtool.fileio import read_sfmr_metadata, verify_sfmr
+    from .._sfmtool.fileio import read_sfmr, read_sfmr_metadata, verify_sfmr
 
     valid, errors = verify_sfmr(str(path))
 
@@ -244,7 +257,8 @@ def print_sfmr_summary(path: Path, verbose: bool = False) -> None:
     ]
     rows.extend(_heavy_column_rows(*_sfmr_heavy_columns(path)))
     rows.append(_patch_surface_row(_sfmr_patch_surface_resolution(path)))
-    rows.append(("Image readings", _sfmr_readings_text(path)))
+    data = read_sfmr(str(path))
+    rows.append(("Image readings", _sfmr_readings_text(data)))
     if meta.get("rig_count"):
         rows.append(
             (
@@ -253,6 +267,9 @@ def print_sfmr_summary(path: Path, verbose: bool = False) -> None:
                 f"{meta.get('frame_count', 0)} frames",
             )
         )
+    edges = _edges_text(data["annotations"])
+    if edges is not None:
+        rows.append(("Edges", edges))
     rows.append(("Integrity", "OK" if valid else "FAILED"))
     _print_block(rows)
     _check_integrity(valid, errors)
@@ -710,6 +727,9 @@ def print_reconstruction_summary(
     if recon.point_count > 0:
         mean_obs = recon.observation_count / recon.point_count
         click.echo(f"  Mean observations per point: {mean_obs:.2f}")
+    edges = _edges_text(recon.annotations)
+    if edges is not None:
+        click.echo(f"  Edges: {edges}")
 
     # Camera information
     # Each camera's shared intrinsics, which of them its images adjust, the

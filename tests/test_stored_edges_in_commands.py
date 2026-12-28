@@ -47,15 +47,12 @@ def test_the_notes_count_what_was_dropped_and_say_nothing_of_nothing():
     assert dropped_edges_note(Counts(1, 3), Counts(1, 2)).startswith(
         "Dropped 1 of 3 edge vertices and 0 of 1 edge:"
     )
-    assert edges_left_out_note(0, "sfm merge") is None
-    assert edges_left_out_note(1, "sfm merge") == (
-        "Note: `sfm merge` does not carry edges over, so the output leaves out "
-        "the 1 edge stored in the input."
+    assert edges_left_out_note(0, "sfm undistort") is None
+    assert edges_left_out_note(1, "sfm undistort") == (
+        "Note: `sfm undistort` does not carry edges over, so the output leaves "
+        "out the 1 edge stored in the input."
     )
     assert "the 4 edges stored" in edges_left_out_note(4, "sfm densify")
-    assert edges_left_out_note(3, "sfm merge", source="the inputs").endswith(
-        "the 3 edges stored in the inputs."
-    )
 
 
 def test_an_image_filter_says_what_it_dropped_of_the_edges(

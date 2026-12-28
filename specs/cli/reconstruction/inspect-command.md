@@ -280,7 +280,12 @@ The default output is a compact label/value block. The fields per type:
   are read off the archive's entry names, which pin them, so nothing is
   decompressed. An `Image readings` line gives the
   smallest, median and largest image sharpness and the conversion they were
-  measured through (see [Image readings](#image-readings)).
+  measured through (see [Image readings](#image-readings)). A file that
+  stores [edges](../../formats/sfmr-file-format.md#edges-annotationsedge)
+  has an `Edges` line before the integrity line, with the number of edges,
+  the number of vertices they have together and the number of images those
+  vertices are in, as in `Edges: 3 edges, 7 vertices in 4 images`. It prints
+  no tangent and no side flag. A file that stores none has no such line.
 - **`.sift`** — format version, image name and dimensions, feature count,
   feature tool, the image readings, integrity. The readings are four lines,
   `Sharpness`, `Gradient structure tensor` (`Exx`, `Eyy`, `Exy`), `Axis
@@ -334,7 +339,8 @@ The default output is a compact label/value block. The fields per type:
   The 3D point count carries the same `(N at infinity)` annotation as the
   default summary when any points at infinity are present, and the
   `Thumbnails`, `Patch bitmaps` and `Patch surfaces` lines appear under the reconstruction
-  summary, which also gives the mean observations per point. Its
+  summary, which also gives the mean observations per point and then, for a
+  reconstruction that stores edges, the default summary's `Edges` line. Its
   `Image paths:` block groups the image names into numbered sequences, such
   as `images/dino_dog_toy_%02d.jpg (85 files, sequence 1-85)`, written with
   `/` on every platform, as the image names are. The median of

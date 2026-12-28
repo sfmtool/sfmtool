@@ -208,17 +208,43 @@ until patches are made for the merged file.
 
 ### Edges
 
-The merged file holds no
-[edges](../../formats/sfmr-file-format.md#edges-annotationsedge): the merge
-gives the images new indexes and does not merge the inputs' edges. When an
-input stores any, the command prints, in its last step, how many the inputs
-store together:
+The merged file holds the
+[edges](../../formats/sfmr-file-format.md#edges-annotationsedge) of every
+input
+([`merge_annotations`](../../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)):
+the first input's edges in order, then the edges each later input adds. Each
+vertex takes the index its image has in the merged file and keeps its pixel,
+its tangent and its side flags, which are stated in that image's own pixel
+axes. The merge keeps every image of every input, so no vertex loses its
+image.
+
+An edge of a later input is left out when an earlier input holds the same
+edge: the same vertices in the same order, each in the same image with the
+same pixel, tangent and side flags. The labels are not compared, and the
+earlier edge keeps its label. Every other edge is added. So two inputs that
+hold one polyline with its vertices in the opposite order, with other
+tangents or flags, or one with further vertices, both keep their edge in the
+merged file. Edges of one input are never compared with each other.
+
+When an input stores an edge, the command prints, in its last step, how many
+the merged file holds, of how many the inputs store together, and how many it
+left out:
 
 ```
-  Note: `sfm merge` does not carry edges over, so the output leaves out the 3 edges stored in the inputs.
+  Edges: 3, of the 4 the inputs store
+    Left out 1 that an earlier reconstruction also holds
 ```
 
-It prints nothing about edges otherwise.
+`merge_annotations` drops a vertex whose image its image mapping leaves out,
+and an edge left with fewer than two vertices, as an image subset does. The
+command's mapping names every image, so it drops none; if the counts it gets
+back are not zero, it prints them on a further line:
+
+```
+    Dropped 1 vertex in an image the merged reconstruction does not hold, and 0 edges left with fewer than two vertices
+```
+
+It prints nothing about edges when no input stores one.
 
 ### World-space unit
 

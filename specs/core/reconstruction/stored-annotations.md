@@ -97,6 +97,7 @@ refused when it is saved, with an error and no file.
 | `add_images` | Carried as they are: the existing images keep their indexes |
 | `subset_by_image_indices` | Each vertex in a kept image takes its image's new index; a vertex in a dropped image is dropped; an edge left with fewer than two vertices is dropped whole |
 | `sort_images_by_name` | Each vertex takes its image's new index, through the subset; nothing is dropped |
+| `merge_annotations`, for a merge of several reconstructions | Each vertex takes its image's index among the merged images; a vertex in an image the merge leaves out is dropped, and an edge left with fewer than two vertices is dropped whole; an edge that an earlier input also holds is left out ([point-correspondence.md](point-correspondence.md#merging-edges-merge_annotations)) |
 
 **An image subset.** A kept vertex keeps its pixel, its tangent and its side
 flags, which do not depend on its neighbours, and the kept vertices and
@@ -133,8 +134,20 @@ unknown kind or an unknown column raises `ValueError`, a missing column
   clone's edges are checked against its settled images and cameras, as its
   measurements are, so a clone with fewer images, or with a camera whose
   image is smaller, raises `ValueError` where a vertex no longer fits.
+- `SfmrReconstruction.annotations` is the section in that form, a new dict
+  with new arrays on each read, or `None`. It is what
+  `clone_with_changes(annotations=...)` takes, so the edges of one
+  reconstruction are given to another with
+  `other.clone_with_changes(annotations=recon.annotations)`, which checks
+  them against the other's images and cameras.
 - `SfmrReconstruction.annotation_edge_count` and `edge_vertex_count` are the
-  two counts, `0` with no edges.
+  two counts, `0` with no edges. `annotation_edge_count` is the edge kind's
+  count, as `distance_measurement_count` is the distance kind's.
+- `sfmtool.analysis.merge_annotations(reconstructions, image_mapping)`
+  merges the edges of several reconstructions onto one list of images, and
+  returns a dict with the merged `annotations` in the same form and the
+  counts `repeated`, `dropped_vertices` and `dropped_edges`
+  ([point-correspondence.md](point-correspondence.md#merging-edges-merge_annotations)).
 
 ```python
 import numpy as np
@@ -161,14 +174,26 @@ write_sfmr("scene_with_edge.sfmr", data)
 - **The viewer's image delete** subsets the images too, and its Action Log
   row says what it dropped
   ([gui/action-log.md](../../gui/action-log.md)).
-- **`sfm merge`, `sfm undistort` and `sfm densify`** build their output from
-  parts and do not carry edges: the output holds none, and each prints how
-  many edges its input stores
-  ([merge-command.md](../../cli/reconstruction/merge-command.md#edges),
-  [undistort-command.md](../../cli/image-processing/undistort-command.md#edges),
+- **`sfm merge`** builds its output from parts and merges its inputs' edges
+  into it: each vertex takes its image's index in the merged file, and an
+  edge that an earlier input also holds is left out. It prints how many edges
+  the merged file holds and how many it left out
+  ([merge-command.md](../../cli/reconstruction/merge-command.md#edges)).
+- **`sfm undistort` and `sfm densify`** build their output from parts and do
+  not carry edges: the output holds none, and each prints how many edges its
+  input stores
+  ([undistort-command.md](../../cli/image-processing/undistort-command.md#edges),
   [densify-command.md](../../cli/reconstruction/densify-command.md#edges)).
+  `sfm undistort` writes other images, in which a vertex's pixel and tangent
+  are not those of the photograph. `sfm densify` keeps the photographs but
+  lists its output's images in the image name order, which its input's need
+  not be in, so a vertex's image index would not always name the same image.
   `sfm densify` returns its input unchanged, edges included, when it finds
   no pair to match.
+- **`sfm inspect`** prints an `Edges` line for a file that stores edges: how
+  many there are, how many vertices they have together, and in how many
+  images those vertices are
+  ([inspect-command.md](../../cli/reconstruction/inspect-command.md#default-summary)).
 - **The range options of `sfm to-colmap-bin` and `sfm to-nerfstudio`, and
   `sfm panorama`**, subset the images on the way to an output that is not a
   `.sfmr` and holds no edges, and print nothing about them.
@@ -186,18 +211,23 @@ edge left), each result saved, verified and read back.
 [`sort_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/sort_images/tests.rs)
 and
 [`add_images/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/add_images/tests.rs)
-check an edge through the sort and through an added image. The format's
+check an edge through the sort and through an added image, and
+[`point_correspondence/annotations/tests.rs`](../../../crates/sfmtool-core/src/reconstruction/point_correspondence/annotations/tests.rs)
+the merge of several reconstructions' edges. The format's
 rules are tested in the format crate
 ([`tests/annotations.rs`](../../../crates/sfmtool-sfmr-format/src/tests/annotations.rs)),
 the bindings in
 [`test_sfmr_annotations_rust_bindings.py`](../../../tests/rust_bindings/reconstruction/test_sfmr_annotations_rust_bindings.py),
 and the commands' messages in
-[`test_stored_edges_in_commands.py`](../../../tests/test_stored_edges_in_commands.py).
+[`test_stored_edges_in_commands.py`](../../../tests/test_stored_edges_in_commands.py),
+with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
+`sfm inspect`'s in [`test_inspect.py`](../../../tests/test_inspect.py).
 
 ## Non-goals
 
 Nothing makes or edits an edge but a caller that builds the columns, nothing
 draws one, and no reader gives a vertex a 3D position. A vertex in a dropped
-image is not looked for in another image, and `sfm merge` does not merge its
-inputs' edges. Each of these is proposed in
+image is not looked for in another image, `sfm merge` joins no two edges
+that differ in any vertex, and no command maps an edge through a change of
+its images. Each of these is proposed in
 [drafts/geometric-annotations.md](../../drafts/geometric-annotations.md#step-plan).

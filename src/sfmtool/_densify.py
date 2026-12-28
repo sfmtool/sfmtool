@@ -776,7 +776,9 @@ def densify_reconstruction(
     )
 
     # The result is rebuilt from the COLMAP reconstruction, which holds no
-    # edges.
+    # edges, and its images are in the image name order
+    # (`pycolmap_to_rust_sfmr`), which the input's need not be in, so a
+    # vertex's image index does not name the same image in both.
     note = edges_left_out_note(recon.annotation_edge_count, "sfm densify")
     if note is not None:
         click.echo(note)
