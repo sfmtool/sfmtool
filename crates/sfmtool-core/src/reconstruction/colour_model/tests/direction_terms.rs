@@ -496,14 +496,13 @@ fn the_points_of_four_and_five_views_have_no_part_in_the_shrinkage() {
 
 /// The tiles the calibration reads of each point of `recon` it uses.
 fn rendered_points(recon: &SfmrReconstruction) -> Vec<PointTiles> {
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.0)));
     let cloud = PatchCloud::from_stored_patch_frames(recon)
         .unwrap()
         .unwrap();
     render_points(
         &cloud,
         recon,
-        &photographs.views(),
+        &mild_photographs().views(),
         None,
         test_pool(),
         &ColourCalibrationOptions::default(),
@@ -568,29 +567,28 @@ fn a_point_held_ranged_or_at_infinity_can_have_no_term() {
 
 #[test]
 fn an_added_image_is_read_with_the_stored_terms_divided_out() {
-    let recon = demo_recon();
-    let truth = demo_truth(0.35);
-    let (joint, without) = add_demo_image_0(&truth, &Progress::none());
+    let recon = coarse_demo();
+    let joint = demo_calibration_without_image_0();
+    let without = mild_demo_image_0_added();
     // The same image against the same records, with one term at every point.
     let term = Vector3::new(0.1, -0.05, 0.2);
     let terms = vec![Some(term.cast::<f32>().into()); recon.point_count()];
-    let photographs = Photographs::new(recon, demo_photographs_through(&truth));
     let added = calibrate_uncalibrated_images_at_views(
         recon,
-        &photographs.views(),
+        &mild_photographs().views(),
         test_pool(),
         &SettledColourCalibration {
             view_direction_terms: Some(SettledViewDirectionTerms {
                 coefficients: &terms,
                 leftover_share: 0.5,
             }),
-            ..settled(&joint)
+            ..settled(joint)
         },
         &ColourCalibrationOptions::default(),
         &Progress::none(),
     )
     .unwrap();
-    let moved = exposures(&added.model)[0] - exposures(&without.unwrap().model)[0];
+    let moved = exposures(&added.model)[0] - exposures(&without.model)[0];
     // A term that says image 0's view of a point is brighter than the others
     // leaves that much less to image 0's record.
     let mut said = Vec::new();
@@ -677,8 +675,8 @@ fn too_few_points_or_no_dependence_on_the_direction_fits_no_term() {
 #[test]
 fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
     let (_dir, whole) = seoul_bull_copy();
-    // The points with the six views the figures are read from, and every other
-    // one of those with fewer that has the views a term needs: the fewer the
+    // The points with the six views the figures are read from, and one in four
+    // of those with fewer that have the views a term needs: the fewer the
     // points, the fewer tiles each calibration reads. Image 0 keeps one view,
     // too few for it to be calibrated, and that is of a point with no more
     // views than a term needs, none of them by image 9.
@@ -693,11 +691,12 @@ fn a_calibration_stores_its_terms_and_adding_an_image_keeps_them() {
             let views = of_point(p).len();
             let is_short = (MIN_TERM_VIEWS..MIN_FIGURE_VIEWS).contains(&views);
             short += usize::from(is_short);
-            let chosen = views >= MIN_FIGURE_VIEWS || (is_short && short % 2 == 0);
+            let chosen = views >= MIN_FIGURE_VIEWS || (is_short && short % 4 == 0);
             p == lone || (chosen && !seen_by(p, 0))
         })
         .collect();
-    let recon = whole.filter_points_by_mask(&mask);
+    // Coarse tiles do too.
+    let recon = with_coarse_tiles(&whole.filter_points_by_mask(&mask));
     let cache = PhotographCache::new(PhotographCacheOptions {
         budget_bytes: 1 << 30,
         ..Default::default()

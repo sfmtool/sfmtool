@@ -17,11 +17,11 @@ use super::super::significance::{curve_significance, f_upper_tail};
 use super::super::*;
 use super::response::{one_camera, shoulder, with_response};
 use super::{
-    calibrate_tiles, converged, demo_photographs_through, demo_recon, random_model, restricted,
-    synthetic_tiles_of_brightness, vignetting, Photographs, Synthetic,
+    calibrate_tiles, converged, random_model, restricted, synthetic_tiles_of_brightness,
+    vignetting, Synthetic,
 };
-use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
+use crate::reconstruction::inconsistent_colour::tests::demo_calibration;
 
 /// A calibration of `rendered` with the response term fitted, and the fits
 /// it ran.
@@ -702,19 +702,7 @@ fn the_demo_scene_s_vignetting_is_kept_exactly_where_its_figures_say() {
     // photographs' bytes differ between JPEG decoders and `F` with two
     // degrees of freedom moves with them; what is asserted is that the
     // verdict is the one the reported figures give.
-    let recon = demo_recon();
-    // Through the identity model every stored value is kept as it is.
-    let sources = demo_photographs_through(&ColourModel::identity(5, 1));
-    let photographs = Photographs::new(recon, sources);
-    let calibration = calibrate_colour_model_at_views(
-        recon,
-        &photographs.views(),
-        None,
-        test_pool(),
-        &ColourCalibrationOptions::default(),
-        &Progress::none(),
-    )
-    .unwrap();
+    let (_, calibration) = demo_calibration();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     let (f, p) = (
         calibration.camera_vignetting_f_values[0],

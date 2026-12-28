@@ -7,14 +7,15 @@
 //! dropped, and each result saved and read again.
 
 use std::sync::atomic::AtomicBool;
+use std::sync::OnceLock;
 
 use super::super::{
-    assert_colour_model_carried, with_test_colour_model, ColourCalibrationError,
+    assert_colour_model_carried, with_test_colour_model, ColourCalibration, ColourCalibrationError,
     ColourCalibrationOptions, ColourCalibrationState, ColourModel, ColourModelError,
     DroppedColourModel, ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart,
     ImageRecordStandardErrors, StoredColourModel, UncalibratedImageReason,
 };
-use super::{demo_photographs_through, demo_recon, demo_truth, without_response, Photographs};
+use super::{coarse_demo, demo_recon, mild_photographs, with_points, without_response};
 use crate::camera::sampler::test_pool;
 use crate::progress::Progress;
 use crate::reconstruction::data::test_support::{test_figures, with_test_view_direction_terms};
@@ -66,24 +67,51 @@ fn with_image_0_not_calibrated(recon: &SfmrReconstruction) -> SfmrReconstruction
     recon.with_colour_model(reset).unwrap()
 }
 
+/// A joint calibration stored in a reconstruction, with its input.
+struct StoredCalibration {
+    input: SfmrReconstruction,
+    /// The colour model of `input`, copied before it was calibrated.
+    held: StoredColourModel,
+    calibrated: SfmrReconstruction,
+    calibration: ColourCalibration,
+}
+
+/// The demo scene with coarse tiles on [`mild_photographs`], calibrated by the operation at the
+/// default options, once. The input holds a model already, with an image that
+/// is not calibrated, a curve and a calibration record that are not this
+/// calibration's. So do the points' view-direction terms, which go with that
+/// model.
+fn stored_calibration() -> &'static StoredCalibration {
+    static STORED: OnceLock<StoredCalibration> = OnceLock::new();
+    STORED.get_or_init(|| {
+        let input = with_test_view_direction_terms(coarse_demo());
+        let held = input.colour_model().clone();
+        let (calibrated, calibration) = input
+            .calibrate_colour_model(
+                &mild_photographs().views(),
+                None,
+                test_pool(),
+                &ColourCalibrationOptions::default(),
+                &Progress::none(),
+            )
+            .unwrap();
+        StoredCalibration {
+            input,
+            held,
+            calibrated,
+            calibration,
+        }
+    })
+}
+
 #[test]
 fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
-    // The input holds a model already, with an image that is not calibrated,
-    // a curve and a calibration record that are not this calibration's.
-    // So do the points' view-direction terms, which go with that model.
-    let recon = &with_test_view_direction_terms(demo_recon());
-    let held = recon.colour_model().clone();
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
-    let options = ColourCalibrationOptions::default();
-    let (calibrated, calibration) = recon
-        .calibrate_colour_model(
-            &photographs.views(),
-            None,
-            test_pool(),
-            &options,
-            &Progress::none(),
-        )
-        .unwrap();
+    let StoredCalibration {
+        input: recon,
+        held,
+        calibrated,
+        calibration,
+    } = stored_calibration();
     assert_eq!(calibration.state, ColourCalibrationState::Calibrated);
     assert!(calibration.model.images().iter().all(|r| r.calibrated));
     // The reconstruction holds what the calibration returned and nothing of
@@ -92,8 +120,8 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     // colour; and the input is as it was.
     let defaults = ClearInconsistentColourOptions::default();
     let read = ColourTest::of_reconstruction(
-        &calibrated,
-        &photographs.views(),
+        calibrated,
+        &mild_photographs().views(),
         None,
         test_pool(),
         &defaults,
@@ -104,12 +132,12 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
     assert!(test.bar.is_some());
     assert_eq!(
         calibrated.colour_model(),
-        &StoredColourModel::from_calibration(&calibration)
+        &StoredColourModel::from_calibration(calibration)
             .unwrap()
             .with_colour_test(Some(test))
             .unwrap()
     );
-    assert_eq!(ColourTest::of_stored(&calibrated, &defaults), Some(read));
+    assert_eq!(ColourTest::of_stored(calibrated, &defaults), Some(read));
     assert_ne!(
         calibrated.colour_model().model().vignetting(),
         held.model().vignetting()
@@ -124,7 +152,7 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
         record.image_connected_sets,
         calibration.image_connected_sets
     );
-    assert_eq!(recon.colour_model(), &held);
+    assert_eq!(recon.colour_model(), held);
     assert_eq!(calibrated.view_direction_figures(), None);
     assert_eq!(calibrated.point_set.view_direction_terms, None);
     assert!(calibrated.content_hash.content_xxh128.is_empty());
@@ -133,19 +161,17 @@ fn a_joint_calibration_is_stored_in_the_reconstruction_and_saved_bit_for_bit() {
         calibrated.content_xxh128().unwrap().points3d_xxh128,
         recon.content_xxh128().unwrap().points3d_xxh128
     );
-    assert_colour_model_carried(&calibrated, &saved_and_read(&calibrated));
+    assert_colour_model_carried(calibrated, &saved_and_read(calibrated));
 }
 
 #[test]
 fn calibrating_the_images_not_calibrated_stores_their_records_and_keeps_the_rest_bit_for_bit() {
     use ImageCalibrationOutcome::{AlreadyCalibrated, NewlyCalibrated, NotCalibrated};
-    let recon = demo_recon();
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
-    let views = photographs.views();
+    let views = mild_photographs().views();
     let options = ColourCalibrationOptions::default();
-    let (calibrated, _) = recon
-        .calibrate_colour_model(&views, None, test_pool(), &options, &Progress::none())
-        .unwrap();
+    // The calibration of the whole scene, on a third of its points: image 0
+    // is calibrated eight times below, each time on its views of them.
+    let calibrated = with_points(&stored_calibration().calibrated, |p| p % 3 == 0);
     let mut calibrated = with_figures(&calibrated);
     let mut terms = ViewDirectionTermColumns::not_fitted(calibrated.point_count());
     terms.status[4] = ViewDirectionStatus::Fitted.code();
@@ -382,9 +408,9 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
         recon.can_calibrate_uncalibrated_images(),
         Err(ColourCalibrationError::NoSettledCalibration)
     );
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.35)));
+    let views = mild_photographs().views();
     let refused = recon.calibrate_uncalibrated_images(
-        &photographs.views(),
+        &views,
         test_pool(),
         &ColourCalibrationOptions::default(),
         &Progress::none(),
@@ -412,7 +438,7 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
     assert_eq!(
         curve_only
             .calibrate_uncalibrated_images(
-                &photographs.views(),
+                &views,
                 test_pool(),
                 &ColourCalibrationOptions::default(),
                 &Progress::none(),
@@ -434,20 +460,14 @@ fn images_cannot_be_calibrated_on_their_own_without_a_joint_calibration() {
         ..Default::default()
     };
     assert!(matches!(
-        recon.calibrate_colour_model(
-            &photographs.views(),
-            None,
-            test_pool(),
-            &bad,
-            &Progress::none()
-        ),
+        recon.calibrate_colour_model(&views, None, test_pool(), &bad, &Progress::none()),
         Err(ColourCalibrationError::Options(_))
     ));
     let flag = AtomicBool::new(true);
     let cancelled = Progress::none().cancelled_by(&flag);
     assert!(matches!(
         recon.calibrate_colour_model(
-            &photographs.views(),
+            &views,
             None,
             test_pool(),
             &ColourCalibrationOptions::default(),

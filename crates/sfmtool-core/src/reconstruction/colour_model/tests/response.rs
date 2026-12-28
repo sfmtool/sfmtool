@@ -14,8 +14,8 @@ use super::super::gains::{read_point, GainScratch, GainTexels, PointReads, Respo
 use super::super::*;
 use super::{
     bits, calibrate_tiles, calibrate_uncalibrated_tiles, converged, demo_observation, demo_recon,
-    random_model, seoul_bull_calibration, seoul_bull_copy, synthetic_tiles_of_brightness,
-    vignetting, Photographs, Synthetic,
+    plain_photographs, random_model, seoul_bull_calibration, seoul_bull_copy,
+    synthetic_tiles_of_brightness, vignetting, Synthetic,
 };
 use crate::camera::sampler::{test_pool, test_regions, SamplerChoice};
 use crate::camera::{PhotographCache, PhotographCacheOptions};
@@ -23,7 +23,6 @@ use crate::patch::reference_view::render_view_tile;
 use crate::patch::reference_view::ViewTile;
 use crate::patch::PatchCloud;
 use crate::progress::Progress;
-use crate::reconstruction::data::default_demo_scene;
 
 /// A camera whose highlights are compressed by `coefficient` stops at 255,
 /// fitted up to `covered_level`.
@@ -229,9 +228,7 @@ fn a_tile_with_a_zero_record_comes_back_byte_for_byte_through_its_camera_s_respo
     // A tile of the demo scene for the fields a tile carries, with the
     // samples replaced.
     let recon = demo_recon();
-    let scene = default_demo_scene();
-    let photographs = Photographs::new(recon, scene.tiled_photographs());
-    let views = photographs.views();
+    let views = plain_photographs().views();
     let view = views[2].as_ref().unwrap();
     let (point, keypoint) = demo_observation(2);
     let cloud = PatchCloud::from_stored_patch_frames(recon)

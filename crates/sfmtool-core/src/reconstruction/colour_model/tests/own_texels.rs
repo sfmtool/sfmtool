@@ -15,8 +15,9 @@ use super::super::gains::{
 };
 use super::super::*;
 use super::{
-    calibrate_tiles, calibrate_uncalibrated_tiles, converged, demo_photographs_through, demo_recon,
-    demo_truth, random_model, record_difference, referenced, restricted, settled, synthetic_tiles,
+    bright_photographs, calibrate_tiles, calibrate_uncalibrated_tiles, converged,
+    demo_calibration_without_image_0, demo_recon, mild_photographs, plain_photographs,
+    random_model, record_difference, referenced, restricted, settled, synthetic_tiles,
     truth_in_frame, uniform, Photographs, Synthetic, TEXELS,
 };
 use crate::camera::image::{Gamma, ImageU8};
@@ -684,14 +685,6 @@ fn an_added_image_is_compared_with_the_calibrated_views_that_have_each_texel() {
 
 // ---- The render ----
 
-/// The demo scene's photographs as they are.
-fn demo_views() -> Photographs {
-    Photographs::new(
-        demo_recon(),
-        demo_photographs_through(&ColourModel::identity(5, 1)),
-    )
-}
-
 /// The tiles and counts of `recon`'s points under the rule that keeps, of a
 /// point's texels, those every one of its views sees and none clips, and
 /// reads every view on those: what a view read on its own texels is
@@ -783,8 +776,7 @@ fn where_every_view_sees_every_texel_the_tiles_are_those_of_the_texels_all_views
     // photograph, so every view sees every texel. Image 0 is 2.6 stops
     // over, which clips a third of the texels its views share with others.
     let recon = demo_recon();
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(2.6)));
-    let views = photographs.views();
+    let views = bright_photographs().views();
     let options = ColourCalibrationOptions::default();
     let rendered = render(recon, &views, &options);
     assert!(rendered.points.len() > 100, "{}", rendered.points.len());
@@ -836,8 +828,7 @@ fn demo_with_cleared(clear: impl Fn(u32, usize, usize) -> bool) -> SfmrReconstru
 
 #[test]
 fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
-    let photographs = demo_views();
-    let views = photographs.views();
+    let views = plain_photographs().views();
     let options = ColourCalibrationOptions::default();
     let flat = demo_with_cleared(|_, _, _| false);
     let cleared = demo_with_cleared(|_, place, k| place == 0 && in_block(k));
@@ -899,19 +890,28 @@ fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
     {
         assert_eq!(a.views[1..], b.views[..]);
     }
-    let calibrate = |recon: &SfmrReconstruction| {
-        calibrate_colour_model_at_views(
-            recon,
-            &views,
-            None,
-            test_pool(),
-            &options,
-            &Progress::none(),
-        )
-        .unwrap()
+    // A calibration of a reconstruction is one of the tiles rendered of it,
+    // here of the tiles of one point in four.
+    let calibrate = |tiles: &Rendered| {
+        let points = (tiles.points.iter().filter(|point| point.point % 4 == 0)).cloned();
+        let tiles = Rendered {
+            points: points.collect(),
+            ..Rendered::default()
+        };
+        calibrate_tiles(&tiles, &[0; 5], 1, &options)
     };
-    let (of_flat, of_cleared, of_blind) =
-        (calibrate(&flat), calibrate(&cleared), calibrate(&blind));
+    let of_views = |three: bool| {
+        (of_flat.points.iter())
+            .filter(|point| point.point % 4 == 0 && (point.views.len() == 3) == three)
+            .count()
+    };
+    let (three, more) = (of_views(true), of_views(false));
+    assert!(three > 0 && more > 25, "{three} and {more}");
+    let (of_flat, of_cleared, of_blind) = (
+        calibrate(&of_flat),
+        calibrate(&of_cleared),
+        calibrate(&of_blind),
+    );
     assert_eq!(of_cleared.observation_count, of_flat.observation_count);
     assert_eq!(of_blind.point_count, more);
     assert_eq!(
@@ -926,8 +926,7 @@ fn a_block_cleared_in_one_view_stays_in_the_point_s_other_views() {
     // over, so its photograph is clipped under many samples. With every bit
     // of its observations cleared it sees none of them, and the other views
     // have the tiles and the counts they have with no photograph of image 0.
-    let over = Photographs::new(demo_recon(), demo_photographs_through(&demo_truth(2.6)));
-    let over_views = over.views();
+    let over_views = bright_photographs().views();
     let mut without_image_0 = over_views.clone();
     without_image_0[0] = None;
     assert!(render(&flat, &over_views, &options).clipped_texel_count > 10_000);
@@ -978,23 +977,17 @@ fn an_added_image_keeps_a_texel_that_one_calibrated_view_of_its_point_does_not_s
     // Image 0 is withheld from a joint calibration of the demo scene and
     // then added. In the reconstruction it is added to, every observation
     // by image 1 has the block cleared.
-    let truth = demo_truth(0.35);
-    let photographs = Photographs::new(demo_recon(), demo_photographs_through(&truth));
-    let views = photographs.views();
-    let mut without = views.clone();
-    without[0] = None;
+    let views = mild_photographs().views();
     let none = Progress::none();
     let flat = demo_with_cleared(|_, _, _| false);
     let cleared = demo_with_cleared(|image, _, k| image == 1 && in_block(k));
-    let joint =
-        calibrate_colour_model_at_views(&flat, &without, None, test_pool(), &converged(), &none)
-            .unwrap();
+    let joint = demo_calibration_without_image_0();
     assert!(joint.model.images()[1..]
         .iter()
         .all(|record| record.calibrated));
     let add = |recon: &SfmrReconstruction| {
         let options = ColourCalibrationOptions::default();
-        let input = settled(&joint);
+        let input = settled(joint);
         calibrate_uncalibrated_images_at_views(recon, &views, test_pool(), &input, &options, &none)
             .unwrap()
     };
