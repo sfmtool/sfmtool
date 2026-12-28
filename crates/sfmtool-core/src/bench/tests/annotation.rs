@@ -795,6 +795,13 @@ fn the_bench_follows_an_image_delete_and_discards_an_edge_left_with_no_vertex() 
         .all(|v| v.image == 4));
     assert_eq!(after.id(&rim_label), Some(rim_id));
 
+    // Image 0 holds two of `rim`'s three vertices: left with one, it stays.
+    let (after, report) = bench.delete_image(0);
+    assert!(report.discarded.is_empty());
+    assert_eq!(report.vertices_dropped, 2);
+    assert_eq!(after.annotation(&rim_label).unwrap().vertex_count(), 1);
+    assert_eq!(after.len(), 2);
+
     // An image past every vertex changes nothing.
     let (after, report) = bench.delete_image(7);
     assert!(!report.changed());
@@ -1032,14 +1039,25 @@ fn each_commit_refusal_is_the_preconditions_refusal() {
         Ok(())
     );
     assert_eq!(commit_annotation_preconditions(&value, &item, None), Ok(()));
-    // A tangent against the order of the vertices, two neighbours at one
-    // pixel and an edge that doubles back are all committed.
+    // A tangent against the order of the vertices and two neighbours at one
+    // pixel are committed.
     let odd = with(&|i| {
         edge(i)[0].tangent = [-1.0, 0.0];
         edge(i)[1].pixel = edge(i)[0].pixel;
     });
     let commit = commit_annotation(&value, &odd, Some(0)).unwrap();
     assert!(commit.wrote);
+    assert_eq!(valid(&commit.value), Ok(()));
+    // So is an edge that doubles back, which the offer reports.
+    let back = polyline(&[(0, [10.0, 10.0]), (0, [50.0, 10.0]), (0, [20.0, 10.0])]);
+    assert!(matches!(
+        offer_edge_vertex_tangent(&back, 1),
+        Ok(EdgeTangentOffer::DoublesBack { .. })
+    ));
+    assert_eq!(commit_annotation_preconditions(&value, &back, None), Ok(()));
+    let commit = commit_annotation(&value, &back, None).unwrap();
+    assert!(commit.wrote);
+    assert_eq!(commit.index, 2);
     assert_eq!(valid(&commit.value), Ok(()));
 }
 

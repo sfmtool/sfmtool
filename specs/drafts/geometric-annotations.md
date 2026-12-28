@@ -2879,14 +2879,19 @@ can carry the edges.
      goes on past a vertex at the vertex's own pixel, as the `float32` the
      file holds, to the next vertex in the same image, and ends at a vertex
      of another image.
+   - *The first vertex's flags.* `start_edge` takes the two flags as an
+     argument with no default, as § 6 proposes for core. What the viewer
+     gives it is open, for step 5.
    - *An image deleted under an item*: a vertex in it is removed and the
      item is discarded when it has none left, as § 7 has it for an item, with
-     no other image looked for; the switch is step 10. A reorder gives each
-     vertex its image's new index.
+     no other image looked for; the switch is step 10. An item left with one
+     vertex stays on the bench. A reorder gives each vertex its image's new
+     index.
    - *The commit also runs the format's own check* on the rows it would
      write, so a value it returns is never one a save refuses.
    - *Python.* The direct delete has no binding, as the measurement's has
-     none; an item's vertices read as `(image, (x, y), (tx, ty), (left,
+     none, and neither have `Bench::delete_image` and
+     `Bench::renumber_images`; an item's vertices read as `(image, (x, y), (tx, ty), (left,
      right))`, and the offer as a dict.
 4. **The edge on the viewer's bench, with its MCP tools.** The Scene tree's
    group of stored annotations and of annotation items, the selection, the

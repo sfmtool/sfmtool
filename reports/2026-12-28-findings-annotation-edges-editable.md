@@ -39,3 +39,21 @@ its offered tangent, its commit and its Python bindings.
   bound.
 - **Effort:** small (four thin bindings and their tests).
 - **Risk:** low; nothing existing changes.
+
+**`python-bindings.md` lists three of the nine names `bench/measurement.rs` binds**
+
+- **Location:** the `bench/measurement.rs` row of the source table in
+  `specs/python-bindings.md`, and `register` in
+  `crates/sfmtool-py/src/bench/measurement.rs`.
+- **Problem:** the row names `EditableMeasurement`, `put_measurement` and
+  `commit_measurement`. `register` also adds `start_measurement`,
+  `default_measurement_label`, `set_measurement_label`,
+  `set_stated_distance`, `set_measurement_endpoint` and
+  `parse_stated_distance`, which
+  `specs/core/bench/editable-measurement.md` § "Python bindings" describes.
+  The `bench/annotation.rs` row beside it names every
+  function its file binds. Spec drift; it breaks no section of
+  `specs/STANDARDS.md`. Found by the auditor of this branch.
+- **Proposed fix:** add the six names to the row.
+- **Effort:** small (one table row).
+- **Risk:** none; text only.

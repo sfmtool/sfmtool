@@ -622,8 +622,8 @@ the shared base, the measurements kept, a commit into annotations the format
 refuses), materializing a value with annotations of its own, and the direct
 delete with its row map and the last row leaving the kind absent.
 [tests/rust_bindings/bench/test_bench_annotation_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_annotation_rust_bindings.py)
-covers the bindings: each function's result and a refusal of each, and an
-edge made from Python saved to a file and read back.
+covers the bindings: each function's result, a refusal of each function
+that has one, and an edge made from Python saved to a file and read back.
 
 ## Non-goals
 
