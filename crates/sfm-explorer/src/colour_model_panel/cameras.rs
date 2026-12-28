@@ -143,7 +143,10 @@ pub(super) fn show_cameras(
     } else {
         (width, vec2(0.0, CELL_HEIGHT))
     };
-    let height = ROW_HEIGHT + CELL_HEIGHT + step.y;
+    // egui gives a pointer this near a button, and on no other one, to the
+    // button, so a status line any nearer to the title would act as the title.
+    let title_gap = ui.style().interaction.interact_radius + 1.0;
+    let height = ROW_HEIGHT + title_gap + CELL_HEIGHT + step.y;
     for (index, figures) in cameras.iter().enumerate() {
         let (block, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         if !ui.is_rect_visible(block) {
@@ -152,7 +155,7 @@ pub(super) fn show_cameras(
         let title = Rect::from_min_size(block.min, vec2(width, ROW_HEIGHT));
         show_title(ui, title, node, index, selected == Some(index), response);
         let first = Rect::from_min_size(
-            pos2(block.left(), title.bottom()),
+            pos2(block.left(), title.bottom() + title_gap),
             vec2(cell_width, CELL_HEIGHT),
         );
         show_plot(ui, first, vignetting_plot(figures));

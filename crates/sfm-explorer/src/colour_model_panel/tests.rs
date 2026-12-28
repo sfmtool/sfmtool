@@ -787,10 +787,12 @@ fn the_cameras_curves_are_plotted_and_a_missing_one_said() {
     assert!(response.last().unwrap().y > response[0].y + 20.0);
 }
 
-/// The names of the rules stand where the lines are not, for a camera that
-/// darkens toward its corners and for one that brightens.
+/// In plots this wide the names of the rules are clear of the curves, their
+/// dotted parts included, for a camera that darkens toward its corners and for
+/// one that brightens. In a narrower plot a name can touch the start of the
+/// response's fall.
 #[test]
-fn the_rules_names_cover_no_line() {
+fn a_wide_plots_rule_names_are_clear_of_its_curves() {
     let brightening = CameraVignetting {
         coefficients_rgb: DARKENING
             .coefficients_rgb
@@ -802,7 +804,14 @@ fn the_rules_names_cover_no_line() {
     let (output, _) = fixture.output(Vec::new());
     let palette = palette(&fixture);
     let lines = palette.channels.map(|color| strokes(&output, color));
-    let points: Vec<egui::Pos2> = lines.into_iter().flatten().flatten().collect();
+    let mut points: Vec<egui::Pos2> = lines.into_iter().flatten().flatten().collect();
+    // The vignetting's name is right of its rule, where the lines are dotted.
+    points.extend(
+        palette
+            .channels
+            .iter()
+            .flat_map(|&color| dots(&output, color)),
+    );
     let texts = output_text_rects(&output);
     let names: Vec<&PaintedText> = texts
         .iter()
@@ -836,6 +845,47 @@ fn a_camera_titles_clicks_follow_the_interaction_rules() {
     let two = fixture.click(at, ctrl, 2);
     assert_eq!((two.select_camera, two.click), (Some(1), Click::Toggle));
     assert_eq!(two.zoom_to_camera, None);
+}
+
+/// The lines above the plots are not part of the title over them, side by side
+/// or stacked: at the top edge and at the middle of each, the pointer reads that
+/// line's own text, with the curve's values, and a click selects no camera.
+#[test]
+fn a_status_line_reads_its_values_and_does_not_select() {
+    let lines = [
+        (
+            "Vignetting: kept, to radius 0.73",
+            "At radius 0.73, the covered radius: R \u{2212}0.533, G \u{2212}0.426, \
+             B \u{2212}0.266 stops.",
+        ),
+        (
+            "Response: calibrated, to stored level 236",
+            "At 236, the covered level: \u{2212}1.302 stops.",
+        ),
+    ];
+    for size in [vec2(700.0, 800.0), vec2(341.0, 1200.0)] {
+        let mut fixture = Fixture::sized(one_with_curves_and_one_without(), size);
+        for (line, values) in lines {
+            let rect = painted(&mut fixture, line).0;
+            for y in [rect.top() + 0.5, rect.center().y] {
+                let at = pos2(rect.center().x, y);
+                let click = fixture.click(at, egui::Modifiers::default(), 1);
+                assert_eq!(click.select_camera, None, "{line} at {at:?}, {size:?}");
+
+                // Away first, since a tooltip waits for a move after a click,
+                // and then for the pointer to have been still.
+                for to in [pos2(size.x - 2.0, 2.0), at] {
+                    fixture.frame(vec![egui::Event::PointerMoved(to)]);
+                    fixture.time += 5.0;
+                    fixture.frame(Vec::new());
+                }
+                fixture.frame(Vec::new());
+                let texts = fixture.texts();
+                let read = texts.iter().any(|text| text.contains(values));
+                assert!(read, "{line} at {at:?}, {size:?}: {texts:?}");
+            }
+        }
+    }
 }
 
 /// In a panel too narrow for two plots side by side the response stands under

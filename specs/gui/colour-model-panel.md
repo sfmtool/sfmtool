@@ -156,8 +156,10 @@ Vignetting: kept, to radius 0.73      Response: calibrated, to stored level 236
 
 The two plots stand side by side where each has at least 220 px, which holds the
 longest of the lines above them, and otherwise the response stands under the
-vignetting. Only the blocks on screen are drawn, since a reconstruction can have
-a camera for every image.
+vignetting. The lines above the plots are farther below the title than egui's
+`interact_radius`, the distance within which a button takes the pointer, so none
+of a line's height acts as the title. Only the blocks on screen are drawn, since
+a reconstruction can have a camera for every image.
 
 The plots are drawn with the code of the Camera Intrinsics panel's projection
 plot ([camera-intrinsics.md](camera-intrinsics.md#4-projection-plot)), shared in
