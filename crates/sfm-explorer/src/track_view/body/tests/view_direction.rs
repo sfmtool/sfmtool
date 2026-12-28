@@ -36,6 +36,7 @@ use super::colour_correction::{
     click_at, colours, drawn_tile, encoded, frames, image_of, on_the_bench, other_than_reference,
     reference_of, reference_reading, rendered_and_common, track,
 };
+use super::colour_residual::{residual, with_residuals};
 use super::masked_plane_cells::{a_state, hover_bullets};
 use super::region_reads::Uploaded;
 use super::{input, menu_entry_pos, row_y};
@@ -931,7 +932,7 @@ fn the_box_brings_each_tile_to_the_references_direction() {
 /// tile's, in the light the tile is drawn in, and says so.
 #[test]
 fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
-    let (state, id, label) = on_the_bench(termed());
+    let (mut state, id, label) = on_the_bench(termed());
     let track = track(&state, id, &label);
     let row = other_than_reference(&track);
     let keypoint = track.observations[row].site().expect("a keypoint");
@@ -949,7 +950,7 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
             positions,
         }],
     };
-    (state.masked_plane_states).keep(id, &label, &track, Some(cells));
+    (state.masked_plane_states).keep(id, &label, &track, Some(cells.clone()));
 
     let mut panel = TrackBody::new();
     let ctx = egui::Context::default();
@@ -999,4 +1000,14 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
         Some(Some(_))
     ));
     assert!(panel.contexts.is_empty(), "the hover view as rendered");
+
+    // A colour residual fills the row's mark in the picture and not these.
+    let residual = with_residuals(&track, &[residual(0.9, 0.07); 3]);
+    install(&mut state, &label, residual);
+    let track = self::track(&state, id, &label);
+    (state.masked_plane_states).keep(id, &label, &track, Some(cells));
+    frames(&mut panel, &ctx, &state, &mut Uploaded::new());
+    let of_row = panel.rows().iter().find(|r| r.observation == row).unwrap();
+    assert!(of_row.colour.text.starts_with("+0.90"));
+    assert_eq!(discs(&mut panel), before);
 }

@@ -29,10 +29,10 @@ use crate::scene::ReconId;
 use crate::state::edits::colour_model_tests::{calibrated_demo, exposed_photograph};
 use crate::state::AppState;
 
-type Residual = Option<Result<ColourResidual, NoColourResidualReason>>;
+pub(super) type Residual = Option<Result<ColourResidual, NoColourResidualReason>>;
 
 /// A residual of `level ± uncertainty` stops, over 5 views.
-fn residual(level: f32, uncertainty: f32) -> Residual {
+pub(super) fn residual(level: f32, uncertainty: f32) -> Residual {
     Some(Ok(ColourResidual {
         stops_rgb: [level + 0.03, level - 0.01, level - 0.02],
         level_stops: level,
@@ -45,7 +45,7 @@ fn residual(level: f32, uncertainty: f32) -> Residual {
 }
 
 /// `track` with `residuals` on its first rows and none read on the others.
-fn with_residuals(track: &EditableTrack, residuals: &[Residual]) -> EditableTrack {
+pub(super) fn with_residuals(track: &EditableTrack, residuals: &[Residual]) -> EditableTrack {
     let mut track = track.clone();
     for (o, row) in track.observations.iter_mut().enumerate() {
         let measured = row.track.as_mut().expect("a measured row");
