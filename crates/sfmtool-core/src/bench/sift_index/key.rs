@@ -14,7 +14,7 @@ use sfmtool_archive_io::{canonical_json_bytes, compare_image_names, format_hash,
 use xxhash_rust::xxh3::xxh3_128;
 
 use super::build::{settle, Tally};
-use super::{naming, FoundSiftIndex, SiftIndexAbsent, SIFT_INDEX_DIR_NAME};
+use super::{FoundSiftIndex, SiftIndexAbsent, SIFT_INDEX_DIR_NAME};
 use crate::features::kdforest::{KdfError, KdfOpenOptions, LazyKdForestU8, KDF_FORMAT_VERSION};
 use crate::progress::Progress;
 use crate::reconstruction::data::SfmrReconstruction;
@@ -134,7 +134,7 @@ impl SiftIndexKey {
         if !path.is_file() {
             return Ok(None);
         }
-        let forest = LazyKdForestU8::open(&path, options).map_err(|e| naming(&path, e))?;
+        let forest = LazyKdForestU8::open(&path, options)?;
         if Self::of_index(&forest) != Some(*self) {
             crate::progress_warn!(
                 progress,
@@ -226,7 +226,7 @@ pub(super) fn sift_sources(recon: &SfmrReconstruction) -> Vec<(&str, PathBuf)> {
 fn content_hash(path: &Path) -> Result<u128, KdfError> {
     let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(path).map_err(|e| match e {
         sfmtool_sift_format::SiftError::Io(e)
-        | sfmtool_sift_format::SiftError::IoPath { source: e, .. } => naming(path, KdfError::Io(e)),
+        | sfmtool_sift_format::SiftError::IoPath { source: e, .. } => KdfError::Io(e).in_file(path),
         // The reader's message names the file.
         other => KdfError::InvalidFormat(other.to_string()),
     })?;

@@ -66,7 +66,7 @@ pub enum BuildSiftIndexError {
     Reopen {
         /// The file.
         path: PathBuf,
-        /// What went wrong.
+        /// The reader's message, which names the file.
         problem: String,
     },
     /// The caller asked the build to stop. An index that was there before it
@@ -109,10 +109,9 @@ impl fmt::Display for BuildSiftIndexError {
             Self::Write { path, problem } => {
                 write!(f, "Cannot write {}: {problem}", path.display())
             }
-            Self::Reopen { path, problem } => write!(
+            Self::Reopen { problem, .. } => write!(
                 f,
-                "Wrote {} and then could not open it: {problem}",
-                path.display()
+                "Wrote the SIFT index and then could not open it: {problem}"
             ),
             Self::Cancelled => write!(f, "{Cancelled}"),
         }

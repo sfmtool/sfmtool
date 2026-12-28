@@ -87,26 +87,6 @@ pub fn find_sift_index(
     Ok(found.ok_or(SiftIndexAbsent::NotBuilt))
 }
 
-/// `error`, met reading the file at `path`, with the path in its message. It
-/// stays the kind of error the reader gives; the kinds that hold no text of
-/// their own become an [`KdfError::InvalidFormat`].
-fn naming(path: &Path, error: KdfError) -> KdfError {
-    match error {
-        KdfError::Io(e) => KdfError::Io(std::io::Error::new(
-            e.kind(),
-            format!("{}: {e}", path.display()),
-        )),
-        KdfError::InvalidFormat(e) => KdfError::InvalidFormat(format!("{}: {e}", path.display())),
-        KdfError::ShapeMismatch(e) => KdfError::ShapeMismatch(format!("{}: {e}", path.display())),
-        KdfError::Integrity(e) => KdfError::Integrity(format!("{}: {e}", path.display())),
-        KdfError::ResourceLimit(e) => KdfError::ResourceLimit(format!("{}: {e}", path.display())),
-        KdfError::Zip(_) | KdfError::Json(_) | KdfError::ScalarType { .. } => {
-            KdfError::InvalidFormat(format!("{}: {error}", path.display()))
-        }
-        other => other,
-    }
-}
-
 /// Which row of a SIFT index's image table is which image of a reconstruction,
 /// both ways.
 ///
