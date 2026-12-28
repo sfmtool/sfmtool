@@ -1415,3 +1415,14 @@ fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
     assert!(frames.state.panel_is_in_front(front));
     stays_away(&mut frames);
 }
+
+/// One frame of input for a 1600 by 900 window.
+fn frame_input() -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1600.0, 900.0),
+        )),
+        ..Default::default()
+    }
+}
