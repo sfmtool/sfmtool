@@ -884,7 +884,9 @@ and the passes, and on none of the steps above. Its own steps:
    its Python binding, on the bundle adjuster's arrays, with a random subset of
    images or rig frames from a seed, a spread one or a given one, the subset
    adjusted alone by the passes, the other images refined at the subset's σ,
-   the other points triangulated through each image's own intrinsics, and a
+   the images that refinement cannot fit carried by the subset's nearest and
+   refined again from there, the
+   other points triangulated through each image's own intrinsics, and a
    report of the subset, the passes, each other image's end and each point's
    ([image-subset-adjustment.md](../core/geometry/image-subset-adjustment.md)),
    measured from perturbed starts at several sizes and seeds against a full

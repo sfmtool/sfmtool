@@ -747,6 +747,11 @@ const ORDER_STATISTIC_ALLOWLIST: &[(&str, &str, &str)] = &[
         "a top-k cut: the best candidates that fit the room left under the cap",
     ),
     (
+        "sfmtool-core/src/geometry/bundle_adjust/image_subset/carry.rs",
+        "near.select_nth_unstable_by(CARRY_NEIGHBOURS, order)",
+        "a top-k cut: the nearest images an image is carried by",
+    ),
+    (
         "sfmtool-core/src/geometry/focal_vote.rs",
         "let rep = sorted[(sorted.len() - 1) / 2].0;",
         "`median_draw`, on MEDIAN_ALLOWLIST: which draw sits at the lower \
