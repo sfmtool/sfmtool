@@ -69,10 +69,15 @@ pub(crate) fn observation_xy(
         ));
     };
     let image = ImageRef::new(point.recon, index);
-    let Some(cached) = cache.get(&image).filter(|c| c.other_extraction.is_none()) else {
+    let feature = features[k];
+    // An entry of an earlier, shorter read says nothing of a feature past what
+    // that read asked for: the longer read failed.
+    let Some(cached) = cache
+        .get(&image)
+        .filter(|c| c.other_extraction.is_none() && (feature as usize) < c.read_count)
+    else {
         return Err(no_sift_features(cache, image, name));
     };
-    let feature = features[k];
     cached
         .positions_xy
         .get(feature as usize)
