@@ -1211,7 +1211,10 @@ point's sighting. The directions are of the track's patch and keypoints as they
 stand too. For the viewed track, which nothing changes, it is the stored term.
 
 **The picture** is 160 points square, with its scale beside it. It is a disc: the
-hemisphere of directions in front of the patch, seen along its normal.
+hemisphere of directions in front of the patch, seen along its normal. Each of
+the scale's three texts is on one line at every width of the panel: where the
+panel has no room for them beside the picture, the whole scale is below it, and
+is then no wider than the picture.
 
 - **Position.** The centre is the patch's normal, and the distance from it is the
   viewing angle, linearly, with rings at 30° and 60° and the rim at 90°. `+u`

@@ -13,6 +13,8 @@
 //! picture's geometry, pure, so that a test reads it without a window; the
 //! second half draws.
 
+use std::sync::Arc;
+
 use eframe::egui;
 use sfmtool_core::bench::{committed_view_direction_term, EditableTrack, Observation, Verdict};
 use sfmtool_core::reconstruction::{
@@ -486,10 +488,11 @@ impl DrawnDisc {
     }
 }
 
-/// Draw the picture of `view` with its scale beside it, the marks of the
-/// observations of `hovered`, an image, enlarged. `on_mark` is handed each
-/// mark's observation and response, for the caller to read its hover and its
-/// clicks as its row's.
+/// Draw the picture of `view` with its scale beside it, or below it where the
+/// panel has no room beside it for the scale's texts, each on one line. The
+/// marks of the observations of `hovered`, an image, are enlarged. `on_mark` is
+/// handed each mark's observation and response, for the caller to read its
+/// hover and its clicks as its row's.
 pub(super) fn show_picture(
     ui: &mut egui::Ui,
     recon: &SfmrReconstruction,
@@ -499,7 +502,12 @@ pub(super) fn show_picture(
     hovered: Option<usize>,
     mut on_mark: impl FnMut(&egui::Ui, usize, &egui::Response),
 ) {
-    ui.horizontal_top(|ui| {
+    let scale = Scale::of(ui, view, disc);
+    let beside = scale.as_ref().is_none_or(|scale| {
+        let needed = PICTURE_SIDE + ui.spacing().item_spacing.x + scale.width(ui);
+        needed <= ui.available_width()
+    });
+    let draw = |ui: &mut egui::Ui| {
         let (rect, picture) =
             ui.allocate_exact_size(egui::Vec2::splat(PICTURE_SIDE), egui::Sense::hover());
         picture.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, PICTURE_NAME));
@@ -540,8 +548,21 @@ pub(super) fn show_picture(
         for (mark, at, enlarged) in marks {
             paint_mark(ui.painter(), rect.center(), at, &mark, enlarged);
         }
-        show_scale(ui, view, disc);
-    });
+        if let Some(scale) = scale {
+            ui.vertical(|ui| {
+                if beside {
+                    // Level with the top of the disc.
+                    ui.add_space(PICTURE_SIDE / 2.0 - DISC_RADIUS);
+                }
+                scale.show(ui);
+            });
+        }
+    };
+    if beside {
+        ui.horizontal_top(draw);
+    } else {
+        ui.vertical(draw);
+    }
 }
 
 /// The disc in `rect`: its shade, or a plain fill for a track with no term,
@@ -639,18 +660,49 @@ fn paint_mark(
     }
 }
 
-/// The scale beside the disc: the ramp, from the largest shade down to its
-/// opposite, with what its ends and its middle stand for. A track with no
-/// term has none.
-fn show_scale(ui: &mut egui::Ui, view: &TermView, disc: &DrawnDisc) {
-    let Some((_, end)) = &disc.0 else {
-        return;
-    };
-    ui.vertical(|ui| {
-        ui.add_space(PICTURE_SIDE / 2.0 - DISC_RADIUS);
+/// The scale of the disc: the ramp, from the largest shade down to its
+/// opposite, with what its ends and its middle stand for, each laid out on one
+/// line whatever the panel's width.
+struct Scale([Arc<egui::Galley>; 3]);
+
+impl Scale {
+    /// The size of the ramp's bar, in points.
+    const BAR: egui::Vec2 = egui::vec2(10.0, 100.0);
+
+    /// The scale of `disc`, the disc of `view`: `None` for a track with no
+    /// term, which has none.
+    fn of(ui: &egui::Ui, view: &TermView, disc: &DrawnDisc) -> Option<Self> {
+        let (_, end) = disc.0.as_ref()?;
+        let zero = match view.mean {
+            Some(_) => "0, the mean of the views",
+            None => "0, the term's zero",
+        };
+        let texts = [
+            format!("{} stops", signed_stops(*end)),
+            zero.to_string(),
+            format!("{} stops", signed_stops(-end)),
+        ];
+        Some(Self(texts.map(|text| {
+            egui::WidgetText::from(text).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            )
+        })))
+    }
+
+    /// The width the scale takes in `ui`.
+    fn width(&self, ui: &egui::Ui) -> f32 {
+        let texts = self.0.iter().map(|text| text.size().x);
+        Self::BAR.x + ui.spacing().item_spacing.x + texts.fold(0.0, f32::max)
+    }
+
+    /// Draw the scale.
+    fn show(self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
-            let height = 100.0;
-            let (bar, _) = ui.allocate_exact_size(egui::vec2(10.0, height), egui::Sense::hover());
+            let height = Self::BAR.y;
+            let (bar, _) = ui.allocate_exact_size(Self::BAR, egui::Sense::hover());
             let steps = 40;
             for i in 0..steps {
                 let along = |i: usize| bar.top() + height * i as f32 / steps as f32;
@@ -663,17 +715,15 @@ fn show_scale(ui: &mut egui::Ui, view: &TermView, disc: &DrawnDisc) {
             ui.vertical(|ui| {
                 let row = ui.text_style_height(&egui::TextStyle::Body);
                 let between = (height - 3.0 * row) / 2.0 - 2.0 * ui.spacing().item_spacing.y;
-                ui.label(format!("{} stops", signed_stops(*end)));
+                let [largest, zero, smallest] = self.0;
+                ui.label(largest);
                 ui.add_space(between.max(0.0));
-                ui.label(match view.mean {
-                    Some(_) => "0, the mean of the views",
-                    None => "0, the term's zero",
-                });
+                ui.label(zero);
                 ui.add_space(between.max(0.0));
-                ui.label(format!("{} stops", signed_stops(-end)));
+                ui.label(smallest);
             });
         });
-    });
+    }
 }
 
 #[cfg(test)]

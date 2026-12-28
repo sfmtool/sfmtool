@@ -627,6 +627,53 @@ fn the_scale_names_a_mean_only_where_there_is_one() {
     assert!(!driven.driver.paints("mean"));
 }
 
+/// Each text of the scale is on one line at every width of the panel, clear of
+/// the picture and of the others, in both modes and with a mean or without. The
+/// scale is beside the picture where there is room and below it where there is
+/// not. No text goes past the panel's edge, or past the picture's in a panel
+/// narrower than the picture.
+#[test]
+fn the_scales_texts_are_whole_at_every_width() {
+    let (state, id) = viewing(termed(), point());
+    let recon = state.node(id).unwrap().recon();
+    let seen = recon.point_set.track_image_indices(point()).unwrap();
+    let none = with_images_not_calibrated(recon, &seen);
+    let (without_mean, _) = viewing(none, point());
+    for (state, zero) in [
+        (state, "0, the mean of the views"),
+        (on_the_bench(termed()).0, "0, the mean of the views"),
+        (without_mean, "0, the term's zero"),
+    ] {
+        let mut driven = Driven::open(&state);
+        let mut placed = Vec::new();
+        for width in [150.0, 177.0, 246.0, 330.0, 345.0, 1400.0] {
+            driven.driver.size.x = width;
+            driven.frame(&state, Vec::new());
+            driven.frame(&state, Vec::new());
+            let picture = driven.driver.the(Role::Image, PICTURE_NAME).rect;
+            let texts = driven.driver.widgets.iter().filter(|w| {
+                w.role == Role::Label && (w.name == zero || w.name.ends_with(" stops"))
+            });
+            let rects: Vec<_> = texts.map(|w| w.rect).collect();
+            assert_eq!(rects.len(), 3, "{rects:?} at {width}");
+            let edge = picture.right().max(width - 8.0);
+            let row = driven.driver.ctx.global_style().text_styles[&egui::TextStyle::Body].size;
+            for (k, rect) in rects.iter().enumerate() {
+                assert!(rect.height() < 2.0 * row, "{rect:?} at {width}");
+                assert!(rect.right() <= edge, "{rect:?} at {width}");
+                assert!(rect.top() >= picture.top(), "{rect:?} at {width}");
+                assert!(!rect.intersects(picture), "{rect:?} at {width}");
+                for other in &rects[..k] {
+                    assert!(!rect.intersects(*other), "{rect:?}, {other:?} at {width}");
+                }
+            }
+            placed.push(rects[0].left() > picture.right());
+        }
+        assert!(placed.is_sorted(), "below, then beside: {placed:?}");
+        assert!(!placed[0] && placed[placed.len() - 1], "{placed:?}");
+    }
+}
+
 /// The pointer on a mark reports its image as hovered, which highlights its
 /// row, and shows the image's name, the viewing angle and the prediction.
 #[test]
