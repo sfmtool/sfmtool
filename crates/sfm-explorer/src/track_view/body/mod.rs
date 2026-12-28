@@ -75,6 +75,7 @@ mod patch_surface;
 mod reference;
 mod surface_plot;
 mod table;
+mod term_picture;
 mod tile;
 mod zncc_hover;
 
@@ -446,28 +447,48 @@ pub(crate) struct TrackBody {
     /// [`TrackBody::lock`] is, off when the viewer starts, and kept while the
     /// box is greyed.
     colour_correction: bool,
+    /// Whether the *View Direction* box is ticked: with *Colour Correction* in
+    /// effect and the track having a view-direction term, each tile that box
+    /// draws in the reference photograph's colours is also brought to the
+    /// brightness the term predicts from the reference's direction
+    /// ([`term_picture::TermView::tile_gain`]). A tool setting as
+    /// [`TrackBody::colour_correction`] is: off when the viewer starts, and
+    /// kept while the box is greyed.
+    view_direction: bool,
+    /// Whether the line under the header shows the picture of the track's
+    /// view-direction term. Closed when the viewer starts, and kept for the
+    /// session and across tracks.
+    term_open: bool,
+    /// The view-direction term of the track drawn, with the node, the track
+    /// and the version serial it was read at; `None` inside for a cluster.
+    term: Option<((ReconId, HeldTrack, u64), Option<term_picture::TermView>)>,
+    /// The disc of the picture of [`TrackBody::term`], uploaded the first
+    /// time the picture is drawn and dropped with it.
+    term_disc: Option<term_picture::DrawnDisc>,
     /// Each row's tile in the reference photograph's colours, by observation
-    /// index, for the rows of calibrated images other than the reference's,
-    /// rendered the first time the row draws with *Colour Correction* in
-    /// effect. Kept and dropped with [`TrackBody::tiles`], and also whenever
-    /// the colour model or the reference they were mapped through is not the
-    /// one the node and the track hold ([`TrackBody::corrected_for`]). `None`
-    /// is cached as the tile's is.
-    corrected_tiles: HashMap<usize, Option<egui::TextureHandle>>,
+    /// index and whether *View Direction* was in effect, for the rows of
+    /// calibrated images other than the reference's, rendered the first time
+    /// the row draws so. Both pictures of a row are kept, so that a click on
+    /// *View Direction* partway through a frame draws no row with the other.
+    /// Kept and dropped with [`TrackBody::tiles`], and also whenever the colour
+    /// model, the reference or the view-direction term they were mapped
+    /// through is not the one the node and the track hold
+    /// ([`TrackBody::corrected_for`]). `None` is cached as the tile's is.
+    corrected_tiles: HashMap<(usize, bool), Option<egui::TextureHandle>>,
     /// The hover view of each row's tile in the reference photograph's
-    /// colours, by observation index, rendered the first time the pointer
-    /// rests on the tile and dropped with [`TrackBody::corrected_tiles`].
-    corrected_contexts: HashMap<usize, Option<tile::DrawnContext>>,
-    /// The colour model and the reference observation
+    /// colours, keyed as [`TrackBody::corrected_tiles`] is, rendered the first
+    /// time the pointer rests on the tile and dropped with [`TrackBody::corrected_tiles`].
+    corrected_contexts: HashMap<(usize, bool), Option<tile::DrawnContext>>,
+    /// The colour model, the reference observation and the view-direction term
     /// [`TrackBody::corrected_tiles`] and [`TrackBody::corrected_contexts`]
     /// were mapped through. The model is held rather than named by the
     /// version it came from, its records, vignetting curves and responses
     /// all compared, so a recalibration, a drop, an undo or a redo that
     /// changes any of them, a camera's response alone included, drops them
     /// and an edit that leaves the model as it was keeps them; a change of
-    /// the track's reference drops them too. `None` while neither holds a
-    /// picture.
-    corrected_for: Option<(ColourModel, Option<usize>)>,
+    /// the track's reference, or of the term a commit of it would write, drops
+    /// them too. `None` while neither holds a picture.
+    corrected_for: Option<(ColourModel, Option<usize>, Option<[f32; 3]>)>,
     /// The self-similarity surface plot of each observation, by observation
     /// index, with the surface and tolerance it was drawn from. Checked
     /// against the row's own reading every frame and redrawn when that
@@ -527,8 +548,10 @@ enum Picture {
     Context,
     Crop,
     CropContext,
-    CorrectedTile,
-    CorrectedContext,
+    /// In the reference photograph's colours, and whether *View Direction*
+    /// was in effect.
+    CorrectedTile(bool),
+    CorrectedContext(bool),
 }
 
 /// `render` of the photograph at `path`, run once every photograph tile it
@@ -615,6 +638,10 @@ impl TrackBody {
             cells: None,
             cell_marks: HashMap::new(),
             colour_correction: false,
+            view_direction: false,
+            term_open: false,
+            term: None,
+            term_disc: None,
             corrected_tiles: HashMap::new(),
             corrected_contexts: HashMap::new(),
             corrected_for: None,
@@ -705,6 +732,8 @@ impl TrackBody {
         self.corrected_tiles.clear();
         self.corrected_contexts.clear();
         self.corrected_for = None;
+        self.term = None;
+        self.term_disc = None;
         if self
             .showing
             .as_ref()
@@ -799,6 +828,7 @@ impl TrackBody {
                 .bench_evaluation(id, label)
                 .unwrap_or(Evaluation::Evaluating),
         );
+        self.reread_term_if_stale(node, track);
         self.recolour_if_stale(node.recon(), track);
         self.recell_if_stale(state.masked_plane_states.cells_for_track(id, label, track));
         self.recheck_commit_if_stale(label, track, node);
@@ -818,6 +848,7 @@ impl TrackBody {
         let point_id = origin.map(|index| crate::scene::point_id(node, index as usize));
         response.request_goto_point =
             show_header(ui, label, track, point_id.as_deref(), summary.as_ref());
+        self.show_term(ui, node, state, track, response);
         // The track's own patch at the left, under the title, and the stage's
         // line, the toolbar and the boxes beside it, so the table's separator
         // runs straight under the patch.
@@ -875,6 +906,7 @@ impl TrackBody {
             track,
             viewed.evaluation.clone(),
         );
+        self.reread_term_if_stale(node, track);
         self.recolour_if_stale(node.recon(), track);
         // A committed point has no cells: they are kept for a bench track.
         self.recell_if_stale(None);
@@ -897,6 +929,7 @@ impl TrackBody {
         // resolves now.
         let point_id = crate::scene::point_id(node, viewed.point as usize);
         response.request_goto_point = show_viewed_header(ui, &point_id, summary.as_ref());
+        self.show_term(ui, node, state, track, response);
         let on_bench = state.bench_item_from_point(PointRef::new(id, viewed.point as usize));
         let patch = self.ensure_track_patch(ui.ctx(), &viewed.label, track);
         ui.horizontal_top(|ui| {
@@ -1369,10 +1402,13 @@ impl TrackBody {
             let tile = self.ensure_tile(ctx, recon, track, observation, state);
             return (tile, TileColour::Reference);
         }
-        match row_correction(recon, track, observation, reference) {
+        match row_correction(recon, track, observation, reference, self.term_in_effect()) {
             Some(correction) => (
                 self.ensure_corrected_tile(ctx, recon, track, observation, state, &correction),
-                TileColour::Corrected,
+                match correction.light_gain {
+                    Some(_) => TileColour::CorrectedToReferenceDirection,
+                    None => TileColour::Corrected,
+                },
             ),
             None => (
                 self.ensure_tile(ctx, recon, track, observation, state),
@@ -1395,7 +1431,8 @@ impl TrackBody {
         state: &AppState,
         correction: &tile::Correction<'_>,
     ) -> Option<egui::TextureId> {
-        if let Some(cached) = self.corrected_tiles.get(&observation) {
+        let key = (observation, correction.light_gain.is_some());
+        if let Some(cached) = self.corrected_tiles.get(&key) {
             return cached.as_ref().map(|texture| texture.id());
         }
         let (image, path) = self.photograph(recon, track, observation)?;
@@ -1410,7 +1447,7 @@ impl TrackBody {
             &mut self.building,
             state,
             &path,
-            (observation, Picture::CorrectedTile),
+            (observation, Picture::CorrectedTile(key.1)),
             ctx,
             |src| {
                 let picture = tile::corrected_image(
@@ -1434,7 +1471,7 @@ impl TrackBody {
         let tile = self.unless_failed(observation, tile);
         let texture_id = tile.as_ref().map(|texture| texture.id());
         self.note_mapped_through(recon, track);
-        self.corrected_tiles.insert(observation, tile);
+        self.corrected_tiles.insert(key, tile);
         texture_id
     }
 
@@ -1452,7 +1489,8 @@ impl TrackBody {
         state: &AppState,
         correction: &tile::Correction<'_>,
     ) -> Option<&tile::DrawnContext> {
-        if !self.corrected_contexts.contains_key(&observation) {
+        let key = (observation, correction.light_gain.is_some());
+        if !self.corrected_contexts.contains_key(&key) {
             let (image, path) = self.photograph(recon, track, observation)?;
             let surface = self
                 .render_surface
@@ -1465,7 +1503,7 @@ impl TrackBody {
                 &mut self.building,
                 state,
                 &path,
-                (observation, Picture::CorrectedContext),
+                (observation, Picture::CorrectedContext(key.1)),
                 ctx,
                 |src| {
                     tile::corrected_context(
@@ -1490,11 +1528,9 @@ impl TrackBody {
                 )
             });
             self.note_mapped_through(recon, track);
-            self.corrected_contexts.insert(observation, drawn);
+            self.corrected_contexts.insert(key, drawn);
         }
-        self.corrected_contexts
-            .get(&observation)
-            .and_then(Option::as_ref)
+        self.corrected_contexts.get(&key).and_then(Option::as_ref)
     }
 
     /// Whether the hover view of a row's tile drawn as `colour` has been
@@ -1502,7 +1538,11 @@ impl TrackBody {
     /// whatever it held.
     fn context_asked(&self, observation: usize, colour: TileColour) -> bool {
         match colour {
-            TileColour::Corrected => self.corrected_contexts.contains_key(&observation),
+            TileColour::Corrected | TileColour::CorrectedToReferenceDirection => {
+                let through_term = colour == TileColour::CorrectedToReferenceDirection;
+                self.corrected_contexts
+                    .contains_key(&(observation, through_term))
+            }
             TileColour::AsRendered | TileColour::Reference | TileColour::NotCalibrated => {
                 self.contexts.contains_key(&observation)
             }
@@ -1523,12 +1563,118 @@ impl TrackBody {
         colour_correction_reference(recon, track).ok()
     }
 
+    /// The view-direction term the rows' tiles are drawn through while
+    /// *Colour Correction* is in effect: that of the track drawn, where *View
+    /// Direction* is ticked and it has one.
+    fn term_in_effect(&self) -> Option<&term_picture::TermView> {
+        let view = self.term_view().filter(|_| self.view_direction)?;
+        view.term.is_some().then_some(view)
+    }
+
+    /// The view-direction term of the track drawn, as last read, or `None` at
+    /// the cluster stage.
+    fn term_view(&self) -> Option<&term_picture::TermView> {
+        self.term.as_ref()?.1.as_ref()
+    }
+
+    /// Read the view-direction term of `track`, a track of `node`, again
+    /// where the track or the version is not the one it was last read at.
+    fn reread_term_if_stale(&mut self, node: &SceneNode, track: &Arc<EditableTrack>) {
+        let version = node.history.current_version().serial.as_u64();
+        let key = (node.id, HeldTrack::of(track), version);
+        if self.term.as_ref().map(|(of, _)| of) != Some(&key) {
+            let view = term_picture::TermView::of(node.edited(), track);
+            self.term = Some((key, view));
+            self.term_disc = None;
+        }
+    }
+
+    /// The line that states the track's view-direction term, under the
+    /// header, and the picture it opens. The line of a track whose patch is at
+    /// infinity or missing opens none, and a cluster has no line.
+    fn show_term(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: &SceneNode,
+        state: &AppState,
+        track: &EditableTrack,
+        response: &mut TrackBodyResponse,
+    ) {
+        let Some((_, Some(view))) = &self.term else {
+            return;
+        };
+        if !view.opens {
+            ui.add(egui::Label::new(&view.line).truncate());
+            return;
+        }
+        let (id, edited) = (node.id, self.mode() == Some(BodyMode::Edited));
+        let hovered = (state.hovered_image)
+            .filter(|image| image.recon == id)
+            .map(ImageRef::index);
+        let disc = &mut self.term_disc;
+        let header = egui::CollapsingHeader::new(&view.line)
+            .id_salt("view_direction_term")
+            .open(Some(self.term_open))
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .show_unindented(ui, |ui| {
+                let disc = disc.get_or_insert_with(|| term_picture::DrawnDisc::of(ui.ctx(), view));
+                term_picture::show_picture(
+                    ui,
+                    node.recon(),
+                    track,
+                    view,
+                    disc,
+                    hovered,
+                    |ui, observation, mark| {
+                        if mark.hovered() {
+                            let image = track.observations[observation].image;
+                            response.hovered_image = Some(image as usize);
+                        }
+                        // The mark stands for its row, and takes the row's
+                        // click and Ctrl-click (G12).
+                        let click = crate::click::Click::now(ui);
+                        table::take_row_clicks(
+                            mark,
+                            &track.observations[observation],
+                            observation,
+                            edited,
+                            click,
+                            RowClick::from(click),
+                            &[],
+                            response,
+                        );
+                    },
+                );
+            })
+            .header_response;
+        // The header cuts its text short without a tooltip, which a `Label`
+        // gives itself.
+        let text = egui::WidgetText::from(&view.line);
+        let whole = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        let room = header.rect.width() - ui.spacing().indent - ui.spacing().button_padding.x;
+        let header = if whole.size().x > room + 0.5 {
+            header.on_hover_text(&view.line)
+        } else {
+            header
+        };
+        if header.clicked() {
+            self.term_open = !self.term_open;
+        }
+    }
+
     /// Drop the tiles and hover views mapped into the reference photograph's
     /// colours when the colour model they were mapped through is not the one
-    /// `recon` holds, or the reference they were mapped to is not `track`'s
-    /// reference observation ([`crate::bench::reference_in_use`]), so a
-    /// recalibration, a drop, an undo, a redo or a change of reference shows
-    /// the model and the reference the node holds now on the frame it lands.
+    /// `recon` holds, the reference they were mapped to is not `track`'s
+    /// reference observation ([`crate::bench::reference_in_use`]), or the
+    /// view-direction term is not the one last read
+    /// ([`Self::reread_term_if_stale`]), so a recalibration, a drop, an undo,
+    /// a redo or a change of reference shows the model, the reference and the
+    /// term the node holds now on the frame it lands.
     ///
     /// Run on every frame before anything is drawn, whatever the box holds:
     /// a click ticks the box partway through a frame, after this has run, and
@@ -1546,37 +1692,45 @@ impl TrackBody {
             return;
         }
         let reference = crate::bench::reference_in_use(track);
-        if let Some((model, mapped_to)) = &self.corrected_for {
-            if model == recon.colour_model().model() && *mapped_to == reference {
+        let term = self.term_view().and_then(|view| view.term);
+        if let Some((model, mapped_to, mapped_by)) = &self.corrected_for {
+            if model == recon.colour_model().model()
+                && *mapped_to == reference
+                && *mapped_by == term
+            {
                 return;
             }
         }
         self.corrected_tiles.clear();
         self.corrected_contexts.clear();
         self.needs.retain(|(_, picture), _| {
-            !matches!(picture, Picture::CorrectedTile | Picture::CorrectedContext)
+            !matches!(
+                picture,
+                Picture::CorrectedTile(_) | Picture::CorrectedContext(_)
+            )
         });
         self.corrected_for = None;
     }
 
-    /// Record the colour model and the reference a picture about to be kept
-    /// was mapped through, `recon`'s and `track`'s, where no kept picture has
-    /// recorded them yet. Every kept picture was mapped on a frame whose
-    /// [`Self::recolour_if_stale`] left the kept ones current, through the
-    /// model `recon` holds and the reference `track` holds on that frame, so
-    /// they all share the one pair recorded.
+    /// Record the colour model, the reference and the view-direction term a
+    /// picture about to be kept was mapped through, `recon`'s and `track`'s,
+    /// where no kept picture has recorded them yet. Every kept picture was
+    /// mapped on a frame whose [`Self::recolour_if_stale`] left the kept ones
+    /// current, through the model `recon` holds and the reference and the term
+    /// `track` has on that frame, so they all share the ones recorded.
     fn note_mapped_through(&mut self, recon: &SfmrReconstruction, track: &EditableTrack) {
         if self.corrected_for.is_none() {
             self.corrected_for = Some((
                 recon.colour_model().model().clone(),
                 crate::bench::reference_in_use(track),
+                self.term_view().and_then(|view| view.term),
             ));
         }
     }
 
     /// The header's left column: the track's own patch ([`show_track_patch`])
-    /// and the *Colour Correction* box under it, as the *Visibility* box
-    /// stands under the patch surface beside it.
+    /// and the *Colour Correction* and *View Direction* boxes under it, as the
+    /// *Visibility* box stands under the patch surface beside it.
     fn show_patch_column(
         &mut self,
         ui: &mut egui::Ui,
@@ -1590,6 +1744,7 @@ impl TrackBody {
             ui.spacing_mut().item_spacing.y = 2.0;
             show_track_patch(ui, patch, track.stage_kind(), mode, kind);
             self.show_colour_correction(ui, recon, track);
+            self.show_view_direction(ui, recon, track);
         });
     }
 
@@ -1663,6 +1818,42 @@ impl TrackBody {
                 checkbox.on_hover_text(COLOUR_CORRECTION_HOVER);
             }
         }
+    }
+
+    /// The *View Direction* box, under *Colour Correction*: ticked, each tile
+    /// that box draws in the reference photograph's colours is also brought to
+    /// the brightness the track's view-direction term predicts from the
+    /// reference's direction. Greyed, with why, while *Colour Correction* is
+    /// clear or greyed and for a track with no term, keeping what it holds.
+    fn show_view_direction(
+        &mut self,
+        ui: &mut egui::Ui,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+    ) {
+        let refusal = self.view_direction_refusal(recon, track);
+        let checkbox = ui.add_enabled(
+            refusal.is_none(),
+            egui::Checkbox::new(&mut self.view_direction, VIEW_DIRECTION_LABEL),
+        );
+        match refusal {
+            Some(why) => checkbox.on_disabled_hover_text(why),
+            None => checkbox.on_hover_text(VIEW_DIRECTION_HOVER),
+        };
+    }
+
+    /// Why the *View Direction* box has nothing to draw for `track` in
+    /// `recon`, or `None` where it has.
+    fn view_direction_refusal(
+        &self,
+        recon: &SfmrReconstruction,
+        track: &EditableTrack,
+    ) -> Option<&'static str> {
+        if self.correction_reference(recon, track).is_none() {
+            return Some(VIEW_DIRECTION_WITHOUT_CORRECTION);
+        }
+        let has_term = self.term_view().is_some_and(|view| view.term.is_some());
+        (!has_term).then_some(VIEW_DIRECTION_NO_TERM)
     }
 
     /// One row's image and the path its photograph is read from, or `None`
@@ -1855,7 +2046,12 @@ impl TrackBody {
                         ui.painter().rect_filled(
                             egui::Rect::from_x_y_ranges(x0..=x1, bar.y_range()),
                             0.0,
-                            crate::colormap::ramp(t, 0.0, 1.0, &crate::colormap::HEIGHT_COLORMAP),
+                            crate::colormap::ramp(
+                                t,
+                                0.0,
+                                1.0,
+                                &crate::colormap::DIVERGING_COLORMAP,
+                            ),
                         );
                     }
                     ui.label(format!("\u{b1}{scale:.2}"));
@@ -2122,12 +2318,9 @@ impl TrackBody {
             if matches!(self.contexts.get(&observation), Some(None)) {
                 self.contexts.remove(&observation);
             }
-            if matches!(self.corrected_tiles.get(&observation), Some(None)) {
-                self.corrected_tiles.remove(&observation);
-            }
-            if matches!(self.corrected_contexts.get(&observation), Some(None)) {
-                self.corrected_contexts.remove(&observation);
-            }
+            (self.corrected_tiles).retain(|&(of, _), tile| of != observation || tile.is_some());
+            (self.corrected_contexts)
+                .retain(|&(of, _), context| of != observation || context.is_some());
             self.read_failures.remove(&observation);
         }
         let key = (label.to_string(), HeldTrack::of(track));
@@ -2978,6 +3171,28 @@ const COLOUR_CORRECTION_REFERENCE_NOT_CALIBRATED: &str = "The image of the refer
     the row the track's patch is rendered from, is not calibrated in the colour model, so it \
     has no colour record and there are no reference colours to draw the rows in.";
 
+/// The label of the box that brings the tiles *Colour Correction* maps to the
+/// brightness the view-direction term predicts from the reference's direction.
+pub(super) const VIEW_DIRECTION_LABEL: &str = "View Direction";
+
+/// The *View Direction* box's hover text.
+const VIEW_DIRECTION_HOVER: &str = "Draw each tile that Colour Correction draws in the \
+    reference photograph's colours at the brightness the point's view-direction term predicts \
+    from the reference photograph's direction, so that where the term is right each tile \
+    matches the track's patch although it was seen from another direction. The tile's light \
+    is multiplied by the term from the reference's direction over the term from its own. Only \
+    the drawing changes: every reading, bar and verdict is taken on the tiles as rendered";
+
+/// Why *View Direction* is greyed while *Colour Correction* is not in effect.
+const VIEW_DIRECTION_WITHOUT_CORRECTION: &str = "View Direction changes the tiles that Colour \
+    Correction draws in the reference photograph's colours. Tick Colour Correction, where it \
+    can be ticked, first.";
+
+/// Why *View Direction* is greyed for a track with no view-direction term.
+const VIEW_DIRECTION_NO_TERM: &str = "This track has no view-direction term, which says how \
+    the brightness of its patch changes with the direction it is seen from. The View \
+    direction line above says why where it is known.";
+
 /// The word over the tile of a row whose image is not calibrated, with
 /// *Colour Correction* in effect.
 pub(super) const NOT_CALIBRATED_MARK: &str = "not calibrated";
@@ -3013,16 +3228,24 @@ fn colour_correction_refusal(
 }
 
 /// What one row is drawn through with *Colour Correction* in effect: the
-/// colour record of its photograph and `reference`, or `None` where the row's
-/// image is not calibrated ([`tile::colour_record`]).
+/// colour record of its photograph, `reference`, and what `term`, the
+/// view-direction term in effect, multiplies its light by
+/// ([`term_picture::TermView::tile_gain`]); or `None` where the row's image is
+/// not calibrated ([`tile::colour_record`]).
 fn row_correction<'a>(
     recon: &SfmrReconstruction,
     track: &EditableTrack,
     observation: usize,
     reference: tile::ReferenceColour<'a>,
+    term: Option<&term_picture::TermView>,
 ) -> Option<tile::Correction<'a>> {
     let record = tile::colour_record(recon, track.observations.get(observation)?.image)?;
-    Some(tile::Correction { record, reference })
+    let light_gain = term.and_then(|term| term.tile_gain(observation, reference.observation));
+    Some(tile::Correction {
+        record,
+        reference,
+        light_gain,
+    })
 }
 
 /// How a row's tile is coloured as the *Patch* cell draws it.
@@ -3033,6 +3256,10 @@ pub(crate) enum TileColour {
     /// In the reference photograph's colours, through the row's photograph's
     /// colour record and the reference's.
     Corrected,
+    /// As [`Self::Corrected`], and brought to the brightness the track's
+    /// view-direction term predicts from the reference's direction: *View
+    /// Direction* is in effect too.
+    CorrectedToReferenceDirection,
     /// As rendered, being the reference's own row: *Colour Correction* is in
     /// effect, and the row's photograph is the reference photograph.
     Reference,
@@ -3051,6 +3278,12 @@ impl TileColour {
                 "\u{2022} Colour: in the reference photograph's colours, through this \
                  photograph's colour record and the reference's, so that where the colour \
                  model is right it matches the track's patch",
+            ),
+            Self::CorrectedToReferenceDirection => Some(
+                "\u{2022} Colour: in the reference photograph's colours, through this \
+                 photograph's colour record and the reference's, and at the brightness the \
+                 point's view-direction term predicts from the reference's direction, so that \
+                 where the colour model is right it matches the track's patch",
             ),
             Self::Reference => Some(
                 "\u{2022} Colour: as rendered, since this is the reference photograph, the \

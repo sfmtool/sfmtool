@@ -97,7 +97,7 @@ pub use cluster_patches::{
     build_cluster_patches, BuildClusterPatchesError, BuiltClusterPatches, ClusterPatchesKey,
     FoundClusterPatches, CLUSTER_PATCHES_DIR_NAME, CLUSTER_PATCHES_KEY_OPTION,
 };
-pub use commit::{commit, CommitError, CommitReport};
+pub use commit::{commit, committed_view_direction_term, CommitError, CommitReport};
 pub use evaluate::{
     bitmap_target, evaluate, evaluate_preconditions, evaluate_rendering_bitmap, open_localizer,
     score_bitmap, stored_patch_resolution, EvaluateError, EvaluateOptions, EvaluateReport,

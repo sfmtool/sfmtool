@@ -75,8 +75,10 @@
 //! photograph's colour record where the reference view reads the same texel
 //! ([`ReferenceColour`]) by core's `PhotographColourRecord::from_common_linear`,
 //! which encodes it through the response of the reference photograph's
-//! camera, and rounded and clamped to `0 ..= 255`. No reading is taken on
-//! it.
+//! camera, and rounded and clamped to `0 ..= 255`. With *View Direction*
+//! ticked too, the light between the two steps is multiplied by what the
+//! track's view-direction term says of the row's direction and the
+//! reference's ([`Correction::light_gain`]). No reading is taken on it.
 
 use std::borrow::Cow;
 
@@ -425,10 +427,15 @@ impl ReferenceColour<'_> {
 
 /// What a track-stage row of a calibrated image is drawn through with
 /// *Colour Correction* in effect: the colour record of the row's own
-/// photograph ([`colour_record`]) and the reference photograph.
+/// photograph ([`colour_record`]), the reference photograph, and what the
+/// light is multiplied by in between.
 pub(super) struct Correction<'a> {
     pub(super) record: PhotographColourRecord,
     pub(super) reference: ReferenceColour<'a>,
+    /// With *View Direction* in effect, what the track's view-direction term
+    /// multiplies the row's light in the common colour space by
+    /// (`super::term_picture::TermView::tile_gain`); `None` without it.
+    pub(super) light_gain: Option<f32>,
 }
 
 /// The picture [`image()`] draws for one track-stage row, in the reference
@@ -476,6 +483,7 @@ pub(super) fn corrected_image(
         &positions,
         &correction.record,
         reference.record(),
+        correction.light_gain,
         &reference_positions,
         patch_frame,
     )))
@@ -486,8 +494,10 @@ pub(super) fn corrected_image(
 /// photograph's colours: mapped into the common colour space through
 /// `record`, the colour record of that photograph, by core's
 /// `tile_in_common_colour`, which decodes it through the response of that
-/// photograph's camera, then taken out of it through `reference`, the
-/// reference photograph's colour record, at `reference_positions[k]`
+/// photograph's camera, multiplied there, in linear light, by `light_gain`
+/// where there is one ([`Correction::light_gain`]), then taken out of that
+/// space through `reference`, the reference photograph's colour record, at
+/// `reference_positions[k]`
 /// ([`ReferenceColour::positions`]) by
 /// [`PhotographColourRecord::from_common_linear`], which encodes it through
 /// the response of the reference photograph's camera, and rounded and
@@ -505,6 +515,7 @@ pub(super) fn in_reference_colour(
     positions: &[Option<[f32; 2]>],
     record: &PhotographColourRecord,
     reference: &PhotographColourRecord,
+    light_gain: Option<f32>,
     reference_positions: &[[f32; 2]],
     patch_frame: &OrientedPatch,
 ) -> egui::ColorImage {
@@ -532,13 +543,14 @@ pub(super) fn in_reference_colour(
     };
     let common = tile_in_common_colour(&tile, positions, record)
         .expect("a square three-channel tile with one position per texel");
+    let gain = light_gain.unwrap_or(1.0);
     let pixels = (picture.pixels().iter().enumerate())
         .map(|(k, &pixel)| {
             if !common.valid[k] {
                 return pixel;
             }
             let (row, col) = (k / w, k % w);
-            let linear = [0, 1, 2].map(|c| common.linear_rgb[[row, col, c]]);
+            let linear = [0, 1, 2].map(|c| gain * common.linear_rgb[[row, col, c]]);
             let stored = reference.from_common_linear(linear, reference_positions[k]);
             let [r, g, b] = stored.map(|v| v.round().clamp(0.0, 255.0) as u8);
             egui::Color32::from_rgb(r, g, b)
@@ -706,6 +718,7 @@ fn context_through(
                     &positions,
                     &correction.record,
                     reference.record(),
+                    correction.light_gain,
                     &reference_positions,
                     &wide,
                 );
@@ -744,6 +757,7 @@ fn context_through(
                         &positions,
                         &correction.record,
                         reference.record(),
+                        correction.light_gain,
                         &reference_positions,
                         &tile_patch_frame,
                     );

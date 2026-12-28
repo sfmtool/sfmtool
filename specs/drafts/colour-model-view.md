@@ -6,9 +6,11 @@ in [gui/colour-model-panel.md](../gui/colour-model-panel.md), and the size and
 the range of a point's view-direction term, as two Track Table columns and in
 `get_point`, in
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms)
-and [gui/track-table.md](../gui/track-table.md), and the 3D view's *View
+and [gui/track-table.md](../gui/track-table.md), the 3D view's *View
 Direction* box in
-[gui/patch-rendering.md](../gui/patch-rendering.md#view-direction). Nothing
+[gui/patch-rendering.md](../gui/patch-rendering.md#view-direction), and Track
+View's *View Direction* box and picture of the term in
+[gui/track-view.md](../gui/track-view.md#view-direction). Nothing
 proposed here is built. The colour model, its calibration and its storage are,
 and so are the *Colour Correction* boxes of Track View and of the 3D view's HUD.
 
@@ -36,7 +38,7 @@ Model panel, with a histogram of the sizes of the points' terms. A person cannot
 see in which directions a point's term brightens it, or how one view of a point
 compares with what the model predicts for it.
 
-This draft proposes one more section for that panel and three additions to
+This draft proposes one more section for that panel and two additions to
 Track View for the point it shows.
 
 ## What is stored and what has to be computed
@@ -180,52 +182,16 @@ number of views. For a track being edited, the level and the medians are taken
 over its `in` rows at their keypoints as they stand, and an `out` row is
 compared with those.
 
-**Tiles through the model.** The *Colour Correction* box already switches the
-tiles between the photographs' colours and the reference photograph's colours
-through the model
-([track-view.md](../gui/track-view.md#colour-correction)). It does not apply the
-view-direction term. This draft proposes a second box beside it, *View
-Direction*, live while the first is ticked and the point has a term, that also
-multiplies each tile's light by `2^(b · (d_ref − d_j))`, which brings it to the
-brightness the term predicts from the reference's direction. Where the model is
-right for the point, every tile then matches the track's patch. Like *Colour
-Correction*, it changes what is drawn and nothing else.
-
-**The picture of the term.** Under the header, above the toolbar, a line `View
-direction: 0.41 stops, 0.28 over the views` opens a picture 160 points square,
-with its scale beside it. The line is closed when the viewer starts, and its
-state is kept for the session. The picture is a disc: the hemisphere of
-directions in front of the patch, seen along its normal.
-
-- **Position.** The centre is the patch's normal. The distance from the centre
-  is the viewing angle, with rings at 30° and 60° and the rim at 90°. `+u`
-  points right and `+v` up, as in the track's patch picture and its tiles, so a
-  photograph taken from the right of the patch is marked on the right.
-- **Shade.** The colour at a direction `d` is `b · d` less its mean over the
-  point's calibrated views, in stops: the predicted change from what the views
-  show on average. It is on a diverging ramp whose ends are equal and opposite,
-  with the scale printed. Outside the convex hull of the marks the shade is
-  drawn at reduced strength, since the model says nothing of directions the
-  point was not photographed from.
-- **Marks.** One per view at its direction `d_j`, filled in the same ramp by
-  what the view shows, `b · d_j` plus its level residual, less the same mean.
-  A mark the colour of the disc around it agrees with the prediction; one that
-  stands out does not; and a view far from all the others is seen to be. A view
-  of an image that is not calibrated is an empty circle, and a view from behind
-  the patch is a triangle on the rim.
-- **Hover and click.** A mark stands for its view's row. Hovering it sets
-  `hovered_image`, highlights the row and shows the image's name, the viewing
-  angle, the prediction and the residual. Hovering a row, or the image in
-  another panel, highlights the mark. A click does what a click on the row
-  does (G8), and in Edited mode the modifier clicks follow G12.
-- **A point with no term** has the line `View direction: no term`, followed by
-  the reason where the stored data give it: fewer views than the calibration
-  asks for, a point at infinity, no patch normal, or no calibrated image. The
-  picture still opens, with the marks on a disc of no shade. It is absent for a
-  point at infinity or with no patch frame, and at the cluster stage.
-- **While editing**, the term is the one a commit would write: the stored
-  coefficients carried into the patch frame as it stands, by
-  `carry_view_direction_term`, and no term after a change that drops it.
+**The marks of the picture.** Track View draws the point's term as a picture,
+with a mark for each view, and its *View Direction* box draws the tiles through
+the term
+([track-view.md § The picture of the view-direction term](../gui/track-view.md#the-picture-of-the-view-direction-term)).
+Every mark of a calibrated image is filled in one plain colour there. This
+draft proposes that the residual fill it: a mark is filled in the disc's ramp by
+what the view shows, `b · d_j` plus its level residual, less the same mean. A
+mark the colour of the disc around it agrees with the prediction; one that
+stands out does not; and a view far from all the others is seen to be. Its hover
+text states the residual after the prediction.
 
 ## The 3D view
 
@@ -304,9 +270,8 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
 | `find_points` | The residual's column. A query that names it while the cache has none is refused with a sentence naming `get_colour_residuals` |
 
-Each bin, mark and box is a named widget, so `get_widgets` lists it and `click`
-presses it. The two Track View settings are read and set that way, as *Colour
-Correction* is.
+Each bin and mark is a named widget, so `get_widgets` lists it and `click`
+presses it.
 
 ## Decisions
 
@@ -360,7 +325,7 @@ Each step is a pull request that is useful without the ones after it.
 4. The 3D view's *View Direction* box, with its HUD control and its
    `patch_view_direction` field. Built.
 5. The picture of the term in Track View, its marks filled in one plain colour,
-   and the *View Direction* box.
+   and the *View Direction* box. Built.
 6. The core residual function and its binding, the *Colour* column in Track
    View, and the marks filled by what each view shows.
 7. The operation over the whole reconstruction, its cache, the Residuals

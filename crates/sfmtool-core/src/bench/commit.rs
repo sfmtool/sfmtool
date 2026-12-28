@@ -17,7 +17,7 @@ use crate::reconstruction::data::Point3D;
 use crate::reconstruction::edited::{
     EditError, EditedReconstruction, PointMap, PointRecord, RecordObservation,
 };
-use crate::reconstruction::PatchFrameEdit;
+use crate::reconstruction::{carry_view_direction_term, PatchFrameEdit};
 
 use super::track::{EditableTrack, Provenance, StageKind, TrackPayload};
 
@@ -260,33 +260,17 @@ pub fn commit(
     track: &EditableTrack,
 ) -> Result<(EditedReconstruction, CommitReport), CommitError> {
     let record = point_record(edited, track)?;
-    let kept = track.in_observations();
     let observation_count = record.observations.len();
 
     // ---- The edit ----
-    let origin = track
-        .origin
-        .map(|o| o.point)
-        .filter(|&p| edited.point(p).is_some());
+    let origin = live_origin(edited, track);
 
     // ---- The points the kept observations were pulled from ----
     //
     // Read before the write, because what is still live here is what the write
     // would absorb -- and a commit with something left to absorb is a change
     // whatever the origin's own record says.
-    let mut absorbed: Vec<u32> = kept
-        .iter()
-        .filter_map(|&i| match track.observations[i].provenance {
-            Provenance::Point { point } => Some(point),
-            _ => None,
-        })
-        .filter(|point| Some(*point) != origin)
-        .collect();
-    absorbed.sort_unstable();
-    absorbed.dedup();
-    // A point another version already deleted is nothing to absorb, and a
-    // commit is not the place to complain about it.
-    absorbed.retain(|&point| edited.point(point).is_some());
+    let absorbed = absorbed_points(edited, track, origin);
 
     // ---- The commit that changes nothing ----
     //
@@ -318,10 +302,7 @@ pub fn commit(
     let mut next = edited.clone();
     let (point, written) = match origin {
         Some(replaced) => {
-            // A track that absorbs other points is a merge, and no one of the
-            // points' view-direction terms is that of the merged patch.
-            let edit = absorbed.is_empty().then_some(PatchFrameEdit::Compared);
-            let point = next.replace_point_by(replaced, record, edit)?;
+            let point = next.replace_point_by(replaced, record, term_edit(&absorbed))?;
             (point, PointMap::Replaced(vec![(replaced, point)]))
         }
         None => {
@@ -354,6 +335,78 @@ pub fn commit(
             observation_count,
         },
     ))
+}
+
+/// The point `track` was read from, where `edited` still holds it: the one a
+/// commit replaces.
+fn live_origin(edited: &EditedReconstruction, track: &EditableTrack) -> Option<u32> {
+    let origin = track.origin.map(|o| o.point);
+    origin.filter(|&p| edited.point(p).is_some())
+}
+
+/// The points, other than `origin`, that a commit of `track` absorbs:
+/// those its `in` observations were pulled from, ascending and each once.
+///
+/// A point another version already deleted is nothing to absorb, and a commit
+/// is not the place to complain about it.
+fn absorbed_points(
+    edited: &EditedReconstruction,
+    track: &EditableTrack,
+    origin: Option<u32>,
+) -> Vec<u32> {
+    let mut absorbed: Vec<u32> = (track.in_observations().iter())
+        .filter_map(|&i| match track.observations[i].provenance {
+            Provenance::Point { point } => Some(point),
+            _ => None,
+        })
+        .filter(|&point| Some(point) != origin && edited.point(point).is_some())
+        .collect();
+    absorbed.sort_unstable();
+    absorbed.dedup();
+    absorbed
+}
+
+/// How the patch a commit writes came from the point it replaces, for that
+/// point's view-direction term: a track that absorbs other points is a merge,
+/// and no one of the points' terms is that of the merged patch.
+fn term_edit(absorbed: &[u32]) -> Option<PatchFrameEdit> {
+    absorbed.is_empty().then_some(PatchFrameEdit::Compared)
+}
+
+/// The view-direction term the point [`commit`] writes for `track` into
+/// `edited` has: that of the point the track was read from, carried into the
+/// track's patch frame as it stands ([`carry_view_direction_term`]).
+///
+/// `None` where the commit leaves the point with no term: the track's point
+/// has none or is gone, the patch changed size, the track absorbs another
+/// point, or it has no patch frame. It asks nothing else of the track, so a
+/// track [`commit`] refuses for want of a bitmap or a second observation
+/// still has the term of its patch.
+///
+/// ```no_run
+/// # use sfmtool_core::bench::{committed_view_direction_term, EditableTrack};
+/// # use sfmtool_core::reconstruction::view_direction_term_size_stops;
+/// # use sfmtool_core::EditedReconstruction;
+/// # fn run(edited: &EditedReconstruction, track: &EditableTrack) {
+/// if let Some(term) = committed_view_direction_term(edited, track) {
+///     println!("{:.2} stops", view_direction_term_size_stops(term));
+/// }
+/// # }
+/// ```
+pub fn committed_view_direction_term(
+    edited: &EditedReconstruction,
+    track: &EditableTrack,
+) -> Option<[f32; 3]> {
+    let index = live_origin(edited, track)?;
+    let origin = edited.point(index)?;
+    let term = origin.view_direction_term()?;
+    let edit = term_edit(&absorbed_points(edited, track, Some(index)))?;
+    carry_view_direction_term(
+        Some(term),
+        &origin.stored_patch_frame()?,
+        &super::patch_surface::stored_frame(track.track()?)?,
+        edit,
+    )
 }
 
 /// The [`PointRecord`] [`commit`] writes for `track` into `edited`, built and
