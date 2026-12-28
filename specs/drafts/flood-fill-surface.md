@@ -646,8 +646,8 @@ sheet. Three things follow for the test:
   nothing measured: the survey's largest turn is at its own rule's bound of
   30°, and no file marks a crease with the turn across it.
   [geometric-annotations.md](geometric-annotations.md) proposes a way to
-  mark a crease in the photographs, which would say where one is and not
-  the turn across it.
+  mark an edge in the photographs, which would say where one is, and
+  neither that it is a crease nor the turn across it.
 - **A reading taken on a flat sheet sets no bar for a curved one.** By
   geometry the turn goes with the patch width against the surface's radius
   of curvature, so one surface gives different turns at different patch

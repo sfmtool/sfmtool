@@ -4,24 +4,27 @@
 are stored in a section of their own beside `measurements/`, not as a kind of
 measurement, and that section is made to hold several kinds of geometric
 annotation, the edge first and a corner later
-(§ "[Where it is stored](#1-where-it-is-stored-and-what-it-is-called)"); and an
-edge has at least two types that are kept distinct, one where the photograph
-shows both of the surfaces that meet at the edge, and one where a surface ends
-and a different surface is seen behind it
-(§ "[The type of an edge](#2-the-type-of-an-edge)"). Proposed and not decided:
-every name here, the section's and the types' included. Open: whether a
-surface that ends with nothing behind it, and a mark that says an apparent
-edge is only texture, are further types; whether an edge lies in one image or
-has an image per vertex; how a file says where there is no edge; what reads
-the edges in the first version; the editing steps and the viewer's part; and
-the format version the change takes. See each numbered section. Also
-decided by the maintainer: a vertex's image and pixel are read as a 3D
-position by the same rule as a measurement endpoint's, and that one rule is
-made more liberal, for endpoints and vertices alike. The direction on what
-more liberal means stands, its details all open: the rule looks at the
-nearest keypoints in the image and extends their square or surface by a few
-texels (§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). The file
-still stores pixels only.
+(§ "[Where it is stored](#1-where-it-is-stored-and-what-it-is-called)"); in
+the first version an edge is marked by its polyline and nothing more, with no
+type stored; and the count of the edges is named `annotation_edge_count`. The
+maintainer said earlier that two kinds of edge should be distinguished, one
+where the photograph shows both of the surfaces that meet at the edge, and one
+where a surface ends and a different surface is seen behind it. That is kept
+as the reason a type may be added later, and the type is a possible future
+addition
+(§ "[An edge is its polyline, with no type](#2-an-edge-is-its-polyline-with-no-type)").
+Proposed and not decided: every other name here, the section's included.
+Open: whether an edge lies in one image or has an image per vertex; how a
+file says where there is no edge; what reads the edges in the first version;
+the editing steps and the viewer's part; and the format version the change
+takes. See each numbered section. Also decided by the maintainer: a vertex's
+image and pixel are read as a 3D position by the same rule as a measurement
+endpoint's, and that one rule is made more liberal, for endpoints and
+vertices alike. The direction on what more liberal means stands, its details
+all open: the rule looks at the nearest keypoints in the image and extends
+their square or surface by a few texels
+(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). The file still
+stores pixels only.
 
 New. It would add a section to
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) and a third kind
@@ -41,9 +44,9 @@ A reconstruction can store distance measurements: lengths between two
 ([formats/sfmr-file-format.md § 10 "Measurements"](../formats/sfmr-file-format.md#10-measurements-optional-version-17)).
 This draft proposes that it can also store **edges drawn in its photographs**.
 An edge is a polyline whose vertices are pixels of an image, stored as a
-measurement's endpoints are, with a type that says what kind of edge the
-person saw there. A person draws it by eye in a photograph, where a surface
-has a crease or where a surface ends.
+measurement's endpoints are. A person draws it by eye in a photograph, where
+a surface has a crease or where a surface ends. The file does not say which
+of the two an edge is (§ 2).
 
 The maintainer's question that started it: "I wonder if crease/edge data works
 similar to measurements? Could we store it in the sfmr file in a similar
@@ -87,9 +90,10 @@ have nothing stated to be checked against:
   (§ "[The four tests](flood-fill-surface.md#the-four-tests)"). Its open
   questions on the continuity test and on a roll against a crease wait on
   such examples (§ "[Open questions](flood-fill-surface.md#open-questions)").
-  An edge with a type, drawn in the photographs, is such a mark. It says
-  where the edge is in a photograph and which kind it is; it does not state
-  the turn across a crease.
+  An edge drawn in the photographs is part of such a mark. It says where
+  the edge is in a photograph. It does not say which kind the edge is, since
+  the first version stores no type (§ 2), and it does not state the turn
+  across a crease.
 
 This draft covers storing the marks, editing them and reading them back. It
 designs no step that uses them (§ "[Not in this draft](#not-in-this-draft)").
@@ -174,7 +178,7 @@ Something where we'll put multiple geometric annotations like edge, corner,
 etc." The alternative, a kind under `measurements/` beside `distance/`, was
 not chosen. An annotation states no quantity: a measurement is "a real-world
 quantity tied to places in the photographs", and an edge says only where
-something is and what it is.
+something is.
 
 **Proposed, not decided: the names.** The section is `annotations/`, with one
 subdirectory per kind as `measurements/` has, and the first kind is `edge`,
@@ -182,8 +186,21 @@ under `annotations/edge/`. A corner would be `annotations/corner/`. The names
 of the code follow the rule the glossary gives for the measurements
 ([GLOSSARY.md § "Measurements"](../GLOSSARY.md#measurements)): the section's
 names are the section's and each kind is named by what it marks, so
-`AnnotationsData` with one `Option` field per kind, `EdgeAnnotationsData` for
-the edge kind's columns, and a count per kind, `edge_annotation_count`.
+`AnnotationsData` with one `Option` field per kind and `EdgeAnnotationsData`
+for the edge kind's columns.
+
+**Decided: a kind's count is `annotation_<kind>_count`**, so the edge kind's
+is `annotation_edge_count`. The draft first proposed `edge_annotation_count`,
+in the order of the measurements' `distance_measurement_count`. The
+maintainer: "The name edge_annotation_count should probably be
+annotation_edge_count? Otherwise it sounds like it's the number of
+annotations in an edge". The two sections' counts are then built in
+different orders, `<kind>_measurement_count` and `annotation_<kind>_count`.
+This draft renames nothing in the measurements. The total number of
+vertices keeps the proposed name `edge_vertex_count`, which is a key of the
+kind's own metadata only; whether it follows the same order is part of the
+names still to choose.
+
 *Annotation* has one other use in the tree: the MCP tool catalog's
 *annotations* of a tool ([GLOSSARY.md](../GLOSSARY.md), "tool catalog"). The
 two do not meet in one type or one wire field today, but a tool that lists a
@@ -198,7 +215,7 @@ measurement kind does and shares one vertex form:
 
 - its own `annotations/<kind>/metadata.json.zst`, present if and only if the
   kind has at least one row;
-- its count as `<kind>_annotation_count`, at the top level of
+- its count as `annotation_<kind>_count`, at the top level of
   `metadata.json.zst` and in the kind's own metadata, present if and only if
   the kind is;
 - `labels.json.zst`, a JSON array of one string per row, under the rule the
@@ -208,10 +225,7 @@ measurement kind does and shares one vertex form:
   `float32`, in the pixel convention of `tracks/keypoints_xy`, finite and
   inside `[0, width) × [0, height)` of the image's camera. This is a
   measurement endpoint's form and its validity rule, so one check in the
-  format crate and one in core can serve both;
-- where a kind has a type, a `uint8` code per row into a legend in the kind's
-  metadata, written canonically and read through the file's legend, as
-  `unit_names` is.
+  format crate and one in core can serve both.
 
 A corner, by these rules, is one vertex per row: `image_indexes.{N}.uint32`,
 a pixel column of shape `(N, 2)`, and the labels. It is named here only to
@@ -227,7 +241,6 @@ it, with `N` the number of edges and `V` the total number of vertices:
 annotations/
 └── edge/
     ├── metadata.json.zst
-    ├── types.{N}.uint8.zst              # code per edge, indexing edge_type_names
     ├── image_indexes.{N}.uint32.zst     # the image each edge is drawn in
     ├── vertex_counts.{N}.uint32.zst     # vertices per edge
     ├── vertices_xy.{V}.2.float32.zst    # every edge's vertices, edge by edge, in drawing order
@@ -236,9 +249,8 @@ annotations/
 
 ```json
 {
-  "edge_annotation_count": 2,
-  "edge_vertex_count": 9,
-  "edge_type_names": ["crease", "depth_edge"]
+  "annotation_edge_count": 2,
+  "edge_vertex_count": 9
 }
 ```
 
@@ -308,12 +320,22 @@ Two rules are left open because they depend on the editing steps (§ 6):
 - **Every writer that builds a reconstruction** has to carry the section
   (§ 7).
 
-## 2. The type of an edge
+## 2. An edge is its polyline, with no type
 
-**Decided:** two types, kept distinct, and told apart by what the photograph
-shows. The maintainer: "We'll want to distinguish between an edge where we
-see both surfaces that connect, and an edge that's a cliff, where behind it
-is a different surface".
+**Decided: the first version stores no type.** An earlier version of this
+draft gave each edge a type, stored as a code per edge. The maintainer:
+"Let's remove the
+' ├── types.{N}.uint8.zst              # code per edge, indexing edge_type_names'
+for now, noting it as a possible future addition. For now let's keep it
+simpler and mark an edge with its polyline, without further specificity".
+
+So a stored edge is its image, its vertices and its label (§ 1). It says that
+a person saw an edge along that polyline in that photograph. It does not say
+what kind of edge it is. The label is free text and can say more, but no
+reader may rely on it.
+
+This draft still uses two words for the two cases a person draws an edge at.
+They are words for the scene, and the file records neither:
 
 - **A crease.** The photograph shows both of the surfaces that meet at the
   edge, and they are connected along it: a wall meeting the floor, a fold.
@@ -321,56 +343,93 @@ is a different surface".
   beside it is a different surface, behind it: a table's rim against the
   floor, a chair leg against a carpet.
 
-**Proposed, not decided: the stored names** `"crease"` and `"depth_edge"`, in
-the legend `edge_type_names`, canonical codes `0` and `1`. Neither word is a
-glossary entry. Both are the words the standing specs and the code already
-use for these two cases: Fill Surface Gaps refuses a pair of patches as
-`crease` or as `depth_edge`
+**An edge is a statement about its own photograph.** A crease is a line on
+the object: every photograph that sees it shows the same line of the
+surface. A cliff is where a surface stops being seen from one camera. Where
+the surface ends at a sharp rim, that is again one line on the object. On a
+rounded object it is not: the outline seen from each photograph is a
+different curve on the object, the places where that camera's rays graze the
+surface. The file does not say which of these an edge is, so nothing may
+carry an edge into another view through the reconstruction's geometry and
+treat the result as a mark a person made. A step that wants an edge in
+another photograph needs one drawn there.
+
+### A possible future addition: the type of an edge
+
+Nothing in this subsection is part of the first version. It keeps what a
+later reader needs if a type is added.
+
+**Why a type may come.** The maintainer, before the decision above: "We'll
+want to distinguish between an edge where we see both surfaces that connect,
+and an edge that's a cliff, where behind it is a different surface". The two
+cases are the crease and the cliff above.
+
+**Where it would be stored.** As the first proposal had it: an entry
+`annotations/edge/types.{N}.uint8.zst`, a code per edge into a legend
+`edge_type_names` in the kind's metadata, written canonically and read
+through the file's legend, as the measurements' `unit_names` is.
+
+**The candidate names** are `"crease"` and `"depth_edge"`, with canonical
+codes `0` and `1`. Neither word is a glossary entry. Both are words the
+standing specs and the code use for these two cases: Fill Surface Gaps
+refuses a pair of patches as `crease` or as `depth_edge`
 ([core/bench/fill-surface-gaps.md § "Sites"](../core/bench/fill-surface-gaps.md#sites)),
 and *crease* is the word of the masked-plane normal and the flood-fill
 draft. *Cliff*, the maintainer's word, appears in the tree only for a jump
 in a sorted list of descriptor distances
 ([core/features/track-cluster-matching.md](../core/features/track-cluster-matching.md)).
-`"cliff"` is shorter and is the word the decision was made in; `"depth_edge"`
-reads the same in the file as in the Fill Surface Gaps report. The
-maintainer chooses. The type is stored as units are: a code per row, the
-legend in the kind's metadata, and a new type later is a new legend name,
-which changes the format version.
+`"cliff"` is shorter and is the maintainer's word; `"depth_edge"` reads the
+same in the file as in the Fill Surface Gaps report.
 
-**A cliff is true only in the photograph it was drawn in.** A crease is a
-line on the object: every photograph that sees it shows the same line of the
-surface. A cliff is where a surface stops being seen from one camera. Where
-the surface ends at a sharp rim, that is again one line on the object. On a
-rounded object it is not: the outline seen from each photograph is a
-different curve on the object, the places where that camera's rays graze the
-surface. What follows:
+**What adding it later costs.** It adds one entry and one metadata key and
+changes no entry the first version writes, so the polylines of an older
+file read as they are. It still changes the format version: a new entry
+does, and so does each later legend name
+([format-versions.md § "When a format's version changes"](../formats/format-versions.md#when-a-formats-version-changes)).
+A file written before the addition holds edges with no type, so the
+addition has to say what such an edge is: the entry optional, or a legend
+name for an edge whose type is not stated. The editable item would gain the
+type and a step that sets it, and Image Detail could tell the types apart
+by colour or line style (§ 6).
 
-- an edge is a statement about its own photograph, and nothing may carry a
-  cliff into another view through the reconstruction's geometry and treat
-  the result as a mark a person made. A step that wants a cliff in another
-  photograph needs one drawn there;
-- the file does not say whether a cliff is a sharp rim or a rounded
-  outline. Whether a further type, or a flag, should say so is open;
-- the two sides of a cliff are not alike: one is the near surface, which
-  ends, and the other is the far one, which goes on behind it. The polyline
-  as stored does not say which side is which. A convention on the drawing
-  order (the near surface on the left of the direction of drawing, say), or
-  a stored side, would. Open; a reader that compares the cells on the two
-  sides of a cliff needs it.
+**Questions that come with a type**, none of which the first version has
+to answer:
 
-**Open: further types.**
-
+- **Which side of a cliff is the near surface.** The two sides are not
+  alike: one is the near surface, which ends, and the other is the far one,
+  which goes on behind it. The polyline as stored does not say which side is
+  which. A convention on the drawing order (the near surface on the left of
+  the direction of drawing, say), or a stored side, would. A reader that
+  compares the cells on the two sides of a cliff needs it.
+- **A sharp rim or a rounded outline.** Whether a further type, or a flag,
+  says which a cliff is.
 - **The end of a surface with nothing behind it**: the top of a wall against
-  the sky, the edge of what was photographed. It differs from a cliff in
-  that no second surface is there to be reconstructed. Whether it is a type
-  of its own or a cliff whose far side is unknown is open.
+  the sky, the edge of what was photographed. No second surface is there to
+  be reconstructed. Whether it is a type of its own or a cliff whose far
+  side is unknown.
 - **Only texture.** A mark that says "this looks like an edge and is not
   one": the border of a rug on a floor, a painted line, a shadow's edge.
   [flood-fill-surface.md](flood-fill-surface.md#a-roll-against-a-crease)
-  gives the rug's border as a change of texture on one plane. It is the one
-  type that states the absence of a geometric edge, so it is also part of
-  the answer to § 4. Whether it belongs among an edge's types, or is a
-  different kind of annotation because it marks no edge, is open.
+  gives the rug's border as a change of texture on one plane. It states the
+  absence of a geometric edge, so it is also part of the answer to § 4.
+  Whether it belongs among an edge's types, or is a different kind of
+  annotation because it marks no edge.
+- **Whether a type chooses among the candidates of a vertex's position.**
+  The rule of § 8 reads a pixel and returns its candidates. A type would
+  change no position and add no candidate; it could choose among them where
+  one pixel has candidates on two surfaces. At a crease, squares on each
+  side can each be extended to the vertex, and the two answers need not
+  agree: a reader could take the nearer side's, report both with the
+  distance between them, or take the place nearest the vertex's ray on the
+  line where the two extended planes meet, which is not a candidate of the
+  rule. At a cliff a reader would take only candidates of the near surface.
+  The front layer taken over all the candidates, extended ones included,
+  gives it without a stored side, and fails where the near surface has no
+  observation near the vertex in this image, since the far surface's
+  candidates are then the front layer. With a stored side the reader takes
+  only candidates whose keypoints lie on that side of the polyline. Whether
+  depth alone is enough, and whether a type should do more than choose
+  among the rule's candidates, would be open then.
 
 ## 3. One image for a whole edge, or an image per vertex
 
@@ -384,18 +443,18 @@ either way.
 | Storing | `image_indexes.{N}`, one per edge | `vertex_image_indexes.{V}`, one per vertex |
 | Reading against an image | the edge is a curve in that image, as stored | a reader first splits the polyline into its runs of one image |
 | A long edge seen whole in no photograph | several edges, one per photograph, with nothing that says they are the same edge | one edge |
-| A cliff | fits: a cliff is true in one photograph | allows a cliff with vertices in several photographs, which § 2 says has no meaning on a rounded object |
+| An edge at a cliff | fits: on a rounded object such an edge is true in one photograph only (§ 2) | allows such an edge with vertices in several photographs, which § 2 says has no meaning on a rounded object |
 | Deleting an image | the edge is dropped, by the rule a measurement follows | by that rule the edge is dropped whole; clearing only its vertices in that image would be a second rule |
 
 **Recommended: one image per edge.** Each use named under "What sfmtool wants
 it for" reads an edge as a curve in one photograph, the only place a person
-can draw a segment is in one photograph, and a cliff on a rounded object has
-no meaning across photographs (§ 2). The cost is the fourth row: the same
-crease marked in three photographs is three edges. A way to say that edges in
-different photographs are the same edge of the scene is left out of this
-draft; a shared label is the informal way until one is needed. In memory a
-vertex can still be an image and a pixel, the endpoint's form, with the rule
-that an edge's vertices name one image.
+can draw a segment is in one photograph, and an edge at a cliff on a rounded
+object has no meaning across photographs (§ 2). The cost is the fourth row:
+the same crease marked in three photographs is three edges. A way to say that
+edges in different photographs are the same edge of the scene is left out of
+this draft; a shared label is the informal way until one is needed. In memory
+a vertex can still be an image and a pixel, the endpoint's form, with the
+rule that an edge's vertices name one image.
 
 **Lifting a vertex to a 3D position is ambiguous at a cliff.** The endpoint
 rule resolves a pixel through the squares of the observations that hold it,
@@ -409,8 +468,9 @@ vertex by vertex. A crease does not have this problem in depth, since both
 surfaces are at the same place there, though the two squares differ in
 normal. The file therefore stores pixels only. A vertex's 3D position is a
 reading taken against the reconstruction as it stands, by the endpoint
-rule, which § 8 proposes to make more liberal; an edge's type only chooses
-among the candidates that rule returns
+rule, which § 8 proposes to make more liberal. No type is stored, so
+nothing chooses among the candidates that rule returns: a vertex's reading
+is the rule's answer with its candidates
 (§ "[A vertex's 3D position](#8-a-vertexs-3d-position)").
 
 ## 4. Saying where there is no edge
@@ -423,17 +483,18 @@ person looked over.
 
 | Option | What is stored | What a reader may conclude |
 |---|---|---|
-| **A reviewed area** | a closed outline in one image, as a further kind of annotation or a type of edge, inside which every edge of the stored types has been drawn | inside the outline, a place with no edge has none; outside it, nothing |
+| **A reviewed area** | a closed outline in one image, as a further kind of annotation, inside which every edge has been drawn | inside the outline, a place with no edge has none; outside it, nothing |
 | **A flag per image** | one boolean per image: every edge in this photograph has been drawn | the same, for the whole photograph. Marking a whole photograph is much more work than marking the part around one surface, so the flag would rarely be set truthfully |
-| **Only-texture marks** (§ 2) | a polyline of that type | along that polyline there is no geometric edge. Says nothing about the rest of the photograph |
-| **Nothing, in the first version** | the edges only | where an edge is drawn, there is one of that type. A reader can check that a step stops at, or does not round, the drawn edges; it cannot count wrong detections |
+| **Only-texture marks** | a polyline of a type that says so, which needs the type the first version leaves out (§ 2) | along that polyline there is no geometric edge. Says nothing about the rest of the photograph |
+| **Nothing, in the first version** | the edges only | where an edge is drawn, there is one. A reader can check that a step stops at, or does not round, the drawn edges; it cannot count wrong detections |
 
 **Recommended: nothing in the first version**, with the reviewed area as the
 form to add when a check needs to count wrong detections. A reviewed area is
 a second kind under the same section and needs no change to the edge kind,
 so leaving it out costs nothing later, and what it has to promise (every
-edge of which types, down to what size) is better decided against a real
-check. The only-texture mark is decided with § 2's types.
+edge, down to what size) is better decided against a real check. The
+only-texture mark waits on a type, which § 2 leaves as a possible future
+addition.
 
 ## 5. What reads the edges
 
@@ -481,8 +542,8 @@ onto the bench as an item, changed by steps, and written back by a commit
 
 **In core**, an editable annotation beside the editable track and the
 editable measurement, holding only what the file stores: an origin (a kind
-and a row at a version), the label, and for an edge its type, its image and
-its vertices. The steps, each from one item to the next with nothing else
+and a row at a version), the label, and for an edge its image and its
+vertices. The steps, each from one item to the next with nothing else
 changed, as the measurement's are:
 
 - start an edge from one pixel of an image, as `start_measurement` starts a
@@ -490,7 +551,6 @@ changed, as the measurement's are:
 - add a vertex at the end, or between two vertices;
 - set a vertex's pixel;
 - remove a vertex;
-- set the type;
 - set the label;
 - commit: replace the origin's row or append, writing nothing where the row
   already holds the item, with the preconditions as a function of their own
@@ -513,22 +573,23 @@ a measurement's is `measurement N`.
   items.
 - **Image Detail** is where an edge is drawn and edited, since it is the
   panel that shows a photograph and already draws measurement marks as
-  handles there. A stored edge is drawn as its polyline, its type told by
-  colour or line style. On the focused item the vertices are handles: a drag
-  sets a vertex's pixel, and a gesture adds a vertex at the pointer and
-  removes one. Which gestures, by the interaction rules
+  handles there. A stored edge is drawn as its polyline. On the focused
+  item the vertices are handles: a drag sets a vertex's pixel, and a gesture
+  adds a vertex at the pointer and removes one. Which gestures, by the
+  interaction rules
   ([gui/interaction-rules.md](../gui/interaction-rules.md)), is open.
 - **The 3D view** could draw an edge through its vertices' positions, which
   the endpoint rule gives (§ 8). A vertex on an edge is typically at the
   border of the squares around it or just past it, where the rule as it
   stands refuses, so an edge would be drawn there once the rule is changed
-  as § 8 proposes, each vertex marked where it is extrapolated; whether a
-  cliff also needs the choice of side is open (§ 2, § 8).
+  as § 8 proposes, each vertex marked where it is extrapolated. Where a
+  vertex has candidates on two surfaces the position drawn is the rule's
+  own pick (§ 8).
 - **Whether an edge needs a panel of its own.** Measurement View shows a
   measurement's endpoints, how each resolves, and the reconstruction's
-  reading of the length. An edge has a type, a label and a list of pixels,
-  and no reading. The type and label could be set from the Scene tree row's
-  menu and Image Detail alone. Open.
+  reading of the length. An edge has a label and a list of pixels, and no
+  reading. The label could be set from the Scene tree row's menu, and the
+  vertices are edited in Image Detail, with no panel. Open.
 - **Whether a step is committed as it is made**, as Measurement View's
   Auto-Commit does for a measurement. Drawing a polyline is many steps, and
   one version per vertex makes a long undo list; a commit only on request
@@ -697,9 +758,9 @@ by the same test, and its answer stays a direction.
 
 The steps are stated for one surface. At a cliff a far surface's square can
 hold the pixel where the near surface's square ends just short of it (§ 3),
-and step 2 would then answer with the far surface. "An edge's type and the
-one rule" below says what a reader of an edge does there, and what is open
-for the rule's own pick.
+and step 2 would then answer with the far surface. "What a vertex reads,
+with no type stored" below says what a reader of an edge gets there, and
+what is open for the rule's own pick.
 
 #### What the change means for measurements
 
@@ -736,7 +797,7 @@ seen.
 **A pixel that resolves today** resolves the same under step 2, so a stored
 measurement whose two endpoints resolve today keeps its reading. That is no
 longer so if the rule's pick changes where a far square holds the pixel
-("An edge's type and the one rule" below, open).
+("What a vertex reads, with no type stored" below, open).
 
 **What a distance's value does.** The stated distance is the file's and does
 not change. The reconstruction's reading of the length, `scene_distance`, is
@@ -868,63 +929,37 @@ No recommendation: which is closest to the surface past its edge is a
 question for a measurement on patches whose surface is known beyond their
 square, and none is stated in the repository.
 
-#### An edge's type and the one rule
+#### What a vertex reads, with no type stored
 
 The rule reads a pixel and knows nothing of edges: it gives the position
 from the nearest square or surface, and it returns every candidate with the
 one it picked, as it does today so that a person can see which other
-squares held the pixel. An edge's type changes no position and adds no
-candidate. It only chooses, for a vertex on an edge, among the candidates
-the rule returned for the vertex's pixel, where one pixel has candidates on
-two surfaces. A measurement reads the rule's own pick.
+squares held the pixel. An edge stores no type (§ 2), so nothing chooses
+among those candidates for a vertex. A vertex's reading is what a
+measurement endpoint's is at the same pixel: the rule's own pick, with the
+candidates beside it where there are several.
 
-For that, the rule has to return the extended candidates at such a pixel:
-proposed, every observation in the image whose square or surface, extended
-by the limit, the pixel's ray meets, each with its position, its depth and
-how far it was extended, beside any square that holds the pixel. The cost of
-that list beside a square that holds the pixel is open: today a pixel in one
-square is answered with no ranking and no stored reading read.
+Where one pixel has candidates on two surfaces, the reading therefore
+shows them and decides nothing the rule did not decide. At a crease,
+squares on each side can each be extended to the vertex, and the two
+answers need not agree: each is a plane or surface extrapolated, and the
+two meet on a line only if both are right. At a cliff the candidates of the
+far surface may lie as close in the photograph as those of the near one,
+and one of them may hold the pixel where no near square does. What a type
+could choose there is kept with the type (§ 2).
 
-*At a crease* both connected surfaces are seen, squares on each side can
-each be extended to the vertex, and the two answers need not agree: each is
-a plane or surface extrapolated, and the two meet on a line only if both
-are right. The options for a reader of the edge:
-
-- the answer of the nearer side in the chosen measure, which is the rule's
-  own pick and changes side as a vertex moves across the line;
-- both answers reported, one per side, with the distance between them,
-  which is itself a reading of how well the two patches agree at the edge;
-- the place on the line where the two extended planes meet that is nearest
-  the vertex's ray, which is the crease the two patches imply. It is not on
-  the pixel's ray in general, it is not a candidate of the rule, and it
-  needs the two sides told apart, which the stored polyline does not do.
-
-Recommended: report both where both sides have a candidate, and leave the
-choice of one position to the reader until a use needs one. That chooses
-nothing silently and keeps the disagreement visible.
-
-*At a cliff* the vertex is on the border of the near surface, the one that
-ends. A reader of the edge would take only candidates of that surface, and
-not the far surface's, though they may lie as close in the photograph, and
-though one of them may hold the pixel where no near square does. To know
-which is which it has what the rule gives each candidate today: its `depth`
-along the pixel's ray, and the front layer, the candidates within
-`layer_depth_factor` times the nearest candidate's patch half-size of the
-nearest depth
-([core/reconstruction/measurement-endpoint.md § "Occlusion at an edge"](../core/reconstruction/measurement-endpoint.md#occlusion-at-an-edge)).
-For an extended square the depth is that of the ray's meeting with the
-extended plane. Taking the front layer among all the candidates, extended
-ones included, gives the near surface without knowing which side of the
-polyline it is on. It fails where the near surface has no observation near
-the vertex in this image, since the far surface's candidates are then the
-front layer. The question of § 2, whether a cliff says which side is the
-near surface, bears on this: with a stored side the reader takes only
-candidates whose keypoints lie on that side of the polyline, and can report
-that there is none. Whether depth alone is enough is open.
+**Open: whether the rule returns the extended candidates beside a square
+that holds the pixel.** Proposed: every observation in the image whose
+square or surface, extended by the limit, the pixel's ray meets, each with
+its position, its depth and how far it was extended, beside any square that
+holds the pixel. It has two uses with no type: a reader of a vertex on an
+edge sees the candidates of both surfaces, and the second option for the
+rule's pick below needs them. Its cost is open: today a pixel in one square
+is answered with no ranking and no stored reading read.
 
 **Open: the rule's own pick where a far square holds the pixel.** A
-measurement endpoint placed on a rim meets the cliff's case with no type to
-consult. Two options:
+measurement endpoint placed on a rim, and a vertex of an edge at a cliff,
+meet this case. Two options:
 
 - *A square that holds the pixel answers*, as step 2 states. Every reading
   that exists today is unchanged. At a rim the endpoint resolves to the far
@@ -936,10 +971,6 @@ consult. Two options:
   near one, so some readings that exist today would change, and a pixel in
   one square would no longer be answered without looking at the squares
   around it.
-
-Whether an edge's type should do more than choose among the rule's
-candidates is open with it: under the second option a cliff's reader and the
-rule's pick agree, and under the first they differ at such a pixel.
 
 **Not chosen: a second rule for vertices.** The alternative was to leave
 the endpoint rule as it is, with an endpoint outside every square still
@@ -957,7 +988,8 @@ and in addition: how far past the border it went, in the unit of the limit,
 `0` inside a square, with `(s, t)` outside `[−1, 1]` where it is extended; and
 whether a measured surface was continued and by which rule. A refusal for a
 pixel past the limit names the nearest observation and its distance past the
-border. A crease's two answers are two of the candidates.
+border. Where a pixel has an answer on each of two surfaces, as at a
+crease, the two are two of the candidates.
 
 **Names.** None is proposed. The limit would be a field of
 `MeasurementEndpointOptions`, and the new parts of a candidate and of the
@@ -969,7 +1001,7 @@ for a measurement's endpoint; whether they keep those names once an
 annotation's vertex is read by them is part of the naming.
 
 **What reads a vertex's position.** The 3D view could draw an edge through
-its vertices' positions (§ 6), and a reader could set a crease's two answers
+its vertices' positions (§ 6), and a reader could set a vertex's candidates
 beside each other. Nothing in this draft uses the positions inside a step
 (§ "[Not in this draft](#not-in-this-draft)").
 
@@ -997,6 +1029,8 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 ## Not in this draft
 
+- **A type for an edge.** The first version stores the polyline only; the
+  type is a possible future addition (§ 2).
 - **Detecting edges automatically**, in a photograph or from the patches.
 - **A stored 3D curve.** § 8 reads each vertex's position against the
   reconstruction as it stands, by the endpoint rule; nothing of it is
@@ -1017,34 +1051,29 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 ## Open questions
 
-1. The names: `annotations/`, `edge`, `edge_annotation_count`,
-   `edge_vertex_count`, `edge_type_names`, the types' names (`"depth_edge"`
-   or `"cliff"`), and the names of the code.
-2. Further types: the end of a surface with nothing behind it; only
-   texture, as a type or as another kind.
-3. Whether a cliff says which side is the near surface, and whether it says
-   a sharp rim from a rounded outline.
-4. One image per edge (recommended) or an image per vertex.
-5. The least number of vertices a stored edge has, and whether a polyline
+1. The names: `annotations/`, `edge`, `edge_vertex_count` and the names of
+   the code. `annotation_edge_count` is decided (§ 1).
+2. One image per edge (recommended) or an image per vertex.
+3. The least number of vertices a stored edge has, and whether a polyline
    may be closed.
-6. Whether and how a file says where there is no edge (recommended: not in
+4. Whether and how a file says where there is no edge (recommended: not in
    the first version).
-7. The format version: 22, or version 21 in place under the rule for a
+5. The format version: 22, or version 21 in place under the rule for a
    version no release wrote.
-8. What `sfm inspect` prints, and whether the measurements get a line too.
-9. The editing: shared code with the editable measurement, the default
+6. What `sfm inspect` prints, and whether the measurements get a line too.
+7. The editing: shared code with the editable measurement, the default
    label, the gestures in Image Detail, a panel or none, commit on request
    or with each step, and the tools.
-10. `sfm merge`'s rule for the same edge in two inputs, and the commands
-    that write new images.
-11. The endpoint rule made more liberal (§ 8), in the rule itself: how far
-    a square or a surface is extended and in what unit, and the default;
-    what *nearest* is measured in and whether one observation answers; how
-    a measured surface is continued past its included texels; whether a
-    texel the observation does not see stays a miss; whether the extended
-    candidates are returned beside a square that holds the pixel, and at
-    what cost; what the rule reports; and its names.
-12. What the change means for measurements (§ 8): the rule's own pick where
+8. `sfm merge`'s rule for the same edge in two inputs, and the commands
+   that write new images.
+9. The endpoint rule made more liberal (§ 8), in the rule itself: how far
+   a square or a surface is extended and in what unit, and the default;
+   what *nearest* is measured in and whether one observation answers; how
+   a measured surface is continued past its included texels; whether a
+   texel the observation does not see stays a miss; whether the extended
+   candidates are returned beside a square that holds the pixel, and at
+   what cost; what the rule reports; and its names.
+10. What the change means for measurements (§ 8): the rule's own pick where
     a far square holds the pixel and a near one reaches it only extended,
     which decides whether any reading that exists today changes; whether
     the measurement scale takes a measurement with an extrapolated endpoint,
@@ -1052,7 +1081,6 @@ beside each other. Nothing in this draft uses the positions inside a step
     takes extrapolated answers; whether an extrapolated endpoint offers
     views in other images; and whether and where a measurement says that an
     endpoint was extrapolated.
-13. An edge's type and the one rule (§ 8): what a crease's vertex returns
-    where the two sides disagree, how a cliff's near surface is known and
-    whether depth alone is enough, and whether a type should do more than
-    choose among the rule's candidates.
+
+A type for an edge, and the questions that come with one, are under
+§ "[A possible future addition: the type of an edge](#a-possible-future-addition-the-type-of-an-edge)".
