@@ -878,9 +878,11 @@ such a query scrolls the table sideways by the least that shows the column's
 heading, both its boxes and its values whole and clear of the pinned columns,
 and not at all where they are so already. In a panel too narrow for the pinned
 columns and that column side by side, its right end shows, where the values
-are. It happens once for each click of the control, so a sideways scroll made
-afterwards stands. A heading clicked, a box edited or a column ticked in the
-table itself, and `set_track_table_query`, scroll nothing sideways.
+are. Where no point passes the query, there are no rows to scroll, and the
+request is dropped. It happens at most once for each click of the control, so a
+sideways scroll made afterwards stands. A heading clicked, a box edited or a
+column ticked in the table itself, and `set_track_table_query`, scroll nothing
+sideways.
 
 ## Computing the columns
 

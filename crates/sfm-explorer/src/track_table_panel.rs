@@ -1928,16 +1928,16 @@ impl RowsView<'_> {
     }
 
     /// Draw the visible rows, scrolling row `scroll_to` into view, and column
-    /// [`Self::into_view`] from the next frame on. With no row to scroll to and a row
-    /// height other than the last frame's (`last_scroll`, the height and
-    /// offset it was drawn at), the offset is scaled to the new height, so the
-    /// same rows stay at the top. A click and a hover go into `asked`. The
+    /// [`Self::into_view`] from the next frame on. With no row to scroll to
+    /// and a row height other than the last frame's (`last_scroll`, the height
+    /// and offset it was drawn at), the offset is scaled to the new height, so
+    /// the same rows stay at the top. A click and a hover go into `asked`. The
     /// pinned cells are drawn at the viewport's left edge rather than the
-    /// rows', so they stay there while the rest scrolls sideways. The pictures of the drawn rows come from
-    /// `pictures`, which makes the ones it lacks for rows that are up to
-    /// date. `motion` says whether the rows drawn have stopped changing; until
-    /// they have, a crop asks for no photograph and no pick, and a repaint is
-    /// asked for the moment they will count as stopped.
+    /// rows', so they stay there while the rest scrolls sideways. The pictures
+    /// of the drawn rows come from `pictures`, which makes the ones it lacks
+    /// for rows that are up to date. `motion` says whether the rows drawn have
+    /// stopped changing; until they have, a crop asks for no photograph and no
+    /// pick, and a repaint is asked for the moment they will count as stopped.
     fn show(
         &self,
         ui: &mut egui::Ui,
