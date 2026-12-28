@@ -213,7 +213,7 @@ fn the_default_label_skips_the_labels_stored_edges_hold() {
     assert_eq!(default_edge_label(&Bench::new(), &value), "edge 2");
     // A measurement on the bench labelled `edge 2` is no annotation, so it
     // does not take the label.
-    let (bench, _) = start_measurement(
+    let (bench, measurement) = start_measurement(
         &Bench::new(),
         &value,
         MeasurementEndpoint {
@@ -222,6 +222,14 @@ fn the_default_label_skips_the_labels_stored_edges_hold() {
         },
     )
     .unwrap();
+    let labelled = set_measurement_label(bench.measurement(&measurement).unwrap(), "edge 2");
+    let bench = bench
+        .replace(
+            &measurement,
+            BenchItem::Measurement(Arc::new(labelled.unwrap())),
+        )
+        .unwrap();
+    assert_eq!(bench.measurement(&measurement).unwrap().label, "edge 2");
     assert_eq!(default_edge_label(&bench, &value), "edge 2");
 }
 
@@ -932,7 +940,7 @@ fn a_commit_with_no_row_appends_one_and_materializes() {
     assert_eq!(stored_edges(&second.value).len(), 2);
 
     // Materializing writes the value's own annotations and their count, and
-    // leaves the measurements and the points as they were.
+    // leaves the number of points as it was.
     let (plain, _) = second.value.materialize();
     assert_eq!(plain.image_set.annotations, *second.value.annotations());
     assert_eq!(plain.metadata.annotation_edge_count, Some(2));

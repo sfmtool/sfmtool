@@ -2857,7 +2857,8 @@ can carry the edges.
      kind of item is `annotation`, and its labels are `edge #2` and `edge
      from IMG_0042@142,198`.
 
-   Not proposed by the draft, and this step's own choices:
+   Points the step did not wait on. Each is this step's own choice, except
+   where the entry names the section of this draft it follows:
 
    - *Where a vertex is added.* § 6 says "at the end, or between two
      vertices", so no step adds one before the first; reversing, adding at
@@ -2868,8 +2869,8 @@ can carry the edges.
      then set with the place. § 6 says only that such a move leaves the
      tangent as it is, which it does when none is given.
    - *How the item holds a tangent*: as the `float32` unit vector the file
-     will hold, where a pixel stays `float64` until the commit, as a
-     measurement endpoint's does.
+     will hold, as § 6 proposes. A pixel stays `float64` until the commit,
+     as a measurement endpoint's does.
    - *Where the polyline doubles back.* § 6 says the function offers no
      bisector where `a + b` is "zero or close to it" and gives no figure.
      Built: no bisector where the two segments turn by more than 150°, the
@@ -2891,8 +2892,8 @@ can carry the edges.
      write, so a value it returns is never one a save refuses.
    - *Python.* The direct delete has no binding, as the measurement's has
      none, and neither have `Bench::delete_image` and
-     `Bench::renumber_images`; an item's vertices read as `(image, (x, y), (tx, ty), (left,
-     right))`, and the offer as a dict.
+     `Bench::renumber_images`; an item's vertices read as
+     `(image, (x, y), (tx, ty), (left, right))`, and the offer as a dict.
 4. **The edge on the viewer's bench, with its MCP tools.** The Scene tree's
    group of stored annotations and of annotation items, the selection, the
    item in the node's history with its row map, the viewer's image delete
