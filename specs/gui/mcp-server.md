@@ -3749,7 +3749,12 @@ frames, the same `egui::Event`s `egui_winit` makes from a real mouse:
 2. The pointer moves to the point, and one frame is drawn. egui resolves a
    press against the widget rectangles of the frame before it, and the 3D
    viewport's pick read-back also needs a frame over the point, so a press
-   without this frame would miss.
+   without this frame would miss. With `widget`, a widget that this frame no
+   longer draws under the pointer has moved since the frame it was aimed in,
+   as the title below a folding section does for about a tenth of a second.
+   This step then runs again, aimed at the widget's centre in the frame just
+   drawn, until the pointer is on the widget, at most 60 times
+   (`input::MAX_FOLLOW_FRAMES`).
 3. Press and release, in one frame. For `count: 2`, a second press and release
    follows in the same frame. egui counts a click as a double click when it
    comes within its double-click interval (0.3 s) of the frame time of the
@@ -3803,7 +3808,8 @@ through: a person could not click the widget there either. A widget that
 cannot be clicked drawn over it, such as a Scene row's label, does not cover
 it. A widget's rectangle can reach past its panel's body (a Scene row's label
 runs past a narrow Scene panel), so a caller aiming with `at_px` in a panel
-aims at a part of the widget inside the body.
+aims at a part of the widget inside the body. The call is also refused when the
+widget is still moving after the 60 frames of step 2.
 
 **The reply**:
 
@@ -3832,14 +3838,16 @@ would for a person.
 **Refusals**: a point outside the target, naming the target's size; a panel
 that is closed or behind another tab (the check `screenshot` makes, in words
 about pointing: *"… so there is nothing of it to point at"*, *"… so the pointer
-would land on Image Detail instead"*); a minimized window; a covered widget; and
-a `widget` id that is not in the frame. For that last one the refusal gives the
+would land on Image Detail instead"*); a minimized window; a covered widget; a
+widget that is still moving after 60 frames; and a `widget` id that is not in
+the frame. For that last one the refusal gives the
 name the id had when a listing reported it and the ids that carry that name now
 (*"It was named "Quit" when it was listed, and nothing named "Quit" is drawn
 now"*), or says no listing reported the id. Each refusal is one failed Action
 Log row, `{tool} failed: {reason}`, whether it is reached when the call is
-applied or in the frame that aims it. Nothing has been delivered by then, so no
-refusal leaves a command half done.
+applied or in the frame that aims it. By then at most the pointer has moved, to
+where a widget that has since moved was, so no refusal leaves a command half
+done.
 
 **In the Action Log** a click is recorded as actor `MCP`, kind `Input`, with
 its target, e.g. `click right scene 140,75 on "demo"`, written in the frame
@@ -7678,7 +7686,7 @@ pub(crate) enum Deferred {
               frame: Option<Arc<widgets::WidgetFrame>> },
     /// An input command, which the drain hands to `App::mcp_input` rather than
     /// holding with the others (§ "Threading").
-    Input(input::PendingInput),
+    Input(Box<input::PendingInput>),
     /// A background operation, answered with its result or with a handle,
     /// whichever the clock reaches first (§ "The bench family").
     Background(BackgroundReply),
@@ -8521,8 +8529,11 @@ where a test hands no host over.
   `submenu` owned by it with no `panel_name` on the owner; a menu bar button
   opens its menu and a click on its `Go to Point...` item runs it, the reply
   listing the dialog and no menu; a click on a widget under an open menu is
-  refused naming the menu; `count: 2` is one frame with a click and a double click
-  and no triple click, also when every frame takes half a second; `command` + `Z` undoes through the menu bar's shortcut, the MCP
+  refused naming the menu; a click on the title of a section straight after the
+  section above it was folded lands on that title, which is sliding up, and a
+  hover there ends on it with one row; a click on a widget that moves in every
+  frame is refused and presses nothing; `count: 2` is one frame with a click
+  and a double click and no triple click, also when every frame takes half a second; `command` + `Z` undoes through the menu bar's shortcut, the MCP
   row before the person's `Undo:` row; Escape closes Go to Point and the reply
   no longer lists it; `I` over Image Detail toggles its intrinsics layer and
   elsewhere does not; `type_text` fills the Go to Point field's `value`, a

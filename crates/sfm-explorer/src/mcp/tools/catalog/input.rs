@@ -19,9 +19,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           with at_px, in the pixels of the window or of panel_name's body (the \
                           space get_widgets and screenshot use), or with widget, an id from \
                           get_widgets, which is aimed at its centre and refused naming what is \
-                          on top when a menu or dialog covers it. The reply gives at_px, hit \
-                          (the clickable widget under the pointer, or null) and the dialogs and \
-                          menus open after the click; what the click did is read back with the \
+                          on top when a menu or dialog covers it. A widget that is moving, as a \
+                          title does while a section above it folds, is followed for up to 60 \
+                          frames, and refused if it is still moving then. The reply gives at_px, \
+                          hit (the clickable widget under the pointer, or null) and the dialogs \
+                          and menus open after the click; what the click did is read back with the \
                           tool that reports that state, and the Action Log records it as it \
                           would a person's. The pointer stays where it was left; hover with \
                           leave: true takes it out of the window.",

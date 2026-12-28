@@ -2845,7 +2845,13 @@ fn list_in_track_table_brings_the_track_table_to_the_front() {
             "the Colour Model panel never drew the calibrated model",
             |listing| find_widget(listing, "disclosure_triangle", section).cloned(),
         );
-        viewer.click(json!({ "widget": title["widget"] }));
+        // Folding Images slides the Cameras title up for a few frames, and the
+        // click has to follow it.
+        let reply = viewer.click(json!({ "widget": title["widget"] }));
+        assert_eq!(
+            reply["hit"]["widget"], title["widget"],
+            "{section}: {reply}"
+        );
     }
     let list = viewer.wait_for(
         json!({ "panel_name": "colour_model" }),
