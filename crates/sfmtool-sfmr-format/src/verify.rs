@@ -208,7 +208,7 @@ fn verify_archive(
     }
 
     if metadata.version < ANNOTATIONS_FORMAT_VERSION {
-        if crate::read::has_annotations_entry(&archive)? {
+        if crate::read::has_annotations_entry(archive)? {
             errors.push(format!(
                 "version {} .sfmr file must not carry annotations/ entries (introduced in \
                  version {ANNOTATIONS_FORMAT_VERSION})",
@@ -226,7 +226,7 @@ fn verify_archive(
         // One hash over every kind's entries in lexicographic path order.
         let mut annotations_hasher = Xxh3::new();
         let edge_present = verify_edge_annotations(
-            &mut archive,
+            archive,
             &metadata,
             &camera_indexes_raw,
             &cameras,

@@ -640,7 +640,7 @@ fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, Sfm
         &cameras,
     )?;
     let annotations = read_annotations_section(
-        &mut archive,
+        archive,
         &metadata,
         &content_hash,
         &images.camera_indexes,

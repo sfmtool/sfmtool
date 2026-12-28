@@ -65,10 +65,10 @@ fn kdf_err_to_py(err: &KdfError, direction: Direction) -> PyErr {
 }
 
 /// The exception for `err`, with `message` as its text.
-fn kdf_message_to_py(err: KdfError, message: String, direction: Direction) -> PyErr {
+fn kdf_message_to_py(err: &KdfError, message: String, direction: Direction) -> PyErr {
     let fault = match err {
         // The class is that of what is wrong with the file; `message` names it.
-        KdfError::InFile { source, .. } => return kdf_message_to_py(*source, message, direction),
+        KdfError::InFile { source, .. } => return kdf_message_to_py(source, message, direction),
         KdfError::Cancelled(_) => {
             return pyo3::exceptions::PyInterruptedError::new_err(message);
         }

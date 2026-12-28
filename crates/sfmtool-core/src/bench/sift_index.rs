@@ -11,7 +11,7 @@
 //! that one of them builds is found by the others.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::expand_track_views::SiftIndexAbsent;
