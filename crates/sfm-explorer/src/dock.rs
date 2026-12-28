@@ -1061,7 +1061,6 @@ impl TabContext<'_> {
         // frame cleared it before the dock drew, so a frame that does not draw
         // this tab leaves none (`crate::bench::viewed`).
         self.state.refresh_viewed_track();
-        self.cache_track_view_sift();
         // The node's index files, looked for in either mode: a `.kdf` opens
         // without decoding a tree or a descriptor block and the
         // cluster-patches file is read for its metadata alone, so a session
@@ -1303,52 +1302,6 @@ impl TabContext<'_> {
             }
             MeasurementGesture::LookThrough(id, side) => self.look_through_endpoint(ui, id, side),
             MeasurementGesture::SetEndpoint(set) => self.state.set_endpoint(&set),
-        }
-    }
-
-    /// Load the `.sift` positions of every image observing the selected point
-    /// when Track View is about to draw it in Viewed mode. The photographs
-    /// its tiles and crops are cut from are asked for by the panel as it
-    /// draws them, a picture at a time (`crate::state::read_peeked`).
-    ///
-    /// Here rather than in the panel because filling the SIFT cache needs
-    /// `&mut AppState` and the panel is handed `&AppState` while it draws.
-    fn cache_track_view_sift(&mut self) {
-        let Some(id) = self.state.selected_recon else {
-            return;
-        };
-        if self.state.focused_track_label(id).is_none() {
-            self.cache_selected_point_sift(id);
-        }
-    }
-
-    /// Load the `.sift` positions of every image observing the selected
-    /// point, which the viewed track reads.
-    fn cache_selected_point_sift(&mut self, id: ReconId) {
-        let Some(node) = crate::scene::node_by_id(&self.state.scene, id) else {
-            return;
-        };
-        let recon = node.recon();
-        let Some(pt_idx) = self.state.selected_point_in(id) else {
-            return;
-        };
-        if node.edited().point(pt_idx as u32).is_none() {
-            return;
-        }
-        // Ensure SIFT positions are cached for all images in the track
-        // (sift_files only; embedded_patches reads keypoints inline, so the
-        // `.sift` probe would fail every time).
-        if recon.feature_indexes().is_some() {
-            for img_idx in node.edited().track_image_indices(pt_idx as u32) {
-                let need = recon.point_set.max_track_feature_index[img_idx] as usize + 1;
-                crate::state::ensure_sift_cached(
-                    &mut self.state.sift_cache,
-                    recon,
-                    ImageRef::new(id, img_idx),
-                    need,
-                    &self.frame,
-                );
-            }
         }
     }
 

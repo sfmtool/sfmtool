@@ -2768,10 +2768,8 @@ render on the coarsest level's first tile alone, which is refused naming
 them, so a photograph the cache holds is drawn on the frame that asks for it
 and one it does not hold on the frame after its tiles land. The pictures of
 the rows drawn are the ones asked for, so a row drawn for the first time asks
-for its photograph then. In Viewed mode the dock fills the SIFT cache for the
-selected point's images on a `sift_files` reconstruction before the body
-draws. The cache is bounded by its byte budget, which drops the least
-recently used photographs first.
+for its photograph then. The photograph cache is bounded by its byte budget,
+which drops the least recently used photographs first.
 
 **Each picture reads only the region of the photograph it samples.** The body
 renders each picture from a photograph made of exactly the photograph tiles
