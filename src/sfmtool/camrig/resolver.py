@@ -27,6 +27,7 @@ rule through `find_covering_camrigs`, so the list it writes is one `sfm solve`
 takes.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -91,15 +92,17 @@ class CamrigSolveResult:
 
 
 def _covered_paths(
-    camrig_dir: Path, patterns: list[str]
+    camrig_dir: Path, patterns: list[str], images: Collection[Path] = ()
 ) -> tuple[set[Path], dict[Path, str]]:
     """Resolved absolute paths the `.camrig`'s patterns match from its
     directory, and the paths a pattern misses only because their number is
-    padded otherwise than its frame field writes it, each with that pattern."""
+    padded otherwise than its frame field writes it, each with that pattern. A
+    file in a nested workspace or a marked directory is among them only when
+    `images`, resolved paths, holds it."""
     covered: set[Path] = set()
     missed: dict[Path, str] = {}
     for pattern in patterns:
-        matches, misses = match_pattern_and_padding_misses(camrig_dir, pattern)
+        matches, misses = match_pattern_and_padding_misses(camrig_dir, pattern, images)
         covered.update(matches)
         for path in misses:
             missed.setdefault(path, pattern)
@@ -160,9 +163,12 @@ def _camera_config_note(shown_path, image_paths, camera_config_resolver) -> None
 
 
 def _build_rig_assignments(
-    camrig_file: Path, data: dict
+    camrig_file: Path, data: dict, images: Collection[Path] = ()
 ) -> dict[Path, tuple[int, int]]:
     """Match every sensor's pattern, returning `path -> (sensor, frame)`.
+
+    A file in a nested workspace or a marked directory is matched only when
+    `images`, the resolved paths of the images the rig is to cover, holds it.
 
     Raises `CamrigSolveError` if two sensors' patterns match the same file
     (each file must belong to exactly one sensor) or if two files of one
@@ -176,7 +182,7 @@ def _build_rig_assignments(
     assignments: dict[Path, tuple[int, int]] = {}
     for sensor_idx, pattern in enumerate(patterns):
         frame_to_path: dict[int, Path] = {}
-        for path, frame_idx in match_pattern_with_frames(camrig_dir, pattern):
+        for path, frame_idx in match_pattern_with_frames(camrig_dir, pattern, images):
             existing = assignments.get(path)
             if existing is not None:
                 raise CamrigSolveError(
@@ -252,7 +258,7 @@ def _resolve_multi_sensor(
     """Validate and resolve a multi-sensor `.camrig` covering `solve_set`,
     the `images` its report line names; `shown_path` is its path as the
     report lines name it."""
-    assignments = _build_rig_assignments(camrig_file, data)
+    assignments = _build_rig_assignments(camrig_file, data, solve_set)
 
     # Per-sensor resolution check: each sensor's solve images must suit that
     # sensor's pool camera.
@@ -306,6 +312,8 @@ def find_covering_camrigs(
     no `.camrig` matches any of them. The files, single-sensor or
     multi-sensor, may leave some of the images uncovered; `sfm solve` takes
     those images' cameras from `camera_config.json` or EXIF inference.
+    An image in a nested workspace or a marked directory is covered like any
+    other.
     `images` names the images in a message ("images being solved").
 
     Raises `CamrigSolveError` when a `.camrig` cannot be read, an image is
@@ -338,7 +346,7 @@ def find_covering_camrigs(
         patterns = data["sensor_image_patterns"]
         if not patterns:
             continue  # geometry-only rig, not backed by workspace images
-        covered, missed = _covered_paths(camrig_file.parent, patterns)
+        covered, missed = _covered_paths(camrig_file.parent, patterns, given)
         covered &= given
         for path in missed.keys() & given:
             padding_missed.setdefault(path, (camrig_file, missed[path]))

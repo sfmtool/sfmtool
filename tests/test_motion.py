@@ -12,6 +12,7 @@ from click.testing import CliRunner
 
 from sfmtool.cli import main
 
+from .conftest import picture_bytes
 
 SEOUL_BULL_DIR = (
     Path(__file__).parent.parent / "test-data" / "images" / "seoul_bull_sculpture"
@@ -239,11 +240,9 @@ def test_same_file_names_in_two_directories_are_two_sequences(runner, tmp_path):
     _small_frames(tmp_path / "in" / "x", names)
     _small_frames(tmp_path / "in" / "y", names)
     flows, report_path = tmp_path / "flows", tmp_path / "report.json"
-    result = runner.invoke(
-        main,
-        ["motion", str(tmp_path / "in"), "--no-adaptive"]
-        + ["--save-flow-dir", str(flows), "--json", str(report_path)],
-    )
+    args = ["motion", str(tmp_path / "in"), "--no-adaptive"]
+    args += ["--save-flow-dir", str(flows), "--json", str(report_path)]
+    result = runner.invoke(main, args)
     assert result.exit_code == 0, result.output
 
     lines = result.output.splitlines()
@@ -260,14 +259,16 @@ def test_same_file_names_in_two_directories_are_two_sequences(runner, tmp_path):
         ("y/frame_%02d.png", "y/frame", 2),
     ]
 
-    written = sorted(
-        p.relative_to(flows).as_posix() for p in flows.rglob("*") if p.is_file()
-    )
-    assert written == [
+    pictures = picture_bytes(flows)
+    assert sorted(pictures) == [
         f"{d}/frame_from_{pair}.jpg"
         for d in ("x", "y")
         for pair in ("1_to_2", "1_to_3", "2_to_3")
     ]
+    # A second run into the marked directory.
+    result = runner.invoke(main, args)
+    assert result.exit_code == 0, result.output
+    assert picture_bytes(flows) == pictures
 
 
 def test_sequences_of_one_directory_do_not_share_flow_images(runner, tmp_path):
@@ -281,7 +282,7 @@ def test_sequences_of_one_directory_do_not_share_flow_images(runner, tmp_path):
         main, ["motion", str(images), "--no-adaptive", "--save-flow-dir", str(flows)]
     )
     assert result.exit_code == 0, result.output
-    assert sorted(p.name for p in flows.iterdir()) == [
+    assert sorted(picture_bytes(flows)) == [
         f"frame_%02d.{ext}_from_{pair}.jpg"
         for ext in ("jpg", "png")
         for pair in ("1_to_2", "1_to_3", "2_to_3")

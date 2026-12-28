@@ -372,7 +372,9 @@ fn resolve(
     narrow: Option<&str>,
 ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
     let narrow = narrow.map(range);
-    lists.resolve(name, narrow.as_ref(), &Progress::none())
+    lists
+        .resolve(name, narrow.as_ref(), &Progress::none())
+        .map(|resolved| resolved.members)
 }
 
 #[test]
@@ -665,7 +667,7 @@ fn names_resolve_without_files_and_files_resolve_without_names() {
         "other/frame_00001.jpg",
         "rig/cam0/frame_00001.jpg",
     ];
-    let members = lists.resolve_in_names("rig", &names, None).unwrap();
+    let members = lists.resolve_in_names("rig", &names, None).unwrap().members;
     assert_eq!(
         paths(&members),
         ["rig/cam0/frame_00001.jpg", "rig/cam1/frame_00002.jpg"]
@@ -853,7 +855,12 @@ fn a_file_another_entry_takes_is_no_padding_miss() {
     );
     let names = ["f/a_1.jpg", "f/a_01.jpg"];
     assert_eq!(
-        paths(&lists.resolve_in_names("both", &names, None).unwrap()),
+        paths(
+            &lists
+                .resolve_in_names("both", &names, None)
+                .unwrap()
+                .members
+        ),
         ["f/a_1.jpg", "f/a_01.jpg"]
     );
 }
@@ -929,7 +936,10 @@ fn literal_entries_are_looked_up_by_their_exact_name() {
         ]
         .map(String::from),
     );
-    let members = lists.resolve_in_names("picked", &names, None).unwrap();
+    let members = lists
+        .resolve_in_names("picked", &names, None)
+        .unwrap()
+        .members;
     assert_eq!(paths(&members), expected);
 }
 
@@ -1469,4 +1479,84 @@ fn no_pattern_matches_a_file_in_the_mipmap_directory() {
     assert_eq!(paths(&members), ["images/IMG_0001.jpg"]);
     let e = resolve(&lists, "named", None).unwrap_err();
     assert!(e.to_string().ends_with("matches no image"), "{e}");
+}
+
+/// A pattern takes the files of a nested workspace or a marked directory only
+/// when it names the directory, against the files and against a
+/// reconstruction's names alike; the list says which files it left out.
+#[test]
+fn a_wildcard_does_not_lead_past_a_search_boundary() {
+    let dir = workspace();
+    let files = [
+        "a/f_1.jpg",
+        "a/f_2.jpg",
+        "a/pin/images/f_1.jpg",
+        "a/pin/images/f_2.jpg",
+        // A frame number that is too large and a padding the entries' field
+        // does not write are no error in a nested workspace.
+        "a/pin/images/f_003.jpg",
+        "a/pin/images/f_99999999999999999999.jpg",
+        "a/viz/images/f_1.jpg",
+    ];
+    let markers = ["a/pin/.sfm-workspace.json", "a/viz/.sfm-not-photographs"];
+    for path in files.iter().chain(&markers) {
+        touch(dir.path(), path);
+    }
+    let lists = write_lists(
+        dir.path(),
+        r#"{"all": [{"pattern": "**/f_%d.jpg"}],
+            "wild": [{"pattern": "a/*/images/f_%d.jpg"}],
+            "marked": [{"pattern": "a/v*/images/f_%d.jpg"}],
+            "marked_named": [{"pattern": "a/viz/*/f_%d.jpg"}],
+            "named": [{"pattern": "a/pin/**/f_1.jpg"}],
+            "both": [{"pattern": "a/p*/images/*_1.jpg"}, {"pattern": "a/pin/images/f_1.jpg"}],
+            "other_miss": [{"pattern": "*/f_%d.jpg"}]}"#,
+    );
+    let one_way = |name: &str, narrow: Option<&RangeExpr>| {
+        let on_disk = lists.resolve(name, narrow, &Progress::none());
+        let in_names = lists.resolve_in_names(name, &files, narrow);
+        match (on_disk, in_names) {
+            (Ok(a), Ok(b)) => {
+                assert_eq!(a, b);
+                Ok(a)
+            }
+            (Err(a), Err(b)) => {
+                assert_eq!(a.to_string(), b.to_string());
+                Err(a.to_string())
+            }
+            (a, b) => panic!("{a:?} on disk and {b:?} in the names"),
+        }
+    };
+    let left_out = |path: &str, directory: &str, kind| LeftOutFile {
+        path: path.to_string(),
+        directory: directory.to_string(),
+        kind,
+    };
+    let nested = |path| left_out(path, "a/pin", SearchBoundaryKind::NestedWorkspace);
+    let marked = left_out(files[6], "a/viz", SearchBoundaryKind::NotPhotographs);
+
+    let all = one_way("all", None).unwrap();
+    assert_eq!(paths(&all.members), &files[..2]);
+    assert_eq!(all.left_out, [nested(files[2]), nested(files[3]), marked]);
+    let narrowed = one_way("all", Some(&range("2"))).unwrap();
+    assert_eq!(narrowed.left_out, [nested(files[3])]);
+
+    for (name, count, first) in [
+        ("wild", 3, "'a/pin' (a nested workspace)"),
+        ("marked", 1, "'a/viz' (marked .sfm-not-photographs)"),
+    ] {
+        let e = one_way(name, None).unwrap_err();
+        let expected = format!(
+            "list '{name}' matches {count} file(s), all left out because of their directory, \
+             such as {first}."
+        );
+        assert!(e.contains(&expected), "{e}");
+    }
+
+    for (name, file) in [("named", 2), ("both", 2), ("marked_named", 6)] {
+        let named = one_way(name, None).unwrap();
+        assert_eq!(paths(&named.members), [files[file]], "{name}");
+        assert_eq!(named.left_out, [], "{name}");
+    }
+    assert_eq!(one_way("other_miss", None).unwrap().left_out, []);
 }

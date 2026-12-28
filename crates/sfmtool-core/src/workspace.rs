@@ -25,7 +25,10 @@
 //! ([`write_sfmtool_workspace_marker`]).
 //! [`photograph_files`] holds the rule for which files are photographs by
 //! the extension of their name, [`PHOTOGRAPH_EXTENSIONS`], with
-//! [`is_photograph_file_name`].
+//! [`is_photograph_file_name`]. [`search_boundary`] holds the rule for the
+//! directories a search for photographs leaves out, a nested workspace and one
+//! marked with [`NOT_PHOTOGRAPHS_MARKER`]: [`search_boundary_of`] and
+//! [`search_boundary_of_match`].
 
 pub mod cache;
 pub mod feature_options;
@@ -33,6 +36,7 @@ pub mod marker;
 pub mod mipmap_options;
 pub mod named_image_lists;
 pub mod photograph_files;
+pub mod search_boundary;
 pub mod upgrade;
 
 pub use sfmtool_archive_io::{
@@ -54,12 +58,16 @@ pub use mipmap_options::{
     WorkspaceConfigError, NEW_WORKSPACE_MIPMAP_OPTIONS,
 };
 pub use named_image_lists::{
-    is_named_image_list_name, split_named_image_list_value, DuplicateMatch, NamedImageList,
-    NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageListSliceError,
-    NamedImageLists, NamedImageListsError, NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION,
-    WORKSPACE_FILE_NAME,
+    is_named_image_list_name, split_named_image_list_value, DuplicateMatch, LeftOutFile,
+    NamedImageList, NamedImageListEntry, NamedImageListMember, NamedImageListSlice,
+    NamedImageListSliceError, NamedImageLists, NamedImageListsError, ResolvedNamedImageList,
+    NAMED_IMAGE_LISTS_FILE_NAME, NAMED_IMAGE_LISTS_VERSION, WORKSPACE_FILE_NAME,
 };
 pub use photograph_files::{is_photograph_file_name, PHOTOGRAPH_EXTENSIONS};
+pub use search_boundary::{
+    search_boundary_of, search_boundary_of_match, SearchBoundary, SearchBoundaryKind,
+    NOT_PHOTOGRAPHS_MARKER,
+};
 pub use upgrade::{
     upgrade_workspace, UpgradeFileKind, UpgradeOutcome, UpgradeWorkspaceError,
     UpgradeWorkspaceOptions, UpgradeWorkspaceReport, UpgradedFile,

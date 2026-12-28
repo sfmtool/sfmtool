@@ -235,3 +235,21 @@ fn pattern_literal_is_the_text_of_a_pattern_without_wildcards_or_frame_fields() 
         assert!(pattern_matches(literal, &text, false));
     }
 }
+
+#[test]
+fn named_directories_are_the_leading_ones_without_a_wildcard_or_a_frame_field() {
+    for (pattern, count) in [
+        ("a.jpg", 0),
+        ("*.jpg", 0),
+        ("**/*.jpg", 0),
+        ("ws/a.jpg", 1),
+        ("ws/images/*.jpg", 2),
+        ("ws/images/*/f_%04d.jpg", 2),
+        ("ws/*/images/a.jpg", 1),
+        ("run_%d/images/a.jpg", 0),
+        ("100%%/images/a.jpg", 2),
+        ("./ws//*.jpg", 1),
+    ] {
+        assert_eq!(pattern_named_directories(pattern), count, "{pattern}");
+    }
+}

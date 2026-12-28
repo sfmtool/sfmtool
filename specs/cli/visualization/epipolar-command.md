@@ -102,6 +102,10 @@ run a directory of its own, and to draw into the same one again, delete it
 first. A directory then holds the pictures of one run with one set of options,
 and looking through it shows no picture left from another.
 
+The command [marks the directory](../../workspace/workspace.md#directories-a-search-leaves-out)
+as holding no photographs, so a search of the workspace takes none of the
+pictures for an image.
+
 ## Camera models and epipolar curves
 
 The default visualization draws the epipolar geometry **directly on the original

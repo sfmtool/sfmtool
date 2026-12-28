@@ -9,9 +9,14 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
-from .._filenames import expand_paths
 from ..camera.cameras import CAMERA_MODEL_NAMES
-from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ._range_options import (
+    echo_left_out,
+    find_images,
+    parse_image_selection,
+    range_option,
+    resolve_list_images,
+)
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 from ._output_path import OutputFile
 
@@ -296,6 +301,7 @@ def match(
         list_images = resolve_list_images(selection, extensions=extensions)
         absolute_paths = [Path(os.path.normpath(p)) for p in list_images.paths]
         workspace_dir = list_images.workspace_dir
+        left_out = list_images.left_out
     else:
         numbers = None
         if range_expr:
@@ -304,7 +310,8 @@ def match(
             numbers = RangeExpr(range_expr)
 
         paths = [Path(p) for p in paths]
-        filenames = expand_paths(paths, extensions=extensions, numbers=numbers)
+        found = find_images(paths, extensions=extensions, numbers=numbers)
+        filenames, left_out = found.paths, found.left_out
         if not filenames:
             raise click.UsageError("No image files found in the provided paths.")
 
@@ -315,6 +322,7 @@ def match(
 
     from ..feature_match._run import _run_matching
 
+    echo_left_out(left_out)
     try:
         _run_matching(
             absolute_paths,

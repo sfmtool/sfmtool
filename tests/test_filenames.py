@@ -10,7 +10,6 @@ import pytest
 from sfmtool._filenames import (
     expand_paths,
     group_by_directory,
-    is_sift_drawing,
     normalize_workspace_path,
     flat_picture_paths,
     picture_paths,
@@ -361,16 +360,10 @@ def test_group_by_directory_reads_past_a_device_prefix():
     assert group_by_directory(paths[:3]) == {(): paths[:3]}
 
 
-def test_a_sift_drawing_is_known_by_its_name():
-    """Every name `sift_drawing_name` gives is a drawing's, and no name of an
-    image or a feature file is."""
-    images = ["a.jpg", "a.JPG", "a.b.png", "a.webp", "sift.jpg", "a_sift.jpg"]
-    drawings = [sift_drawing_name(name) for name in images]
-    assert drawings[:3] == ["a.sift.jpg", "a.sift.JPG", "a.b.sift.png"]
-    assert all(is_sift_drawing(Path("viz") / name) for name in drawings)
-    assert is_sift_drawing("viz/A.SIFT.jpg")
-    for name in [*images, "a.jpg.sift", "a.sift", "x.sift.d/a.jpg"]:
-        assert not is_sift_drawing(name), name
+def test_a_sift_drawing_keeps_its_image_s_name_and_extension():
+    names = ["a.jpg", "a.JPG", "a.b.png"]
+    drawings = [sift_drawing_name(name) for name in names]
+    assert drawings == ["a.sift.jpg", "a.sift.JPG", "a.b.sift.png"]
 
 
 def _paths(function, *names: str) -> list[str]:

@@ -459,11 +459,11 @@ fn an_invalid_object_searches_nothing() {
     assert!(stray.is_file());
 }
 
-/// A workspace nested below a path has its own mipmap directory searched,
-/// and a file in the enclosing workspace's directory for a photograph of the
-/// nested one is an orphan there.
+/// A workspace nested below a path is listed and its own mipmap directory not
+/// searched, unless it is given as a path, and a file in the enclosing
+/// workspace's directory for a photograph of the nested one is an orphan there.
 #[test]
-fn a_nested_workspace_is_searched_and_keeps_its_own_mipmaps() {
+fn a_nested_workspace_is_searched_only_when_it_is_given() {
     let ws = TestWorkspace::new(Some(95));
     let root = ws.root();
     write_workspace_file(&root.join("inner").tap_mkdir(), Some(95));
@@ -474,12 +474,20 @@ fn a_nested_workspace_is_searched_and_keeps_its_own_mipmaps() {
     let misplaced = ws.write(".sfm-mipmaps/inner/a.png-mip1-q95-gsRGB.jpg", &mip1);
     let inner_orphan = ws.write("inner/.sfm-mipmaps/gone.png-mip1-q95-gsRGB.jpg", &mip1);
 
+    let inner = root.join("inner");
+    let both = prune(&[root.as_path(), inner.as_path()], true);
+    assert_eq!(
+        paths(&both.orphans),
+        [misplaced.clone(), inner_orphan.clone()].into()
+    );
+    assert_eq!(both.kept.len(), 5);
+    assert!(both.nested_workspaces.is_empty());
+
     let report = prune(&[root.as_path()], false);
 
-    assert_eq!(
-        paths(&report.orphans),
-        [misplaced.clone(), inner_orphan].into()
-    );
+    assert_eq!(paths(&report.orphans), [misplaced.clone()].into());
+    assert_eq!(report.nested_workspaces, [inner]);
+    assert!(inner_orphan.is_file());
     let why = &report
         .orphans
         .iter()
@@ -493,7 +501,7 @@ fn a_nested_workspace_is_searched_and_keeps_its_own_mipmaps() {
             Path::new("inner").join(MIPMAP_DIR_NAME).display()
         )
     );
-    assert_eq!(report.kept.len(), 5);
+    assert!(report.kept.is_empty());
 }
 
 trait TapMkdir {

@@ -51,7 +51,9 @@ sfm solve PATHS... --incremental | --global [OPTIONS...]
 single `.matches` file (pre-computed matches are used directly). An image that `PATHS`
 names more than once, such as by its directory and by its own path, is solved once
 ([sift-command.md § Command Syntax](../image-feature/sift-command.md#command-syntax) says
-when two paths name one image).
+when two paths name one image). A search of a directory leaves out
+[nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out),
+and the command prints how many images that is.
 
 ## Solver Selection
 
@@ -121,7 +123,8 @@ workspace file and sfmtool 0.4.1, the last release that upgrades it
 
 With `-r NAME` and no `PATHS`, the images are the members of that named image
 list of the workspace found from the current directory, in the list's order,
-keeping only the members that are image files; a range given with the name
+keeping only the members that are image files and are not in a
+[directory a search leaves out](../../workspace/workspace.md#directories-a-search-leaves-out); a range given with the name
 narrows the list, and a slice after the name takes part of it by position, in
 the slice's order (`-r 'walk1_sharp[:30]'` is its first 30 images). Giving image paths as well is an error, and the list's
 workspace is the solve's workspace. A list given with a `.matches` file
@@ -160,7 +163,8 @@ involves one of them; the kept images stay in the file's order.
 - **A named image list** keeps the images that are among the list's images.
   The list is read from the workspace the `.matches` file resolves to, not
   the one found from the current directory, and resolved as it is without a
-  `.matches` file: its members that are image files, in the list's order,
+  `.matches` file: its members that are image files and are not in a directory a
+  search leaves out, in the list's order,
   narrowed first by a range given beside the name, then sliced. Each of the
   file's images, named by its workspace-relative path, is kept when it is
   among the images that leaves. So a slice counts positions in the list:

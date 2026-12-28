@@ -8,11 +8,17 @@ from pathlib import Path
 import click
 
 from .._cli_utils import timed_command
-from .._filenames import expand_paths
 from .._sequences import sequences_of_files, skipped_images_message
-from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ._range_options import (
+    echo_left_out,
+    find_images,
+    parse_image_selection,
+    range_option,
+    resolve_list_images,
+)
 from ..workspace import PHOTOGRAPH_EXTENSIONS
-from ._output_path import OutputDirectory, OutputFile
+from .._output_directory import make_picture_directory
+from ._output_path import OutputFile, PictureDirectory
 
 
 @click.command("motion")
@@ -52,9 +58,11 @@ from ._output_path import OutputDirectory, OutputFile
 )
 @click.option(
     "--save-flow-dir",
-    type=OutputDirectory(),
+    type=PictureDirectory(),
     default=None,
-    help="Directory to save optical flow color images.",
+    help="Directory to save optical flow color images: a new or empty one, which "
+    "is marked with a .sfm-not-photographs file so that searches for photographs "
+    "leave it out, or one that is marked already.",
 )
 @click.option(
     "--json",
@@ -130,9 +138,7 @@ def motion(
 
     # Image sequence mode
     if selection.list_name is not None:
-        image_paths = resolve_list_images(
-            selection, extensions=PHOTOGRAPH_EXTENSIONS
-        ).paths
+        found = resolve_list_images(selection, extensions=PHOTOGRAPH_EXTENSIONS)
     else:
         numbers = None
         if range_expr:
@@ -140,12 +146,12 @@ def motion(
 
             numbers = RangeExpr(range_expr)
 
-        image_paths = expand_paths(
-            paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers
-        )
+        found = find_images(paths, extensions=PHOTOGRAPH_EXTENSIONS, numbers=numbers)
+    image_paths = found.paths
     if not image_paths:
         raise click.ClickException("No image files found in the provided paths.")
 
+    echo_left_out(found.left_out)
     sequences, outside = sequences_of_files(image_paths)
     if not sequences:
         raise click.ClickException(
@@ -160,6 +166,12 @@ def motion(
     )
     if outside:
         click.echo(skipped_images_message(outside))
+
+    if save_flow_dir:
+        try:
+            make_picture_directory(Path(save_flow_dir))
+        except (OSError, ValueError) as e:
+            raise click.ClickException(str(e)) from None
 
     image_sequence_results: list[dict] = []
 

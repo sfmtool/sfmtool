@@ -9,21 +9,23 @@ the function it replaces, it raises `FileNotFoundError` for an image with no
 `.sift` file.
 """
 
-import json
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
 import sfmtool._commands.sift as sift_command
+from sfmtool._filenames import FoundFiles
 from sfmtool.cli import main
 from sfmtool.sift.file import get_sift_path_for_image
-from sfmtool.workspace import NAMED_IMAGE_LISTS_FILE_NAME
+from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
 
 
 @pytest.fixture(autouse=True)
 def stub_drawing(monkeypatch):
     def draw(image_path, output_path, **_kwargs):
+        # The directory is marked before its first drawing is written.
+        assert any((p / NOT_PHOTOGRAPHS_MARKER).exists() for p in output_path.parents)
         if not sift_path(image_path).exists():
             raise FileNotFoundError(f"SIFT file not found for image {image_path}")
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,35 +87,9 @@ def test_images_of_one_name_in_several_directories_are_all_drawn(tmp_path):
     }
 
 
-@pytest.mark.parametrize(
-    "out, path, unextracted",
-    [("x", ".", "x/a.jpg"), ("y", "x", "y/a.jpg"), ("x", "x", None)],
-    ids=["not-extracted", "not-given", "own-directory"],
-)
-def test_no_drawing_replaces_a_photograph(tmp_path, out, path, unextracted):
-    """Not one whose features were never extracted, not one the command was
-    not given, and not the image drawn from."""
-    make_images(tmp_path, "x/a.jpg", "y/a.jpg")
-    if unextracted:
-        sift_path(tmp_path / unextracted).unlink()
-    before = images_in(tmp_path)
-    result = run_draw(tmp_path / out, tmp_path / path)
-    after = images_in(tmp_path)
-    assert {name: after[name] for name in before} == before
-    drawings = {name for name in after if name not in before}
-    assert (
-        drawings
-        == {
-            ("x", "."): {"x/y/a.sift.jpg"},
-            ("y", "x"): {"y/a.sift.jpg"},
-            ("x", "x"): {"x/a.sift.jpg"},
-        }[out, path]
-    ), result.output
-
-
 def test_a_later_run_draws_to_the_same_paths(tmp_path, monkeypatch):
-    """Drawings already in the searched directory are left out and counted, in
-    the output directory and in another one."""
+    """The directories drawn into are below the searched one, and marked, so
+    their drawings are left out and counted."""
     make_images(tmp_path, "images/a.jpg", "images/b.jpg")
     monkeypatch.chdir(tmp_path)
     expected = {
@@ -124,82 +100,8 @@ def test_a_later_run_draws_to_the_same_paths(tmp_path, monkeypatch):
         result = run_draw(Path(out))
         assert result.exit_code == 0, result.output
         assert images_in(Path(out)) == expected
-        assert (f"Left out {left_out} drawing(s)" in result.output) == (left_out > 0)
-
-
-def test_drawings_with_sift_files_are_left_out(tmp_path, monkeypatch):
-    make_images(tmp_path, "images/a.jpg", "viz1/a.sift.jpg")
-    monkeypatch.chdir(tmp_path)
-    result = run_draw(Path("viz2"))
-    assert result.exit_code == 0, result.output
-    assert images_in(Path("viz2")) == {"a.sift.jpg": "drawn images/a.jpg"}
-
-
-def test_extraction_leaves_drawings_out_unless_named(tmp_path, monkeypatch):
-    make_images(tmp_path, "images/a.jpg", "viz/a.sift.jpg", "viz/b.sift.jpg")
-    calls = []
-    monkeypatch.setattr(
-        sift_command,
-        "image_files_to_sift_files",
-        lambda filenames, **_kwargs: calls.append([f.name for f in filenames]),
-    )
-    args = ["sift", "--extract", "--tool", "opencv", str(tmp_path)]
-    result = CliRunner().invoke(main, args)
-    assert result.exit_code == 0, result.output
-    assert "Left out 2 drawing(s)" in result.output
-    result = CliRunner().invoke(main, [*args, str(tmp_path / "viz/b.sift.jpg")])
-    assert result.exit_code == 0, result.output
-    assert "Left out 1 drawing(s)" in result.output
-    assert [sorted(names) for names in calls] == [["a.jpg"], ["a.jpg", "b.sift.jpg"]]
-
-
-@pytest.fixture
-def list_workspace(tmp_path, monkeypatch) -> Path:
-    """Two images and, sorted before them, two drawings, with lists of all four
-    files and of the drawings."""
-    make_images(tmp_path, "b/a.jpg", "b/b.jpg", "a/a.sift.jpg", "a/b.sift.jpg")
-    (tmp_path / ".sfm-workspace.json").write_text("{}")
-    lists = {"all": [{"pattern": "*/*.jpg"}], "drawings": [{"pattern": "a/*.jpg"}]}
-    (tmp_path / NAMED_IMAGE_LISTS_FILE_NAME).write_text(
-        json.dumps({"version": 1, "named_image_lists": lists})
-    )
-    # The stub looks for the `.sift` files where no workspace is consulted.
-    monkeypatch.setattr(
-        f"{__name__}.sift_path",
-        lambda p: get_sift_path_for_image(
-            p, feature_tool="opencv", ignore_workspace=True
-        ),
-    )
-    monkeypatch.chdir(tmp_path)
-    return tmp_path
-
-
-def test_a_named_list_leaves_drawings_out_before_its_slice(list_workspace):
-    result = run_draw(Path("out"), "-r", "all")
-    assert result.exit_code == 0, result.output
-    assert "Left out 2 drawing(s)" in result.output
-    assert set(images_in(Path("out"))) == {"a.sift.jpg", "b.sift.jpg"}
-
-    result = run_draw(Path("sliced"), "-r", "all[:1]")
-    assert result.exit_code == 0, result.output
-    assert images_in(Path("sliced")) == {"a.sift.jpg": "drawn b/a.jpg"}
-
-
-def test_only_drawings_is_an_error(list_workspace):
-    for args in (["a"], ["-r", "drawings"]):
-        result = run_draw(Path("out"), *args)
-        assert result.exit_code != 0
-        assert "all drawings of `sfm sift --draw`" in result.output
-        assert not Path("out").exists()
-
-
-def test_a_drawing_named_directly_is_refused(tmp_path):
-    make_images(tmp_path, "a.jpg", "A.SIFT.jpg")
-    before = images_in(tmp_path)
-    result = run_draw(tmp_path / "out", tmp_path / "a.jpg", tmp_path / "A.SIFT.jpg")
-    assert result.exit_code == 2
-    assert "Give the image it was drawn from" in result.output
-    assert images_in(tmp_path) == before
+        assert (f"Left out {left_out} image(s)" in result.output) == (left_out > 0)
+        assert (tmp_path / out / NOT_PHOTOGRAPHS_MARKER).exists()
 
 
 def test_an_image_that_fails_is_counted_and_the_others_drawn(tmp_path):
@@ -210,34 +112,6 @@ def test_an_image_that_fails_is_counted_and_the_others_drawn(tmp_path):
     assert result.exit_code == 1
     assert set(images_in(out)) == {"a.sift.jpg", "c.sift.jpg"}
     assert f"Drew 2 of 3 images in {out}" in result.output
-    assert "0.4.1" not in result.output
-
-
-def test_a_plain_named_drawing_of_an_earlier_release_is_kept(tmp_path):
-    """It has its photograph's name, so it is read as an image without a `.sift`
-    file; the command says what it may be."""
-    make_images(tmp_path, "images/a.jpg")
-    make_images(tmp_path, "viz/a.jpg", extracted=False)
-    result = run_draw(tmp_path / "viz", tmp_path)
-    assert result.exit_code == 1
-    assert images_in(tmp_path / "viz") == {
-        "a.jpg": "viz/a.jpg",
-        "images/a.sift.jpg": "drawn images/a.jpg",
-    }
-    assert "itself: 1. sfmtool 0.4.1 and earlier" in result.output
-    assert "sfmtool 0.4.1 and earlier" in result.output
-
-
-def test_a_file_in_place_of_the_output_directory_is_an_error(tmp_path):
-    make_images(tmp_path, "a.jpg")
-    for out, status, message in (
-        (tmp_path / "a.jpg", 2, "is a file"),
-        (tmp_path / "a.jpg" / "viz", 1, "Could not create"),
-    ):
-        result = run_draw(out, tmp_path)
-        assert result.exit_code == status
-        assert message in result.output
-        assert (tmp_path / "a.jpg").read_text() == "a.jpg"
 
 
 def test_names_that_differ_in_letter_case_do_not_share_a_drawing(tmp_path, monkeypatch):
@@ -247,7 +121,9 @@ def test_names_that_differ_in_letter_case_do_not_share_a_drawing(tmp_path, monke
     ignores_case = len(list((tmp_path / "in" / "x").glob("*.jpg"))) == 1
     images = [tmp_path / "in" / "x" / name for name in ("a.jpg", "A.jpg")]
     # A search on Windows lists such a pair as one image.
-    monkeypatch.setattr(sift_command, "expand_paths", lambda *_a, **_k: images)
+    monkeypatch.setattr(
+        sift_command, "find_images", lambda *_a, **_k: FoundFiles(images)
+    )
     out = tmp_path / "out"
     result = run_draw(out, tmp_path / "in")
     if ignores_case:

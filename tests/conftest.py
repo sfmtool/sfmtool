@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from sfmtool._workspace import init_workspace
+from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
 
 if TYPE_CHECKING:
     from sfmtool.reconstruction import SfmrReconstruction
@@ -280,6 +281,14 @@ def file_bytes(root: Path) -> dict[str, bytes]:
         for p in root.rglob("*")
         if p.is_file()
     }
+
+
+def picture_bytes(root: Path) -> dict[str, bytes]:
+    """``file_bytes`` of ``root``, a directory a command filled with pictures,
+    without the file that marks it, which must be there."""
+    files = file_bytes(root)
+    assert files.pop(NOT_PHOTOGRAPHS_MARKER)
+    return files
 
 
 def ignores_letter_case(directory: Path) -> bool:

@@ -67,6 +67,7 @@ before any file is written.
 
 ```
 {output_dir}/
+├── .sfm-not-photographs
 ├── transforms.json
 ├── sparse_pc.ply
 ├── images/
@@ -95,6 +96,12 @@ itself, and in any other directory it can be another photograph.
 What an export that failed or was stopped by Ctrl+C has written is left, and
 so the next run into that directory is refused, as after a finished one, until
 it is deleted. The message says so.
+
+The images in the directory are copies of photographs, so the command
+[marks it](../../workspace/workspace.md#directories-a-search-leaves-out)
+with a `.sfm-not-photographs` file before it writes the first one, and a search
+of a workspace that holds the directory does not take them. `transforms.json`
+and `sparse/` do not name the file.
 
 ### What nerfstudio reads
 
@@ -295,7 +302,7 @@ the output smaller.
 |------|----------------|
 | `src/sfmtool/_commands/to_nerfstudio.py` | Click CLI shim (option parsing, .sfmr load, error wrapping) |
 | `src/sfmtool/_to_nerfstudio.py` | Coordinate conversion, `transforms.json` builder, PLY writer, image placement, pyramid generation, top-level `export_to_nerfstudio` orchestrator |
-| `src/sfmtool/_output_directory.py` | `require_new_or_empty_directory`, the check of the output directory |
+| `src/sfmtool/_output_directory.py` | `require_new_or_empty_directory`, the check of the output directory, and `make_picture_directory`, which marks it |
 | `src/sfmtool/colmap/io.py` (existing) | `save_colmap_binary` is reused for `--include-colmap` |
 | `tests/test_to_nerfstudio.py` | Unit tests for coordinate conversion, PLY writer, filename strategy, plus end-to-end CLI tests (uses `pinhole_sfmr_17_images` fixture: undistort + to-nerfstudio over the seoul_bull dataset) |
 

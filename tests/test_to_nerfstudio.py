@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from click.testing import CliRunner
 
+from sfmtool._filenames import find_files
 from sfmtool._to_nerfstudio import (
     _APPLIED_TRANSFORM_3x4,
     apply_transform_to_points,
@@ -20,8 +21,9 @@ from sfmtool._to_nerfstudio import (
 from sfmtool.cli import main
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import SfmrReconstruction
+from sfmtool.workspace import PHOTOGRAPH_EXTENSIONS
 
-from .conftest import file_bytes
+from .conftest import file_bytes, picture_bytes
 
 
 class TestFrameTransformMatrix:
@@ -191,6 +193,10 @@ class TestToNerfstudioE2E:
         assert (out / "images_4").is_dir()
         assert not (out / "images_8").exists()
         assert not (out / "sparse").exists()  # --include-colmap not set
+
+        # A search of a directory above the dataset takes none of its images.
+        found = find_files([tmp_path], extensions=PHOTOGRAPH_EXTENSIONS)
+        assert (found.paths, found.left_out.total()) == ([], 3 * n)
 
     def test_transforms_json_schema(self, pinhole_sfmr_17_images, tmp_path):
         out = tmp_path / "ns_dataset"
@@ -510,15 +516,16 @@ class TestOutputDirectoryIsNewOrEmpty:
         with pytest.raises(InterruptedError):
             export_to_nerfstudio(recon, out, num_downscales=0, progress=progress)
         interrupted = file_bytes(out)
-        assert list(interrupted) == [f"images/{Path(recon.image_names[0]).name}"]
-        with pytest.raises(ValueError, match="it holds images/. Nothing was written"):
+        assert list(picture_bytes(out)) == [f"images/{Path(recon.image_names[0]).name}"]
+        with pytest.raises(ValueError, match="photographs, images/. Nothing was wri"):
             export_to_nerfstudio(recon, out, num_downscales=0)
         assert file_bytes(out) == interrupted
 
         shutil.rmtree(out)
         export_to_nerfstudio(recon, out, num_downscales=0)
         finished = file_bytes(out)
-        assert len(finished) == 4  # two images, transforms.json, sparse_pc.ply
+        # Two images, transforms.json and sparse_pc.ply, beside the marker.
+        assert len(picture_bytes(out)) == 4
         with pytest.raises(ValueError, match="earlier or interrupted run"):
             export_to_nerfstudio(recon, out, num_downscales=1)
         assert file_bytes(out) == finished

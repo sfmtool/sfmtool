@@ -17,6 +17,7 @@ import pytest
 from click.testing import CliRunner
 
 from sfmtool._output_directory import (
+    make_picture_directory,
     output_directory_path_problem,
     new_directory_problem,
     output_file_problem,
@@ -27,8 +28,9 @@ from sfmtool._output_directory import (
 from sfmtool.colmap.db_output import require_writable_database_path
 
 from sfmtool.cli import main
+from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
 
-from .conftest import link_directory
+from .conftest import file_bytes, link_directory
 
 A_FILE = "is a file or a broken link, or is below one"
 
@@ -206,14 +208,19 @@ OUTPUT_FILES = {
     "pick-images --json": ["pick-images", "image.jpg", "--json"],
     "estimate-intrinsics": ["estimate-intrinsics", "in.matches", "--write-camrig"],
 }
+# These fill a directory with pictures, which they mark.
+PICTURE_DIRECTORIES = {
+    "sift --draw": ["sift", "image.jpg", "--draw"],
+    "motion": ["motion", "image.jpg", "--save-flow-dir"],
+    "heatmap": ["heatmap", "in.sfmr", "-o"],
+    "render-patches": ["render-patches", "in.sfmr", "-o"],
+}
 OUTPUT_DIRECTORIES = {
     "solve": ["solve", "-i", "image.jpg", "--sfmr-dir"],
     "solve --seq-overlap": [
         *["solve", "-i", "image.jpg", "--seq-overlap", "4,2", "--sfmr-dir"]
     ],
-    "motion": ["motion", "image.jpg", "--save-flow-dir"],
-    "heatmap": ["heatmap", "in.sfmr", "-o"],
-    "render-patches": ["render-patches", "in.sfmr", "-o"],
+    **PICTURE_DIRECTORIES,
 }
 
 
@@ -249,6 +256,40 @@ def test_a_command_refuses_its_output_directory_before_any_work(empty_inputs, ar
     for path in ("held.txt", str(Path("held.txt/new"))):
         output = _refusal([*args, path], empty_inputs)
         assert f"{path} {A_FILE}. Nothing was written." in output
+
+
+@pytest.mark.parametrize("args", PICTURE_DIRECTORIES.values(), ids=PICTURE_DIRECTORIES)
+def test_a_command_marks_no_directory_that_holds_other_files(empty_inputs, args):
+    """The mark would hide the photographs there from later searches."""
+    Path("shots").mkdir()
+    Path("shots/f_1.jpg").touch()
+    output = _refusal([*args, "shots"], empty_inputs)
+    assert f"holds f_1.jpg, and no {NOT_PHOTOGRAPHS_MARKER}. That file" in output
+    assert "photograph, put an empty file of that name in it. Nothing was" in output
+    # With the file it names, the command goes on, to fail on its empty input.
+    Path("shots", NOT_PHOTOGRAPHS_MARKER).touch()
+    result = CliRunner().invoke(main, [*args, "shots"])
+    assert result.exit_code != 0
+    assert "Nothing was written" not in result.output
+
+
+def test_a_picture_directory_is_marked_once(tmp_path):
+    """A new and an empty one; a marker already there keeps its text, and other
+    files are refused with nothing written."""
+    (tmp_path / "empty").mkdir()
+    for name in ("new/deeper", "empty"):
+        make_picture_directory(tmp_path / name)
+        text = (tmp_path / name / NOT_PHOTOGRAPHS_MARKER).read_text()
+        assert "are not photographs" in text
+        (tmp_path / name / NOT_PHOTOGRAPHS_MARKER).write_text("mine")
+        (tmp_path / name / "f_1.png").touch()
+        make_picture_directory(tmp_path / name)
+        assert file_bytes(tmp_path / name)[NOT_PHOTOGRAPHS_MARKER] == b"mine"
+    (tmp_path / "shots").mkdir()
+    (tmp_path / "shots/f_1.png").touch()
+    with pytest.raises(ValueError, match="holds f_1.png, and no .*Nothing was"):
+        make_picture_directory(tmp_path / "shots")
+    assert set(file_bytes(tmp_path / "shots")) == {"f_1.png"}
 
 
 @pytest.mark.parametrize("args", OUTPUT_FILES.values(), ids=OUTPUT_FILES)

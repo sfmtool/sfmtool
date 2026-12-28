@@ -18,13 +18,17 @@ output file's own path is not followed. Messages show the path as it was given.
 
 No check looks for the mark of an earlier output, to replace that alone: an
 interrupted run may not have written the mark, and a finished output does not
-tell which files were added or changed since.
+tell which files were added or changed since. ``NOT_PHOTOGRAPHS_MARKER`` is
+another mark: it says that the images of a directory are not photographs, not
+which files a command wrote.
 """
 
 import errno
 import os
 from collections.abc import Sequence
 from pathlib import Path
+
+from .workspace import NOT_PHOTOGRAPHS_MARKER
 
 _A_FILE = "is a file or a broken link, or is below one"
 
@@ -182,6 +186,45 @@ def new_directory_problem(directory: Path) -> str | None:
     except NotADirectoryError:
         return _A_FILE
     return f"is not empty: it holds {held}" if held else None
+
+
+def picture_directory_problem(directory: Path) -> str | None:
+    """Why a command that marks the directory of its pictures cannot write them
+    into ``directory``, to follow its path in a message, or ``None`` when it is
+    missing, empty or already marked.
+
+    The mark keeps every image in the directory out of the searches for
+    photographs, so it is not put where there are other files.
+    """
+    if (Path(directory) / NOT_PHOTOGRAPHS_MARKER).exists():
+        return None
+    problem = new_directory_problem(directory)
+    if problem is None or problem == _A_FILE:
+        return problem
+    return (
+        f"{problem}, and no {NOT_PHOTOGRAPHS_MARKER}. That file marks a directory "
+        "of pictures, which searches for photographs leave out. Give a new or empty "
+        "directory or, if this one holds no photograph, put an empty file of that "
+        "name in it"
+    )
+
+
+def make_picture_directory(directory: Path) -> None:
+    """Make ``directory`` and mark it as one whose images are not photographs.
+
+    For a command that fills a directory with pictures made from photographs, to
+    be called before it writes the first one. Raises ``ValueError`` and changes
+    nothing when :func:`picture_directory_problem` gives a problem.
+    """
+    if problem := picture_directory_problem(directory):
+        raise ValueError(f"{directory} {problem}. Nothing was written.")
+    directory.mkdir(parents=True, exist_ok=True)
+    marker = directory / NOT_PHOTOGRAPHS_MARKER
+    if not marker.exists():
+        marker.write_text(
+            "The images in this directory and below it are not photographs.\n"
+            "sfmtool leaves them out when it searches a directory above this one.\n"
+        )
 
 
 def require_new_or_empty_directory(

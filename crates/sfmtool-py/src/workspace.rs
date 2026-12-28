@@ -9,7 +9,8 @@
 //! a new workspace records and the reader of a workspace's `mipmap_options`,
 //! the upgrade that brings a workspace's files to the current versions, the
 //! cache of what is read from its files (`WorkspaceCache`), and
-//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`).
+//! the extensions of the files that are photographs (`PHOTOGRAPH_EXTENSIONS`)
+//! and the rule for the directories a search for them leaves out.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,9 +25,9 @@ use sfmtool_core::workspace::{
     is_named_image_list_name, read_mipmap_options, sfmtool_workspace_marker,
     split_named_image_list_value, write_sfmtool_workspace_marker, NamedImageList,
     NamedImageListEntry, NamedImageListMember, NamedImageListSlice, NamedImageLists,
-    NamedImageListsError, SfmtoolWorkspaceOptions, WorkspaceConfigError,
-    NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS, PHOTOGRAPH_EXTENSIONS,
-    WORKSPACE_VERSION,
+    NamedImageListsError, ResolvedNamedImageList, SearchBoundary, SfmtoolWorkspaceOptions,
+    WorkspaceConfigError, NAMED_IMAGE_LISTS_FILE_NAME, NEW_WORKSPACE_MIPMAP_OPTIONS,
+    NOT_PHOTOGRAPHS_MARKER, PHOTOGRAPH_EXTENSIONS, WORKSPACE_VERSION,
 };
 
 use crate::helpers::{py_to_serde, value_err};
@@ -166,15 +167,24 @@ impl PyWorkspaceCache {
     }
 }
 
-fn to_py_members(members: Vec<NamedImageListMember>) -> Vec<PyNamedImageListMember> {
-    members
-        .into_iter()
-        .map(|m| PyNamedImageListMember {
-            path: m.path,
-            entry: m.entry,
-            frame: m.frame,
-        })
-        .collect()
+/// A resolved list as Python gets it: its members, and each file left out with
+/// the directory it is left out for, both as workspace-relative paths, and why.
+type PyResolved = (Vec<PyNamedImageListMember>, Vec<(String, String, String)>);
+
+fn to_py_resolved(resolved: ResolvedNamedImageList) -> PyResolved {
+    let member = |m: NamedImageListMember| PyNamedImageListMember {
+        path: m.path,
+        entry: m.entry,
+        frame: m.frame,
+    };
+    (
+        resolved.members.into_iter().map(member).collect(),
+        resolved
+            .left_out
+            .into_iter()
+            .map(|file| (file.path, file.directory, file.kind.to_string()))
+            .collect(),
+    )
 }
 
 /// A slice of a named image list's images by position, Python's
@@ -370,7 +380,12 @@ impl PyNamedImageLists {
     }
 
     /// Resolve the list called `name` against the files under the workspace
-    /// root, and return its members in the list's order.
+    /// root, and return the tuple `(members, left_out)`: its members in the
+    /// list's order, and the files that are no members because they are in a
+    /// nested workspace or a directory marked `.sfm-not-photographs`, sorted, as
+    /// `(path, directory, reason)` tuples of two workspace-relative paths and
+    /// the words `search_boundary_of` gives. A pattern takes the files of such a
+    /// directory only when it names the directory before its first wildcard.
     ///
     /// `narrow`, a `RangeExpr`, keeps only the members whose frame number it
     /// also holds. `progress`, a `sfmtool.progress.Progress`, receives a
@@ -379,10 +394,10 @@ impl PyNamedImageLists {
     /// before the next directory. The GIL is released while the walk runs,
     /// and Ctrl+C, or an exception `on_event` raises, stops it after the
     /// directory it is listing and is raised from it. Raises `ValueError`
-    /// for an unknown name, a list that matches no file, a file two entries
-    /// match, and a `narrow` given for a list with an entry without a frame
-    /// field; the `OSError` subclass for a directory that cannot be listed;
-    /// `InterruptedError` when `progress` was cancelled.
+    /// for an unknown name, a list that matches no file or only files it leaves
+    /// out, a file two entries match, and a `narrow` given for a list
+    /// with an entry without a frame field; the `OSError` subclass for a
+    /// directory that cannot be listed; `InterruptedError` when `progress` was cancelled.
     #[pyo3(signature = (name, narrow=None, progress=None))]
     fn resolve(
         &self,
@@ -390,21 +405,23 @@ impl PyNamedImageLists {
         name: &str,
         narrow: Option<PyRef<'_, PyRangeExpr>>,
         progress: Option<PyRef<'_, PyProgress>>,
-    ) -> PyResult<Vec<PyNamedImageListMember>> {
+    ) -> PyResult<PyResolved> {
         let narrow = narrow.as_ref().map(|r| r.inner().clone());
         let inner = &self.inner;
         // The walk lists the directories on the calling thread.
         run(py, progress.as_deref(), Watch::AtEvents, |progress| {
             inner.resolve(name, narrow.as_ref(), progress)
         })?
-        .map(to_py_members)
+        .map(to_py_resolved)
         .map_err(to_py_err)
     }
 
     /// Resolve the list called `name` against `image_names`, the
     /// workspace-relative, forward-slash paths a reconstruction records, and
-    /// return the names that are members, in the list's order. The image
-    /// files need not exist.
+    /// return the names that are members, in the list's order, and the names
+    /// left out, as `resolve` does. The image files need not exist; only the
+    /// markers of nested workspaces and marked directories are looked up on
+    /// disk.
     ///
     /// `narrow` and the errors are as for `resolve`; a list that matches none
     /// of the names is an error.
@@ -414,11 +431,11 @@ impl PyNamedImageLists {
         name: &str,
         image_names: Vec<String>,
         narrow: Option<PyRef<'_, PyRangeExpr>>,
-    ) -> PyResult<Vec<PyNamedImageListMember>> {
+    ) -> PyResult<PyResolved> {
         let narrow = narrow.as_ref().map(|r| r.inner());
         self.inner
             .resolve_in_names(name, &image_names, narrow)
-            .map(to_py_members)
+            .map(to_py_resolved)
             .map_err(to_py_err)
     }
 
@@ -456,6 +473,46 @@ impl PyNamedImageLists {
 #[pyfunction(name = "find_workspace_for_path")]
 fn find_workspace_for_path_py(path: PathBuf) -> Option<PathBuf> {
     sfmtool_core::workspace::find_workspace_for_path(&path)
+}
+
+/// A search boundary as Python gets it: the directory and why it is one.
+fn to_py_boundary(boundary: SearchBoundary) -> (PathBuf, String) {
+    (boundary.directory, boundary.kind.to_string())
+}
+
+/// The directory that keeps a search of the directory `searched` for
+/// photographs from taking the files of the directory `dir`: the nearest one at
+/// or above `dir` and strictly below `searched` that holds
+/// `.sfm-not-photographs` or is a workspace root, or `None`.
+///
+/// Returns a tuple `(directory, reason)` of a `pathlib.Path` and the words a
+/// message puts after it, `"marked .sfm-not-photographs"` or `"a nested
+/// workspace"`. `dir` is a path the search made by adding names to `searched`:
+/// the two are compared as written, and a `dir` that does not start with
+/// `searched` gives `None`. All files of a directory have the same answer, so
+/// ask once per directory.
+#[pyfunction]
+fn search_boundary_of(dir: PathBuf, searched: PathBuf) -> Option<(PathBuf, String)> {
+    sfmtool_core::workspace::search_boundary_of(&dir, &searched).map(to_py_boundary)
+}
+
+/// The directory that keeps the `.camrig` image pattern `pattern`, resolved in
+/// the directory `root`, from taking the file at `relative_path` below `root`,
+/// which it matches, as `search_boundary_of` returns it; `None` when the pattern
+/// takes the file.
+///
+/// The directory searched is the one the pattern names before its first
+/// wildcard or frame field, so `**/*.jpg` takes no file of a workspace `ws`
+/// below `root` and `ws/images/*.jpg` takes them. All files of a directory have
+/// the same answer, so ask once per directory.
+#[pyfunction]
+fn search_boundary_of_match(
+    root: PathBuf,
+    pattern: &str,
+    relative_path: &str,
+) -> Option<(PathBuf, String)> {
+    sfmtool_core::workspace::search_boundary_of_match(&root, pattern, relative_path)
+        .map(to_py_boundary)
 }
 
 /// The file name of `path`, its last component, with the digits of its file
@@ -939,6 +996,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(feature_prefix_dir_py, m)?)?;
     m.add_function(wrap_pyfunction!(feature_type_for_tool_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_workspace_for_path_py, m)?)?;
+    m.add_function(wrap_pyfunction!(search_boundary_of, m)?)?;
+    m.add_function(wrap_pyfunction!(search_boundary_of_match, m)?)?;
     m.add_function(wrap_pyfunction!(file_number_span_py, m)?)?;
     m.add_function(wrap_pyfunction!(number_from_filename_py, m)?)?;
     m.add_function(wrap_pyfunction!(image_name_order_py, m)?)?;
@@ -952,6 +1011,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_mipmap_options_py, m)?)?;
     m.add_function(wrap_pyfunction!(upgrade_workspace_py, m)?)?;
     m.add("NAMED_IMAGE_LISTS_FILE_NAME", NAMED_IMAGE_LISTS_FILE_NAME)?;
+    m.add("NOT_PHOTOGRAPHS_MARKER", NOT_PHOTOGRAPHS_MARKER)?;
     m.add("WORKSPACE_VERSION", WORKSPACE_VERSION)?;
     m.add(
         "PHOTOGRAPH_EXTENSIONS",

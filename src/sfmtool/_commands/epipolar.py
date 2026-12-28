@@ -10,7 +10,10 @@ import click
 
 from .._cli_utils import timed_command
 from .._filenames import picture_paths
-from .._output_directory import require_new_or_empty_directory
+from .._output_directory import (
+    make_picture_directory,
+    require_new_or_empty_directory,
+)
 from .._sequences import list_images
 from ._sfmr_path import check_sfmr_path
 from ..visualization._epipolar_display import draw_epipolar_visualization
@@ -191,7 +194,9 @@ def _adjacent_pairs(
     "pairs_dir",
     type=click.Path(),
     help="Draw every image with its neighbour in its sequence and save "
-    "the pictures to this directory, which must be new or empty.",
+    "the pictures to this directory, which must be new or empty. It is marked "
+    "with a .sfm-not-photographs file, so that searches for photographs leave it "
+    "out.",
 )
 def epipolar(
     reconstruction_path,
@@ -309,8 +314,8 @@ def epipolar(
             )
 
         try:
-            pairs_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
+            make_picture_directory(pairs_dir)
+        except (OSError, ValueError) as e:
             raise click.ClickException(f"Could not create {pairs_dir}: {e}") from None
 
         click.echo(f"Drawing {len(pairs)} images, each with its neighbour...")

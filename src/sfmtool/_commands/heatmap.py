@@ -11,14 +11,14 @@ import numpy as np
 
 from .._cli_utils import timed_command
 from .._filenames import flat_picture_paths
-from .._output_directory import WrittenFiles
+from .._output_directory import WrittenFiles, make_picture_directory
 from ._sfmr_path import check_sfmr_path
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import require_version_2_workspace
 from ..sift.file import get_sift_path_from_recon
 from ..fileio import SiftFile
 from ..visualization import render_heatmap_overlay
-from ._output_path import OutputDirectory
+from ._output_path import PictureDirectory
 
 
 def _observations_by_image(
@@ -98,9 +98,11 @@ def _heatmap_paths(image_names: list[str], metric: str) -> dict[str, PurePosixPa
     "-o",
     "--output",
     "output_dir",
-    type=OutputDirectory(),
+    type=PictureDirectory(),
     required=True,
-    help="Output directory for heatmap images.",
+    help="Output directory for heatmap images: a new or empty one, which is marked "
+    "with a .sfm-not-photographs file so that searches for photographs leave it "
+    "out, or one that is marked already.",
 )
 @click.option(
     "--metric",
@@ -231,7 +233,7 @@ def heatmap(
         observation_counts = recon.observation_counts
 
         # Process each image.
-        output_dir.mkdir(parents=True, exist_ok=True)
+        make_picture_directory(output_dir)
         output_paths = {m: _heatmap_paths(image_names, m) for m in metrics}
         written = WrittenFiles()
         total_images = len(image_features)

@@ -19,7 +19,7 @@ sfm heatmap <RECONSTRUCTION.sfmr> --output <DIR> [OPTIONS...]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--output / -o` | path | required | Output directory for heatmap images |
+| `--output / -o` | path | required | Output directory for heatmap images: new, empty or already [marked](../../workspace/workspace.md#directories-a-search-leaves-out) as holding no photographs, and marked by the command |
 | `--metric` | `reproj` \| `tracks` \| `angle` \| `all` | `all` | Metric to visualize |
 | `--colormap` | `viridis` \| `plasma` \| `jet` \| `coolwarm` \| `error` \| `tracks` | auto | Colormap (default depends on metric) |
 | `--radius` | int | 5 | Radius of feature circles (pixels) |

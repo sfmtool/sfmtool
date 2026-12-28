@@ -12,7 +12,8 @@ file describes.
 - **Images.** A sensor's images are the image files under the folder of the
   `rig_config.json` whose workspace-relative path starts with its
   `image_prefix`, an image taking the first sensor in the file whose prefix it
-  starts with.
+  starts with. The images of a nested workspace or a marked directory below the
+  folder the prefix names are not among them.
 - **Patterns.** Each sensor's images must form one sequence of
   `sfm pick-images` (`collect_sequences`): one folder, names that differ only
   in their file number. The sequence's pattern, relative to the output's
@@ -37,11 +38,17 @@ file describes.
 
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
-from .._filenames import has_extension, under_mipmap_directory
+from .._filenames import (
+    LeftOut,
+    has_extension,
+    search_boundary_finder,
+    under_mipmap_directory,
+)
 from .cp import CamrigCpError, _write
 from ..workspace import PHOTOGRAPH_EXTENSIONS
 
@@ -56,31 +63,55 @@ def _names(names: list[str]) -> str:
     return shown
 
 
-def _sensor_images(root: Path, rig_configs: list[dict]) -> dict[tuple, list[str]]:
+def _sensor_images(
+    root: Path, rig_configs: list[dict]
+) -> dict[tuple, tuple[list[str], LeftOut]]:
     """The workspace-relative paths of the image files of each `(rig, sensor)`
-    of `rig_configs`, sorted, assigned by `_match_image_to_sensor`. Files under
-    a directory named `.sfm-mipmaps` are not images."""
+    of `rig_configs`, sorted, assigned by `_match_image_to_sensor`, and what
+    was left out of them: the images of the nested workspaces and marked
+    directories below the folders the prefixes name. Files under a directory
+    named `.sfm-mipmaps` are not images."""
     from ..rig.config import _match_image_to_sensor
 
     candidates: set[str] = set()
+    # The directory each image a folder's search left out is left out for.
+    others: dict[str, tuple[Path, str]] = {}
     for rig in rig_configs:
         for sensor in rig["cameras"]:
             folder = root / sensor["image_prefix"].rpartition("/")[0]
             if not folder.is_dir():
                 continue
+            boundary_of = search_boundary_finder(folder)
             for path in folder.rglob("*"):
                 if (
                     path.is_file()
                     and has_extension(path, PHOTOGRAPH_EXTENSIONS)
                     and not under_mipmap_directory(path, root)
                 ):
-                    candidates.add(path.relative_to(root).as_posix())
-    images: dict[tuple, list[str]] = {}
-    for rel in sorted(candidates):
-        match = _match_image_to_sensor(rel, rig_configs)
-        if match is not None:
-            images.setdefault(match, []).append(rel)
-    return images
+                    rel = path.relative_to(root).as_posix()
+                    if (boundary := boundary_of(path)) is None:
+                        candidates.add(rel)
+                    else:
+                        others[rel] = boundary
+
+    def by_sensor(rels: Iterable[str]) -> dict[tuple, list[str]]:
+        found: dict[tuple, list[str]] = {}
+        for rel in sorted(rels):
+            match = _match_image_to_sensor(rel, rig_configs)
+            if match is not None:
+                found.setdefault(match, []).append(rel)
+        return found
+
+    images = by_sensor(candidates)
+    # A folder another prefix names is searched even in such a directory.
+    left_out = by_sensor(others.keys() - candidates)
+    return {
+        match: (
+            images.get(match, []),
+            LeftOut(others[rel] for rel in left_out.get(match, [])),
+        )
+        for match in images.keys() | left_out.keys()
+    }
 
 
 def _camera_from_sensor_entry(sensor: dict, image_path: Path):
@@ -244,7 +275,7 @@ def _covering_camrigs(output: Path, root: Path, images: set[Path]) -> list[Path]
             patterns = read_camrig(str(camrig_file))["sensor_image_patterns"]
         except Exception:
             continue
-        covered, _padding_missed = _covered_paths(camrig_file.parent, patterns)
+        covered, _padding_missed = _covered_paths(camrig_file.parent, patterns, images)
         if covered & images:
             found.append(camrig_file)
     return found
@@ -270,8 +301,9 @@ def copy_from_rig_config(
 
     Returns a summary dict: the counts, and per sensor (in output order) its
     `image_prefix`, pattern, image count and camera, whether that camera was
-    inferred from EXIF (no `camera_params`), and the other `.camrig` files that
-    already cover some of the rig's images.
+    inferred from EXIF (no `camera_params`), the `LeftOut` of what was left out
+    of each sensor's images, and the other `.camrig` files that already cover
+    some of the rig's images.
     """
     from ..camera.cameras import pycolmap_camera_to_intrinsics
     from ..rig.config import RigConfigError, _infer_frame_key, validate_rig_config
@@ -319,11 +351,25 @@ def copy_from_rig_config(
     order = sorted(
         range(len(sensors)), key=lambda s: (not sensors[s].get("ref_sensor"), s)
     )
-    images_of = _sensor_images(root, rig_configs)
+    found = _sensor_images(root, rig_configs)
+    images_of = {match: rels for match, (rels, _) in found.items() if rels}
+    left_out = LeftOut()
+    for s in order:
+        if (rig_index, s) in found:
+            left_out.update(found[(rig_index, s)][1])
 
     empty = [
         sensors[s]["image_prefix"] for s in order if (rig_index, s) not in images_of
     ]
+    only_left_out = [
+        found[(rig_index, s)][1].nothing_else_message(
+            f"whose paths start with {sensors[s]['image_prefix']!r}",
+        )
+        for s in order
+        if (rig_index, s) in found and (rig_index, s) not in images_of
+    ]
+    if only_left_out:
+        raise CamrigCpError("\n".join(only_left_out))
     if empty:
         raise CamrigCpError(
             f"no image files under {root} start with the prefix(es) "
@@ -407,6 +453,7 @@ def copy_from_rig_config(
         "sensor_count": len(order),
         "camera_count": len(pool),
         "frame_count": len({frame for _s, frame in assignments.values()}),
+        "left_out": left_out,
         "image_backed": True,
         "rig_type": "generic",
         "sensors": [

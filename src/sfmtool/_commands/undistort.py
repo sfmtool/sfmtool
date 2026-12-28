@@ -87,6 +87,9 @@ def undistort(
     By default, the output workspace is created next to the .sfmr file:
         reconstruction.sfmr -> reconstruction_undistorted/
 
+    A command that searches the source workspace for images leaves out the ones
+    of a workspace inside it, so name the output to use its images.
+
     The output workspace contains:
         .sfm-workspace.json, undistorted images, .sift files, sfmr/undistorted.sfmr
 

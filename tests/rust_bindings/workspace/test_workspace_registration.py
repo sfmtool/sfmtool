@@ -16,6 +16,8 @@ _EXPECTED_FUNCTIONS = (
     "number_from_filename",
     "read_mipmap_options",
     "recorded_image_to_gray",
+    "search_boundary_of",
+    "search_boundary_of_match",
     "sfmtool_workspace_marker",
     "split_named_image_list_value",
     "tool_image_to_gray",
@@ -32,6 +34,7 @@ _EXPECTED_CLASSES = (
 
 _EXPECTED_CONSTANTS = (
     "NAMED_IMAGE_LISTS_FILE_NAME",
+    "NOT_PHOTOGRAPHS_MARKER",
     "PHOTOGRAPH_EXTENSIONS",
     "WORKSPACE_VERSION",
 )

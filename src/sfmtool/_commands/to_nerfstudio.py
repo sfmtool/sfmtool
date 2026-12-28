@@ -91,7 +91,8 @@ def to_nerfstudio(
     OUTPUT_DIR defaults to <input>_nerfstudio/ next to the .sfmr. One that
     already holds anything is refused before anything is written, so no existing
     file is replaced. To export to the directory of an earlier run again, delete
-    it first.
+    it first. It is marked with a .sfm-not-photographs file, so that searches for
+    photographs leave its copies of the images out.
 
     Example usage:
 

@@ -1,19 +1,25 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import ntpath
 import os
 import posixpath
 import re
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
-from .workspace import number_from_filename
+from .workspace import number_from_filename, search_boundary_of
 
 __all__ = [
+    "FoundFiles",
+    "LeftOut",
     "expand_paths",
+    "find_files",
     "group_by_directory",
-    "is_sift_drawing",
+    "search_boundary_finder",
     "sift_drawing_name",
     "picture_paths",
     "flat_picture_paths",
@@ -33,7 +39,7 @@ def under_mipmap_directory(path: Path, root: Path) -> bool:
     """Whether `path`, a path below `root`, lies under a directory named
     `.sfm-mipmaps` at or below `root`.
 
-    The searches that walk a directory for image files (`expand_paths`, the
+    The searches that walk a directory for image files (`find_files`, the
     rig-config converter and the `.camrig` pattern matcher) skip such paths,
     so a search from a workspace root never takes a mip level file for an
     image.
@@ -46,7 +52,7 @@ def has_extension(path: Path, extensions: tuple[str, ...]) -> bool:
     `sfmtool.workspace.PHOTOGRAPH_EXTENSIONS`, each lower case with its
     leading `.`), compared without regard to case.
 
-    This is the test `expand_paths` keeps a directory's files by, and the one
+    This is the test `find_files` keeps a directory's files by, and the one
     a command applies to the members of a named image list, so the two select
     the same image files.
     """
@@ -61,15 +67,49 @@ def sift_drawing_name(image_name: str) -> str:
     return f"{path.stem}.sift{path.suffix}"
 
 
-def is_sift_drawing(path: str | Path) -> bool:
-    """Whether `path`'s file name is one `sift_drawing_name` gives, `.sift`
-    before an extension, compared without regard to case.
+def search_boundary_finder(
+    searched: Path,
+) -> Callable[[Path], tuple[Path, str] | None]:
+    """A function that gives the directory for which a search of the directory
+    `searched` leaves out a file it found, with the reason, or None when it
+    takes the file: `sfmtool.workspace.search_boundary_of`, asked once per
+    directory."""
 
-    Such a file is a drawing of features and not a photograph, whatever
-    directory it is in. A `.sift` feature file, `frame_01.jpg.sift`, is not one.
-    """
-    path = Path(path)
-    return bool(path.suffix) and path.stem.lower().endswith(".sift")
+    @functools.cache
+    def of_directory(directory: Path) -> tuple[Path, str] | None:
+        return search_boundary_of(directory, searched)
+
+    return lambda file: of_directory(file.parent)
+
+
+class LeftOut(Counter[tuple[str | Path, str]]):
+    """How many image files a search found and did not take, for each directory
+    it left them out for: a count by `(directory, reason)`, as
+    `sfmtool.workspace.search_boundary_of` gives them."""
+
+    def _message(self, start: str) -> str:
+        directories = sorted(self.items(), key=lambda item: (-item[1], str(item[0][0])))
+        parts = [f"{n} in {where} ({why})" for (where, why), n in directories[:3]]
+        if rest := directories[3:]:
+            parts.append(f"{sum(n for _, n in rest)} in {len(rest)} more")
+        return f"{start}: {', '.join(parts)}. To use a directory's images, name it."
+
+    def line(self) -> str:
+        """The line a command prints about the files left out."""
+        return self._message(f"Left out {self.total()} image(s)")
+
+    def nothing_else_message(self, where: str) -> str:
+        """The error for a search that found no image but these. `where` says
+        what they are of, such as `in the provided directories`."""
+        return self._message(f"The {self.total()} image file(s) {where} are left out")
+
+
+@dataclass(frozen=True)
+class FoundFiles:
+    """The files a search found, and what it left out of them."""
+
+    paths: list[Path]
+    left_out: LeftOut = field(default_factory=LeftOut)
 
 
 def expand_paths(
@@ -78,12 +118,29 @@ def expand_paths(
     extensions: tuple[str, ...] | None = None,
     numbers: Iterable[int] | None = None,
 ) -> list[Path]:
+    """The files `find_files` finds, without the count of what it left
+    out: `paths` with each directory replaced by the files below it."""
+    return find_files(paths, extensions=extensions, numbers=numbers).paths
+
+
+def find_files(
+    paths: Iterable[str | Path],
+    *,
+    extensions: tuple[str, ...] | None = None,
+    numbers: Iterable[int] | None = None,
+) -> FoundFiles:
     """
     Given a list of file and directory paths, keeps all the files and expands
     the directories recursively. If extensions or numbers are not None, they
     filter the list of paths from directories. A directory's expansion skips
     every file under a directory named `.sfm-mipmaps`, where a workspace keeps
     its mip level files.
+
+    A directory's expansion also leaves out the files of the nested workspaces
+    and marked directories below it (`sfmtool.workspace.search_boundary_of`),
+    and the result counts them, each once. A directory in `paths` is searched
+    even when it is such a directory or in one, and a file that `paths` names
+    is kept.
 
     A file that several of `paths` name, such as a directory and a file in it,
     is listed once, at its first place. It is spelled as the first directory in
@@ -105,6 +162,8 @@ def expand_paths(
     # Each file at its first place, and those a directory's listing gave.
     files: dict[str, Path] = {}
     listed: set[str] = set()
+    # The directory each file left out is left out for, and why.
+    left_out: dict[str, tuple[Path, str]] = {}
 
     for path_item in paths:
         path = Path(path_item)
@@ -130,9 +189,12 @@ def expand_paths(
                         p for p in dir_contents if number_from_filename(p) in numbers
                     ]
 
+                boundary_of = search_boundary_finder(path)
                 for p in dir_contents:
                     k = key(p)
-                    if k not in listed:
+                    if (boundary := boundary_of(p)) is not None:
+                        left_out.setdefault(k, boundary)
+                    elif k not in listed:
                         listed.add(k)
                         # A key already there keeps its place in the dict.
                         files[k] = p
@@ -145,7 +207,10 @@ def expand_paths(
                 continue
             files.setdefault(key(path), path)
 
-    return list(files.values())
+    return FoundFiles(
+        list(files.values()),
+        LeftOut(boundary for k, boundary in left_out.items() if k not in files),
+    )
 
 
 def group_by_directory(

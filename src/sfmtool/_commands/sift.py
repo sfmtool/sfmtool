@@ -12,17 +12,19 @@ import click
 
 from .._cli_utils import timed_command
 from .._path_summary import summarize_path_list
-from .._filenames import (
-    expand_paths,
-    group_by_directory,
-    is_sift_drawing,
-    sift_drawing_name,
-)
-from .._output_directory import WrittenFiles
+from .._filenames import group_by_directory, sift_drawing_name
+from .._output_directory import WrittenFiles, make_picture_directory
 from .._sfmtool.reconstruction import RangeExpr
 from .._workspace import load_workspace_config
 from ..workspace import PHOTOGRAPH_EXTENSIONS, find_workspace_for_path
-from ._range_options import parse_image_selection, range_option, resolve_list_images
+from ._output_path import PictureDirectory
+from ._range_options import (
+    echo_left_out,
+    find_images,
+    parse_image_selection,
+    range_option,
+    resolve_list_images,
+)
 from ..sift.file import get_used_features_from_reconstruction
 from ..sift.extract import SiftExtractionError, image_files_to_sift_files
 from ..sift.draw import draw_sift_features
@@ -84,9 +86,11 @@ def _draw_images(
     "--draw",
     "-d",
     "draw_output_dir",
-    type=click.Path(file_okay=False),
+    type=PictureDirectory(),
     help="Draw SIFT features with ellipses on copies of the images, in this "
-    "directory. The drawing of frame_01.jpg is frame_01.sift.jpg. Images of "
+    "directory: a new or empty one, which is marked with a .sfm-not-photographs "
+    "file so that searches for photographs leave it out, or one that is marked "
+    "already. The drawing of frame_01.jpg is frame_01.sift.jpg. Images of "
     "several directories are drawn in subdirectories named as theirs are below "
     "the deepest directory that holds them all.",
 )
@@ -158,11 +162,9 @@ def sift(
 
     extensions = PHOTOGRAPH_EXTENSIONS
     if selection.list_name is not None:
-        listed = resolve_list_images(
-            selection, extensions=extensions, leave_out_drawings=True
-        )
+        listed = resolve_list_images(selection, extensions=extensions)
         filenames = listed.paths
-        left_out = listed.drawings_left_out
+        left_out = listed.left_out
         given = f"Given {selection.describe_list()}"
     else:
         # Default to the current directory when no paths are given
@@ -170,37 +172,14 @@ def sift(
             paths = (".",)
         paths = [Path(p) for p in paths]
 
-        # A drawing named directly may be a photograph that only looks like one,
-        # so it is never left out without a message.
-        named_files = [p for p in paths if not p.is_dir()]
-        if draw_output_dir:
-            for path in named_files:
-                if is_sift_drawing(path):
-                    raise click.UsageError(
-                        f"{path} is named as a drawing of `sfm sift --draw`, with "
-                        ".sift before the extension, and drawings are not drawn "
-                        "again. Give the image it was drawn from."
-                    )
-
         numbers = None
         if range_expr:
             numbers = RangeExpr(range_expr)
 
         # Convert any directories into lists of image paths for processing
-        found = expand_paths(paths, extensions=extensions, numbers=numbers)
-        named = {os.path.normcase(os.path.abspath(p)) for p in named_files}
-        filenames = [
-            f
-            for f in found
-            if not is_sift_drawing(f) or os.path.normcase(os.path.abspath(f)) in named
-        ]
-        left_out = len(found) - len(filenames)
-        if found and not filenames:
-            raise click.UsageError(
-                f"The {len(found)} image file(s) in the provided directories are "
-                "all drawings of `sfm sift --draw`, named with .sift before the "
-                "extension. Give the images they were drawn from."
-            )
+        found = find_images(paths, extensions=extensions, numbers=numbers)
+        filenames = found.paths
+        left_out = found.left_out
         given = f"Given {len(paths)} path(s) to process"
 
     # Validate we have files to process
@@ -208,11 +187,6 @@ def sift(
         raise click.UsageError(
             "There were no image files to process in the provided directories."
         )
-
-    left_out_line = (
-        f"Left out {left_out} drawing(s) of `sfm sift --draw`, named with .sift "
-        "before the extension"
-    )
 
     # Validate CLI arguments before mode branching
     if domain_size_pooling is not None and tool is None:
@@ -274,8 +248,7 @@ def sift(
     if extract_flag:
         click.echo(f"{given}, expanded to {len(filenames)} filename(s):")
         click.echo(textwrap.indent(summarize_path_list(filenames), "  "))
-        if left_out:
-            click.echo(left_out_line)
+        echo_left_out(left_out)
 
         try:
             image_files_to_sift_files(
@@ -290,13 +263,12 @@ def sift(
 
     elif draw_output_dir:
         try:
-            draw_output_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
+            make_picture_directory(draw_output_dir)
+        except (OSError, ValueError) as e:
             raise click.ClickException(f"Could not create {draw_output_dir}: {e}")
 
         click.echo(f"{given}, expanded to {len(filenames)} filename(s)")
-        if left_out:
-            click.echo(left_out_line)
+        echo_left_out(left_out)
 
         # Load reconstruction once if --filter-sfm was specified
         filter_recon = None
@@ -334,16 +306,4 @@ def sift(
             f"in {draw_output_dir}"
         )
         if failed:
-            output_root = Path(os.path.realpath(draw_output_dir))
-            inside = sum(
-                Path(os.path.realpath(f)).is_relative_to(output_root) for f in failed
-            )
-            if inside:
-                click.echo(
-                    f"Images not drawn that are in {draw_output_dir} itself: "
-                    f"{inside}. sfmtool 0.4.1 and earlier gave a drawing its "
-                    "photograph's own name; if these are such drawings, move "
-                    "them out of the searched directories.",
-                    err=True,
-                )
             raise click.exceptions.Exit(1)

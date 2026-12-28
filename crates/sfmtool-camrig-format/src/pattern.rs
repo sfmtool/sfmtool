@@ -147,6 +147,22 @@ pub fn pattern_literal(pattern: &str) -> Option<String> {
     Some(String::from_utf8(out).expect("pattern_literal produced invalid UTF-8"))
 }
 
+/// How many directories `pattern` names before its first wildcard or frame
+/// field: the leading directory segments, without the last segment, that have
+/// neither. `ws/images/*/f_%04d.jpg` names 2 and `**/*.jpg` none.
+///
+/// Every path the pattern matches starts with that many directories, and they
+/// are the ones a person wrote rather than ones a wildcard found. A `.` segment
+/// and an empty one name no directory and are not counted.
+pub fn pattern_named_directories(pattern: &str) -> usize {
+    let directories = pattern.rsplit_once('/').map_or("", |(dirs, _)| dirs);
+    directories
+        .split('/')
+        .take_while(|segment| pattern_literal(segment).is_some())
+        .filter(|segment| !matches!(*segment, "" | "."))
+        .count()
+}
+
 /// Check that `pattern` is a structurally valid `.camrig` image pattern.
 ///
 /// Enforces the grammar from the format spec independent of sensor count: a

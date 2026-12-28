@@ -10,6 +10,7 @@ import click
 
 from ..camera.cameras import CAMERA_MODEL_NAMES
 from .._cli_utils import timed_command
+from ._range_options import echo_left_out
 
 
 @click.group("camrig")
@@ -103,7 +104,9 @@ def create(
     Scans the images matched by IMAGE_PATTERN — a .camrig image pattern
     (globs and/or %d-style frame fields) resolved relative to the OUTPUT_FILE
     directory and stored verbatim in the rig — and writes a one-camera
-    .camrig. Intrinsics come from pycolmap EXIF inference unless overridden.
+    .camrig. It matches no image of a nested workspace or of a directory marked
+    .sfm-not-photographs unless it names that directory before its first
+    wildcard. Intrinsics come from pycolmap EXIF inference unless overridden.
     The command fails if the matched images are inconsistent (mixed
     resolutions, mixed inferred models, varying focal lengths) so the caller
     can narrow the pattern and build separate rigs.
@@ -141,6 +144,7 @@ def create(
     focal = cam_params.get("focal_length_x", cam_params.get("focal_length"))
     click.echo(f"Wrote {summary['output_file']}")
     click.echo(f"  images:   {summary['image_count']}")
+    echo_left_out(summary["left_out"], _echo_indented)
     click.echo(f"  pattern:  {summary['pattern']}")
     click.echo(f"  camera:   {cam['model']} {cam['width']}x{cam['height']}")
     if focal is not None:
@@ -315,6 +319,10 @@ def cp(source, output_file, rig_index, camera_index, sensors_expr, pattern, name
         )
 
 
+def _echo_indented(line: str) -> None:
+    click.echo(f"  {line}")
+
+
 def _echo_rig_config_summary(summary: dict) -> None:
     """Print what a `rig_config.json` rig became: each sensor's pattern, image
     count and camera, and the frame count, so the conversion can be checked."""
@@ -331,6 +339,7 @@ def _echo_rig_config_summary(summary: dict) -> None:
             f"({sensor['image_count']} images, {camera['model']} "
             f"{camera['width']}x{camera['height']})"
         )
+    echo_left_out(summary["left_out"], _echo_indented)
     for index, sensor in enumerate(summary["sensors"]):
         if sensor["camera_inferred_from"] is not None:
             click.echo(

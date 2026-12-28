@@ -19,7 +19,7 @@ mod slice;
 mod walk;
 mod write;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -31,6 +31,7 @@ use sfmtool_camrig_format::{
 };
 use sfmtool_progress::Progress;
 
+use super::search_boundary::{search_boundary_of_match, SearchBoundaryKind};
 use json::Json;
 pub use slice::{split_named_image_list_value, NamedImageListSlice, NamedImageListSliceError};
 
@@ -184,6 +185,32 @@ pub struct NamedImageListMember {
     pub frame: Option<i64>,
 }
 
+/// A file an entry of a list matches and does not take, because of the
+/// directory it is in or below
+/// ([`SearchBoundary`](super::search_boundary::SearchBoundary)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOutFile {
+    /// The path of the file, relative to the list's workspace, with forward
+    /// slashes.
+    pub path: String,
+    /// The path of the directory, relative and written the same way.
+    pub directory: String,
+    /// Why the directory is left out.
+    pub kind: SearchBoundaryKind,
+}
+
+/// What a list resolves to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedNamedImageList {
+    /// The members, in the list's order.
+    pub members: Vec<NamedImageListMember>,
+    /// The files that are no members only because they are in a nested
+    /// workspace or a marked directory, which no pattern of the list names
+    /// ([`search_boundary_of_match`]), each once, sorted by path. They need
+    /// not be image files, as the members need not.
+    pub left_out: Vec<LeftOutFile>,
+}
+
 /// A file that two entries of one list match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateMatch {
@@ -275,6 +302,14 @@ pub enum NamedImageListsError {
     },
     /// The list matched no file.
     NoMatch { path: PathBuf, list: String },
+    /// Every file the list matched is left out because of the directory it is
+    /// in. `first` is the first of the `files` of them.
+    AllLeftOut {
+        path: PathBuf,
+        list: String,
+        files: usize,
+        first: LeftOutFile,
+    },
     /// The list matched files, and the narrowing range held the frame number
     /// of none of them. `range` is the narrowing range as written by
     /// `RangeExpr`'s `Display`.
@@ -454,6 +489,20 @@ impl fmt::Display for NamedImageListsError {
                 }
                 Ok(())
             }
+            Self::AllLeftOut {
+                path,
+                list,
+                files,
+                first,
+            } => write!(
+                f,
+                "{}: list '{list}' matches {files} file(s), all left out because of their \
+                 directory, such as '{}' ({}). A pattern takes the files of such a directory \
+                 only when it names the directory without a wildcard",
+                path.display(),
+                first.directory,
+                first.kind
+            ),
             Self::FrameNumberTooLarge {
                 path,
                 list,
@@ -618,6 +667,11 @@ impl NamedImageLists {
     /// entries match and a file an entry leaves out only because its number
     /// is padded otherwise than the entry's frame field writes it.
     ///
+    /// The files of a nested workspace or of a marked directory are no
+    /// members, unless the entry's pattern names that directory before its
+    /// first wildcard. The result lists the ones an entry matched, and a list
+    /// that matched nothing else is an error.
+    ///
     /// The walk lists only the directories the patterns' segments lead into,
     /// and every directory below a `**`. It reports the directory entries it
     /// has read through `progress` and stops when `progress` is cancelled.
@@ -626,7 +680,7 @@ impl NamedImageLists {
         name: &str,
         narrow: Option<&RangeExpr>,
         progress: &Progress,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let list = self.list(name)?;
         self.check_narrowing(list, narrow)?;
         let mut walker = walk::Walker::new(&self.workspace_dir, progress);
@@ -652,6 +706,10 @@ impl NamedImageLists {
     /// rather than the filesystem: the names that are members, in the list's
     /// order. The image files need not exist.
     ///
+    /// Only the markers of nested workspaces and marked directories are looked
+    /// up on disk, so that a list holds the same images here as in
+    /// [`Self::resolve`]: an image in such a directory is no member.
+    ///
     /// `narrow` and the errors are as for [`Self::resolve`]; a list that
     /// matches none of the names is an error.
     pub fn resolve_in_names<S: AsRef<str>>(
@@ -659,7 +717,7 @@ impl NamedImageLists {
         name: &str,
         image_names: &[S],
         narrow: Option<&RangeExpr>,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let list = self.list(name)?;
         self.check_narrowing(list, narrow)?;
         let names: BTreeSet<&str> = image_names.iter().map(AsRef::as_ref).collect();
@@ -738,14 +796,17 @@ impl NamedImageLists {
     }
 
     /// The members of `list` among each entry's candidate paths, in the
-    /// list's order: entry order, then frame number, then path.
+    /// list's order: entry order, then frame number, then path; and the
+    /// candidates left out because of their directory.
     fn members<'c, I: Iterator<Item = &'c str>>(
         &self,
         list: &NamedImageList,
         narrow: Option<&RangeExpr>,
         candidates: impl Fn(usize) -> I,
-    ) -> Result<Vec<NamedImageListMember>, NamedImageListsError> {
+    ) -> Result<ResolvedNamedImageList, NamedImageListsError> {
         let mut members = Vec::new();
+        // The files left out, by path.
+        let mut left_out: BTreeMap<String, LeftOutFile> = BTreeMap::new();
         let mut narrowed_away = false;
         let mut first_entry: BTreeMap<String, usize> = BTreeMap::new();
         let mut duplicates = Vec::new();
@@ -753,14 +814,34 @@ impl NamedImageLists {
         for (index, entry) in list.entries.iter().enumerate() {
             let mut taken: Vec<(Option<i64>, &str)> = Vec::new();
             let mut missed: Vec<String> = Vec::new();
+            // What keeps this entry's pattern from each directory's files,
+            // looked up on disk once.
+            let mut boundaries: HashMap<&str, Option<(String, SearchBoundaryKind)>> =
+                HashMap::new();
             for candidate in candidates(index) {
-                match entry.take(candidate) {
-                    Ok(Some(frame)) => taken.push((frame, candidate)),
-                    Ok(None) => {
-                        if entry.misses_by_padding(candidate) {
-                            missed.push(candidate.to_string());
-                        }
+                let taken_frame = entry.take(candidate);
+                if taken_frame == Ok(None) && !entry.misses_by_padding(candidate) {
+                    continue;
+                }
+                let directory = candidate.rsplit_once('/').map_or("", |(dir, _)| dir);
+                let boundary = boundaries
+                    .entry(directory)
+                    .or_insert_with(|| self.boundary(entry, candidate));
+                if let Some((directory, kind)) = boundary {
+                    let in_narrow = |frame| narrow.is_none_or(|range| range.contains(frame));
+                    if matches!(taken_frame, Ok(Some(frame)) if frame.is_none_or(in_narrow)) {
+                        let file = LeftOutFile {
+                            path: candidate.to_string(),
+                            directory: directory.clone(),
+                            kind: *kind,
+                        };
+                        left_out.insert(file.path.clone(), file);
                     }
+                    continue;
+                }
+                match taken_frame {
+                    Ok(Some(frame)) => taken.push((frame, candidate)),
+                    Ok(None) => missed.push(candidate.to_string()),
                     Err(()) => {
                         return Err(NamedImageListsError::FrameNumberTooLarge {
                             path: self.path.clone(),
@@ -820,6 +901,19 @@ impl NamedImageLists {
                 duplicates,
             });
         }
+        // An entry that names a directory takes the files another entry
+        // leaves out there.
+        left_out.retain(|file, _| !first_entry.contains_key(file));
+        if members.is_empty() {
+            if let Some(first) = left_out.values().next() {
+                return Err(NamedImageListsError::AllLeftOut {
+                    path: self.path.clone(),
+                    list: list.name.clone(),
+                    files: left_out.len(),
+                    first: first.clone(),
+                });
+            }
+        }
         if members.is_empty() && narrowed_away {
             return Err(NamedImageListsError::NarrowedToNothing {
                 path: self.path.clone(),
@@ -833,7 +927,24 @@ impl NamedImageLists {
                 list: list.name.clone(),
             });
         }
-        Ok(members)
+        Ok(ResolvedNamedImageList {
+            members,
+            left_out: left_out.into_values().collect(),
+        })
+    }
+
+    /// The directory, relative to this workspace, that keeps `entry` from
+    /// taking the file at `relative_path`, and why.
+    fn boundary(
+        &self,
+        entry: &NamedImageListEntry,
+        relative_path: &str,
+    ) -> Option<(String, SearchBoundaryKind)> {
+        let found = search_boundary_of_match(&self.workspace_dir, &entry.pattern, relative_path)?;
+        let depth = found.directory.strip_prefix(&self.workspace_dir).ok()?;
+        // The candidate's own spelling, which has forward slashes.
+        let segments = relative_path.split('/').take(depth.components().count());
+        Some((segments.collect::<Vec<_>>().join("/"), found.kind))
     }
 }
 
