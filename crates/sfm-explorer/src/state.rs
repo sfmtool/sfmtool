@@ -2280,8 +2280,13 @@ pub(crate) fn ensure_sift_cached<'a>(
     // checked has another stamp and is asked again.
     let stamp = photograph_requests::file_stamp(&recon.sift_path_for_image(image_idx));
     let refused = cache.get(&image).and_then(|c| c.other_extraction);
-    if refused.is_some() && refused == stamp {
-        return None;
+    if refused.is_some() {
+        if refused == stamp {
+            return None;
+        }
+        // The file is gone or has been replaced, so its refusal no longer says
+        // why there are no features.
+        cache.remove(&image);
     }
 
     // Load from disk
@@ -2305,10 +2310,6 @@ pub(crate) fn ensure_sift_cached<'a>(
                         other_extraction: stamp,
                     },
                 );
-            } else if refused.is_some() {
-                // The refused file is gone or damaged, so its refusal no longer
-                // says why there are no features.
-                cache.remove(&image);
             }
             return None;
         }

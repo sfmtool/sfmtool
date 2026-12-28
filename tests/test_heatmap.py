@@ -146,6 +146,7 @@ def _assert_same_grouping(actual, expected):
     assert list(actual) == list(expected)
     for image, (xy, points) in expected.items():
         np.testing.assert_array_equal(actual[image][0], xy)
+        assert actual[image][0].dtype == np.float64
         np.testing.assert_array_equal(actual[image][1], points)
 
 

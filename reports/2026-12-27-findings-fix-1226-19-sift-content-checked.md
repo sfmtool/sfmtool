@@ -6,36 +6,36 @@ branch `fix-1226-19-sift-content-checked`, outside that change.
 
 ## Hygiene
 
-**`sfm merge` and pycolmap's bundle adjustment need the `.sift` files for pixels the reconstruction holds inline**
+**pycolmap's bundle adjustment needs the `.sift` files for pixels the reconstruction holds inline**
 
-- **Location:** `_refine_single_camera_pose` in
-  [`merge/pose_refinement.py`](../src/sfmtool/merge/pose_refinement.py) and
-  `_create_merged_reconstruction` in
-  [`merge/reconstructions.py`](../src/sfmtool/merge/reconstructions.py);
-  `_apply_pycolmap` in
+- **Location:** `_apply_pycolmap` in
   [`xform/_bundle_adjust.py`](../src/sfmtool/xform/_bundle_adjust.py), through
   `save_colmap_binary` in
   [`colmap/io.py`](../src/sfmtool/colmap/io.py).
-- **Problem:** Both use only the positions of tracked features, which a current
-  `.sfmr` holds in `keypoints_xy`. The merge reads them from the `.sift` files
-  again, and passes no keypoints on to the merged reconstruction. The bundle
-  adjustment writes COLMAP files that list every feature of each `.sift` file,
-  reads them back and solves with the tracked ones. So after the images'
-  features are extracted again, `sfm merge` and `sfm xform --bundle-adjust` on a
-  camera pycolmap knows stop with an error that names the `.sift` file, though
-  the input holds what they need, and with no `.sift` file at all the merge
-  refines no pose.
-- **Proposed fix:** Merge: carry each merged observation's keypoint from its
-  source observation, matched as `_merged_readings` matches readings, refine
-  the poses from those, and write them as the merged `keypoints_xy`; read the
-  `.sift` files only for an input without the column. The inputs must still
-  record the same files, since features are matched by index. Bundle adjustment:
-  give `save_colmap_binary` a form that writes only the tracked keypoints,
-  renumbered, for the round trip.
+- **Problem:** It uses only the positions of tracked features, which a current
+  `.sfmr` holds in `keypoints_xy`. It writes COLMAP files that list every
+  feature of each `.sift` file, reads them back and solves with the tracked
+  ones. So after the images' features are extracted again,
+  `sfm xform --bundle-adjust` on a camera pycolmap knows stops with an error
+  that names the `.sift` file, though the input holds what it needs.
+- **Proposed fix:** Give `save_colmap_binary` a form that writes only the
+  tracked keypoints, renumbered, for the round trip.
 - **Effort:** Medium.
-- **Risk:** Medium: it changes what the merge reads and what its refinement does
-  without `.sift` files, and the feature indexes of the round trip must be
-  mapped back.
+- **Risk:** Medium: the feature indexes of the round trip must be mapped back.
+
+**`SfmrReconstruction::sift_path_for_image` panics on an image index past the images**
+
+- **Location:** `sift_path_for_image` in
+  [`reconstruction/data.rs`](../crates/sfmtool-core/src/reconstruction/data.rs).
+- **Problem:** It is public and indexes the image list with the caller's index,
+  which "Caller input never panics" in
+  [STANDARDS.md](../specs/STANDARDS.md) forbids. `checked_sift_path`,
+  `check_sift_content` and `read_sift_positions` beside it return
+  `ReconstructionError::ImageIndexOutOfRange`.
+- **Proposed fix:** Return that error from it too, and pass it on in its
+  callers.
+- **Effort:** Small.
+- **Risk:** Low.
 
 ## GUI
 
