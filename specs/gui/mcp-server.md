@@ -7897,8 +7897,10 @@ outside the machine.
    `build_index_files` writes a reconstruction's SIFT index and
    its cluster patches in its workspace, and `build_sift_files` writes the images'
    `.sift` files in the node's workspace. Nothing
-   else in this surface writes a file, though an input tool can click File ▸
-   Save as a person can (§ "The tool surface"). `close_reconstruction` unloads
+   else in this surface is for writing a file, though an input tool can click File ▸
+   Save as a person can (§ "The tool surface"), and a step that reads the index files
+   first writes those that the workspace is missing, with the `.sift` files they are made
+   from ([index-files.md](index-files.md) § "What reads them"). `close_reconstruction` unloads
    a reconstruction and leaves its file where it is.
 5. **The window announces it.** Title suffix and Scene panel header, always,
    while the server is live.
