@@ -13,6 +13,7 @@ use sfmtool_progress::Progress;
 use xxhash_rust::xxh3::{xxh3_128, Xxh3};
 use zip::write::SimpleFileOptions;
 
+use crate::tests::problem_in;
 use crate::*;
 
 type StoredEntries = Vec<(String, Vec<u8>)>;
@@ -385,7 +386,24 @@ fn set_u32(raw: &mut [u8], index: usize, value: u32) {
     raw[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
 }
 
+/// What an error about a file says is wrong with it, checking that it is one
+/// that names the file.
+fn unwrap_named(error: KdfError) -> KdfError {
+    match error {
+        KdfError::InFile { source, .. } => *source,
+        other => panic!("{other:?} names no file"),
+    }
+}
+
+/// Assert that `error`, one about a file, names it and is an `InvalidFormat`
+/// holding `message`.
 fn assert_invalid(error: KdfError, message: &str) {
+    assert_invalid_data(unwrap_named(error), message);
+}
+
+/// Assert that `error`, one the writer gives of data in memory, is an
+/// `InvalidFormat` holding `message`.
+fn assert_invalid_data(error: KdfError, message: &str) {
     match error {
         KdfError::InvalidFormat(actual) => assert!(
             actual.contains(message),
@@ -396,10 +414,31 @@ fn assert_invalid(error: KdfError, message: &str) {
 }
 
 fn open_error(path: &Path) -> KdfError {
-    match KdfFile::<u8>::open(path, roomy()) {
-        Ok(_) => panic!("malformed KDF unexpectedly opened: {}", path.display()),
-        Err(error) => error,
-    }
+    open_error_with(path, roomy())
+}
+
+/// An error a caller finds in a tree chunk it visits is about the file and
+/// names it; one about the caller's own query does not.
+#[test]
+fn an_error_found_in_a_visited_tree_chunk_names_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_tiny_u8(dir.path(), "good.kdf", 1);
+    let file = KdfFile::<u8>::open(&path, roomy()).unwrap();
+    let visit = |error: KdfError| {
+        file.with_tree_chunk::<()>(0, 0, |_| Err(error))
+            .unwrap_err()
+    };
+    let found = visit(KdfError::InvalidFormat("a wrong child".into())).to_string();
+    assert_eq!(
+        found.matches(path.to_str().unwrap()).count(),
+        1,
+        "{found:?}"
+    );
+    assert!(found.contains("a wrong child"), "{found:?}");
+    assert!(matches!(
+        visit(KdfError::InvalidQuery("k".into())),
+        KdfError::InvalidQuery(_)
+    ));
 }
 
 #[test]
@@ -529,7 +568,7 @@ fn bad_feature_permutations_and_split_constraints_are_rejected() {
     // Decoding the chunk refuses it, before the verifier looks at the ID.
     let file = KdfFile::<u8>::open(&out_of_range, roomy()).unwrap();
     assert_eq!(
-        file.decoded_chunk(0, 0).unwrap_err().to_string(),
+        problem_in(file.decoded_chunk(0, 0).unwrap_err(), &out_of_range).to_string(),
         "invalid KDF format: feature ID out of range"
     );
     assert_invalid(
@@ -656,8 +695,8 @@ fn metadata_version_scalar_and_declared_shape_are_checked() {
         *raw = serde_json::to_vec(&value).unwrap();
     });
     assert!(matches!(
-        KdfFile::<u8>::open(&scalar, roomy()),
-        Err(KdfError::ScalarType { .. })
+        unwrap_named(open_error(&scalar)),
+        KdfError::ScalarType { .. }
     ));
 
     let shape = dir.path().join("declared-shape.kdf");
@@ -972,7 +1011,7 @@ fn missing_unexpected_and_duplicate_entries_are_rejected() {
 /// does not decode gives, naming `what`.
 fn assert_undecodable(error: KdfError, what: &str) {
     match error {
-        KdfError::Io(e) => {
+        KdfError::IoPath { source: e, .. } => {
             assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{e}");
             let expected = format!("zstd decode failed for {what}");
             assert!(
@@ -1169,7 +1208,10 @@ fn a_newer_version_that_retypes_a_required_field_is_refused_for_its_version() {
         value["feature_count"] = "many".into();
         *raw = serde_json::to_vec(&value).unwrap();
     });
-    assert!(matches!(open_error(&retyped), KdfError::Json(_)));
+    assert!(matches!(
+        unwrap_named(open_error(&retyped)),
+        KdfError::Json(_)
+    ));
 }
 
 /// `target_chunk_bytes` is a positive integer: a reader refuses 0, though it
@@ -1420,12 +1462,12 @@ fn write_refuses_each_image_name_form_and_keeps_accepted_names() {
         let mut bad = sources();
         bad.image_names[1] = name.to_string();
         let error = write_with_sources(&path, &bad).unwrap_err();
-        assert_invalid(error, &format!("image name 1 {name:?}"));
+        assert_invalid_data(error, &format!("image name 1 {name:?}"));
         assert!(!path.exists(), "{name:?} left a file behind");
     }
     let mut duplicate = sources();
     duplicate.image_names[1] = duplicate.image_names[0].clone();
-    assert_invalid(
+    assert_invalid_data(
         write_with_sources(&path, &duplicate).unwrap_err(),
         "image name 1 \"bull.jpg\" repeats image name 0",
     );
@@ -1492,7 +1534,7 @@ fn open_refuses_an_image_table_that_does_not_match_its_digest() {
     let names = serde_json::to_vec(&["bull.jpg", "renamed.jpg"]).unwrap();
     replace_decoded(&mut entries, "images/names.json.zst", &names);
     write_stored(&bad, &entries);
-    let error = open_error(&bad);
+    let error = unwrap_named(open_error(&bad));
     assert!(
         matches!(&error, KdfError::Integrity(m) if m.contains("images section hash mismatch")),
         "{error}"
@@ -1680,9 +1722,14 @@ fn declared_sizes_that_overflow_are_refused_by_the_summary() {
 /// The error of opening the file at `path` under `options`, as its message,
 /// whose first words name the kind of the error.
 fn open_message(path: &Path, options: KdfOpenOptions) -> String {
+    problem_in(open_error_with(path, options), path).to_string()
+}
+
+/// The error of opening `path` with `options`.
+fn open_error_with(path: &Path, options: KdfOpenOptions) -> KdfError {
     match KdfFile::<u8>::open(path, options) {
         Ok(_) => panic!("malformed KDF unexpectedly opened: {}", path.display()),
-        Err(error) => error.to_string(),
+        Err(error) => error,
     }
 }
 
@@ -2080,7 +2127,10 @@ fn metadata_that_breaks_a_rule_is_refused() {
         m["chunk_layout"][1]["dtype"] = "int8".into();
     });
     let unsupported = "invalid KDF format: unsupported scalar type \"int8\"";
-    assert_eq!(read_kdf_version(&bad).unwrap_err().to_string(), unsupported);
+    assert_eq!(
+        problem_in(read_kdf_version(&bad).unwrap_err(), &bad).to_string(),
+        unsupported
+    );
     assert_eq!(
         verify_kdf(&bad, &Progress::none()).unwrap(),
         (false, vec![unsupported.to_string()])
@@ -2090,7 +2140,7 @@ fn metadata_that_breaks_a_rule_is_refused() {
     edit_metadata(&generic, &bad, |m| {
         m.as_object_mut().unwrap().remove("version").unwrap();
     });
-    let error = open_error(&bad);
+    let error = unwrap_named(open_error(&bad));
     assert!(
         matches!(&error, KdfError::Json(e) if e.to_string().contains("missing field `version`")),
         "{error:?}"
@@ -2168,7 +2218,7 @@ fn open_refuses_declared_sizes_over_the_limits() {
         let mut options = roomy();
         zero(&mut options);
         assert_eq!(
-            open_message(&missing, options),
+            open_error_with(&missing, options).to_string(),
             "resource limit exceeded: all byte limits must be positive"
         );
     }
@@ -2261,7 +2311,10 @@ fn a_lazy_read_refuses_a_block_of_the_wrong_length_and_what_exceeds_a_limit() {
         );
         let expected = format!("shape mismatch: descriptor block 1 {expected}");
         let file = KdfFile::<u8>::open(&bad, roomy()).unwrap();
-        assert_eq!(file.vector(1).unwrap_err().to_string(), expected);
+        assert_eq!(
+            unwrap_named(file.vector(1).unwrap_err()).to_string(),
+            expected
+        );
         assert_eq!(
             verify_kdf(&bad, &Progress::none()).unwrap(),
             (false, vec![expected])
@@ -2282,7 +2335,7 @@ fn a_lazy_read_refuses_a_block_of_the_wrong_length_and_what_exceeds_a_limit() {
     };
     assert_eq!(file.leaf(0, right).unwrap().feature_ids, [2]);
     assert_eq!(
-        file.leaf(0, left).unwrap_err().to_string(),
+        problem_in(file.leaf(0, left).unwrap_err(), &good).to_string(),
         "resource limit exceeded: leaf has 2 features; max_leaf_features=1"
     );
 
@@ -2313,7 +2366,7 @@ fn a_lazy_read_refuses_a_block_of_the_wrong_length_and_what_exceeds_a_limit() {
     };
     assert_eq!(open(frame).vector(0).unwrap(), vectors[..2000]);
     assert_eq!(
-        open(frame - 1).vector(0).unwrap_err().to_string(),
+        problem_in(open(frame - 1).vector(0).unwrap_err(), &wide).to_string(),
         format!(
             "resource limit exceeded: descriptor block 0 frame is {frame} bytes, over the limit"
         )

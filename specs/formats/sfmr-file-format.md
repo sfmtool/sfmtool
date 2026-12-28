@@ -5395,13 +5395,20 @@ The code that reads, writes and verifies `.sfmr` files is:
   `resolve_workspace_dir` applies it to a file's metadata; `read_sfmr` puts
   what it finds in `SfmrData::workspace_dir`, `None` when it finds nothing, and
   `SfmrReconstruction::load` in `sfmtool-core`, which needs the workspace,
-  fails with an error naming the three lookups it tried.
+  fails with an error naming the file and the three lookups it tried.
 - Python: the same four functions in `sfmtool.fileio`, which take and
   return a dict of NumPy arrays and metadata
   ([bindings](../../crates/sfmtool-py/src/fileio/sfmr.rs)), and
   `sfmtool.reconstruction.SfmrReconstruction`, whose `load` and `save`
   most of the Python package uses
   ([bindings](../../crates/sfmtool-py/src/reconstruction/sfmr_reconstruction.rs)).
+
+Every error of a reader and of `verify_sfmr` names the file once. A failed
+filesystem call is `SfmrError::IoPath`, a version no longer read is
+`SfmrError::VersionNoLongerRead`, and any other error, such as a missing entry
+or a broken rule, is the `source` of a `SfmrError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+The errors of `SfmrReconstruction::load` do too.
 
 A file of a version no longer read
 ([Format versions](#format-versions)) is refused by `read_sfmr`,

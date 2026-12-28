@@ -18,7 +18,8 @@
 //! cameras, the camera models and the rule their parameters obey
 //! ([`check_camera_parameters`]) and the models whose stored form changed
 //! ([`convert_former_camera`]), and the comparison of a file's version with the
-//! versions a reader reads ([`check_read_version`]).
+//! versions a reader reads ([`check_read_version`]), and the opening of a file so
+//! that every error of reading it names the file ([`with_archive`]).
 //!
 //! See `specs/formats/archive-container.md` for the container contract and
 //! `specs/formats/archive-io-crate.md` for this crate's interface.
@@ -39,6 +40,7 @@ use xxhash_rust::xxh3::Xxh3;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
+mod archive_file;
 mod camera_model;
 mod canonical_json;
 mod image_name;
@@ -47,6 +49,7 @@ mod sensor_pose;
 mod stored_camera;
 mod workspace;
 
+pub use archive_file::{with_archive, with_file, ArchiveFileError};
 pub use camera_model::{
     check_camera_parameters, CameraParameterError, FIXED_ARITY_CAMERA_MODELS, MIN_BSPLINE_COEFFS,
 };

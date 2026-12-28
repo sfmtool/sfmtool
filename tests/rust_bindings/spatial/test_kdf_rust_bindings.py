@@ -456,7 +456,7 @@ def test_a_newer_version_is_refused_for_its_version_whatever_its_fields(tmp_path
     assert verify_kdf(str(newer_path)) == (False, [message])
     with pytest.raises(OSError) as raised:
         read_kdf_metadata(str(newer_path))
-    assert str(raised.value) == message
+    assert str(raised.value) == f"Failed to read '{newer_path}': {message}"
 
 
 def _edit_metadata(source, target, edit):
@@ -503,7 +503,7 @@ def test_a_generic_file_with_an_origin_block_size_is_refused(tmp_path):
     assert verify_kdf(str(bad)) == (False, [message])
     with pytest.raises(OSError) as raised:
         LazyKdForest(str(bad))
-    assert str(raised.value) == message
+    assert str(raised.value) == f"Failed to read '{bad}': {message}"
 
 
 def test_more_declared_origin_blocks_than_the_archive_has_are_refused(tmp_path):
@@ -726,14 +726,15 @@ def test_source_verifier_uses_the_extracted_seoul_bull_sift(
     np.testing.assert_array_equal(geometry[:, 0], sources["positions"][[3, 0, 3]])
     np.testing.assert_array_equal(geometry[:, 1:], sources["affine_shapes"][[3, 0, 3]])
 
-    with pytest.raises(OSError, match="SIFT identity mismatch"):
-        verify_sift_sources(str(wrong_hash))
-    with pytest.raises(OSError, match="image_feature_index out of range"):
-        verify_sift_sources(str(out_of_bounds))
-    with pytest.raises(OSError, match="source descriptor differs"):
-        verify_sift_sources(str(descriptor_mismatch))
-    with pytest.raises(OSError, match="source feature geometry differs"):
-        verify_sift_sources(str(geometry_mismatch))
+    for bad, message in [
+        (wrong_hash, "SIFT identity mismatch"),
+        (out_of_bounds, "image_feature_index out of range"),
+        (descriptor_mismatch, "source descriptor differs"),
+        (geometry_mismatch, "source feature geometry differs"),
+    ]:
+        with pytest.raises(OSError, match=message) as raised:
+            verify_sift_sources(str(bad))
+        assert str(raised.value).count(str(bad)) == 1
 
     missing = sift_path.with_suffix(sift_path.suffix + ".missing")
     shutil.move(sift_path, missing)

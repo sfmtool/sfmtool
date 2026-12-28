@@ -27,6 +27,17 @@ pub enum CamRigError {
         source: std::io::Error,
     },
 
+    /// What is wrong with the file at `path`, as `source` says. The readers
+    /// and [`crate::verify_camrig`] return an error whose own message does not
+    /// name the file inside this one.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<CamRigError>,
+    },
+
     #[error("ZIP error: {0}")]
     Zip(#[from] zip::result::ZipError),
 
@@ -62,6 +73,7 @@ pub enum CamRigError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(CamRigError);
+sfmtool_archive_io::impl_archive_file_error!(CamRigError, kept: VersionNoLongerRead);
 
 /// Current `.camrig` format version. [`crate::write_camrig`] always writes
 /// this version; [`crate::read_camrig`] accepts every version from
@@ -411,14 +423,4 @@ impl CamRigData {
 
         Ok(())
     }
-}
-
-/// Open a file, mapping an I/O failure to a [`CamRigError::IoPath`] that names
-/// the path. Shared by the read and verify paths.
-pub(crate) fn open_file(path: &std::path::Path) -> Result<std::fs::File, CamRigError> {
-    std::fs::File::open(path).map_err(|e| CamRigError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })
 }

@@ -16,7 +16,7 @@
 //! of `patch_size` and `half_fov_rad`, but those are not consumed on read —
 //! the shared camera is authoritative.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nalgebra::{Matrix3, Quaternion, Rotation3, UnitQuaternion};
 use ndarray::Array2;
@@ -50,6 +50,14 @@ pub enum CamRigConversionError {
     Rig(SphericalTileRigError),
     /// Reading or writing the `.camrig` file failed.
     File(CamRigError),
+    /// The `.camrig` file at `path` reads, and is no rig of this kind, as
+    /// `source` says.
+    InFile {
+        /// The file.
+        path: PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<CamRigConversionError>,
+    },
 }
 
 impl std::fmt::Display for CamRigConversionError {
@@ -61,6 +69,9 @@ impl std::fmt::Display for CamRigConversionError {
             Self::Invalid(m) => write!(f, "invalid spherical_tiles .camrig data: {m}"),
             Self::Rig(e) => write!(f, "{e}"),
             Self::File(e) => write!(f, "{e}"),
+            Self::InFile { path, source } => {
+                write!(f, "Failed to read '{}': {source}", path.display())
+            }
         }
     }
 }
@@ -69,6 +80,7 @@ impl std::error::Error for CamRigConversionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::File(e) => Some(e),
+            Self::InFile { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -230,10 +242,13 @@ impl SphericalTileRig {
         Ok(())
     }
 
-    /// Read a rig from a `.camrig` file at `path`.
+    /// Read a rig from a `.camrig` file at `path`. Every error names the file.
     pub fn read_camrig(path: &Path) -> Result<Self, CamRigConversionError> {
         let data = sfmtool_camrig_format::read_camrig(path)?;
-        Self::from_camrig(&data)
+        Self::from_camrig(&data).map_err(|e| CamRigConversionError::InFile {
+            path: path.to_path_buf(),
+            source: Box::new(e),
+        })
     }
 }
 

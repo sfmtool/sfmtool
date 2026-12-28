@@ -5,6 +5,7 @@
 //! the name the metadata gives it.
 
 use super::make_test_data;
+use super::problem_in;
 use crate::*;
 
 /// Copy `src` to `dst` entry for entry, then add an entry `name` holding
@@ -72,7 +73,7 @@ fn a_second_entry_of_a_defined_stem_is_refused_and_reported() {
                  stem (a file holds each entry the format defines at most once, under the name \
                  its metadata gives)"
             );
-            match read_sfmr(&bad) {
+            match read_sfmr(&bad).map_err(|e| problem_in(e, &bad)) {
                 Err(SfmrError::InvalidFormat(found)) => assert_eq!(found, message),
                 Err(other) => panic!("{name}: expected InvalidFormat, got {other:?}"),
                 Ok(_) => panic!("{name}: the reader accepted it"),
@@ -151,7 +152,7 @@ fn the_only_entry_of_a_defined_stem_under_another_name_is_refused_and_reported()
                  stem (a file holds each entry the format defines at most once, under the name \
                  its metadata gives)"
             );
-            match read_sfmr(&bad) {
+            match read_sfmr(&bad).map_err(|e| problem_in(e, &bad)) {
                 Err(SfmrError::InvalidFormat(found)) => assert_eq!(found, message),
                 Err(other) => panic!("{name}: expected InvalidFormat, got {other:?}"),
                 Ok(_) => panic!("{name}: the reader accepted it"),

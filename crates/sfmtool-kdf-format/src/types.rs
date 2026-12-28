@@ -29,6 +29,27 @@ pub enum KdfError {
     /// Filesystem or stream I/O failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// A filesystem call on the file at `path` failed.
+    #[error("{operation} '{path}': {source}")]
+    IoPath {
+        /// The call that failed, as `"Failed to open file"`.
+        operation: &'static str,
+        /// The file.
+        path: PathBuf,
+        /// What the call failed with.
+        source: std::io::Error,
+    },
+    /// What is wrong with the `.kdf` file at `path`, as `source` says. The
+    /// readers, the verifiers and an open [`KdfFile`](crate::KdfFile) return
+    /// an error about the file whose own message does not name it inside this
+    /// one.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<KdfError>,
+    },
     /// The ZIP container could not be read or written.
     #[error("ZIP error: {0}")]
     Zip(#[from] zip::result::ZipError),
@@ -77,6 +98,15 @@ pub enum KdfError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(KdfError);
+// A query or an option the caller gave is not about the file, and a missing
+// source names itself.
+sfmtool_archive_io::impl_archive_file_error!(
+    KdfError,
+    kept: InvalidQuery,
+    kept: InvalidOptions,
+    kept: MissingSource,
+    kept: Cancelled
+);
 
 impl From<sfmtool_archive_io::HashParseError> for KdfError {
     fn from(value: sfmtool_archive_io::HashParseError) -> Self {

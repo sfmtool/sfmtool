@@ -43,6 +43,17 @@ pub enum SfmrError {
         source: std::io::Error,
     },
 
+    /// What is wrong with the file at `path`, as `source` says. The readers
+    /// and [`crate::verify_sfmr`] return an error whose own message does not
+    /// name the file inside this one.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<SfmrError>,
+    },
+
     #[error("ZIP error: {0}")]
     Zip(#[from] zip::result::ZipError),
 
@@ -85,6 +96,7 @@ pub enum SfmrError {
 }
 
 sfmtool_archive_io::impl_from_archive_io_error!(SfmrError);
+sfmtool_archive_io::impl_archive_file_error!(SfmrError, kept: VersionNoLongerRead, kept: Cancelled);
 
 /// Check that every camera has exactly its model's parameters, each with a value
 /// the model can use, in the form current files store. The reader, the writer

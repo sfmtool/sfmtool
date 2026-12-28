@@ -933,8 +933,10 @@ the variants one format adds, such as `.sift`'s `InvalidMetadata` and
 `OtherExtraction` and the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`; the
 `.kdf` bindings map the variants only `.kdf` has in
 [`fileio/kdf.rs`](../crates/sfmtool-py/src/fileio/kdf.rs) and hand the
-shared ones to the same table. `.sift`'s `InFile`, which adds the path of the
-file to another of its errors, is classified as that error is. The split is by
+shared ones to the same table. The `InFile` of the five archive formats, which
+adds the path of the file to another error, is classified as that error is, so
+every message about a file of those formats that does not read names it
+([archive-io-crate.md § Naming the file in an error](formats/archive-io-crate.md#naming-the-file-in-an-error)). The split is by
 who is at fault:
 
 | Error | On a read or verify | On a write |

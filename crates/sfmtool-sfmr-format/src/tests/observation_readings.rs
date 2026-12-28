@@ -4,6 +4,7 @@
 //! The eight optional observation-reading columns in `tracks/`, seven of
 //! them stored as `float16`.
 
+use super::problem_in;
 use super::{float16_payload, make_test_data, rewrite_entries, rewrite_without_meta_key};
 use crate::*;
 
@@ -179,7 +180,7 @@ fn the_columns_without_the_flag_are_refused() {
         HAS_OBSERVATION_READINGS,
     );
     let because = "is present, and tracks/metadata.json does not set has_observation_readings";
-    let Err(err) = read_sfmr(&legacy) else {
+    let Err(err) = read_sfmr(&legacy).map_err(|e| problem_in(e, &legacy)) else {
         panic!("the columns were read without their flag");
     };
     assert!(

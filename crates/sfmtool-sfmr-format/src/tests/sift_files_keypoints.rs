@@ -9,6 +9,7 @@ use std::path::Path;
 
 use sfmtool_archive_io::format_hash;
 
+use super::problem_in;
 use super::{
     as_version_before_patch_surface, decompressed_entries, make_test_data, read_json_entry_of,
     section_digest, write_restamped,
@@ -96,7 +97,10 @@ fn a_version_17_sift_files_file_without_keypoints_is_refused() {
         serde_json::json!(false)
     );
     let expected = "a version 17 sift_files file must carry tracks/keypoints_xy";
-    match read_sfmr(&unflagged).err() {
+    match read_sfmr(&unflagged)
+        .map_err(|e| problem_in(e, &unflagged))
+        .err()
+    {
         Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "{m}"),
         other => panic!("expected InvalidFormat, got {other:?}"),
     }
@@ -168,7 +172,10 @@ fn an_embedded_patches_file_whose_flag_says_no_keypoints_is_refused() {
         write_restamped(&entries, &flagged);
 
         let expected = "has_keypoints_xy=false contradicts feature_source \"embedded_patches\"";
-        match read_sfmr(&flagged).err() {
+        match read_sfmr(&flagged)
+            .map_err(|e| problem_in(e, &flagged))
+            .err()
+        {
             Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "v{version}: {m}"),
             other => panic!("v{version}: expected InvalidFormat, got {other:?}"),
         }

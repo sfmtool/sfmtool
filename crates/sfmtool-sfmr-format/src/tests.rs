@@ -37,6 +37,18 @@ pub(crate) fn test_image_readings(image_count: usize) -> ImageReadingColumns {
     }
 }
 
+/// What `err`, an error of reading the file at `path`, says is wrong with it,
+/// checking that it names the file.
+fn problem_in(err: SfmrError, path: &std::path::Path) -> SfmrError {
+    match err {
+        SfmrError::InFile {
+            path: named,
+            source,
+        } if named == path => *source,
+        other => panic!("{other:?} does not name {}", path.display()),
+    }
+}
+
 /// Create minimal valid SfmrData for testing.
 fn make_test_data() -> SfmrData {
     let image_count = 3;
@@ -717,7 +729,7 @@ fn test_read_image_names_errors() {
         }
     }
     zip.finish().unwrap();
-    let err = read_sfmr_image_names(&dst).unwrap_err();
+    let err = problem_in(read_sfmr_image_names(&dst).unwrap_err(), &dst);
     assert!(
         matches!(&err, SfmrError::ShapeMismatch(m) if m.contains("1 != image_count 3")),
         "{err}"
@@ -1205,7 +1217,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
             "unsupported .sfmr format version {version} (this build reads versions 16 to 21)"
         );
         for (reader, error) in every_reader_error(&dst) {
-            match error {
+            match error.map(|e| problem_in(e, &dst)) {
                 Some(SfmrError::InvalidFormat(m)) => assert_eq!(m, expected, "{reader}"),
                 other => panic!("{reader} gave {other:?}"),
             }
@@ -2763,7 +2775,7 @@ fn test_reference_observations_out_of_range_refused_on_read_and_verify() {
         name.starts_with("tracks/reference_observations")
             .then(|| bytemuck::cast_slice::<i32, u8>(&[1, 3, 0, -1, 0]).to_vec())
     });
-    let Err(err) = read_sfmr(&edited) else {
+    let Err(err) = read_sfmr(&edited).map_err(|e| problem_in(e, &edited)) else {
         panic!("a reference past its track was read");
     };
     assert!(
@@ -2868,7 +2880,7 @@ fn an_entry_its_flag_source_or_section_rules_out_is_refused() {
         let bad = dir.join("bad.sfmr");
         copy_with_extra_entry(base, &bad, name, &[0u8; 20]);
         let expected = format!("{name} is present, and {because}");
-        let Err(err) = read_sfmr(&bad) else {
+        let Err(err) = read_sfmr(&bad).map_err(|e| problem_in(e, &bad)) else {
             panic!("{name}: the reader accepted it");
         };
         assert!(
@@ -3054,7 +3066,7 @@ fn a_bad_sensor_pose_is_refused_by_writer_reader_and_verifier() {
         rewrite_entries(&good, &bad, |name, _| {
             (name == entry).then(|| bytemuck::cast_slice(&values).to_vec())
         });
-        let Err(read) = read_sfmr(&bad) else {
+        let Err(read) = read_sfmr(&bad).map_err(|e| problem_in(e, &bad)) else {
             panic!("the reader accepted case {i}");
         };
         assert_eq!(read.to_string(), err);
@@ -3406,7 +3418,7 @@ fn assert_points3d_flags_refused(
     let edited = dir.join("edited.sfmr");
     rewrite_points3d_metadata(&path, &edited, edit);
 
-    let Err(err) = read_sfmr(&edited) else {
+    let Err(err) = read_sfmr(&edited).map_err(|e| problem_in(e, &edited)) else {
         panic!("{test_name}: the edited file was read");
     };
     assert!(
@@ -3487,7 +3499,7 @@ fn test_verify_reports_every_broken_presence_rule() {
     });
 
     assert!(matches!(
-        read_sfmr(&edited),
+        read_sfmr(&edited).map_err(|e| problem_in(e, &edited)),
         Err(SfmrError::InvalidFormat(_))
     ));
     let (valid, errors) = verify_sfmr(&edited).unwrap();
@@ -3540,7 +3552,7 @@ fn test_world_space_unit_checked_on_write_read_and_verify() {
             serde_json::to_vec(&json).unwrap()
         })
     });
-    let Err(err) = read_sfmr(&edited) else {
+    let Err(err) = read_sfmr(&edited).map_err(|e| problem_in(e, &edited)) else {
         panic!("a file with an unknown world_space_unit was read");
     };
     assert!(
@@ -4304,7 +4316,7 @@ fn a_file_without_a_required_metadata_key_is_refused() {
         });
         let expected = format!("metadata.json.zst has no {key}");
         for (reader, error) in every_reader_error(&without) {
-            match error {
+            match error.map(|e| problem_in(e, &without)) {
                 Some(SfmrError::InvalidFormat(m)) => assert_eq!(m, expected, "{reader}"),
                 other => panic!("{reader} gave {other:?}"),
             }

@@ -45,7 +45,7 @@ fn expect_read_error(
     mutate(&mut entries);
     rebuild_matches_archive(&entries, &dst);
 
-    match read_matches(&dst) {
+    match read_matches(&dst).map_err(|e| problem_in(e, &dst)) {
         Err(MatchesError::InvalidFormat(message)) => assert_eq!(message, expected),
         Err(other) => panic!("expected InvalidFormat({expected:?}), got {other}"),
         Ok(_) => panic!("expected InvalidFormat({expected:?}), but the file read"),

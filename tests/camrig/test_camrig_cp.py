@@ -5,6 +5,7 @@
 
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from sfmtool.camrig.resolver import resolve_camrig_for_solve
@@ -303,3 +304,15 @@ def test_cp_camera_out_of_range(seoul_bull_workspace: Path, tmp_path: Path):
     )
     assert result.exit_code != 0
     assert "out of range" in result.output
+
+
+@pytest.mark.parametrize("suffix", [".sfmr", ".camrig"])
+def test_cp_names_a_damaged_source_once(tmp_path: Path, suffix: str):
+    source = tmp_path / f"damaged{suffix}"
+    source.write_bytes(b"not an archive")
+    result = CliRunner().invoke(
+        main, ["camrig", "cp", str(source), str(tmp_path / "out.camrig")]
+    )
+    assert result.exit_code != 0
+    assert "ZIP error" in result.output
+    assert result.output.count(source.name) == 1, result.output

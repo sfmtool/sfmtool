@@ -792,3 +792,13 @@ def test_inspect_sfmr_verbose_point_or_bearing_names_promotions(
     assert "(points " in line
     named = line.split("(points ")[1].rstrip(")").split(", ")
     assert sorted(named) == ["0", "1"]
+
+
+@pytest.mark.parametrize("suffix", [".sfmr", ".sift", ".matches", ".camrig"])
+def test_inspect_names_a_damaged_file_once(tmp_path, suffix):
+    damaged = tmp_path / f"damaged{suffix}"
+    damaged.write_bytes(b"not an archive")
+    result = CliRunner().invoke(main, ["inspect", str(damaged)])
+    assert result.exit_code != 0
+    assert "ZIP error" in result.output
+    assert result.output.count(damaged.name) == 1, result.output

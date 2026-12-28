@@ -158,7 +158,11 @@ fn a_loaded_file_is_shared_until_the_file_changes() {
 
     std::fs::write(&built.path, b"not an archive").unwrap();
     match cache.read_cluster_patches(&recon, &Progress::none()) {
-        Err(WorkspaceCacheError::ClusterPatches { path, .. }) => assert_eq!(path, built.path),
+        Err(error @ WorkspaceCacheError::ClusterPatches { .. }) => {
+            let text = error.to_string();
+            let named = built.path.display().to_string();
+            assert_eq!(text.matches(&named).count(), 1, "{text}");
+        }
         _ => panic!("a damaged file is an error"),
     }
     std::fs::remove_file(&built.path).unwrap();

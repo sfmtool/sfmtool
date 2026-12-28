@@ -3,13 +3,15 @@
 
 //! `.sfmr` file reading.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use ndarray::{Array1, Array2, Array3, Array4};
+use zip::ZipArchive;
 
 use sfmtool_archive_io::{
     check_read_version, read_binary_array, read_json_entry, read_uint128_array,
-    unsupported_version_message, VersionRefusal,
+    unsupported_version_message, with_archive, VersionRefusal,
 };
 
 use crate::annotations::{validate_edge_annotations, AnnotationsData, EdgeAnnotationsData};
@@ -29,15 +31,6 @@ use crate::{
     ColourModelColumns, ImageReadingColumns, ObservationReadingColumns, PatchSurfaceColumns,
     ViewDirectionTermColumns, ViewDirectionTermContext,
 };
-
-fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, SfmrError> {
-    let file = std::fs::File::open(path).map_err(|e| SfmrError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-    Ok(zip::ZipArchive::new(file)?)
-}
 
 /// Refuse a `metadata.version` this build does not read: one below
 /// [`SFMR_OLDEST_READ_VERSION`] that a release wrote, with
@@ -250,7 +243,7 @@ fn refuse_entries<R: std::io::Read + std::io::Seek>(
 /// A file of a version this build does not read is refused, as [`read_sfmr`]
 /// refuses it.
 pub fn read_sfmr_metadata(path: &Path) -> Result<SfmrMetadata, SfmrError> {
-    read_metadata(&mut open_archive(path)?, path)
+    with_archive(path, |archive| read_metadata(archive, path))
 }
 
 /// Read the top-level metadata and the image names of a `.sfmr` file, and no
@@ -262,9 +255,16 @@ pub fn read_sfmr_metadata(path: &Path) -> Result<SfmrMetadata, SfmrError> {
 /// against the metadata's `image_count`, the image name rule and each other,
 /// as [`read_sfmr`] checks them.
 pub fn read_sfmr_image_names(path: &Path) -> Result<(SfmrMetadata, Vec<String>), SfmrError> {
-    let mut archive = open_archive(path)?;
-    let metadata = read_metadata(&mut archive, path)?;
-    let names: Vec<String> = read_json_entry(&mut archive, entries::images_names())?;
+    with_archive(path, |archive| read_image_names(archive, path))
+}
+
+/// [`read_sfmr_image_names`] over the open archive of the file at `path`.
+fn read_image_names(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(SfmrMetadata, Vec<String>), SfmrError> {
+    let metadata = read_metadata(archive, path)?;
+    let names: Vec<String> = read_json_entry(archive, entries::images_names())?;
     if names.len() != metadata.image_count as usize {
         return Err(SfmrError::ShapeMismatch(format!(
             "image names count {} != image_count {}",
@@ -285,11 +285,18 @@ pub fn read_sfmr_image_names(path: &Path) -> Result<(SfmrMetadata, Vec<String>),
 /// and `metadata.json.zst` for the version, so that a file of a version this
 /// build does not read is refused, as [`read_sfmr`] refuses it.
 pub fn read_sfmr_content_hash(path: &Path) -> Result<ContentHash, SfmrError> {
-    let mut archive = open_archive(path)?;
-    let value: serde_json::Value = read_json_entry(&mut archive, entries::metadata())?;
+    with_archive(path, |archive| read_content_hash(archive, path))
+}
+
+/// [`read_sfmr_content_hash`] over the open archive of the file at `path`.
+fn read_content_hash(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<ContentHash, SfmrError> {
+    let value: serde_json::Value = read_json_entry(archive, entries::metadata())?;
     let metadata = parse_metadata(value, path)?;
-    refuse_entries_newer_than_version(&archive, metadata.version)?;
-    let content_hash: ContentHash = read_json_entry(&mut archive, entries::content_hash())?;
+    refuse_entries_newer_than_version(archive, metadata.version)?;
+    let content_hash: ContentHash = read_json_entry(archive, entries::content_hash())?;
     if metadata.version < MEASUREMENTS_FORMAT_VERSION && content_hash.measurements_xxh128.is_some()
     {
         return Err(SfmrError::InvalidFormat(format!(
@@ -546,29 +553,32 @@ fn read_colour_model_section(
 /// corrections and the rolling-shutter rates) and the cameras'
 /// `rolling_shutter_scanlines` settings are read as stored.
 pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
-    let mut archive = open_archive(path)?;
+    with_archive(path, |archive| read_all(archive, path))
+}
 
-    let (mut metadata, content_hash) = read_top_level(&mut archive, path)?;
+/// [`read_sfmr`] over the open archive of the file at `path`.
+fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<SfmrData, SfmrError> {
+    let (mut metadata, content_hash) = read_top_level(archive, path)?;
     let image_count = metadata.image_count as usize;
     let point_count = metadata.point_count as usize;
-    let cameras = read_cameras(&mut archive, &metadata)?;
-    let (images_meta, points3d_meta, tracks_meta) = read_section_metadata(&mut archive, &metadata)?;
+    let cameras = read_cameras(archive, &metadata)?;
+    let (images_meta, points3d_meta, tracks_meta) = read_section_metadata(archive, &metadata)?;
     // From the names, before any data entry is read, so that the only entry of
     // a stem under another name is refused by name rather than as the expected
     // entry missing.
     refuse_entries(
         EntryNameCheck::Misnamed,
-        &mut archive,
+        archive,
         &metadata,
         &cameras,
         &images_meta,
         &points3d_meta,
         &tracks_meta,
     )?;
-    let images = read_images_section(&mut archive, &metadata, &images_meta, &cameras)?;
-    let points = read_points_section(&mut archive, &metadata, &points3d_meta)?;
+    let images = read_images_section(archive, &metadata, &images_meta, &cameras)?;
+    let points = read_points_section(archive, &metadata, &points3d_meta)?;
     let tracks = read_tracks_section(
-        &mut archive,
+        archive,
         &metadata,
         &tracks_meta,
         &images.camera_indexes,
@@ -581,7 +591,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
     )?;
     refuse_entries(
         EntryNameCheck::Stray,
-        &mut archive,
+        archive,
         &metadata,
         &cameras,
         &images_meta,
@@ -621,16 +631,16 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         }
         _ => None,
     };
-    let rig_frame_data = read_rig_frames(&mut archive, image_count)?;
+    let rig_frame_data = read_rig_frames(archive, image_count)?;
     let measurements = read_measurements_section(
-        &mut archive,
+        archive,
         &metadata,
         &content_hash,
         &images.camera_indexes,
         &cameras,
     )?;
     let annotations = read_annotations_section(
-        &mut archive,
+        archive,
         &metadata,
         &content_hash,
         &images.camera_indexes,
@@ -647,7 +657,7 @@ pub fn read_sfmr(path: &Path) -> Result<SfmrData, SfmrError> {
         slice(&points.patch_v_halfvec_xyz),
     );
     let (colour_model, view_direction_terms) = read_colour_model_section(
-        &mut archive,
+        archive,
         &metadata,
         &content_hash,
         &ViewDirectionTermContext {
@@ -1926,11 +1936,10 @@ pub fn resolve_workspace_dir(
     }
 
     Err(SfmrError::InvalidFormat(format!(
-        "Could not resolve workspace directory for {}. Tried:\n\
+        "Could not resolve workspace directory. Tried:\n\
          1. Relative path from .sfmr: {}\n\
          2. Absolute path: {}\n\
          3. Searching upward from .sfmr file: no workspace found",
-        sfmr_path.display(),
         if relative_path.is_empty() {
             "not specified"
         } else {
@@ -1941,7 +1950,8 @@ pub fn resolve_workspace_dir(
         } else {
             absolute_path
         },
-    )))
+    ))
+    .in_file(sfmr_path))
 }
 
 /// Whether any archive entry belongs to the `annotations/` section.

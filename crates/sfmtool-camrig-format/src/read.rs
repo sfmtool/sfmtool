@@ -3,6 +3,7 @@
 
 //! `.camrig` file reading.
 
+use std::fs::File;
 use std::path::Path;
 
 use ndarray::Array2;
@@ -11,7 +12,7 @@ use zip::ZipArchive;
 use crate::types::*;
 use sfmtool_archive_io::{
     check_read_version, read_binary_array, read_json_entry, unsupported_version_message,
-    VersionRefusal,
+    with_archive, VersionRefusal,
 };
 
 /// Refuse a `metadata.version` this build does not read: one below
@@ -59,11 +60,17 @@ pub(crate) fn parse_metadata(
 pub fn read_camrig_metadata(
     path: &Path,
 ) -> Result<(CamRigMetadata, CamRigContentHash), CamRigError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let metadata = parse_metadata(read_json_entry(&mut archive, "metadata.json.zst")?, path)?;
+    with_archive(path, |archive| read_metadata(archive, path))
+}
+
+/// [`read_camrig_metadata`] over the open archive of the file at `path`.
+fn read_metadata(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(CamRigMetadata, CamRigContentHash), CamRigError> {
+    let metadata = parse_metadata(read_json_entry(archive, "metadata.json.zst")?, path)?;
     metadata.validate()?;
-    let content_hash: CamRigContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
+    let content_hash: CamRigContentHash = read_json_entry(archive, "content_hash.json.zst")?;
     Ok((metadata, content_hash))
 }
 
@@ -85,24 +92,26 @@ pub fn read_camrig_metadata(
 /// it; a partial panorama is refused. The returned
 /// `metadata.version` and `content_hash` are the file's own.
 pub fn read_camrig(path: &Path) -> Result<CamRigData, CamRigError> {
-    let data = read_camrig_unchecked(path)?;
-    data.validate()?;
-    Ok(data)
+    with_archive(path, |archive| {
+        let data = read_unchecked(archive, path)?;
+        data.validate()?;
+        Ok(data)
+    })
 }
 
-/// Read a `.camrig` file without enforcing structural constraints.
+/// Read the `.camrig` file at `path`, whose archive is open, without enforcing
+/// structural constraints.
 ///
 /// Decompresses and parses every member but does not call
 /// [`CamRigData::validate`]. Used by [`crate::verify_camrig`] so it can
 /// report structural problems as findings rather than as a hard error.
-pub(crate) fn read_camrig_unchecked(path: &Path) -> Result<CamRigData, CamRigError> {
-    let file = open_file(path)?;
-    let mut archive = ZipArchive::new(file)?;
-
-    let metadata = parse_metadata(read_json_entry(&mut archive, "metadata.json.zst")?, path)?;
-    let content_hash: CamRigContentHash = read_json_entry(&mut archive, "content_hash.json.zst")?;
-    let mut cameras: Vec<CamRigCamera> =
-        read_json_entry(&mut archive, "cameras/metadata.json.zst")?;
+pub(crate) fn read_unchecked(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<CamRigData, CamRigError> {
+    let metadata = parse_metadata(read_json_entry(archive, "metadata.json.zst")?, path)?;
+    let content_hash: CamRigContentHash = read_json_entry(archive, "content_hash.json.zst")?;
+    let mut cameras: Vec<CamRigCamera> = read_json_entry(archive, "cameras/metadata.json.zst")?;
     if metadata.version < COLMAP_CAMERA_MODELS_FORMAT_VERSION {
         for (index, camera) in cameras.iter_mut().enumerate() {
             sfmtool_archive_io::convert_former_camera(
@@ -116,18 +125,18 @@ pub(crate) fn read_camrig_unchecked(path: &Path) -> Result<CamRigData, CamRigErr
         }
     }
     let sensor_image_patterns: Vec<String> =
-        read_json_entry(&mut archive, "sensors/image_file_patterns.json.zst")?;
+        read_json_entry(archive, "sensors/image_file_patterns.json.zst")?;
 
     let s = metadata.sensor_count as usize;
 
     let camera_indexes: Vec<u32> = read_binary_array(
-        &mut archive,
+        archive,
         &format!("sensors/camera_indexes.{s}.uint32.zst"),
         s,
     )?;
 
     let quat_vec: Vec<f64> = read_binary_array(
-        &mut archive,
+        archive,
         &format!("sensors/quaternions_wxyz.{s}.4.float64.zst"),
         s * 4,
     )?;
@@ -135,7 +144,7 @@ pub(crate) fn read_camrig_unchecked(path: &Path) -> Result<CamRigData, CamRigErr
         .map_err(|e| CamRigError::ShapeMismatch(format!("quaternions_wxyz reshape: {e}")))?;
 
     let trans_vec: Vec<f64> = read_binary_array(
-        &mut archive,
+        archive,
         &format!("sensors/translations_xyz.{s}.3.float64.zst"),
         s * 3,
     )?;

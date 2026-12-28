@@ -183,7 +183,7 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Session | — | Viewer | `SfM Explorer {version} started` |
 | Session | — | Viewer | `MCP endpoint listening on {url}` |
 | File | — | User / MCP | `Opened {label} from {path}` |
-| File | — | User / MCP | `Failed to load {path}: {error}` — **failed** |
+| File | — | User / MCP | `Failed to load {path}: {why}` for a path refused before the read, or the reader's error, which names the file, such as `Failed to read '{path}': {what is wrong}` — **failed** |
 | File | — | User / MCP | `Closed {label}` |
 | File | — | User / MCP | `Closed all ({n})` — one entry, not one per node |
 | File | — | User | `Loaded demo data: {kept} points, for {asked} asked for, from {path}` -- the row the *Load demo data* task lands with ([background-tasks.md](background-tasks.md) § "Loading demo data") |

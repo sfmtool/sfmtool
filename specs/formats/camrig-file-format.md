@@ -614,11 +614,20 @@ verify too, by the check the `.sfmr` crate also makes
 ([archive-io-crate.md § Camera models](archive-io-crate.md#camera-models-and-their-parameters)). Both
 readers return the version 1 refusal as
 `CamRigError::VersionNoLongerRead`, and the refusal of version 0 or a newer
-version as `CamRigError::InvalidFormat` with the message
+version as `CamRigError::InvalidFormat`, in the `CamRigError::InFile` that
+names the file, with the message
 `unsupported .camrig format version V (this build reads versions 2 to 3)`;
 the Python bindings raise either as `OSError`, as
 `SphericalTileRig.read_camrig` does. For either, `verify_camrig` returns
-`false` with the error's text as its one message, and checks nothing else.
+`false` with the refusal's text as its one message, and checks nothing else.
+
+Every error of a reader and of `verify_camrig` names the file once. A failed
+filesystem call is `CamRigError::IoPath`, and any other error but
+`VersionNoLongerRead`, such as a missing entry or a broken rule, is the
+`source` of a `CamRigError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+`SphericalTileRig::read_camrig` also names a file that reads but is no
+spherical tile rig.
 
 A `spherical_tiles` rig is converted to and from `SphericalTileRig` in
 `sfmtool-core` by `SphericalTileRig::to_camrig` and
