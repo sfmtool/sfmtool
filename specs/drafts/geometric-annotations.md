@@ -5,16 +5,21 @@ are stored in a section of their own beside `measurements/`, not as a kind of
 measurement, and that section is made to hold several kinds of geometric
 annotation, the edge first and a corner later
 (§ "[Where it is stored](#1-where-it-is-stored-and-what-it-is-called)"); in
-the first version an edge is marked by its polyline and nothing more, with no
-type stored; and the count of the edges is named `annotation_edge_count`. The
-maintainer said earlier that two kinds of edge should be distinguished, one
-where the photograph shows both of the surfaces that meet at the edge, and one
-where a surface ends and a different surface is seen behind it. That is kept
-as the reason a type may be added later, and the type is a possible future
-addition. A second possibility the maintainer raised, not adopted and not
-decided, is a flag on each vertex for a surface on each side of the edge
-(§ "[An edge is its polyline, with no type](#2-an-edge-is-its-polyline-with-no-type)").
-Proposed and not decided: every other name here, the section's included.
+the first version an edge is marked by its polyline, with no type stored, and
+each vertex carries two flags, whether there is a surface to the left of the
+edge and whether there is one to the right; the direction of an edge in its
+image is that of increasing vertex index, and right is a driver's right when
+driving along the edge on the image; at a vertex within the polyline the
+direction is an approximation of the edge's tangent, probably the bisector;
+and the count of the edges is named `annotation_edge_count`
+(§ "[An edge is its polyline and side flags, with no type](#2-an-edge-is-its-polyline-and-side-flags-with-no-type)").
+The maintainer said earlier that two kinds of edge should be distinguished,
+one where the photograph shows both of the surfaces that meet at the edge, and
+one where a surface ends and a different surface is seen behind it. That is
+kept as the reason a type may be added later, and the type is a possible
+future addition.
+Proposed and not decided: every other name here, the section's and the
+flags' entry included, and how the flags are stored, set, drawn and read.
 Open: whether an edge lies in one image or has an image per vertex; how a
 file says where there is no edge; what reads the edges in the first version;
 the editing steps and the viewer's part; and the format version the change
@@ -24,8 +29,9 @@ endpoint's, and that one rule is made more liberal, for endpoints and
 vertices alike. The direction on what more liberal means stands, its details
 all open: the rule looks at the nearest keypoints in the image and extends
 their square or surface by a few texels
-(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). The file still
-stores pixels only.
+(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). A vertex's flags
+restrict which of that rule's candidates the vertex takes. The file still
+stores no 3D position.
 
 New. It would add a section to
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md) and a third kind
@@ -46,8 +52,10 @@ A reconstruction can store distance measurements: lengths between two
 This draft proposes that it can also store **edges drawn in its photographs**.
 An edge is a polyline whose vertices are pixels of an image, stored as a
 measurement's endpoints are. A person draws it by eye in a photograph, where
-a surface has a crease or where a surface ends. The file does not say which
-of the two an edge is (§ 2).
+a surface has a crease or where a surface ends. The file stores no type that
+says which of the two an edge is. It stores, for each vertex, whether there
+is a surface to the left of the edge and whether there is one to the right
+(§ 2).
 
 The maintainer's question that started it: "I wonder if crease/edge data works
 similar to measurements? Could we store it in the sfmr file in a similar
@@ -92,9 +100,9 @@ have nothing stated to be checked against:
   questions on the continuity test and on a roll against a crease wait on
   such examples (§ "[Open questions](flood-fill-surface.md#open-questions)").
   An edge drawn in the photographs is part of such a mark. It says where
-  the edge is in a photograph. It does not say which kind the edge is, since
-  the first version stores no type (§ 2), and it does not state the turn
-  across a crease.
+  the edge is in a photograph and, at each vertex, on which sides of it
+  there is a surface. The first version stores no type that names the kind
+  of the edge (§ 2), and it does not state the turn across a crease.
 
 This draft covers storing the marks, editing them and reading them back. It
 designs no step that uses them (§ "[Not in this draft](#not-in-this-draft)").
@@ -245,7 +253,8 @@ annotations/
     ├── metadata.json.zst
     ├── image_indexes.{N}.uint32.zst     # the image each edge is drawn in
     ├── vertex_counts.{N}.uint32.zst     # vertices per edge
-    ├── vertices_xy.{V}.2.float32.zst    # every edge's vertices, edge by edge, in drawing order
+    ├── vertices_xy.{V}.2.float32.zst    # every edge's vertices, edge by edge, in the order that gives the edge its direction
+    ├── vertex_sides_left_right.{V}.2.uint8.zst  # per vertex, 1 where there is a surface to the left, and to the right
     └── labels.json.zst
 ```
 
@@ -262,10 +271,29 @@ are the next `vertex_counts[i]` rows of `vertices_xy`. Offsets in place of
 counts would let a reader find an edge without a running sum, but the format
 has no offset column and a reader of this size of data sums at no cost.
 
+**The side flags' entry** (the flags are decided, § 2; the entry's name and
+layout are proposed). `vertex_sides_left_right.{V}.2.uint8.zst` has shape
+`(V, 2)` and type `uint8`, row `j` for the vertex of row `j` of
+`vertices_xy`. Column `0` is `1` where there is a surface to the left of the
+edge at that vertex and `0` where there is not, and column `1` is the same
+for the right. A reader and a verifier refuse any other value. The entry is
+required where the kind is present: an edge without its flags is not a valid
+edge of the first version. The name ends with its columns in their order, as
+`vertices_xy` does, and the layout is the one the format has for two
+yes-or-no values per row,
+[`tracks/zncc_self_similarity_ellipse_axes_is_at_least.{M}.2.uint8.zst`](../formats/sfmr-file-format.md#the-self-similarity-ellipse).
+The alternative is one `uint8` per vertex with bit 0 for the left and bit 1
+for the right, `vertex_side_bits.{V}.uint8.zst`. It is half the size before
+compression and leaves six bits for later flags; the format packs bits only
+for the per-texel visibility, where there are many per row, and a column per
+flag reads without a mask. The kind's metadata takes no key for the flags:
+their row count is `edge_vertex_count`.
+
 This is the layout for an edge that lies in one image, which § 3 recommends.
 With an image per vertex, `image_indexes.{N}` becomes
 `vertex_image_indexes.{V}.uint32.zst`, one per vertex, and nothing else
-changes.
+changes in the entries; left and right would then need a direction for a
+segment that lies in no one image, which § 2's definition does not give.
 
 Two rules are left open because they depend on the editing steps (§ 6):
 
@@ -274,9 +302,17 @@ Two rules are left open because they depend on the editing steps (§ 6):
   The same reasoning allows an edge of one vertex, which draws no segment. The
   alternative is at least two, which keeps every stored edge drawable and
   means an edge with one vertex exists only on the bench. An edge has no
-  absent vertex either way: a vertex not placed is not in the row.
+  absent vertex either way: a vertex not placed is not in the row. An edge
+  of one vertex has no segment and so no direction, and its flags then say
+  nothing about a side (§ 2), which counts for at least two. The same holds
+  for an edge whose vertices are all at one pixel; whether two neighbouring
+  vertices may be at the same pixel is open with it.
 - **Whether a polyline may be closed.** Nothing in this draft needs it but
-  one option of § 4.
+  one option of § 4. A closed polyline keeps a direction: its first and
+  last vertex would each have a segment arriving and one leaving, as a
+  vertex within the polyline has, and what is enclosed is to the right of
+  one drawn clockwise as the photograph is displayed and to the left of one
+  drawn the other way.
 
 ### What a new section costs
 
@@ -296,7 +332,9 @@ Two rules are left open because they depend on the editing steps (§ 6):
   The change takes version 22, or joins version 21 in place if no release
   has written version 21 by then and no file under `test-data/` holds an
   annotation, which is the rule that spec gives for a version no release
-  wrote. A reader of the older version, given a file with annotations,
+  wrote. The side flags are an entry of the section from its first version,
+  so they take no version of their own and no file holds an edge without
+  them. A reader of the older version, given a file with annotations,
   refuses it as newer, which is what stops it from dropping them on a
   re-save. A file of an older version has no annotations and reads as
   before; a file of the new version without the section is valid, and its
@@ -322,7 +360,7 @@ Two rules are left open because they depend on the editing steps (§ 6):
 - **Every writer that builds a reconstruction** has to carry the section
   (§ 7).
 
-## 2. An edge is its polyline, with no type
+## 2. An edge is its polyline and side flags, with no type
 
 **Decided: the first version stores no type.** An earlier version of this
 draft gave each edge a type, stored as a code per edge. The maintainer:
@@ -331,10 +369,16 @@ draft gave each edge a type, stored as a code per edge. The maintainer:
 for now, noting it as a possible future addition. For now let's keep it
 simpler and mark an edge with its polyline, without further specificity".
 
-So a stored edge is its image, its vertices and its label (§ 1). It says that
-a person saw an edge along that polyline in that photograph. It does not say
-what kind of edge it is. The label is free text and can say more, but no
-reader may rely on it.
+**Decided: each vertex carries two side flags** ("[The side flags](#the-side-flags)"
+below), which the maintainer first raised as a possibility and then adopted
+for the first version.
+
+So a stored edge is its image, its vertices, each vertex's two flags, and its
+label (§ 1). It says that a person saw an edge along that polyline in that
+photograph, and at each vertex whether there is a surface to the left of the
+edge and whether there is one to the right. It stores no name for the kind
+of edge. The label is free text and can say more, but no reader may rely on
+it.
 
 This draft still uses two words for the two cases a person draws an edge at.
 They are words for the scene, and the file records neither:
@@ -356,10 +400,172 @@ carry an edge into another view through the reconstruction's geometry and
 treat the result as a mark a person made. A step that wants an edge in
 another photograph needs one drawn there.
 
+### The side flags
+
+**Decided: the flags are stored in the first version, on each vertex, with
+left and right as follows.** The maintainer raised them first as a
+possibility: "Another possibility is to have flags for each edge vertex,
+whether there is a surface to the right and/or to the left. That would help
+resolve the endpoint values: if there is only a surface to the left or right,
+only look for patches on that side of the edge. If there are both, we ideally
+find patches on both sides, that share a point at the edge." And then
+adopted them: "Let's add these flags now, I think they will be useful for
+what we're doing. In an image, we use the increasing vertex indexes in the
+edge as the direction it follows. Then to the right means a driver's right
+side, if they're driving along the edge on the image".
+
+So three things are decided:
+
+- every vertex of an edge has two flags, *a surface to the left* and *a
+  surface to the right*, stored with the edge;
+- the direction of an edge in its image is the direction of increasing
+  vertex index, from the edge's first vertex toward its last, so the order
+  of an edge's vertices carries meaning;
+- right is the right-hand side of a driver who drives along the edge on the
+  image in that direction, and left is the other side.
+
+**Decided: the direction at a vertex within the polyline.** Two segments
+meet there, and each has its own left and right. The maintainer: "At a
+vertex within the polyline, we'd take an approximation of the tangent,
+probably the bisector." So the direction at such a vertex is an
+approximation of the edge's tangent there, and the bisector is the likely
+one; which approximation is not final.
+
+**Decided, tentatively: a vertex where the polyline doubles back is
+detected and the edge is not refused for it.** The maintainer: "A
+doubling-back vertex would be a problem. Probably something to detect, but
+probably not fail on yet until we understand the possibility better?"
+
+The rest of this subsection is this draft's working-out of those sentences.
+It is proposed, not decided.
+
+**Right, stated in pixel coordinates.** A vertex's pixel is in the format's
+pixel space: the origin at the image's top-left, `x` increasing to the right,
+`y` increasing downward, and the pixel in column `x` and row `y` with its
+centre at `(x + 0.5, y + 0.5)`
+([formats/sfmr-file-format.md § "Pixel space"](../formats/sfmr-file-format.md#pixel-space)),
+which is the convention of `tracks/keypoints_xy` and of a measurement
+endpoint. Let the direction of the edge at a vertex be `(dx, dy)` in those
+coordinates. Then:
+
+- the right-hand side is the direction `(-dy, dx)`, and the left-hand side
+  is `(dy, -dx)`;
+- a pixel `p` is to the right of the edge at a vertex `v` where
+  `dx · (p.y − v.y) − dy · (p.x − v.x) > 0`, to the left where it is
+  negative, and on the line through `v` along the direction where it is `0`.
+
+For an edge that runs toward `+x`, `(dx, dy) = (1, 0)`, the right is
+`(0, 1)`, toward `+y`, which is down in the photograph as displayed: a
+driver heading to the right of the picture has the bottom of the picture on
+their right. For an edge that runs toward `+y`, down the picture, the right
+is `(-1, 0)`, the left of the picture. Because `y` increases downward, this
+is the opposite sign from the right-hand side in a graph whose `y` axis
+points up, where the right of `(dx, dy)` is `(dy, -dx)`. The statement is
+for the photograph displayed as stored, `x` to the right and `y` down; a
+view that shows it mirrored would show the sides exchanged, and the stored
+flags mean the sides in pixel coordinates.
+
+**The direction at each vertex.**
+
+- *The first and the last vertex* use the one segment they have: the first
+  the direction to the second vertex, the last the direction from the one
+  before it.
+- *A vertex within the polyline* uses the bisector, taken as the sum of the
+  unit directions of the arriving and the leaving segment, normalised:
+  with `a` the unit direction from the vertex before to this one and `b`
+  the unit direction from this one to the next, `(a + b) / |a + b|`. It
+  halves the turn at the vertex. It is the tangent at the vertex of the
+  circle through the three vertices only where the two segments have the
+  same length; in general that tangent is `l_b · a + l_a · b` normalised,
+  with `l_a` and `l_b` the lengths of the arriving and the leaving segment,
+  which leans toward the direction of the shorter segment. Proposed: the
+  plain bisector. It is the maintainer's likely choice, and it depends only
+  on the two directions, so moving a far vertex along its segment's line
+  changes no side at this one. Both forms reverse exactly when the edge's
+  vertex order is reversed, so either keeps "reversing swaps left and
+  right" true. Open: which approximation, and whether the difference
+  matters at the turns a person draws.
+- *A segment of no length*, between two neighbouring vertices at the same
+  pixel, has no unit direction. Proposed: the direction at a vertex is
+  taken from the nearest vertex before it, and the nearest after it, that
+  is at a different pixel. An edge whose vertices are all at one pixel, an
+  edge of one vertex included, has no direction, and its flags are then not
+  used (§ 8). Whether the file may hold such neighbours or such an edge at
+  all is open with the least number of vertices (§ 1).
+
+**A vertex where the polyline doubles back.** Where the leaving segment
+runs back along the arriving one, `a + b` is zero or close to it. The
+bisector is then undefined or turns by a large angle for a small move of a
+vertex, and the left of the arriving segment is the right of the leaving
+one, so a flag there has no one side to mean. Proposed, all of it open:
+
+- *What counts.* `a + b = 0` exactly almost never happens with `float32`
+  pixels, so detection is by a bound on the turn at the vertex, the angle
+  between `a` and `b`: a vertex doubles back where the turn is more than
+  the bound. A starting value of 150° is suggested, with nothing measured
+  behind it; the value is open.
+- *What left and right mean there meanwhile.* The flags of such a vertex
+  stay stored as the person set them and are not used by the rule of § 8:
+  the vertex is read without a restriction, as a measurement endpoint at
+  that pixel is, and the reading says that its flags were not used and
+  why. The alternative, the leaving segment's direction, would give the
+  flags a definite meaning that is the opposite of the one the arriving
+  segment gives, with nothing to say which the person meant.
+- *Where it is reported.* The detection is a value a caller reads, not an
+  error: core has a function of an edge that returns the vertices that
+  double back, as the endpoint rule returns an endpoint it does not resolve
+  as an `EndpointRefusal` with its sentence and not as an error
+  ([core/reconstruction/measurement-endpoint.md § "Rust API"](../core/reconstruction/measurement-endpoint.md#rust-api)).
+  The format reader and the verifier accept the edge, and the commit of an
+  edited edge does not refuse it. Image Detail draws such a vertex in the
+  warning colour, as it draws a refused endpoint's mark
+  ([gui/measurement-view.md § "Drawing measurements"](../gui/measurement-view.md#drawing-measurements)),
+  with the reason in its hover text. The tool that reads an edge gives the
+  condition as a field of the vertex, and `sfm inspect` prints the number
+  of such vertices where there are any, as a line marked `WARNING:` in the
+  manner of `sfm xform --scale-to-median-measurement`'s
+  ([§ "Output"](../cli/reconstruction/xform/scale-to-median-measurement-command.md#output)).
+
+So no reader gets a side computed from an unstable direction without being
+told, and no input makes the computation fail: a segment of no length and a
+doubled-back vertex each have a stated result
+([STANDARDS.md § "Caller input never panics"](../STANDARDS.md#caller-input-never-panics)).
+
+**What the flags are for** is the maintainer's first sentence above: they
+restrict where the rule of § 8 looks for a vertex's position. § 8 says how.
+
+**Open questions on the flags**, none decided here:
+
+- **Per vertex or per segment.** The maintainer said per vertex. A side is
+  defined along a segment, and a flag on a vertex needs the direction rule
+  above where a flag on a segment would not. Whether flags per segment
+  would serve better is noted as a question only.
+- **Both flags clear.** Whether a vertex may have neither flag set, and
+  what that means: that the sides were not stated, or that there is no
+  surface on either side. The entry of § 1 can hold it, and the default
+  proposed in § 6 uses it as "not stated".
+- **Whether a flag counts a far surface.** At the end of a near surface the
+  photograph shows another surface past the edge, behind it. Whether the
+  flag on that side is set because a surface is seen there, or clear
+  because no surface meets the edge there, is open. The use the maintainer
+  names, looking for patches on a flagged side that give the vertex's
+  position, fits the second reading, and
+  "[The type of an edge](#a-possible-future-addition-the-type-of-an-edge)"
+  below takes it.
+- **Both flags set, and the two sides disagree.** What the reading of § 8
+  returns where the two sides' positions at the vertex differ (§ 8).
+- **Reversing an edge's vertex order** reverses its direction and so
+  exchanges left and right. An editor that reverses an edge has to exchange
+  each vertex's two flags with it, or the flags would then state the
+  opposite sides. Whether a step that reverses is offered at all is open
+  (§ 6).
+- **An edge of one vertex, and a segment of no length**, as above.
+
 ### A possible future addition: the type of an edge
 
 Nothing in this subsection is part of the first version. It keeps what a
-later reader needs if a type is added.
+later reader needs if a type is added. The type is the only addition kept
+here.
 
 **Why a type may come.** The maintainer, before the decision above: "We'll
 want to distinguish between an edge where we see both surfaces that connect,
@@ -383,6 +589,20 @@ in a sorted list of descriptor distances
 `"cliff"` is shorter and is the maintainer's word; `"depth_edge"` reads the
 same in the file as in the Fill Surface Gaps report.
 
+**How it relates to the side flags**, now that they are stored. This is
+the draft's reading, not the maintainer's. Both flags set at a vertex is
+the crease's case: the photograph shows both of the connected surfaces.
+One flag set is the cliff's case, the surface ending at the edge, and it
+also says which side that surface is on, which a type alone does not. The
+reading takes a flag to count a surface that meets the edge and not the
+far surface the photograph shows past it, which is open ("The side flags"
+above). Flags can change along one edge, and a type is one value for the
+whole edge. A type would then add a name for the whole edge and whatever
+the flags cannot say: a sharp rim against a rounded outline, the end of a
+surface with nothing behind it, a mark that is only texture. Whether a
+stored type has to agree with the flags, and what a reader does where they
+do not, would be open then.
+
 **What adding it later costs.** It adds one entry and one metadata key and
 changes no entry the first version writes, so the polylines of an older
 file read as they are. It still changes the format version: a new entry
@@ -399,11 +619,10 @@ to answer:
 
 - **Which side of a cliff is the near surface.** The two sides are not
   alike: one is the near surface, which ends, and the other is the far one,
-  which goes on behind it. Neither the polyline as stored nor a type says
-  which side is which. A convention on the drawing order (the near surface
-  on the left of the direction of drawing, say), or a stored side, would,
-  and so would the side flags of the second possibility below. A reader
-  that compares the cells on the two sides of a cliff needs it.
+  which goes on behind it. A type does not say which side is which. The
+  side flags do, by the reading above: the one flagged side is the near
+  surface's. A reader that compares the cells on the two sides of a cliff
+  needs it.
 - **A sharp rim or a rounded outline.** Whether a further type, or a flag,
   says which a cliff is.
 - **The end of a surface with nothing behind it**: the top of a wall against
@@ -418,69 +637,10 @@ to answer:
   Whether it belongs among an edge's types, or is a different kind of
   annotation because it marks no edge.
 - **Whether a type chooses among the candidates of a vertex's position.**
-  The rule of § 8 reads a pixel and returns its candidates. A type would
-  change no position and add no candidate; it could choose among them where
-  one pixel has candidates on two surfaces. At a crease, squares on each
-  side can each be extended to the vertex, and the two answers need not
-  agree: a reader could take the nearer side's, report both with the
-  distance between them, or take the place nearest the vertex's ray on the
-  line where the two extended planes meet, which is not a candidate of the
-  rule. At a cliff a reader would take only candidates of the near surface.
-  The front layer taken over all the candidates, extended ones included,
-  gives it without a stored side, and fails where the near surface has no
-  observation near the vertex in this image, since the far surface's
-  candidates are then the front layer. With a stored side the reader takes
-  only candidates whose keypoints lie on that side of the polyline, which
-  is the use the side flags below are raised for. Whether depth alone is
-  enough, and whether a type should do more than choose among the rule's
-  candidates, would be open then.
-
-### A second possibility: side flags on each vertex
-
-Not adopted for the first version, and not decided. The maintainer raised
-it beside the type: "Another possibility is to have flags for each edge
-vertex, whether there is a surface to the right and/or to the left. That
-would help resolve the endpoint values: if there is only a surface to the
-left or right, only look for patches on that side of the edge. If there are
-both, we ideally find patches on both sides, that share a point at the
-edge."
-
-Open, all of it. Before it could be specified, these would need an answer:
-
-- **What left and right mean.** They need a direction along the polyline,
-  so the order of an edge's vertices would carry meaning, which it does not
-  in the first version beyond the order of drawing. They also need a
-  convention for the image's axes: a pixel's `y` increases downward, so
-  left of a direction as a person sees it in the photograph and left by the
-  sign of a cross product in `(x, y)` are opposite.
-- **Whether a side belongs to a vertex or to a segment.** The words put the
-  flags on a vertex. A side is defined along a segment, between two
-  vertices; at a vertex where the polyline turns, the two segments that
-  meet there have different left and right, and at an end vertex there is
-  one segment. What a flag means at a turn is open.
-- **How it relates to a type.** As this draft reads the words, both sides
-  set is the crease's case, the edge where both connected surfaces are
-  seen, and one side set is the cliff's case, which also says which side is
-  the near surface, as a type alone does not. That reading takes a flag to
-  count a surface that ends at the edge and not the far surface the
-  photograph shows beside a cliff; whether a flag counts that one is open.
-  Flags can change along one edge, and a type cannot.
-  Whether the flags replace a type, or the two are stored together and
-  have to agree, is open, and so is what neither side set means.
-- **How it would be stored.** For example an array of flags parallel to
-  `vertices_xy`, one row per vertex. Like the type, it adds an entry and
-  changes none that the first version writes, and it still changes the
-  format version, since a new entry does
-  ([format-versions.md § "When a format's version changes"](../formats/format-versions.md#when-a-formats-version-changes));
-  and a file written before it holds vertices with no flags, which the
-  addition has to give a meaning.
-- **How the rule of § 8 would use it.** With one side set, the candidates
-  for the vertex would be only those of squares on that side of the edge.
-  With both set, the reading would take candidates from each side, which
-  should give one position at the vertex, and what it does where they
-  disagree is open. Which side a square is on (by its keypoint, or by the
-  place the ray meets it) is open, and so is whether a measurement
-  endpoint, which has no edge, gets anything like it.
+  The side flags already restrict a vertex's candidates to the flagged
+  sides (§ 8). A type would change no position and add no candidate.
+  Whether it should do anything more to the reading than the flags do
+  would be open then.
 
 ## 3. One image for a whole edge, or an image per vertex
 
@@ -517,11 +677,11 @@ squares of both reach across the line. The rule as it stands would give the
 near surface where a near square holds the pixel and the far one otherwise,
 vertex by vertex. A crease does not have this problem in depth, since both
 surfaces are at the same place there, though the two squares differ in
-normal. The file therefore stores pixels only. A vertex's 3D position is a
+normal. The file therefore stores no 3D position. A vertex's 3D position is a
 reading taken against the reconstruction as it stands, by the endpoint
-rule, which § 8 proposes to make more liberal. No type is stored, so
-nothing chooses among the candidates that rule returns: a vertex's reading
-is the rule's answer with its candidates
+rule, which § 8 proposes to make more liberal. A vertex's side flags say
+which of the candidates that rule returns the vertex takes: those on a
+flagged side of the edge
 (§ "[A vertex's 3D position](#8-a-vertexs-3d-position)").
 
 ## 4. Saying where there is no edge
@@ -553,14 +713,20 @@ addition.
 
 - **The format crate and `sfmtool.fileio`**: read, write and verify the
   section, as `measurements` is a key of the dict `read_sfmr` returns and
-  `write_sfmr` takes ([python-bindings.md](../python-bindings.md)).
+  `write_sfmr` takes ([python-bindings.md](../python-bindings.md)). The
+  edge kind's side flags are one of its arrays there, `(V, 2)` `uint8`
+  under the entry's name, and `EdgeAnnotationsData` holds them as a column
+  beside the vertices.
 - **The Python API**: the section on `SfmrReconstruction`, a count per kind
   beside `distance_measurement_count`, and `clone_with_changes` taking a
   replacement, as it takes `measurements=`.
 - **SfM Explorer**: lists and draws them (§ 6).
 - **`sfm inspect`**: a count per kind. It prints nothing about measurements
   today, so this would be the first such line; whether the measurements get
-  theirs in the same change is open.
+  theirs in the same change is open. Proposed for the flags: the line gives
+  the edges and their vertices and prints no flag, and a `WARNING:` line
+  follows where a vertex doubles back (§ 2). Whether it also counts the
+  vertices by their flags (left only, right only, both, neither) is open.
 
 **Comparing an edge with a masked-plane fit's cells** is the use the storage
 should allow. Asked for with
@@ -594,14 +760,20 @@ onto the bench as an item, changed by steps, and written back by a commit
 **In core**, an editable annotation beside the editable track and the
 editable measurement, holding only what the file stores: an origin (a kind
 and a row at a version), the label, and for an edge its image and its
-vertices. The steps, each from one item to the next with nothing else
-changed, as the measurement's are:
+vertices, each vertex a pixel and its two side flags as two booleans. The
+steps, each from one item to the next with nothing else changed, as the
+measurement's are:
 
 - start an edge from one pixel of an image, as `start_measurement` starts a
   distance from endpoint A;
 - add a vertex at the end, or between two vertices;
-- set a vertex's pixel;
-- remove a vertex;
+- set a vertex's pixel, which leaves its flags as they are;
+- set a vertex's side flags, and set the side flags of every vertex of the
+  edge at once;
+- reverse the edge: the vertices in the opposite order, each with its two
+  flags exchanged, so that every flag still states the same side of the
+  polyline in the photograph (§ 2). Whether this step is offered is open;
+- remove a vertex, which leaves the other vertices' flags as they are;
 - set the label;
 - commit: replace the origin's row or append, writing nothing where the row
   already holds the item, with the preconditions as a function of their own
@@ -611,7 +783,19 @@ changed, as the measurement's are:
 
 Each vertex is checked as an endpoint is: an image of the reconstruction and
 a pixel inside it as the `float32` the file will hold. With one image per
-edge, a vertex in another image is refused. Open: whether the measurement's
+edge, a vertex in another image is refused.
+
+**What a new vertex's flags are**, proposed. The edge's first vertex starts
+with both flags clear, read as "not stated", which depends on the open
+question of whether both clear is allowed (§ 2); if it is not, the step
+that starts an edge takes the flags as an argument. A vertex added after
+that, at the end or between two vertices, takes the flags of the vertex
+before it in the edge's order. So a person sets
+the sides once and they carry along the edge as it is drawn, and sets them
+again at the vertex where they change. A default that stated a side the
+person did not choose would put an answer in the file that nobody gave.
+
+Open: whether the measurement's
 and the annotation's items share code (the origin, the label rule, the
 vertex check, the commit's replace-or-append) through a common part, or the
 annotation copies the shape; and what an edge's default label is, given that
@@ -629,25 +813,46 @@ a measurement's is `measurement N`.
   adds a vertex at the pointer and removes one. Which gestures, by the
   interaction rules
   ([gui/interaction-rules.md](../gui/interaction-rules.md)), is open.
+- **Drawing the side flags**, proposed. At each vertex a short tick is
+  drawn from the vertex toward each flagged side, at a right angle to the
+  edge's direction at that vertex (§ 2): a tick on one side, on both, or
+  none. The ticks are on the side they state, so a person checks a flag
+  against the photograph without knowing the edge's direction. A vertex
+  that doubles back is drawn in the warning colour and with no tick, since
+  it has no direction to draw one from (§ 2). Whether the stretch between
+  two vertices that flag the same side is hatched on that side, and whether
+  the focused item also shows its direction, for example by marking its
+  first vertex, is open.
+- **Setting the side flags**, proposed. While an edge is the focused item,
+  two toggles, *Surface on left* and *Surface on right*, show and set the
+  flags of the vertex last placed or picked, and a new vertex takes them as
+  the core default says. A command sets the whole edge's flags to those of
+  that vertex. Where the toggles are (Image Detail's toolbar, a context
+  menu on a vertex, keys) is open with the gestures.
 - **The 3D view** could draw an edge through its vertices' positions, which
   the endpoint rule gives (§ 8). A vertex on an edge is typically at the
   border of the squares around it or just past it, where the rule as it
   stands refuses, so an edge would be drawn there once the rule is changed
-  as § 8 proposes, each vertex marked where it is extrapolated. Where a
-  vertex has candidates on two surfaces the position drawn is the rule's
-  own pick (§ 8).
+  as § 8 proposes, each vertex marked where it is extrapolated. The
+  position drawn is the vertex's reading, taken among the candidates on its
+  flagged sides (§ 8).
 - **Whether an edge needs a panel of its own.** Measurement View shows a
   measurement's endpoints, how each resolves, and the reconstruction's
-  reading of the length. An edge has a label and a list of pixels, and no
-  reading. The label could be set from the Scene tree row's menu, and the
-  vertices are edited in Image Detail, with no panel. Open.
+  reading of the length. An edge has a label and a list of pixels with
+  their flags, and no reading. The label could be set from the Scene tree
+  row's menu, and the vertices and their flags are edited in Image Detail,
+  with no panel. Open.
 - **Whether a step is committed as it is made**, as Measurement View's
   Auto-Commit does for a measurement. Drawing a polyline is many steps, and
   one version per vertex makes a long undo list; a commit only on request
   loses nothing while the item is on the bench. Open.
 - **The MCP tools** would mirror the measurement tools: list and read the
   stored annotations, put one on the bench, make each step, commit, delete.
-  Their names are not proposed here.
+  The tool that reads an edge gives each vertex's pixel, its two flags as
+  two booleans, and whether the vertex doubles back (§ 2); the step tools
+  include the ones that set a vertex's flags and the whole edge's. Their
+  names are not proposed here. This draft proposes no `sfm` command that
+  draws or edits an edge.
 
 ## 7. Existing commands and files
 
@@ -655,7 +860,10 @@ a measurement's is `measurement N`.
 file of an older version has none, and no reader of annotations is on the
 path of a command that does not ask for them.
 
-**The rule when the images change** is the measurements':
+**The rule when the images change** is the measurements'. A vertex's side
+flags go with the vertex: an edge that is kept or carried keeps every
+vertex's flags and its vertex order, so its direction and its sides are
+unchanged, and an edge that is dropped is dropped with them.
 
 - **An image is dropped** (`SfmrReconstruction::subset_by_image_indices`,
   which the viewer's image delete, `sfm xform`'s image-range filter and the
@@ -678,7 +886,8 @@ path of a command that does not ask for them.
   measurements, in the image set, and each path that copies the
   measurements copies the annotations. A similarity, a bundle adjustment, a
   change of camera model and any edit of points leave an edge as it is: it
-  names pixels of an image, which none of them moves. That each such path
+  names pixels of an image, which none of them moves, and its flags state
+  sides in that image's pixel coordinates. That each such path
   does carry them is to be checked path by path when the section is built,
   with a test that saves through each.
 - **`sfm merge`** builds its output from parts and passes the merged
@@ -686,8 +895,11 @@ path of a command that does not ask for them.
   merges them too. The merge keeps every image of every input, so no edge
   loses its image. The rule for two inputs that hold the same edge is open:
   `merge_measurements` treats two rows as the same when they join the same
-  pixels of the same images, and the same test on an edge's image and
-  vertices would leave out only an exact copy.
+  pixels of the same images, and the same test on an edge's image,
+  vertices and flags would leave out only an exact copy. Two inputs that
+  hold the same polyline with different flags, or with its vertices in the
+  opposite order, would then both be kept; whether the merge should treat
+  them as one edge, and whose flags it keeps, is part of the open rule.
 - **`sfm align`, `sfm xform --scale-to-median-measurement` and the readers
   of the distance kind** read no annotation and change nothing in them.
 - **A command that writes new images**, so that a pixel of the old image is
@@ -695,7 +907,9 @@ path of a command that does not ask for them.
   vertices through the change. Which commands these are, and whether they
   write a `.sfmr` that could hold annotations, is to be listed when the
   section is built; until an edge is mapped, such a command drops the
-  section and says so.
+  section and says so. A mapping that mirrors the image exchanges left and
+  right, so it would have to exchange each vertex's flags as well; one that
+  rotates or scales the image does not.
 
 **Checked-in files** under `test-data/` hold no annotations and are not
 rewritten for this change.
@@ -706,7 +920,7 @@ rewritten for this change.
 pixel are read as a 3D position by the rule that reads a measurement
 endpoint's, and that one rule is to be made more liberal, for a measurement
 endpoint and a vertex alike. The maintainer: "Let's change it so it's the same
-rule as the measurement endpoint's, but make that rule emore liberal". What
+rule as the measurement endpoint's, but make that rule more liberal". What
 more liberal means is the maintainer's earlier direction, which stands with
 its details open: "For these vertexes, we'll likely need to be a bit more
 liberal about how we map the image-and-pixel data to a 3D position. Currently
@@ -714,8 +928,14 @@ I believe we're very strict about that. We'll want to look at the nearest
 keypoint(s) on the image in question, and extend their square or surface by a
 few texels, extrapolating to get the 3D point." This section says how strict
 the rule is today, why that does not suit a place on an edge, what the change
-to the rule would be, and what it changes for measurements. The file stores a
-vertex's image and pixel only (§ 1, § 3). The position is a reading taken
+to the rule would be, and what it changes for measurements. The rule that
+reads an image and a pixel stays one rule, the measurement endpoint's. An
+edge's vertex also has side flags (§ 2), and they restrict which of that
+rule's candidates the vertex takes
+("[What a vertex reads, with its side flags](#what-a-vertex-reads-with-its-side-flags)"
+below); a measurement endpoint has no flags and is read as the rule alone
+reads it. The file stores a vertex's image, pixel and flags, and no
+position (§ 1, § 3). The position is a reading taken
 against the reconstruction as it stands and taken again after every edit, as
 an endpoint's is.
 
@@ -810,7 +1030,7 @@ by the same test, and its answer stays a direction.
 The steps are stated for one surface. At a cliff a far surface's square can
 hold the pixel where the near surface's square ends just short of it (§ 3),
 and step 2 would then answer with the far surface. "What a vertex reads,
-with no type stored" below says what a reader of an edge gets there, and
+with its side flags" below says what a reader of an edge gets there, and
 what is open for the rule's own pick.
 
 #### What the change means for measurements
@@ -848,7 +1068,8 @@ seen.
 **A pixel that resolves today** resolves the same under step 2, so a stored
 measurement whose two endpoints resolve today keeps its reading. That is no
 longer so if the rule's pick changes where a far square holds the pixel
-("What a vertex reads, with no type stored" below, open).
+("What a vertex reads, with its side flags" below, open). A vertex's side
+flags change nothing for a measurement: its endpoints have none.
 
 **What a distance's value does.** The stated distance is the file's and does
 not change. The reconstruction's reading of the length, `scene_distance`, is
@@ -980,38 +1201,97 @@ No recommendation: which is closest to the surface past its edge is a
 question for a measurement on patches whose surface is known beyond their
 square, and none is stated in the repository.
 
-#### What a vertex reads, with no type stored
+#### What a vertex reads, with its side flags
 
 The rule reads a pixel and knows nothing of edges: it gives the position
 from the nearest square or surface, and it returns every candidate with the
 one it picked, as it does today so that a person can see which other
-squares held the pixel. An edge stores no type (§ 2), so nothing chooses
-among those candidates for a vertex. A vertex's reading is what a
-measurement endpoint's is at the same pixel: the rule's own pick, with the
-candidates beside it where there are several.
+squares held the pixel. A measurement endpoint's reading is that answer. A
+vertex's reading is taken from the same candidates, restricted by the
+vertex's side flags. The maintainer's sentence on what the flags are for
+(§ 2): "if there is only a surface to the left or right, only look for
+patches on that side of the edge. If there are both, we ideally find
+patches on both sides, that share a point at the edge."
 
-Where one pixel has candidates on two surfaces, the reading therefore
-shows them and decides nothing the rule did not decide. At a crease,
-squares on each side can each be extended to the vertex, and the two
-answers need not agree: each is a plane or surface extrapolated, and the
-two meet on a line only if both are right. At a cliff the candidates of the
-far surface may lie as close in the photograph as those of the near one,
-and one of them may hold the pixel where no near square does. What a type
-or a side flag could choose there is kept with the two possible additions
-(§ 2).
+The rest of this subsection is the draft's proposal for that, its details
+open.
+
+- **One flag set.** Only the candidates on the flagged side of the edge are
+  looked at, and the vertex's reading is the rule's pick among them: the
+  rule's steps run on that subset of the observations in the image. A
+  square on the other side is not taken, whether or not it holds the
+  pixel. At the end of a near surface this leaves out the far surface's
+  squares, which lie past the edge in the photograph, where the rule alone
+  would answer with one of them that holds the pixel. Where no candidate on
+  the flagged side is within the limit, the vertex has no position, and
+  the reading says so and gives the unrestricted candidates beside it.
+- **Both flags set.** The candidates of each side are looked at
+  separately, and the reading gives each side's pick. Ideally the two are
+  one place, the point the two surfaces share at the edge. Each is a plane
+  or a surface extrapolated to the vertex, so the two need not agree.
+  Open: what the reading returns as the vertex's one position where they
+  differ. The options are the nearer side's; no single position, with both
+  reported and the distance between them; and the place nearest the
+  vertex's ray on the line where the two extended planes meet, which is
+  not a candidate of the rule. Proposed until that is chosen: both picks
+  and the distance between them are always reported.
+- **Both flags clear**, if that is allowed (§ 2): no restriction, the
+  rule's own answer, as for a measurement endpoint.
+- **A vertex whose flags are not used**, because it doubles back or its
+  edge has no direction (§ 2): no restriction, and the reading says that
+  the flags were not used.
+
+**Which side a candidate is on**, proposed with its details open. A
+candidate is an observation in the edge's image, and its square is centred
+on the anchor, a point on the keypoint's ray, so the square's centre is
+seen at the observation's keypoint
+([core/reconstruction/measurement-endpoint.md § "From the pixel to a texel"](../core/reconstruction/measurement-endpoint.md#from-the-pixel-to-a-texel)).
+The candidate is on the right of the edge at a vertex `v` where its
+keypoint `k` has `dx · (k.y − v.y) − dy · (k.x − v.x) > 0`, with
+`(dx, dy)` the edge's direction at `v`, and on the left where that is
+negative (§ 2). A keypoint exactly on the line is on neither side and is
+not taken under a restriction. Where the observation has no anchor or no
+inline keypoint, that spec centres the square on the point itself, and `k`
+is then the pixel the point projects to. Open:
+
+- *The line or the polyline.* The test above is against the straight line
+  through the vertex along its direction. A candidate some way along an
+  edge that curves can be on one side of that line and on the other side
+  of the polyline. Testing against the nearest segments of the polyline
+  follows the edge as drawn and costs a definition of side near a turn.
+- *The keypoint or the place the ray meets.* The keypoint is the centre of
+  the square. The place where the vertex's ray meets the extended square
+  is at the vertex's own pixel, on the edge, so it cannot give the side.
+  The projected outline of the square could: a square that lies across the
+  edge is partly on each side, and whether it counts for the side its
+  centre is on, for both, or for neither is open.
+- *How far along the edge.* A restriction by side takes any candidate on
+  that side within the rule's limit; nothing here uses the neighbouring
+  vertices' flags.
+
+**The rule itself is unchanged by the flags.** They are an input of the
+vertex's reading and not of the rule that reads an image and a pixel, which
+takes no edge and no direction. A measurement endpoint has no flags and no
+edge: its reading, its candidates and its refusals are what the rule
+gives, and nothing in this subsection changes a measurement's reading.
+Whether a measurement endpoint placed on a rim should be able to state a
+side as well is not proposed.
 
 **Open: whether the rule returns the extended candidates beside a square
 that holds the pixel.** Proposed: every observation in the image whose
 square or surface, extended by the limit, the pixel's ray meets, each with
 its position, its depth and how far it was extended, beside any square that
-holds the pixel. It has two uses with no type: a reader of a vertex on an
-edge sees the candidates of both surfaces, and the second option for the
-rule's pick below needs them. Its cost is open: today a pixel in one square
-is answered with no ranking and no stored reading read.
+holds the pixel. It has two uses: a vertex's restriction by side chooses
+among them, taking an extended candidate on a flagged side over a square on
+the other side that holds the pixel, and the second option for the rule's
+pick below needs them. Its cost is open: today a pixel in one square is
+answered with no ranking and no stored reading read.
 
 **Open: the rule's own pick where a far square holds the pixel.** A
-measurement endpoint placed on a rim, and a vertex of an edge at a cliff,
-meet this case. Two options:
+measurement endpoint placed on a rim meets this case, and so does a vertex
+of an edge at a cliff whose flags do not restrict it. A vertex flagged
+only on the near surface's side does not, by the restriction above. Two
+options:
 
 - *A square that holds the pixel answers*, as step 2 states. Every reading
   that exists today is unchanged. At a rim the endpoint resolves to the far
@@ -1081,8 +1361,8 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 ## Not in this draft
 
-- **A type for an edge, and side flags on its vertices.** The first version
-  stores the polyline only; both are possible future additions (§ 2).
+- **A type for an edge.** The first version stores the polyline and each
+  vertex's side flags; a type is a possible future addition (§ 2).
 - **Detecting edges automatically**, in a photograph or from the patches.
 - **A stored 3D curve.** § 8 reads each vertex's position against the
   reconstruction as it stands, by the endpoint rule; nothing of it is
@@ -1103,19 +1383,23 @@ beside each other. Nothing in this draft uses the positions inside a step
 
 ## Open questions
 
-1. The names: `annotations/`, `edge`, `edge_vertex_count` and the names of
-   the code. `annotation_edge_count` is decided (§ 1).
+1. The names: `annotations/`, `edge`, `edge_vertex_count`,
+   `vertex_sides_left_right` with its layout of two `uint8` columns, and
+   the names of the code. `annotation_edge_count` is decided (§ 1).
 2. One image per edge (recommended) or an image per vertex.
-3. The least number of vertices a stored edge has, and whether a polyline
-   may be closed.
+3. The least number of vertices a stored edge has, whether two neighbouring
+   vertices may be at one pixel, and whether a polyline may be closed.
 4. Whether and how a file says where there is no edge (recommended: not in
    the first version).
 5. The format version: 22, or version 21 in place under the rule for a
    version no release wrote.
-6. What `sfm inspect` prints, and whether the measurements get a line too.
+6. What `sfm inspect` prints, whether it counts the vertices by their
+   flags, and whether the measurements get a line too.
 7. The editing: shared code with the editable measurement, the default
-   label, the gestures in Image Detail, a panel or none, commit on request
-   or with each step, and the tools.
+   label, a new vertex's flags, whether an edge can be reversed, the
+   gestures in Image Detail and where the flags are set, how the flags are
+   drawn, a panel or none, commit on request or with each step, and the
+   tools.
 8. `sfm merge`'s rule for the same edge in two inputs, and the commands
    that write new images.
 9. The endpoint rule made more liberal (§ 8), in the rule itself: how far
@@ -1133,9 +1417,34 @@ beside each other. Nothing in this draft uses the positions inside a step
     takes extrapolated answers; whether an extrapolated endpoint offers
     views in other images; and whether and where a measurement says that an
     endpoint was extrapolated.
+11. The side flags (§ 2, "[The side flags](#the-side-flags)"). Decided:
+    they are stored per vertex, an edge's direction is that of increasing
+    vertex index, right is a driver's right, the direction at a vertex
+    within the polyline is an approximation of the tangent, probably the
+    bisector, and a doubling-back vertex is detected and not refused.
+    Open:
+    - the exact approximation of the tangent at a vertex within the
+      polyline (proposed: the normalised sum of the two segments' unit
+      directions), the first and last vertex (proposed: their one
+      segment), and a segment of no length;
+    - what counts as doubling back and the bound on the turn (150°
+      suggested), what the flags mean at such a vertex meanwhile
+      (proposed: not used by the reading of § 8), and where the detection
+      is reported;
+    - whether flags would be better per segment than per vertex;
+    - whether both flags clear is allowed, and whether it means that the
+      sides were not stated or that there is no surface on either side;
+    - whether a flag counts a far surface the photograph shows past the
+      edge, or only a surface that meets the edge;
+    - with both flags set, what the reading returns where the two sides'
+      positions at the vertex differ;
+    - which side a candidate is on: by its keypoint against the line
+      through the vertex (proposed) or against the polyline, and a square
+      that lies across the edge;
+    - reversing an edge's vertex order, which exchanges left and right, so
+      an editor that reverses must exchange each vertex's flags;
+    - an edge of one vertex, or with all its vertices at one pixel, which
+      has no direction.
 
 A type for an edge, and the questions that come with one, are under
 § "[A possible future addition: the type of an edge](#a-possible-future-addition-the-type-of-an-edge)".
-Which side of an edge has a surface, the near side of a cliff included, is
-also what the side flags would say, and their questions are under
-§ "[A second possibility: side flags on each vertex](#a-second-possibility-side-flags-on-each-vertex)".
