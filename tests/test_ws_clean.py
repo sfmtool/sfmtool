@@ -10,6 +10,7 @@ import re
 import shutil
 import zipfile
 from compression import zstd
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -138,17 +139,17 @@ def test_a_file_of_an_older_version_is_named_once(workspace):
     _write_version(older, 15)
 
     report = clean_workspace(workspace, dry_run=True)
-    refused = {entry["path"]: entry["reason"] for entry in report["refused"]}
-    assert set(refused) == {str(sift), str(older)}
-    assert refused[str(sift)].startswith("it is a version 1 .sift file, and ")
-    assert refused[str(older)].startswith("it is a version 15 .sfmr file, and ")
+    refused = {Path(entry["path"]): entry["reason"] for entry in report["refused"]}
+    assert set(refused) == {sift, older}
+    assert refused[sift].startswith("it is a version 1 .sift file, and ")
+    assert refused[older].startswith("it is a version 15 .sfmr file, and ")
 
     result = _run(workspace)
     assert result.exit_code == 0, result.output
     for path in (sift, older):
         assert result.output.count(path.name) == 1, result.output
         name = path.relative_to(workspace).as_posix()
-        assert f"\n  {name}: {refused[str(path)]}\n" in result.output
+        assert f"\n  {name}: {refused[path]}\n" in result.output
 
 
 def test_a_file_that_cannot_be_judged_is_a_warning_and_a_failure(workspace):
