@@ -1294,9 +1294,9 @@ are, with no term needed, and `view_direction_term_values` calls it.
 `PointSet::can_have_view_direction_term` says whether a calibration can fit a
 point a term, given enough views: the point is finite, its frame gives a normal
 and no constraint holds or ranges it (`PointView::is_held_or_ranged`, which a
-caller asks to say that a constraint is the reason). The calibration chooses its points by it,
-and the Colour Model panel uses it to count the points that have none for want
-of views
+caller asks to say that a constraint is the reason). The calibration chooses
+its points by it, and the Colour Model panel uses it to count the points that
+have none for want of views
 ([gui/colour-model-panel.md](../../gui/colour-model-panel.md#points)).
 
 **What an edit does to a term.** `carry_view_direction_term` is the one rule,

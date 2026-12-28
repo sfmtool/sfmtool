@@ -1224,10 +1224,11 @@ hemisphere of directions in front of the patch, seen along its normal.
   predicted change from what the views show on average. It is on the ramp the
   patch surface's heights are drawn on (`colormap::DIVERGING_COLORMAP`), blue
   where the patch is predicted darker, pale grey at the mean and red where it is
-  brighter. With no view of a calibrated image the zero is the term's own, and
-  the scale and the hover texts say so and name no mean. The ramp's ends are equal and opposite, at the largest magnitude the
-  shade takes anywhere on the disc, so the whole ramp is used and nothing is
-  clamped; the scale prints both and the zero.
+  brighter. With no such view the pale grey is the term's own zero: the scale
+  and a mark's hover text say so, and the picture's hover text says that no
+  photograph of the track is calibrated. The ramp's ends are equal and opposite,
+  at the largest magnitude the shade takes anywhere on the disc, so the whole
+  ramp is used and nothing is clamped; the scale prints both and the zero.
 - **Strength.** The shade is opaque within the convex hull of the marks of the
   `in` views of calibrated images, as they are placed on the disc, and at 35%
   over the panel's background outside it, since the model says nothing of
@@ -3407,12 +3408,12 @@ texels, so their geometry is checked without reading pixels off the screen.
   [track_view/body/tests/view_direction.rs](../../crates/sfm-explorer/src/track_view/body/tests/view_direction.rs)
   draws the panel over the calibrated demo scene: the line against core's two
   numbers, each reason for no term, the whole line in the hover of a cut one,
-  the marks placed by the rows' keypoints, the edited track's term against the one a
-  commit would write, the picture opened by a click and kept open across tracks,
-  the marks' shapes counted among the painted shapes, a mark's hover and clicks
-  against its row's, the box greyed without *Colour Correction* or a term, and
-  each tile against the light *Colour Correction* maps times the gain of core's
-  values. [mcp/tests/names.rs](../../crates/sfm-explorer/src/mcp/tests/names.rs)
+  the marks placed by the rows' keypoints, the edited track's term against the
+  one a commit would write, the picture opened by a click and kept open across
+  tracks, the marks' shapes counted among the painted shapes, a mark's hover and
+  clicks against its row's, the box greyed without *Colour Correction* or a term,
+  and each tile against the light *Colour Correction* maps times the gain of
+  core's values. [mcp/tests/names.rs](../../crates/sfm-explorer/src/mcp/tests/names.rs)
   reads and presses all of it as widgets.
 - **Colour Correction** (§ "Colour Correction"):
   [track_view/body/tests/colour_correction.rs](../../crates/sfm-explorer/src/track_view/body/tests/colour_correction.rs),
