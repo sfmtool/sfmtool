@@ -214,12 +214,15 @@ fn a_query_from_another_panel_brings_its_column_into_view_once() {
     for (width, toward_end) in [(420.0, false), (420.0, true), (668.0, false)] {
         // To one end, with frames after the wheel for its motion to run out.
         let mut scroll = |panel: &mut TrackTablePanel, state: &mut AppState, wheel: f32| {
-            for k in 0..30 {
-                run(panel, state, width, if k < 10 { wheel } else { 0.0 });
+            if wheel != 0.0 {
+                for k in 0..12 {
+                    run(panel, state, width, if k < 4 { wheel } else { 0.0 });
+                }
             }
+            run(panel, state, width, 0.0);
             run(panel, state, width, 0.0)
         };
-        let end = if toward_end { -100.0 } else { 100.0 };
+        let end = if toward_end { -250.0 } else { 250.0 };
         let before = scroll(&mut panel, &mut state, end);
         assert!(!whole(&before, width, pinned), "{width} {toward_end}");
         panel.query.click_heading(SIZE);
@@ -243,7 +246,7 @@ fn a_query_from_another_panel_brings_its_column_into_view_once() {
         );
 
         // The person scrolls back, and the table stays there.
-        let back = scroll(&mut panel, &mut state, 100.0);
+        let back = scroll(&mut panel, &mut state, 250.0);
         assert_eq!(track(&output_text_rects(&back)), unscrolled, "{width}");
     }
 }
