@@ -360,6 +360,97 @@ fn track_view_names_its_boxes_and_its_icon_buttons() {
     assert_all_named(&renaming);
 }
 
+/// What Track View shows of a view-direction term is read and set over the
+/// wire as widgets. The line under the header is listed by the numbers it
+/// states; a click on it lists the picture and each view's mark by its image,
+/// its viewing angle and what the term predicts, and another takes them off
+/// the listing. The *View Direction* box is greyed until *Colour Correction*
+/// is ticked, and a click on it then ticks it.
+#[test]
+fn track_view_lists_the_view_direction_term_and_its_box() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state_of, with_direction_terms,
+    };
+    use crate::track_view::body::TrackBody;
+
+    let recon = with_direction_terms(calibrated_demo(), &[(0, [1.5, -0.75, 0.5])]);
+    let views = recon.point_set.track_image_indices(0).unwrap().to_vec();
+    let names: Vec<String> = (views.iter())
+        .map(|&i| recon.image_set.images[i].name.clone())
+        .collect();
+    let (mut state, id) = colour_state_of(recon);
+    state.select_point(PointRef::new(id, 0));
+    state.refresh_viewed_track();
+    let mut panel = TrackBody::new();
+    let drawn = Drawn::new();
+    let mut draw = |_: &egui::Context, ui: &mut egui::Ui| {
+        panel.show(ui, &state);
+    };
+    let named = |listing: &Value, start: &str| -> Vec<Value> {
+        (entries(listing).into_iter())
+            .filter(|entry| (entry["name"].as_str()).is_some_and(|name| name.starts_with(start)))
+            .cloned()
+            .collect()
+    };
+
+    let closed = drawn.listing(&mut draw);
+    let line = named(&closed, "View direction: ");
+    assert_eq!(line.len(), 1, "{closed:#}");
+    assert_eq!(line[0]["role"], json!("disclosure_triangle"));
+    let text = line[0]["name"].as_str().unwrap();
+    // The length of (1.5, -0.75, 0.5) is 1.75.
+    assert!(
+        text.starts_with("View direction: 1.75 stops, ") && text.ends_with(" over the views"),
+        "{text}"
+    );
+    assert!(named(&closed, "View direction picture").is_empty());
+    assert!(named(&closed, "View direction of image").is_empty());
+
+    // The picture unfolds over a few frames, and the listing leaves out what
+    // is still clipped.
+    drawn.click(&line[0], &mut draw);
+    let settled = |draw: &mut dyn FnMut(&egui::Context, &mut egui::Ui)| {
+        (0..20).map(|_| drawn.listing(&mut *draw)).last().unwrap()
+    };
+    let open = settled(&mut draw);
+    assert_eq!(named(&open, "View direction picture").len(), 1, "{open:#}");
+    let marks = named(&open, "View direction of image");
+    assert_eq!(marks.len(), views.len());
+    for ((mark, image), name) in marks.iter().zip(&views).zip(&names) {
+        assert_eq!(mark["role"], json!("button"));
+        let text = mark["name"].as_str().unwrap();
+        let start = format!("View direction of image {image} {name}: ");
+        assert!(text.starts_with(&start), "{text}");
+        assert!(
+            text.contains("\u{b0}, ") && text.ends_with(" stops"),
+            "{text}"
+        );
+    }
+    assert_all_named(&open);
+
+    let correction = the_role(&open, "check_box", "Colour Correction").clone();
+    let greyed = the_role(&open, "check_box", "View Direction");
+    assert_eq!(
+        (&greyed["enabled"], &greyed["toggled"]),
+        (&json!(false), &json!(false))
+    );
+    let live = drawn.click(&correction, &mut draw);
+    let boxed = the_role(&live, "check_box", "View Direction").clone();
+    assert_eq!(
+        (&boxed["enabled"], &boxed["toggled"]),
+        (&json!(true), &json!(false))
+    );
+    let ticked = drawn.click(&boxed, &mut draw);
+    assert_eq!(
+        the_role(&ticked, "check_box", "View Direction")["toggled"],
+        json!(true)
+    );
+
+    let line = named(&ticked, "View direction: ");
+    drawn.click(&line[0], &mut draw);
+    assert!(named(&settled(&mut draw), "View direction picture").is_empty());
+}
+
 // ── Dialogs ─────────────────────────────────────────────────────────────
 
 /// The controls of the Go to Point, Save As Minimal, Bundle Adjust, Refine

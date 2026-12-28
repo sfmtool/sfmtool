@@ -16,8 +16,9 @@
 //! answer to be written down, and the two panels drifting apart on what a 1 px
 //! error looks like is what that costs.
 //!
-//! [`HEIGHT_COLORMAP`] is a ramp for a signed quantity with no better end, a
-//! patch surface's heights, sampled through the same [`ramp`].
+//! [`DIVERGING_COLORMAP`] is a ramp for a signed quantity with no better end, a
+//! patch surface's heights or a view-direction term, sampled through the same
+//! [`ramp`].
 
 /// A colormap defined by control points (position, r, g, b).
 /// Positions are in [0, 1], colors are in [0, 255].
@@ -66,11 +67,12 @@ pub(crate) const QUALITY_COLORMAP: Colormap = Colormap {
     stops: &[(0.0, 255, 0, 0), (0.5, 255, 255, 0), (1.0, 0, 200, 0)],
 };
 
-/// Height colormap: blue (below) -> pale grey (zero) -> red (above), a
-/// diverging ramp for a signed quantity whose zero is a reference rather than
-/// an end. Track View draws a patch surface's heights with it, scaled
-/// symmetrically about zero so the pale middle is the flat patch square.
-pub(crate) const HEIGHT_COLORMAP: Colormap = Colormap {
+/// Diverging colormap: blue (below) -> pale grey (zero) -> red (above), for a
+/// signed quantity whose zero is a reference rather than an end, scaled
+/// symmetrically about zero. Track View draws a patch surface's heights with
+/// it, where the pale middle is the flat patch square, and a view-direction
+/// term, where it is the mean over the views.
+pub(crate) const DIVERGING_COLORMAP: Colormap = Colormap {
     stops: &[
         (0.0, 33, 102, 172),
         (0.5, 236, 236, 236),

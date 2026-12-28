@@ -49,7 +49,7 @@
 
 use std::sync::LazyLock;
 
-use sfmtool_core::bench::{BarCheck, EditableTrack, StageKind, Thresholds, Verdict};
+use sfmtool_core::bench::{BarCheck, EditableTrack, Observation, StageKind, Thresholds, Verdict};
 use sfmtool_core::camera::sampler::{Sampler, SamplerChoice};
 use sfmtool_core::camera::warp_map::singular_values_2x2;
 use sfmtool_core::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
@@ -71,6 +71,7 @@ use super::{
     MIN_ZNCC_MIDDLE_TIP, MIN_ZNCC_NAME, MIN_ZNCC_TIP, NOT_CALIBRATED_MARK,
 };
 use crate::bench::ViewOnlyStep;
+use crate::click::{Click, RowClick};
 use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 use crate::table_sort::{paint_sort_triangle, sort_hover, SortRule, SORT_TRIANGLE_HALF_WIDTH};
@@ -1713,9 +1714,17 @@ impl TrackBody {
     ) {
         ui.label(egui::RichText::new(name).strong());
         let drawn = match colour {
-            TileColour::Corrected => self
+            TileColour::Corrected | TileColour::CorrectedToReferenceDirection => self
                 .correction_reference(recon, track)
-                .and_then(|reference| super::row_correction(recon, track, observation, reference))
+                .and_then(|reference| {
+                    super::row_correction(
+                        recon,
+                        track,
+                        observation,
+                        reference,
+                        self.term_in_effect(),
+                    )
+                })
                 .and_then(|correction| {
                     self.ensure_corrected_context(
                         ui.ctx(),
@@ -1844,36 +1853,16 @@ impl TrackBody {
             );
         }
 
-        // A Viewed-mode row has no row selection, so a Ctrl-click on it is G1's:
-        // on the selected image's row it clears the image. An Edited-mode row
-        // is G12's, whose Ctrl-click extends the row selection below.
-        let toggle = !edited && crate::click::Click::now(ui).toggles();
-        if row_response.clicked() {
-            response.select_image = Some(image.index());
-            if !edited {
-                response.click = crate::click::Click::now(ui);
-            }
-            // With the image, where in it this observation sits, so the Image
-            // Detail panel can bring it into view: the same position its bench
-            // layer draws the mark at.
-            response.reveal_feature = crate::bench::observation_pixel(row);
-            // Only a bench track has a row selection, which *Split* reads.
-            // Its rows are G12's list, in the order they are drawn.
-            if edited {
-                response.pick_row = Some(super::RowPick {
-                    observation,
-                    click: crate::click::RowClick::now(ui),
-                    shown: shown.to_vec(),
-                });
-            }
-        }
-        // Camera view for the row's image, in either mode. The observation
-        // goes with it, so the view turns to show it. A Ctrl double-click on a
-        // Viewed-mode row is two Ctrl-clicks, and enters no camera view (G1).
-        if row_response.double_clicked() && !toggle {
-            response.request_camera_view = Some(image.index());
-            response.reveal_feature = crate::bench::observation_pixel(row);
-        }
+        take_row_clicks(
+            &row_response,
+            row,
+            observation,
+            edited,
+            Click::now(ui),
+            RowClick::now(ui),
+            shown,
+            response,
+        );
 
         let x0 = rect.min.x;
         let cy = rect.center().y;
@@ -2621,6 +2610,52 @@ pub(super) fn accepted_walk(row: &sfmtool_core::bench::Observation) -> Option<St
             m.walked_blur_matched_zncc_middle
         ),
     ))
+}
+
+/// Report the click or the double-click `target` took this frame as that of
+/// the row of `row`, the track's observation `observation`: `target` is the
+/// row, or a mark of the view-direction term's picture that stands for it
+/// (G8, G12). `click` is what it is of G1's clicks, `row_click` what it is of
+/// G12's, and `shown` the rows a range runs along.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn take_row_clicks(
+    target: &egui::Response,
+    row: &Observation,
+    observation: usize,
+    edited: bool,
+    click: Click,
+    row_click: RowClick,
+    shown: &[usize],
+    response: &mut TrackBodyResponse,
+) {
+    let image = row.image as usize;
+    if target.clicked() {
+        response.select_image = Some(image);
+        if !edited {
+            response.click = click;
+        }
+        // With the image, where in it this observation sits, so the Image
+        // Detail panel can bring it into view: the same position its bench
+        // layer draws the mark at.
+        response.reveal_feature = crate::bench::observation_pixel(row);
+        // Only a bench track has a row selection, which *Split* reads. Its
+        // rows are G12's list, in the order they are drawn.
+        if edited {
+            response.pick_row = Some(super::RowPick {
+                observation,
+                click: row_click,
+                shown: shown.to_vec(),
+            });
+        }
+    }
+    // Camera view for the row's image, in either mode. The observation goes
+    // with it, so the view turns to show it. A Viewed-mode row has no row
+    // selection, so a Ctrl-click on it is G1's, and a Ctrl double-click is two
+    // Ctrl-clicks and enters no camera view.
+    if target.double_clicked() && (edited || !click.toggles()) {
+        response.request_camera_view = Some(image);
+        response.reveal_feature = crate::bench::observation_pixel(row);
+    }
 }
 
 /// Take a band `height` tall across the whole width `ui` offers, for something
