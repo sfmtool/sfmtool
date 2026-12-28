@@ -2399,6 +2399,7 @@ patches are a way of drawing points, so `show_points` governs them, and
     "patch_size_log2": 0.0,           //          -3 to 3, 1 decimal
     "patch_alpha_cutoff": 0.0,        //          0 to 1, 2 decimals
     "patch_colour_correction": false, //          patches in the common colour space
+    "patch_view_direction": false,    //          patches as bright as their terms say from here
     "maintain_z_up": true,            // Camera
     "edl_line_thickness": 2.4,        // Advanced: 0.5 to 8, 1 decimal
     "frustum_size_multiplier": 0.5,   //           0.05 to 5, 2 decimals
@@ -2484,6 +2485,15 @@ written again on the next frame, before it is drawn, so a `screenshot` of
 says. It is accepted whether or not any image is calibrated: with none, it
 draws every patch as stored.
 
+**`patch_view_direction` is the box after it, View Direction**, off by default.
+Set true, each patch whose point has a view-direction term is drawn at the
+brightness the term gives for the direction the 3D camera sees it from
+([patch-rendering.md](patch-rendering.md#view-direction)), so two screenshots
+from different positions differ in brightness as well as in viewpoint. It is
+accepted whether or not any point has a term: with none, it changes nothing.
+`get_point`'s `view_direction_term` says whether a point has one, and how large
+it is.
+
 **Refusals are atomic, and all but one happen at the parse.** Every field's range is
 the range of the HUD's slider for it, read from one list
 (`viewer_3d::display::Field`), which the HUD builds its sliders from as well, so
@@ -2529,7 +2539,7 @@ the HUD's widgets record through too, so the texts are one definition:
 | `show_all_measurements` | `Show all measurements {on|off}` |
 | `point_size_log2` / `infinity_point_px` / `length_scale` | `Point size {v:.1}` / `∞ point size {v:.1} px` / `Scene scale {v:.3}` |
 | `patch_opacity` / `patch_size_log2` / `patch_alpha_cutoff` | `Patch opacity {v:.2}` / `Patch size {v:.1}` / `Patch edge cutoff {v:.2}` |
-| `patch_colour_correction` | `Colour Correction {on|off}` |
+| `patch_colour_correction` / `patch_view_direction` | `Colour Correction {on|off}` / `View Direction {on|off}` |
 | `maintain_z_up` | `Maintain Z-up {on|off}` |
 | `edl_line_thickness` / `frustum_size_multiplier` / `target_size_multiplier` / `target_fog_multiplier` | `EDL width {v:.1}` / `Frustum size {v:.2}` / `Target size {v:.2}` / `Target fog {v:.1}` |
 | `show_controls_help` / `show_fps` | `Controls help {on|off}` / `Frame rate {on|off}` |

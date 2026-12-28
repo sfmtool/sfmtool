@@ -150,7 +150,7 @@ fn the_patch_shader_declares_the_read_this_module_mirrors() {
         "let texel = patch_texel(page, vec2<u32>(col, row), in.uv);",
         "let drawn = texel.coverage >= PATCH_COVERAGE_TO_DRAW && texel.alpha >= uniforms.alpha_cutoff;",
         "if !outline && (!drawn || in.back_facing != 0u || in.marched != 0u) {",
-        "var rgb = mix(texel.rgb, recon.tint_color.rgb, recon.tint_color.a);",
+        "var rgb = mix(lit_texel(texel.rgb, in.gain), recon.tint_color.rgb, recon.tint_color.a);",
     ] {
         assert!(
             SHADER.lines().any(|l| l.trim() == line),

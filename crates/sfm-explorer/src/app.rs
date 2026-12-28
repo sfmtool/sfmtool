@@ -988,6 +988,7 @@ impl App {
             self.state.patch_size_log2,
             self.state.patch_opacity,
             self.state.patch_alpha_cutoff,
+            self.state.patch_view_direction,
             self.viewer_3d.overlay_view.pixels_per_point,
             self.viewer_3d.camera_view.is_some(),
         );

@@ -1177,8 +1177,10 @@ colour, with its option `view_direction_term` on as by default, reads which poin
 and the figures they were fitted under, and solves each point's coefficients
 again without the view it judges
 ([clear-inconsistent-colour.md § The view-direction term](clear-inconsistent-colour.md#the-view-direction-term)).
-The two functions below describe a term to a person, and the
-[track table](../analysis/track-table.md#the-columns) has a column for each.
+Two of the functions below describe a term to a person, and the
+[track table](../analysis/track-table.md#the-columns) has a column for each; a
+third gives what the 3D view draws a patch from another direction by
+([gui/patch-rendering.md § View Direction](../../gui/patch-rendering.md#view-direction)).
 No other operation reads the terms.
 
 The file holds the terms in the colour model's section. In memory they are
@@ -1222,6 +1224,13 @@ pub fn view_direction_term_values(
 pub fn view_direction_term_range_stops(
     values: &[Option<ViewDirectionTermValue>],
 ) -> Option<f32>;
+
+pub struct ViewDirectionTermBounds {
+    pub reference_stops: f32, pub lowest_stops: f32, pub highest_stops: f32,
+}
+pub fn view_direction_term_bounds(
+    values: &[Option<ViewDirectionTermValue>], reference_observation: i32,
+) -> Option<ViewDirectionTermBounds>;
 ```
 
 ```rust
@@ -1237,6 +1246,14 @@ let range = view_direction_term_values(image_set, &intrinsics, &view)
 - **The range over the views** is the largest less the smallest `b · d_j` over
   the point's views `j`. A term can be large along a direction no photograph
   was taken from, and the range says how much of it the photographs show.
+- **The bounds** are what drawing the patch as seen from another direction
+  needs: the value at the reference observation, whose brightness the stored
+  bitmap holds, and the smallest and largest value over the views the range is
+  taken over and the reference observation, which counts whether or not its
+  image is calibrated. So the reference is never outside the other two. There
+  are none for a reference of `-1` or one whose image has no pose, and none
+  where a bound is not finite. A point of a `PointSet` on its own, which is
+  what an upload holds, is read through `PointSet::point_view`.
 
 `view_direction_term_values` gives the `b · d_j`, from which the range is
 taken. `d_j` is the direction a calibration fits the term by

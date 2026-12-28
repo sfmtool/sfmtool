@@ -75,6 +75,15 @@ const PATCH_COLOUR_CORRECTION_HOVER: &str = "Draw each patch in the \
     as stored, and so is every patch while no image is calibrated. A value brighter than white \
     is drawn white. Only the drawing changes.";
 
+/// The hover text of the Patches section's *View Direction* box.
+const PATCH_VIEW_DIRECTION_HOVER: &str = "Draw each patch at the brightness its point's \
+    view-direction term predicts from where the 3D camera is, so patches brighten and darken as \
+    the view moves. A patch seen from its reference photograph's direction is unchanged, and the \
+    brightness is held within the range the term takes over the point's own photographs. A patch \
+    whose point has no term, or whose bitmap is not the render of one photograph, is unchanged, \
+    and so is every patch while no point has a term. A value brighter than white is drawn white. \
+    Only the drawing changes.";
+
 /// Stable id of one collapsible section, independent of the `Ui` that hosts it.
 ///
 /// Explicit ids (rather than `CollapsingHeader`'s id-salt-plus-parent scheme)
@@ -352,6 +361,13 @@ impl Viewer3D {
                     Field::PatchColourCorrection,
                 )
                 .on_hover_text(PATCH_COLOUR_CORRECTION_HOVER);
+                checkbox(
+                    ui,
+                    log,
+                    &mut state.patch_view_direction,
+                    Field::PatchViewDirection,
+                )
+                .on_hover_text(PATCH_VIEW_DIRECTION_HOVER);
             });
         }
 

@@ -25,6 +25,7 @@ use super::section_id;
 use crate::platform::ScrollInput;
 use crate::scene::{ImageRef, PointStyle, ReconId, SceneNode};
 use crate::state::AppState;
+use crate::viewer_3d::display::{Field, FieldValue};
 use crate::viewer_3d::Viewer3D;
 
 const VIEWPORT: egui::Vec2 = egui::vec2(1200.0, 800.0);
@@ -1094,10 +1095,40 @@ fn viewport_shortcuts_are_suppressed_while_a_widget_holds_the_keyboard() {
 /// writes for the same field.
 #[test]
 fn the_colour_correction_box_starts_clear_and_a_click_ticks_it() {
-    use crate::viewer_3d::display::{Field, FieldValue};
+    let state =
+        patches_box_ticked_by_a_click(Field::PatchColourCorrection, "Colour Correction", |state| {
+            state.patch_colour_correction
+        });
+    assert!(
+        !state.patch_view_direction,
+        "the click ticked the other box"
+    );
+}
 
+/// The *View Direction* box after it does the same for
+/// `AppState::patch_view_direction`, and the two are independent.
+#[test]
+fn the_view_direction_box_starts_clear_and_a_click_ticks_it() {
+    let state =
+        patches_box_ticked_by_a_click(Field::PatchViewDirection, "View Direction", |state| {
+            state.patch_view_direction
+        });
+    assert!(
+        !state.patch_colour_correction,
+        "the click ticked the other box"
+    );
+}
+
+/// The state after a click on the Patches section's check box of `field`,
+/// labelled `name`, which was clear at launch, is ticked by the click and
+/// records it.
+fn patches_box_ticked_by_a_click(
+    field: Field,
+    name: &str,
+    ticked: fn(&AppState) -> bool,
+) -> AppState {
     let mut state = patch_state();
-    assert!(!state.patch_colour_correction, "off at launch");
+    assert!(!ticked(&state), "off at launch");
     let mut viewer = Viewer3D::new();
     viewer.hud_open = true;
     let ctx = egui::Context::default();
@@ -1111,8 +1142,8 @@ fn the_colour_correction_box_starts_clear_and_a_click_ticks_it() {
     section.store(&ctx);
     warm_up(&mut viewer, &ctx, &mut state);
 
-    let label = Field::PatchColourCorrection.label();
-    assert_eq!(label, "Colour Correction");
+    let label = field.label();
+    assert_eq!(label, name);
     let painted = crate::test_support::painted_text_rects(&ctx, quiet_input(), |ui| {
         draw(ui, &mut viewer, &mut state, false);
     });
@@ -1120,18 +1151,16 @@ fn the_colour_correction_box_starts_clear_and_a_click_ticks_it() {
         .iter()
         .find(|text| text.text == label)
         .map(|text| text.rect)
-        .expect("the Patches section draws the Colour Correction checkbox");
+        .expect("the Patches section draws the checkbox");
     click_at(&mut viewer, &ctx, &mut state, rect.center());
 
-    assert!(state.patch_colour_correction, "the click did not tick it");
+    assert!(ticked(&state), "the click did not tick it");
     let entry = state
         .action_log
         .entries()
         .last()
         .expect("the click recorded");
-    assert_eq!(entry.text, "Colour Correction on");
-    assert_eq!(
-        entry.text,
-        Field::PatchColourCorrection.text(FieldValue::Flag(true))
-    );
+    assert_eq!(entry.text, format!("{name} on"));
+    assert_eq!(entry.text, field.text(FieldValue::Flag(true)));
+    state
 }

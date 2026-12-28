@@ -425,6 +425,18 @@ pub struct PointView<'a> {
     local: usize,
 }
 
+impl PointSet {
+    /// Point `p` of this set alone, or `None` past its points.
+    /// [`EditedReconstruction::point`] reads a version's point from whichever
+    /// set holds it.
+    pub fn point_view(&self, p: usize) -> Option<PointView<'_>> {
+        (p < self.points.len()).then_some(PointView {
+            set: self,
+            local: p,
+        })
+    }
+}
+
 impl<'a> PointView<'a> {
     /// The point's geometry.
     pub fn point(&self) -> &'a Point3D {
@@ -1257,17 +1269,9 @@ impl EditedReconstruction {
         let base_count = self.base.point_count();
         let i = index as usize;
         if i < base_count {
-            Some(PointView {
-                set: &self.base.point_set,
-                local: i,
-            })
-        } else if i < base_count + self.added.point_count() {
-            Some(PointView {
-                set: &self.added,
-                local: i - base_count,
-            })
+            self.base.point_set.point_view(i)
         } else {
-            None
+            self.added.point_view(i - base_count)
         }
     }
 

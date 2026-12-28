@@ -83,6 +83,10 @@ pub(super) struct PatchResources {
     /// model the HUD's *Colour Correction* box asks for before it draws
     /// (`SceneRenderer::follow_patch_colour`).
     pub(crate) coloured_through: Option<super::upload::ColouredThrough>,
+    /// The instances `instance_buffer` was created from, in slot order. Kept
+    /// only under `cfg(test)`, since a test cannot read the buffer back.
+    #[cfg(test)]
+    pub(crate) built_instances: Vec<super::gpu_types::PatchInstance>,
     /// The liveness vector `alive_buffer` was created from, in slot order.
     ///
     /// What reached the GPU before any mask write, which is the half a headless

@@ -11,6 +11,7 @@ use super::super::recon::PatchResources;
 use super::super::SceneRenderer;
 use super::atlas::{write_band, Band};
 use super::patch_colour::PatchColouring;
+use super::patch_view_direction::{instance_terms, InstanceTerm};
 use super::Uploaded;
 use crate::scene::ReconId;
 use sfmtool_core::progress::Progress;
@@ -62,7 +63,7 @@ impl SceneRenderer {
         // cost the edit rather than the node.
         {
             let _phase = progress.detail_phase("repack");
-            if self.repack_patches(device, id, &recon.point_set) {
+            if self.repack_patches(device, id, recon) {
                 // The same tiles in the same slots, but the colour model, or
                 // which photograph and keypoint a tile is corrected through,
                 // may have moved with the base.
@@ -107,8 +108,9 @@ impl SceneRenderer {
         &mut self,
         device: &wgpu::Device,
         id: ReconId,
-        point_set: &sfmtool_core::PointSet,
+        recon: &SfmrReconstruction,
     ) -> bool {
+        let point_set = &recon.point_set;
         let Some(bundle) = self.recons.get_mut(&id) else {
             return false;
         };
@@ -144,6 +146,7 @@ impl SceneRenderer {
             return false;
         }
 
+        let terms = instance_terms(recon, point_set, &packed);
         let instances: Vec<PatchInstance> = packed
             .iter()
             .enumerate()
@@ -156,9 +159,14 @@ impl SceneRenderer {
                     slot as u32,
                     point,
                     surface.as_ref(),
+                    terms[slot],
                 )
             })
             .collect();
+        #[cfg(test)]
+        {
+            patch.built_instances = instances.clone();
+        }
         patch.instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("patch instances"),
             contents: bytemuck::cast_slice(&instances),
@@ -352,6 +360,7 @@ impl SceneRenderer {
         drop(heights_phase);
 
         let instances_phase = progress.detail_phase("instances");
+        let terms = instance_terms(recon, point_set, packed);
         let instances: Vec<PatchInstance> = point_indices
             .iter()
             .enumerate()
@@ -364,6 +373,7 @@ impl SceneRenderer {
                     slot as u32,
                     index_offset + point,
                     surfaces[slot].as_ref(),
+                    terms[slot],
                 )
             })
             .collect();
@@ -458,6 +468,8 @@ impl SceneRenderer {
             atlas_rows: actual_rows_per_page,
             patches_per_page,
             coloured_through,
+            #[cfg(test)]
+            built_instances: instances,
             #[cfg(test)]
             built_liveness: alive,
             #[cfg(test)]
@@ -855,7 +867,7 @@ pub(crate) fn marched_codes(
 const PATCH_HEIGHT_EXCLUDED: i8 = -128;
 
 /// One surfel's instance: its point's frame, its atlas slot and pick index,
-/// and, for a marched patch, its height range.
+/// its view-direction term, and, for a marched patch, its height range.
 fn patch_instance(
     point_set: &sfmtool_core::PointSet,
     (u_halfvecs, v_halfvecs): (&ndarray::Array2<f32>, &ndarray::Array2<f32>),
@@ -863,6 +875,7 @@ fn patch_instance(
     slot: u32,
     point_index: u32,
     surface: Option<&MarchedSurface>,
+    term: InstanceTerm,
 ) -> PatchInstance {
     let i = point as usize;
     let p = &point_set.points[i];
@@ -882,6 +895,8 @@ fn patch_instance(
         height_max,
         measured: u32::from(surface.is_some()),
         _pad0: 0,
+        view_direction_term: term.coefficients_and_reference,
+        view_direction_bounds: term.bounds,
     }
 }
 

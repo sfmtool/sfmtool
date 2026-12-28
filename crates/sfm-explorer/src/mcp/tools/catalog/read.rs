@@ -814,7 +814,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           show_all_measurements), the \
                           sizes (point_size_log2, infinity_point_px, length_scale), the patch \
                           sliders, patch_colour_correction (patches drawn in the common colour \
-                          space), maintain_z_up, the Advanced sliders, the Debug overlays \
+                          space), patch_view_direction (patches drawn at the brightness their \
+                          view-direction terms predict from the 3D camera), maintain_z_up, the Advanced sliders, the Debug overlays \
                           (show_controls_help, show_fps, show_mcp_status_line) and tool, the \
                           tool strip's choice of what an unmodified left drag does (navigate or \
                           eraser_brush). These decide what a \
