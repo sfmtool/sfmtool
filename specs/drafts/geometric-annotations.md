@@ -190,12 +190,13 @@ names are the section's and each kind is named by what it marks, so
 `AnnotationsData` with one `Option` field per kind and `EdgeAnnotationsData`
 for the edge kind's columns.
 
-**Decided: a kind's count is `annotation_<kind>_count`**, so the edge kind's
-is `annotation_edge_count`. The draft first proposed `edge_annotation_count`,
-in the order of the measurements' `distance_measurement_count`. The
-maintainer: "The name edge_annotation_count should probably be
-annotation_edge_count? Otherwise it sounds like it's the number of
-annotations in an edge". The two sections' counts are then built in
+**Decided: the edge kind's count is `annotation_edge_count`.** The draft
+first proposed `edge_annotation_count`, in the order of the measurements'
+`distance_measurement_count`. The maintainer: "The name
+edge_annotation_count should probably be annotation_edge_count? Otherwise it
+sounds like it's the number of annotations in an edge". The maintainer named
+the edge's count only; this draft proposes the same order for every kind,
+`annotation_<kind>_count`. The two sections' counts are then built in
 different orders, `<kind>_measurement_count` and `annotation_<kind>_count`.
 This draft renames nothing in the measurements. The total number of
 vertices keeps the proposed name `edge_vertex_count`, which is a key of the
@@ -457,10 +458,13 @@ Open, all of it. Before it could be specified, these would need an answer:
   vertices; at a vertex where the polyline turns, the two segments that
   meet there have different left and right, and at an end vertex there is
   one segment. What a flag means at a turn is open.
-- **How it relates to a type.** Both sides set is the crease's case, the
-  edge where both connected surfaces are seen. One side set is the cliff's
-  case, and it also says which side is the near surface, which a type
-  alone does not. Flags can change along one edge, and a type cannot.
+- **How it relates to a type.** As this draft reads the words, both sides
+  set is the crease's case, the edge where both connected surfaces are
+  seen, and one side set is the cliff's case, which also says which side is
+  the near surface, as a type alone does not. That reading takes a flag to
+  count a surface that ends at the edge and not the far surface the
+  photograph shows beside a cliff; whether a flag counts that one is open.
+  Flags can change along one edge, and a type cannot.
   Whether the flags replace a type, or the two are stored together and
   have to agree, is open, and so is what neither side set means.
 - **How it would be stored.** For example an array of flags parallel to
