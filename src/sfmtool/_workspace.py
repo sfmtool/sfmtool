@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import os
 from pathlib import Path
 
 # The file that marks a directory as a workspace and holds its feature
@@ -53,6 +54,16 @@ def require_version_2_workspace(workspace_dir: str | Path) -> None:
         version = config.get("version")
         if version == 1 and not isinstance(version, bool):
             raise _version_1_workspace_error(config_file)
+
+
+def image_names_like(name: str, image_names: list[str]) -> list[str]:
+    """The one of ``image_names`` that is ``name``, or where there is none,
+    those that differ from it only in ways that paths do not tell apart, which
+    is letter case on Windows."""
+    if name in image_names:
+        return [name]
+    cased = os.path.normcase(name)
+    return [n for n in image_names if os.path.normcase(n) == cased]
 
 
 def init_workspace(

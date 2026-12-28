@@ -45,3 +45,9 @@ change.
   `sfm epipolar` does. If so, print the image name it was matched with.
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-27): **Done** — by the maintainer's decision, `sfm flow`
+> requires its images to be inside the workspace. With `--reconstruction` an
+> image outside the reconstruction's workspace is refused, and the lookup by
+> file name alone is removed; without it, both images must be in one workspace.
+> Branch `fix-1226-17-flow-images-in-workspace`._

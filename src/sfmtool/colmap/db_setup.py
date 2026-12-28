@@ -258,7 +258,7 @@ def resolve_matched_sift_paths(
     before it builds anything from features its indexes do not refer to.
     Raises `FileNotFoundError` for a missing image.
     """
-    from .._sfmtool.fileio import read_sift_metadata
+    from ..sift.file import sift_file_has_content
 
     workspace_dir = Path(matches_data["workspace_dir"])
     all_names = matches_data["image_names"]
@@ -282,8 +282,7 @@ def resolve_matched_sift_paths(
         if not sift_path.exists():
             missing.append(sift_path)
             continue
-        found = read_sift_metadata(str(sift_path))["content_hash"]["content_xxh128"]
-        if bytes.fromhex(found) != bytes(recorded_hashes[index]):
+        if not sift_file_has_content(sift_path, recorded_hashes[index]):
             changed.append(sift_path)
 
     if missing or changed:

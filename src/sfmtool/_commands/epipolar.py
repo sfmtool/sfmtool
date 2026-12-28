@@ -22,7 +22,11 @@ from ..visualization._epipolar_display import draw_epipolar_visualization
 from ..workspace import file_number_span, image_name_order, number_from_filename
 from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
-from .._workspace import Version1WorkspaceError, require_version_2_workspace
+from .._workspace import (
+    Version1WorkspaceError,
+    image_names_like,
+    require_version_2_workspace,
+)
 from ._output_path import OutputImage
 
 
@@ -70,10 +74,7 @@ def resolve_image_name(image_input: str, recon) -> str:
     if "/" in given:
         names = _workspace_relative_names(given, recon.workspace_dir)
         for name in names:
-            if name in image_names:
-                return name
-            cased = os.path.normcase(name)
-            matches = [n for n in image_names if os.path.normcase(n) == cased]
+            matches = image_names_like(name, image_names)
             if matches:
                 return _only_match(f"Image '{image_input}'", matches)
         if names and os.path.isfile(given):

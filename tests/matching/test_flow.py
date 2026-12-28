@@ -3,7 +3,9 @@
 
 """Tests for the flow command and flow visualization utilities."""
 
+import json
 import shutil
+import sys
 from pathlib import Path
 
 import cv2
@@ -19,8 +21,12 @@ from sfmtool.visualization._flow_display import (
     _flow_to_color,
     _resolve_recon_image_index,
     _save_output,
+    _sift_paths_in_workspace,
 )
+from sfmtool import init_workspace
 from sfmtool.cli import main
+
+from ..conftest import link_directory
 
 
 # =============================================================================
@@ -177,23 +183,79 @@ class TestResolveReconImageIndex:
         with pytest.raises(ValueError, match="not in the reconstruction"):
             _resolve_recon_image_index(self.RIG_NAMES, tmp_path, other)
 
-    def test_outside_workspace_unique_file_name(self, tmp_path):
+    @pytest.mark.parametrize("name", ["images/b.jpg", "images/x.jpg"])
+    def test_image_outside_the_workspace_is_refused(self, tmp_path, name):
+        """Whether or not an image of the reconstruction has its name."""
         workspace = tmp_path / "ws"
-        names = ["images/a.jpg", "images/b.jpg"]
-        outside = tmp_path / "copy" / "b.jpg"
-        assert _resolve_recon_image_index(names, workspace, outside) == 1
+        outside = tmp_path / "copy" / name
+        with pytest.raises(ValueError, match="outside the reconstruction's") as error:
+            _resolve_recon_image_index(["images/b.jpg"], workspace, outside)
+        assert str(outside) in str(error.value)
+        assert str(workspace) in str(error.value)
 
-    def test_outside_workspace_ambiguous_file_name_is_refused(self, tmp_path):
-        workspace = tmp_path / "ws"
-        outside = tmp_path / "copy" / "frame_01.jpg"
-        with pytest.raises(ValueError, match="matches 2 reconstruction images"):
-            _resolve_recon_image_index(self.RIG_NAMES, workspace, outside)
+    def test_links_in_and_into_the_workspace(self, tmp_path):
+        """A folder of the workspace that links to storage outside it, and a
+        link from outside to a folder of the workspace."""
+        workspace, storage = tmp_path / "ws", tmp_path / "storage"
+        (workspace / "frames").mkdir(parents=True)
+        storage.mkdir()
+        (storage / "a.jpg").touch()
+        (workspace / "frames" / "a.jpg").touch()
+        link_directory(storage, workspace / "linked")
+        link_directory(workspace / "frames", tmp_path / "short")
+        names = ["frames/a.jpg", "linked/a.jpg"]
+        for image, index in (
+            (workspace / "linked" / "a.jpg", 1),
+            (tmp_path / "short" / "a.jpg", 0),
+        ):
+            assert _resolve_recon_image_index(names, workspace, image) == index
+        with pytest.raises(ValueError, match="outside the reconstruction's"):
+            _resolve_recon_image_index(names, workspace, storage / "a.jpg")
 
-    def test_outside_workspace_missing(self, tmp_path):
-        workspace = tmp_path / "ws"
-        outside = tmp_path / "copy" / "frame_99.jpg"
-        with pytest.raises(ValueError, match="not found in reconstruction"):
-            _resolve_recon_image_index(self.RIG_NAMES, workspace, outside)
+    def test_a_link_to_the_workspace_and_one_out_of_it(self, tmp_path):
+        """Whichever of the image's path and the reconstruction's workspace is
+        spelled through the link to the workspace."""
+        workspace, storage = tmp_path / "ws", tmp_path / "storage"
+        workspace.mkdir()
+        storage.mkdir()
+        (storage / "a.jpg").touch()
+        link_directory(storage, workspace / "linked")
+        short = tmp_path / "short"
+        link_directory(workspace, short)
+        names = ["a.jpg", "linked/a.jpg"]
+        for root, image_root in ((workspace, short), (short, workspace)):
+            image = image_root / "linked" / "a.jpg"
+            assert _resolve_recon_image_index(names, root, image) == 1
+            with pytest.raises(ValueError, match="but not in the reconstruction"):
+                _resolve_recon_image_index(names[:1], root, image)
+
+    def test_a_parent_directory_after_a_link_is_the_one_opened(self, tmp_path):
+        """On Linux and macOS `linked/..` is the parent of the link's target,
+        and on Windows the link's own directory."""
+        (tmp_path / "deep" / "walk").mkdir(parents=True)
+        for name in ("a.jpg", "deep/a.jpg"):
+            (tmp_path / name).write_text(name)
+        link_directory(tmp_path / "deep" / "walk", tmp_path / "linked")
+        image = tmp_path / "linked" / ".." / "a.jpg"
+        names = ["a.jpg", "deep/a.jpg"]
+        index = _resolve_recon_image_index(names, tmp_path, image)
+        assert names[index] == image.read_text()
+
+        prefix = Path(init_workspace(tmp_path)["feature_prefix_dir"])
+        [sift_path] = _sift_paths_in_workspace([image])
+        directory = sift_path.parents[len(prefix.parts)]
+        assert (directory / "a.jpg").read_text() == image.read_text()
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="paths tell case apart")
+    def test_letter_case_is_ignored_on_windows(self, tmp_path):
+        names = ["Images/A.jpg", "Images/B.jpg", "Images/b.jpg"]
+        typed = Path(str(tmp_path).upper()) / "images"
+        assert _resolve_recon_image_index(names, tmp_path, typed / "a.JPG") == 0
+        # Names that differ only in letter case: the exact spelling decides.
+        exact = tmp_path / "Images" / "b.jpg"
+        assert _resolve_recon_image_index(names, tmp_path, exact) == 2
+        with pytest.raises(ValueError, match="differ only in letter case"):
+            _resolve_recon_image_index(names, tmp_path, typed / "b.JPG")
 
     def test_kerry_park_rig_sensors(self):
         from sfmtool.reconstruction import SfmrReconstruction
@@ -207,6 +269,66 @@ class TestResolveReconImageIndex:
             image = workspace / sensor / "frame_01.jpg"
             idx = _resolve_recon_image_index(names, recon.workspace_dir, image)
             assert names[idx] == f"{sensor}/frame_01.jpg"
+
+
+class TestSiftPathsInWorkspace:
+    """`sfm flow` without `-r` needs both images in one workspace."""
+
+    @pytest.fixture
+    def prefix(self, tmp_path):
+        (tmp_path / "ws" / "images").mkdir(parents=True)
+        return init_workspace(tmp_path / "ws")["feature_prefix_dir"]
+
+    def test_images_in_two_directories_of_one_workspace(self, tmp_path, prefix):
+        paths = [tmp_path / "ws" / "images" / "a.jpg", tmp_path / "ws" / "b.jpg"]
+        assert _sift_paths_in_workspace(paths) == [
+            p.parent / prefix / f"{p.name}.sift" for p in paths
+        ]
+
+    def test_a_linked_folder_belongs_to_the_workspace_around_the_link(
+        self, tmp_path, prefix
+    ):
+        storage = tmp_path / "storage"
+        storage.mkdir()
+        linked = tmp_path / "ws" / "linked"
+        link_directory(storage, linked)
+        images = tmp_path / "ws" / "images"
+        paths = [linked / "a.jpg", images / "b.jpg"]
+        for path in paths:
+            path.touch()
+        expected = [p.parent / prefix / f"{p.name}.sift" for p in paths]
+        assert _sift_paths_in_workspace(paths) == expected
+        # The other image through a link from outside into the workspace.
+        link_directory(images, tmp_path / "short")
+        found = _sift_paths_in_workspace([paths[0], tmp_path / "short" / "b.jpg"])
+        assert found == [expected[0], images.resolve() / prefix / "b.jpg.sift"]
+
+    def test_a_link_into_another_workspace_belongs_to_the_one_around_it(
+        self, tmp_path, prefix
+    ):
+        images = tmp_path / "ws" / "images"
+        around = tmp_path / "around"
+        around.mkdir()
+        shutil.copy(tmp_path / "ws" / ".sfm-workspace.json", around)
+        link_directory(images, around / "linked")
+        for name in ("a.jpg", "b.jpg"):
+            (images / name).touch()
+        with pytest.raises(ValueError, match="in different workspaces"):
+            _sift_paths_in_workspace([around / "linked" / "a.jpg", images / "b.jpg"])
+
+    def test_a_link_from_outside_into_the_workspace_is_followed(self, tmp_path, prefix):
+        images = tmp_path / "ws" / "images"
+        link_directory(images, tmp_path / "short")
+        found = _sift_paths_in_workspace([tmp_path / "short/a.jpg", images / "b.jpg"])
+        folder = (images / prefix).resolve()
+        assert found == [folder / "a.jpg.sift", folder / "b.jpg.sift"]
+
+    def test_a_path_that_climbs_out_of_the_workspace_is_outside_it(
+        self, tmp_path, prefix
+    ):
+        climbs = tmp_path / "ws" / "images" / ".." / ".." / "other" / "a.jpg"
+        with pytest.raises(ValueError, match="is in no workspace"):
+            _sift_paths_in_workspace([climbs, climbs])
 
 
 class TestSaveOutput:
@@ -407,6 +529,42 @@ class TestFlowCLI:
         assert result.exit_code != 0
         assert ".sfmr" in result.output
 
+    @pytest.mark.parametrize(
+        "other, message",
+        [
+            ("ws/a.jpg", None),
+            ("loose/b.jpg", "b.jpg' is in no workspace."),
+            ("ws2/b.jpg", "in different workspaces"),
+            ("ws/nested/b.jpg", "in different workspaces"),
+        ],
+    )
+    def test_images_not_in_one_workspace_are_refused_before_any_work(
+        self, tmp_path, other, message
+    ):
+        """The image files are not images, so reading one is another error."""
+        for name in ("ws", "ws/nested", "ws2", "loose"):
+            (tmp_path / name).mkdir()
+            if name != "loose":
+                init_workspace(tmp_path / name)
+        first, second = tmp_path / "ws" / "a.jpg", tmp_path / other
+        first.write_bytes(b"fake")
+        second.write_bytes(b"fake")
+        before = sorted(tmp_path.rglob("*"))
+        for images in ((first, second), (second, first)):
+            result = CliRunner().invoke(
+                main,
+                ["flow", *map(str, images), "--draw", str(tmp_path / "new" / "f.png")],
+            )
+            assert result.exit_code == 1
+            if message is None:
+                # One workspace, so the refusal is of what comes next.
+                assert "SIFT file not found" in result.output
+            else:
+                assert message in result.output
+                assert "sfm ws init" in result.output
+                assert "Computing" not in result.output
+        assert sorted(tmp_path.rglob("*")) == before
+
     def test_missing_image_errors(self, tmp_path):
         """Non-existent image paths should fail."""
         runner = CliRunner()
@@ -470,12 +628,78 @@ class TestFlowE2E:
         assert result.exit_code != 0
         assert "not in the reconstruction" in result.output
 
+    def test_image_outside_the_workspace_is_refused(
+        self, seoul_bull_workspace_once, tmp_path
+    ):
+        """A file with the name of an image of the reconstruction is not that
+        image. The files are not images, so reading one is another error."""
+        images = sorted(
+            (seoul_bull_workspace_once.parent / "test_17_image").glob("*.jpg")
+        )
+        outside = tmp_path / "test_17_image" / images[1].name
+        outside.parent.mkdir()
+        outside.write_bytes(b"fake")
+        result = CliRunner().invoke(
+            main,
+            [
+                "flow",
+                str(images[0]),
+                str(outside),
+                "-r",
+                str(seoul_bull_workspace_once),
+                "--draw",
+                str(tmp_path / "new" / "f.png"),
+            ],
+        )
+        assert result.exit_code == 1
+        assert f"'{outside}' is outside the reconstruction's" in result.output
+        assert f"({seoul_bull_workspace_once.parent})" in result.output
+        assert "Computing" not in result.output
+        assert not (tmp_path / "new").exists()
+
+    def test_a_sift_file_of_another_extraction_is_refused(self, seoul_bull_workspace):
+        """The tracks' feature indexes are not rows of it. The image is not an
+        image, so reading it is another error."""
+        image_dir = seoul_bull_workspace.parent / "test_17_image"
+        images = sorted(image_dir.glob("*.jpg"))
+        sifts = [next(image_dir.rglob(f"{image.name}.sift")) for image in images]
+        images[0].write_bytes(b"fake")
+        args = ["flow", str(images[0]), str(images[1]), "-r", str(seoul_bull_workspace)]
+        for changed in sifts[:2]:
+            kept = changed.read_bytes()
+            shutil.copy(sifts[5], changed)
+            result = CliRunner().invoke(main, args)
+            assert result.exit_code == 1
+            assert f"{changed} is not the one the reconstruction" in result.output
+            changed.write_bytes(kept)
+        result = CliRunner().invoke(main, args)
+        assert "is not the one" not in result.output
+
+    def test_nested_workspace_image_is_compared_by_the_reconstruction_features(
+        self, seoul_bull_workspace
+    ):
+        """An image of the reconstruction in a workspace nested in its own has
+        the features the reconstruction records, not the nested workspace's."""
+        image_dir = seoul_bull_workspace.parent / "test_17_image"
+        marker = json.loads(
+            (seoul_bull_workspace.parent / ".sfm-workspace.json").read_text()
+        )
+        marker["feature_prefix_dir"] = "features/other"
+        (image_dir / ".sfm-workspace.json").write_text(json.dumps(marker))
+        images = sorted(image_dir.glob("*.jpg"))
+        args = ["flow", str(images[0]), str(images[1]), "--preset", "fast"]
+        result = CliRunner().invoke(main, args)
+        assert "SIFT file not found" in result.output
+        assert "other" in result.output
+        result = CliRunner().invoke(main, [*args, "-r", str(seoul_bull_workspace)])
+        assert result.exit_code == 0, result.output
+        assert "SfMR correspondences:" in result.output
+
     def test_flow_match_adjacent(self, isolated_seoul_bull_17_images, tmp_path):
         """Flow matching on adjacent Seoul Bull frames should produce matches."""
         image_paths = isolated_seoul_bull_17_images[:5]
         workspace_dir = image_paths[0].parent
 
-        from sfmtool import init_workspace
         from sfmtool.sift.extract import image_files_to_sift_files
 
         init_workspace(workspace_dir, domain_size_pooling=True)
