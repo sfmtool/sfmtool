@@ -117,7 +117,10 @@ struct Plot<'a> {
     curves: Option<Curves>,
     /// The names of the lines, written at their ends; empty for a plot of one.
     names: &'a [&'a str],
-    rules: Vec<Rule>,
+    /// Where the curve starts, for one that is zero up to there.
+    start: Option<Rule>,
+    /// The end of the range the curve was fitted on.
+    covered: Rule,
     x_max: f64,
     x_title: &'a str,
 }
@@ -219,10 +222,11 @@ fn vignetting_plot(figures: &CameraFigures) -> Plot<'static> {
             .vignetting_kept()
             .then(|| Curves::vignetting(vignetting)),
         names: &CHANNELS,
-        rules: vec![Rule {
+        start: None,
+        covered: Rule {
             at: f64::from(radius),
             label: format!("covered {radius:.2}"),
-        }],
+        },
         x_max: 1.0,
         x_title: "radius",
     }
@@ -254,16 +258,14 @@ fn response_plot(figures: &CameraFigures) -> Plot<'static> {
         hover,
         curves: response.calibrated.then(|| Curves::response(response)),
         names: &[],
-        rules: vec![
-            Rule {
-                at: f64::from(RESPONSE_START_LEVEL),
-                label: format!("start {RESPONSE_START_LEVEL:.0}"),
-            },
-            Rule {
-                at: f64::from(level),
-                label: format!("covered {level:.0}"),
-            },
-        ],
+        start: Some(Rule {
+            at: f64::from(RESPONSE_START_LEVEL),
+            label: format!("start {RESPONSE_START_LEVEL:.0}"),
+        }),
+        covered: Rule {
+            at: f64::from(level),
+            label: format!("covered {level:.0}"),
+        },
         x_max: f64::from(MAX_LEVEL),
         x_title: "stored value",
     }
@@ -309,16 +311,23 @@ fn show_plot(ui: &mut egui::Ui, cell: Rect, shown: Plot<'_>) {
     draw_zero_line(painter, &plot, &y, &palette);
     let Some(curves) = shown.curves else { return };
 
-    // The rules' names stand on the side of zero the curves are not on where
-    // they were fitted to, so that they cover as little of a curve as can be.
+    // Each rule's name stands at the edge of the plot the curves are away from
+    // there: at the end of their range they have left zero, and at the start
+    // they are on it.
     let ends = |k: usize| curves.lines.iter().map(move |line| line[k]);
     let covered_sum: f32 = ends(curves.covered.max(1) - 1).sum();
-    let label_top = if covered_sum <= 0.0 {
-        plot.top() + 3.0
+    let (above, below) = (plot.top() + 3.0, plot.bottom() - LABEL_ROW);
+    let (covered_top, start_top) = if covered_sum <= 0.0 {
+        (above, below)
     } else {
-        plot.bottom() - LABEL_ROW * shown.rules.len() as f32 - 1.0
+        (below, above)
     };
-    let labels = draw_rules(painter, &shown.rules, &[plot], &x, &palette, label_top);
+    let rule = |rule: &Rule, top: f32| {
+        let rules = std::slice::from_ref(rule);
+        draw_rules(painter, rules, &[plot], &x, &palette, top)
+    };
+    let mut labels = rule(&shown.covered, covered_top);
+    labels.extend(shown.start.iter().flat_map(|start| rule(start, start_top)));
     let clipped = painter.with_clip_rect(plot);
     let color = |line: usize| match shown.names {
         [] => palette.model,

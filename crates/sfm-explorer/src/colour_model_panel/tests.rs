@@ -787,6 +787,36 @@ fn the_cameras_curves_are_plotted_and_a_missing_one_said() {
     assert!(response.last().unwrap().y > response[0].y + 20.0);
 }
 
+/// The names of the rules stand where the lines are not, for a camera that
+/// darkens toward its corners and for one that brightens.
+#[test]
+fn the_rules_names_cover_no_line() {
+    let brightening = CameraVignetting {
+        coefficients_rgb: DARKENING
+            .coefficients_rgb
+            .map(|channel| channel.map(|a| -a)),
+        ..DARKENING
+    };
+    let curves = [(DARKENING, SHOULDER), (brightening, SHOULDER)];
+    let mut fixture = Fixture::sized(node_with_cameras(&curves), vec2(700.0, 800.0));
+    let (output, _) = fixture.output(Vec::new());
+    let palette = palette(&fixture);
+    let lines = palette.channels.map(|color| strokes(&output, color));
+    let points: Vec<egui::Pos2> = lines.into_iter().flatten().flatten().collect();
+    let texts = output_text_rects(&output);
+    let names: Vec<&PaintedText> = texts
+        .iter()
+        .filter(|t| t.text.starts_with("covered ") || t.text.starts_with("start "))
+        .collect();
+    assert_eq!(names.len(), 6, "{texts:?}");
+    for name in names {
+        // The zero line, on which a response starts, is at a plot's edge.
+        let glyphs = name.rect.shrink(1.0);
+        let under = points.iter().find(|&&point| glyphs.contains(point));
+        assert_eq!(under, None, "{name:?}");
+    }
+}
+
 /// A click on a camera's title selects the camera and nothing else, a
 /// double-click also asks to frame its images, a Ctrl double-click does not,
 /// and the pointer over the section hovers no image (G1, G2, G6).

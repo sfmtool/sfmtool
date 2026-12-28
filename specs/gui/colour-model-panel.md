@@ -181,10 +181,10 @@ residual. The values are core's, from `CameraVignetting::log2_gains` and
   that of the projection plot's residual does. So two cameras' plots can differ
   in scale, and the tick labels have as many decimals as the step between them
   needs.
-- **The rules' names** stand at the top of the plot where the curves are below
-  zero at the end of their range, and at the bottom otherwise, so that they
-  cover little of a curve. The channels' names are moved apart where they would
-  overlap.
+- **The names.** The covered range's stands at the top of the plot where the
+  curves are below zero at the end of that range, and at the bottom otherwise,
+  and `start 128` at the other edge, so that they cover little of a curve. The
+  channels' names are moved apart where they would overlap.
 
 **Kept or not.** The line above a plot reads `Vignetting: kept, to radius 0.73`
 or `Vignetting: not kept`, and `Response: calibrated, to stored level 236` or
