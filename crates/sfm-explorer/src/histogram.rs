@@ -89,7 +89,8 @@ pub(crate) struct Histogram {
     /// The mean, drawn as the solid line.
     pub(crate) mean: f64,
     /// The values two standard deviations either side of the mean, drawn as
-    /// the dashed lines.
+    /// the dashed lines. One that is not finite is not drawn and does not
+    /// lengthen the axis.
     pub(crate) two_sd: [f64; 2],
 }
 
@@ -192,8 +193,36 @@ impl Histogram {
         Some(bin[(at + 1) % bin.len()].0)
     }
 
+    /// The least and the greatest value that, both included, bound exactly the
+    /// items of bin `k`, `None` for the open side of an end bin; `None` for a
+    /// bin that holds nothing.
+    ///
+    /// Each is the bin's edge as the tooltip prints it where that keeps the
+    /// same items, and otherwise the bin's own smallest or largest value: a
+    /// bin does not include its upper edge, so an edge that is the next bin's
+    /// smallest value would take that item in as well.
+    pub(crate) fn inclusive_bounds(&self, k: usize) -> Option<[Option<f64>; 2]> {
+        let bin = self.bins.get(k)?;
+        let (lowest, highest) = (bin.first()?.1, bin.last()?.1);
+        let below = self.bins[..k].iter().rev().find_map(|bin| bin.last());
+        let above = self.bins[k + 1..].iter().find_map(|bin| bin.first());
+        let decimals = edge_decimals(self.inner_edges());
+        let printed = |edge: f64| format!("{edge:.decimals$}").parse::<f64>().ok();
+        let min = printed(self.edges[k])
+            .filter(|&edge| edge <= lowest && below.is_none_or(|(_, v)| *v < edge))
+            .unwrap_or(lowest);
+        let max = printed(self.edges[k + 1])
+            .filter(|&edge| edge >= highest && above.is_none_or(|(_, v)| *v > edge))
+            .unwrap_or(highest);
+        let [first, last] = [k == 0, k + 1 == self.bins.len()];
+        Some([
+            (!(first && self.ends[0])).then_some(min),
+            (!(last && self.ends[1])).then_some(max),
+        ])
+    }
+
     /// The bin holding item `item`, if any.
-    fn bin_holding(&self, item: usize) -> Option<usize> {
+    pub(crate) fn bin_holding(&self, item: usize) -> Option<usize> {
         self.bins
             .iter()
             .position(|bin| bin.iter().any(|(i, _)| *i == item))
@@ -356,8 +385,8 @@ pub(crate) struct Labels<'a> {
     /// or empty for the radial coefficients.
     pub(crate) unit: &'a str,
     /// What one value belongs to, singular then plural: `image` and `images`
-    /// in the panels, `measurement` and `measurements` in the measurement
-    /// scale dialog.
+    /// or `point` and `points` in the panels, `measurement` and `measurements`
+    /// in the measurement scale dialog.
     pub(crate) items: [&'a str; 2],
     /// What a bin's name opens with before the quantity, `per image` in the
     /// parameter table, or empty for nothing.
@@ -367,7 +396,7 @@ pub(crate) struct Labels<'a> {
     pub(crate) selects: bool,
     /// A value as the tooltip lists it, in the row's spelling.
     pub(crate) value: &'a dyn Fn(f64) -> String,
-    /// An item's name: an image's, or a measurement's.
+    /// An item's name: an image's, a point's or a measurement's.
     pub(crate) name: &'a dyn Fn(usize) -> String,
 }
 
@@ -491,7 +520,8 @@ pub(crate) fn show_histogram(
         let name = format!("{per}{} {named}: {count} {items}", labels.component);
         response.widget_info(|| egui::WidgetInfo::labeled(role, true, &name));
         let next = if labels.selects {
-            histogram.next_in_bin(k, selected)
+            // Only the selected item's bin is searched for it.
+            histogram.next_in_bin(k, selected.filter(|_| selected_bin == Some(k)))
         } else {
             None
         };

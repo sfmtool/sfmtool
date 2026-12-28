@@ -398,10 +398,13 @@ empty-handed". Name the thing and say what it does.
   abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, the
   viewer's *Build SIFT Files* or *Build Index Files*, or an op that
   reads the SIFT index or the cluster patches (Expand All Track Views, from the
-  viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python) in any of these four directories: the marker would put their output in
+  viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
+  viewer's *Find matches by SIFT query*, *Create Track Here* or *Find Nearby Tracks*, there
+  or over MCP, in any of these four directories: the marker would put their output in
   `test-data`. *Build Index Files* (`build_index_files` over MCP) writes the SIFT
-  index and the cluster patches there, and such an op extracts the features and
-  builds the index that are missing, and Resect Image the cluster patches too. Run it on a
+  index and the cluster patches there, and such an op or step extracts the features and
+  builds the index that are missing, and each of them but Expand All Track Views and the
+  SIFT query builds the cluster patches too. Run it on a
   copy of the directory, or Expand All Track Views with `sift_index.enabled` off; a
   test can also pass the photographs (`images=`) or a `WorkspaceCache` whose
   `build_missing` is off, with which Resect Image fails unless the files are there.

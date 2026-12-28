@@ -4,10 +4,13 @@ A photograph's colours depend on its exposure, its white balance and its lens as
 well as on the scene. A reconstruction's colour model holds, for each image, how
 much brighter it is than the others and in which channels, and for each camera
 how it darkens toward its corners and how it stores its highlights, so that the
-colours of different photographs can be compared. The Colour Model panel of SfM
-Explorer shows the images' numbers as a table and as histograms and the cameras'
-curves as plots, so that a person can see which images are far from the rest, how
-well each image's numbers are known, and what each camera does to its colours.
+colours of different photographs can be compared. For each point it holds how the
+brightness changes with the direction the point is seen from. The Colour Model
+panel of SfM Explorer shows the images' numbers as a table and as histograms, the
+cameras' curves as plots and the points' numbers as a histogram, so that a person
+can see which images are far from the rest, how well each image's numbers are
+known, what each camera does to its colours, and which points change most between
+views.
 
 ## What the panel follows
 
@@ -17,8 +20,10 @@ The panel is `Tab::ColourModel`, titled **Colour Model**, wire name
 (`ColourModelPanel`: the drawing, and what the pointer did, which the dock
 applies in `TabContext::apply_colour_model_response`), with the *Cameras*
 section in
-[colour_model_panel/cameras.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras.rs)
-and its numbers in
+[colour_model_panel/cameras.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras.rs),
+the *Points* section in
+[colour_model_panel/points.rs](../../crates/sfm-explorer/src/colour_model_panel/points.rs)
+and the numbers in
 [colour_model_panel/figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs),
 which the MCP tools `get_colour_model` and `get_colour_records` read too.
 
@@ -34,11 +39,11 @@ Everything it shows is stored in the reconstruction
 so it opens no file. The figures are computed once for a version and kept until
 the panel shows another (`(ReconId, document_serial)`).
 
-It shows the images' records and the cameras' curves. It does not show the
-points' view-direction terms, or how far each view is from what the model
-predicts; sections for those are proposed in
+It shows the images' records, the cameras' curves and the sizes of the points'
+view-direction terms. It does not show how far each view is from what the model
+predicts; a section for that is proposed in
 [drafts/colour-model-view.md](../drafts/colour-model-view.md), and nothing in
-the panel stands in for them.
+the panel stands in for it.
 
 ## The Scene tree's row
 
@@ -73,8 +78,9 @@ One row per image. The headings stay at the top of the panel while the rows
 scroll under them, and only the rows on screen are laid out.
 
 In a panel narrower than the table, only the table scrolls sideways: the
-header, the *Connected set* dropdown, the histograms and the *Cameras* section
-stay where they are, and the sideways scroll bar is at the bottom of the panel.
+header, the *Connected set* dropdown, the histograms and the *Cameras* and
+*Points* sections stay where they are, and the sideways scroll bar is at the
+bottom of the panel.
 *Img* and *Name* are pinned at the panel's left edge, as the Track Table's Point
 column is
 ([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
@@ -206,6 +212,44 @@ errors, so the panel shows neither. The Action Log row of a calibration made in
 the session gives the reasons
 ([edits/calibrate-colour-model.md](edits/calibrate-colour-model.md)).
 
+## Points
+
+A section under *Cameras* that can be collapsed and starts open:
+
+```
+316 with a view-direction term · 64 without
+12 of those without have fewer than 4 views of calibrated images
+Size of the term, stops
+[histogram]
+A point with few views has a small term partly because the fit draws its
+coefficients toward zero.
+[List in Track Table]
+```
+
+A point's view-direction term says how many stops brighter or darker its patch
+is from each direction. Its **size**, the length of its three coefficients, is
+the most it brightens or darkens the patch by from any one direction
+([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms)).
+The histogram is of the sizes, since they are stored; how much of a term the
+photographs show is its range over the views, a column of the Track Table.
+
+- **The first line** counts the points that have a term, one fitted at zero
+  among them, and those that have none.
+- **The second line** counts those that have none because fewer than the stored
+  `min_views` of their views are of calibrated images. A point that could have
+  no term whatever its views, as one at infinity, is not counted
+  (`PointSet::can_have_view_direction_term`), and the hover text names the
+  other reasons a point has none. The line is absent where the count is zero,
+  and where the model holds no `min_views`, which it stores with the terms.
+- **The histogram** is drawn as [those of the images](#the-histograms) are, up
+  to 180 px wide, with the same bins, end bins and marks, for the point selected
+  or hovered in any panel. The bound two standard deviations below the mean is
+  drawn only where it is not below zero, since no size is.
+
+With no term there is no histogram, note or control. The section has no list of
+points: the Track Table lists, filters and selects them, and dims the rest in
+the 3D view.
+
 ## Gestures
 
 By the [interaction rules](interaction-rules.md):
@@ -225,7 +269,24 @@ By the [interaction rules](interaction-rules.md):
   view, as its row in the Scene tree does (`TabContext::zoom_to_camera`).
 - **Hover a camera's title or plots**: G6. No panel hovers a camera, so this
   clears both hovers and marks nothing.
-- **A heading and the dropdown** are controls (G10).
+- **Click a bin of the points' sizes**: G1 for a point, through
+  `AppState::click_point`. It selects the bin's first point by size, and further
+  clicks step through the bin in order of size.
+- **Hover such a bin**: G6. It sets the hovered point to the one a click would
+  select, and clears the hovered image.
+- **A heading and the dropdown** are controls (G10), and so is **List in Track
+  Table**. It sets the Track Table's query to the bin last clicked, or to every
+  point with a term while no bin has been clicked, sorted by *Dir. term* with
+  the largest first, and raises that panel through `AppState::show_panel_beside`
+  once the frame has the dock back (`ColourModelPanel::take_term_list`)
+  ([track-table.md](track-table.md#the-query-is-panel-state) says what it does
+  to the rest of the query). That table scrolls sideways where it has to, so
+  that the whole of *Dir. term* is in view. The control's hover text says which
+  points it lists. The Track Table's bounds include both ends, while a bin
+  leaves out its upper edge. So where the next bin holds a size exactly on that
+  edge, the maximum set is the largest size in the clicked bin
+  (`Histogram::inclusive_bounds`). The bin is forgotten when the panel shows
+  another version, since its bins are others.
 
 A selection made in another panel scrolls to its row once, where the row is not
 already on screen. A click in this panel never scrolls it: a click on a bin
@@ -236,13 +297,15 @@ camera too, and the panel would have two places to go.
 ## On the wire
 
 `get_colour_model` reports the header's figures, each camera's curves as the
-model stores them, which are their coefficients and covered ranges, and the
-histograms, `edges` and `counts` as the panel bins them, for every connected
-set; `get_colour_records` lists the table's rows
+model stores them, which are their coefficients and covered ranges, the counts
+of the *Points* section, and the histograms, `edges` and `counts` as the panel
+bins them, of the images for every connected set and of the terms' sizes;
+`get_point` gives a point's own term; `get_colour_records` lists the table's rows
 ([mcp-server.md](mcp-server.md#get_colour_model--get_colour_records)). Each row,
 heading, bin and camera title is a widget with a name, `Image #3
 images/IMG_0003.jpg`, `Sort by Exposure`, `exposure offset 0.2 to 0.4 stops: 3
-images`, `Camera #0 · SFMTOOL_FISHEYE`, so `get_widgets` lists it and `click`
+images`, `Camera #0 · SFMTOOL_FISHEYE`, `view-direction term size 0.5 to 1.0
+stops: 12 points`, `List in Track Table`, so `get_widgets` lists it and `click`
 presses it.
 
 ## Testing
@@ -263,12 +326,19 @@ cameras: a camera with both curves beside one with neither, the lines solid to
 the covered range and dotted past it, and the names; a title's click,
 double-click and Ctrl double-click; the hover text of the lines above the plots,
 and a click on one, which selects nothing; the plots side by side and stacked,
-which a sideways scroll does not move; and only the blocks on screen drawn. The
-curves' samples and the names' heights are tested in
+which a sideways scroll does not move; and only the blocks on screen drawn. Of
+the points, in
+[colour_model_panel/tests/points.rs](../../crates/sfm-explorer/src/colour_model_panel/tests/points.rs):
+the counts, with a term fitted at zero, a deleted point, a point at infinity and
+no term at all; the bins; the section's text; a bin's clicks in order of size and
+the hover before each; the marks; and what *List in Track Table* asks for with
+no bin clicked, after a click on each of two bins, and on another
+reconstruction. The curves' samples and the names' heights are tested in
 [cameras/tests.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras/tests.rs).
 The histogram's
 own tests, the end bins and the two marks among them, are in
 [histogram/tests.rs](../../crates/sfm-explorer/src/histogram/tests.rs). The
 dock's side is in
 [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs), and `ui_basic`
-raises the panel from the Scene tree's row in a real window.
+raises the panel from the Scene tree's row in a real window, and clicks *List in
+Track Table* there, which brings the Track Table to the front.

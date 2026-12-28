@@ -402,20 +402,20 @@ The check is made in two places, both in
 - **`require_version_2_workspace`** refuses a version 1 workspace for a command
   that does such work from a `.sfmr`'s `.sift` files, which it finds through
   the `.sfmr`'s own record rather than the workspace's settings. Each calls it
-  before any work: `sfm epipolar`, in both its modes, `sfm densify`,
-  `sfm merge`, whose save reads image readings from them,
-  `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
-  `sfm embed-patches`; `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and
-  `sfm align` for a `sift_files` input, `sfm xform` whatever its steps, since
-  several steps and the save read its `.sift` files; `sfm xform` also for a
-  `sift_files` `--align-to` reference, whose `.sift` files it reads for the
-  keypoints when the reference carries no inline keypoints;
-  `sfm align` with either method, since it transforms and saves the reconstructions as
-  `sfm xform` does; and `sfm compare` for a `sift_files` input when it draws
-  `--strips` or matches points by coordinate, which it does with
-  `--by-coordinate` and by default when the inputs share no `.sift` file. It
-  makes that choice before any work; matching by feature index, its default
-  when the inputs share their `.sift` files, reads none of them.
+  before any work: `sfm densify`, `sfm merge`, whose save reads image readings
+  from them, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
+  `sfm embed-patches`; `sfm epipolar`, in both its modes, `sfm heatmap`,
+  `sfm inspect --strips`, `sfm xform` and `sfm align` for a `sift_files` input,
+  `sfm xform` whatever its steps, since several steps and the save read its
+  `.sift` files; `sfm xform` also for a `sift_files` `--align-to` reference,
+  whose `.sift` files it reads for the keypoints when the reference carries no
+  inline keypoints; `sfm align` with either method, since it transforms and
+  saves the reconstructions as `sfm xform` does; and `sfm compare` for a
+  `sift_files` input when it draws `--strips` or matches points by coordinate,
+  which it does with `--by-coordinate` and by default when the inputs share no
+  `.sift` file. It makes that choice before any work; matching by feature
+  index, its default when the inputs share their `.sift` files, reads none of
+  them.
 
 The commands that open the files they are given and write them out or report
 on them work in a version 1 workspace: `sfm inspect` of a `.sfmr`, `.matches`
@@ -709,12 +709,12 @@ images span several image directories still has one index.
 It is a cache directory: it holds a `CACHEDIR.TAG` and can be deleted at any time.
 `sfm ws upgrade` does not enter it. The files are optional and nothing creates one
 as part of `sfm ws init` or `sfm sift`. A run of an op that reads the index, from the SfM
-Explorer, Python or `sfm xform`, finds the one of its reconstruction's images, and builds
-it where it is missing, with the `.sift` files that the images lack
+Explorer, Python or `sfm xform`, or of a step of SfM Explorer that does, finds the one
+of its reconstruction's images, and builds it where it is missing, with the `.sift`
+files that the images lack
 ([`../core/workspace/workspace-cache.md`](../core/workspace/workspace-cache.md#the-sift-index)).
 The SfM Explorer says on the node's Scene tree row whether there is one, and offers to
-build one for its other steps that read it
-([`../gui/sift-index.md`](../gui/sift-index.md)).
+build one in advance ([`../gui/sift-index.md`](../gui/sift-index.md)).
 
 ### The Cluster Patches
 
@@ -731,9 +731,9 @@ settings, the workspace's `mipmap_options` and the `.matches` format version
 
 It is a cache directory as the SIFT index's is: it holds a `CACHEDIR.TAG`, can be
 deleted at any time, and is not entered by `sfm ws upgrade`. SfM Explorer's *Build
-Index Files* writes a file there, and so does a run of *Resect Image*, there or from
-Python, that finds none. *Create Track Here* and *Find
-Nearby Tracks* read one. `sfm cluster-patches` writes its output where it is told to and
+Index Files* writes a file there, and so does a run that reads one and finds none: of
+*Resect Image*, there or from Python, and of SfM Explorer's *Create Track Here* and *Find
+Nearby Tracks*. `sfm cluster-patches` writes its output where it is told to and
 neither reads nor writes this directory.
 
 ## Workspace Discovery

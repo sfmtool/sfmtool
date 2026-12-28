@@ -6,7 +6,9 @@ use std::sync::Arc;
 use nalgebra::{Rotation3, Vector3};
 use ndarray::Array2;
 
-use super::test_support::{stops_from, test_figures, with_test_view_direction_terms};
+use super::test_support::{
+    hand_placed_terms, stops_from, test_figures, with_test_view_direction_terms,
+};
 use super::*;
 use crate::progress::Progress;
 use crate::reconstruction::colour_model::StoredColourModel;
@@ -64,6 +66,85 @@ fn saved_and_read(recon: &SfmrReconstruction) -> SfmrReconstruction {
     let path = dir.path().join("recon.sfmr");
     recon.save(&path, &Progress::none()).unwrap();
     SfmrReconstruction::from_sfmr_data(sfmtool_sfmr_format::read_sfmr(&path).unwrap()).unwrap()
+}
+
+/// [`view_direction_term_values`] of point `index` of `recon`.
+fn values(recon: &EditedReconstruction, index: u32) -> Option<Vec<Option<ViewDirectionTermValue>>> {
+    let image_set = &recon.base.image_set;
+    let intrinsics = image_set.all_image_intrinsics();
+    view_direction_term_values(image_set, &intrinsics, &recon.point(index).unwrap())
+}
+
+fn edited(recon: SfmrReconstruction) -> EditedReconstruction {
+    EditedReconstruction::new(Arc::new(recon))
+}
+
+/// The term's values from hand-placed cameras: `[0.5, -0.25, 1]` from
+/// `(0, 0, 1)`, `(0, 0, -1)`, `(0.6, 0, 0.8)` and `(0, 0.8, 0.6)` is `1`,
+/// `-1`, `1.1` and `0.4`, and nothing from the image with no pose. The range
+/// is over the calibrated images' three, `1.1 - 0.4`.
+#[test]
+fn the_values_of_a_term_are_read_from_its_views_and_its_range_from_the_calibrated_ones() {
+    let recon = edited(hand_placed_terms());
+    let of_0 = values(&recon, 0).unwrap();
+    assert_eq!(of_0.len(), 5);
+    let expected = [(1.0, true), (-1.0, false), (1.1, true), (0.4, true)];
+    for (value, (stops, calibrated)) in of_0.iter().zip(expected) {
+        let value = value.unwrap();
+        assert!((value.stops - stops).abs() < 1e-12, "{value:?} {stops}");
+        assert_eq!(value.image_calibrated, calibrated);
+    }
+    assert_eq!(of_0[4], None);
+    let range = view_direction_term_range_stops(&of_0).unwrap();
+    assert!((range - 0.7).abs() < 1e-6, "{range}");
+    let size = view_direction_term_size_stops([0.5, -0.25, 1.0]);
+    assert!((size - 1.3125_f32.sqrt()).abs() < 1e-6, "{size}");
+
+    // A term fitted at zero has values, all zero, and one view gives a range
+    // of zero; a point whose one view is not calibrated has no range.
+    let of_1 = values(&recon, 1).unwrap();
+    assert_eq!(
+        of_1.iter().flatten().map(|v| v.stops).collect::<Vec<_>>(),
+        [0.0]
+    );
+    assert_eq!(view_direction_term_range_stops(&of_1), Some(0.0));
+    assert_eq!(view_direction_term_size_stops([0.0; 3]), 0.0);
+    let of_3 = values(&recon, 3).unwrap();
+    assert!(of_3[0].is_some());
+    assert_eq!(view_direction_term_range_stops(&of_3), None);
+}
+
+/// A keypoint 500 px right of the centre's projection slides the patch by 1
+/// along `x`, at 2 from a camera of focal length 1000, so image 0 is seen in
+/// the direction `(-1, 0, 2) / √5`.
+#[test]
+fn a_value_is_read_from_the_patch_slid_onto_the_keypoint() {
+    let mut recon = hand_placed_terms();
+    let mut keypoints = Array2::<f32>::zeros((recon.point_set.tracks.len(), 2));
+    keypoints[[0, 0]] = 960.0 + 500.0;
+    keypoints[[0, 1]] = 540.0;
+    recon.point_set.keypoints_xy = Some(keypoints);
+    let value = values(&edited(recon), 0).unwrap()[0].unwrap();
+    assert!(
+        (value.stops - 1.5 / 5.0_f64.sqrt()).abs() < 1e-9,
+        "{value:?}"
+    );
+}
+
+/// No term, and a point put at infinity with its term still held, have no
+/// values; an observation of an image past the images has none of its own.
+#[test]
+fn points_without_a_usable_term_have_no_values() {
+    let mut recon = hand_placed_terms();
+    assert_eq!(values(&edited(recon.clone()), 2), None);
+    recon.point_set.points[0].w = 0.0;
+    assert!(recon.point_set.view_direction_term(0).is_some());
+    assert!(!recon.point_set.can_have_view_direction_term(0));
+    assert!(recon.point_set.can_have_view_direction_term(2));
+    recon.point_set.tracks[5].image_index = 99;
+    let recon = edited(recon);
+    assert_eq!(values(&recon, 0), None);
+    assert_eq!(values(&recon, 1), Some(vec![None]));
 }
 
 #[test]

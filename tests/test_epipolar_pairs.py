@@ -34,7 +34,9 @@ def pairs_run(tmp_path, monkeypatch):
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_text(f"{image1_name} {image2_name}")
 
-    recon = SimpleNamespace(workspace_dir=str(tmp_path), image_names=[])
+    recon = SimpleNamespace(
+        workspace_dir=str(tmp_path), image_names=[], feature_source="sift_files"
+    )
     monkeypatch.setattr(epipolar_command, "draw_epipolar_visualization", draw)
     monkeypatch.setattr(
         epipolar_command, "SfmrReconstruction", SimpleNamespace(load=lambda _: recon)

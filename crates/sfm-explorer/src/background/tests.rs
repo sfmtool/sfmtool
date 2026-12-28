@@ -689,7 +689,9 @@ fn the_finished_tasks_are_kept_in_a_ring() {
 /// spec's table gives (`specs/gui/background-tasks.md` § "Two queues").
 #[test]
 fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
-    use super::QueueRule::{Fast, Slow, SlowToBuildClusterPatches};
+    use super::QueueRule::{
+        Fast, Slow, SlowToBuildClusterPatches, SlowToBuildIndexFiles, SlowToBuildSiftIndex,
+    };
     let table = [
         ("Bundle adjust", Slow, true, false),
         ("Convert to embedded patches", Slow, true, false),
@@ -723,10 +725,10 @@ fn each_operation_declares_the_spec_s_queue_rule_lock_and_quiet_value() {
         ("Set track stage", Fast, true, false),
         ("Grown plane normal", Fast, true, false),
         ("Masked plane normal", Fast, true, false),
-        ("Search descriptors", Fast, true, false),
+        ("Search descriptors", SlowToBuildSiftIndex, true, false),
         ("Geometry search", Fast, true, false),
-        ("Create track at pixel", Fast, true, false),
-        ("Find nearby tracks", Fast, true, false),
+        ("Create track at pixel", SlowToBuildIndexFiles, true, false),
+        ("Find nearby tracks", SlowToBuildIndexFiles, true, false),
         ("Find points", Fast, false, false),
         ("Live evaluation", Fast, false, true),
         ("Camera model proposal", Fast, false, true),

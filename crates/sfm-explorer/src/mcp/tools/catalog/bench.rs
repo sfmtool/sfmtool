@@ -141,10 +141,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           workspace's cluster patches of the node's images), transfer (the neighbouring points' own \
                           keypoints), sweep (a plane through the neighbours) and constellation \
                           (the node's SIFT index), and keeps the first track that passes its \
-                          gates. Only index files that get_bench reports as current are read; a \
-                          member whose file is missing refuses and names it, and \
-                          build_index_files makes both, after build_sift_files when no image \
-                          of the node has a .sift file. A track that is built is put on the \
+                          gates. The run first builds what the workspace is missing of the \
+                          .sift files, the SIFT index and the cluster patches, which can take \
+                          minutes and writes them in the workspace; a member whose file could \
+                          not be built refuses. A track that is built is put on the \
                           bench and focused (one version) and committed (a second), so \
                           one undo takes the point back and leaves the track on the bench. The \
                           reply is commit_bench_track's (the version, the item and the point \
@@ -187,8 +187,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reconstruction's own points, the node's cluster patches file, guided \
                           matching over the .sift files, and the node's SIFT index; a far-field \
                           sweep of the pixel's own patch runs when they leave its distance open. \
-                          Only index files that get_bench reports as current are read, and a \
-                          source whose input is missing is skipped and named in sources. The \
+                          The run first builds what the workspace is missing of the .sift \
+                          files, the SIFT index and the cluster patches, which can take \
+                          minutes and writes them in the workspace; a source whose input could \
+                          not be built is skipped and named in sources. The \
                           tracks are grouped into depth layers, ranked with a confidence that \
                           the pixel is on each, and labelled `<group> <rank><letter>`, \
                           `frame_13@412,230 1a` for the nearest the pixel on the best-ranked \
@@ -1600,10 +1602,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           moved, how far, and how many were not found. The evaluation that follows \
                           is what scores it. An image the \
                           track already has an observation in is left alone whatever its verdict, \
-                          and so is the searched image itself. Needs a SIFT index of the \
-                          node's images in its workspace: build_index_files makes it (after \
-                          build_sift_files when no image of the node has a .sift file), and \
-                          get_bench reports its state under index_files.sift_index. Runs on a \
+                          and so is the searched image itself. The run first builds the \
+                          .sift files and the SIFT index that the workspace is missing, which \
+                          can take minutes and writes them there, and fails with the reason \
+                          where it cannot; get_bench reports the index's state under \
+                          index_files.sift_index. Runs on a \
                           worker thread and answers as fit_bench_track does.",
             kind: Write,
             category: ToolCategory::BenchObservationsAndPatches,

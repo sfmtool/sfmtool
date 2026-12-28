@@ -4,8 +4,9 @@
 //! The adjustment of an image subset on the four test-data ground truths:
 //! perturbed poses come back from one run, a rig's frames are chosen
 //! together, an explicit subset is the one adjusted, the result is a function
-//! of the seed alone, a subset that cannot be adjusted and images with too few
-//! observations are reported, cancellation and the phases, and refusals.
+//! of the seed alone, images that cannot be refined are carried by the subset, a
+//! subset that cannot be adjusted and images with too few observations are
+//! reported, cancellation and the phases, and refusals.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +122,7 @@ impl Scene {
         }
     }
 
-    fn centre(&self, i: usize) -> Vector3<f64> {
+    pub(crate) fn centre(&self, i: usize) -> Vector3<f64> {
         -(self.quats[i].inverse() * self.trans[i])
     }
 
@@ -353,9 +354,10 @@ fn one_run_brings_perturbed_poses_back_on_each_ground_truth() {
     }
 }
 
-/// Of each image outside the subset, the share of its observations of adjusted
-/// points whose residual is within `inlier_sigmas · sigma_px` at the end.
-fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f64> {
+/// Of each image outside the subset, how many of its observations of adjusted
+/// points have a residual within `inlier_sigmas · sigma_px` at the end, and how
+/// many it has.
+fn counts_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<(usize, usize)> {
     let bound = ImagePoseRefinementOptions::default().inlier_sigmas * sigma_px;
     let mut read = vec![0usize; s.n_img()];
     let mut within = vec![0usize; s.n_img()];
@@ -367,8 +369,37 @@ fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f
     }
     out.refined
         .iter()
-        .map(|r| within[r.image] as f64 / read[r.image].max(1) as f64)
+        .map(|r| (within[r.image], read[r.image]))
         .collect()
+}
+
+/// [`counts_within`] as shares.
+fn shares_within(s: &Scene, out: &ImageSubsetAdjustment, sigma_px: f64) -> Vec<f64> {
+    counts_within(s, out, sigma_px)
+        .iter()
+        .map(|&(within, read)| within as f64 / read.max(1) as f64)
+        .collect()
+}
+
+/// Asserts that each refined image whose returned pose is the one its entry in
+/// `refined` describes agrees there with as many observations as the entry
+/// says: all but those whose pose is the carried one itself. Returns how many
+/// of them did not end fitting and are not in `carried`, which have the pose of
+/// the first refinement.
+fn assert_poses_are_those_reported(s: &Scene, out: &ImageSubsetAdjustment) -> usize {
+    let within = counts_within(s, out, out.placement_sigma_px.unwrap());
+    let mut kept_first = 0;
+    for (r, (within, _)) in out.refined.iter().zip(within) {
+        let carried = out.carried.contains(&r.image);
+        if r.end == ImagePoseRefinementEnd::Unconstrained
+            || carried && !out.refined_from_carried.contains(&r.image)
+        {
+            continue;
+        }
+        assert_eq!(within, r.inliers_after, "image {}: {:?}", r.image, r.end);
+        kept_first += usize::from(!r.fits() && !carried);
+    }
+    kept_first
 }
 
 #[test]
@@ -406,8 +437,14 @@ fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
             continue;
         }
         // The placement test reads the placement noise level.
-        assert_eq!(r.fits(), wide >= 0.5, "image {}: {wide}", r.image);
-        if r.fits() && narrow < 0.5 {
+        if !r.fits() {
+            // An image that is carried has other residuals at the end than
+            // the test read, so its entry is read.
+            assert!(2 * r.inliers_after < r.observations_of_finite_points);
+            continue;
+        }
+        assert!(wide >= 0.5, "image {}: {wide}", r.image);
+        if narrow < 0.5 {
             admitted += 1;
             worst = worst.max(errors[r.image].0);
         }
@@ -418,6 +455,9 @@ fn correctly_placed_images_a_short_track_subset_would_refuse_are_fitting() {
         "{admitted} of {fits} fitting images are stuck at the subset's σ"
     );
     assert!(worst < 0.1, "an admitted image is {worst}° off");
+    // An image that does not fit and is not carried has the first refinement's
+    // pose. Measured: two.
+    assert!(assert_poses_are_those_reported(s, &out) >= 1);
 }
 
 #[test]
@@ -760,8 +800,10 @@ fn a_spread_subset_is_chosen_from_the_start_and_adjusted_as_a_given_one() {
     assert_report_shape(s, &out);
     assert_eq!(out.subset, choice.images);
     assert_eq!(out.weakly_linked, Some(choice.weakly_linked));
+    // Some images did not come to fit, so there is a phase for them.
+    assert!(!out.carried.is_empty());
     assert_eq!(phases.lock().unwrap()[0], "choose the image subset");
-    assert_eq!(phases.lock().unwrap().len(), 4);
+    assert_eq!(phases.lock().unwrap().len(), 5);
 
     // The same images, named, are the same run, and no spread choice.
     let mut named = start.clone();
@@ -853,6 +895,130 @@ fn a_run_is_the_same_on_any_thread_count_and_another_seed_is_another_run() {
 }
 
 #[test]
+fn an_image_that_cannot_be_refined_is_carried_by_the_subsets_fitting_images() {
+    // Seattle's images are in the order of a walk. Image 2 has no observation,
+    // so the subset's adjustment classes it unconstrained; image 20 has
+    // three; and three in four of image 3's keypoints are given in the reverse
+    // order, so it ends stuck.
+    let mut s = scene(SEATTLE).clone();
+    let mut left_20 = 3;
+    let keep: Vec<bool> = s
+        .obs_img
+        .iter()
+        .map(|&i| {
+            left_20 -= i32::from(i == 20);
+            i != 2 && (i != 20 || left_20 >= 0)
+        })
+        .collect();
+    retain_by(&mut s.obs_img, &keep);
+    retain_by(&mut s.obs_pt, &keep);
+    retain_by(&mut s.uv, &keep);
+    let of_3: Vec<usize> = (0..s.uv.len()).filter(|&o| s.obs_img[o] == 3).collect();
+    let wrong = &of_3[..3 * of_3.len() / 4];
+    for (&a, &b) in wrong.iter().zip(wrong.iter().rev()).take(wrong.len() / 2) {
+        s.uv.swap(a, b);
+    }
+    let start = s.perturbed(11, 0.2, 0.005);
+    let mut state = start.clone();
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Images(vec![2, 4, 8, 10, 14, 15, 21, 23, 24, 25]),
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    let end = |i: usize| out.refined.iter().find(|r| r.image == i).unwrap().end;
+    assert_eq!(end(3), ImagePoseRefinementEnd::Stuck);
+    assert_eq!(end(20), ImagePoseRefinementEnd::Unconstrained);
+    let not_fitting: Vec<usize> = out
+        .refined
+        .iter()
+        .filter(|r| !r.fits())
+        .map(|r| r.image)
+        .collect();
+    assert_eq!(out.carried, not_fitting);
+
+    // Their poses are the ones the subset's fitting images carry them to.
+    let placed = fitting(&out);
+    let anchors: Vec<usize> = out
+        .subset
+        .iter()
+        .copied()
+        .filter(|i| placed.contains(i))
+        .collect();
+    assert!(!anchors.contains(&2) && anchors.len() >= 7);
+    let carried_by = |anchors: &[usize]| {
+        let mut to = state.clone();
+        assert!(carry::carry_poses(
+            &Poses {
+                quats: &start.quats,
+                trans: &start.trans,
+            },
+            &mut to.quats,
+            &mut to.trans,
+            &out.carried,
+            anchors,
+            &placed,
+            &image_units(s.n_img(), None),
+        ));
+        to
+    };
+    assert_eq!(state, carried_by(&anchors));
+    // Image 2 is near image 3, and would have carried it elsewhere.
+    let with_2: Vec<usize> = [&[2], &anchors[..]].concat();
+    assert_ne!(state.trans[3], carried_by(&with_2).trans[3]);
+
+    // They are about as far off as the start was, where the pose image 3's
+    // refinement reached is not.
+    let errors = s.errors(&state, &placed);
+    for i in [3, 20] {
+        let (rot, ctr) = errors[i];
+        assert!(rot < 0.5 && ctr < 0.015, "image {i}: {rot}°, {ctr}");
+    }
+}
+
+#[test]
+fn an_image_refined_again_from_its_carried_pose_can_come_to_fit() {
+    // The dino from a start whose images are 2° and 2% of the extent off, one
+    // by one, and a subset of three. Measured: 62 images fitting, 11 of them
+    // only from their carried poses, none of the 62 over 0.11° off; and of the
+    // 23 others in `carried`, all but one with the carried pose itself, none
+    // over 3° off.
+    let s = scene(DINO);
+    let mut state = s.perturbed(1, 2.0, 0.02);
+    let out = s
+        .run(
+            &mut state,
+            &ImageSubset::Spread { size: 3 },
+            &Default::default(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_report_shape(s, &out);
+    let fit = fitting(&out);
+    let errors = s.errors(&state, &fit);
+    let report = |i: usize| out.refined.iter().find(|r| r.image == i).unwrap();
+    let again: Vec<usize> = out
+        .refined_from_carried
+        .iter()
+        .copied()
+        .filter(|&i| report(i).fits())
+        .collect();
+    assert!(again.len() >= 7, "{again:?} came to fit");
+    for &i in &out.refined_from_carried {
+        assert!(out.carried.contains(&i), "image {i}");
+        // The entry is the second refinement's, which starts at the carried
+        // pose and is taken for agreeing with more observations.
+        assert!(report(i).inliers_after > report(i).inliers_before);
+    }
+    let worst = |of: &[usize]| summary(&errors_of(&errors, of))[1];
+    assert!(worst(&again) < 0.25, "{}° off", worst(&again));
+    assert!(out.carried.len() > again.len() + 10);
+    assert!(worst(&out.carried) < 6.0, "{}° off", worst(&out.carried));
+}
+
+#[test]
 fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_reported() {
     // As in an early solve: seattle with image 2 left no observation and image
     // 20 three, both posed.
@@ -886,8 +1052,8 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
         .unwrap();
 
     // Image 2 in the subset is not fitted by its adjustment and keeps its
-    // pose; image 20 outside it is unconstrained and keeps its pose; the
-    // run places the rest.
+    // pose; image 20 outside it is unconstrained and is carried; the run
+    // places the rest.
     let mut state = start.clone();
     let out = s
         .run(
@@ -902,12 +1068,11 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     assert_eq!(out.subset_classes[0], ImageClass::Unconstrained);
     let r20 = out.refined.iter().find(|r| r.image == 20).unwrap();
     assert_eq!(r20.end, ImagePoseRefinementEnd::Unconstrained);
-    for i in [2, 20] {
-        assert_eq!(
-            (state.quats[i], state.trans[i]),
-            (start.quats[i], start.trans[i])
-        );
-    }
+    assert!(out.carried.contains(&20) && !out.carried.contains(&2));
+    assert_eq!(
+        (state.quats[2], state.trans[2]),
+        (start.quats[2], start.trans[2])
+    );
     // The other images are placed about as well as with images 2 and 20
     // whole.
     let (with, without) = (fitting(&out).len(), fitting(&before).len());
@@ -944,7 +1109,7 @@ fn a_subset_that_cannot_be_adjusted_and_images_with_too_few_observations_are_rep
     assert_eq!(out.end, ImageSubsetAdjustmentEnd::Degenerate);
     assert!(out.subset_observations.is_empty());
     assert!(out.sigma_px.is_none() && out.placement_sigma_px.is_none());
-    assert!(out.refined.is_empty());
+    assert!(out.refined.is_empty() && out.carried.is_empty());
     assert_eq!(out.kept(), s.points.len());
     assert_eq!(state, start);
 
@@ -1022,7 +1187,7 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
         ["adjust the image subset", "place the other images"]
     );
 
-    // Uncancelled, the three steps are the three phases, in order.
+    // Uncancelled, each step is a phase, in order.
     phases.lock().unwrap().clear();
     let flag = AtomicBool::new(false);
     let sink = |e: Event<'_>| {
@@ -1043,9 +1208,65 @@ fn a_cancel_ends_the_run_where_it_was_and_each_step_is_a_phase() {
         [
             "adjust the image subset",
             "place the other images",
+            "refine the carried images",
             "triangulate the other points"
         ]
     );
+}
+
+#[test]
+fn a_cancel_leaves_no_carried_pose_that_the_report_does_not_name() {
+    // The dino from a start whose images are 2° and 2% of the extent off, one
+    // by one, and a random subset of 10. Measured: the whole run carries 11
+    // images.
+    let s = scene(DINO);
+    let start = s.perturbed(1, 2.0, 0.02);
+    let run = |cancel_at: &str| {
+        let flag = AtomicBool::new(false);
+        let sink = |e: Event<'_>| {
+            if let Event::Enter { phase, depth: 0 } = e {
+                if phase == cancel_at {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        };
+        let mut state = start.clone();
+        let out = s
+            .run(
+                &mut state,
+                &ImageSubset::Random { size: 10, seed: 1 },
+                &Default::default(),
+                &Progress::to(&sink).cancelled_by(&flag),
+            )
+            .unwrap();
+        (state, out)
+    };
+    let (whole_state, whole) = run("no phase");
+    assert_eq!(whole.end, ImageSubsetAdjustmentEnd::Placed);
+    assert!(whole.carried.len() >= 5, "{:?}", whole.carried);
+    assert_poses_are_those_reported(s, &whole);
+
+    // Before the poses are chosen: every image has the first refinement's.
+    let (state, out) = run("refine the carried images");
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert!(out.carried.is_empty() && out.refined_from_carried.is_empty());
+    assert_eq!(out.triangulated(), 0);
+    assert_poses_are_those_reported(s, &out);
+    for &i in &whole.carried {
+        assert_ne!(
+            (state.quats[i], state.trans[i]),
+            (whole_state.quats[i], whole_state.trans[i]),
+            "image {i} has the pose the whole run carries it to"
+        );
+    }
+
+    // After it: the chosen poses, and the lists that name them.
+    let (state, out) = run("triangulate the other points");
+    assert_eq!(out.end, ImageSubsetAdjustmentEnd::Cancelled);
+    assert_eq!(out.carried, whole.carried);
+    assert_eq!(out.refined_from_carried, whole.refined_from_carried);
+    assert_eq!(state.quats, whole_state.quats);
+    assert_eq!(state.trans, whole_state.trans);
 }
 
 #[test]

@@ -150,7 +150,6 @@ fn a_damaged_file_is_told_of_once() {
         state.look_for_index_files(id);
     }
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
-    assert!(state.cluster_patches_handle(id).is_none());
     let why = state.cluster_patches_look_error(id).expect("it says why");
     assert!(why.contains(&path.display().to_string()), "{why}");
     let failed: Vec<_> = (state.action_log.entries())

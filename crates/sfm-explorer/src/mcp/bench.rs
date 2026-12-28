@@ -203,8 +203,8 @@ pub(super) fn get_bench_track(state: &AppState, label: &str, named: Option<&str>
     }))
 }
 
-/// `get_bench_track`'s `masked_plane_cells`: what Track View's *Masked Plane
-/// Cells* box draws for the track, or null where it draws nothing, which is
+/// `get_bench_track`'s `masked_plane_cells`: what Track View's *Heights*
+/// column draws for the track, or null where its cells are all empty, which is
 /// where the track's last *Masked Plane Normal* left no cells or the track
 /// no longer has the patch frame that step left it at. `observations` lists
 /// the rows that draw cells, those the fit has positions for whose keypoint

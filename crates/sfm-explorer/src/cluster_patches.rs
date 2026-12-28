@@ -14,19 +14,16 @@
 //!
 //! A look reads what the file says of itself and none of its clusters. A step
 //! that reads the clusters gets them from the workspace cache, which keeps the last
-//! file in memory: *Create Track Here* and *Find Nearby Tracks* by
-//! [`WorkspaceCache::read_cluster_patches`], which builds none, and *Resect Image*
-//! by [`WorkspaceCache::cluster_patches`], which builds what is missing first. The
-//! index-files build makes the file too ([`crate::index_files`]).
+//! file in memory and builds what is missing first
+//! ([`WorkspaceCache::cluster_patches`](sfmtool_core::workspace::cache::WorkspaceCache::cluster_patches)):
+//! *Create Track Here*, *Find Nearby Tracks* and *Resect Image*. The index-files
+//! build makes the file too ([`crate::index_files`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use sfmtool_core::bench::CLUSTER_PATCHES_DIR_NAME;
-use sfmtool_core::progress::Progress;
-use sfmtool_core::workspace::cache::{ClusterPatchesLook, WorkspaceCache, WorkspaceCacheError};
+use sfmtool_core::workspace::cache::ClusterPatchesLook;
 use sfmtool_core::SfmrReconstruction;
-use sfmtool_matches_format::MatchesData;
 
 use crate::index_files::IndexFileState;
 use crate::scene::{ReconId, SceneNode};
@@ -91,26 +88,6 @@ pub(crate) fn cluster_patches_directory(node: &SceneNode) -> PathBuf {
     normalized(&node.recon().workspace_dir.join(CLUSTER_PATCHES_DIR_NAME))
 }
 
-/// The cluster patches a job reads on its worker: the workspace's of the images
-/// of a node as it was when the job was made.
-pub(crate) struct ClusterPatchesHandle {
-    cache: WorkspaceCache,
-    recon: Arc<SfmrReconstruction>,
-}
-
-impl ClusterPatchesHandle {
-    /// The clusters, or why they cannot be read, which includes that the file
-    /// has gone since the job was made.
-    pub(crate) fn read(&self, progress: &Progress<'_>) -> Result<Arc<MatchesData>, String> {
-        match self.cache.read_cluster_patches(&self.recon, progress) {
-            Ok(Ok(data)) => Ok(data),
-            Ok(Err(_)) => Err("the workspace has none of these images any more".to_string()),
-            Err(WorkspaceCacheError::Cancelled) => Err("cancelled".to_string()),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-}
-
 impl AppState {
     /// The cluster-patches file the last look for `id`'s found, or `None` when
     /// it found none.
@@ -140,17 +117,6 @@ impl AppState {
         ))
     }
 
-    /// `id`'s cluster patches for a job to read, or `None` when the last look
-    /// found none.
-    pub(crate) fn cluster_patches_handle(&self, id: ReconId) -> Option<ClusterPatchesHandle> {
-        self.cluster_patches(id)?;
-        let recon = &self.node(id)?.history.current().base;
-        Some(ClusterPatchesHandle {
-            cache: self.workspace_cache(&recon.workspace_dir),
-            recon: Arc::clone(recon),
-        })
-    }
-
     /// Look for `id`'s cluster patches where a panel's frame can afford to ask,
     /// by the rule of [`Self::refresh_sift_index`]: if nothing has yet, when the
     /// node's images or the directory its `.sift` files are in have moved, and
@@ -177,9 +143,9 @@ impl AppState {
         self.look_for_cluster_patches(id);
     }
 
-    /// Look for `id`'s cluster patches again and hold what is there: what a step
-    /// that reads them and a reply that reports them call first. It builds
-    /// nothing, and says nothing when there is no file.
+    /// Look for `id`'s cluster patches again and hold what is there
+    /// ([`Self::look_for_index_files`]). It builds nothing, and says nothing when
+    /// there is no file.
     pub(crate) fn look_for_cluster_patches(&mut self, id: ReconId) {
         self.look_and_hold_cluster_patches(id, None);
     }

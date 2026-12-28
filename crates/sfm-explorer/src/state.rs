@@ -906,8 +906,8 @@ pub(crate) struct AppState {
     /// Which panels' tabs have yet to be scrolled into view in their bars.
     pub(crate) tab_bars: crate::dock::TabBars,
 
-    /// The slow queue: the whole-reconstruction edits, Build SIFT files and Build
-    /// index files, one at a time.
+    /// The slow queue: the whole-reconstruction edits, Build SIFT files, Build
+    /// index files, and the runs that build such files first, one at a time.
     ///
     /// A field of the state rather than of `App`, so that the busy check is
     /// where every method that would need it already is: an edit, a cursor
@@ -915,7 +915,7 @@ pub(crate) struct AppState {
     /// [`crate::background`].
     pub(crate) slow_queue: crate::background::QueueState,
 
-    /// The fast queue: opening files, the other bench steps and the quiet
+    /// The fast queue: opening files, the bench steps and the quiet
     /// tasks, one at a time, beside whatever the slow queue runs.
     pub(crate) fast_queue: crate::background::QueueState,
 
@@ -2154,6 +2154,15 @@ impl AppState {
         crate::histogram::Highlight {
             selected: self.selected_image_in(recon),
             hovered: self.hovered_image_in(recon),
+        }
+    }
+
+    /// The points of `recon` a histogram marks the bins of: the selected one
+    /// and the hovered one.
+    pub(crate) fn highlighted_points(&self, recon: ReconId) -> crate::histogram::Highlight {
+        crate::histogram::Highlight {
+            selected: self.selected_point_in(recon),
+            hovered: self.hovered_point_in(recon),
         }
     }
 

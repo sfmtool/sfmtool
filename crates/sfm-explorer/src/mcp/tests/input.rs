@@ -70,6 +70,20 @@ impl Default for List {
     }
 }
 
+/// The test sections in the Colour Model panel.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+struct Sections {
+    /// Whether the section below the tall one is folded.
+    lower_folded: bool,
+    /// Draw a button named `Runaway`, lower in every frame than in the one
+    /// before.
+    with_runaway: bool,
+    /// The frames `Runaway` has been drawn in.
+    runaway_frames: u16,
+    /// Whether anything clicked `Runaway`.
+    runaway_clicked: bool,
+}
+
 /// The pixels and features the Image Detail panel draws from, synthesized as
 /// its own tests synthesize them.
 struct Photograph {
@@ -114,6 +128,7 @@ struct Harness {
     clicks: Clicks,
     drags: Drags,
     list: List,
+    sections: Sections,
     /// The value of the test number box beside Count.
     number: f64,
     /// The last Scene panel response that reported a reconstruction row's
@@ -127,7 +142,8 @@ struct Harness {
 
 /// The tab bodies: the real Scene and Image Detail panels; a button that
 /// counts its clicks, a number box beside it, and a pad that records its drags
-/// in the Background Tasks panel; a label for every other panel.
+/// in the Background Tasks panel; two sections that fold in the Colour Model
+/// panel; a label for every other panel.
 struct Tabs<'a> {
     state: &'a mut AppState,
     scene_graph: &'a mut SceneGraphPanel,
@@ -136,6 +152,7 @@ struct Tabs<'a> {
     clicks: &'a mut Clicks,
     drags: &'a mut Drags,
     list: &'a mut List,
+    sections: &'a mut Sections,
     number: &'a mut f64,
     scene_click: &'a mut Option<crate::scene_graph::SceneGraphResponse>,
 }
@@ -237,6 +254,29 @@ impl TabViewer for Tabs<'_> {
                     self.state.keep_hover();
                 }
             }
+            Tab::ColourModel => {
+                let sections = &mut *self.sections;
+                if sections.with_runaway {
+                    // Past a button's height each frame, and round again
+                    // before it leaves the panel.
+                    let down = f32::from(sections.runaway_frames % 8) * 40.0;
+                    sections.runaway_frames += 1;
+                    let at = ui.max_rect().min + egui::vec2(0.0, down);
+                    let rect = egui::Rect::from_min_size(at, egui::vec2(80.0, 20.0));
+                    let button = ui.put(rect, egui::Button::new("Runaway"));
+                    sections.runaway_clicked |= button.clicked();
+                    return;
+                }
+                egui::CollapsingHeader::new("Upper")
+                    .default_open(true)
+                    .show(ui, |ui| ui.allocate_space(egui::vec2(50.0, 300.0)));
+                let lower = egui::CollapsingHeader::new("Lower")
+                    .default_open(true)
+                    .show(ui, |ui| ui.label("lower body"));
+                if lower.header_response.clicked() {
+                    sections.lower_folded = !sections.lower_folded;
+                }
+            }
             other => {
                 ui.label(format!("{} body", other.title()));
             }
@@ -276,6 +316,7 @@ impl Harness {
             clicks: Clicks::default(),
             drags: Drags::default(),
             list: List::default(),
+            sections: Sections::default(),
             number: 5.0,
             scene_click: None,
             names: WidgetNames::default(),
@@ -316,6 +357,7 @@ impl Harness {
             clicks,
             drags,
             list,
+            sections,
             number,
             scene_click,
             ..
@@ -335,6 +377,7 @@ impl Harness {
                         clicks,
                         drags,
                         list,
+                        sections,
                         number,
                         scene_click,
                     },
@@ -1032,6 +1075,57 @@ fn a_click_on_a_widget_under_an_open_menu_is_refused_naming_the_menu() {
     let error = harness.refused("click", json!({ "widget": covered["widget"] }));
     assert!(error.0.contains("the File menu"), "{error}");
     assert!(error.0.contains("covered at its centre"), "{error}");
+    let rows = harness.rows_since(since);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert!(rows[0].failed);
+    assert_eq!(rows[0].text, format!("click failed: {error}"));
+}
+
+/// A widget named by its id is reached while it moves. Folding a section slides
+/// the title of the one below it up over several frames, so a click on that
+/// title straight after presses it where it has got to, and a hover ends on it
+/// and writes one row.
+#[test]
+fn a_widget_that_is_sliding_is_followed() {
+    for tool in ["click", "hover"] {
+        let mut harness = Harness::new();
+        harness.state.show_panel(Tab::ColourModel);
+        let panel = harness.listing(Some(Tab::ColourModel));
+        let upper = the(&panel["widgets"], "Upper")["widget"].clone();
+        let lower = the(&panel["widgets"], "Lower").clone();
+        harness.ok("click", json!({ "widget": upper }));
+        let since = harness.state.action_log.revision();
+        let reply = harness.ok(tool, json!({ "widget": lower["widget"] }));
+        assert_eq!(reply["hit"]["widget"], lower["widget"], "{tool}: {reply}");
+        assert_eq!(harness.sections.lower_folded, tool == "click");
+
+        let rows = harness.rows_since(since);
+        assert_eq!(rows.len(), 1, "{rows:#?}");
+        let at = &reply["at_px"];
+        let expected = format!("{tool} window {},{} on \"Lower\"", at[0], at[1]);
+        assert_eq!(rows[0].text, expected);
+
+        // It slid, or the pointer would not have had to follow it.
+        let panel = harness.listing(Some(Tab::ColourModel));
+        let now = the(&panel["widgets"], "Lower");
+        assert!(centre(now)[1] < centre(&lower)[1] - 300.0, "{now}");
+    }
+}
+
+/// A widget that never stops moving is refused rather than pressed at a place
+/// it has left, as one failed row.
+#[test]
+fn a_widget_that_never_stops_moving_is_refused() {
+    let mut harness = Harness::new();
+    harness.state.show_panel(Tab::ColourModel);
+    harness.sections.with_runaway = true;
+    let panel = harness.listing(Some(Tab::ColourModel));
+    let runaway = the(&panel["widgets"], "Runaway").clone();
+    let since = harness.state.action_log.revision();
+    let error = harness.refused("click", json!({ "widget": runaway["widget"] }));
+    assert!(error.0.contains("\"Runaway\""), "{error}");
+    assert!(error.0.contains("still moving after 60 frames"), "{error}");
+    assert!(!harness.sections.runaway_clicked);
     let rows = harness.rows_since(since);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert!(rows[0].failed);

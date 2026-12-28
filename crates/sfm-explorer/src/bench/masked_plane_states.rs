@@ -4,7 +4,8 @@
 //! What the last *Masked Plane Normal* of each bench track read of its
 //! cells: the per-cell state, for the next *Masked Plane Normal* of that
 //! track to start from, and with it where each view of the fit shows each
-//! cell in its photograph, for Track View to draw over the rows' tiles.
+//! cell in its photograph, for Track View to draw in the rows' *Heights*
+//! cells.
 //!
 //! See `specs/gui/track-view.md` § "The toolbar" and § "The masked-plane
 //! cells". The cells belong to the patch they were read on, so they are kept
@@ -121,7 +122,7 @@ impl MaskedPlaneCells {
         Some(Self { state, rows })
     }
 
-    /// The row of positions Track View draws over observation `observation`
+    /// The row of positions Track View draws for observation `observation`
     /// of `track`: the row of the observation's image, while the observation
     /// still sits at the keypoint the view was read at. `None` for an
     /// observation the fit has no row of, and for one whose keypoint has

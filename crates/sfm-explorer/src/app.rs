@@ -1323,6 +1323,10 @@ impl App {
                 if scene_graph.take_colour_model_open().is_some() {
                     app_state.show_panel_beside(dock::Tab::ColourModel, dock::Tab::SceneGraph);
                 }
+                // The Colour Model panel's *List in Track Table*.
+                if let Some(bounds) = colour_model.take_term_list() {
+                    list_terms(app_state, bounds);
+                }
                 // A Camera Intrinsics row's `Switch Camera Model…`, which
                 // raises the Camera Intrinsics panel on the proposal.
                 if let Some(camera) = scene_graph.take_switch_camera_model() {
@@ -1709,6 +1713,18 @@ pub(crate) fn apply_measurement_open(
     );
     let points = crate::measurements::world_endpoints(&state.scene, measurement);
     viewer_3d.frame_keeping_orientation(&points, current_time);
+}
+
+/// The Colour Model panel's *List in Track Table*: the Track Table's query is
+/// set to the points whose view-direction term's size lies between the two
+/// `bounds`, the largest first, and that panel raised.
+///
+/// Applied by the frame once the dock is back in the state, since the raise is
+/// a layout operation.
+pub(crate) fn list_terms(state: &mut crate::state::AppState, bounds: [Option<f64>; 2]) {
+    let size = sfmtool_core::analysis::track_table::TrackTableColumn::ViewDirectionTermSizeStops;
+    state.track_table_query.list_largest(size, bounds);
+    state.show_panel_beside(crate::dock::Tab::TrackTable, crate::dock::Tab::ColourModel);
 }
 
 /// A click in the 3D view at `click_pixel`, resolved with the `depth` and the

@@ -365,10 +365,9 @@ tag:
 - COLMAP's extractor decodes the photograph inside COLMAP for its features;
   only the thumbnail sfmtool writes beside them is decoded by
   `read_image_rgb`.
-- `epipolar --undistort` and `--rectify` read the two images with
-  `pycolmap.Bitmap.read`, because the pycolmap undistorter they call takes a
-  `Bitmap`. `Bitmap.to_array` returns RGB, so the drawing on it is in RGB as
-  everywhere else.
+- `epipolar --rectify` reads the two images with `pycolmap.Bitmap.read`, because
+  the pycolmap undistorter it calls takes a `Bitmap`. `Bitmap.to_array` returns
+  RGB, so the drawing on it is in RGB as everywhere else.
 
 ## Code that writes images
 

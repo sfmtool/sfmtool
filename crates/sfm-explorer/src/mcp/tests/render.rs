@@ -1634,11 +1634,10 @@ fn search_bench_track_geometry_needs_no_index_and_reports_as_itself() {
     assert!(error.to_string().contains("track stage"), "{error}");
 }
 
-/// With no index, `get_bench` says so and still names where a build would put
-/// one, and the search is refused in the step's own sentence rather than
-/// deferring to a worker that could never answer.
+/// With no index, `get_bench` says so and names no path, and a search that cannot
+/// have one built answers with the task's own sentence.
 #[test]
-fn a_search_with_no_index_is_refused_and_get_bench_names_no_path() {
+fn a_search_that_cannot_have_an_index_fails_and_get_bench_names_no_path() {
     use crate::sift_index::tests as fixture;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1680,13 +1679,17 @@ fn a_search_with_no_index_is_refused_and_get_bench_names_no_path() {
         ),
     )
     .expect("a valid call");
-    let error = refused(&mut state, &mut viewer, command);
-    assert!(
-        error
-            .to_string()
-            .contains("The workspace has no SIFT index"),
-        "{error}"
-    );
+    let pending = match agent(&mut state, &mut viewer, command) {
+        Outcome::Deferred(super::super::Deferred::Background(pending)) => pending,
+        _ => panic!("the search must defer to a worker"),
+    };
+    state.finish_background_tasks();
+    let reply = super::super::edit::background_reply(&state, &pending);
+    let error = match reply.expect("the operation finished") {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("there is nothing to index"),
+    };
+    assert!(error.contains("no image has SIFT features"), "{error}");
 
     // And a build over a node whose images have no `.sift` companion is refused
     // the same way, in front of the worker.

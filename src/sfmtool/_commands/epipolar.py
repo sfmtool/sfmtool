@@ -11,6 +11,7 @@ import click
 
 from .._cli_utils import timed_command
 from .._filenames import picture_paths
+from .._feature_source import require_sift_files
 from .._output_directory import (
     make_picture_directory,
     require_new_or_empty_directory,
@@ -204,7 +205,8 @@ def _adjacent_pairs(
 @click.option(
     "--rectify/--no-rectify",
     default=False,
-    help="Whether to rectify images. Not for fisheye or SFMTOOL_PINHOLE cameras.",
+    help="Whether to rectify images. Not for fisheye or SFMTOOL_PINHOLE cameras, "
+    "nor for two images with the same camera centre.",
 )
 @click.option(
     "--undistort",
@@ -231,7 +233,8 @@ def _adjacent_pairs(
     "--sweep-with-max-features",
     "sweep_max_features",
     type=click.IntRange(min=1),
-    help="Run sort-and-sweep matching with this many features from the original SIFT features. Requires --draw.",
+    help="Run sort-and-sweep matching with this many of "
+    "the original SIFT features. Only for a sift_files reconstruction.",
 )
 @click.option(
     "--sweep-window-size",
@@ -280,6 +283,10 @@ def epipolar(
     name, or the end of an image name, such as its file name alone. A directory
     that is given must be the image's own. One that several images match is an
     error that lists them.
+
+    The features drawn are the shared tracks', at the reconstruction's keypoints
+    when it is an embedded_patches one and at its .sift features otherwise. A
+    pair with a photograph that is not its camera's size is refused.
 
     In adjacent pairs mode, the images of one directory whose file names differ
     only in their number are a sequence, and each image is drawn with the next
@@ -332,12 +339,15 @@ def epipolar(
         sweep_window_size = 30
 
     recon = SfmrReconstruction.load(reconstruction_path)
-    # The features are drawn from the .sift files of a version 2 workspace;
-    # checked before either mode does any work.
-    try:
-        require_version_2_workspace(recon.workspace_dir)
-    except Version1WorkspaceError as e:
-        raise click.ClickException(str(e)) from None
+    # The features of a sift_files reconstruction are read from the .sift files
+    # of a version 2 workspace. Checked before either mode does any work.
+    if sweep_max_features is not None:
+        require_sift_files(recon, "--sweep-with-max-features")
+    if recon.feature_source == "sift_files":
+        try:
+            require_version_2_workspace(recon.workspace_dir)
+        except Version1WorkspaceError as e:
+            raise click.ClickException(str(e)) from None
 
     if not pairs_mode:
         if image1 is None:

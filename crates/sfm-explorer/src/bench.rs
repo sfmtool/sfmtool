@@ -43,7 +43,6 @@ use sfmtool_core::bench::{
     ObservationSeed, Provenance, SearchError, SearchOptions, Stage, StageKind, Thresholds, Verdict,
 };
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::readable::Readable;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{OpContext, OpError, TrackInputs};
@@ -224,6 +223,30 @@ pub(crate) fn verdict_color(verdict: Verdict) -> egui::Color32 {
 /// homography about the patch centre and the term it drops grows with the patch
 /// (`specs/core/features/kdf-constellation-query.md`).
 const SEARCH_TARGET_FEATURES: usize = 50;
+
+/// The constellation radius image `image` of `recon` gets when nobody names one:
+/// the radius that holds about [`SEARCH_TARGET_FEATURES`] of its `keypoint_count`
+/// keypoints, read off its own sensor size.
+fn default_search_radius_px(
+    recon: &sfmtool_core::SfmrReconstruction,
+    image: usize,
+    keypoint_count: usize,
+) -> f32 {
+    // The shared camera's size, which is the image's: an intrinsic adjustment moves
+    // the focal and the principal point, not the size.
+    let image_set = &recon.image_set;
+    let camera = (image_set.images.get(image))
+        .and_then(|entry| image_set.cameras.get(entry.camera_index as usize));
+    match camera {
+        Some(camera) => sfmtool_core::features::kdforest::radius_for_feature_count(
+            camera.width,
+            camera.height,
+            keypoint_count,
+            SEARCH_TARGET_FEATURES,
+        ),
+        None => bench::DEFAULT_RADIUS_PX,
+    }
+}
 
 /// How a descriptor search divides its bar between the index query, the decode
 /// of the photographs its candidates are placed in, and the placement.
@@ -2560,11 +2583,12 @@ impl AppState {
     /// index"). At the track stage each is then looked for in its photograph
     /// and put where the patch is found.
     ///
-    /// **What the track, the index and the `.sift` file decide is decided
-    /// here**, in the caller's own hand: no index, an observation with no
-    /// place in its photograph, an image whose keypoints cannot be read. The
-    /// worker is left with the forest reads, and the decode and the searches of
-    /// the photographs they find, which are the parts that can take a while.
+    /// **What the track decides is decided here**, in the caller's own hand: a
+    /// bench that cannot be edited, an observation it does not hold. Everything
+    /// that reads or builds a file is the worker's: the index, which the
+    /// workspace's cache builds where it is missing, the forest reads, and the
+    /// decode and the searches of the photographs they find. So a workspace that
+    /// has no index and cannot have one fails the task, not the gesture.
     ///
     /// `radius_px` is the constellation's radius in the searched image's own
     /// pixels; `None` takes the radius that holds about fifty of that image's
@@ -2717,47 +2741,13 @@ impl AppState {
             .map(Some)
     }
 
-    /// Why the search cannot run from `observation` of `label`, or `None`.
-    ///
-    /// What greys the table's context-menu entry with a sentence, and what the
-    /// step itself asks, so the menu and the step cannot disagree.
-    pub(crate) fn bench_search_refusal(
-        &self,
-        id: ReconId,
-        label: &str,
-        observation: usize,
-    ) -> Option<String> {
-        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
-            return Some(why);
-        }
-        if let Some(why) = self.sift_index_search_refusal(id) {
-            return Some(why);
-        }
-        let track = self.bench_track(id, label)?;
-        let row = track.observations.get(observation)?;
-        let node = self.node(id)?;
-        let path = node.recon().sift_path_for_image(row.image as usize);
-        if !path.is_file() {
-            return Some(format!(
-                "{} has no readable .sift file, so there are no keypoints to search from.",
-                self.image_name(ImageRef::new(id, row.image as usize))
-            ));
-        }
-        None
-    }
-
     /// The search itself, as a function of the `Progress` it reports through.
     ///
-    /// The searched image's keypoints are read **here**, through the viewer's
-    /// own feature cache, for the reason the draft gives: the viewer already
-    /// holds every image's positions and shapes for the overlay, and a second
-    /// reading of the same file per gesture would be a second cache. What
-    /// crosses to the worker is that keypoint set, a clone of the track, and a
-    /// clone of the handles on the forest and its rows -- the forest owns its own
-    /// query pool and block cache, so the clone is a handle and not a copy. For
-    /// the placement it is also handed the node's value and where each
-    /// photograph is to come from, and it decodes the ones the index's answer
-    /// calls for.
+    /// What crosses to the worker is a clone of the track and what to ask the
+    /// workspace's cache for the index, whose answer holds every image's keypoints
+    /// too ([`IndexFilesRequest`](crate::index_files::IndexFilesRequest)). For the
+    /// placement it is also handed the node's value and where each photograph is
+    /// to come from, and it decodes the ones the index's answer calls for.
     pub(crate) fn bench_search_job(
         &mut self,
         id: ReconId,
@@ -2766,9 +2756,7 @@ impl AppState {
         radius_px: Option<f64>,
         min_inliers: Option<usize>,
     ) -> Result<Job, String> {
-        // As it is on disk now, not as a panel's last frame had it.
-        self.look_for_sift_index(id);
-        if let Some(why) = self.bench_search_refusal(id, label, observation) {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::Track) {
             return Err(why);
         }
         let (_, _, track) = self.bench_step_target(id, label)?;
@@ -2776,21 +2764,9 @@ impl AppState {
             .observations
             .get(observation)
             .ok_or_else(|| format!("{label} has no observation {observation}."))?;
-        let image = ImageRef::new(id, row.image as usize);
-        let index = self
-            .sift_index(id)
-            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?
-            .handle();
-        let keypoints = self.image_keypoints(image)?;
-        let radius_px = match radius_px {
-            Some(radius) => radius as f32,
-            None => self.default_search_radius_px(image, keypoints.len()),
-        };
-        let options = SearchOptions {
-            radius_px,
-            min_inliers: min_inliers.unwrap_or(SearchOptions::default().min_inliers),
-            ..SearchOptions::default()
-        };
+        let image = row.image as usize;
+        let image_name = self.image_name(ImageRef::new(id, image));
+        let index_files = self.index_files_request(id)?;
         let track = (*track).clone();
         // Which photographs the placement reads is known once the index has
         // answered, so the worker is handed where every one is to come from.
@@ -2802,17 +2778,42 @@ impl AppState {
         let sources = self.view_sources_for(id, &every_image)?;
         let label = label.to_string();
         Ok(Box::new(move |progress| {
-            let [p_query, p_decode, p_place] = progress.split(QUERY_DECODE_AND_PLACE);
+            let failed = |why: String| Finished::Failed(format!("Cannot search {label}: {why}"));
+            let (index, rest) = match index_files.sift_index_and_rest(progress) {
+                Ok(found) => found,
+                Err(finished) => match *finished {
+                    Finished::Failed(why) => return failed(why),
+                    finished => return finished,
+                },
+            };
+            let source = index.source();
+            let recon = index_files.recon();
+            let keypoints = &source.keypoints[image];
+            // The build extracts the features of every image it can.
+            if keypoints.is_empty() && !recon.sift_path_for_image(image).is_file() {
+                return failed(format!(
+                    "{image_name} has no .sift file, so there are no keypoints to search from."
+                ));
+            }
+            let options = SearchOptions {
+                radius_px: radius_px.map_or_else(
+                    || default_search_radius_px(recon, image, keypoints.len()),
+                    |radius| radius as f32,
+                ),
+                min_inliers: min_inliers.unwrap_or(SearchOptions::default().min_inliers),
+                ..SearchOptions::default()
+            };
+            let [p_query, p_decode, p_place] = rest.split(QUERY_DECODE_AND_PLACE);
             let stopped = |e: SearchError| match e {
                 SearchError::Cancelled => Finished::Cancelled,
-                e => Finished::Failed(format!("Cannot search {label}: {e}")),
+                e => failed(e.to_string()),
             };
             let searched = bench::search_descriptors(
                 &track,
                 observation,
-                &keypoints,
-                &index.forest,
-                &index.rows,
+                keypoints,
+                source.forest,
+                source.rows,
                 &options,
                 &p_query,
             );
@@ -2827,7 +2828,7 @@ impl AppState {
                 let decoded = match sources.only(&images).decode(&p_decode) {
                     Ok(decoded) => decoded,
                     Err(_) if progress.is_cancelled() => return Finished::Cancelled,
-                    Err(e) => return Finished::Failed(format!("Cannot search {label}: {e}")),
+                    Err(e) => return failed(e),
                 };
                 let pool = RegionPool::for_kernel_call();
                 let placed = bench::place_search_candidates(
@@ -2854,54 +2855,6 @@ impl AppState {
                 },
             }
         }))
-    }
-
-    /// Every keypoint of `image`, through the viewer's own feature cache.
-    pub(crate) fn image_keypoints(&mut self, image: ImageRef) -> Result<ImageKeypoints, String> {
-        let name = self.image_name(image);
-        let AppState {
-            scene, sift_cache, ..
-        } = self;
-        let node = crate::scene::node_by_id(scene, image.recon)
-            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        // The whole file: a constellation is taken from a radius of the image
-        // rather than from the first few features, so a prefix would silently
-        // search a different patch.
-        let cached = crate::state::ensure_sift_cached(
-            sift_cache,
-            node.recon(),
-            image,
-            usize::MAX,
-            &sfmtool_core::progress::Progress::none(),
-        )
-        .ok_or_else(|| format!("No .sift file could be read for {name}."))?;
-        Ok(ImageKeypoints {
-            positions: cached.positions_xy.clone(),
-            affine_shapes: cached.affine_shapes.clone(),
-        })
-    }
-
-    /// The constellation radius an image gets when nobody names one: the radius
-    /// that holds about fifty of its keypoints, read off its own sensor size
-    /// and its own keypoint count.
-    fn default_search_radius_px(&self, image: ImageRef, keypoint_count: usize) -> f32 {
-        let dimensions = self.node(image.recon).and_then(|node| {
-            let recon = node.recon();
-            let entry = recon.image_set.images.get(image.index())?;
-            // The shared camera's size, which is the image's: an intrinsic
-            // adjustment moves the focal and the principal point, not the size.
-            let camera = recon.image_set.cameras.get(entry.camera_index as usize)?;
-            Some((camera.width, camera.height))
-        });
-        match dimensions {
-            Some((width, height)) => sfmtool_core::features::kdforest::radius_for_feature_count(
-                width,
-                height,
-                keypoint_count,
-                SEARCH_TARGET_FEATURES,
-            ),
-            None => bench::DEFAULT_RADIUS_PX,
-        }
     }
 
     /// The evaluation itself, as a function of the `Progress` it polls its

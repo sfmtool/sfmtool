@@ -154,7 +154,14 @@ pub(crate) enum Queue { Slow, Fast }
 
 /// How a task of an operation is given its queue.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum QueueRule { Slow, Fast, SlowToBuildClusterPatches }
+pub(crate) enum QueueRule {
+    Slow,
+    Fast,
+    SlowToBuildClusterPatches,
+    SlowToBuildSiftIndex,
+    /// By either file.
+    SlowToBuildIndexFiles,
+}
 
 pub(crate) struct Operation {
     pub(crate) name: &'static str,
@@ -196,7 +203,9 @@ pub(crate) struct Operation {
 | Resect image | slow where the run would build cluster patches, fast otherwise | yes | no |
 | Open | fast | no (it makes a new node) | no |
 | Load demo data | fast | no (it makes a new node) | no |
-| Fit track, Set track stage, Grown plane normal, Masked plane normal, Search descriptors, Geometry search, Create track at pixel, Find nearby tracks | fast | yes | no |
+| Search descriptors | slow where the run would build the SIFT index, fast otherwise | yes | no |
+| Create track at pixel, Find nearby tracks | slow where the run would build the SIFT index or cluster patches, fast otherwise | yes | no |
+| Fit track, Set track stage, Grown plane normal, Masked plane normal, Geometry search | fast | yes | no |
 | Find points | fast | no; it pushes no version (it fills the track table cache) | no |
 | Live evaluation | fast | no; it does not start on a locked node (§ "Quiet tasks") | yes |
 | Camera model proposal | fast | no; it pushes no version (Apply installs its answer), and an open proposal refuses every task on its node | yes |
@@ -210,21 +219,24 @@ all normals, Expand all track views, Prune covered observations and Resect image
 
 The **slow queue** holds the operations whose cost grows with the whole
 reconstruction and that use every core, Build SIFT files and Build index files
-among them; the
-**fast queue** holds opening files, the other bench steps and the quiet
+among them, and the runs that build such files first; the
+**fast queue** holds opening files, the bench steps and the quiet
 tasks. The queue is never estimated from the
 reconstruction's size, so nothing has to be measured before the queue is
 known. A test holds each operation's declared values to the table above.
 
 **A task has a queue of its own**, given to it when it is started and kept until it lands.
-For every operation but one it is the operation's. A resection takes tens of milliseconds
-where its files are there and minutes where it has to build them, so a run that has
-something to build is in the slow queue with the builds, and any other in the fast one.
-`WorkspaceCache::would_build_cluster_patches` tells which, by a stat of each `.sift` file
-and of the cluster patches, for the version at the node's cursor, on the threads that look
-for the index files. The answer goes by the files at the start, and a task is not moved
-when they change while it waits. A run whose cluster patches are deleted meanwhile builds
-them in the fast queue, and one whose files another node's build has written meanwhile
+For every operation but four it is the operation's. A resection, a descriptor search, a
+*Create track at pixel* and a *Find nearby tracks* are quick where the files they read are
+there and can take minutes where they have to build them ([index-files.md](index-files.md)
+§ "What reads them"), so a run that has something to build is in the slow queue with the
+builds, and any other in the fast one. `WorkspaceCache::would_build_sift_index` and
+`would_build_cluster_patches` tell which, by a stat of each `.sift` file and of the files
+the step reads, for the version at the node's cursor, on the threads that look for the
+index files. A run that can build nothing, because no image has features and none can be
+extracted, is in the fast queue. The answer goes by the files at the start, and a task is
+not moved when they change while it waits. A run whose file is deleted meanwhile builds
+it in the fast queue, and one whose files another node's build has written meanwhile
 finds them, and is quick in the slow queue.
 
 **Each queue runs one task at a time.** The slow queue's operations saturate the
@@ -1314,22 +1326,25 @@ pushed. Geometry search reports `decode images`, `build reference`, `score
 views`, `add candidates` and `read regions`; its result is installed only after
 the search returns, so a cancelled search cannot leave a candidate prefix on
 the bench.
-`Create track at pixel` polls on either side of the decode and of its read of
-the cluster patches, and before each `.sift` file it reads keypoints from, and
+`Search descriptors`, `Create track at pixel` and `Find nearby tracks` ask for the index
+files before anything else, so their first phases are those of the workspace cache: `find
+the cluster patches`, for the last two, and `find the SIFT index`, and `build SIFT
+features`, `build SIFT index` and `build cluster patches` for what is built, each of which a
+cancel stops ([../core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)).
+The last two then open `index clusters`, in which the clusters are arranged for the step.
+`Create track at pixel` polls on either side of the decode, and
 the cascade polls in front of each
 member and hands back `TrackAtPixelError::Cancelled`; a member once entered
-runs to its end. Its phases are `decode images`, `read keypoints`, with a count
-of the files read (`image`), `read cluster patches`, one per member tried, and `read regions`. A cancelled run
-puts nothing on the bench and commits nothing. `Find nearby tracks` polls in
-the same places, around the decode and the read of the cluster patches and
-before each `.sift` file, and core's search polls in front of each source and inside
-it, in the far-field sweep and in front of building the tracks, and hands back
-`NearbyTracksError::Cancelled`. Its phases are `decode images`, `read .sift
-files`, with a count of the files read (`image`), `read cluster patches`, one
-per source run, with guided matching's count of the other images and the index
-search's `query index` phases inside theirs, then core's `far-field sweep` when
-it runs, `depth layers` and `bench tracks`, and `read regions`. It too puts
-nothing on the bench when cancelled.
+runs to its end. Its other phases are `decode images`, one per member tried, and `read
+regions`. A cancelled run puts nothing on the bench and commits nothing. `Find nearby
+tracks` polls in the same places, around the decode and before each `.sift` file it
+reads descriptors from, and core's search polls in front of each source and inside it,
+in the far-field sweep and in front of building the tracks, and hands back
+`NearbyTracksError::Cancelled`. Its other phases are `decode images`, `read .sift
+files`, with a count of the files read (`image`), one per source run, with guided
+matching's count of the other images and the index search's `query index` phases inside
+theirs, then core's `far-field sweep` when it runs, `depth layers` and `bench tracks`,
+and `read regions`. It too puts nothing on the bench when cancelled.
 
 Every `decode images` phase reads through the viewer's photograph cache
 ([../core/camera/photograph-cache.md](../core/camera/photograph-cache.md)),
@@ -1361,25 +1376,18 @@ nearby tracks` and `Add image to tracks` split it evenly (`DECODE_AND_STEP` in
 bench's normal steps, whose ops read their own photographs, as those of `Refine all
 normals` and `Expand all track views` do), because a
 decode the cache answers takes milliseconds and one that reads every file takes
-seconds, so either half can be the longer. `Find nearby tracks` and `Create
-track at pixel` split the half the decode leaves again (`READS_AND_STEP` in
-[bench/track_at_pixel.rs](../../crates/sfm-explorer/src/bench/track_at_pixel.rs)):
-1 part in 10 to their reads of the `.sift` files, which count to the end of
-their range too, 4 to the read of the cluster patches, and 5 to the find or the
-cascade. The read of the cluster patches reports nothing until it is over, when
-the bar moves to the end of its share. Its 4 parts lie between its average share
-of the three stages' time on `dino_dog_toy`'s 85 images at up to 2,500 features
-an image, 12 percent in `Create track at pixel` and 20 in `Find nearby tracks`,
-and at up to 30,000, 62 and 75 percent.
-
-A read that the run does not make has no share, and the other stages divide the
-half by their own parts. The cluster patches are read when the workspace has
-them. `Find nearby tracks` reads no `.sift` file when one is missing, and
-`Create track at pixel` reads none when the node has no SIFT index. Within
-its share the find gives each of its stages one
+seconds, so either half can be the longer. `Find nearby tracks` splits the half the
+decode leaves again (`READ_AND_FIND` in
+[bench/nearby_tracks.rs](../../crates/sfm-explorer/src/bench/nearby_tracks.rs)):
+1 part in 6 to its read of the `.sift` files, which counts to the end of its range too,
+and 5 to the find. It reads no `.sift` file when one is missing, and the find then has the
+whole half. Within its share the find gives each of its stages one
 ([../core/bench/nearby-tracks.md](../core/bench/nearby-tracks.md)); the cascade
-reports no fraction, so the bar stands where the reads, or the decode when
-nothing is read, left it until the task ends.
+reports no fraction, so the bar stands where the decode left it until the task ends.
+
+**A step that builds its index files first splits what the build leaves.** The workspace
+cache takes three quarters of the bar for a build and none of it to find the files that are
+there, and the step has the rest, which it divides as above.
 
 ## Rust API
 

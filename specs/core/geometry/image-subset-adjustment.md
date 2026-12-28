@@ -63,6 +63,8 @@ pub struct ImageSubsetAdjustment {
     pub sigma_px: Option<f64>,               // σ the adjustment ended at
     pub placement_sigma_px: Option<f64>,     // σ corrected for short tracks; judges `refined`
     pub refined: Vec<ImagePoseRefinement>,   // one per image outside the subset, ascending
+    pub carried: Vec<usize>,                 // those whose pose is carried, or refined from that, ascending
+    pub refined_from_carried: Vec<usize>,    // of those, the ones whose pose was refined from it
     pub points: Vec<ImageSubsetPoint>,       // one per point
     pub point_at_infinity: Vec<bool>,        // the representation each point ended with
     pub residual_norms: Vec<f64>,            // every observation's, at the end; +∞ where none
@@ -189,8 +191,10 @@ same operation.
 **Why a subset can be given.** `ImageSubset::Images` adjusts the images the
 caller names, such as the draft pipeline's forced subset, made to include
 the images the seeds disagree on; a test or a measurement names a subset to
-compare one run with another. The frame column is read only by the random and
-the spread choice: a caller naming images names whole frames if it wants them.
+compare one run with another. The frame column is read for the choice only by
+the random and the spread one: a caller naming images names whole frames if it
+wants them. A frame's images are [carried](#the-carried-poses) together however
+the subset was chosen.
 
 **Why there is a spread choice, and why it takes no seed.** A small random
 subset can leave a part of the scene seen by none of its images, or by images
@@ -224,7 +228,15 @@ inlier bound at the end, which falls where the subset placed part of the
 capture wrong, as the draft's early-stage runs that broke show
 ([Where it does not work](../../drafts/bundle-adjustment-scaling.md#where-it-does-not-work)).
 `residual_norms` are every observation's, so a caller can test any of them
-again.
+again. `carried` and `refined_from_carried` tell a caller three kinds of image
+apart: one in neither has the pose its first refinement reached, one in both has
+a pose its own observations were fitted at from the place its neighbours gave
+it, and may have ended fitting there, and one in `carried` alone has a pose that
+none of its observations was fitted at. An entry of `refined` is the report of
+the refinement that reached the returned pose; for an image in `carried` alone
+there is none, and it is the first refinement's. Where no image of the subset
+ended fitting, `carried` is empty, and the images not fitting have the pose they
+were given, though their entries are the first refinement's too.
 
 A run from a random subset of ten images:
 
@@ -241,8 +253,11 @@ let out = bundle_adjust_image_subset(
     &ImageSubsetAdjustmentOptions::default(), &Progress::none(),
 )?;
 assert_eq!(out.end, ImageSubsetAdjustmentEnd::Placed);
-let not_placed: Vec<usize> =
-    out.refined.iter().filter(|r| !r.fits()).map(|r| r.image).collect();
+// The images whose pose is their neighbours' motion and nothing of their own.
+let by_neighbours_only = out
+    .carried
+    .iter()
+    .filter(|i| !out.refined_from_carried.contains(i));
 ```
 
 A subset of at most 300 images, ending before the first image that shares too
@@ -288,11 +303,16 @@ with a σ. σ is the last pass's, read at its solve's residuals.
 adjusted points, held, every other row read as unplaced, and judged fitting
 or stuck at the [placement noise level](#the-placement-noise-level) σ′. An
 image with fewer than `min_observations` observations of adjusted finite
-points keeps its pose and is reported `Unconstrained`. Then every point that
-is not adjusted
+points is reported `Unconstrained`. Every image that did not end `Fitting` is
+then [carried](#the-carried-poses): its pose becomes the one it was given, moved
+as the subset's adjustment moved the images of the subset nearest it. It is
+refined again from there, as before, and is given the pose one of the two
+refinements reached where [its observations support that pose
+more](#which-pose-an-image-is-given). Then every
+point that is not adjusted
 is triangulated from its observations in the **posed images**: the subset's
-images the passes left fitting and the other images whose refinement ended
-`Fitting`. A stuck, unconstrained or unconverged image's pose is not one to
+images the passes left fitting and the other images whose refinement, the first
+or the second, ended `Fitting`. A stuck, unconstrained or unconverged image's pose is not one to
 place a point by, as the passes' own re-triangulation does not read one.
 Each such point starts the triangulation unplaced, so that the row it came
 with, placed at poses that have since moved, is not weighed against the new
@@ -310,14 +330,14 @@ representation each point ends with is in `point_at_infinity`.
 observations and images with a few, and a random subset can hold them or
 leave them out. An image in the subset with too few observations is classed
 unconstrained by the passes; one outside it with too few observations of
-the adjusted points is reported `Unconstrained` by the refinement and keeps
-its pose; and a subset whose images share too few points for a solve ends
+the adjusted points is reported `Unconstrained` by the refinement and is
+carried; and a subset whose images share too few points for a solve ends
 `Degenerate` with every image and point outside it as it was given. None of
 them fails the call, and `inliers` over every observation says how much of
 the capture the run placed. On an early solve of a 143-image capture one run
 does not place the capture at any size measured: most of the other images
 have too few observations of the subset's points, are reported
-`Unconstrained` and keep their poses, and most points are kept
+`Unconstrained` and are carried, and most points are kept
 ([image-subset-adjustment-measurements.md](image-subset-adjustment-measurements.md#one-run)).
 
 **The σ the other images are refined at** is the subset's: it sets the
@@ -327,15 +347,163 @@ the subset's points are fitted to few observations each. The passes over
 every image, run from the result, measure σ again over every observation.
 
 **Progress.** The call takes 60% of the range for the subset's adjustment,
-under the phase "adjust the image subset", 30% for the refinement under
-"place the other images", and 10% for the triangulation under "triangulate
-the other points"; inside each phase the step reports its own phases. A
+under the phase "adjust the image subset", 25% for the refinement under
+"place the other images", 5% for the second one under "refine the carried
+images", a phase that opens only where there are such images, and 10% for the
+triangulation under "triangulate the other points"; inside each phase the step
+reports its own phases. A
 spread choice comes before them under "choose the image subset", with 2% of
 the range; a cancel during it ends the call with an empty `subset`. A
 cancel is read before the adjustment, by the adjustment and the refinement
 as their own specs say, and after each step; the triangulation does not read
 one. A cancel ends the call `Cancelled` with the state its steps reached,
 running no later step.
+
+## The carried poses
+
+The refinement of an image outside the subset can end three ways other than
+fitting. A `Stuck` image has a pose that fewer than half of its observations
+agree with; a `NotConverged` one has whatever pose its last solve stopped at;
+an `Unconstrained` one was not refined and has the pose it was given, in the
+frame the subset had before its adjustment moved it. None of the three is a pose
+to return unchecked. A failed refinement can end anywhere, over 100° from the image's
+place and far outside the scene, and a pose from before the adjustment does not
+belong with the poses after it.
+
+Each such image is therefore **carried**: it gets the pose it was given, moved
+by the motion the subset's adjustment gave the subset's images nearest it, or
+[a refined pose near that one](#which-pose-an-image-is-given) where its
+observations support it more. A
+start that is wrong mainly as a whole, by a drift that grows along the capture,
+has about the same error in images that are near each other, and that error is
+what the nearest images' motion removes. The part of an image's error that its
+neighbours do not share stays.
+
+**The neighbours** of an image are the 7 images of the subset, classed fitting
+by the passes, whose centres were nearest its own before the adjustment, the
+smaller index first at equal distances. A subset with fewer fitting images gives
+all it has. An image of the subset that is not classed fitting carries no other,
+since its own motion is not to be trusted, and an image outside the subset does
+not either: at a pose the refinement calls fitting it can still be wrong, and
+on a large capture carrying by such images too leaves some over 5° off that the
+subset's own do not
+([measurements](image-subset-adjustment-measurements.md#the-carried-poses)).
+
+**The motion.** For a neighbour `j` with rotation `R₀`, centre `c₀` before and
+`R₁`, `c₁` after, `M = R₁ᵀ·R₀` is how the adjustment turned the world as `j` saw
+it, and a point `x` that moved rigidly with `j` goes to
+`c₁ + s·M·(x − c₀)`. The scale `s` is one number for the call: that of the
+similarity between the two states, fitted by rotation first and then by centres
+over the images that ended fitting in and outside the subset, each fit repeated
+over the 80% of the images it agrees with most, as the
+[consensus](image-subset-consensus.md) aligns two runs. The image's centre
+goes to the per-axis median of the places its neighbours give it, and its
+rotation is multiplied by the inverse of the per-component median of their
+turns, taken as unit quaternions on one hemisphere and normalized. The medians
+leave out up to three neighbours that moved otherwise. Where the
+neighbours all moved by one similarity, the image moves by exactly that one.
+
+**A rig frame** is moved as one. With `image_frame` given, the neighbours are
+those nearest the mean of the frame's centres, that mean goes where they
+take it, and every image of the frame that is carried turns about it by the one
+turn, its offset scaled by `s`. Two images of a frame that both keep the carried
+pose keep the pose they had relative to each other. An image of the frame that
+ended fitting, or that is given a refined pose, has that pose, since the
+refinement places each image on its own, and does not place the others by the
+rig.
+
+**When there is little to carry by.** With one neighbour the image moves
+rigidly with it. Where no positive scale maps the centres, as with a single
+fitting image, `s` is 1. Where no image of the subset ended fitting there is no
+motion: the images have the pose they were given, and `carried` is empty.
+
+**A cancel** never leaves a carried pose that the report does not name. The
+poses are chosen, below, once the second refinement has ended, and only then
+written. A call cancelled before that returns the poses of the first refinement
+with `carried` empty, and one cancelled after it, during the triangulation,
+returns the poses chosen with `carried` and `refined_from_carried` naming them.
+
+**Why these choices.** Leaving the given pose untouched is simpler, but the
+median image is then 1.2 and 1.4 times as far off on two draws of a drift over a
+12,310-image capture, where neither leaves an image over 5° off, and the median
+stuck image 1.4 times on the four test-data captures, where 223 stuck images are
+over 5° off in place of 175. The count of neighbours changes little from 5 to 15
+([measurements](image-subset-adjustment-measurements.md#the-rules-for-carrying-compared)).
+
+### Which pose an image is given
+
+A carried pose is never far from the image's place unless the start was, but it
+keeps the part of the image's error that its neighbours do not share. A failed
+refinement often ends near the image's place, nearer than the carried pose, and
+sometimes ends nowhere near it. The image's own observations tell the two apart
+in part, and the run's other images in part, so both are read.
+
+An image that was refined and did not end fitting has three poses: the one the
+**first** refinement reached from the pose given, the **carried** one, and the
+one a **second** refinement, with the same settings and against the same
+points, reaches from the carried one. For each, the observations of adjusted
+points within `inlier_sigmas · σ′` are counted, the count the placement test
+reads. The image is given the refined pose with the larger count, the first
+at equal counts, if
+
+- that count is larger than the carried pose's, and
+- the pose is **within reach** of the carried one: the angle between them and
+  the distance between their centres are each at most 4 times the median, over
+  the images of the run that ended fitting, of the same measure between the pose
+  an image ended at and the one the subset's images carry it to, that image and
+  its own rig frame left out of its neighbours.
+
+Else it is given the carried pose. An `Unconstrained` image was not refined, has
+fewer than `min_observations` observations to count, and keeps the carried pose.
+So does every image where no fitting image has a neighbour outside its own frame
+to measure the reach by.
+
+**Why a reach.** The count alone is not enough. On the large capture a pose can
+be over 5° off and still agree with dozens of the image's observations, where
+the carried pose agrees with fewer: by the count alone 357 of 2,285 images are
+over 5° off there, where the carried poses leave none. The
+reach says how far from its carried pose an image of this run is found when it
+is placed well, whatever the start's error was, and so needs no angle or
+distance of its own. It is read over every fitting image and not over the
+subset's alone, which can lie much nearer their carried poses than the others
+do: a subset adjusted before the call hardly moves in it. It is a multiple of
+the median, which leaves more images within 1° than the 95% quantile does, 6,214
+in place of 5,932 on the test-data captures, with 26 more over 5° there and none
+more on the large capture. The factor is tuned on the runs the measurements
+report, with none held out: it is the largest whole one that lets no such
+pose through on the large capture, where 2 to 4 let through none and 5 lets
+through four ([measurements](image-subset-adjustment-measurements.md#the-reach)).
+
+**Why no margin.** A pose has six degrees of freedom, which three observations
+fix, so a refined pose agrees with about three observations whether it is right
+or not. Requiring it to lead the carried pose by more than one or three of them
+keeps up to 25 more of the 9,139 images within 5° and loses up to 112 within 1°
+from the starts 2° off, and the passes run from the result then leave more
+images over 1°, so a lead of one is enough. The two refinements nearly always
+reach the same pose when their counts are equal; deciding between them by the
+robust cost instead changes none of the figures measured.
+
+**What it gives up.** Few of these images come to fit: 260 of 6,271 on the
+test-data captures, nearly all on the dino, and none on the large one. Most of
+the refined poses given are of images still classed stuck, and no point is
+triangulated from them. With few
+observations the count is weak evidence: on seattle, whose stuck images have
+19 observations of adjusted points at the median, the median centre of a stuck
+image is 0.4% of the extent off where the first refinement's is 0.3%, though
+its median rotation is no further off and fewer images are far off. Three other
+figures are worse than with the first refinement's poses: the images within 1°
+from the solve files, 286 in place of 291, and on one of the two draws of the
+large capture, 248 in place of 259, and the images over 1° after the passes run
+from seattle's results, 122 in place of 109. In each of them fewer images are
+over 5° off
+([measurements](image-subset-adjustment-measurements.md#the-carried-poses)). A
+pose in `carried` is a start for a later adjustment and not a placement, unless its
+entry in `refined` ends fitting.
+
+**The motion is the call's own.** It is read from the poses the subset's images
+are given and the ones they end at. A caller that has already adjusted the
+subset and gives the call those poses beside the other images' old ones leaves
+no motion to carry by, and the carried poses are then about the ones given.
 
 ## The spread choice
 
@@ -430,9 +598,9 @@ late or not at all, so a spread subset can leave more of them unplaced than a
 random one that happens to hold them. On the backyard capture, whose last eight
 images have 27 to 42 observations each, a spread subset of 16 images leaves 22.5
 of the 26 fitting against 25.9 with a random one, though none of its fitting
-images is badly placed. Those images end `Unconstrained` or `Stuck` and keep
-their poses, and their points are `Kept`, so the report names them. At very
-small sizes many fitting images are still badly placed, 6.2 per run at 2 frames
+images is badly placed. Those images end `Unconstrained` or `Stuck` and are
+[carried](#the-carried-poses), and their points are `Kept`, so the report names
+them. At very small sizes many fitting images are still badly placed, 6.2 per run at 2 frames
 of the rig capture, with either kind of subset
 ([measurements](image-subset-adjustment-measurements.md#the-spread-choice)).
 
@@ -570,7 +738,10 @@ state, `quaternions_wxyz`, `translations`, `points` and `point_at_infinity`;
 `subset_classes` and `subset_observations`; `passes`, a dict of the passes' `end`, `passes`,
 `consensus_start` and `inclusion` as `bundle_adjust_in_passes` returns them;
 `sigma_px` and `placement_sigma_px`; `refined`, as `refine_image_poses` returns
-it; the points `adjusted`, `triangulated` and `kept` as index arrays;
+it; `carried` (an index array), the images whose pose is
+[carried](#the-carried-poses) or was refined from the carried one, and
+`refined_from_carried` (an index array), the latter; the points `adjusted`,
+`triangulated` and `kept` as index arrays;
 `residual_norms`, `inliers` and `end` (`"placed"` or `"degenerate"`). No
 argument is changed. Every `ImageSubsetAdjustmentError` is a `ValueError`, and
 a cancelled `progress` raises `InterruptedError`.
@@ -631,7 +802,7 @@ left fitting, since the subset's adjustment fixes no gauge:
   a random run's subset, named, repeats that run bit for bit.
 - **A spread subset** is the one `choose_spread_image_subset` gives from the
   start, adjusted as the same images named are, bit for bit, in a phase before
-  the three; a cancel during the choice moves nothing.
+  the others; a cancel during the choice moves nothing.
 - **A spread subset of three images** of the seoul bull is adjusted from each of
   twelve perturbed starts: its images share at least the 48 points the smallest
   linked subset does, and every run ends `Placed`.
@@ -639,14 +810,37 @@ left fitting, since the subset's adjustment fixes no gauge:
   and ends bit for bit; another seed chooses another subset.
 - **An early solve's images, and a subset that cannot be adjusted.** With
   one subset image given no observation and one other image three, the first
-  is classed unconstrained, the second reported `Unconstrained`, both keep
-  their poses, and the rest are placed about as well as with the two whole;
+  is classed unconstrained and keeps its pose, the second is reported
+  `Unconstrained` and is carried, and the rest are placed about as well as with
+  the two whole;
   two images that share no point end `Degenerate` with every array as it
   was; a subset of one image, given or chosen, is refused.
+- **Images refined again.** On the dino from a start 2° off, image by image, with
+  a subset of three, at least seven images outside it come to fit only from
+  their carried poses, all within 0.25° of their places; each image in
+  `refined_from_carried` is in `carried` and its entry is the second
+  refinement's; and no image in `carried` is over 6° off.
+- **Carried images.** On seattle with one image outside the subset given three
+  in four of its keypoints in the reverse order and another three observations, the first ends
+  `Stuck` and the second `Unconstrained`; `carried` holds every image that did
+  not end fitting; their poses are those the subset's fitting images carry them
+  to, which a subset image that is not fitting would have changed; and they are
+  within 0.5° and 1.5% of the extent of their places.
 - **Cancellation and phases.** Cancelled before the call, nothing moves;
   cancelled as the other images' placement opens, only the subset's images
   have moved, no point is triangulated and every other image is reported
-  cancelled; uncancelled, the three phases open in order.
+  cancelled; uncancelled, the four phases open in order.
+- **A cancel among the carried poses.** On the dino from a start 2° off, image by
+  image, where the whole run carries at least five images: cancelled as the
+  second refinement opens, no image is reported carried, no image has the
+  carried run's pose for it, and each refined image's observations agree with
+  its returned pose in the number its entry gives; cancelled as the
+  triangulation opens, the poses and both lists are the whole run's.
+- **An image that keeps the first refinement's pose.** On the dino from its own
+  poses, at least one image that does not end fitting is not in `carried`, and
+  for each such image, and each in `refined_from_carried`, the observations
+  within the bound at the returned pose are as many as its entry's
+  `inliers_after`.
 - **Refusals**, each variant, with nothing written.
 
 [spread/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/spread/tests.rs)
@@ -674,6 +868,22 @@ tests the spread choice alone:
   directions added, the order is the one found by computing every gain and link
   from the observations at every step.
 - **Refusals**, each variant, and a cancel.
+
+[carry/tests.rs](../../../crates/sfmtool-core/src/geometry/bundle_adjust/image_subset/carry/tests.rs)
+tests the carrying alone, on cameras laid out by hand:
+
+- **The nearest neighbours' motion**, a turn, a shift and a scale, is applied
+  exactly, with two of the seven and every image further away moving otherwise.
+- **A rig frame** carried whole keeps the relative pose of its images, which
+  come apart where they are carried as two images, and one image of a frame is
+  carried as it is with the other.
+- **One neighbour, none, and no positive scale.**
+- **The reach** is four times the median angle and distance between the images'
+  poses and the ones the anchors carry them to, with an image's own rig frame
+  left out, and there is none without an anchor of another frame.
+- **The choice** of an image's pose: the larger count, equal counts, none larger
+  than the carried pose's, a pose too far in angle or in distance, an image that
+  was not refined, and no reach.
 
 The Python bindings are tested in
 [test_image_subset_adjustment_rust_bindings.py](../../../tests/rust_bindings/geometry/test_image_subset_adjustment_rust_bindings.py).

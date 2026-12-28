@@ -17,7 +17,7 @@ fn find(state: &mut AppState, viewer: &mut Viewer3D, arguments: Value) -> Outcom
 /// The reply of a call, whichever way it answers: in the frame, or once the
 /// *Find points* it queued has landed.
 #[track_caller]
-fn answered(state: &mut AppState, viewer: &mut Viewer3D, arguments: Value) -> Value {
+pub(super) fn answered(state: &mut AppState, viewer: &mut Viewer3D, arguments: Value) -> Value {
     match find(state, viewer, arguments) {
         Outcome::Done(Ok(ToolOutput::Json(value))) => value,
         Outcome::Done(Err(e)) => panic!("expected success, got refusal: {e}"),

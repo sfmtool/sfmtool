@@ -10,15 +10,16 @@
 //! background machinery. What this module adds is what the viewer owns around
 //! it:
 //!
-//! - **the sources**: the node's index files, read only when they are
-//!   `current`, as *Create Track Here* reads them, and every image's `.sift`
-//!   file for guided matching when every one of them is on disk;
+//! - **the sources**: the node's index files, which the workspace's cache builds
+//!   where they are missing, as *Create Track Here* reads them, and every image's
+//!   `.sift` file for guided matching when every one of them is on disk;
 //! - **the landing**: every usable track put on the bench under its label, the
 //!   existing points' own tracks as *Edit on Bench* puts them, the rest
 //!   committed as new points, all in **one** version, so one undo takes the
 //!   whole find back;
 //! - **the empty answer**: a query that finds nothing usable writes one row
-//!   saying so and pushes no version.
+//!   saying so, and why an index file was missing when one was, and pushes no
+//!   version.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,13 +33,11 @@ use sfmtool_core::features::kdforest::ImageKeypoints;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 
-use super::track_at_pixel::{read_cluster_patches, split_reads_and_step};
 use crate::action_log::{version_step_text, Kind};
 use crate::background::{Finished, Job, Operation};
-use crate::cluster_patches::ClusterPatchesHandle;
 use crate::document::{CreatedPoints, PointMap};
+use crate::index_files::IndexFiles;
 use crate::scene::{ImageRef, PointRef};
-use crate::sift_index::{SiftIndex, SiftIndexHandle};
 use crate::state::edits::{note_region_reads, DECODE_AND_STEP};
 use crate::state::AppState;
 use sfmtool_core::camera::sampler::RegionPool;
@@ -57,6 +56,9 @@ pub(crate) struct NearbyTracksRun {
     pub(crate) image_name: String,
     /// Whether the tracks that are not existing points are committed.
     pub(crate) commit: bool,
+    /// Which index files the run went without and why ([`IndexFiles::note`]), or
+    /// `None` when it had both.
+    pub(crate) index_note: Option<String>,
     /// What core found.
     pub(crate) found: NearbyTracks,
 }
@@ -217,9 +219,9 @@ impl AppState {
     /// test that holds the operation's cancellable declaration to its claim
     /// runs the real work.
     ///
-    /// **An index file that is missing is left out**, as
-    /// [`AppState::create_track_at_pixel_job`] hands them, so a source whose
-    /// file is missing is skipped and named in the report. The grey
+    /// **An index file that is missing is built first**, as in
+    /// [`AppState::create_track_at_pixel_job`], and a source whose file cannot be
+    /// is skipped and named in the report. The grey
     /// images the far-field sweep and the layers sample are built on the
     /// worker, per run, from the decoded photographs: the photograph cache
     /// keeps the photographs between runs, but not grey images made from them.
@@ -246,25 +248,16 @@ impl AppState {
                 pixel[0], pixel[1], camera.width, camera.height
             ));
         }
-        self.look_for_index_files(id);
-        let sift_index = self.sift_index(id).map(SiftIndex::handle);
-        let cluster_patches = self.cluster_patches_handle(id);
-
+        let index_files = self.index_files_request(id)?;
         let node = self
             .node(id)
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
         let recon = node.recon();
-        let image_names: Vec<String> = recon
-            .image_set
-            .images
-            .iter()
-            .map(|row| row.name.clone())
-            .collect();
-        let sift_files: Vec<PathBuf> = (0..image_names.len())
-            .map(|i| recon.sift_path_for_image(i))
+        let every: Vec<usize> = (0..recon.image_count()).collect();
+        let sift_files: Vec<PathBuf> = (every.iter())
+            .map(|&i| recon.sift_path_for_image(i))
             .collect();
         let edited = node.edited().clone();
-        let every: Vec<usize> = (0..image_names.len()).collect();
         let views = self.view_sources_for(id, &every)?;
         let plan = Plan {
             image: image.index() as u32,
@@ -275,16 +268,17 @@ impl AppState {
                 label: label.map(str::to_string),
                 ..NearbyTrackOptions::default()
             },
-            sift_index,
             sift_files,
-            cluster_patches,
-            image_names,
         };
         Ok(Box::new(move |progress| {
             if progress.is_cancelled() {
                 return Finished::Cancelled;
             }
-            let [p_decode, p_work] = progress.split(DECODE_AND_STEP);
+            let (index_files, rest) = match index_files.both_and_rest(progress) {
+                Ok(found) => found,
+                Err(finished) => return *finished,
+            };
+            let [p_decode, p_work] = rest.split(DECODE_AND_STEP);
             let decoded = match views.decode(&p_decode) {
                 Ok(decoded) => decoded,
                 Err(_) if progress.is_cancelled() => return Finished::Cancelled,
@@ -298,7 +292,7 @@ impl AppState {
             if progress.is_cancelled() {
                 return Finished::Cancelled;
             }
-            run(plan, &edited, &decoded.views(), &p_work)
+            run(plan, &index_files, &edited, &decoded.views(), &p_work)
         }))
     }
 
@@ -329,6 +323,7 @@ impl AppState {
             pixel,
             image_name,
             commit,
+            index_note,
             found,
         } = run;
         let at = format!("({:.1}, {:.1}) in {image_name}", pixel[0], pixel[1]);
@@ -494,6 +489,9 @@ impl AppState {
                 if !skipped.is_empty() {
                     text.push_str(&format!("; skipped {}", skipped.join(", ")));
                 }
+                if let Some(note) = index_note {
+                    text.push_str(&format!(". {note}"));
+                }
                 text
             } else {
                 format!("{text}: {}", parts.join(", "))
@@ -604,20 +602,16 @@ struct Plan {
     image_name: String,
     commit: bool,
     options: NearbyTrackOptions,
-    /// The SIFT index, when the workspace has it.
-    sift_index: Option<SiftIndexHandle>,
     /// Every image's `.sift` path, in the node's order.
     sift_files: Vec<PathBuf>,
-    /// The cluster patches, when the workspace has them.
-    cluster_patches: Option<ClusterPatchesHandle>,
-    /// Every image's name, in the node's order, which the clusters are
-    /// indexed onto.
-    image_names: Vec<String>,
 }
 
+/// How the worker divides what the decode leaves of its bar between the reads of
+/// the `.sift` files and the find, as weights for [`Progress::split`].
+const READ_AND_FIND: [f32; 2] = [1.0, 5.0];
+
 /// Every image's `.sift` keypoints and descriptors; `None` when a file does
-/// not read, and guided matching and the constellation source are then
-/// skipped.
+/// not read, and guided matching is then skipped.
 fn read_sift(
     files: &[PathBuf],
     progress: &Progress<'_>,
@@ -630,18 +624,18 @@ fn read_sift(
         Err(e) => {
             sfmtool_core::progress_warn!(
                 progress,
-                "Cannot read the .sift files ({e}); guided matching and the constellation \
-                 source are skipped"
+                "Cannot read the .sift files ({e}); guided matching is skipped"
             );
             None
         }
     }
 }
 
-/// The worker's half after the decode: read what the sources need, find the
+/// The worker's half after the decode: read what guided matching needs, find the
 /// tracks, and hand them back.
 fn run(
     plan: Plan,
+    index_files: &IndexFiles,
     edited: &EditedReconstruction,
     views: &[sfmtool_core::patch::normal_refine::ProjectedImage<'_>],
     progress: &Progress<'_>,
@@ -649,8 +643,9 @@ fn run(
     let files = &plan.sift_files;
     // Read only when every file is there: guided matching needs them all.
     let reads_sift = !files.is_empty() && files.iter().all(|path| path.is_file());
-    let [p_sift, p_clusters, p_find] =
-        split_reads_and_step(progress, reads_sift, plan.cluster_patches.is_some());
+    // A read that the run does not make gets no share, so the bar has no gap.
+    let [read, find] = READ_AND_FIND;
+    let [p_sift, p_find] = progress.split([if reads_sift { read } else { 0.0 }, find]);
     let sift = if reads_sift {
         read_sift(files, &p_sift)
     } else {
@@ -659,25 +654,15 @@ fn run(
     if progress.is_cancelled() {
         return Finished::Cancelled;
     }
-    let clusters = plan
-        .cluster_patches
-        .as_ref()
-        .and_then(|patches| read_cluster_patches(patches, &plan.image_names, &p_clusters));
-    if progress.is_cancelled() {
-        return Finished::Cancelled;
-    }
     let rays = KeypointRays::new(views.len());
     let sources = NearbyTrackSources {
-        clusters: clusters.as_ref(),
+        clusters: index_files.clusters.as_ref().ok(),
         guided: sift.as_ref().map(|(keypoints, descriptors)| GuidedSource {
             keypoints,
             descriptors,
             rays: &rays,
         }),
-        sift_index: match (&plan.sift_index, &sift) {
-            (Some(index), Some((keypoints, _))) => Some(index.source(keypoints)),
-            _ => None,
-        },
+        sift_index: index_files.sift_index.as_ref().ok().map(|i| i.source()),
     };
     let pool = RegionPool::for_kernel_call();
     let found = find_nearby_tracks(
@@ -696,6 +681,8 @@ fn run(
             pixel: plan.pixel,
             image_name: plan.image_name,
             commit: plan.commit,
+            index_note: index_files
+                .note("There was no SIFT index", "There were no cluster patches"),
             found,
         })),
         Err(NearbyTracksError::Cancelled) => Finished::Cancelled,

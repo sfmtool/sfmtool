@@ -568,6 +568,12 @@ impl<'a> PointView<'a> {
         self.set.view_direction_term(self.local)
     }
 
+    /// Whether the colour model's calibration can fit this point a
+    /// view-direction term ([`PointSet::can_have_view_direction_term`]).
+    pub fn can_have_view_direction_term(&self) -> bool {
+        self.set.can_have_view_direction_term(self.local)
+    }
+
     /// The constraint triple, when the columns are carried.
     pub fn constraint(&self) -> Option<(u8, f64, u32)> {
         self.set.point_constraints.as_ref().map(|c| {
@@ -1409,6 +1415,12 @@ impl EditedReconstruction {
     /// Whether points carry a normal confidence.
     pub fn has_normal_confidence(&self) -> bool {
         self.base.point_set.normal_confidence.is_some()
+    }
+
+    /// Whether points carry view-direction terms
+    /// ([`PointSet::view_direction_terms`]).
+    pub fn has_view_direction_terms(&self) -> bool {
+        self.base.point_set.view_direction_terms.is_some()
     }
 
     /// Whether points carry the constraint triple.
