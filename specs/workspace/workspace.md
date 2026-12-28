@@ -402,20 +402,20 @@ The check is made in two places, both in
 - **`require_version_2_workspace`** refuses a version 1 workspace for a command
   that does such work from a `.sfmr`'s `.sift` files, which it finds through
   the `.sfmr`'s own record rather than the workspace's settings. Each calls it
-  before any work: `sfm epipolar`, in both its modes, `sfm densify`,
-  `sfm merge`, whose save reads image readings from them,
-  `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
-  `sfm embed-patches`; `sfm heatmap`, `sfm inspect --strips`, `sfm xform` and
-  `sfm align` for a `sift_files` input, `sfm xform` whatever its steps, since
-  several steps and the save read its `.sift` files; `sfm xform` also for a
-  `sift_files` `--align-to` reference, whose `.sift` files it reads for the
-  keypoints when the reference carries no inline keypoints;
-  `sfm align` with either method, since it transforms and saves the reconstructions as
-  `sfm xform` does; and `sfm compare` for a `sift_files` input when it draws
-  `--strips` or matches points by coordinate, which it does with
-  `--by-coordinate` and by default when the inputs share no `.sift` file. It
-  makes that choice before any work; matching by feature index, its default
-  when the inputs share their `.sift` files, reads none of them.
+  before any work: `sfm densify`, `sfm merge`, whose save reads image readings
+  from them, `sfm to-colmap-db` from a `.sfmr`, `sfm undistort` and
+  `sfm embed-patches`; `sfm epipolar`, in both its modes, `sfm heatmap`,
+  `sfm inspect --strips`, `sfm xform` and `sfm align` for a `sift_files` input,
+  `sfm xform` whatever its steps, since several steps and the save read its
+  `.sift` files; `sfm xform` also for a `sift_files` `--align-to` reference,
+  whose `.sift` files it reads for the keypoints when the reference carries no
+  inline keypoints; `sfm align` with either method, since it transforms and
+  saves the reconstructions as `sfm xform` does; and `sfm compare` for a
+  `sift_files` input when it draws `--strips` or matches points by coordinate,
+  which it does with `--by-coordinate` and by default when the inputs share no
+  `.sift` file. It makes that choice before any work; matching by feature
+  index, its default when the inputs share their `.sift` files, reads none of
+  them.
 
 The commands that open the files they are given and write them out or report
 on them work in a version 1 workspace: `sfm inspect` of a `.sfmr`, `.matches`

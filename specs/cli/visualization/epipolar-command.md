@@ -31,9 +31,36 @@ sfm epipolar <RECONSTRUCTION.sfmr> --pairs-dir <DIR> [OPTIONS...]
 | `--undistort` | flag | | Remove lens distortion and draw straight lines ([below](#undistorted-pictures); mutually exclusive with `--rectify`) |
 | `--draw-lines / --no-lines` | bool | `true` | Draw epipolar lines/curves vs. horizontal scanlines |
 | `--side-by-side / --separate` | bool | `false` | Single combined image, or two separate files (the second suffixed `_other`, [which must not exist yet](#single-pair)) |
-| `--sweep-with-max-features` | int | | Run sort-and-sweep matching ([descriptor-matching.md](../../core/features/descriptor-matching.md)) with this many features |
+| `--sweep-with-max-features` | int | | Run sort-and-sweep matching ([descriptor-matching.md](../../core/features/descriptor-matching.md)) with this many features. Only for a `sift_files` reconstruction ([below](#where-the-features-come-from)) |
 | `--sweep-window-size` | int | 30 | Window size for sweep matching |
 | `--pairs-dir` | path | | Process all adjacent pairs, saving to this directory, which must be [new or empty](#the-output-directory-is-new-or-empty) |
+
+## Where the features come from
+
+The features drawn are those of the tracks that both images observe. For an
+`embedded_patches` reconstruction, which has no `.sift` files, they are at its
+own keypoints (`keypoints_xy`). For a `sift_files` one they are read from the
+`.sift` files of its workspace, which must be a version 2 workspace. Points at
+infinity are drawn as finite ones are.
+
+`--sweep-with-max-features` matches the descriptors of `.sift` files instead of
+using the tracks. With an `embedded_patches` reconstruction it is refused
+before anything is written, in both modes below, by an error that names the
+feature source. Every other option works with both feature sources.
+
+## Pixel positions
+
+A marker is centred on the pixel that covers its feature: pixel (0, 0) covers
+[0, 1) x [0, 1), so a feature at (10.7, 4.2) is marked at column 10, row 4. An
+epipolar curve or line is drawn through the pixels that cover it. This holds in
+the original, the undistorted and the rectified pictures.
+
+## Photographs of another size
+
+A photograph that is not the size of its camera is an error that gives both
+sizes, in every mode, before anything is written for the pair. The features and
+the camera describe an image of the camera's size, so they would be drawn in
+the wrong places on it.
 
 ## Modes
 
@@ -96,9 +123,13 @@ image is in its sequence, is not drawn. The command prints how many there are
 and the first five names. When no image has a neighbour, it stops with an error
 and writes nothing.
 
-A pair that cannot be drawn, such as one with no shared features, is reported on
-stderr with its error, and the other pairs are still drawn. The command ends
-with how many images it drew, and exits with status 1 when any pair failed.
+A pair that cannot be drawn, such as one with no shared features, with a
+[photograph of another size](#photographs-of-another-size) or, with `--rectify`,
+with [one camera centre](#images-with-one-camera-centre), is reported on
+stderr with its error, and the other pairs are still drawn. So with a photograph
+of another size, its own picture and those of the images drawn with it as their
+neighbour are missing. The command ends with how many images it drew, and exits
+with status 1 when any pair failed.
 
 #### Names of the pictures
 
@@ -153,9 +184,11 @@ endpoint behavior (epipole / vanishing point), and degeneracies.
 `--rectify` requires a rectifying homography, which only exists for
 pinhole/radial models; it is rejected for fisheye cameras. It undistorts the
 images through COLMAP, so it is refused for an `SFMTOOL_PINHOLE` camera too,
-which no COLMAP model represents. `--undistort` works for every model but a
-panorama. For fisheye it discards the wide-FOV periphery, so the default
-(curves on the original images) is preferred for those cameras. A full panorama
+which no COLMAP model represents. It is also refused for
+[two images with one camera centre](#images-with-one-camera-centre).
+`--undistort` works for every model but a panorama. For fisheye it discards the
+wide-FOV periphery, so the default (curves on the original images) is preferred
+for those cameras. A full panorama
 (`EQUIRECTANGULAR`) has the default only: `--rectify`, `--undistort` and
 sort-and-sweep matching are refused for a pair with one, before anything is
 drawn, since each needs a perspective image.
@@ -164,9 +197,7 @@ drawn, since each needs a perspective image.
 
 `--undistort` warps each photograph to a pinhole camera of the same size,
 resampling bilinearly, and draws the features and the straight epipolar lines
-of the fundamental matrix of the two pinhole cameras. Two images with the same
-camera centre, such as tiles of one panorama, have no epipolar lines, so only
-their features are drawn, as in the default mode.
+of the fundamental matrix of the two pinhole cameras.
 
 | Camera | Pinhole of the picture |
 |--------|------------------------|
@@ -189,6 +220,23 @@ how many do not, `--max-features` chooses from those that do, and a pair with
 none is an error. With `--sweep-with-max-features`, the features that lie
 inside the pictures are matched at their undistorted positions, through the
 pinhole cameras.
+
+### Images with one camera centre
+
+Two images with the same camera centre, such as tiles of one panorama, have no
+baseline and so no epipolar lines. `--undistort` draws only their features.
+`--rectify` turns both images so that the baseline is horizontal, so it refuses
+the pair with an error that says it has none.
+
+Poses give such centres a distance of rounding error rather than 0, and a
+reconstruction can be in any unit. So for these two options the centres count
+as one when their distance is at most 10⁻⁹ of the median distance from the two
+images to the finite points they observe, plus 100 times the `float64` rounding
+error of the larger centre's distance from the origin, which matters where a
+geographic frame gives large coordinates. When the images observe no finite
+point, 1 unit takes the place of the median distance. The default mode leaves
+out the curves of a pair whose centres are less than 10⁻⁹ units apart
+([epipolar-curves.md](../../core/camera/epipolar-curves.md)).
 
 ## Usage Examples
 

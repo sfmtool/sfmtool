@@ -150,7 +150,16 @@ def rectify_image(
     R_rect: np.ndarray,
     P_rect: np.ndarray,
 ) -> np.ndarray:
-    """Rectify a single undistorted pinhole image."""
+    """Rectify a single undistorted pinhole image.
+
+    The result shows the image's point `p` at `rectify_points(p)`, both in
+    camera coordinates, where the centre of pixel (0, 0) is (0.5, 0.5). OpenCV
+    maps between column and row numbers, where it is (0, 0), so its matrices get
+    principal points that are less by 0.5.
+    """
+    to_pixel_numbers = np.array([[0.0, 0.0, 0.5], [0.0, 0.0, 0.5], [0.0, 0.0, 0.0]])
+    K_rect = K_rect - to_pixel_numbers
+    P_rect = P_rect[:, :3] - to_pixel_numbers
     img_size = (cam_undistorted.width, cam_undistorted.height)
     D = np.zeros(5)
 
