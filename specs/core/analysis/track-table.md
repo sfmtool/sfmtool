@@ -510,12 +510,13 @@ row's flag, and `merge` moving the flags with their column; and a sort and a bou
 `back_facing_observations` putting the frameless points last. The two columns of
 the view-direction term are checked against a size and a range worked out by
 hand for cameras placed by hand, with a term fitted at zero, a point with no
-term and one with no calibrated view. They check the query's inclusive bounds,
-NaN against a bound, a bound with neither end, `+∞` against a `min` and a finite `max`, `seen_in_image`, ties in
-both sort orders, `+∞` sorting as the largest value ahead of the no-value
-rows, no-value rows last in both orders and both refusals; that `merge`
-moves the missing columns, keeps the ones already held and refuses a table of another version; that a
-cancelled `compute` returns `Cancelled`;
+term and one with no calibrated view. The tests check the query's inclusive
+bounds, NaN against a bound, a bound with neither end, `+∞` against a `min` and
+a finite `max`, `seen_in_image`, ties in both sort orders, `+∞` sorting as the
+largest value ahead of the no-value rows, no-value rows last in both orders
+and both refusals; that `merge` moves the missing columns, keeps the ones
+already held and refuses a table of another version; that a cancelled
+`compute` returns `Cancelled`;
 that progress runs to the end through both passes; and that the values are
 bit-identical with one thread and with four. The viewer's own tests of the
 per-point functions in `crates/sfm-explorer/src/metrics/tests.rs` run against

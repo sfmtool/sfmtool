@@ -385,8 +385,8 @@ pub(crate) struct Labels<'a> {
     /// or empty for the radial coefficients.
     pub(crate) unit: &'a str,
     /// What one value belongs to, singular then plural: `image` and `images`
-    /// or `point` and `points` in the panels, `measurement` and `measurements` in the measurement
-    /// scale dialog.
+    /// or `point` and `points` in the panels, `measurement` and `measurements`
+    /// in the measurement scale dialog.
     pub(crate) items: [&'a str; 2],
     /// What a bin's name opens with before the quantity, `per image` in the
     /// parameter table, or empty for nothing.

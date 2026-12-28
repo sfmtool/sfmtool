@@ -228,7 +228,7 @@ coefficients toward zero.
 
 A point's view-direction term says how many stops brighter or darker its patch
 is from each direction. Its **size**, the length of its three coefficients, is
-the most it can change the brightness by
+the most it brightens or darkens the patch by from any one direction
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-view-direction-terms)).
 The histogram is of the sizes, since they are stored; how much of a term the
 photographs show is its range over the views, a column of the Track Table.

@@ -334,7 +334,8 @@ following:
   which `b · d_ref` is the reference observation's and `lo` and `hi` are the
   smallest and the largest of a calibrated image, in one pass over the
   observations of the points with a term. The surfel pipelines use 14 vertex
-  attributes of wgpu's default limit of 16, and these fill the two that are left (a `Float32x4` and a `Float32x2`).
+  attributes of wgpu's default limit of 16, and these fill the two that are
+  left (a `Float32x4` and a `Float32x2`).
 - **Per frame, one flag** in `PatchUniforms`: the box.
 
 The vertex stage computes the gain, after the node's transform, and passes it
@@ -463,7 +464,8 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 | `get_viewer_3d_display`, `set_viewer_3d_display` | `patch_view_direction`, a boolean: the 3D view's *View Direction* box |
 
 Each bin, mark and box is a named widget, so `get_widgets` lists it and `click`
-presses it. The two Track View settings are read and set that way, as *Colour Correction* is.
+presses it. The two Track View settings are read and set that way, as *Colour
+Correction* is.
 
 ## Decisions
 

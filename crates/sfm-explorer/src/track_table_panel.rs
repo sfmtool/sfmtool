@@ -318,10 +318,11 @@ fn column_description(column: TrackTableColumn) -> &'static str {
              after the stored columns."
         }
         TrackTableColumn::ViewDirectionTermSizeStops => {
-            "The size of the point's view-direction term, in stops: the most its brightness can \
-             change with the direction it is seen from, by the colour model. A point with few \
-             views has a small term partly because the fit draws it toward zero. A point with \
-             no term has no value, and one whose term was fitted at zero is at 0."
+            "The size of the point's view-direction term, in stops: the most the term brightens \
+             or darkens the point from any one direction. Two directions can differ by up to \
+             twice that. A point with few views has a small term partly because the fit draws \
+             it toward zero. A point with no term has no value, and one whose term was fitted \
+             at zero is at 0."
         }
         TrackTableColumn::ViewDirectionTermRangeStops => {
             "The range of the point's view-direction term over its views of calibrated images, \

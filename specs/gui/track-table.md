@@ -37,10 +37,11 @@ inverse-depth z), how well its worst observation fits (the largest
 reprojection error) and how good its patch is (the reference view's
 self-similarity radius and elongation, the largest viewing angle and the count
 of back-facing observations) and how far its brightness changes between its
-views by its view-direction term, and two picture columns: **Crop**, the point's reference
-photograph cut around its patch (§ "The Crop column"), and **Patch**, its patch
-bitmap (§ "The Patch column"). A box under the header applies the table's
-filter to the 3D Viewer, dimming or hiding the points it does not list
+views by its view-direction term, and two picture columns: **Crop**, the
+point's reference photograph cut around its patch (§ "The Crop column"), and
+**Patch**, its patch bitmap (§ "The Patch column"). A box under the header
+applies the table's filter to the 3D Viewer, dimming or hiding the points it
+does not list
 (§ "Filtering the 3D view"). `get_track_table_query` and
 `set_track_table_query` read and write the panel's query over the wire
 (§ "The query is panel state").
@@ -167,9 +168,9 @@ are still loading.
     its normal and the direction to an observing camera as Track View's
     *Reference* column shows it, 0 facing and 90 edge on.
   - *Dir. term (stops)*: the size of the point's view-direction term, the most
-    the colour model says its brightness can change with the direction it is
-    seen from, and that a point with few views has a small term partly because
-    the fit draws it toward zero.
+    the term brightens or darkens the point from any one direction, that two
+    directions can differ by up to twice that, and that a point with few views
+    has a small term partly because the fit draws it toward zero.
   - *Dir. range (stops)*: the largest less the smallest brightness the term
     gives the point's views of calibrated images, which says how much of the
     term the photographs show.

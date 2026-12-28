@@ -1259,8 +1259,9 @@ lists the points of a bin by `view_direction_term_size_stops`. `edges` is one
 longer than `counts`. Over 400 images, or points, the first or last bin can be
 an end bin, which holds every value past that end and runs to the step past the
 farthest one, so it can be wider than the others, though the panel draws it as
-wide as they are. With the identity model `calibration` is `null` and `connected_sets` is empty. A
-camera whose vignetting was not kept has `kept` false and coefficients of zero.
+wide as they are. With the identity model `calibration` is `null` and
+`connected_sets` is empty. A camera whose vignetting was not kept has `kept`
+false and coefficients of zero.
 The panel draws these curves; the reply gives what the file stores of them, and
 [core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-model)
 gives the formulas.
@@ -1372,14 +1373,15 @@ cache and the operation it starts are in
   infinity has `null` for `x`, `y`, `z`, `condition_number` and
   `inverse_depth_z` and `0` for `max_ray_angle_deg`, as the core table defines
   them, a track no observation of which was measured has `null` for
-  `min_zncc`, and a point with no patch frame has `null` for
+  `min_zncc`, a point with no patch frame has `null` for
   `max_viewing_angle_deg` and `back_facing_observations`, and a point with no
-  view-direction term has `null` for its size and its range. JSON has no infinity either, so the `+∞` a point at infinity
-  has for `centroid_distance` is sent as the string `"inf"`, which is a value,
-  not "no value". A count and a byte (`track_length`, `repeat_observations`,
-  `back_facing_observations`, `normal_confidence`) are integers. The positions are the `f64`
-  the table holds; every other value goes through its shortest `f32` spelling,
-  so a stored `0.82` reads `0.82` rather than `0.8199999928474426`.
+  view-direction term has `null` for its size and its range. JSON has no
+  infinity either, so the `+∞` a point at infinity has for `centroid_distance`
+  is sent as the string `"inf"`, which is a value, not "no value". A count and
+  a byte (`track_length`, `repeat_observations`, `back_facing_observations`,
+  `normal_confidence`) are integers. The positions are the `f64` the table
+  holds; every other value goes through its shortest `f32` spelling, so a
+  stored `0.82` reads `0.82` rather than `0.8199999928474426`.
 - **The columns come from the track table cache.** The viewer keeps one core
   `TrackTable` per reconstruction for the version at its cursor, keyed by the
   reconstruction and its document serial

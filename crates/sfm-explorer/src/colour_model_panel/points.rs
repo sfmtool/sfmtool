@@ -48,7 +48,8 @@ pub(super) fn show_points(
         .on_hover_text(format!(
             "The calibration fitted a term from at least {min_views} views. The other points \
              without one are at infinity, have no patch normal, are held or ranged by a \
-             constraint, or had too little to compare in their photographs."
+             constraint, are seen from one direction only, had too little to compare in their \
+             photographs, or were added or changed since the calibration."
         ));
     }
     let mut clicked = PointsClicked::default();
