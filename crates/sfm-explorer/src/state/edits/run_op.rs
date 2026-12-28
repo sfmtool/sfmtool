@@ -181,19 +181,16 @@ impl AppState {
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, the settings, and the cache
-    /// of its workspace, through which an op that loads for itself reads its
-    /// photographs inside its run, with the bar and the phases its own. For an op
-    /// that declares what it reads, the job prepares on the worker what a run at
-    /// these settings reads ([`DynOp::run_reads`]): the SIFT index with every
-    /// image's `.sift` keypoints, or why there is none, and the decoded
-    /// photographs, from the [`ViewSources`](super::ViewSources) made here.
+    /// of its workspace, through which every registered op reads its photographs
+    /// and the SIFT index inside its run, with the bar and the phases its own. So no
+    /// photograph and no file of the index is read on the GUI thread, and a run that
+    /// waited behind a build of the index finds it.
     ///
-    /// The index is asked for on the worker, as the run starts, so a run that
-    /// waited behind a build of it finds it, and no file of it is read on the GUI
-    /// thread. Where it or a `.sift` file is missing the run builds it
-    /// ([`WorkspaceCache::sift_index_and_rest`](sfmtool_core::workspace::cache::WorkspaceCache::sift_index_and_rest)).
-    /// It comes before the decode, since a build can take minutes and a
-    /// photograph that is not there fails both.
+    /// For an op that declares what it reads, which no registered op does, the job
+    /// prepares on the worker what a run at these settings reads
+    /// ([`DynOp::run_reads`]): the SIFT index with every image's `.sift` keypoints,
+    /// or why there is none, and the decoded photographs, from the
+    /// [`ViewSources`](super::ViewSources) made here.
     pub(crate) fn op_job(
         &self,
         id: ReconId,

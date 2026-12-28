@@ -26,7 +26,7 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
-    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
+    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OpReads, OutputValue,
     PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, RefineAllNormals,
     RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
 };
@@ -238,11 +238,8 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         // The defaults run with no choice made.
         assert_eq!(op.check_params(&json!({})), Ok(()));
     }
-    let scopes: Vec<_> = OPS.iter().map(|op| op.reads().photographs).collect();
-    let all = Some(PhotographScope::All);
-    // The normal steps and Refine All Normals load for themselves, so they
-    // declare nothing.
-    assert_eq!(scopes, [None, None, None, all, None]);
+    // Each op loads what it reads for itself, so none declares anything.
+    assert!(OPS.iter().all(|op| op.reads() == OpReads::NONE));
     let normal = registry::op("grown_plane_normal").unwrap();
     let types: Vec<ObjectType> = normal.inputs().iter().map(|p| p.object_type).collect();
     assert_eq!(types, [ObjectType::Track, ObjectType::Reconstruction]);

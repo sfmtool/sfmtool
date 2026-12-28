@@ -167,6 +167,9 @@ EXPAND = "expand_all_track_views"
 # The cheapest settings of each op that reads photographs.
 READING_OPS = {REFINE: {"normal": {"op": "grown_plane_normal"}}, EXPAND: {}}
 
+# The same with no SIFT index, whose phases come before those of the photographs.
+WITHOUT_INDEX = {**READING_OPS, EXPAND: {"sift_index": {"enabled": False}}}
+
 
 @pytest.fixture
 def few(tmp_path):
@@ -379,10 +382,11 @@ def test_a_cache_of_another_workspace_is_refused(few, tmp_path_factory):
     assert cache.photographs.stats()["misses"] == 0
 
 
-def test_what_the_cache_cannot_answer_an_op_that_loads_is_its_exception(few, tmp_path):
-    """Refine All Normals asks the cache inside its run. What the cache cannot
-    answer is the exception that reading the photographs raises anywhere else, is
-    no refusal of the op, and comes before the run refines a point."""
+@pytest.mark.parametrize("op_id", READING_OPS)
+def test_what_the_cache_cannot_answer_an_op_is_its_exception(few, tmp_path, op_id):
+    """An op asks the cache inside its run. What the cache cannot answer is the
+    exception that reading the photographs raises anywhere else, is no refusal of
+    the op, and comes before the run works on a point."""
     recon, _ = few
     image = int(recon.track_image_indexes[0])
     name = recon.image_names[image]
@@ -397,9 +401,9 @@ def test_what_the_cache_cannot_answer_an_op_that_loads_is_its_exception(few, tmp
 
         progress = Progress(on_event=collect)
         with pytest.raises(Exception) as raised:
-            ops.refine_all_normals(
+            getattr(ops, op_id)(
                 EditedReconstruction(recon),
-                **READING_OPS[REFINE],
+                **WITHOUT_INDEX[op_id],
                 progress=progress,
                 **source,
             )
@@ -428,47 +432,31 @@ def test_runs_on_one_cache_decode_each_photograph_once(few):
     assert stats["decodes"] == stats["photographs_decoded"] == recon.image_count
 
 
-def test_the_read_reports_a_phase_and_its_count_and_can_be_cancelled(few):
-    recon, _ = few
-    events = []
-    # Without the SIFT index, whose own phases come before the read.
-    settings = {"sift_index": {"enabled": False}}
-    progress = Progress(on_event=events.append)
-    ops.run(EXPAND, EditedReconstruction(recon), settings, progress=progress)
-    entered = [e.phase for e in events if isinstance(e, Event.Enter)]
-    assert entered == ["decode images", "expand track views", "write back"]
-    counts = [e for e in events if isinstance(e, Event.Count) and e.unit == "images"]
-    assert (counts[-1].done, counts[-1].total) == (recon.image_count, recon.image_count)
-
-    entered = []
-    progress = None
-
-    def cancel_in_the_read(event):
-        if isinstance(event, Event.Enter):
-            entered.append(event.phase)
-        progress.cancel()
-
-    progress = Progress(on_event=cancel_in_the_read)
-    with pytest.raises(InterruptedError):
-        ops.run(EXPAND, EditedReconstruction(recon), settings, progress=progress)
-    assert entered == ["decode images"]
-
-
-def test_an_op_that_loads_reports_its_load_and_can_be_cancelled_in_it(few):
-    """Refine All Normals has the phase whether it reads files or is given
-    ``images``, and its note says which."""
+@pytest.mark.parametrize("op_id", READING_OPS)
+def test_an_op_reports_its_load_and_can_be_cancelled_in_it(few, op_id):
+    """The run has the phase, with its count of images, whether it reads files or
+    is given ``images``, and its note says which."""
     recon, _ = few
     observed = len(set(recon.track_image_indexes.tolist()))
-    settings = READING_OPS[REFINE]
+    images = {REFINE: observed, EXPAND: recon.image_count}[op_id]
+    settings = WITHOUT_INDEX[op_id]
     given = ImagePyramidSet.read(recon)
+    stages = {REFINE: "refine normals", EXPAND: "expand track views"}
     for source, found in (
-        ({}, f"{observed} read from disk, 0 reused"),
-        ({"images": given}, f"0 read from disk, {observed} reused"),
+        ({}, f"{images} read from disk, 0 reused"),
+        ({"images": given}, f"0 read from disk, {images} reused"),
     ):
-        progress = Progress()
+        events = []
+        progress = Progress(on_event=events.append)
         ops.run(
-            REFINE, EditedReconstruction(recon), settings, progress=progress, **source
+            op_id, EditedReconstruction(recon), settings, progress=progress, **source
         )
+        entered = [e.phase for e in events if isinstance(e, Event.Enter)]
+        stage = stages[op_id]
+        assert entered == ["decode images", stage, "write back", "read regions"]
+        counts = [e for e in events if isinstance(e, Event.Count)]
+        counts = [(c.done, c.total) for c in counts if c.unit == "images"]
+        assert counts[-1] == (images, images)
         load = progress.collected().phases()[0]
         assert load.name == "decode images"
         assert load.note.startswith(f"{found} from the cache, cache "), load.note
@@ -483,7 +471,7 @@ def test_an_op_that_loads_reports_its_load_and_can_be_cancelled_in_it(few):
 
     progress = Progress(on_event=cancel_in_the_read)
     with pytest.raises(InterruptedError):
-        ops.run(REFINE, EditedReconstruction(recon), settings, progress=progress)
+        ops.run(op_id, EditedReconstruction(recon), settings, progress=progress)
     assert entered == ["decode images"]
 
 

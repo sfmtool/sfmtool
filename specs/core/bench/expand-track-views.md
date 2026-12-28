@@ -55,8 +55,8 @@ function is the form for a reconstruction that already stores its patches.
 
 The function, its options, its report and its error are in
 [`bench/expand_track_views.rs`](../../../crates/sfmtool-core/src/bench/expand_track_views.rs)
-and re-exported from `sfmtool_core::bench`. The viewer and the Python binding both
-get the index and every image's keypoints from the
+and re-exported from `sfmtool_core::bench`. The op
+gets the index, every image's keypoints and the photographs from the
 [workspace cache](../workspace/workspace-cache.md#the-sift-index), which builds the
 index where it is missing.
 
@@ -664,7 +664,8 @@ the index it has there; that the geometry's bar reaches the search, with fewer
 candidates at a bar of 1 and more at 0; that settings left out are the defaults;
 that a setting the op does not take and every source off are refused by path, and
 a value with no JSON form is a `TypeError`; that the settings are refused before
-the photographs are read; that the progress receives the look for the index, the two phases and the count
+the photographs are read; that the progress receives the look for the index, the read of
+the photographs, the two phases of the run, the phase `read regions` and the count
 of points, and a cancelled one stops the run; and the text form and the help. For
 the SIFT index it runs on six points of a copy of the 17-image fixture workspace
 that has `.sift` files, with an index written at the path its key names, the key

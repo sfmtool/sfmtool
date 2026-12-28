@@ -6,8 +6,8 @@ An op is one operation on a reconstruction, such as Refine All Normals or
 Expand All Track Views, defined once and run from the viewer, MCP, Python and
 `sfm xform`. Some ops read files besides the reconstruction: the workspace's
 photographs, and the SIFT index, a search structure over the descriptors of
-the reconstruction's `.sift` files. Today an op declares which of these a run
-reads, and the surface that starts the run loads them first and passes them in.
+the reconstruction's `.sift` files. An op can declare which of these a run
+reads, and the surface that starts the run then loads them first and passes them in.
 This draft proposes one object, the **workspace cache**, that holds what has
 been loaded from a workspace's files. A run would be given the cache and would
 ask it for a photograph or the index when it needs one, which loads it on the
@@ -21,10 +21,10 @@ The cache exists for photographs and for the SIFT index, and
 [core/workspace/workspace-cache.md](../core/workspace/workspace-cache.md)
 describes it: a surface asks it for a set of a reconstruction's images as views, and for
 the index of its images, which it builds where it is missing. Every op's run receives
-the cache in its context ([ops.md](../ops.md)), and the two normal steps and Refine All
-Normals load their photographs through it. This draft
-proposes the rest, that every op loads through the cache in place of its declarations, and
-that the cluster patches join it.
+the cache in its context ([ops.md](../ops.md)), and every op that reads photographs or the
+index loads them through it. This draft
+proposes the rest, that the declarations, which no op uses any more, are removed, and
+that the cluster patches join the cache.
 
 *Workspace cache* is this draft's proposed term. The object is in memory only.
 What it builds is files in the workspace, as the
@@ -293,8 +293,9 @@ let grown = tracks
   to do without one.
 - **No index file is named.** An index found by [its key](#the-key) needs only
   what the reconstruction holds and the `.sift` files on disk.
-- **The region pool leaves the context.** Each surface makes one per run with
-  `RegionPool::for_kernel_call` today, so the op would make it.
+- **The region pool leaves the context.** Every op that reads photographs makes its
+  own with `RegionPool::for_kernel_call`, and the pool in `Photographs` goes with the
+  declarations.
 
 ### When an op loads
 
@@ -331,8 +332,7 @@ four things:
   [open question](#open-questions).
 
 **Which form each op would use.** Of the five registered ops, the four that read
-photographs know which before they work. The normal steps and Refine All Normals
-load them so, and Expand All Track Views gets them all before `run` today:
+photographs know which before they work, and load them so:
 
 | Op | Photographs | Form |
 |----|-------------|------|
@@ -371,9 +371,7 @@ of them, is the workspace cache's `read_views`, or `read_available_views` for a
 caller that leaves out an image whose photograph cannot be read or is not its
 camera's size
 ([workspace-cache.md § "Who reads through it"](../core/workspace/workspace-cache.md#who-reads-through-it)).
-What is not on request is what comes before it: the surface that starts an op
-run works out which photographs the run reads and asks for them, not the op. The two
-normal steps and Refine All Normals are the exception: they ask from inside their run.
+Every op that reads photographs asks for them from inside its run.
 Core's functions that take a `&PhotographCache` share the code of
 `read_available_views` and take no workspace cache.
 
@@ -483,8 +481,8 @@ what a run at given settings reads. These are all their uses outside
 
 | Use today | Replacement |
 |-----------|-------------|
-| The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asks `run_reads`, lists the images on the GUI thread, and has the worker decode them and read the keypoints before the run | The job gets the cache. The op lists and loads on the worker |
-| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads`, and prepares from the cache what it names | It passes the cache alone |
+| The viewer's [`op_job`](../../crates/sfm-explorer/src/state/edits/run_op.rs) asks `run_reads`, lists the images on the GUI thread, and has the worker decode them and read the keypoints before the run, for an op that declares them, which none does | The job gets the cache. The op lists and loads on the worker |
+| Python's [`run_checked`](../../crates/sfmtool-py/src/ops.rs) asks `run_reads`, and prepares from the cache what it names, which is nothing for any registered op | It passes the cache alone |
 | Python's `op_info(...)["reads"]`, from `reads` | Removed. This is built |
 | The docstrings of the functions of `sfmtool.ops` ([`ops/functions.rs`](../../crates/sfmtool-py/src/ops/functions.rs)) said whether `images` and `cache` are used, from `reads` | One sentence each for `images` and `cache`, the same for every op. This is built |
 | [`OpTransform`](../../src/sfmtool/xform/_op.py) took `reads_photographs` from `op_info`, and [`apply_transforms`](../../src/sfmtool/xform/_apply.py) passed the cache to steps with it | Every op step gets the cache. This is built |
@@ -529,17 +527,13 @@ What is kept, and how:
   images without a `.sift` file. [Building on demand](#building-on-demand) says
   what can still go wrong, and all of it is found while the run works.
 - **`MissingResource`** goes away, since a context always has a cache.
-- **A failed read would reach the surface as an `OpError`.** Today the surface
-  reads the files, so the error is its own: Python raises
+- **A failed read reaches the surface as an `OpError`.** Where the surface
+  reads the files the error is its own: Python raises
   `FileNotFoundError`, `OSError`, `RuntimeError`, `ValueError` or, for an index
-  over a memory limit, `MemoryError`, by what went wrong. `OpError` would gain
-  a variant that holds the `WorkspaceCacheError`, for which
-  `OpError::is_refusal` answers `false`, with `Cancelled` becoming
-  `OpError::Cancelled`. Python would raise the same exceptions from it.
-  `OpError` is `Clone` and `PartialEq` and `KdfError` is neither, so the
-  variant needs a form of `KdfError` that is, such as its kind, the kind of the
-  I/O error where it holds one, and its message. This is built, as
-  `OpError::WorkspaceCache`.
+  over a memory limit, `MemoryError`, by what went wrong. For an op
+  that loads for itself the variant `OpError::WorkspaceCache` holds the
+  `WorkspaceCacheError`. `OpError::is_refusal` answers `false` for it, `Cancelled`
+  becomes `OpError::Cancelled`, and Python raises the same exceptions from it.
 - **The refusal of the op itself** still comes before any file is read.
   `DynOp::run` calls `Op::check` before `Op::run`.
 
@@ -569,16 +563,13 @@ that look for both.
 
 ### Progress
 
-The viewer splits the bar 1:9 between decoding and running, and gives decoding no share
-where the run reads no photograph. Python splits it 1:1 for Expand All Track Views,
-which it prepares photographs for. With loading inside the run, an op that loads at the
-start divides its own `Progress` once for every surface, as Refine All Normals does with
+An op that loads at the start divides its own `Progress` once for every surface, as
+Refine All Normals and Expand All Track Views do with
 1:9 and as `calibrate_colour_model` in core does with 1:5. `read_views` opens no phase,
-since its callers name theirs differently, so each op would open the phase `decode
-images` around it and write the note, how many photographs were read from disk and how
-many were reused, from `ReadViews::tally`. For an op whose photographs it prepares, the
-viewer writes a phase `read regions` after the run from the region pool's counts; an op
-that loads for itself writes it, and Python gets it too.
+since its callers name theirs differently, so each op opens the phase `decode
+images` around it and writes the note, how many photographs were read from disk and how
+many were reused, from `ReadViews::tally`. It also writes the phase `read regions` after
+its kernel from the region pool's counts.
 
 A share that is fixed in advance is wrong in both directions: a warm cache
 finishes it at once and a cold one can take longer than the kernel. The cache
@@ -1700,7 +1691,7 @@ Each step is one PR and leaves every surface working.
 4. **The index in the cache, built on demand.** This is built, as
    [workspace-cache.md](../core/workspace/workspace-cache.md#the-sift-index) describes:
    an op run that reads the index gets it from the cache on every surface, and what is
-   missing is built, though ops still receive prepared resources. The one op that reads
+   missing is built. In that step ops still received prepared resources. The one op that reads
    the index, Expand All Track Views, is in the viewer's slow queue whether it builds or
    not, so no queue changed. The menu entries stay.
 5. **The cache in the context.** This is built, as [ops.md](../ops.md) and
@@ -1716,9 +1707,8 @@ Each step is one PR and leaves every surface working.
    ignored them.
 6. **The ops**, in one PR for each: the normal steps, Refine All Normals, then
    Expand All Track Views. Each declares `()` and loads inside `run`, at its
-   start. A test checks that the results equal the ones before. The normal steps and
-   Refine All Normals are built, as [ops.md](../ops.md) describes; Expand All Track Views
-   is not. What was built for the normal steps
+   start. A test checks that the results equal the ones before. This is built, as
+   [ops.md](../ops.md) describes. What was built for the normal steps
    differs from the sketches here in three points. Their `run` asks the op's check itself
    before it reads, since the viewer calls a typed `run` with the masked plane's
    `warm_start`, and no check has come first there. `TrackNormalMember::run` was added,
@@ -1730,12 +1720,19 @@ Each step is one PR and leaves every surface working.
    `read regions` on every surface, so a run from Python has the second, and has the
    first also where the caller gives `images=`, and the read has a tenth of the bar there
    as in the viewer, in place of half. And the resources type `ObservedPhotographs`, which
-   no other op named, is gone.
+   no other op named, is gone. Expand All Track Views has the same phases and split from
+   Python, and its `run` asks its check first too. Beyond that it differs from
+   [the example](#example) in two points. It asks for the index with
+   `sift_index_and_rest`, which gives a build three quarters of the bar and an index that
+   is there none, in place of a fixed share. And it asks for the index and the
+   photographs before it merges the pending point edits, which change no image, so that a
+   run that cannot load ends without that work.
 7. **Remove the declarations**: `Op::Resources`, `Op::run_reads`, `Resources`,
    `OpReads`, `Resource`, `DynOp::reads`, `DynOp::run_reads`,
    `OpContext::with_photographs`, `OpContext::with_sift_index` and
-   `OpError::MissingResource`, with the code in each surface that used them,
-   and the glossary's row **resource**. By then every op declares `()`.
+   `OpError::MissingResource`, with the resource types `AllPhotographs`, `Photographs`
+   and `SiftIndex`, the code in each surface that used them,
+   and the glossary's row **resource**. Every registered op declares `()`.
    `PhotographScope` stays, as the way an op lists the images it reads.
 8. **The cluster patches move to the workspace.** Add `ClusterPatchesKey` and
    `cluster_patches`, and move the build to core. In the same PR *Build Index Files*

@@ -4,7 +4,8 @@
 //! Expand All Track Views through [`AppState::start_op`]: one version per run,
 //! that of a run that adds nothing holding the reconstruction it was given,
 //! Undo back out of it,
-//! the overlay folded in with the selection following it, a cancel inside
+//! the overlay folded in with the selection following it, the phases of a run and
+//! that it gives what core gives on what is loaded beforehand, a cancel inside
 //! the op, the failed entry of an unreadable photograph, and the refusals in
 //! the menu's words and by the setting's path. The version's label and the
 //! Action Log's sentence are the op's, and are tested with it
@@ -25,19 +26,23 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use sfmtool_core::bench::{expand_track_views, SiftIndexAbsent};
+use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::progress::Progress;
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
-use sfmtool_ops::ExpandAllTrackViews;
+use sfmtool_ops::{ExpandAllTrackViews, Op};
 use sfmtool_params::serde_json::{json, Value};
 
 use super::{newest, versions, ConfiguredOp};
 use crate::background::Finished;
+use crate::progress::Collector;
 use crate::scene::{PointRef, ReconId, SceneNode};
 use crate::sift_index::tests::{
     hold_reversed_index, index_of, indexes_in, searchable, state_in, with_sift_files, write_sift,
 };
 use crate::state::AppState;
+use crate::test_support::{phase_note, phase_rows};
 
 /// How many points the fixture keeps.
 const POINTS: usize = 6;
@@ -485,6 +490,89 @@ fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
     );
 }
 
+/// The answer of the job of a run on `id` at the settings `params`, the names of
+/// the phases at its top and the note of its `decode images`.
+fn phases_of_a_run(
+    state: &AppState,
+    id: ReconId,
+    params: Value,
+) -> (Finished, Vec<String>, String) {
+    let (_, job) = state
+        .op_job(id, &expand(params))
+        .expect("the gate reads no file");
+    let collector = Collector::new(false);
+    let finished = job(&collector.progress());
+    let detail = collector.take();
+    let phases = (phase_rows(&detail).iter())
+        .filter(|(_, depth, _)| *depth == 0)
+        .map(|(name, _, _)| name.to_string())
+        .collect();
+    let note = phase_note(&detail, "decode images").expect("a note");
+    (finished, phases, note.to_string())
+}
+
+/// The job asks for the index and then for the photographs inside the op's run,
+/// after which come the merge of the pending edits, core's two stages and what the
+/// reads cost. What it gives is what core's expansion gives on the merged value
+/// with the photographs decoded beforehand. A build is a phase at the top too,
+/// which the queue's line names.
+#[test]
+fn an_expansion_loads_what_it_reads_and_gives_what_core_gives_on_what_is_loaded() {
+    let (mut state, id, _) = expand_state();
+    state
+        .delete_point(PointRef::new(id, 4))
+        .expect("a live point");
+    let (merged, _) = state.scene[0].edited().materialize();
+    let every: Vec<usize> = (0..merged.image_count()).collect();
+    let decoded = (state.view_sources_for(id, &every))
+        .and_then(|sources| sources.decode(&Progress::none()))
+        .expect("every photograph is checked in");
+    let (expected, report) = expand_track_views(
+        &merged,
+        &decoded.views(),
+        &RegionPool::for_kernel_call(),
+        Err(SiftIndexAbsent::NoFeatures),
+        &Default::default(),
+        &Progress::none(),
+    )
+    .expect("the fixture carries keypoints, frames and poses");
+
+    let (finished, phases, note) = phases_of_a_run(&state, id, json!({}));
+    let Finished::RanOp(ran) = finished else {
+        panic!("the run finished");
+    };
+    assert_eq!(
+        phases,
+        [
+            "find the SIFT index",
+            "decode images",
+            "materialise",
+            "expand track views",
+            "write back",
+            "read regions"
+        ]
+    );
+    let found = format!(
+        "0 read from disk, {} reused from the cache, cache ",
+        every.len()
+    );
+    assert!(note.starts_with(&found), "{note}");
+    let (next, _) = ran.next.expect("an observation was added");
+    let content = |recon: &SfmrReconstruction| recon.content_xxh128().unwrap().content_xxh128;
+    assert_eq!(content(&next), content(&expected));
+    let said = ExpandAllTrackViews::text(&Default::default(), &report).outcome;
+    assert!(ran.text.ends_with(&said), "{} / {said}", ran.text);
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (state, id, _) = searchable(dir.path());
+    std::fs::remove_file(index_of(dir.path())).expect("the build wrote it");
+    let (_, phases, _) = phases_of_a_run(&state, id, json!({}));
+    assert_eq!(
+        phases[..3],
+        ["find the SIFT index", "build SIFT index", "decode images"]
+    );
+}
+
 #[test]
 fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
     let (mut state, id, _) = expand_state();
@@ -513,8 +601,8 @@ fn a_pending_point_edit_is_folded_in_and_the_selection_follows_it() {
 
 /// A cancel that arrives while the op runs ends the job as cancelled, not
 /// as a failure: the flag is set as the run enters `expand track views`,
-/// after the job's own polls around the decode, so it is the op's
-/// `OpError::Cancelled` that the job answers.
+/// after its load, so it is core's cancel that the op turns into the
+/// `OpError::Cancelled` the job answers.
 #[test]
 fn a_cancel_inside_the_op_ends_the_job_as_cancelled() {
     use std::sync::atomic::{AtomicBool, Ordering};

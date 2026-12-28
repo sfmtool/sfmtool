@@ -154,25 +154,21 @@ started by `AppState::start_op`, as every op that edits a reconstruction is
 It is on the slow queue for the reason Refit All Points and Refine All
 Normals are: a run renders every point's patch in every image that could see
 it, which on a reconstruction of real size takes far longer than a person
-waits for a bench step. On the GUI thread the job asks the gate, clones the value
-at the cursor and builds a `ViewSources`
-naming **every image** of the node, since a point's search renders its patch
-in each image that could see it, not only in the images its track observes;
-on the worker it
+waits for a bench step. On the GUI thread the start asks the gate, clones the value
+at the cursor and takes a handle of the node's workspace cache. On the worker the job
+runs the op, `ExpandAllTrackViews::run` ([../../ops.md](../../ops.md)), with that cache
+and the params, and the op
 
-1. **asks for the SIFT index** where the params switch it on, in a `find the SIFT
-   index` phase, and builds what is missing of it;
-2. **decodes the photographs** in a `decode images` phase, and a photograph
+1. **asks the cache for the SIFT index** where the params switch it on, in a `find the
+   SIFT index` phase, and the cache builds what is missing of it;
+2. **asks it for the photographs** of **every image** of the node, since a point's
+   search renders its patch in each image that could see it, not only in the images
+   its track observes. They are decoded in a `decode images` phase, and a photograph
    that cannot be read **fails the run** with *"Cannot read <image>."*,
    pushing no version;
-3. runs the op, `ExpandAllTrackViews::run`
-   ([../../ops.md](../../ops.md)), on the value at the cursor with the params
-   and with the op's resources: every photograph (`AllPhotographs`) and,
-   where the params switch the SIFT index on, the index. The op
-   folds the overlay in where it is not empty, in a `materialise` phase, and
-   its stages (`expand track views`, which counts the points, and `write
-   back`) nest under the operation's. The job runs the op with a region pool
-   it makes for the call; a `read regions` phase after it notes how the run's
+3. folds the overlay in where it is not empty, in a `materialise` phase, and expands the
+   tracks, in the stages `expand track views`, which counts the points, and `write
+   back`. A `read regions` phase after them notes how the run's
    reads reached their pixels ([../bench.md](../bench.md) § "The two steps
    that read photographs").
 
@@ -187,12 +183,12 @@ While one of the two is open the queue's line names it in place of the operation
 ([../background-tasks.md](../background-tasks.md#running)). Both write files in the
 workspace and no version, so an undo of the run leaves them. A `.sift` file or an index
 file that cannot be read, or a photograph missing for an extraction, fails the run. Where
-there is still no index the run is given the reason (`SiftIndex::Absent`): `NoFeatures`
+there is still no index the cache answers with the reason (`SiftIndexAbsent`): `NoFeatures`
 where no image has a `.sift` file, as on a node whose features another tool extracts, or
 `NotWritable`. This is not a
 refusal, the run asks the geometry alone, and the sentence says the index was not
 asked and why. With the geometry switched off as well, such a run asks no source
-and changes nothing. With the index's source switched off the job does not look for
+and changes nothing. With the index's source switched off the run does not look for
 one, builds nothing and reads no keypoints.
 
 A build has the first three quarters of the bar. What is left, all of it where nothing
@@ -312,6 +308,11 @@ photographs and never written: the test gives the workspace a cache that builds 
   candidates than at a bar of 0.
 - **A pending point edit is folded in**, and the selection follows the fold,
   by the map in the op's output.
+- **What a run loads**: the look for the index, the decode, the merge of a pending
+  edit, the two stages and `read regions` are the phases of the job, in that order, and
+  the version and the sentence are what core's expansion gives on the merged value with
+  the photographs decoded beforehand. An index that is missing is built in a phase
+  between the look and the decode.
 - **A cancel inside the op**, set as the run enters `expand track views`,
   ends the job as `Finished::Cancelled`.
 - **A photograph that cannot be read** fails the run and names the image,

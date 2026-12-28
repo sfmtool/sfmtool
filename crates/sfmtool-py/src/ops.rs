@@ -185,8 +185,8 @@ impl PyOpRun {
 /// reports, and cancelling it stops the run. Where the run reads the index it
 /// has the phase ``find the SIFT index``, then ``build SIFT features`` and
 /// ``build SIFT index`` for what it builds; where it reads photographs,
-/// ``decode images`` with its count of ``images``, which Expand All Track Views
-/// leaves out where ``images`` is given; and then the op's own. A run cancelled
+/// ``decode images`` with its count of ``images``, whose note says how many were
+/// read from disk; and then the op's own. A run cancelled
 /// while it builds keeps the ``.sift`` files it has written, and leaves no
 /// index. The run goes with the GIL released, while the calling thread takes the
 /// GIL every 50 ms to run Python's signal handlers and deliver the events; a handler
