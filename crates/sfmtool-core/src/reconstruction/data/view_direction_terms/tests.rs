@@ -114,6 +114,47 @@ fn the_values_of_a_term_are_read_from_its_views_and_its_range_from_the_calibrate
     assert_eq!(view_direction_term_range_stops(&of_3), None);
 }
 
+/// The mean of the values read above is over the calibrated images' `1`,
+/// `1.1` and `0.4`: `2.5 / 3`, without the `-1` of the image that is not
+/// calibrated and the image with no pose.
+#[test]
+fn the_mean_of_a_term_is_over_its_calibrated_views() {
+    let recon = edited(hand_placed_terms());
+    let mean = |point| view_direction_term_mean_stops(&values(&recon, point).unwrap());
+    let of_0 = mean(0).unwrap();
+    assert!((of_0 - 2.5 / 3.0).abs() < 1e-7, "{of_0}");
+    assert_eq!(mean(1), Some(0.0));
+    assert_eq!(mean(3), None, "its one view is not calibrated");
+}
+
+/// The patch at the origin sees the camera at `(3, 0, 4)` along
+/// `(0.6, 0, 0.8)`, and along its `-v` once it is turned a quarter about its
+/// normal. There is no direction from an image with no pose or past the set,
+/// or for a patch at infinity.
+#[test]
+fn a_view_direction_is_given_along_the_axes_of_the_patch() {
+    let recon = hand_placed_terms();
+    let image_set = &recon.image_set;
+    let camera = image_set.image_intrinsics(0);
+    let mut patch = (recon.point_set.point_view(0).unwrap().patch_frame()).unwrap();
+    let from = |patch: &OrientedPatch, image| {
+        view_direction_in_patch_frame(image_set, &camera, patch, image, None)
+    };
+    let near = |got: Option<[f64; 3]>, expected: [f64; 3]| {
+        let got = got.expect("a direction");
+        let close = got.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-12);
+        assert!(close, "{got:?}, not {expected:?}");
+    };
+    near(from(&patch, 0), [0.0, 0.0, 1.0]);
+    near(from(&patch, 2), [0.6, 0.0, 0.8]);
+    (patch.u_axis, patch.v_axis) = (patch.v_axis, -patch.u_axis);
+    near(from(&patch, 2), [0.0, -0.6, 0.8]);
+    assert_eq!(from(&patch, 4), None, "no pose");
+    assert_eq!(from(&patch, image_set.images.len()), None);
+    patch.w = 0.0;
+    assert_eq!(from(&patch, 0), None, "at infinity");
+}
+
 /// The bounds of the term read above, `1`, `-1` (not calibrated), `1.1`,
 /// `0.4` and none: over the calibrated views and the reference, whichever
 /// observation that is.

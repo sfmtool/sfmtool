@@ -29,6 +29,7 @@ use sfmtool_sfmr_format::{
 
 use super::{ImageSet, PatchFrameEdit, PointSet, SfmrReconstruction, StoredPatchFrame};
 use crate::geometry::RigidTransform;
+use crate::patch::cloud::OrientedPatch;
 use crate::reconstruction::colour_model::ColourModelError;
 use crate::reconstruction::inconsistent_colour::direction_term::{
     direction_to_camera, in_patch_frame,
@@ -135,6 +136,64 @@ pub fn view_direction_term_size_stops(coefficients: [f32; 3]) -> f32 {
     Vector3::from(coefficients.map(f64::from)).norm() as f32
 }
 
+/// What the view-direction term `coefficients` says of the direction
+/// `direction`, given along the same patch frame's `u`, `v` and normal:
+/// `b · d`, in stops.
+pub fn view_direction_term_stops(coefficients: [f32; 3], direction: [f64; 3]) -> f64 {
+    Vector3::from(coefficients.map(f64::from)).dot(&Vector3::from(direction))
+}
+
+/// The unit direction image `image` of `image_set` sees `patch` from, along
+/// the patch's `u`, `v` and normal: from the centre of the patch slid onto
+/// the image's keypoint `keypoint`
+/// ([`OrientedPatch::seen_at_keypoint`]), where it has one, to the camera
+/// centre. It is the direction the colour model fits and applies a
+/// view-direction term by.
+///
+/// `camera` is the image's own intrinsics
+/// ([`ImageSet::image_intrinsics`]). `None` where the image is not posed or
+/// `image_set` does not hold it, and for a patch at infinity, which every
+/// image sees from one direction and which has no term.
+///
+/// ```
+/// use sfmtool_core::reconstruction::{
+///     view_direction_in_patch_frame, view_direction_term_stops, EditedReconstruction,
+/// };
+///
+/// # fn read(recon: &EditedReconstruction, index: u32, image: usize) {
+/// let image_set = &recon.base.image_set;
+/// let view = recon.point(index).expect("a live point");
+/// // The brightness the point's term predicts from the centre of the patch
+/// // to the image's camera, in stops.
+/// let stops = view.view_direction_term().and_then(|term| {
+///     let camera = image_set.image_intrinsics(image);
+///     let direction =
+///         view_direction_in_patch_frame(image_set, &camera, &view.patch_frame()?, image, None)?;
+///     Some(view_direction_term_stops(term, direction))
+/// });
+/// # let _ = stops;
+/// # }
+/// ```
+pub fn view_direction_in_patch_frame(
+    image_set: &ImageSet,
+    camera: &CameraIntrinsics,
+    patch: &OrientedPatch,
+    image: usize,
+    keypoint: Option<[f64; 2]>,
+) -> Option<[f64; 3]> {
+    if patch.w == 0.0 {
+        return None;
+    }
+    let image = image_set.images.get(image).filter(|i| i.is_posed())?;
+    let cam_from_world = RigidTransform::new(
+        RotQuaternion::from_nalgebra(image.quaternion_wxyz),
+        image.translation_xyz,
+    );
+    let seen = patch.seen_at_keypoint(camera, &cam_from_world, keypoint);
+    let direction = direction_to_camera(patch, seen.center.coords, &cam_from_world);
+    Some(in_patch_frame(patch, &direction))
+}
+
 /// What a point's view-direction term says of one of its views.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewDirectionTermValue {
@@ -150,12 +209,8 @@ pub struct ViewDirectionTermValue {
 /// their stored order, or `None` where the point has no term, is at infinity
 /// or has no patch frame.
 ///
-/// An observation's direction is the one the colour model fits and applies
-/// the term by: from the centre of the patch slid onto the observation's
-/// keypoint
-/// ([`OrientedPatch::seen_at_keypoint`](crate::patch::cloud::OrientedPatch::seen_at_keypoint)),
-/// where it has one, to the camera centre, along the patch's `u`, `v` and
-/// normal. An entry is `None` for an observation of an image that is not
+/// An observation's direction is [`view_direction_in_patch_frame`]'s, at its
+/// stored keypoint. An entry is `None` for an observation of an image that is not
 /// posed or that `image_set` does not hold.
 ///
 /// `intrinsics` is `image_set`'s
@@ -182,20 +237,15 @@ pub fn view_direction_term_values(
     intrinsics: &[Cow<'_, CameraIntrinsics>],
     view: &PointView<'_>,
 ) -> Option<Vec<Option<ViewDirectionTermValue>>> {
-    let term = Vector3::from(view.view_direction_term()?.map(f64::from));
+    let term = view.view_direction_term()?;
     let patch = view.patch_frame().filter(|patch| patch.w != 0.0)?;
     let records = image_set.colour_model().model().images();
     let value = |k: usize, i: usize| {
-        let image = image_set.images.get(i).filter(|image| image.is_posed())?;
-        let cam_from_world = RigidTransform::new(
-            RotQuaternion::from_nalgebra(image.quaternion_wxyz),
-            image.translation_xyz,
-        );
         let keypoint = view.keypoint_xy(k).map(|xy| xy.map(f64::from));
-        let seen = patch.seen_at_keypoint(intrinsics.get(i)?, &cam_from_world, keypoint);
-        let direction = direction_to_camera(&patch, seen.center.coords, &cam_from_world);
+        let direction =
+            view_direction_in_patch_frame(image_set, intrinsics.get(i)?, &patch, i, keypoint)?;
         Some(ViewDirectionTermValue {
-            stops: term.dot(&Vector3::from(in_patch_frame(&patch, &direction))),
+            stops: view_direction_term_stops(term, direction),
             image_calibrated: records.get(i).is_some_and(|record| record.calibrated),
         })
     };
@@ -212,6 +262,17 @@ pub fn view_direction_term_values(
 pub fn view_direction_term_range_stops(values: &[Option<ViewDirectionTermValue>]) -> Option<f32> {
     let (lo, hi) = calibrated_extremes(values);
     (lo <= hi).then_some((hi - lo) as f32)
+}
+
+/// The mean over the views of a view-direction term, in stops: that of its
+/// `values` over the observations of calibrated images, or `None` with no
+/// such observation.
+pub fn view_direction_term_mean_stops(values: &[Option<ViewDirectionTermValue>]) -> Option<f64> {
+    let calibrated = (values.iter().flatten()).filter(|value| value.image_calibrated);
+    let (sum, count) = calibrated.fold((0.0, 0_usize), |(sum, count), value| {
+        (sum + value.stops, count + 1)
+    });
+    (count > 0).then(|| sum / count as f64)
 }
 
 /// The smallest and the largest of `values` over the observations of

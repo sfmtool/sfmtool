@@ -1181,6 +1181,9 @@ Two of the functions below describe a term to a person, and the
 [track table](../analysis/track-table.md#the-columns) has a column for each; a
 third gives what the 3D view draws a patch from another direction by
 ([gui/patch-rendering.md § View Direction](../../gui/patch-rendering.md#view-direction)).
+The rest serve Track View, which draws a point's term as a picture and its tiles
+through it
+([gui/track-view.md § View Direction](../../gui/track-view.md#view-direction)).
 No other operation reads the terms.
 
 The file holds the terms in the colour model's section. In memory they are
@@ -1216,6 +1219,14 @@ described by:
 ```rust
 pub fn view_direction_term_size_stops(coefficients: [f32; 3]) -> f32;
 
+/// `d_j` along the patch's `u`, `v` and normal.
+pub fn view_direction_in_patch_frame(
+    image_set: &ImageSet, camera: &CameraIntrinsics, patch: &OrientedPatch,
+    image: usize, keypoint: Option<[f64; 2]>,
+) -> Option<[f64; 3]>;
+/// `b · d`.
+pub fn view_direction_term_stops(coefficients: [f32; 3], direction: [f64; 3]) -> f64;
+
 pub struct ViewDirectionTermValue { pub stops: f64, pub image_calibrated: bool }
 /// One entry per observation of the point, in their stored order.
 pub fn view_direction_term_values(
@@ -1224,6 +1235,9 @@ pub fn view_direction_term_values(
 pub fn view_direction_term_range_stops(
     values: &[Option<ViewDirectionTermValue>],
 ) -> Option<f32>;
+pub fn view_direction_term_mean_stops(
+    values: &[Option<ViewDirectionTermValue>],
+) -> Option<f64>;
 
 pub struct ViewDirectionTermBounds {
     pub reference_stops: f32, pub lowest_stops: f32, pub highest_stops: f32,
@@ -1246,6 +1260,8 @@ let range = view_direction_term_values(image_set, &intrinsics, &view)
 - **The range over the views** is the largest less the smallest `b · d_j` over
   the point's views `j`. A term can be large along a direction no photograph
   was taken from, and the range says how much of it the photographs show.
+- **The mean over the views** is that of `b · d_j` over the views the range is
+  taken over, `None` where there is none.
 - **The bounds** are what drawing the patch as seen from another direction
   needs: the value at the reference observation, whose brightness the stored
   bitmap holds, and the smallest and largest value over the views the range is
@@ -1260,7 +1276,9 @@ taken. `d_j` is the direction a calibration fits the term by
 ([The view-direction terms in the fit](#the-view-direction-terms-in-the-fit)), from one
 function, `direction_to_camera`: from the centre of the patch slid onto the
 observation's stored keypoint to the camera centre. An observation with no
-keypoint is read at the patch centre.
+keypoint is read at the patch centre. `view_direction_in_patch_frame` gives it
+for a patch and a keypoint that are not a stored point's, as an edited track's
+are, with no term needed, and `view_direction_term_values` calls it.
 
 - **A view of an image that is not calibrated** has a value, since its
   direction is known, with `image_calibrated` false, and the range leaves it

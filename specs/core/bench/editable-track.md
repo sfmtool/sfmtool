@@ -977,6 +977,12 @@ impl CommitReport {
     pub fn absorbed(&self) -> &[u32];
     pub fn label(&self, node: &str) -> String;
 }
+
+// The view-direction term the committed point would have, with no commit made.
+pub fn committed_view_direction_term(
+    edited: &EditedReconstruction,
+    track: &EditableTrack,
+) -> Option<[f32; 3]>;
 ```
 
 ### Why it is shaped this way
@@ -3692,6 +3698,16 @@ is always free; the refit replaces the constraint with the point's own. The
 refit writes the record into the base's columns rather than through the
 overlay, and brings a readings column into a reconstruction that has none as a
 commit does ([refit-points.md](refit-points.md) § "Writing the answers").
+
+**The committed point's view-direction term** is the replaced point's, carried
+into the frame the record states by the rule every edit follows
+([../reconstruction/colour-model.md](../reconstruction/colour-model.md#the-view-direction-terms)):
+none where the patch changed size, where the track absorbs another point, since a
+merge is no one point's patch, or where the point is new.
+`committed_view_direction_term` gives it for a track that is still being edited,
+with no commit made and whether or not one would be refused, from the same
+origin, absorbed points and frame `commit` uses. Track View's picture of the term
+is drawn from it.
 
 - **With no origin that resolves**, `EditedReconstruction::add_point`.
   `replaced` is `None` and the map is a `Created` naming the index it took.
