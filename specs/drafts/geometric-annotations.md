@@ -1,20 +1,22 @@
 # Geometric annotations: edges drawn in the photographs
 
-**Status:** Draft. Steps 1 and 2 of the [step plan](#step-plan) are built:
+**Status:** Draft. Steps 1 to 3 of the [step plan](#step-plan) are built:
 the `.sfmr` file has the `annotations/edge/` section, a reconstruction in
 memory holds it, and every command that changes the images or rewrites a
 reconstruction keeps the stored edges valid or says what it dropped
 (step 1); Python reads the section from a reconstruction, `sfm inspect`
-counts the edges, and `sfm merge` merges its inputs' edges (step 2). Their
-text is in
+counts the edges, and `sfm merge` merges its inputs' edges (step 2); and an
+edge is an item of core's bench, made, edited and committed from Rust and
+Python (step 3). Their text is in
 [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
-[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md)
+[core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
+[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)
 and
-[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations);
+[core/bench/editable-annotation.md](../core/bench/editable-annotation.md);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
-each point this draft left open. Nothing else here is built: no edge can be
-made or edited but by writing the columns, nothing draws one, and nothing
-reads a vertex as a 3D position.
+each point this draft left open. Nothing else here is built: SfM Explorer
+puts no edge on its bench and has no tool for one, nothing draws one, and
+nothing reads a vertex as a 3D position.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -84,10 +86,11 @@ rule's candidates the vertex takes. The file still stores no 3D position.
 
 It added a section to
 [formats/sfmr-file-format.md](../formats/sfmr-file-format.md#12-annotations-optional-version-21)
-(step 1), and would add a third kind
-of item to the bench
+(step 1) and a third kind of item to core's bench
 ([core/bench/bench.md](../core/bench/bench.md),
-[gui/bench.md](../gui/bench.md)), and it follows the editable measurement
+[core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
+step 3), and would add it to the viewer's bench
+([gui/bench.md](../gui/bench.md)), and it follows the editable measurement
 ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md))
 and Measurement View ([gui/measurement-view.md](../gui/measurement-view.md))
 throughout. It would also change the rule that reads a measurement
@@ -1117,6 +1120,13 @@ neighbors or similar" (§ 2), and the sentence on showing the tangents and
 the flagged sides, quoted under "The tangents and the flagged sides in the
 3D view" below, that is what is decided
 of the viewer's part. The rest of this section is the draft's proposal.
+
+*The core part below was built in step 3*, as
+[core/bench/editable-annotation.md](../core/bench/editable-annotation.md)
+describes it; that spec is the text to read for what the code does, and the
+step's entry under § "[The steps](#the-steps)" lists what it took for each
+open point. What follows is kept for the reasons and for the choices still
+open to change.
 
 **In core**, an editable annotation beside the editable track and the
 editable measurement, holding only what the file stores: an origin (a kind
@@ -2786,6 +2796,98 @@ can carry the edges.
    later vertex's flags carry into another image, and whether an edge can
    be reversed; question 3, for the commit's preconditions; and the names
    of the item and its steps (question 1).
+
+   *Built.* The item, its steps, the offered tangent, the commit and the
+   direct delete are in
+   [`bench/annotation.rs`](../../crates/sfmtool-core/src/bench/annotation.rs),
+   bound in `sfmtool.bench`; their text is
+   [core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
+   with the item's place on the bench in
+   [core/bench/bench.md](../core/bench/bench.md) and the annotations a
+   reconstruction value holds of its own in
+   [core/reconstruction/edited-reconstruction.md § "Annotations of the value's own"](../core/reconstruction/edited-reconstruction.md#annotations-of-the-values-own).
+   The viewer changed only so that it still compiles: it puts no annotation
+   on its bench. For each point the step waited on, it took this draft's
+   proposal where the draft has one, and where it has none it did what the
+   editable measurement does in the same place. Each stays the maintainer's
+   to change:
+
+   - *Shared code with the editable measurement* (question 7). The draft
+     names two options and proposes neither. Built: the annotation copies
+     the measurement's shape in code of its own and shares the label rule
+     and the bench, so the measurement's types and refusals are unchanged.
+     This step's choice.
+   - *The default label* (question 7). The draft proposes none. Built, as
+     the measurement's `measurement N`: `edge N`, the smallest `N` from 1
+     that no stored edge and no annotation item on the bench holds.
+   - *Which approximation is offered within a run of vertices* (question
+     7): the bisector `(a + b) / |a + b|`, the first of the two forms § 6
+     gives and the maintainer's "probably the bisector". The tangent of the
+     circle through the three vertices is not offered.
+   - *Whether an offer follows the neighbours* (question 7). The draft
+     leaves it open and says what following would need. Built: it does not.
+     The item holds only what the file stores, so it does not record which
+     tangents were entered, and no step changes one vertex's tangent because
+     another vertex changed. The offer is a function a caller calls again.
+     This is the smaller surface, and it leaves the other answer open.
+   - *Whether a later vertex's flags carry into another image* (question
+     7): the draft's proposal. A vertex added with no flags given takes
+     those of the vertex before it, in whichever image that one is, and a
+     vertex moved to another image keeps its flags.
+   - *Whether an edge can be reversed* (question 7): the draft's step is
+     built, `reverse_edge`, with the order reversed, the tangents negated
+     and the flags exchanged. Whether the viewer offers it is for steps 4
+     and 5.
+   - *The commit's preconditions* (question 3): what step 1 built for a
+     stored edge. A commit needs at least two vertices, takes two
+     neighbouring vertices at one pixel, and says nothing on whether a
+     polyline is closed. An item on the bench may have one vertex, as a new
+     edge does.
+   - *The names* (question 1). The draft names none of these. Built on the
+     measurement's names, *annotation* where the section's word goes and
+     *edge* where the kind's does: `AnnotationKind`, `EditableAnnotation`,
+     `EditableAnnotationBody`, `EditableEdge`, `EditableEdgeVertex`,
+     `EdgeSides`, `AnnotationOrigin`; `put_annotation`, `start_edge`,
+     `default_edge_label`, `set_annotation_label`, `add_edge_vertex`,
+     `set_edge_vertex`, `set_edge_vertex_tangent`, `set_edge_vertex_sides`,
+     `set_edge_sides`, `reverse_edge`, `remove_edge_vertex`,
+     `offer_edge_vertex_tangent`, `commit_annotation`,
+     `commit_annotation_preconditions`, `delete_annotation`; and
+     `EditedReconstruction::annotations` and `with_annotations`. The bench's
+     kind of item is `annotation`, and its labels are `edge #2` and `edge
+     from IMG_0042@142,198`.
+
+   Not proposed by the draft, and this step's own choices:
+
+   - *Where a vertex is added.* § 6 says "at the end, or between two
+     vertices", so no step adds one before the first; reversing, adding at
+     the end and reversing again does.
+   - *The only vertex of an edge is not removed*, since every add places a
+     vertex after another one and an item with none could take none.
+   - *A move within the vertex's image may give a tangent too*, which is
+     then set with the place. § 6 says only that such a move leaves the
+     tangent as it is, which it does when none is given.
+   - *How the item holds a tangent*: as the `float32` unit vector the file
+     will hold, where a pixel stays `float64` until the commit, as a
+     measurement endpoint's does.
+   - *Where the polyline doubles back.* § 6 says the function offers no
+     bisector where `a + b` is "zero or close to it" and gives no figure.
+     Built: no bisector where the two segments turn by more than 150°, the
+     figure this draft suggests for the postponed check "with nothing
+     measured behind it". The edge is refused nowhere for it.
+   - *A neighbour that is "passed over".* Built: on each side the search
+     goes on past a vertex at the vertex's own pixel, as the `float32` the
+     file holds, to the next vertex in the same image, and ends at a vertex
+     of another image.
+   - *An image deleted under an item*: a vertex in it is removed and the
+     item is discarded when it has none left, as § 7 has it for an item, with
+     no other image looked for; the switch is step 10. A reorder gives each
+     vertex its image's new index.
+   - *The commit also runs the format's own check* on the rows it would
+     write, so a value it returns is never one a save refuses.
+   - *Python.* The direct delete has no binding, as the measurement's has
+     none; an item's vertices read as `(image, (x, y), (tx, ty), (left,
+     right))`, and the offer as a dict.
 4. **The edge on the viewer's bench, with its MCP tools.** The Scene tree's
    group of stored annotations and of annotation items, the selection, the
    item in the node's history with its row map, the viewer's image delete

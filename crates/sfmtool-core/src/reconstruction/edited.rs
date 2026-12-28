@@ -21,8 +21,8 @@ use xxhash_rust::xxh3::Xxh3;
 
 use sfmtool_archive_io::format_hash;
 use sfmtool_sfmr_format::{
-    ContentHash, MeasurementsData, PatchSurfaceStatus, SfmrError, NO_REFERENCE_IMAGE,
-    NO_REFERENCE_OBSERVATION, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD,
+    AnnotationsData, ContentHash, MeasurementsData, PatchSurfaceStatus, SfmrError,
+    NO_REFERENCE_IMAGE, NO_REFERENCE_OBSERVATION, POINT_CONSTRAINT_FREE, POINT_CONSTRAINT_HELD,
     POINT_CONSTRAINT_RANGED,
 };
 
@@ -645,16 +645,18 @@ fn halfvec_row(arr: &Option<Array2<f32>>, i: usize) -> Option<[f32; 3]> {
 /// never reused, and an addition takes the next index at or after the base's
 /// point count. [`Self::materialize`] is the one operation that renumbers.
 ///
-/// The one thing besides points an overlay holds is the measurements
-/// ([`Self::with_measurements`]): a version whose measurements differ from its
-/// base's carries its own, so a measurement edit shares the whole base rather
-/// than copying the point columns into a new one.
+/// The two things besides points an overlay holds are the measurements
+/// ([`Self::with_measurements`]) and the annotations
+/// ([`Self::with_annotations`]): a version whose measurements or annotations
+/// differ from its base's carries its own, so an edit of either shares the
+/// whole base rather than copying the point columns into a new one.
 ///
 /// Equality is over the base's *contents* and the edits, so two values built
 /// from equal bases with equal edits are equal even when the bases are separate
-/// allocations. It compares the point side and the measurements, which is what
-/// an overlay edit can change, and it reads two `NaN` constraint distances as
-/// agreeing, since both say the point is at no distance from anything.
+/// allocations. It compares the point side, the measurements and the
+/// annotations, which is what an overlay edit can change, and it reads two
+/// `NaN` constraint distances as agreeing, since both say the point is at no
+/// distance from anything.
 pub struct EditedReconstruction {
     /// What was loaded, or the last materialisation. Shared by every version in
     /// a run of point edits.
@@ -676,6 +678,10 @@ pub struct EditedReconstruction {
     /// where it holds the base's own. Read them through
     /// [`Self::measurements`]; set them with [`Self::with_measurements`].
     measurements: Option<Arc<MeasurementsData>>,
+    /// The annotations this version holds in place of the base's, or `None`
+    /// where it holds the base's own. Read them through
+    /// [`Self::annotations`]; set them with [`Self::with_annotations`].
+    annotations: Option<Arc<AnnotationsData>>,
     /// The base's content hashes, computed on first request. Not part of the
     /// value: two equal values agree on it whether or not either has asked.
     base_hash: OnceLock<ContentHash>,
@@ -747,6 +753,7 @@ impl Clone for EditedReconstruction {
             added: self.added.clone(),
             replaces: self.replaces.clone(),
             measurements: self.measurements.clone(),
+            annotations: self.annotations.clone(),
             base_hash: self.base_hash.clone(),
             base_measures: Arc::clone(&self.base_measures),
         }
@@ -760,6 +767,7 @@ impl std::fmt::Debug for EditedReconstruction {
             .field("deleted", &self.deleted_points.len())
             .field("added", &self.added.point_count())
             .field("own_measurements", &self.measurements.is_some())
+            .field("own_annotations", &self.annotations.is_some())
             .finish()
     }
 }
@@ -772,6 +780,7 @@ impl PartialEq for EditedReconstruction {
             && self.replaces == other.replaces
             && point_sets_equal(&self.added, &other.added)
             && self.measurements() == other.measurements()
+            && self.annotations() == other.annotations()
             && (Arc::ptr_eq(&self.base, &other.base)
                 || point_sets_equal(&self.base.point_set, &other.base.point_set))
     }
@@ -862,6 +871,7 @@ impl EditedReconstruction {
             added,
             replaces: Vec::new(),
             measurements: None,
+            annotations: None,
             base_hash: OnceLock::new(),
             base_measures: Arc::default(),
         }
@@ -894,8 +904,34 @@ impl EditedReconstruction {
         next
     }
 
+    /// The annotations this version holds: its own where an edit set them
+    /// ([`Self::with_annotations`]), and otherwise the base's.
+    pub fn annotations(&self) -> &AnnotationsData {
+        self.annotations
+            .as_deref()
+            .unwrap_or(&self.base.image_set.annotations)
+    }
+
+    /// This version with `annotations` in place of the ones it holds, and
+    /// nothing else changed.
+    ///
+    /// The result shares the base (the same [`Arc`]) and carries the point
+    /// overlay and the measurements across as they are, since an annotation
+    /// names images and pixels and no point index. [`Self::materialize`]
+    /// writes them into the plain value, which is how they reach a save.
+    ///
+    /// They are not checked against the image set here: the caller builds
+    /// them from rows it has checked, as
+    /// [`commit_annotation`](crate::bench::commit_annotation) does.
+    pub fn with_annotations(&self, annotations: AnnotationsData) -> Self {
+        let mut next = self.clone();
+        next.annotations = Some(Arc::new(annotations));
+        next
+    }
+
     /// Whether this version differs from its base: a point deleted, added or
-    /// replaced, or measurements of its own ([`Self::with_measurements`]).
+    /// replaced, or measurements or annotations of its own
+    /// ([`Self::with_measurements`], [`Self::with_annotations`]).
     ///
     /// A value for which this is false is exactly its base, so a caller that
     /// wants the plain reconstruction can read the base instead of
@@ -904,6 +940,7 @@ impl EditedReconstruction {
         !self.deleted_points.is_empty()
             || !self.added.points.is_empty()
             || self.measurements.is_some()
+            || self.annotations.is_some()
     }
 
     /// The base's reprojection noise level, in px: its
@@ -2073,12 +2110,7 @@ impl EditedReconstruction {
         metadata.camera_count = self.base.camera_count() as u32;
         metadata.infinity_point_count = point_set.infinity_point_count as u32;
         self.measurements().set_metadata_counts(&mut metadata);
-        // The annotations are the base's: no overlay edit changes an image
-        // or an edge, so the image set below carries them as they are.
-        self.base
-            .image_set
-            .annotations
-            .set_metadata_counts(&mut metadata);
+        self.annotations().set_metadata_counts(&mut metadata);
 
         let recon = SfmrReconstruction {
             workspace_dir: self.base.workspace_dir.clone(),
@@ -2096,6 +2128,7 @@ impl EditedReconstruction {
                 thumbnails_y_x_rgb: self.base.image_set.thumbnails_y_x_rgb.clone(),
                 image_to_gray: self.base.image_set.image_to_gray.clone(),
                 measurements: self.measurements().clone(),
+                annotations: self.annotations().clone(),
                 ..self.base.image_set.clone()
             },
             point_set,

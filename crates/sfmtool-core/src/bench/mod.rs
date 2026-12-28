@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The bench: a place beside a reconstruction where things are put to be worked
-//! on, and the two kinds of thing put there, the [`EditableTrack`] and the
-//! [`EditableMeasurement`].
+//! on, and the three kinds of thing put there, the [`EditableTrack`], the
+//! [`EditableMeasurement`] and the [`EditableAnnotation`].
 //!
 //! `specs/core/bench/bench.md`, `specs/core/bench/editable-track.md`,
-//! `specs/core/bench/editable-measurement.md` and
+//! `specs/core/bench/editable-measurement.md`,
+//! `specs/core/bench/editable-annotation.md` and
 //! `specs/core/bench/patch-file.md` are the design. A [`Bench`] is an
 //! ordered list of labelled items and nothing else; which item a caller works
 //! on is the caller's to hold. An item is not part of the reconstruction, so
-//! nothing here writes one except [`commit`](commit::commit) for a track and
-//! [`commit_measurement`] for a measurement, which are the steps that do.
+//! nothing here writes one except [`commit`](commit::commit) for a track,
+//! [`commit_measurement`] for a measurement and [`commit_annotation`] for an
+//! annotation, which are the steps that do.
 //!
 //! Everything in this module is a plain value or a pure function over one. No
 //! step takes `&mut`: each returns the next value and a report, so a caller
@@ -61,6 +63,7 @@
 //! overlap little, measures a new patch between each pair from the
 //! photographs, and appends the ones it accepts.
 
+pub mod annotation;
 pub mod classify;
 pub mod cluster_patches;
 pub mod commit;
@@ -91,6 +94,16 @@ mod tests;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+pub use annotation::{
+    add_edge_vertex, annotation_title, commit_annotation, commit_annotation_preconditions,
+    default_edge_label, delete_annotation, offer_edge_vertex_tangent, put_annotation,
+    remove_edge_vertex, reverse_edge, set_annotation_label, set_edge_sides, set_edge_vertex,
+    set_edge_vertex_sides, set_edge_vertex_tangent, start_edge, AnnotationCommit,
+    AnnotationCommitRefusal, AnnotationKind, AnnotationLabelRefusal, AnnotationOrigin, EdgeSides,
+    EdgeStepRefusal, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
+    EditableAnnotationBody, EditableEdge, EditableEdgeVertex, NoSuchAnnotation,
+    EDGE_DOUBLE_BACK_TURN_DEG,
+};
 pub use classify::{classify_track_rays, ClassificationReason, TrackClassification, TrackRays};
 pub(crate) use cluster_patches::make_and_write_cluster_patches;
 pub use cluster_patches::{
@@ -218,6 +231,8 @@ pub enum BenchItem {
     Track(Arc<EditableTrack>),
     /// A measurement being worked on.
     Measurement(Arc<EditableMeasurement>),
+    /// An annotation being worked on.
+    Annotation(Arc<EditableAnnotation>),
 }
 
 /// Which kind of item something is, without its value.
@@ -230,6 +245,8 @@ pub enum ItemKind {
     Track,
     /// [`BenchItem::Measurement`].
     Measurement,
+    /// [`BenchItem::Annotation`].
+    Annotation,
 }
 
 impl std::fmt::Display for ItemKind {
@@ -237,6 +254,7 @@ impl std::fmt::Display for ItemKind {
         match self {
             ItemKind::Track => write!(f, "track"),
             ItemKind::Measurement => write!(f, "measurement"),
+            ItemKind::Annotation => write!(f, "annotation"),
         }
     }
 }
@@ -247,6 +265,7 @@ impl BenchItem {
         match self {
             BenchItem::Track(_) => ItemKind::Track,
             BenchItem::Measurement(_) => ItemKind::Measurement,
+            BenchItem::Annotation(_) => ItemKind::Annotation,
         }
     }
 
@@ -254,7 +273,7 @@ impl BenchItem {
     pub fn as_track(&self) -> Option<&Arc<EditableTrack>> {
         match self {
             BenchItem::Track(track) => Some(track),
-            BenchItem::Measurement(_) => None,
+            BenchItem::Measurement(_) | BenchItem::Annotation(_) => None,
         }
     }
 
@@ -262,7 +281,15 @@ impl BenchItem {
     pub fn as_measurement(&self) -> Option<&Arc<EditableMeasurement>> {
         match self {
             BenchItem::Measurement(measurement) => Some(measurement),
-            BenchItem::Track(_) => None,
+            BenchItem::Track(_) | BenchItem::Annotation(_) => None,
+        }
+    }
+
+    /// The annotation, when this item is one.
+    pub fn as_annotation(&self) -> Option<&Arc<EditableAnnotation>> {
+        match self {
+            BenchItem::Annotation(annotation) => Some(annotation),
+            BenchItem::Track(_) | BenchItem::Measurement(_) => None,
         }
     }
 
@@ -272,6 +299,7 @@ impl BenchItem {
         match (self, other) {
             (BenchItem::Track(a), BenchItem::Track(b)) => Arc::ptr_eq(a, b),
             (BenchItem::Measurement(a), BenchItem::Measurement(b)) => Arc::ptr_eq(a, b),
+            (BenchItem::Annotation(a), BenchItem::Annotation(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -479,6 +507,12 @@ impl Bench {
         self.get(label)?.as_measurement()
     }
 
+    /// The annotation called `label`, or `None` when nothing is or the item
+    /// is of another kind.
+    pub fn annotation(&self, label: &str) -> Option<&Arc<EditableAnnotation>> {
+        self.get(label)?.as_annotation()
+    }
+
     /// The ID of the item called `label`, or `None` when nothing is.
     pub fn id(&self, label: &str) -> Option<ItemId> {
         self.position(label).map(|i| self.entries[i].id)
@@ -589,6 +623,11 @@ impl Bench {
     /// discarded**. One with no endpoint placed to begin with, or none at or
     /// past `image`, keeps the same `Arc`.
     ///
+    /// Each annotation is put through [`EditableAnnotation::delete_image`]: a
+    /// vertex in `image` is removed and one in a later image moves down by
+    /// one, and **an annotation left with no vertex is discarded**. One with
+    /// no vertex at or past `image` keeps the same `Arc`.
+    ///
     /// The report says what changed, so a caller can follow its own indexes
     /// into the observation lists and say in a sentence what the delete did
     /// to the bench.
@@ -616,6 +655,24 @@ impl Bench {
                     });
                     continue;
                 }
+                BenchItem::Annotation(annotation) => {
+                    let Some((annotation, removed)) = annotation.delete_image(image) else {
+                        next.entries.push(entry.clone());
+                        continue;
+                    };
+                    report.vertices_dropped += removed;
+                    if annotation.vertex_count() == 0 {
+                        report.discarded.push(entry.label.clone());
+                        continue;
+                    }
+                    report.moved_annotations.push(entry.id);
+                    next.entries.push(BenchEntry {
+                        id: entry.id,
+                        label: entry.label.clone(),
+                        item: BenchItem::Annotation(Arc::new(annotation)),
+                    });
+                    continue;
+                }
             };
             let Some((track, map)) = track.delete_image(image) else {
                 next.entries.push(entry.clone());
@@ -640,9 +697,11 @@ impl Bench {
     /// another order, `new_indexes[i]` being the index image `i` takes, as
     /// [`crate::reconstruction::sort_images::sort_images_by_name`] reports it.
     ///
-    /// Each track is put through [`EditableTrack::renumber_images`] and each
-    /// measurement through [`EditableMeasurement::renumber_images`], so every
-    /// observation and endpoint still names the photograph it was sighted in.
+    /// Each track is put through [`EditableTrack::renumber_images`], each
+    /// measurement through [`EditableMeasurement::renumber_images`] and each
+    /// annotation through [`EditableAnnotation::renumber_images`], so every
+    /// observation, endpoint and vertex still names the photograph it was
+    /// placed in.
     /// Nothing is dropped and no observation changes its place in its list,
     /// so an index into an item's observations means what it meant. An item
     /// that names no image whose index changes keeps the same `Arc`.
@@ -661,6 +720,9 @@ impl Bench {
                     BenchItem::Measurement(measurement) => measurement
                         .renumber_images(new_indexes)
                         .map(|measurement| BenchItem::Measurement(Arc::new(measurement))),
+                    BenchItem::Annotation(annotation) => annotation
+                        .renumber_images(new_indexes)
+                        .map(|annotation| BenchItem::Annotation(Arc::new(annotation))),
                 };
                 match item {
                     Some(item) => {
@@ -695,8 +757,14 @@ pub struct ImageDeletion {
     /// How many measurement endpoints were in the deleted image, over the
     /// measurements kept and the measurements discarded.
     pub endpoints_cleared: usize,
-    /// The labels of the items discarded because every observation or
-    /// endpoint they had was in the deleted image, in bench order.
+    /// Each annotation still on the bench whose vertices changed: one was
+    /// removed, or moved down with its image.
+    pub moved_annotations: Vec<ItemId>,
+    /// How many annotation vertices were in the deleted image, over the
+    /// annotations kept and the annotations discarded.
+    pub vertices_dropped: usize,
+    /// The labels of the items discarded because every observation, endpoint
+    /// or vertex they had was in the deleted image, in bench order.
     pub discarded: Vec<String>,
 }
 
@@ -705,6 +773,7 @@ impl ImageDeletion {
     pub fn changed(&self) -> bool {
         !self.renumbered.is_empty()
             || !self.moved_measurements.is_empty()
+            || !self.moved_annotations.is_empty()
             || !self.discarded.is_empty()
     }
 

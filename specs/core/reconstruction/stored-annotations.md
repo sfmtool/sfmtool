@@ -93,7 +93,8 @@ refused when it is saved, with an error and no file.
 |-----------|-----------|
 | Load and save (`from_sfmr_data`, `to_sfmr_data`, `save`, and so `sfm ws upgrade`) | Carried as they are, with `annotation_edge_count` in the metadata set from them |
 | `apply_se3_transform`, a point filter, a bundle adjustment, a change of camera model, and any other edit of poses, cameras or points | Carried as they are: none of them moves a pixel of an image |
-| `EditedReconstruction::materialize` | The base's: an overlay holds no edit of an edge |
+| `EditedReconstruction::materialize` | The value's: its own where an edit set them (`with_annotations`), and otherwise the base's ([edited-reconstruction.md](edited-reconstruction.md#annotations-of-the-values-own)) |
+| `commit_annotation`, `delete_annotation` | One row replaced, appended or removed, the others as they are, in a value that shares its base ([../bench/editable-annotation.md](../bench/editable-annotation.md)) |
 | `add_images` | Carried as they are: the existing images keep their indexes |
 | `subset_by_image_indices` | Each vertex in a kept image takes its image's new index; a vertex in a dropped image is dropped; an edge left with fewer than two vertices is dropped whole |
 | `sort_images_by_name` | Each vertex takes its image's new index, through the subset; nothing is dropped |
@@ -225,8 +226,11 @@ with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
 
 ## Non-goals
 
-Nothing makes or edits an edge but a caller that builds the columns, nothing
-draws one, and no reader gives a vertex a 3D position. A vertex in a dropped
+Outside the bench
+([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
+makes or edits an edge but a caller that builds the columns: SfM Explorer
+puts none on its bench and lists and draws none. No reader gives a vertex a
+3D position. A vertex in a dropped
 image is not looked for in another image, `sfm merge` joins no two edges
 that differ in any vertex, and no command maps an edge through a change of
 its images. Each of these is proposed in

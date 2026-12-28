@@ -915,6 +915,14 @@ fn bench_bytes(bench: &Bench, previous: Option<&Bench>) -> u64 {
                     + std::mem::size_of::<sfmtool_core::bench::EditableMeasurement>()
                     + measurement.label.len()) as u64
             }
+            // An annotation is its vertices and a label.
+            BenchItem::Annotation(annotation) => {
+                (entry.label.len()
+                    + std::mem::size_of::<sfmtool_core::bench::EditableAnnotation>()
+                    + annotation.vertex_count()
+                        * std::mem::size_of::<sfmtool_core::bench::EditableEdgeVertex>()
+                    + annotation.label.len()) as u64
+            }
         })
         .sum()
 }

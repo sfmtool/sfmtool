@@ -2,7 +2,8 @@
 
 The **bench** is where an item is held and judged before it is committed to
 a reconstruction: a track whose sightings of one point on a surface are still
-being chosen, or a measurement whose endpoints are still being placed.
+being chosen, a measurement whose endpoints are still being placed, or an
+edge drawn in the photographs whose vertices are still being placed.
 Deciding whether two photographs show the same point on a surface takes
 several steps: assembling a set of sightings, measuring each against the rest,
 keeping some and dropping others, comparing the result with another item that
@@ -13,8 +14,8 @@ from it. The bench is a list of labelled **items**, in the order they were put
 there, each with an ID that stays the same when its label changes, and nothing
 on it is part of the reconstruction: a save does not write an item, the point
 count does not include one, and a commit is the one step that writes an item
-into the reconstruction, a track as a point and a measurement as a row. The
-item stays on the bench after its commit.
+into the reconstruction, a track as a point and a measurement or an
+annotation as a row. The item stays on the bench after its commit.
 
 The bench is a value. Putting something on, taking something off and renaming
 an item are each a function from one bench to the next, and every item the operation did not touch is the same shared pointer in
@@ -22,17 +23,21 @@ both. That is what lets a caller keep a run of benches and go back to any of
 them, and it is why the viewer can hold the bench as the second half of a
 version and undo the reconstruction and the bench with one gesture.
 
-There are two kinds of item. The **editable track**
+There are three kinds of item. The **editable track**
 ([editable-track.md](editable-track.md)) is a track taken out of the
-reconstruction, or started from a pixel, and the **editable measurement**
+reconstruction, or started from a pixel, the **editable measurement**
 ([editable-measurement.md](editable-measurement.md)) is a stored measurement
-taken out to have its endpoints worked on. Each kind is a variant of one enum,
-so a kind joins without touching the list, the labels or the steps that work on
-another kind. Each kind has its own commit: `commit` writes a track as a point,
-and `commit_measurement` writes a measurement as a row.
+taken out to have its endpoints worked on, and the **editable annotation**
+([editable-annotation.md](editable-annotation.md)) is a stored edge taken out
+to have its vertices worked on, or a new one. Each kind is a variant of one
+enum, so a kind joins without touching the list, the labels or the steps that
+work on another kind. Each kind has its own commit: `commit` writes a track as
+a point, `commit_measurement` writes a measurement as a row, and
+`commit_annotation` writes an annotation as a row.
 
-Related specs: [editable-track.md](editable-track.md) and
-[editable-measurement.md](editable-measurement.md) (the two kinds of item),
+Related specs: [editable-track.md](editable-track.md),
+[editable-measurement.md](editable-measurement.md) and
+[editable-annotation.md](editable-annotation.md) (the three kinds of item),
 [`../reconstruction/edited-reconstruction.md`](../reconstruction/edited-reconstruction.md)
 (the reconstruction value a commit writes into),
 [`../../gui/bench.md`](../../gui/bench.md) (the viewer's half: the version each
@@ -52,12 +57,14 @@ pub struct Bench { /* … */ }
 pub enum BenchItem {
     Track(Arc<EditableTrack>),
     Measurement(Arc<EditableMeasurement>),
+    Annotation(Arc<EditableAnnotation>),
 }
 
 impl BenchItem {
     pub fn kind(&self) -> ItemKind;
     pub fn as_track(&self) -> Option<&Arc<EditableTrack>>;
     pub fn as_measurement(&self) -> Option<&Arc<EditableMeasurement>>;
+    pub fn as_annotation(&self) -> Option<&Arc<EditableAnnotation>>;
     /// The same `Arc`, which is how a step that did not touch an item leaves it.
     pub fn same_value(&self, other: &BenchItem) -> bool;
 }
@@ -65,8 +72,9 @@ impl BenchItem {
 pub enum ItemKind {
     Track,
     Measurement,
+    Annotation,
 }
-// Display writes `track` or `measurement`.
+// Display writes `track`, `measurement` or `annotation`.
 
 /// Minted by `put` from one counter shared by the whole process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -102,6 +110,7 @@ impl Bench {
     pub fn get(&self, label: &str) -> Option<&BenchItem>;
     pub fn track(&self, label: &str) -> Option<&Arc<EditableTrack>>;
     pub fn measurement(&self, label: &str) -> Option<&Arc<EditableMeasurement>>;
+    pub fn annotation(&self, label: &str) -> Option<&Arc<EditableAnnotation>>;
     pub fn id(&self, label: &str) -> Option<ItemId>;
     pub fn label_of(&self, id: ItemId) -> Option<&str>;
 
@@ -127,8 +136,13 @@ pub struct ImageDeletion {
     /// Measurement endpoints that were in the deleted image, over every
     /// measurement.
     pub endpoints_cleared: usize,
-    /// Items discarded because every observation or endpoint they had was in
-    /// the deleted image.
+    /// Annotations still on the bench whose vertices changed.
+    pub moved_annotations: Vec<ItemId>,
+    /// Annotation vertices that were in the deleted image, over every
+    /// annotation.
+    pub vertices_dropped: usize,
+    /// Items discarded because every observation, endpoint or vertex they had
+    /// was in the deleted image.
     pub discarded: Vec<String>,
 }
 
@@ -215,6 +229,8 @@ uniqueness.
 | A split | the parent's label with `-split` appended | `split` |
 | A stored measurement | its kind and row, `distance #2` | `put_measurement` |
 | A new measurement at a pixel | `distance from ` and the pixel's label, `distance from IMG_0042@142,198` | `start_measurement` |
+| A stored annotation | its kind and row, `edge #2` | `put_annotation` |
+| A new edge at a pixel | `edge from ` and the pixel's label, `edge from IMG_0042@142,198` | `start_edge` |
 
 A collision takes ` (2)`, ` (3)`, the same disambiguation a scene node's label
 takes, so a reader who knows one knows the other. A label is stable until
@@ -263,7 +279,11 @@ and each measurement through `EditableMeasurement::delete_image`
 deleted"), which clears an endpoint in `image` and moves one in a later image
 down by one. **A measurement left with neither endpoint is discarded** for the
 reason a track left with no observation is, and one with no endpoint placed to
-begin with is left alone.
+begin with is left alone. Each annotation goes through
+`EditableAnnotation::delete_image`
+([editable-annotation.md](editable-annotation.md) § "When an image is
+deleted"), which removes a vertex in `image` and moves one in a later image
+down by one, and **an annotation left with no vertex is discarded**.
 
 **A track left with no observations is discarded.** When every observation a
 track had was in the deleted image, nothing it was made of is left in the
@@ -280,12 +300,13 @@ the image or after it, was not taken: it would make a bench item a lock on the
 reconstruction, and a person deleting an image has usually decided that image
 is wrong, which is a decision about the tracks that sighted it too.
 
-Every item the delete does not reach (one whose observations or endpoints are
-all in earlier images) is the same `Arc` in both benches, and every item keeps
+Every item the delete does not reach (one whose observations, endpoints or
+vertices are all in earlier images) is the same `Arc` in both benches, and every item keeps
 its `ItemId`. The report carries, per track it renumbered, where each
 observation went, so a caller holding observation indexes can follow them; how
 many observations were dropped; the measurements whose endpoints changed and
-how many endpoints were cleared; and the labels it discarded. `changed()` is
+how many endpoints were cleared; the annotations whose vertices changed and
+how many vertices were removed; and the labels it discarded. `changed()` is
 false when no item reached the deleted image or any after it.
 
 ## Putting the images in another order
@@ -296,10 +317,13 @@ each image another index and drops none. `Bench::renumber_images(new_indexes)`,
 `new_indexes[i]` being the index image `i` takes, is the bench as it reads
 after it: each track goes through `EditableTrack::renumber_images`
 ([editable-track.md](editable-track.md) § "When the images are put in another
-order") and each measurement through `EditableMeasurement::renumber_images`
+order"), each measurement through `EditableMeasurement::renumber_images`
 ([editable-measurement.md](editable-measurement.md) § "When the images are put
-in another order"), so every observation and endpoint names the photograph it
-was sighted in. Nothing is dropped or discarded, and no observation changes
+in another order") and each annotation through
+`EditableAnnotation::renumber_images`
+([editable-annotation.md](editable-annotation.md) § "When the images are put
+in another order"), so every observation, endpoint and vertex names the
+photograph it was placed in. Nothing is dropped or discarded, and no observation changes
 its place in its item's list, so an index into an item's observations means
 what it meant and there is no map to report. An item that names no image whose
 index changes is the same `Arc`, every item keeps its `ItemId`, and the second
@@ -315,10 +339,12 @@ label it already holds is allowed, because the label it collides with is itself;
 
 `sfmtool.bench.Bench`. Construct one with `Bench()`; read it with
 `len(bench)`, `bench.labels`, `bench.track(label)`, `bench.measurement(label)`,
-`bench.kind(label)` (`"track"`, `"measurement"`, or `None`), `bench.id(label)`
+`bench.annotation(label)`, `bench.kind(label)` (`"track"`, `"measurement"`,
+`"annotation"`, or `None`), `bench.id(label)`
 (the item's ID as an `int`, or `None` when nothing has that label); change it
 with `bench.discard`, `bench.rename` and `bench.replace` (which takes an
-`EditableTrack` or an `EditableMeasurement`), each of which returns the next
+`EditableTrack`, an `EditableMeasurement` or an `EditableAnnotation`), each of
+which returns the next
 bench and leaves the object it was called on as it was. A refusal is a
 `ValueError` carrying the core sentence.
 
@@ -365,6 +391,11 @@ covers the measurement item on the bench: its label and the collision suffix,
 `Bench::measurement` and the item's kind, and `Bench::delete_image` on it (an
 endpoint cleared, one moved down, an item left with none discarded, an item
 the delete does not reach keeping its `Arc`).
+[bench/tests/annotation.rs](../../../crates/sfmtool-core/src/bench/tests/annotation.rs)
+covers the annotation item on the bench: its label and the collision suffix,
+`Bench::annotation` and the item's kind, and `Bench::delete_image` and
+`Bench::renumber_images` on it (a vertex removed, one moved down, an item left
+with none discarded, an item neither reaches keeping its `Arc`).
 [tests/rust_bindings/bench/test_bench_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_rust_bindings.py)
 covers the same through the bindings, `bench.id` (an `int`, kept by a rename,
 `None` for an unknown label), a discard taking off only its item, and the
@@ -373,7 +404,8 @@ on unchanged.
 
 ## Non-goals
 
-- **A third kind of item.** The bench holds tracks and measurements; a pose
+- **A fourth kind of item.** The bench holds tracks, measurements and
+  annotations; a pose
   being re-fitted or a set of images judged together is proposed in
   [`../../drafts/sfm-explorer-track-editing.md`](../../drafts/sfm-explorer-track-editing.md).
 - **A bench across reconstructions.** A bench belongs to one reconstruction, and

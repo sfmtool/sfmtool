@@ -121,7 +121,9 @@ def test_replace_takes_a_measurement_and_with_origin_reseats_it(edited):
     nxt = bench.replace("distance #0", seated)
     assert nxt.measurement("distance #0").origin["index"] == 1
     assert bench.measurement("distance #0").origin["index"] == 0
-    with pytest.raises(ValueError, match="EditableTrack or an EditableMeasurement"):
+    with pytest.raises(
+        ValueError, match="an EditableMeasurement or an EditableAnnotation"
+    ):
         bench.replace("distance #0", 3)
     assert isinstance(item, bench_module.EditableMeasurement)
 

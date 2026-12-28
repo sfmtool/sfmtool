@@ -58,6 +58,7 @@ use crate::reconstruction::edited::{PyEditedReconstruction, PyPointMap};
 use crate::spatial::constellation_query::DEFAULTS as QUERY_DEFAULTS;
 use crate::spatial::kdf::PyLazyKdForest;
 
+mod annotation;
 mod far_field;
 mod fill_surface_gaps;
 mod layers;
@@ -891,8 +892,8 @@ impl PyBench {
         self.inner.id(label).map(|id| id.get())
     }
 
-    /// The track called `label`, or ``None`` when nothing is or the item is a
-    /// measurement.
+    /// The track called `label`, or ``None`` when nothing is or the item is
+    /// of another kind.
     fn track(&self, label: &str) -> Option<PyEditableTrack> {
         self.inner.track(label).map(|t| PyEditableTrack {
             inner: Arc::clone(t),
@@ -900,7 +901,7 @@ impl PyBench {
     }
 
     /// The measurement called `label`, or ``None`` when nothing is or the
-    /// item is a track.
+    /// item is of another kind.
     fn measurement(&self, label: &str) -> Option<measurement::PyEditableMeasurement> {
         self.inner
             .measurement(label)
@@ -909,15 +910,25 @@ impl PyBench {
             })
     }
 
-    /// The kind of the item called `label`, ``"track"`` or
-    /// ``"measurement"``, or ``None`` when nothing is called that.
+    /// The annotation called `label`, or ``None`` when nothing is or the
+    /// item is of another kind.
+    fn annotation(&self, label: &str) -> Option<annotation::PyEditableAnnotation> {
+        self.inner
+            .annotation(label)
+            .map(|a| annotation::PyEditableAnnotation {
+                inner: Arc::clone(a),
+            })
+    }
+
+    /// The kind of the item called `label`, ``"track"``, ``"measurement"``
+    /// or ``"annotation"``, or ``None`` when nothing is called that.
     fn kind(&self, label: &str) -> Option<String> {
         self.inner.get(label).map(|item| item.kind().to_string())
     }
 
-    /// Put `item`, an :class:`EditableTrack` or an
-    /// :class:`EditableMeasurement`, back in the place of the item called
-    /// `label`, leaving the order, the label and the ID as they were.
+    /// Put `item`, an :class:`EditableTrack`, an :class:`EditableMeasurement`
+    /// or an :class:`EditableAnnotation`, back in the place of the item
+    /// called `label`, leaving the order, the label and the ID as they were.
     ///
     /// How a step on one item is installed: the step gives back a value, and
     /// this is what puts that value on the bench.
@@ -926,9 +937,12 @@ impl PyBench {
             BenchItem::Track(Arc::clone(&track.inner))
         } else if let Ok(m) = item.extract::<PyRef<'_, measurement::PyEditableMeasurement>>() {
             BenchItem::Measurement(Arc::clone(&m.inner))
+        } else if let Ok(a) = item.extract::<PyRef<'_, annotation::PyEditableAnnotation>>() {
+            BenchItem::Annotation(Arc::clone(&a.inner))
         } else {
             return Err(PyValueError::new_err(
-                "an item on the bench is an EditableTrack or an EditableMeasurement",
+                "an item on the bench is an EditableTrack, an EditableMeasurement or an \
+                 EditableAnnotation",
             ));
         };
         self.inner
@@ -2811,6 +2825,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     layers::register(m)?;
     masked_plane_normal::register(m)?;
     measurement::register(m)?;
+    annotation::register(m)?;
     nearby::register(m)?;
     nearby_tracks::register(m)?;
     normal::register(m)?;

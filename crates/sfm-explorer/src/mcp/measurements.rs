@@ -280,6 +280,11 @@ fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
                 crate::bench::measurement::not_a_measurement(item),
             ))
         }
+        Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
+            return Err(ToolError::new(
+                crate::bench::measurement::an_annotation_not(item, "measurement"),
+            ))
+        }
         None => {
             return Err(ToolError::new(format!(
                 "Nothing on {}'s bench is called {item}.",
@@ -560,6 +565,11 @@ pub(super) fn get_measurement_endpoint_views(
         Some(sfmtool_core::bench::BenchItem::Track(_)) => {
             return Err(ToolError::new(
                 crate::bench::measurement::not_a_measurement(&item),
+            ))
+        }
+        Some(sfmtool_core::bench::BenchItem::Annotation(_)) => {
+            return Err(ToolError::new(
+                crate::bench::measurement::an_annotation_not(&item, "measurement"),
             ))
         }
         None => {

@@ -1287,7 +1287,7 @@ impl AppState {
                 BenchItem::Track(track) => self
                     .resolved_origin(node, track)
                     .is_some_and(|origin| origin == point.point),
-                BenchItem::Measurement(_) => false,
+                BenchItem::Measurement(_) | BenchItem::Annotation(_) => false,
             })
             .map(|entry| entry.label.clone())
     }
@@ -3425,6 +3425,9 @@ impl AppState {
         let track = match bench.get(label) {
             Some(BenchItem::Track(track)) => Arc::clone(track),
             Some(BenchItem::Measurement(_)) => return Err(measurement::not_a_track(label)),
+            Some(BenchItem::Annotation(_)) => {
+                return Err(measurement::an_annotation_not(label, "track"))
+            }
             None => return Err(format!("Nothing on the bench is called {label}.")),
         };
         Ok((index, bench, track))
