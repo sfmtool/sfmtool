@@ -22,7 +22,7 @@ from ..workspace import file_number_span, image_name_order, number_from_filename
 from .._sfmr_naming import get_image_hint_message
 from .._sfmtool.reconstruction import SfmrReconstruction
 from .._workspace import Version1WorkspaceError, require_version_2_workspace
-from ._output_path import OutputFile
+from ._output_path import OutputImage
 
 
 def resolve_image_name(image_input: str, recon) -> str:
@@ -176,7 +176,7 @@ def _adjacent_pairs(
     "--draw",
     "-d",
     "output_path",
-    type=OutputFile(),
+    type=OutputImage(),
     help="Draw epipolar visualization and save to this path. Writes two files: "
     "the given PATH, replacing a file already there, plus a sibling "
     "'<stem>_other<ext>' for the second image, which must not exist yet.",
@@ -307,7 +307,7 @@ def epipolar(
     reconstruction_path = check_sfmr_path(reconstruction_path, "Reconstruction path")
 
     pairs_mode = pairs_dir is not None
-    single_mode = image1 is not None or image2 is not None or output_path is not None
+    single_mode = image1 is not None or image2 is not None or bool(output_path)
 
     if pairs_mode and single_mode:
         raise click.UsageError(
@@ -348,7 +348,7 @@ def epipolar(
             raise click.UsageError(
                 f"Missing argument 'IMAGE2'.\n\n{get_image_hint_message(recon)}"
             )
-        if output_path is None:
+        if not output_path:
             raise click.UsageError("Must specify --draw to enable visualization mode.")
 
     if pairs_mode:

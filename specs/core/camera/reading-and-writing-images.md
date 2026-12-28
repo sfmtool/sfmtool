@@ -57,11 +57,14 @@ impl ImageU8 {
 }
 pub fn image_has_alpha(path: &Path) -> Result<bool, image::ImageError>; // header only
 pub fn image_dimensions(path: &Path) -> Result<(u32, u32), image::ImageError>; // header only
+/// Why `write` writes no RGB image to `path`, by its extension; `None` when it does.
+pub fn image_extension_problem(path: &Path) -> Option<String>;
 ```
 
 ```python
 from sfmtool.fileio import (
     image_dimensions,
+    image_extension_problem,
     image_has_alpha,
     read_image_rgb,
     read_image_rgba,
@@ -77,6 +80,9 @@ width, height = image_dimensions("images/frame_0001.jpg")
 write_image_rgb("out/frame_0001.jpg", rgb)                    # JPEG, quality 95
 write_image_rgb("out/frame_0001.jpg", rgb, jpeg_quality=85)
 write_image_rgba("out/mask_0001.png", rgba)                   # PNG with alpha
+
+image_extension_problem("out/pano.PNG")   # None
+image_extension_problem("out/pano.xyz")   # "has the extension .xyz, which names ..."
 ```
 
 The Rust functions are in
@@ -98,6 +104,15 @@ channel order of the array at every call site: an array that reaches
 it there. `write_image_rgba` has no `jpeg_quality`, because no format it can
 write takes one. A caller that writes back what it read picks the pair by
 `image_has_alpha`, as it picked the reader.
+
+`image_extension_problem` is for a caller that makes an image for a long time
+before it writes it, such as `sfm panorama`, which refuses the path first
+([Output paths that cannot be written](../../cli/README.md#output-paths-that-cannot-be-written)).
+It looks at the extension alone, and answers for RGB. It chooses the format as
+`write` does and encodes an image of one pixel in it, so it needs no list of
+its own and accepts exactly the extensions `write` does, among them `.jfif`,
+which the `image` crate reads as JPEG but does not list. A format's limit on
+the size, such as the 256 pixels of an ICO side, still fails at the write.
 
 The reader errors: a missing file raises `FileNotFoundError` and a file that
 cannot be decoded raises `OSError`; both messages name the path.

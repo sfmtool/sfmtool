@@ -17,6 +17,7 @@ from .._output_directory import (
     output_file_problem,
     picture_directory_problem,
 )
+from .._sfmtool.fileio import image_extension_problem
 
 
 class _OutputPath(click.Path):
@@ -41,6 +42,18 @@ class OutputFile(_OutputPath):
 
     def __init__(self):
         super().__init__("file", output_file_problem)
+
+
+class OutputImage(_OutputPath):
+    """The path of an image to write with ``write_image_rgb``: an
+    :class:`OutputFile` whose extension must also name a format it writes."""
+
+    def __init__(self):
+        super().__init__("file", _output_image_problem)
+
+
+def _output_image_problem(path: Path) -> str | None:
+    return output_file_problem(path) or image_extension_problem(path)
 
 
 class OutputDirectory(_OutputPath):

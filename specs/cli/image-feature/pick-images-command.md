@@ -834,6 +834,12 @@ The deletion of `--prune-images` comes after the breakdown and is not in it.
 
 ### JSON
 
+The missing parent directories of `PATH` are made. A path that is certain to
+fail is refused before any frame is read ([Output paths that cannot be
+written](../README.md#output-paths-that-cannot-be-written)); when the file
+cannot be written after all, the command ends with an error, after it has
+written the named image list.
+
 `--json PATH` writes the dict `pick_images` returns, as it is (`sequences`,
 `frames`, `pairs`, `frames_extracted`, per entry of `frames`
 whether a `.sift` file was written for it, and `frames_extracted_unread`;

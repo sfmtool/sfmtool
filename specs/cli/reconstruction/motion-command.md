@@ -861,9 +861,12 @@ Reconstruction mode, one discontinuity, classified as a break:
 
 ### Error behavior
 
-- `--json` writes the file after analysis completes. If the file cannot be
-  created (permission denied, parent does not exist), `click.ClickException`
-  is raised. The printed analysis is not suppressed.
+- `--json` writes the file after analysis completes and makes its missing
+  parent directories. A path that is certain to fail is refused before the
+  analysis ([Output paths that cannot be
+  written](../README.md#output-paths-that-cannot-be-written)). If the file
+  cannot be created after all (permission denied), `click.ClickException` is
+  raised. The printed analysis is not suppressed.
 - When no numbered sequences are detected, no JSON file is written
   (image-sequence mode raises `ClickException` before reaching the writer;
   reconstruction mode echoes the no-sequences message and returns).
@@ -907,8 +910,8 @@ of the 17 `seoul_bull_sculpture` images built at the ground-truth poses:
   `sample_count == len(samples)`, the documented fields on every sample, and a
   report that passes `json.dumps(allow_nan=False)`.
 - **CLI.** `sfm motion <file>.sfmr --json PATH` writes a reconstruction-mode
-  report, and a `--json` path whose parent directory does not exist exits
-  non-zero with "Failed to write JSON report".
+  report. Writing a report makes missing parent directories, and a write that
+  fails is a `click.ClickException` with "Failed to write JSON report".
 
 The console output and option handling of both modes are tested in
 [`tests/test_motion.py`](../../../tests/test_motion.py). For images, it checks that the

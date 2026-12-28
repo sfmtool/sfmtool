@@ -55,11 +55,17 @@ they all report that mistake in the same words.
 ## Output paths that cannot be written
 
 [`_output_path.py`](../../src/sfmtool/_commands/_output_path.py) holds the
-Click types `OutputFile`, `OutputDirectory` and `PictureDirectory` of an output
-path that a command writes after long work. A path that is certain to fail is a
-usage error while the command line is read, before the command does anything,
-and the message ends with "Nothing was written." An empty value is not checked:
-each command says what it means, which for most is that no path is given.
+Click types `OutputFile`, `OutputImage`, `OutputDirectory` and
+`PictureDirectory` of an output path that a command writes after long work. A
+path that is certain to fail is a usage error while the command line is read,
+before the command does anything, and the message ends with "Nothing was
+written." An empty value is not checked: each command says what it means, which
+for most is that no path is given.
+
+An empty value means no output for `compare --strips`, `flow --draw`,
+`motion --json` and `pick-images --json`, and the default name for
+`inspect --output`. `panorama --output` and `epipolar --draw` need a path, so an
+empty one is a usage error.
 
 For a file, the paths refused are a directory, a path below a file or below a
 link to nothing, a name the system refuses (too long or, on Windows, with a
@@ -71,22 +77,36 @@ paths refused are a file or a link to nothing, a path below one, and a name the
 system refuses.
 
 A path that may still fail is accepted, such as one in a directory the user may
-not write in. So is a name fewer than 28 characters shorter than the longest
-the system takes, though the `.sfmr`, `.matches` and `.camrig` writers then
-fail, since they add that many characters for a temporary file.
+not write in. So is a name a few characters shorter than the longest the system
+takes, though the write then fails, since it goes to a temporary file with a
+longer name: the `.sfmr`, `.matches` and `.camrig` writers add 28 characters,
+and the image writer adds fewer.
 
 `OutputFile` is the type of the output path of `sfm cluster-patches`,
-`densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `panorama`,
-`solve` and `xform`, of `compare --strips`, `epipolar --draw`,
-`estimate-intrinsics --write-camrig`, `inspect --output`, `motion --json` and
+`densify`, `embed-patches`, `from-colmap-bin`, `match`, `merge`, `solve` and
+`xform`, of `estimate-intrinsics --write-camrig`, `motion --json` and
 `pick-images --json`. `PictureDirectory`, an `OutputDirectory` that also
 refuses a directory holding files and no `.sfm-not-photographs`, is that of
 `heatmap`, `render-patches`, `sift --draw` and `motion --save-flow-dir`, which
 [mark the directory](../workspace/workspace.md#directories-a-search-leaves-out).
 `sfm solve` checks `--sfmr-dir` in the same way in its own code, and only
-without `--output`, which leaves the directory unused. The checks are
-`output_file_problem`, `output_directory_path_problem` and
-`picture_directory_problem` in
+without `--output`, which leaves the directory unused.
+
+`OutputImage` is the type of the path of an image, written in the format its
+extension names: that of `sfm panorama`, `compare --strips`,
+`epipolar --draw`, `inspect --output` and `flow --draw`. It refuses what
+`OutputFile` refuses, and an extension that names no format
+`write_image_rgb` writes, or none at all, with a message that lists extensions
+that work. The binding `image_extension_problem` decides, by asking the
+encoder ([reading-and-writing-images.md](../core/camera/reading-and-writing-images.md#interface)),
+so no command holds a list of extensions. `sfm flow --draw` writes other files
+than its path, so it checks each file it writes. The commands that write
+images into a directory choose their extensions themselves, or keep that of
+the photograph, and have none to check.
+
+The commands with these types make the missing parent directories of the path
+when they write it. The checks of the path itself are `output_file_problem`,
+`output_directory_path_problem` and `picture_directory_problem` in
 [`_output_directory.py`](../../src/sfmtool/_output_directory.py), beside those
 of the commands that write only to a new or empty directory.
 

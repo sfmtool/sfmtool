@@ -13,7 +13,6 @@ import math
 from pathlib import Path
 from typing import Any
 
-import click
 import numpy as np
 
 from .constants import (
@@ -26,6 +25,7 @@ from .constants import (
     POSE_TRANS_FACTOR,
     STEP_RATIO_THRESHOLD,
 )
+from .._cli_utils import write_json_file
 from .._pose_math import rotation_angle_deg
 from .ratio_band import RATIO_LOWER, RATIO_UPPER, classify_ratio
 from .recon_discontinuity import _break_edges, _flag_frame
@@ -326,9 +326,6 @@ def image_sequence_results_to_json(
 
 
 def write_report(path: Path, report: dict) -> None:
-    """Serialize `report` to `path` as indented JSON. Raises ClickException on IO failure."""
-    text = json.dumps(report, indent=2, allow_nan=False)
-    try:
-        path.write_text(text, encoding="utf-8")
-    except OSError as e:
-        raise click.ClickException(f"Failed to write JSON report to {path}: {e}")
+    """Serialize `report` to `path` as indented JSON, making its missing parent
+    directories. Raises ClickException on IO failure."""
+    write_json_file(path, json.dumps(report, indent=2, allow_nan=False))

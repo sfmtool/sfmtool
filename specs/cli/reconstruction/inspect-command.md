@@ -233,8 +233,11 @@ is produced).
 
 ### Options
 
-- `-o` / `--output` — output PNG path (default: `<stem>_strips.png` in the
-  current directory).
+- `-o` / `--output` — output image path (default: `<stem>_strips.png` in the
+  current directory). Its extension names the format, one that is not written
+  is refused first ([Output paths that cannot be
+  written](../README.md#output-paths-that-cannot-be-written)), and missing
+  directories are made.
 - `--strips-views N` — cap the observation tiles (views) per point (`0` = all;
   default 8). When capped, an evenly-spaced representative subset is shown and
   the label reports `shown/total`.
@@ -248,7 +251,7 @@ is produced).
 even when the value given equals the default.
 
 A listed point with no observations is skipped, and a line says how many were.
-When none of the listed points can be rendered, no PNG is written, a line says
+When none of the listed points can be rendered, no image is written, a line says
 so, and the command still exits 0.
 
 ## Integrity

@@ -9,7 +9,18 @@ import click
 
 from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
-from ..visualization._flow_display import draw_flow_visualization
+from ..visualization._flow_display import draw_flow_visualization, flow_image_paths
+from ._output_path import OutputImage
+
+
+def _check_drawn_images(ctx, param, value):
+    """Refuse --draw when one of the images it writes cannot be written; an
+    empty value draws nothing."""
+    if not value:
+        return None
+    for path in flow_image_paths(Path(value), ctx.params["side_by_side"]):
+        OutputImage().convert(str(path), param, ctx)
+    return value
 
 
 @click.command("flow")
@@ -22,6 +33,7 @@ from ..visualization._flow_display import draw_flow_visualization
     "-d",
     "output_path",
     type=click.Path(),
+    callback=_check_drawn_images,
     help="Save flow visualization to this path. If omitted, only prints "
     "statistics. Writes derived files next to PATH: '<stem>_flow<ext>' for the "
     "flow field, plus '<stem>_A<ext>'/'<stem>_B<ext>' for the annotated images "
@@ -78,6 +90,8 @@ from ..visualization._flow_display import draw_flow_visualization
     "--side-by-side/--separate",
     "side_by_side",
     default=False,
+    # Read before --draw, which it gives the names of the images to check.
+    is_eager=True,
     help="Output a single side-by-side image or two separate images (_A and _B).",
 )
 def flow(

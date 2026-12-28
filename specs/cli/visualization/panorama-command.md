@@ -25,7 +25,7 @@ sfm panorama <RECONSTRUCTION.sfmr> --output <PANO.png> [OPTIONS...]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--output / -o` | path | required | Output panorama image path (e.g. `pano.png`) |
+| `--output / -o` | path | required | Output panorama image path (e.g. `pano.png`), whose extension names the format; one that is not written is refused before the reconstruction is read ([Output paths that cannot be written](../README.md#output-paths-that-cannot-be-written)). Missing directories are made |
 | `--image-dir` | path | reconstruction's workspace dir | Directory the reconstruction's image names are relative to |
 | `--range / -r` | string | all | Composite only images whose file number matches this range expression (e.g. `10-50` or `0-9,20-29`), or the members of the named image list it names; one name with one range keeps the list's members whose frame number is in the range |
 | `--near-image` | string | none | Composite only images spatially near this reference image (matched by exact name or path suffix). Requires `--near-count` and/or `--near-radius` |

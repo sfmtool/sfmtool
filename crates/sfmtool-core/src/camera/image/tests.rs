@@ -396,6 +396,43 @@ fn encode_gives_the_bytes_write_writes() {
 }
 
 #[test]
+fn the_extension_check_agrees_with_what_write_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = gradient(4, 4, 3);
+    let mut written = 0;
+    // Every extension `ImageFormat::from_extension` knows, with those that
+    // `extensions_str` leaves out, and three that no format has.
+    let known = ::image::ImageFormat::all().flat_map(|f| f.extensions_str());
+    for extension in known.chain(&["jfif", "JPG", "apng", "Png", "xyz", "sfmr", ""]) {
+        let path = dir.path().join("a").with_extension(extension);
+        let result = image.write(&path, &ImageEncodeOptions::default());
+        let problem = image_extension_problem(&path);
+        assert_eq!(
+            result.is_ok(),
+            problem.is_none(),
+            "{extension}: {problem:?}"
+        );
+        written += usize::from(result.is_ok());
+    }
+    assert!(written >= 8, "{written} extensions were written");
+}
+
+#[test]
+fn the_extension_check_names_the_extension_and_those_that_work() {
+    let problem = |path: &str| image_extension_problem(std::path::Path::new(path)).unwrap();
+    let exr = problem("no/such/dir/a.exr");
+    assert!(exr.starts_with("has the extension .exr, which"), "{exr}");
+    assert!(
+        exr.contains(".jpeg, .jpg, ") && exr.contains(", .png, "),
+        "{exr}"
+    );
+    assert!(!exr.contains(".exr, ."), "{exr}");
+    for path in ["a", "a.", ".png", ""] {
+        assert!(problem(path).starts_with("has no extension"), "{path}");
+    }
+}
+
+#[test]
 fn encode_options_set_the_jpeg_chroma_restart_interval_and_app_segments() {
     let jpeg = |image: &ImageU8, options: &ImageEncodeOptions| {
         image.encode(::image::ImageFormat::Jpeg, options).unwrap()

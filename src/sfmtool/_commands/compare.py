@@ -9,7 +9,7 @@ from .._cli_utils import timed_command
 from ._sfmr_path import check_sfmr_path
 from ..compare import compare_reconstructions
 from .._sfmtool.reconstruction import SfmrReconstruction
-from ._output_path import OutputFile
+from ._output_path import OutputImage
 
 
 def _parse_labels(text: str) -> tuple[str, str]:
@@ -76,11 +76,12 @@ def _parse_labels(text: str) -> tuple[str, str]:
 @click.option(
     "--strips",
     "strips_out",
-    type=OutputFile(),
+    type=OutputImage(),
     default=None,
     help="Render the corresponding points the two solves place most differently "
-    "as a side-by-side patch-strip montage written to this PNG (reference left, "
-    "target right). Needs each reconstruction's workspace images and .sift files.",
+    "as a side-by-side patch-strip montage written to this image, such as "
+    "diff.png (reference left, target right). Needs each reconstruction's workspace "
+    "images and .sift files.",
 )
 @click.option(
     "--strips-num",
@@ -213,7 +214,7 @@ def compare(
             fragment_pos_threshold=fragment_pos_threshold,
             fragment_rot_threshold=fragment_rot_threshold,
             fragment_min_size=fragment_min_size,
-            strips_out=strips_out,
+            strips_out=strips_out or None,
             strips_num=strips_num,
             strips_views=strips_views,
             strips_context=strips_context,

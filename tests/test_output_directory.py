@@ -12,7 +12,9 @@ while it reads its command line.
 import os
 import stat
 from pathlib import Path
+from unittest.mock import MagicMock
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -27,6 +29,8 @@ from sfmtool._output_directory import (
 )
 from sfmtool.colmap.db_output import require_writable_database_path
 
+from sfmtool._commands import compare, pick_images
+from sfmtool._commands.flow import flow
 from sfmtool.cli import main
 from sfmtool.workspace import NOT_PHOTOGRAPHS_MARKER
 
@@ -249,6 +253,78 @@ def test_a_command_refuses_its_output_file_before_any_work(empty_inputs, args):
     below = str(Path("held.txt/x.sfmr"))
     output = _refusal([*args, below], empty_inputs)
     assert f"{below} is below a file or a broken link. Nothing was written." in output
+
+
+FLOW_DRAW = ["flow", "image.jpg", "image.jpg", "--draw"]
+OUTPUT_IMAGES = {
+    name: OUTPUT_FILES[name]
+    for name in ("panorama", "inspect --strips", "compare --strips", "epipolar --draw")
+} | {
+    "flow --draw": FLOW_DRAW,
+    "flow --side-by-side": [*FLOW_DRAW[:-1], "--side-by-side", "--draw"],
+}
+
+
+@pytest.mark.parametrize("args", OUTPUT_IMAGES.values(), ids=OUTPUT_IMAGES)
+def test_a_command_refuses_an_image_extension_before_any_work(empty_inputs, args):
+    output = " ".join(_refusal([*args, "new/x.xyz"], empty_inputs).split())
+    assert "has the extension .xyz, which names no image format" in output
+    assert ".jpg" in output and ".png" in output
+    assert "Nothing was written." in output
+    output = _refusal([*args, "x"], empty_inputs)
+    assert "has no extension to name an image format" in output
+    # Extensions that are written pass, and the command fails on its inputs.
+    for path in ("new/x.PNG", "x.Jpg", "x.jfif", "x.webp"):
+        result = CliRunner().invoke(main, [*args, path])
+        assert result.exit_code != 0
+        assert "Nothing was written" not in result.output
+
+
+def test_flow_checks_the_images_it_writes(empty_inputs):
+    # The path itself is written only with --side-by-side, before or after it.
+    Path("d.png").mkdir()
+    for args in (["d.png", "--side-by-side"], ["d.png"]):
+        result = CliRunner().invoke(main, [*FLOW_DRAW, *args])
+        assert ("d.png is a directory" in result.output) == (len(args) == 2)
+    Path("d_B.png").mkdir()
+    assert "d_B.png is a directory" in _refusal([*FLOW_DRAW, "d.png"], empty_inputs)
+    below = str(Path("held.txt/x.png"))
+    output = _refusal([*FLOW_DRAW, below], empty_inputs)
+    assert "x_flow.png is below a file or a broken link. Nothing was" in output
+
+
+def test_an_empty_image_path_draws_nothing(empty_inputs):
+    output = _refusal([*OUTPUT_FILES["panorama"], ""], empty_inputs)
+    assert "--output is empty" in output
+    ctx = click.Context(flow, info_name="flow")
+    flow.parse_args(ctx, ["image.jpg", "image.jpg", "--draw", ""])
+    assert ctx.params["output_path"] is None
+
+
+def test_an_empty_path_of_an_extra_output_means_no_output(empty_inputs, monkeypatch):
+    given = {}
+    monkeypatch.setattr(compare, "SfmrReconstruction", MagicMock())
+    monkeypatch.setattr(
+        compare, "compare_reconstructions", lambda *_, **kwargs: given.update(kwargs)
+    )
+    monkeypatch.setattr(pick_images, "_run", lambda **kwargs: given.update(kwargs))
+    Path(".sfm-workspace.json").write_text("{}")
+    for name, option in (
+        ("compare --strips", "strips_out"),
+        ("pick-images --json", "json_path"),
+    ):
+        result = CliRunner().invoke(main, [*OUTPUT_FILES[name], ""])
+        assert result.exit_code == 0, result.output
+        assert given[option] is None
+
+
+def test_epipolar_takes_an_empty_draw_path_as_none_given(empty_inputs):
+    args = ["epipolar", "in.sfmr", "--draw", ""]
+    assert "Must specify either" in _refusal(args, empty_inputs)
+    result = CliRunner().invoke(main, [*args, "--pairs-dir", "pairs"])
+    # It fails on the empty reconstruction, not for having two modes.
+    assert result.exit_code == 1, result.output
+    assert "mutually exclusive" not in result.output
 
 
 @pytest.mark.parametrize("args", OUTPUT_DIRECTORIES.values(), ids=OUTPUT_DIRECTORIES)

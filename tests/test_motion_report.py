@@ -10,11 +10,13 @@ specs/cli/reconstruction/motion-command.md.
 import json
 from pathlib import Path
 
+import click
 import numpy as np
 import pytest
 from click.testing import CliRunner
 
 from sfmtool.cli import main
+from sfmtool.motion.report import write_report
 
 
 SEOUL_BULL_DIR = (
@@ -388,19 +390,12 @@ def test_cli_recon_writes_json(runner, seoul_bull_workspace, tmp_path):
     assert report["schema_version"] == 1
 
 
-def test_cli_recon_json_to_nonexistent_dir_raises(
-    runner, seoul_bull_workspace, tmp_path
-):
-    """A `--json` path whose parent directory does not exist fails cleanly."""
-    bad = tmp_path / "does_not_exist" / "report.json"
-    result = runner.invoke(
-        main,
-        [
-            "motion",
-            str(seoul_bull_workspace),
-            "--json",
-            str(bad),
-        ],
-    )
-    assert result.exit_code != 0
-    assert "Failed to write JSON report" in result.output
+def test_write_report_makes_missing_directories(tmp_path):
+    path = tmp_path / "new" / "deeper" / "report.json"
+    write_report(path, {"mode": "reconstruction"})
+    assert json.loads(path.read_text()) == {"mode": "reconstruction"}
+
+
+def test_write_report_that_fails_is_a_click_error(tmp_path):
+    with pytest.raises(click.ClickException, match="Failed to write JSON report"):
+        write_report(tmp_path, {})
