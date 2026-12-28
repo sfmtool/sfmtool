@@ -97,7 +97,8 @@ deleted photograph or directory finds the files it left. The mipmap directory
 of a workspace nested below a path is not searched, as its photographs are not
 by a build or a check, unless another path is in that workspace; the prune
 lists each such workspace. A path in no workspace has nothing
-to prune and is a warning.
+to prune and is a warning. [`sfm ws clean`](ws-clean-command.md) runs the same
+prune over a whole workspace and every workspace nested in it.
 
 A file found there is judged by its name first. A name that is not a mip
 level file's, `<photograph>-mip<l>-q<quality>-g<gamma>.jpg` with the level and

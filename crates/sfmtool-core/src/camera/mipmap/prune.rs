@@ -186,7 +186,7 @@ pub fn prune_mipmaps(
                 if options.dry_run {
                     report.orphans.push((file, why));
                 } else {
-                    match delete(&mipmap_dir, &file) {
+                    match delete_cache_file(&mipmap_dir, &file) {
                         Ok(()) => report.orphans.push((file, why)),
                         Err(e) => report
                             .failed
@@ -211,11 +211,11 @@ pub fn prune_mipmaps(
 }
 
 /// A path met where only a real directory is entered: a link, or a junction.
-struct Linked;
+pub(crate) struct Linked;
 
 /// Whether `path` is a directory that is not a link: `Ok(false)` when it does
 /// not exist or is not a directory, `Err(Linked)` when it is a link.
-fn real_dir(path: &Path) -> Result<bool, Linked> {
+pub(crate) fn real_dir(path: &Path) -> Result<bool, Linked> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(Linked),
         Ok(meta) => Ok(meta.is_dir()),
@@ -643,20 +643,23 @@ impl Judge {
     }
 }
 
-/// A build's temporary file is an orphan once it is older than
-/// [`TEMPORARY_FILE_MAX_AGE`].
+/// A build's temporary file is an orphan once a killed build must have left it.
 fn temporary(file: &Path) -> Verdict {
-    let age = std::fs::symlink_metadata(file)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok());
-    match age {
-        Some(age) if age > TEMPORARY_FILE_MAX_AGE => Verdict::Orphan(format!(
+    left_temporary(file).map_or(Verdict::Keep, Verdict::Orphan)
+}
+
+/// Why the temporary file `file` of a cache directory can be deleted, or `None`
+/// while a build may still be writing it: it is older than
+/// [`TEMPORARY_FILE_MAX_AGE`].
+pub(crate) fn left_temporary(file: &Path) -> Option<String> {
+    let modified = std::fs::symlink_metadata(file).and_then(|meta| meta.modified());
+    let age = SystemTime::now().duration_since(modified.ok()?).ok()?;
+    (age > TEMPORARY_FILE_MAX_AGE).then(|| {
+        format!(
             "it is a temporary file a build left {} minutes ago",
             age.as_secs() / 60
-        )),
-        _ => Verdict::Keep,
-    }
+        )
+    })
 }
 
 fn read_photograph(photograph: &Path, tile_size: u32) -> Photograph {
@@ -727,14 +730,15 @@ fn current(
     Verdict::Keep
 }
 
-/// Delete `file`, a candidate found in `mipmap_dir`, after checking again
-/// that the mipmap directory is a directory and not a link, that the file is
-/// a regular file, not a link, and that its directory on disk is inside the
-/// mipmap directory on disk.
-fn delete(mipmap_dir: &Path, file: &Path) -> std::io::Result<()> {
+/// Delete `file`, a candidate found in `cache_dir`, a cache directory of a
+/// workspace such as the mipmap directory, after checking again that the cache
+/// directory is a directory and not a link, that the file is a regular file,
+/// not a link, and that its directory on disk is inside the cache directory on
+/// disk.
+pub(crate) fn delete_cache_file(cache_dir: &Path, file: &Path) -> std::io::Result<()> {
     let refuse = |why: &str| Err(std::io::Error::other(why.to_string()));
-    if !matches!(real_dir(mipmap_dir), Ok(true)) {
-        return refuse("the mipmap directory is no longer a directory, or is a link");
+    if !matches!(real_dir(cache_dir), Ok(true)) {
+        return refuse("the cache directory is no longer a directory, or is a link");
     }
     let meta = std::fs::symlink_metadata(file)?;
     if !meta.file_type().is_file() || meta.file_type().is_symlink() {
@@ -743,10 +747,10 @@ fn delete(mipmap_dir: &Path, file: &Path) -> std::io::Result<()> {
     let (Some(parent), Some(name)) = (file.parent(), file.file_name()) else {
         return refuse("it has no directory");
     };
-    let real_dir = std::fs::canonicalize(mipmap_dir)?;
+    let real_dir = std::fs::canonicalize(cache_dir)?;
     let real_parent = std::fs::canonicalize(parent)?;
     if !real_parent.starts_with(&real_dir) {
-        return refuse("its directory is not inside the mipmap directory");
+        return refuse("its directory is not inside the cache directory");
     }
     std::fs::remove_file(real_parent.join(name))
 }

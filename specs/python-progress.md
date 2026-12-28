@@ -23,7 +23,8 @@ The bindings that take one, each as `progress: Progress | None = None`, are
 ([core/bench/nearby-sources.md](core/bench/nearby-sources.md)),
 `PhotographCache.read_level`, `read_tile`,
 `read_region` and `build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
-`ImagePyramidSet.read`, `upgrade_workspace`, `DemoScene.render`,
+`ImagePyramidSet.read`, `upgrade_workspace`, `clean_workspace`,
+`DemoScene.render`,
 `reconstruction` and `write_workspace`, `SfmrReconstruction`'s
 `read_texel_agreement`, `render_patch_surfaces`, `to_patch_surfaces`,
 `drop_patch_surfaces`, `select_point_subset`, `filter_observations_by_mask`,
@@ -489,7 +490,7 @@ The bindings that pass `Watch::Polled` are `refine_normals`,
 `expand_track_views`, `sfmtool.ops.run`, `find_nearby_tracks`,
 `bundle_adjust_point_subset_at_focals`,
 `PhotographCache.build_mipmaps`, `check_mipmaps`, `prune_mipmaps`,
-`ImagePyramidSet.read`, `clusters_to_pair_matches`,
+`clean_workspace`, `ImagePyramidSet.read`, `clusters_to_pair_matches`,
 `refine_cluster_patches`, `PatchCloud`'s
 `select_views`, `localize_keypoints`, `refine_keypoints`,
 `validate_member_coherence`, `render_bitmaps` and `read_observations`,
@@ -504,7 +505,7 @@ the k-d forests' `constellation_query` and `constellation_at_pixel`,
 `calibrate_uncalibrated_images` and `save`, and `SiftWriteQueue`'s waits
 (`join`, `join_oldest` and a `submit` that waits for room): their work runs
 on the rayon pool, or, for
-`prune_mipmaps`, walks directories for long stretches with nothing to report,
+`prune_mipmaps` and `clean_workspace`, walks directories for long stretches with nothing to report,
 so with `Watch::AtEvents` Ctrl+C would wait for them. The photograph cache's
 reads `read_level`, `read_tile` and `read_region` choose per call. A read the
 cache answers from what it holds, its photograph's slot not being made and

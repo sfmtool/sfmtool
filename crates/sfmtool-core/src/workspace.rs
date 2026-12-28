@@ -19,6 +19,8 @@
 //! `sfmtool-archive-io`'s too, re-exported here.
 //! [`upgrade`] brings a version 2 workspace's files to the current file
 //! versions: [`upgrade_workspace`].
+//! [`clean`] deletes the files of a workspace's cache directories that nothing
+//! uses: [`clean_workspace`].
 //! [`cache`] holds what has been loaded from a workspace's files:
 //! [`cache::WorkspaceCache`].
 //! [`marker`] writes a new `sfmtool` workspace's `.sfm-workspace.json`
@@ -31,12 +33,14 @@
 //! [`search_boundary_of_match`].
 
 pub mod cache;
+pub mod clean;
 pub mod feature_options;
 pub mod marker;
 pub mod mipmap_options;
 pub mod named_image_lists;
 pub mod photograph_files;
 pub mod search_boundary;
+mod tree;
 pub mod upgrade;
 
 pub use sfmtool_archive_io::{
@@ -44,6 +48,10 @@ pub use sfmtool_archive_io::{
     image_name_parts, ImageNameParts,
 };
 
+pub use clean::{
+    clean_workspace, CacheFileKind, CleanOutcome, CleanWorkspaceError, CleanWorkspaceOptions,
+    CleanWorkspaceReport, CleanedFile, FileProblem,
+};
 pub use feature_options::{
     feature_prefix_dir, feature_type_for_tool, has_image_to_gray, recorded_image_to_gray,
     tool_image_to_gray, FeatureOptionsError, COLMAP_TOOL, OPENCV_TOOL, SFMTOOL_TOOL,

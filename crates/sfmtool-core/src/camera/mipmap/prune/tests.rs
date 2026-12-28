@@ -599,16 +599,16 @@ fn a_delete_refuses_a_file_outside_the_mipmap_directory() {
     std::fs::write(&target, b"not ours").unwrap();
     let link = mipmaps.join("linked");
     link_dir(elsewhere.path(), &link);
-    assert!(delete(&mipmaps, &link.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
-    assert!(delete(&mipmaps, &target).is_err());
+    assert!(delete_cache_file(&mipmaps, &link.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
+    assert!(delete_cache_file(&mipmaps, &target).is_err());
     // A mipmap directory that has become a link since it was searched.
     let other = TestWorkspace::new(None);
     let linked_dir = other.root().join(MIPMAP_DIR_NAME);
     link_dir(elsewhere.path(), &linked_dir);
-    assert!(delete(&linked_dir, &linked_dir.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
+    assert!(delete_cache_file(&linked_dir, &linked_dir.join("x.png-mip1-q95-gsRGB.jpg")).is_err());
     assert!(target.is_file());
     let own = ws.write(".sfm-mipmaps/a.png-mip1-q95-gsRGB.jpg", b"");
-    delete(&mipmaps, &own).unwrap();
+    delete_cache_file(&mipmaps, &own).unwrap();
     assert!(!own.exists());
 }
 

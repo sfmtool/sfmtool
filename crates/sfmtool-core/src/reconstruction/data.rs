@@ -763,16 +763,11 @@ impl SfmrReconstruction {
     /// # }
     /// ```
     pub fn sift_path_for_image_name(&self, image_name: &str) -> PathBuf {
-        let prefix = &self.metadata.workspace.contents.feature_prefix_dir;
-        let image_rel = Path::new(image_name);
-        let image_parent = image_rel.parent().unwrap_or(Path::new(""));
-        let image_basename = image_rel.file_name().unwrap_or_default();
-        let sift_filename = format!("{}.sift", image_basename.to_string_lossy());
-
-        self.workspace_dir
-            .join(image_parent)
-            .join(prefix)
-            .join(&sift_filename)
+        sift_path(
+            &self.workspace_dir,
+            &self.metadata.workspace.contents.feature_prefix_dir,
+            image_name,
+        )
     }
 
     /// [`Self::sift_path_for_image`], checked to be the `.sift` file this
@@ -874,6 +869,26 @@ impl SfmrReconstruction {
         let image_count = self.image_set.image_count();
         self.point_set.rebuild_derived_fields(image_count);
     }
+}
+
+/// The `.sift` file of the image `image_name` in the workspace at
+/// `workspace_dir`, by the convention
+/// [`SfmrReconstruction::sift_path_for_image_name`] gives, for a caller that has read
+/// a `.sfmr` file's metadata and image names and no more.
+pub(crate) fn sift_path(
+    workspace_dir: &Path,
+    feature_prefix_dir: &str,
+    image_name: &str,
+) -> PathBuf {
+    let image_rel = Path::new(image_name);
+    let image_parent = image_rel.parent().unwrap_or(Path::new(""));
+    let image_basename = image_rel.file_name().unwrap_or_default();
+    let sift_filename = format!("{}.sift", image_basename.to_string_lossy());
+
+    workspace_dir
+        .join(image_parent)
+        .join(feature_prefix_dir)
+        .join(&sift_filename)
 }
 
 /// Count 3D points at infinity (`w == 0`) in a slice. Shared by every

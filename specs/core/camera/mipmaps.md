@@ -690,7 +690,8 @@ decodes.
   the `.camrig` pattern matcher and the named-image-list walk.
 - No reader deletes a file. `sfm ws mipmaps --prune` deletes the orphan
   files, those no photograph would read, and nothing else in it
-  ([ws-mipmaps-command.md § Orphans](../../cli/workspace/ws-mipmaps-command.md#orphans));
+  ([ws-mipmaps-command.md § Orphans](../../cli/workspace/ws-mipmaps-command.md#orphans)),
+  and so does [`sfm ws clean`](../../cli/workspace/ws-clean-command.md);
   deleting the directory by hand is always safe.
 
 ## Implementation notes

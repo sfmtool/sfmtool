@@ -41,8 +41,10 @@ digits. The workspace is the one the reconstruction resolved when it was loaded
   deleted at any time, at the cost of building the index again. sfmtool writes no
   `.gitignore`, so a user who keeps a workspace in git adds the directory to their
   own.
-- **Nothing removes an index.** Each set of images and each extraction that a
-  person or a run builds for leaves a file, until someone deletes it.
+- **No build removes an index.** Each set of images and each extraction that a
+  person or a run builds for leaves a file.
+  [`sfm ws clean`](../cli/workspace/ws-clean-command.md) deletes those that no `.sfmr`
+  file in the workspace uses.
 - **`sfm ws upgrade` leaves the directory alone**
   ([ws-upgrade-command.md](../cli/workspace/ws-upgrade-command.md)). The key holds
   the format version, so an index rewritten in place at another version would keep
