@@ -282,8 +282,10 @@ fn the_setting_reaches_the_run() {
 /// which it can have only from the workspace's index and the `.sift` keypoints
 /// the worker reads. Once a `.sift` file is extracted again there is no index
 /// of the node's images, so the run builds it, and the node's row has it with no
-/// step in between. With no `.sift` file left there is nothing to build one of: the
-/// run is given that reason, asks no source and changes nothing.
+/// step in between. With no `.sift` file left the run fails, since the node records
+/// another feature tool than `sfmtool`, and pushes no version. A node that records
+/// `sfmtool` settings of version 1 has nothing to build an index of either: the run
+/// is given that reason, asks no source and changes nothing.
 #[test]
 fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -330,7 +332,25 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
 
     std::fs::remove_dir_all(dir.path().join("features")).expect("the .sift files are there");
     let before = versions(&state);
-    let base = Arc::clone(&state.scene[0].edited().base);
+    state.start_op(id, &index_alone).expect("it can be asked");
+    state.finish_background_tasks();
+    let entry = newest(&state);
+    assert!(entry.failed, "{}", entry.text);
+    for said in [
+        "no image has a .sift file of the feature tool 'none'",
+        "`sfm sift --extract`",
+        crate::sift_files::SWITCH_SIFT_EXTRACTION,
+    ] {
+        assert!(entry.text.contains(said), "{}", entry.text);
+    }
+    assert_eq!(versions(&state), before);
+
+    let mut recon = state.node(id).expect("loaded").recon().clone();
+    let contents = &mut recon.metadata.workspace.contents;
+    contents.feature_tool = "sfmtool".into();
+    contents.feature_options = json!({});
+    let id = state.append_node(SceneNode::demo(recon));
+    let base = Arc::clone(&state.scene[1].edited().base);
     state
         .start_op(id, &index_alone)
         .expect("no index is not a refusal");
@@ -345,9 +365,9 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
         "{}",
         entry.text
     );
-    assert_eq!(versions(&state), before + 1);
+    assert_eq!(state.scene[1].history.versions().len(), 2);
     assert!(
-        Arc::ptr_eq(&base, &state.scene[0].edited().base),
+        Arc::ptr_eq(&base, &state.scene[1].edited().base),
         "a run that asked nothing made another reconstruction"
     );
     assert!(
@@ -357,7 +377,7 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
 }
 
 /// A run finds the index that is in the workspace when it runs, with no step in
-/// between that opens it: one that waited behind a build of the index for
+/// between that opens it: one that waited behind a run that built the index for
 /// another node with the same images asks it, both nodes holding the one open
 /// forest, and once the file is deleted a run builds it again.
 #[test]
@@ -377,7 +397,7 @@ fn a_run_finds_the_index_that_is_there_when_it_runs() {
         entry.text.clone()
     };
 
-    state.start_build_index_files(built).expect("it can build");
+    state.start_op(built, &index_alone).expect("it can run");
     let text = run(&mut state);
     assert!(text.contains(asked), "{text}");
     let forest = |id| &state.sift_index(id).expect("there is one").forest;

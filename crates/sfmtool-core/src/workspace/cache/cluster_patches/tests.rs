@@ -14,7 +14,7 @@ use super::super::{
 };
 use super::*;
 use crate::bench::cluster_patches::tests::{index_of, scene};
-use crate::bench::SIFT_INDEX_DIR_NAME;
+use crate::bench::{build_cluster_patches, SIFT_INDEX_DIR_NAME};
 use crate::camera::image::{Gamma, ImageU8};
 use crate::camera::{PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use crate::progress::{Event, Level};
@@ -50,8 +50,8 @@ fn load(cache: &WorkspaceCache, recon: &SfmrReconstruction) -> Arc<MatchesData> 
 
 #[track_caller]
 fn build(cache: &WorkspaceCache, recon: &SfmrReconstruction) -> FoundClusterPatches {
-    let index = cache.build_sift_index(recon, &Progress::none()).unwrap();
-    let built = cache.build_cluster_patches(recon, &index, &Progress::none());
+    let index = index_of(recon);
+    let built = build_cluster_patches(recon, &index, cache.photographs(), &Progress::none());
     built.unwrap_or_else(|e| panic!("{e}")).file
 }
 
@@ -465,8 +465,6 @@ fn a_cache_of_supplied_photographs_finds_the_file_and_builds_none() {
         .collect();
     let cache = WorkspaceCache::with_photographs(&recon.workspace_dir, photographs);
     assert_eq!(look(&cache, &recon).as_ref(), Ok(&built));
-    let refused = cache.build_cluster_patches(&recon, &index_of(&recon), &Progress::none());
-    assert_eq!(refused, Err(WorkspaceCacheError::BuildsNothing));
 
     let mut elsewhere = recon.clone();
     let other = tempfile::tempdir().unwrap();

@@ -15,7 +15,7 @@ from sfmtool import ops
 from sfmtool.progress import Event, Progress
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
 from sfmtool.workspace import WorkspaceCache
-from tests.conftest import SEOUL_BULL_DIR
+from tests.conftest import SEOUL_BULL_DIR, record_feature_tool
 
 SOLVE = "seoul_bull_sculpture_colmap_i_solve_subset_v01.sfmr"
 # Enough images for a resection, and few to extract features from.
@@ -77,3 +77,16 @@ def test_refusals_and_failures(solve):
     with pytest.raises(ValueError, match="no cluster patches.*not built") as raised:
         ops.resect_image(solve, image_index=IMAGE, cache=cache)
     assert type(raised.value) is ValueError
+
+
+def test_features_of_another_tool_are_a_failure(solve, tmp_path):
+    """On a solve that records ``colmap``, none of whose ``.sift`` files are there."""
+    path = tmp_path / "of_colmap.sfmr"
+    solve.materialize()[0].save(str(path), operation="test subset")
+    record_feature_tool(path, "colmap")
+    before = sorted(tmp_path.rglob("*"))
+    recon = EditedReconstruction(SfmrReconstruction.load(str(path)))
+    with pytest.raises(ValueError, match="feature tool 'colmap'.*Switch SIFT") as raised:
+        ops.resect_image(recon, image_index=IMAGE)
+    assert type(raised.value) is ValueError
+    assert sorted(tmp_path.rglob("*")) == before

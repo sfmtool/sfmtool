@@ -390,9 +390,6 @@ impl AppState {
     /// stats every `.sift` file.
     pub(crate) fn refresh_index_files(&mut self, id: ReconId);
     pub(crate) fn look_for_index_files(&mut self, id: ReconId);
-    pub(crate) fn build_index_files_refusal(&self, id: ReconId) -> Option<String>;
-    pub(crate) fn start_build_index_files(&mut self, id: ReconId)
-        -> Result<Option<u64>, String>;
 }
 ```
 
@@ -1306,12 +1303,10 @@ A fit and a stage change run as **background tasks**
 track stage`, beside `Geometry search`, which reads
 photographs too, `Search descriptors`, which reads a `.kdf` and a capture's
 `.sift` files and, at the track stage, the photographs it places its candidates
-in, and `Build index files`, which reads
-the `.sift` files and then the photographs ([`index-files.md`](index-files.md)),
-and `Create track at pixel`, which reads the photographs and the index files
+in, `Create track at pixel`, which reads the photographs and the index files
 (§ "Create Track Here"), and `Find nearby tracks`, which reads the photographs,
 the index files and the `.sift` files (§ "Find Nearby Tracks").
-They run from the fast queue, except `Build index files`, and a descriptor search, a
+They run from the fast queue, except a descriptor search, a
 *Create track at pixel* or a *Find nearby tracks* that has index files to build first,
 which run from the slow one
 ([`background-tasks.md`](background-tasks.md) § "Two queues"), so a bench step
@@ -1324,7 +1319,7 @@ poll its flag as well -- between the fit's rounds, between the views the
 localizer or the geometry selector renders, in front of the forest query and
 between the candidates for the descriptor search, whose placement polls inside
 each search, between the candidates the
-geometry search appends, and in every phase of the index-files build
+geometry search appends, and in the builds of the index files that a step reads
 ([`index-files.md`](index-files.md)) -- so a cancelled step ends as a
 cancellation, pushing no version. The declaration is held to that by the background tests,
 which cancel each one over a fixture that can really run it.
@@ -1894,9 +1889,7 @@ when the focused item was already what the call asked for.
 // split_bench_track            { "reconstruction_label": "bull", "observations": [3, 5, 8] }
 // commit_bench_track           { "reconstruction_label": "bull" }
 //
-// The index files, which are the node's rather than any track's, and the
-// search through its SIFT index, which is one observation's.
-// build_index_files              { "reconstruction_label": "bull" }
+// The search through the node's SIFT index, which is one observation's.
 // search_bench_track_descriptors  { "reconstruction_label": "bull", "observation": 0 }
 //
 // The other search, which asks the reconstruction's geometry rather than an
@@ -2110,11 +2103,10 @@ through the counts for whichever row is new. So `undo`, `redo` and
 `jump_to_version` need no bench variant: the history they walk already holds the
 bench steps.
 
-**`build_index_files` pushes no version.** The index files are files and not
-part of the value, so the build changes neither the reconstruction nor the bench, and its
-reply is the `index_files` object -- per file its path, its state and its counts --
-rather than a version. `get_bench` reports the same object under `index_files`; its paths are
-spelled in one convention, the platform's own. A search with no index builds one first
+**`get_bench` reports the index files** under `index_files`, per file its path, its state
+and its counts, the paths spelled in one convention, the platform's own. The files are not
+part of the value, so a step that builds one changes neither the reconstruction nor the
+bench by it. A search with no index builds one first
 ([`sift-index.md`](sift-index.md) § "The search entry"). The search itself is an
 ordinary bench step and answers as one.
 

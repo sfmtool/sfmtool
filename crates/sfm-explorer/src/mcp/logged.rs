@@ -96,6 +96,7 @@ impl Command {
             Command::AddCameraImageToTracks { .. } => "add_camera_image_to_tracks",
             Command::AddCameraImages { .. } => "add_camera_images",
             Command::SortCameraImagesByName { .. } => "sort_camera_images_by_name",
+            Command::SwitchSiftExtraction { .. } => "switch_sift_extraction_to_sfmtool",
             Command::ListCameraImageCandidates { .. } => "list_camera_image_candidates",
             Command::BundleAdjust { .. } => "bundle_adjust",
             Command::SwitchCameraModel { .. } => "switch_camera_model",
@@ -152,8 +153,6 @@ impl Command {
             Command::SetBenchTrackStage { .. } => "set_bench_track_stage",
             Command::SearchBenchTrackDescriptors { .. } => "search_bench_track_descriptors",
             Command::SearchBenchTrackGeometry { .. } => "search_bench_track_geometry",
-            Command::BuildSiftFiles { .. } => "build_sift_files",
-            Command::BuildIndexFiles { .. } => "build_index_files",
             Command::GetChoiceSettings { .. } => "get_choice_settings",
             Command::GetBackgroundTasks { .. } => "get_background_tasks",
             Command::CancelBackgroundTasks { .. } => "cancel_background_tasks",
@@ -229,6 +228,9 @@ impl Command {
             // A camera held in hand is named by its image's index, which the
             // sort moves.
             | Command::SortCameraImagesByName {
+                reconstruction_label,
+            }
+            | Command::SwitchSiftExtraction {
                 reconstruction_label,
             }
             | Command::BundleAdjust {
@@ -359,6 +361,11 @@ impl Command {
             }
             // Every image takes the index its name gives it.
             | Command::SortCameraImagesByName {
+                reconstruction_label,
+            }
+            // Nothing is renumbered, but the `.sift` files the panels cached are
+            // looked for elsewhere afterwards.
+            | Command::SwitchSiftExtraction {
                 reconstruction_label,
             }
             // The bake installs a whole new base and renumbers nothing of its
@@ -495,6 +502,7 @@ impl Command {
             | Command::AddCameraImageToTracks { .. }
             | Command::AddCameraImages { .. }
             | Command::SortCameraImagesByName { .. }
+            | Command::SwitchSiftExtraction { .. }
             | Command::BundleAdjust { .. }
             | Command::SwitchCameraModel { .. }
             | Command::ApplyCameraModelProposal { .. }
@@ -551,13 +559,7 @@ impl Command {
             | Command::FitBenchTrackNormal { .. }
             | Command::SetBenchTrackStage { .. }
             | Command::SearchBenchTrackDescriptors { .. }
-            | Command::SearchBenchTrackGeometry { .. }
-            // The two that are about the index files and the .sift files they
-            // are read from rather than about a track: nothing on the bench
-            // moves, and the row belongs beside the search that will use them.
-            // A .sift build that pushes its switch writes its row as an `Edit`.
-            | Command::BuildSiftFiles { .. }
-            | Command::BuildIndexFiles { .. } => Kind::Bench,
+            | Command::SearchBenchTrackGeometry { .. } => Kind::Bench,
             Command::SelectReconstruction { .. }
             | Command::SelectCameraImage { .. }
             | Command::SelectCameraIntrinsics { .. }

@@ -55,7 +55,7 @@ compared against the stored truth.
 
 It has three consumers. SfM Explorer's *File > Load Demo Data* writes the scene
 as a workspace and opens it, so every viewer feature that reads photographs
-(Image Detail, the bench, display patch bitmaps, *Build SIFT Files*) works on
+(Image Detail, the bench, display patch bitmaps, the SIFT extraction) works on
 the demo. Rust tests take the reconstruction value and the photographs in
 memory, with no files. Python tests take the same through a binding, and can
 write the workspace to run CLI commands on.
@@ -887,7 +887,7 @@ its default options, its `image_to_gray` the reconstruction's (BT.709 luma,
 unrounded), and its `feature_prefix_dir` named from them as `sfm ws init` names
 it ([workspace.md § The `.sfm-workspace.json` File](../workspace/workspace.md#the-sfm-workspacejson-file)).
 An `embedded_patches` file needs no `feature_prefix_dir`, but recording the
-`sfmtool` tool lets *Build SIFT Files*, the SIFT index and every command that
+`sfmtool` tool lets the SIFT index and every command and viewer step that
 extracts features run on the demo workspace as on any other. The `.sfmr` sits
 at the workspace root and records `workspace.relative_path` as `.`, so the
 workspace moves with it. `dir` inside another workspace is refused, as `sfm ws
@@ -999,7 +999,7 @@ agree with the value:
   Track View, Image Detail and MCP bench tests. On the scene, a bench step such
   as Grown Plane Normal or track-at-pixel runs on photographs and its answer
   can be checked against the stored normal.
-- The display thumbnail, Image Detail and *Build SIFT Files* tests, which today
+- The display thumbnail, Image Detail and SIFT extraction tests, which today
   have no photograph to read.
 - `web_export`'s `far_demo`, which needs patch frames and bitmaps.
 - The bench kernel tests' `fixture_of`
@@ -1348,7 +1348,7 @@ Each step is one change on its own branch, with its tests.
    thumbnail tests keep their flat-colour photographs and `.sift`
    thumbnails, since a flat colour is what says which source a row came
    from, and the thumbnail's resize is core's, checked on the scene in step
-   2. The *Build SIFT Files* tests keep seoul_bull's photographs, which are
+   2. The SIFT extraction tests keep seoul_bull's photographs, which are
    already real: their assertions are about which files are written where,
    not what is in them. *Create Track Here* keeps its plane capture, which
    mirrors the one core's track-at-pixel tests are decided against.

@@ -96,10 +96,11 @@ On Linux the viewer needs a display and a Vulkan driver
 - The copy sits in a folder **beside** the original, inside its workspace,
   because a `.sfmr` resolves its images through its workspace. A copy in the
   scratchpad is a separate test case: the orphaned file.
-- **A step that builds writes to the workspace, not beside the copy**: *Build SIFT
-  Files*, *Build Index Files*, and an op that reads the SIFT index (*Expand All
-  Track Views*), which extracts the features and builds the index that are
-  missing. For a reconstruction in `test-data`, or another workspace that must
+- **A step that builds writes to the workspace, not beside the copy**: an op or a
+  bench step that reads the SIFT index or the cluster patches (*Expand All Track
+  Views*, *Resect Image*, *Find matches by SIFT query*, *Create Track Here*, *Find
+  Nearby Tracks*) extracts the features and builds the files that are missing.
+  For a reconstruction in `test-data`, or another workspace that must
   stay as it is, copy the whole dataset directory, with its
   `.sfm-workspace.json` and its photographs, into the scratchpad and launch on
   that.
@@ -107,7 +108,7 @@ On Linux the viewer needs a display and a Vulkan driver
   folder. `save_reconstruction` with no path writes over the file the node came
   from. Save-as relabels the node to the new file's stem (specified), so read
   `get_scene` after a save before naming the node again.
-- `build_index_files` writes the SIFT index and the cluster patches in the
+- Those steps write the SIFT index and the cluster patches in the
   workspace the copy shares with the original, in `.sfm-sift-indexes/` and
   `.sfm-cluster-patches/`. Those are cache directories, and a file there replaces
   only one of the same images and features.
@@ -216,7 +217,7 @@ Each of these found at least one real bug in the first run.
   share a node. The stock layout (from `--no-default-layout`) is only one
   arrangement.
 - **Concurrency**: start a background operation (`bundle_adjust`,
-  `build_index_files`, `find_nearby_tracks`), then close the node, edit it,
+  `expand_all_track_views`, `find_nearby_tracks`), then close the node, edit it,
   undo, or `cancel_background_tasks`, and check what is left on disk and on
   the bench. A bench step or an open runs beside a slow task such as a bundle
   adjustment, so try one on another node while it runs.

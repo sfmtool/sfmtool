@@ -822,7 +822,7 @@ JSON of `feature_tool` (`SFMTOOL_FEATURE_TOOL`), `feature_type`
 sorted, computed by `sfmtool_core::workspace::feature_prefix_dir`, the function
 `sfm ws init` calls too. The options carry the `image_to_gray` object. A caller
 that switches a reconstruction's recorded feature tool to `sfmtool`, as the
-viewer's *Build SIFT Files* does, takes them, so its files land where such a
+viewer's *Switch SIFT Extraction to sfmtool* does, takes them, so its files land where such a
 workspace puts them; a Rust test and a Python test hold the folder name to the
 same string, which keeps the Rust defaults equal to
 `get_default_sfmtool_feature_options`.
@@ -860,7 +860,7 @@ comparing the content hashes of the files the two write for the same images:
 side over 1536 px and no side of 1 px) and whose mipmap is not current gets its mipmap made, at
 the settings of the workspace's `mipmap_options`, from that decode
 (`build_mipmaps` with the decode as its `decoded` argument, [mipmaps.md](../camera/mipmaps.md#how-a-mipmap-is-made)),
-so the viewer's *Build SIFT Files* and `pick-images` leave a workspace whose
+so `pick-images` and a run that extracts the features it reads leave a workspace whose
 photographs the viewer reads a tile at a time from the start. The build runs
 after the decode, the hash and the thumbnail and before the gray conversion,
 while the decode is held anyway: its decode, reduced levels and encoded files

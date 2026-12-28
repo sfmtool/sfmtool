@@ -562,9 +562,10 @@ if done.changed:
   `.sift` files and builds the index that are missing
   ([`workspace-cache.md`](../workspace/workspace-cache.md#the-sift-index)). Where there
   is still none, the run asks the geometry alone and `values["sift_index_skipped"]` says
-  why: `"no_features"` where no image has a `.sift` file, as with features of another
-  tool; `"not_writable"`; or `"not_built"` in a call given `images=`, which builds
-  nothing.
+  why: `"no_features"` where no image has a `.sift` file, as with version 1 `sfmtool`
+  settings; `"not_writable"`; or `"not_built"` in a call given `images=`, which builds
+  nothing. For a reconstruction that records another feature tool than `sfmtool` and has
+  none of its `.sift` files the run raises a `ValueError` naming the tool.
 - **`values`** is `ExpandTrackViewsReport` as `Values::to_value` writes it:
   `points`, `searched`, `expanded`, `candidates`, `added`,
   `added_by_geometry`, `added_by_sift_index`, `added_by_both`,

@@ -231,16 +231,6 @@ pub(crate) struct TrackBodyResponse {
     /// The *Surface Tiling Mode* box was cleared: end the sequence under way,
     /// if there is one (`AppState::stop_surface_tiling`).
     pub(crate) surface_tiling_off: bool,
-    /// A row's menu opened on this frame, so that the dock looks for the index
-    /// files its entries go by.
-    pub(crate) row_menu_opened: bool,
-    /// A row's *Build SIFT Files* (or the switch and the build), offered
-    /// directly above the index build.
-    pub(crate) build_sift_files: bool,
-    /// A row's *Build Index Files* / *Rebuild Index Files*: the entry a row
-    /// offers below the search when the workspace has no index of the node's
-    /// images.
-    pub(crate) build_index_files: bool,
     /// A row's *Find matches by SIFT query*, carrying the observation it was
     /// opened on.
     pub(crate) search_descriptors: Option<usize>,
@@ -495,15 +485,6 @@ pub(crate) struct TrackBody {
     /// Recorded unconditionally rather than under `cfg(test)`, so that what the
     /// tests read is the very table the app draws.
     rows: Vec<RowSummary>,
-    /// Why the selected node's SIFT index cannot be built, or `None` when it
-    /// can, as of the node it was last asked about.
-    ///
-    /// Cached rather than asked per frame: the question stats `.sift` paths
-    /// beside the workspace. It is asked again when a row's menu opens, which
-    /// is where it is shown. The busy half of the
-    /// refusal is asked every frame, in front of this, because that one is free
-    /// and does move.
-    build_refusal: Option<(ReconId, Option<String>)>,
     /// Where the drawn track's evaluation stood when this frame drew it:
     /// what the status at the head of the toolbar says, and how the rows print
     /// their numbers.
@@ -646,7 +627,6 @@ impl TrackBody {
             corrected_for: None,
             plots: HashMap::new(),
             rows: Vec::new(),
-            build_refusal: None,
             evaluation: Evaluation::Evaluating,
             lock: true,
             surface_tiling: false,
@@ -742,7 +722,6 @@ impl TrackBody {
         self.summary = None;
         self.judged_for = None;
         self.commit_refusal_for = None;
-        self.build_refusal = None;
         self.sliding = false;
         self.judged.clear();
         self.reference_waits = None;
@@ -831,12 +810,6 @@ impl TrackBody {
         self.recell_if_stale(state.masked_plane_states.cells_for_track(id, label, track));
         self.recheck_commit_if_stale(label, track, node);
 
-        // Why an index cannot be built beside this node, cached against the
-        // node: every row's menu asks it, and the question stats files.
-        if self.build_refusal.as_ref().map(|(of, _)| *of) != Some(id) {
-            self.build_refusal = Some((id, state.sift_sources_refusal(id)));
-        }
-
         let key: SummaryKey = (
             BodyMode::Edited,
             id,
@@ -877,10 +850,6 @@ impl TrackBody {
         });
         ui.separator();
         moved.merge(self.show_table(ui, node.recon(), id, state, track, hover, response));
-        if response.row_menu_opened {
-            // Asked again on the next frame, which lays the menu out.
-            self.build_refusal = None;
-        }
         // A release applies what the drag left the boxes at. Painted by this
         // frame's value from the next frame on, which is the frame the dock
         // has applied it by.

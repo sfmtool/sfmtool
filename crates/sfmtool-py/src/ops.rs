@@ -174,9 +174,9 @@ impl PyOpRun {
 /// first run in a workspace can take minutes for it, and later ones find the
 /// files. An op that reads the cluster patches, as Resect Image does, builds them
 /// too, after the index, as a file of ``.sfm-cluster-patches/``.
-/// A ``.sift`` file that is there is not written again. Nothing is
-/// extracted for a reconstruction that records another feature tool, and
-/// nothing is built where ``images`` is given or the ``build_missing`` of
+/// A ``.sift`` file that is there is not written again. For a reconstruction
+/// that records another feature tool the run uses that tool's ``.sift`` files,
+/// extracts none, and fails where there are none. Nothing is built where ``images`` is given or the ``build_missing`` of
 /// ``cache`` is ``False``. Where there is no index then, or the workspace cannot
 /// be written, the op is told so and decides: Expand All Track Views runs on its
 /// other source and its ``values`` and ``outcome`` say why, and Resect Image fails
@@ -205,7 +205,9 @@ impl PyOpRun {
 /// read. Raises a plain ``ValueError`` for an id that names no op, listing the
 /// ids; for an op that needs a track, saying so; for ``images`` and ``cache``
 /// together; for a ``cache`` of another workspace, when the run asks it for a
-/// file; and for a photograph that is not its camera's size, or ``images``
+/// file; for a reconstruction that records another feature tool than
+/// ``sfmtool`` and has none of its ``.sift`` files, when the run needs its
+/// features; and for a photograph that is not its camera's size, or ``images``
 /// that are not one per image; and ``OSError`` for a SIFT index that is damaged
 /// or a ``.sift`` file that cannot be read. Raises ``TypeError`` for a value in
 /// ``params`` that has no JSON form and for a ``cache`` that is no

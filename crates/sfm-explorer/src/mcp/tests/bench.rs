@@ -3606,7 +3606,7 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
     );
     // What makes the `.sift` files, which is the step missing: this fixture has no
     // workspace, so no step can make them, and the sentence says why.
-    let remedy = state.sift_files_remedy(state.scene[0].id);
+    let remedy = state.sift_files_remedy(state.scene[0].id).expect("why");
     assert!(remedy.contains("workspace directory"), "{remedy}");
     assert!(error.contains(&remedy), "{error}");
     let lines: Vec<&str> = error.lines().filter(|l| l.starts_with("- ")).collect();

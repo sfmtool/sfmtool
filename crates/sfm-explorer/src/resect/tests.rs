@@ -485,3 +485,22 @@ fn a_run_that_may_not_build_fails_saying_so() {
     assert_eq!(state.scene[0].history.versions().len(), 1);
     assert_eq!(state.last_finished_task().unwrap().queue, Queue::Fast);
 }
+
+/// On a node of another feature tool with no `.sift` file, a run fails, naming the
+/// tool and what a person can do, pushes no version and builds nothing.
+#[test]
+fn a_node_of_another_tool_without_features_fails_the_run() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut state, id) = resectable();
+    state.scene[0].recon_mut().workspace_dir = dir.path().to_path_buf();
+    let why = resect(&mut state, id, 1).expect_err("there are no features");
+    assert_eq!(
+        why,
+        "Resect image of run_a refused: no image has a .sift file of the feature tool 'none', \
+         which the reconstruction records, and only sfmtool's features are extracted here. \
+         Extract them with that tool, as `sfm sift --extract` does in a workspace that names it, \
+         or use Switch SIFT Extraction to sfmtool in SfM Explorer"
+    );
+    assert_eq!(state.scene[0].history.versions().len(), 1);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

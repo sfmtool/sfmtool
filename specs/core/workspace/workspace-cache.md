@@ -77,11 +77,6 @@ impl WorkspaceCache {
     pub fn look_for_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
         -> SiftIndexLook;
 
-    /// Build the index from the `.sift` files that are there, also where there is
-    /// one already.
-    pub fn build_sift_index(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
-        -> Result<FoundSiftIndex, WorkspaceCacheError>;
-
     /// The workspace's cluster patches of the reconstruction's images, read whole,
     /// or why there are none. Builds what is missing, unless `build_missing` is off.
     pub fn cluster_patches(&self, recon: &SfmrReconstruction, progress: &Progress<'_>)
@@ -103,12 +98,6 @@ impl WorkspaceCache {
     /// Whether they are there now, by the file's metadata.
     pub fn look_for_cluster_patches(&self, recon: &SfmrReconstruction,
         progress: &Progress<'_>) -> ClusterPatchesLook;
-
-    /// Build them from the index of the reconstruction's images, also where they are
-    /// there already.
-    pub fn build_cluster_patches(&self, recon: &SfmrReconstruction,
-        index: &FoundSiftIndex, progress: &Progress<'_>)
-        -> Result<BuiltClusterPatches, WorkspaceCacheError>;
 
     pub fn stats(&self) -> WorkspaceCacheStats;
 }
@@ -179,13 +168,14 @@ pub enum WorkspaceCacheError {
     Cameras(String),
     OtherWorkspace { reconstruction: PathBuf, cache: PathBuf },
     SiftIndex(SiftIndexError),           // a .sift file or an index cannot be read
+    /// Another tool's features are needed, and there are none.
+    FeaturesOfAnotherTool { tool: String, observations_index_them: bool },
     SiftFiles(BuildSiftFilesError),      // features cannot be extracted
     BuildSiftIndex(BuildSiftIndexError), // the index cannot be built
     MipmapOptions(WorkspaceConfigError), // the workspace file cannot be read
     ClusterPatches { path: PathBuf, problem: String }, // the file cannot be read
     BuildClusterPatches(BuildClusterPatchesError),     // or cannot be built
     SuppliedPhotographs { photographs: usize, images: usize }, // not one per image
-    BuildsNothing,                       // a build with supplied photographs
     Cancelled,
 }
 ```
@@ -295,8 +285,7 @@ photograph requests answer from them as from files:
 Such a cache writes no file. `sift_index` finds an index that the workspace has and
 answers `NotBuilt` or `NoFeatures` otherwise, since features extracted from the
 workspace's files would not be of the photographs supplied. `cluster_patches` finds a
-file that is there too, and builds none. `build_sift_index` and `build_cluster_patches` are refused with
-`BuildsNothing`.
+file that is there too, and builds none.
 
 ## The SIFT index
 
@@ -333,10 +322,19 @@ Each phase is open only while that is built, so a surface tells by it which cach
 operation is building. The look is in a phase of its own, `find the SIFT index`.
 
 **Features of another tool are not extracted.** Where the reconstruction records another
-feature tool than `sfmtool`, or settings that no `.sift` file is written from any more,
-the images without a file are left out of the index. A warning says how many and why, and
-for `colmap` and `opencv` names the command that extracts them. The reconstruction's
-record is not changed. Where no image has a file, the answer is `NoFeatures`.
+feature tool than `sfmtool`, a request uses the `.sift` files that tool made. Where no
+image has one, it fails with `FeaturesOfAnotherTool`, whose message names the tool and the
+two ways on: to extract them with that tool, as `sfm sift --extract` does in a workspace
+that names it, or SfM Explorer's *Switch SIFT Extraction to sfmtool*
+([gui/index-files.md](../../gui/index-files.md#switching-the-sift-extraction)). The second
+is left out where the observations are feature indexes into that tool's files. A request
+never changes what the reconstruction records.
+
+**Images are left out** of the index where they have no file and others do, for another
+tool, and where the record holds `sfmtool` settings that no `.sift` file is written from
+any more. A warning says how many and why, and for `colmap` and `opencv` names the command
+that extracts them. Where no image has a file and the tool is `sfmtool`, the answer is
+`NoFeatures`.
 
 **A workspace that cannot be written** answers `NotWritable`, with a warning that names
 the file. If some `.sift` files could not be written and the index of the others is
@@ -354,9 +352,10 @@ phases. The `.sift` files that were written are whole and stay, and the index fi
 put in its place only once it is whole, so the next request does the rest.
 
 **With `build_missing` off** a request writes no `.sift` file and no index, and answers
-`NotBuilt` or `NoFeatures`. It does not change what the photograph cache does about
-mipmaps. A build uses the rayon pool, so neither `sift_index` nor `build_sift_index` may
-be called from inside a parallel loop. The same holds of `cluster_patches`.
+`NotBuilt` or `NoFeatures`, also for another tool's features. It does not change what the
+photograph cache does about
+mipmaps. A build uses the rayon pool, so neither `sift_index` nor `cluster_patches` may
+be called from inside a parallel loop.
 
 ## The cluster patches
 
@@ -414,12 +413,6 @@ cluster patches are not kept: ..."*, and the next request makes them again.
 **`read_cluster_patches` builds nothing**, whatever `build_missing` says: a missing file is
 `NotBuilt`, or `NoFeatures` where no image has a `.sift` file. It opens no phase. It is what
 the request reads the file with, for a caller that wants only what is there.
-
-**`build_cluster_patches`** makes them from an index the caller has, for the viewer's
-*Build Index Files*. It waits for a running build of the cache as a request for
-the index does, and refuses an index whose features are not those of the `.sift` files as
-they are now. A cancel leaves no partial file. It uses the rayon pool, so it may not be
-called from inside a parallel loop.
 
 ## Which workspace a reconstruction belongs to
 
@@ -479,14 +472,12 @@ The SIFT index is read through it by the runs of an op that asks for the index, 
 viewer and from Python, and by the runs of the viewer's descriptor search, *Create Track
 Here* and *Find Nearby Tracks*, all with `sift_index_and_rest`; by the viewer's rows, which
 look and build nothing
-([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)); and by *Build
-Index Files*, with `build_sift_index`.
+([gui/sift-index.md](../../gui/sift-index.md#when-it-is-looked-for-again)).
 
 The cluster patches are read through it by the runs of
 [*Resect Image*](../../gui/edits/resect-image.md), in the viewer and from Python, and by
 those of *Create Track Here* and *Find Nearby Tracks*, all with
-`cluster_patches_and_rest`; by the viewer's rows, which look; and *Build Index Files* builds
-them with `build_cluster_patches`.
+`cluster_patches_and_rest`; and by the viewer's rows, which look.
 
 - **The viewer has one cache for each workspace** of its loaded nodes
   (`AppState::workspace_cache`), all over its one photograph cache, so that its nodes and
@@ -543,12 +534,14 @@ on one to three generated photographs of 96 x 72 pixels:
   there; the next one builds nothing, opens no second forest and reports only its look.
 - A build has three quarters of the bar, and a request that finds its index none.
 - With `build_missing` off nothing is written, and the answer says why. So it is for a
-  cache of supplied photographs, which finds an index that is there and refuses a build.
+  cache of supplied photographs, which finds an index that is there.
 - A cancel while features are extracted, and one while the index is built, leave whole
   files only, and the next request does the rest.
 - Two requests at once build once. The one that waits builds where the first was
   cancelled, and can be cancelled itself, and a look does not wait.
-- Features of another tool or of old settings are not extracted and are warned of.
+- Features of another tool are not extracted: the files that are there are used, with a
+  warning of the images without one, and with none both requests fail, naming the tool.
+  Features of old settings are not extracted either and are warned of.
 - A missing photograph fails the request with nothing extracted, and a workspace that
   cannot be written is `NotWritable` with a warning.
 - A reconstruction with its images in another order shares the forest and gets its own

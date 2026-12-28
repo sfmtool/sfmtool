@@ -1824,9 +1824,8 @@ fn the_scene_panel_lists_the_loaded_reconstruction() {
 /// drawn in its own frame, so there is no transform to reset or bake. The demo
 /// scene is an `embedded_patches` file with patch frames and photographs in a
 /// workspace that names the `sfmtool` feature tool, so the whole-reconstruction
-/// edits and *Build SIFT Files* apply, *Convert to Embedded Patches* does not,
-/// *Build Index Files* waits for the `.sift` files it has none of, and the
-/// demo holds no patch surfaces, so *Convert to Patch Surfaces* applies and
+/// edits apply, *Convert to Embedded Patches* does not, *Switch SIFT Extraction
+/// to sfmtool* is not there, and the demo holds no patch surfaces, so *Convert to Patch Surfaces* applies and
 /// *Drop Patch Surfaces* does not, and it holds the identity colour model, so
 /// *Calibrate Colour Model* applies and *Calibrate Images Not Calibrated*,
 /// *Drop Colour Model* and *Clear Inconsistent Colour*, which compares views
@@ -1884,8 +1883,6 @@ fn the_reconstruction_rows_context_menu_lists_every_entry() {
             ("Prune Covered Observations...", true),
             ("Add Images...", true),
             ("Sort Images by Name", false),
-            ("Build SIFT Files", true),
-            ("Build Index Files", false),
             ("Convert to Embedded Patches", false),
             ("Convert to Patch Surfaces", true),
             ("Drop Patch Surfaces", false),

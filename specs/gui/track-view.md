@@ -123,8 +123,6 @@ pub struct TrackBodyResponse {
     pub duplicate: bool,
     pub commit: bool,
     pub surface_tiling_off: bool,          // the Surface Tiling Mode box cleared
-    pub build_sift_files: bool,            // a row's Build SIFT Files, above the index build
-    pub build_index_files: bool,           // a row's Build/Rebuild Index Files
     pub search_descriptors: Option<usize>,  // Find matches by SIFT query
     pub search_geometry: Option<usize>,     // Find matches by geometry; track stage only
     pub set_verdict: Option<(usize, Verdict)>, // a row's Keep switch, or its pin pinning
@@ -2884,14 +2882,8 @@ In Edited mode only:
   the track stage where a search of each photograph finds the patch,
   with `search (N)` in *From*; it is a row gesture because what a search searches
   from is one sighting's patch. With no index of the node's images in the workspace
-  the search builds one first. The menu then also has, below it, *Build Index Files* or
-  *Rebuild Index Files*, which starts the build of the node's index files and runs no search
-  ([`sift-index.md`](sift-index.md) § "The search entry"). Directly above that
-  stands *Build SIFT Files* (*Switch SIFT Extraction to sfmtool and Build SIFT
-  Files* on a node whose `.sfmr` records another feature tool), with the same
-  label, gate and behaviour as in the Scene tree, so a build greyed because no
-  `.sift` file could be found has its remedy beside it
-  ([`index-files.md`](index-files.md) § "Building the .sift files"). At the track stage
+  the search builds one first
+  ([`sift-index.md`](sift-index.md) § "The search entry"). At the track stage
   the menu also carries *Find matches by geometry*, which projects the patch into
   every camera, looks for it in each photograph around that place and appends each
   newly admitted image where it was found, unpinned and `out`, with

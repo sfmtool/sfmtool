@@ -38,6 +38,16 @@ pub(crate) fn patches_of(dir: &Path) -> PathBuf {
     path.clone()
 }
 
+/// The row that says the cluster patches `held` were found.
+fn found_row(held: &super::ClusterPatches) -> (Actor, String) {
+    let row = format!(
+        "Found the cluster patches of demo: {} with {} clusters",
+        held.path.display(),
+        held.clusters
+    );
+    (Actor::Viewer, row)
+}
+
 /// The rows that say cluster patches were found.
 fn found_rows(state: &AppState) -> Vec<(Actor, String)> {
     let rows = state.action_log.entries();
@@ -62,8 +72,7 @@ fn a_built_file_is_held_with_what_it_says() {
         Some(held.members as u32)
     );
     assert!(held.clusters > 0, "the planted patch clusters");
-    // The build's own row names the file, so none says that it was found.
-    assert_eq!(found_rows(&state), []);
+    assert_eq!(found_rows(&state), [found_row(held)]);
 }
 
 /// Another image set has no cluster patches, and undoing it finds the first
@@ -84,17 +93,12 @@ fn removing_an_image_lets_go_of_the_file_and_undo_finds_it_again() {
         .expect("an image the node can lose");
     state.refresh_index_files(id);
     assert_eq!(state.cluster_patches_state(id), IndexFileState::None);
-    assert_eq!(found_rows(&state), []);
+    assert_eq!(found_rows(&state), [found_row(&built)]);
 
     state.undo(id).expect("the removal is undone");
     state.refresh_index_files(id);
     assert_eq!(state.cluster_patches(id), Some(&built));
-    let row = format!(
-        "Found the cluster patches of demo: {} with {} clusters",
-        built.path.display(),
-        built.clusters
-    );
-    assert_eq!(found_rows(&state), [(Actor::Viewer, row)]);
+    assert_eq!(found_rows(&state), [found_row(&built), found_row(&built)]);
 }
 
 /// Features extracted again have no cluster patches, and the file of the ones

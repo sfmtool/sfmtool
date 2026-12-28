@@ -313,6 +313,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             "sort_camera_images_by_name",
             json!({ "reconstruction_label": "alpha" }),
         ),
+        (
+            "switch_sift_extraction_to_sfmtool",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
         ("bundle_adjust", json!({ "reconstruction_label": "alpha" })),
         (
             "switch_camera_model",
@@ -540,14 +544,6 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
         (
             "search_bench_track_geometry",
             json!({ "reconstruction_label": "alpha", "observation": 0 }),
-        ),
-        (
-            "build_sift_files",
-            json!({ "reconstruction_label": "alpha" }),
-        ),
-        (
-            "build_index_files",
-            json!({ "reconstruction_label": "alpha" }),
         ),
         (
             "get_choice_settings",
@@ -1665,15 +1661,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Thirty-one JSON reads, the one read that hands back a picture,
-    // ninety-four writes, six input tools, the two that write a file, the one
+    // ninety-three writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 136, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 135, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        94
+        93
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads
@@ -1800,14 +1796,11 @@ fn the_spec_s_counts_are_the_catalog_s_and_the_panels() {
     // have to be one number. They were "twenty-three" and "the twenty-two".
     // `create_track_at_pixel` and `find_nearby_tracks` are of the family
     // without the word: what they produce is points, and the bench is where
-    // the tracks wait on them. So is `build_sift_files`, which makes the
-    // `.sift` files the index files are read from.
+    // the tracks wait on them.
     let bench = catalog
         .iter()
         .filter(|spec| {
             spec.name.contains("bench")
-                || spec.name.contains("index_files")
-                || spec.name == "build_sift_files"
                 || spec.name == "create_track_at_pixel"
                 || spec.name == "find_nearby_tracks"
         })

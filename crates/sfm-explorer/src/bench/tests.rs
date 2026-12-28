@@ -1869,8 +1869,10 @@ fn a_descriptor_search_that_cannot_have_an_index_fails_saying_why() {
     state.finish_background_tasks();
     let failure = format!(
         "Cannot search {label}: the workspace has no SIFT index of these images: no image has \
-         SIFT features to index. {}",
-        state.sift_files_remedy(id)
+         SIFT features to index. No image has a .sift file of the feature tool 'none', which \
+         the reconstruction records, and only sfmtool's features are extracted here. Extract them with that tool, as `sfm sift \
+         --extract` does in a workspace that names it, or use Switch SIFT Extraction to \
+         sfmtool in SfM Explorer."
     );
     assert_eq!(rows(&state), vec![(Kind::Bench, failure)]);
     assert_eq!(versions(&state, id), before, "a failure pushed a version");

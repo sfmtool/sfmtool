@@ -79,7 +79,7 @@ class OpTransform:
 def _print_builds(event: Event) -> None:
     """Print the start of each phase that builds a SIFT cache the workspace is
     missing, which can take longer than the run itself, and what the run warns
-    of, such as why it extracts no features."""
+    of, such as the images whose features it does not extract."""
     match event:
         case Event.Enter(phase="build SIFT features" | "build SIFT index" as phase):
             print(f"  {phase}...")

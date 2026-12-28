@@ -906,8 +906,8 @@ pub(crate) struct AppState {
     /// Which panels' tabs have yet to be scrolled into view in their bars.
     pub(crate) tab_bars: crate::dock::TabBars,
 
-    /// The slow queue: the whole-reconstruction edits, Build SIFT files, Build
-    /// index files, and the runs that build such files first, one at a time.
+    /// The slow queue: the whole-reconstruction edits, and the runs that build
+    /// index files first, one at a time.
     ///
     /// A field of the state rather than of `App`, so that the busy check is
     /// where every method that would need it already is: an edit, a cursor

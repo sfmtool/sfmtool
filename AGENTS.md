@@ -395,14 +395,12 @@ empty-handed". Name the thing and say what it does.
   `kerry_park_workspace` fixtures triangulate at these poses rather than
   solving; only the tests of a solve itself use `kerry_park_solve_once` /
   `kerry_park_camrig_workspace`, which run COLMAP in a child process so an
-  abort is a retried attempt rather than a dead pytest worker. Don't run `sfm sift`, a solve, the
-  viewer's *Build SIFT Files* or *Build Index Files*, or an op that
-  reads the SIFT index or the cluster patches (Expand All Track Views, from the
+  abort is a retried attempt rather than a dead pytest worker. Don't run
+  `sfm sift`, a solve, an op that reads the SIFT index or the cluster patches (Expand All Track Views, from the
   viewer, `sfm xform` or Python, and Resect Image, from the viewer, MCP or Python), or the
   viewer's *Find matches by SIFT query*, *Create Track Here* or *Find Nearby Tracks*, there
   or over MCP, in any of these four directories: the marker would put their output in
-  `test-data`. *Build Index Files* (`build_index_files` over MCP) writes the SIFT
-  index and the cluster patches there, and such an op or step extracts the features and
+  `test-data`. Such an op or step extracts the features and
   builds the index that are missing, and each of them but Expand All Track Views and the
   SIFT query builds the cluster patches too. Run it on a
   copy of the directory, or Expand All Track Views with `sift_index.enabled` off; a

@@ -25,7 +25,7 @@ use crate::features::sift::{
 };
 use crate::progress::{Cancelled, Progress};
 use crate::workspace::{has_image_to_gray, COLMAP_TOOL, OPENCV_TOOL};
-use crate::{progress_status, progress_warn, SfmrReconstruction};
+use crate::{progress_status, progress_warn, ObservationSource, SfmrReconstruction};
 
 /// The phase of [`WorkspaceCache::sift_index`] that extracts the `.sift` files
 /// that are not there. It is open only while that is done, so a surface can
@@ -352,8 +352,11 @@ impl WorkspaceCache {
     /// has none, with the settings the reconstruction records, and then the
     /// index. A `.sift` file that is there is left as it is, also one older than
     /// its photograph. Where the reconstruction records another feature tool than
-    /// `sfmtool`, or settings that no `.sift` file is written from, the images
-    /// without a file are left out, with a warning through `progress`.
+    /// `sfmtool`, nothing is extracted: the files of that tool that are there are
+    /// used, and where no image has one the request fails. The images without a
+    /// file are left out, with a warning through `progress`, where others have one
+    /// and where the reconstruction records settings that no `.sift` file is
+    /// written from.
     ///
     /// One request of a cache builds at a time. Another one that has to build
     /// waits, and then finds what the first one built, or builds it where the
@@ -368,7 +371,7 @@ impl WorkspaceCache {
     ///
     /// # Errors
     ///
-    /// The photograph of an image without a `.sift` file that cannot be read,
+    /// [`WorkspaceCacheError::FeaturesOfAnotherTool`]; the photograph of an image without a `.sift` file that cannot be read,
     /// before anything is extracted where the file is not there; a `.sift` file or
     /// an index that is damaged; another workspace's reconstruction; and
     /// [`WorkspaceCacheError::Cancelled`]. A workspace that cannot be written is
@@ -431,6 +434,7 @@ impl WorkspaceCache {
             self.look_for_sift_index(recon, &phase).found?
         };
         let mut rest = *progress;
+        self.check_feature_tool(recon)?;
         let builds = self.shared.options.build_missing
             && (needs_extraction(recon, progress)
                 || matches!(found, Err(SiftIndexAbsent::NotBuilt)));
@@ -450,6 +454,31 @@ impl WorkspaceCache {
             index,
         };
         Ok((Ok(open), rest))
+    }
+
+    /// Refuse a request that would have to extract the features of another tool
+    /// than `sfmtool`: one that builds what is missing, for a `recon` that records
+    /// such a tool and has no `.sift` file.
+    pub(super) fn check_feature_tool(
+        &self,
+        recon: &SfmrReconstruction,
+    ) -> Result<(), WorkspaceCacheError> {
+        let tool = &recon.metadata.workspace.contents.feature_tool;
+        let images = recon.image_set.images.len();
+        if !self.shared.options.build_missing
+            || tool.eq_ignore_ascii_case(SFMTOOL_FEATURE_TOOL)
+            || images == 0
+            || images_without_features(recon).len() < images
+        {
+            return Ok(());
+        }
+        Err(WorkspaceCacheError::FeaturesOfAnotherTool {
+            tool: tool.clone(),
+            observations_index_them: matches!(
+                recon.point_set.observations,
+                ObservationSource::SiftFiles { .. }
+            ),
+        })
     }
 
     /// Look for the workspace's SIFT index of the images of `recon`, building
@@ -538,33 +567,6 @@ impl WorkspaceCache {
             indexes.keep_key(sift_files, key);
         }
         Ok(key)
-    }
-
-    /// Build the workspace's SIFT index of the images of `recon` that have a
-    /// `.sift` file, also where it is there already, and keep it open. It
-    /// extracts nothing, and does so whatever
-    /// [`WorkspaceCacheOptions::build_missing`](super::WorkspaceCacheOptions::build_missing)
-    /// says, but not for a cache made with [`Self::with_photographs`]. It waits
-    /// for another build of this cache as [`Self::sift_index`]
-    /// does. `progress` gets the phases of
-    /// [`build_sift_index`](crate::bench::build_sift_index).
-    ///
-    /// # Errors
-    ///
-    /// [`WorkspaceCacheError::BuildSiftIndex`], another workspace's
-    /// reconstruction, [`WorkspaceCacheError::BuildsNothing`] for a cache that was
-    /// given its photographs, and [`WorkspaceCacheError::Cancelled`].
-    pub fn build_sift_index(
-        &self,
-        recon: &SfmrReconstruction,
-        progress: &Progress<'_>,
-    ) -> Result<FoundSiftIndex, WorkspaceCacheError> {
-        self.check_workspace(recon)?;
-        if self.shared.supplied.is_some() {
-            return Err(WorkspaceCacheError::BuildsNothing);
-        }
-        let _building = self.shared.sift_indexes.start_building(progress)?;
-        Ok(self.build_index(recon, progress)?)
     }
 
     /// The build itself, for the holder of [`Building`].

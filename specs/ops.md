@@ -295,7 +295,7 @@ pub struct SiftIndexViewSourceOptions {
   | `NoImageGiven`, `NoSuchImage`, `TooFewPosedImages`, `ResectionRefused` | all | |
   | `NoClusterPatches`, `ResectionFailed` | | all: the workspace has no cluster patches and the run could not build them, or the core function could not read what it was given |
   | `Cancelled` | | all |
-  | `WorkspaceCache` | | all: a file that is not there or cannot be read, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
+  | `WorkspaceCache` | | all: a file that is not there or cannot be read, the missing features of another tool than `sfmtool`, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
   | `ExpandTrackViews` | `NoSource`, `BadMinRelativeZncc`, `BadMinRelativeZnccLongMove`, `BadConstellationTarget`, `BadMinInliers`, `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange` | `ViewsMissing`, `SiftIndexImages`, `Photograph`, `Cancelled` |
@@ -345,7 +345,10 @@ pub struct SiftIndexViewSourceOptions {
   reports or refuses as its own contract says. Expand All Track Views is the op that
   reads the SIFT index, and it reports the reason in its values. The cache answers a
   request for the cluster patches in the same way. Resect Image reads them and has no other
-  source of the clusters, so with none it fails with `OpError::NoClusterPatches`.
+  source of the clusters, so with none it fails with `OpError::NoClusterPatches`. Where the
+  reconstruction records another feature tool than `sfmtool` and has none of its `.sift`
+  files, the request itself fails, and either op with it, as the cache extracts no other
+  tool's features.
 - **The photographs are not on a port.** The
   kernels borrow each image's camera, pose and decoded photograph as a
   `ProjectedImage<'_>`, which an `Arc<dyn Any>` cannot hold, so the op loads them inside
@@ -672,7 +675,8 @@ if done.changed:
   settings; then settings the op refuses, named by their path
   (`params.ratio`); then a reconstruction the op refuses, before it reads a
   photograph; then `images` and `cache` together, `images` that are not one per
-  image, a `cache` of another workspace where the run asks it for a file, and a
+  image, a `cache` of another workspace where the run asks it for a file, features of another
+  tool than `sfmtool` that the run needs and that were not extracted, and a
   photograph that is not its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
   calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
   caller can tell what the op refused from a photograph of the wrong size.
@@ -783,8 +787,7 @@ taken. Every surface of the viewer goes through it:
   ([gui/background-tasks.md](gui/background-tasks.md#two-queues)).
   A photograph that cannot be read fails the run in the sentence that the viewer's other
   photometric steps give it, which names the image. The node's workspace
-  cache (`AppState::workspace_cache`) is the one that a look for the index and *Build Index
-  Files* use. The start takes a handle of it, which reads no file of the workspace. The
+  cache (`AppState::workspace_cache`) is the one that a look for the index uses. The start takes a handle of it, which reads no file of the workspace. The
   SIFT index is the one the workspace has of the node's
   images, which the op asks that cache for on the worker, before the
   photographs, and which that builds where it is missing
@@ -967,7 +970,8 @@ the geometry's per-point statuses with the reason in the values and the
 sentence, and with the geometry off gives `Unchanged`, and that a cache that may not
 build writes nothing; that a photograph that is not there, also of an image no track
 observes, supplied photographs that are not one per image and a cache of another
-workspace each fail the run with the cache's error, which is no refusal; and that a
+workspace each fail the run with the cache's error, which is no refusal, as does an input that
+records another feature tool and has no `.sift` file; and that a
 cancel before the run, in the look, in each build, after the read, and while the run
 waits for another run's build is `OpError::Cancelled`, a cancelled build leaving whole
 `.sift` files and no index.

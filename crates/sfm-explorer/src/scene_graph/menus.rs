@@ -8,13 +8,10 @@
 //! carries the whole-node actions (select, zoom to fit, align, reset and bake
 //! transform, scale to the median measurement, tint, bundle adjust,
 //! retriangulate, refit, prune covered
-//! observations, add images, sort images by name, build the .sift files and
-//! the index files,
-//! convert to embedded patches, convert to and drop patch surfaces,
-//! calibrate and drop the colour model, clear inconsistent colour, close),
-//! the three
-//! Index Files rows' ([`index_files_menu`]) carry the builds of a node's index
-//! files. The image row's menu is not here: it is the image menu of
+//! observations, add images, sort images by name, switch the SIFT extraction to
+//! sfmtool, convert to embedded patches, convert to and drop patch surfaces,
+//! calibrate and drop the colour model, clear inconsistent colour, close). The
+//! image row's menu is not here: it is the image menu of
 //! [`crate::image_menu`], which the Image Browser strip shows as well. They are
 //! together because a menu is the one place in the panel where an item is
 //! *described* rather than drawn:
@@ -31,10 +28,10 @@ use sfmtool_ops::DynOp;
 
 use crate::action_log::{tint_text, Kind};
 use crate::align::AlignSource;
-use crate::scene::{NodeTint, ReconId, SceneNode, TINT_PALETTE};
+use crate::scene::{NodeTint, SceneNode, TINT_PALETTE};
 use crate::state::edits::{op_refusal, ConfiguredOp};
 
-use super::{row_id, AlignTarget, IndexFilesRows, TreeOutput};
+use super::{row_id, AlignTarget, TreeOutput};
 
 /// The reconstruction row's context menu.
 ///
@@ -66,12 +63,7 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_op_entry(ui, node, &sfmtool_ops::PruneCoveredObservations, out);
     show_add_images_entry(ui, node, out);
     show_sort_images_entry(ui, node, out);
-    // Above the conversion because it is where a person looks first: the
-    // reconstruction row is the row they have in hand when they find a search
-    // greyed, and the Index Files rows below it offer the same entry.
-    if let Some(rows) = out.index_files.get(&node.id) {
-        show_build_entries(ui, node.id, rows, out);
-    }
+    show_switch_sift_extraction_entry(ui, node, out);
     show_convert_entry(ui, node, out);
     show_patch_surface_entries(ui, node, out);
     show_colour_model_entries(ui, node, out);
@@ -180,10 +172,7 @@ fn show_scale_to_median_measurement_entry(
 /// without poses, behind a dialog that lists the ones in the node's own image
 /// directories with the camera each would be read through.
 ///
-/// Above `Build SIFT Files`, the step that follows it, with only `Sort Images
-/// by Name` between them: an added image has no `.sift` file until that entry
-/// builds one, and no index file lists
-/// it until `Build Index Files` is run again. Greyed rather than hidden when
+/// Above `Sort Images by Name`, since it appends the images it adds. Greyed rather than hidden when
 /// it cannot run: a busy node and an open camera model proposal first, on
 /// their own sentences, then the core edit's refusals of the whole
 /// reconstruction (`add_images::node_refusal`), which the step and the wire
@@ -759,81 +748,33 @@ fn show_clear_inconsistent_colour_entry(ui: &mut egui::Ui, node: &SceneNode, out
     }
 }
 
-/// The two builds, in the order they have to run: the `.sift` files, then the
-/// index files read from them.
+/// `Switch SIFT Extraction to sfmtool`: the node's recorded feature tool changed
+/// to the one that SfM Explorer extracts with, as one version. It extracts
+/// nothing, since the steps that need `.sift` files make them.
 ///
-/// Together on every Scene tree menu that offers the index-files build, and
-/// drawn as the same pair in Track View's row menu
-/// (`track_view::body::table`), because a build greyed for want of `.sift`
-/// files has its remedy directly above it.
-fn show_build_entries(ui: &mut egui::Ui, id: ReconId, rows: &IndexFilesRows, out: &mut TreeOutput) {
-    show_build_sift_files_entry(ui, id, rows, out);
-    show_build_index_files_entry(ui, id, rows, out);
-}
-
-/// `Build SIFT Files`, or `Switch SIFT Extraction to sfmtool and Build SIFT
-/// Files` on a node whose workspace definition names another feature tool:
-/// every image's `.sift` file, built in the workspace.
-///
-/// Greyed rather than hidden on its own sentence. Live when every file is
-/// already there too, since a build skips the files that are up to date.
-fn show_build_sift_files_entry(
-    ui: &mut egui::Ui,
-    id: ReconId,
-    rows: &IndexFilesRows,
-    out: &mut TreeOutput,
-) {
-    let refusal = rows.sift_build_refusal.clone();
-    let hover = crate::sift_files::build_sift_files_hover(&rows.sift_record_change);
+/// Drawn only on a node that records another tool, since on any other there is
+/// nothing to switch. Greyed there when it cannot run, on the gate the wire and
+/// the edit ask too (`sift_files::switch_sift_extraction_refusal`).
+fn show_switch_sift_extraction_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
+    if crate::sift_files::extracts_with_sfmtool(node.recon()) {
+        return;
+    }
+    let refusal =
+        crate::sift_files::switch_sift_extraction_refusal(node, out.edit_refusal(node.id));
     let entry = ui
-        .add_enabled(refusal.is_none(), egui::Button::new(rows.sift_build_label))
+        .add_enabled(
+            refusal.is_none(),
+            egui::Button::new(crate::sift_files::SWITCH_SIFT_EXTRACTION),
+        )
         .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(hover);
-    if out.hit(row_id(id, "build_sift_files"), entry).clicked() {
-        out.response.build_sift_files = Some(id);
+        .on_hover_text(crate::sift_files::switch_sift_extraction_hover(
+            node.recon(),
+        ));
+    let id = row_id(node.id, "switch_sift_extraction");
+    if out.hit(id, entry).clicked() {
+        out.response.switch_sift_extraction = Some(node.id);
         ui.close();
     }
-}
-
-/// `Build Index Files` / `Rebuild Index Files`: the node's SIFT index and
-/// its cluster patches.
-///
-/// On every menu that names the index files, under one function, so they
-/// cannot drift apart in what the entry is called or in when it is live.
-/// Greyed rather than hidden on its own sentence, like every other refusable
-/// entry here: an entry that vanishes reads as one that was never built.
-fn show_build_index_files_entry(
-    ui: &mut egui::Ui,
-    id: ReconId,
-    rows: &IndexFilesRows,
-    out: &mut TreeOutput,
-) {
-    let refusal = rows.build_refusal.clone();
-    let entry = ui
-        .add_enabled(refusal.is_none(), egui::Button::new(rows.build_label))
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Index every .sift file of this reconstruction into a SIFT index, cluster its \
-             features and refine the clusters into patches. Both are written in the workspace, \
-             where every reconstruction with the same images finds them. A SIFT index that is \
-             there is kept when only the cluster patches are missing. Runs on a worker thread.",
-        );
-    if out.hit(row_id(id, "build_index_files"), entry).clicked() {
-        out.response.build_index_files = Some(id);
-        ui.close();
-    }
-}
-
-/// The menu of the Index Files group row and of the rows of its two files: the
-/// builds. Neither file has an *Open...* or a close, since each is found in the
-/// workspace whenever it is needed.
-pub(super) fn index_files_menu(
-    ui: &mut egui::Ui,
-    id: ReconId,
-    rows: &IndexFilesRows,
-    out: &mut TreeOutput,
-) {
-    show_build_entries(ui, id, rows, out);
 }
 
 /// `Tint ▸`: `Original`, then the palette.

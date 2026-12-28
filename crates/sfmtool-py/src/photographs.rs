@@ -109,10 +109,10 @@ pub(crate) fn workspace_cache_err(e: WorkspaceCacheError) -> PyErr {
         }
         WorkspaceCacheError::NoSuchImage { .. }
         | WorkspaceCacheError::Cameras(_)
+        | WorkspaceCacheError::FeaturesOfAnotherTool { .. }
         | WorkspaceCacheError::MipmapOptions(_)
         | WorkspaceCacheError::OtherWorkspace { .. }
-        | WorkspaceCacheError::SuppliedPhotographs { .. }
-        | WorkspaceCacheError::BuildsNothing => PyValueError::new_err(e.to_string()),
+        | WorkspaceCacheError::SuppliedPhotographs { .. } => PyValueError::new_err(e.to_string()),
     }
 }
 

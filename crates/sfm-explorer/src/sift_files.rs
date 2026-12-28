@@ -1,164 +1,114 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The `.sift` files of a reconstruction's images, and the one background
-//! operation that builds them, *Build SIFT Files*.
+//! The feature tool a reconstruction records for its `.sift` files: the switch
+//! of that record to `sfmtool`, and what a node without `.sift` files is told.
 //!
-//! See `specs/gui/index-files.md` § "Building the .sift files". The files are
-//! the workspace's, at `<workspace>/<image dir>/<feature_prefix_dir>/<image
-//! name>.sift`, where `SfmrReconstruction::sift_path_for_image` and so *Build
-//! Index Files* look for them. The build is
-//! `sfmtool_core::features::sift::build_sift_files`, run with the feature
-//! options the node records in its `.sfmr` workspace definition. It writes
-//! `.sift` version 2 files, which never come from version 1 settings, and it
-//! can only extract with the `sfmtool` feature tool. So a definition naming
-//! another tool is first switched to the `sfmtool` tool with its default
-//! options, in the viewer's memory only, and the switch is pushed as a version
-//! when the build succeeds. A version 1 `sfmtool` definition (one with no
-//! `image_to_gray`) is refused: sfmtool 0.4.1 is the last release that
-//! converts it.
+//! See `specs/gui/index-files.md` § "Switching the SIFT extraction". The steps
+//! that read `.sift` files extract the ones that are missing themselves
+//! ([`crate::index_files`]), with the feature options the node records in its
+//! `.sfmr` workspace definition and only where that names the `sfmtool` feature
+//! tool. No step switches the tool. *Switch SIFT Extraction to sfmtool* is the
+//! edit that does: it changes a definition that names another tool, in the
+//! viewer's memory only and as one version, and extracts nothing.
 
-use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
 
 use sfmtool_core::features::sift::{
-    build_sift_files, BuildSiftFilesError, BuildSiftFilesOptions, SFMTOOL_FEATURE_TOOL,
-    SFMTOOL_FEATURE_TYPE,
+    BuildSiftFilesOptions, SFMTOOL_FEATURE_TOOL, SFMTOOL_FEATURE_TYPE,
 };
-use sfmtool_core::progress::Progress;
+pub(crate) use sfmtool_core::workspace::cache::SWITCH_SIFT_EXTRACTION;
 use sfmtool_core::workspace::{has_image_to_gray, WORKSPACE_LAST_RELEASE_READING_VERSION_1};
-use sfmtool_core::{EditedReconstruction, ObservationSource, PointMap};
+use sfmtool_core::{EditedReconstruction, ObservationSource, PointMap, SfmrReconstruction};
 
-use crate::background::{Finished, Job, Operation};
+use crate::action_log::{version_step_text, Kind};
+use crate::progress::Collector;
 use crate::scene::{ReconId, SceneNode};
-use crate::state::AppState;
+use crate::state::{AppState, NOT_LOADED};
 
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// What the entry that builds a node's `.sift` files is called when the node's
-/// workspace definition already extracts with the `sfmtool` tool, in every
-/// menu that offers it and the tests that aim at them.
-pub(crate) const BUILD_SIFT_FILES: &str = "Build SIFT Files";
+/// The version's label in the Edit History panel.
+pub(crate) const VERSION_LABEL: &str = "Switched the SIFT extraction to sfmtool";
 
-/// What the same entry is called when the definition names another tool, which
-/// the entry switches first.
-pub(crate) const SWITCH_AND_BUILD_SIFT_FILES: &str =
-    "Switch SIFT Extraction to sfmtool and Build SIFT Files";
-
-/// How a build changes the node's workspace definition before it extracts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RecordChange {
-    /// None: the definition is a version 2 `sfmtool` one, and the files go in
-    /// its folder.
-    Keep,
-    /// The definition names this other tool, and is switched to the
-    /// `sfmtool` defaults.
-    Switch(String),
+/// Whether `recon`'s workspace definition extracts with the `sfmtool` tool, the
+/// one tool the viewer can extract with.
+pub(crate) fn extracts_with_sfmtool(recon: &SfmrReconstruction) -> bool {
+    let tool = &recon.metadata.workspace.contents.feature_tool;
+    tool.eq_ignore_ascii_case(SFMTOOL_FEATURE_TOOL)
 }
 
-/// What a build of `node` does to its definition first.
-fn record_change(node: &SceneNode) -> RecordChange {
-    let contents = &node.recon().metadata.workspace.contents;
-    if !extracts_with_sfmtool(node) {
-        RecordChange::Switch(contents.feature_tool.clone())
-    } else {
-        RecordChange::Keep
+/// Whether `recon`'s observations are feature indexes into its `.sift` files.
+fn names_features(recon: &SfmrReconstruction) -> bool {
+    matches!(
+        recon.point_set.observations,
+        ObservationSource::SiftFiles { .. }
+    )
+}
+
+/// The feature tool `recon` records, as a sentence names it.
+fn recorded_tool(recon: &SfmrReconstruction) -> String {
+    match recon.metadata.workspace.contents.feature_tool.as_str() {
+        "" => "no tool".to_string(),
+        tool => format!("'{tool}'"),
     }
 }
 
-/// What the entry's hover says, in every menu that offers it: what the build
-/// does, and first, when the build changes the node's definition, what the
-/// change does.
-pub(crate) fn build_sift_files_hover(change: &RecordChange) -> String {
-    let build = "Extract SIFT features from every photograph of this reconstruction with the \
-                 sfmtool feature tool, and write each image's .sift file in the workspace, \
-                 where Build Index Files reads them. An image whose .sift file is up to date is \
-                 skipped. Runs on a worker thread and can be cancelled.";
-    match change {
-        RecordChange::Keep => build.to_string(),
-        RecordChange::Switch(from) => format!(
-            "This reconstruction records '{from}' as its SIFT extraction, and only the sfmtool \
-             tool can build .sift files here. First switch the record to sfmtool with its \
-             default options, in this reconstruction only: the workspace's \
-             .sfm-workspace.json is not changed. Then: {build} The switch is a version once \
-             every file is built; Undo (Ctrl+Z) puts the old record back, and a save writes \
-             the new one into the .sfmr."
-        ),
+/// Why the SIFT extraction of `node` cannot be switched to `sfmtool`, or `None`
+/// when it can: `busy`, the node's busy or camera model proposal sentence where
+/// it has one, then a record that names `sfmtool` already, then observations
+/// that are feature indexes, which name features of the files the reconstruction
+/// was made from.
+///
+/// The one gate the menu entry, the wire and the edit ask.
+pub(crate) fn switch_sift_extraction_refusal(
+    node: &SceneNode,
+    busy: Option<&str>,
+) -> Option<String> {
+    if let Some(busy) = busy {
+        return Some(busy.to_string());
     }
+    let (recon, label) = (node.recon(), &node.label);
+    if extracts_with_sfmtool(recon) {
+        return Some(format!(
+            "{label} records sfmtool as its SIFT extraction already."
+        ));
+    }
+    names_features(recon).then(|| {
+        format!(
+            "The observations of {label} are feature indexes into the .sift files of {}, so \
+             its SIFT extraction cannot switch to sfmtool: the new files would hold other \
+             features. Convert it to embedded patches first.",
+            recorded_tool(recon)
+        )
+    })
 }
 
-/// Whether `node`'s workspace definition extracts with the `sfmtool` tool, the
-/// one tool the viewer can build `.sift` files with.
-fn extracts_with_sfmtool(node: &SceneNode) -> bool {
-    node.recon()
-        .metadata
-        .workspace
-        .contents
-        .feature_tool
-        .eq_ignore_ascii_case(SFMTOOL_FEATURE_TOOL)
+/// What the entry's hover says of `recon`.
+pub(crate) fn switch_sift_extraction_hover(recon: &SfmrReconstruction) -> String {
+    format!(
+        "This reconstruction records {} as its SIFT extraction, and SfM Explorer extracts \
+         features with the sfmtool tool only. Switch the record to sfmtool with its default \
+         options, as one version. No feature is extracted now: the first step that needs the \
+         .sift files makes them. The workspace's .sfm-workspace.json is not changed. Undo \
+         (Ctrl+Z) puts the old record back, and a save writes the new one into the .sfmr.",
+        recorded_tool(recon)
+    )
 }
 
 impl AppState {
-    /// What the build entry is called for `id`: a plain build when its
-    /// workspace definition extracts with `sfmtool`, and a switch and a build
-    /// when it names another tool.
-    pub(crate) fn sift_files_build_label(&self, id: ReconId) -> &'static str {
-        match self.sift_extraction_switch_from(id) {
-            None => BUILD_SIFT_FILES,
-            Some(_) => SWITCH_AND_BUILD_SIFT_FILES,
-        }
-    }
-
-    /// The feature tool `id`'s workspace definition names when a build would
-    /// switch it to `sfmtool`, or `None` when it already extracts with
-    /// `sfmtool` or is not loaded.
-    pub(crate) fn sift_extraction_switch_from(&self, id: ReconId) -> Option<String> {
-        match record_change(self.node(id)?) {
-            RecordChange::Switch(from) => Some(from),
-            _ => None,
-        }
-    }
-
-    /// What a build of `id` does to its definition first, `Keep` when it is
-    /// not loaded.
-    pub(crate) fn sift_record_change(&self, id: ReconId) -> RecordChange {
-        self.node(id).map_or(RecordChange::Keep, record_change)
-    }
-
-    /// Why `id` cannot have its `.sift` files built, or `None` when it can.
-    ///
-    /// Cheap enough to ask from a menu every frame: one stat of the workspace
-    /// directory. Whether the files are already there is not asked, because a
-    /// build skips every image whose `.sift` file is up to date.
-    pub(crate) fn build_sift_files_refusal(&self, id: ReconId) -> Option<String> {
-        self.busy_refusal(id)
-            .or_else(|| self.sift_files_lasting_refusal(id))
-    }
-
-    /// What makes `id`'s `.sift` files, as the sentence ending a refusal that
-    /// wants them: the build entry under its present name, or why the node
-    /// cannot have them built.
-    ///
-    /// A busy node is not a reason here, since it passes: the refusal this
-    /// sentence ends names the step a person has to take next.
-    pub(crate) fn sift_files_remedy(&self, id: ReconId) -> String {
-        self.sift_files_lasting_refusal(id).unwrap_or_else(|| {
-            format!(
-                "{} (the Index Files row in the Scene tree) makes them.",
-                self.sift_files_build_label(id)
-            )
-        })
-    }
-
-    /// Why `id` cannot have its `.sift` files built whatever is running on
-    /// it, or `None` when it can.
-    pub(crate) fn sift_files_lasting_refusal(&self, id: ReconId) -> Option<String> {
+    /// Why no run can extract `id`'s `.sift` files as the node stands, or `None`
+    /// where one can or where the node records another feature tool, which the
+    /// workspace's cache says itself
+    /// ([`WorkspaceCacheError::FeaturesOfAnotherTool`](sfmtool_core::workspace::cache::WorkspaceCacheError::FeaturesOfAnotherTool)).
+    pub(crate) fn sift_files_remedy(&self, id: ReconId) -> Option<String> {
         let node = self.node(id)?;
-        let recon = node.recon();
-        let label = &node.label;
+        let (recon, label) = (node.recon(), &node.label);
         if recon.image_set.images.is_empty() {
             return Some(format!(
-                "{label} has no images, so there are no .sift files to build."
+                "{label} has no images, so there are no .sift files to make."
             ));
         }
         if !recon.workspace_dir.is_dir() {
@@ -168,189 +118,104 @@ impl AppState {
                 recon.workspace_dir.display()
             ));
         }
-        // A switch moves where the `.sift` files are looked for. Feature indexes
-        // name features of the files the reconstruction was made from, and the
-        // files at the new place hold other features.
-        let sift_files = matches!(
-            recon.point_set.observations,
-            ObservationSource::SiftFiles { .. }
-        );
-        let contents = &recon.metadata.workspace.contents;
-        match record_change(node) {
-            RecordChange::Switch(_) if sift_files => Some(format!(
-                "The observations of {label} are feature indexes into its '{}' .sift \
-                 files, so its SIFT extraction cannot switch to sfmtool: the new files \
-                 would hold other features. Convert it to embedded patches first.",
-                contents.feature_tool
-            )),
-            RecordChange::Keep if !has_image_to_gray(&contents.feature_options) => Some(format!(
+        let options = &recon.metadata.workspace.contents.feature_options;
+        (extracts_with_sfmtool(recon) && !has_image_to_gray(options)).then(|| {
+            format!(
                 "{label} records version 1 sfmtool settings, with no image_to_gray, and no \
                  .sift file is written from version 1 settings. sfmtool \
                  {WORKSPACE_LAST_RELEASE_READING_VERSION_1} is the last release that converts \
                  them: install it and run `sfm ws upgrade` on the workspace."
-            )),
-            _ => None,
-        }
+            )
+        })
     }
 
-    /// Build `id`'s `.sift` files on a worker thread, switching its workspace
-    /// definition to the `sfmtool` tool first when it names another.
-    pub(crate) fn start_build_sift_files(&mut self, id: ReconId) -> Result<Option<u64>, String> {
-        let outcome = self.build_sift_files_job(id).and_then(|job| {
-            self.start_background_task(Operation::BUILD_SIFT_FILES, id, job)
-                .map(Some)
-        });
-        if let Err(message) = &outcome {
-            self.action_log
-                .fail(crate::action_log::Kind::Bench, message.clone());
-        }
-        outcome
-    }
-
-    /// The work a build does, as a closure that owns everything it reads.
+    /// Whether any image of `id` has a `.sift` file where the node looks for
+    /// it, `true` when it is not loaded.
     ///
-    /// The images are `<workspace>/<image name>`, and the options are the
-    /// node's own workspace definition when it is an `sfmtool` one, or the
-    /// `sfmtool` defaults when the definition names another tool. Neither
-    /// reads the workspace's `.sfm-workspace.json`: the files go where the
-    /// node looks for them, after the switch.
-    pub(crate) fn build_sift_files_job(&self, id: ReconId) -> Result<Job, String> {
-        if let Some(why) = self.build_sift_files_refusal(id) {
+    /// **Stats `.sift` paths** until it finds one, so a capture with features
+    /// costs a single stat and one without costs one per image.
+    pub(crate) fn has_sift_sources(&self, id: ReconId) -> bool {
+        let Some(node) = self.node(id) else {
+            return true;
+        };
+        let recon = node.recon();
+        (0..recon.image_set.images.len()).any(|image| recon.sift_path_for_image(image).is_file())
+    }
+
+    /// Switch `id`'s workspace definition to the `sfmtool` feature tool with its
+    /// default options and the folder `sfm ws init` names for them, as its next
+    /// version. No feature is extracted and no file is written.
+    ///
+    /// No point moves and no image is renumbered. The `.sift` files are looked
+    /// for in another folder afterwards, so what was cached of them is dropped
+    /// here, and the caller drops its panels' caches for the node.
+    ///
+    /// Refused in [`switch_sift_extraction_refusal`]'s words. Records its own
+    /// outcome as an `Edit`.
+    pub(crate) fn switch_sift_extraction(&mut self, id: ReconId) -> Result<(), String> {
+        let started = Instant::now();
+        let collector = Collector::new(self.action_log.detailed_timing());
+        match self.switch_sift_extraction_inner(id, &collector) {
+            Ok(text) => {
+                self.action_log
+                    .record_done(Kind::Edit, started, text, collector.take());
+                Ok(())
+            }
+            Err(why) => {
+                self.action_log.fail(Kind::Edit, why.clone());
+                Err(why)
+            }
+        }
+    }
+
+    /// The edit itself: `Ok` carries the Action Log's sentence.
+    fn switch_sift_extraction_inner(
+        &mut self,
+        id: ReconId,
+        collector: &Collector,
+    ) -> Result<String, String> {
+        let index = self.node_index(id).map_err(|_| NOT_LOADED.to_string())?;
+        let busy = self.edit_refusal(id);
+        let node = &self.scene[index];
+        if let Some(why) = switch_sift_extraction_refusal(node, busy.as_deref()) {
             return Err(why);
         }
-        let node = self
-            .node(id)
-            .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
-        let recon = node.recon();
-        let own = &recon.metadata.workspace.contents;
-        let change = record_change(node);
-        let (options, switch) = match change {
-            RecordChange::Keep => (
-                BuildSiftFilesOptions {
-                    feature_options: own.feature_options.clone(),
-                    feature_prefix_dir: PathBuf::from(&own.feature_prefix_dir),
-                    concurrent_images: None,
-                },
-                None,
-            ),
-            // After a switch, the definition `sfm ws init` writes for the tool:
-            // its default options and the prefix directory named from them.
-            RecordChange::Switch(from) => (BuildSiftFilesOptions::sfmtool_defaults(), Some(from)),
+        // The definition is the base's, so a value with point edits over its base
+        // is materialised first, as every whole-value edit does.
+        let edited = node.history.current();
+        let (mut value, map) = if edited.has_edits() {
+            let _phase = collector.phase("materialise");
+            let (value, map) = edited.materialize();
+            (value, PointMap::Rows(map))
+        } else {
+            (edited.base.clone_for_edit(), PointMap::Removed(Vec::new()))
         };
-        let switch = switch.map(|from| Switch {
-            from,
-            old_folder: own.feature_prefix_dir.clone(),
-            edited: node.history.current().clone(),
-        });
-        let plan = SiftFilesPlan {
-            label: node.label.clone(),
-            images: recon
-                .image_set
-                .images
-                .iter()
-                .map(|image| recon.workspace_dir.join(&image.name))
-                .collect(),
-            options,
-            switch,
+        let from = recorded_tool(&value);
+        let options = BuildSiftFilesOptions::sfmtool_defaults();
+        let folder = options.feature_prefix_dir.to_string_lossy().into_owned();
+        // The paths of the definition are left alone.
+        let contents = &mut value.metadata.workspace.contents;
+        contents.feature_tool = SFMTOOL_FEATURE_TOOL.to_string();
+        contents.feature_type = SFMTOOL_FEATURE_TYPE.to_string();
+        contents.feature_options = options.feature_options;
+        let old_folder = std::mem::replace(&mut contents.feature_prefix_dir, folder.clone());
+        let text = format!(
+            "Switched the SIFT extraction of {} from {from} to sfmtool: its .sift files go in \
+             {folder}, moved from {old_folder}",
+            node.label
+        );
+        let node = &mut self.scene[index];
+        let serial = {
+            let _phase = collector.phase("push version");
+            (node.history).push(
+                EditedReconstruction::new(Arc::new(value)),
+                map,
+                VERSION_LABEL,
+            )
         };
-        Ok(Box::new(move |progress| build(plan, progress)))
-    }
-}
-
-/// A switch of the node's workspace definition to the `sfmtool` tool, pushed
-/// as a version when the build succeeds.
-struct Switch {
-    /// The tool the switch moves from, for the sentences.
-    from: String,
-    /// The folder the definition named, for the sentences.
-    old_folder: String,
-    /// The value at the cursor, which the change is made on.
-    edited: EditedReconstruction,
-}
-
-/// Everything the build needs, owned.
-struct SiftFilesPlan {
-    /// The node's label, for the sentences.
-    label: String,
-    /// Each image's photograph, in the node's order.
-    images: Vec<PathBuf>,
-    options: BuildSiftFilesOptions,
-    switch: Option<Switch>,
-}
-
-/// The build, then the switch of the definition when there is one.
-///
-/// The switch is pushed only when every file was built, so a build that is
-/// cancelled or fails leaves the definition as it was. The files it wrote stay,
-/// and a later build skips them. The Background panel's message and the
-/// sentence name the folder written to and, after a switch, the folder the
-/// definition moved from.
-fn build(plan: SiftFilesPlan, progress: &Progress<'_>) -> Finished {
-    let SiftFilesPlan {
-        label,
-        images,
-        options,
-        switch,
-    } = plan;
-    let folder = options.feature_prefix_dir.display();
-    match &switch {
-        Some(switch) => sfmtool_core::progress_info!(
-            progress,
-            "Writing the .sift files into {folder}, moved from {}",
-            switch.old_folder
-        ),
-        None => sfmtool_core::progress_info!(progress, "Writing the .sift files into {folder}"),
-    }
-    let report = match build_sift_files(&images, &options, progress) {
-        Ok(report) => report,
-        Err(BuildSiftFilesError::Cancelled) => return Finished::Cancelled,
-        Err(e) => {
-            return Finished::Failed(format!("Could not build the .sift files of {label}: {e}"))
-        }
-    };
-    let built = format!(
-        "{} written and {} already up to date, in {}",
-        report.extracted,
-        report.skipped,
-        options.feature_prefix_dir.display()
-    );
-    let Some(Switch {
-        from,
-        old_folder,
-        edited,
-    }) = switch
-    else {
-        // The files are the workspace's and not the version's: nothing about
-        // the reconstruction moved, so the row is the whole of it.
-        return Finished::NoChange(format!("Built the .sift files of {label}: {built}"));
-    };
-    // The definition is the base's, so a value with point edits over its base
-    // is materialised first, as every whole-value edit does.
-    let (mut value, map) = if !edited.has_edits() {
-        (edited.base.clone_for_edit(), PointMap::Removed(Vec::new()))
-    } else {
-        let _phase = progress.phase("materialise");
-        let (value, map) = edited.materialize();
-        (value, PointMap::Rows(map))
-    };
-    // The options the files were built with, so the node looks for them where
-    // they are. The paths of the definition are left alone.
-    let contents = &mut value.metadata.workspace.contents;
-    contents.feature_tool = SFMTOOL_FEATURE_TOOL.to_string();
-    contents.feature_type = SFMTOOL_FEATURE_TYPE.to_string();
-    contents.feature_options = options.feature_options;
-    contents.feature_prefix_dir = options.feature_prefix_dir.to_string_lossy().into_owned();
-    let moved = format!("moved from {old_folder}");
-    let version_label = format!("Switched the SIFT extraction of {label} to sfmtool");
-    let from = match from.is_empty() {
-        true => "no tool".to_string(),
-        false => format!("'{from}'"),
-    };
-    let text = format!("{version_label} from {from}, and built its .sift files: {built}, {moved}");
-    Finished::Produced {
-        value,
-        map,
-        text,
-        version_label,
+        let parent = crate::state::edits::version_before(node, serial);
+        self.follow_selection_forward(id);
+        self.sift_cache.retain(|image, _| image.recon != id);
+        Ok(version_step_text(&text, parent, serial))
     }
 }

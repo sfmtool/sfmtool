@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The workspace cache in the context of a run: the node's one, which a look
-//! for its SIFT index and *Build Index Files* use.
+//! for its SIFT index uses.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

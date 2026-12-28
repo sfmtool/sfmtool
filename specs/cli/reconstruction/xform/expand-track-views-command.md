@@ -106,9 +106,18 @@ in the workspace, and the next run finds them. The first run in a workspace with
 features can so take much longer than the step itself.
 
 `sift_index.enabled=off` builds nothing and opens no index file, for a workspace that
-must stay as it is. Features that another tool than `sfmtool` extracts are not extracted:
-the step prints a warning, which for `colmap` and `opencv` names `sfm sift --extract`.
-Where there is then no index, or the workspace cannot be written, the step asks the
+must stay as it is.
+
+**Features that another tool than `sfmtool` extracts are not extracted.** For an input that
+records such a tool, `colmap` or `opencv` for example, the step uses the `.sift` files the
+tool made. An input with none of them fails the step, status 1, with a message that
+names the tool and says how to get the features: with that tool, as `sfm sift --extract`
+does in a workspace that names it, or by SfM Explorer's *Switch SIFT Extraction to sfmtool*.
+With `sift_index.enabled=off` the step needs none and runs. Where only some images have a
+file, the step prints a warning and uses those.
+
+Where there is no index to be had for another reason, as when the workspace cannot be
+written, the step asks the
 geometry alone and its outcome line says why the index was not asked. With
 `geometry.enabled=off` as well, it then asks no source and adds nothing.
 

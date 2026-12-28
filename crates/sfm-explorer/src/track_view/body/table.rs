@@ -1398,10 +1398,6 @@ impl TrackBody {
             .as_ref()
             .map(|showing| showing.label.clone())
             .unwrap_or_default();
-        // The search builds an index that is missing, so it is offered whether
-        // or not there is one. The two build entries below it make the files and
-        // do not then run the search.
-        let sources = self.build_refusal.as_ref().and_then(|(_, why)| why.clone());
         // On a row that is one of several selected, the unpin acts on the
         // selection: every pinned verdict among the selected rows, in one step.
         let on_selection = selected.len() > 1 && selected.contains(&observation);
@@ -1430,15 +1426,14 @@ impl TrackBody {
             Some(why) => (Vec::new(), why.as_str()),
             None => (unpin_rows, why_not),
         };
-        if row_response.clicked_by(egui::PointerButton::Secondary) {
-            response.row_menu_opened = true;
-        }
         crate::context_menu::on_secondary_click(row_response).show(|ui| {
             if unpin_entry(ui, &unpin_label, !unpin_rows.is_empty(), why_not) {
                 response.unpin_verdicts = Some(unpin_rows.clone());
                 ui.close();
             }
             ui.separator();
+            // The search builds an index that is missing, so it is offered whether
+            // or not there is one.
             let button = egui::Button::new(super::SEARCH_DESCRIPTORS_LABEL);
             let clicked = match &refusal {
                 None => ui
@@ -1457,44 +1452,6 @@ impl TrackBody {
             if clicked {
                 response.search_descriptors = Some(observation);
                 ui.close();
-            }
-            if state.sift_index_state(id) == crate::index_files::IndexFileState::None {
-                // The `.sift` build directly above the index build, which
-                // is greyed for want of `.sift` files where it is needed.
-                let change = state.sift_record_change(id);
-                let button = egui::Button::new(state.sift_files_build_label(id));
-                let clicked = match state.build_sift_files_refusal(id) {
-                    None => ui
-                        .add(button)
-                        .on_hover_text(crate::sift_files::build_sift_files_hover(&change))
-                        .clicked(),
-                    Some(why) => {
-                        ui.add_enabled(false, button).on_disabled_hover_text(why);
-                        false
-                    }
-                };
-                if clicked {
-                    response.build_sift_files = true;
-                    ui.close();
-                }
-                let text = state.index_files_build_label(id);
-                let hint = "No SIFT index of this reconstruction's images was found. Build \
-                            its index files, the SIFT index and the cluster patches, in \
-                            the workspace. Runs on a worker thread, and does not then run \
-                            the search.";
-                let refusal = state.busy_refusal(id).or(sources.clone());
-                let button = egui::Button::new(text);
-                let clicked = match refusal {
-                    None => ui.add(button).on_hover_text(hint).clicked(),
-                    Some(why) => {
-                        ui.add_enabled(false, button).on_disabled_hover_text(why);
-                        false
-                    }
-                };
-                if clicked {
-                    response.build_index_files = true;
-                    ui.close();
-                }
             }
             if stage == StageKind::Track {
                 let button = egui::Button::new(super::SEARCH_GEOMETRY_LABEL);

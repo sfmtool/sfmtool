@@ -1695,64 +1695,6 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 ),
             ],
         },
-        ToolSpec {
-            name: "build_sift_files",
-            description: "Build the .sift file of every image of one reconstruction in its \
-                          workspace, at <image dir>/<feature_prefix_dir>/<image name>.sift, \
-                          which is where build_index_files reads them. Extracts with the \
-                          sfmtool feature tool and the feature options the reconstruction's \
-                          workspace definition records, as sfm sift --extract does, and skips \
-                          an image whose .sift file is at least as new as the image. When the \
-                          definition names another feature tool (colmap, opencv), it is first \
-                          switched to sfmtool with that tool's default options and the \
-                          feature_prefix_dir sfm ws init derives for them, in the viewer's \
-                          copy of the reconstruction only: the workspace's .sfm-workspace.json \
-                          is not changed. The switch is pushed as one version once every file \
-                          is built, so Undo puts the old definition back and a save writes the \
-                          new one into the .sfmr; a cancelled or failed build pushes none and \
-                          keeps the files it wrote. Refused when the reconstruction has no \
-                          images or its workspace directory is not there, and refused to \
-                          switch when its observations are .sift feature indexes. It reads \
-                          every photograph, so it runs on a worker thread and answers as \
-                          fit_bench_track does.",
-            kind: Write,
-            category: ToolCategory::FilesAndVersions,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
-            examples: vec![
-                example(
-                    "Build the .sift file of every image of the reconstruction",
-                    json!({ "reconstruction_label": DINO }),
-                ),
-            ],
-        },
-        ToolSpec {
-            name: "build_index_files",
-            description: "Build one reconstruction's index files in its workspace: a SIFT \
-                          index over every .sift file of the node, in .sfm-sift-indexes/, \
-                          then from that index the cluster patches, a .matches file in \
-                          .sfm-cluster-patches/ holding its features clustered and refined \
-                          into patches, with the defaults of sfm match --cluster and sfm \
-                          cluster-patches. The index's file name is a key of the images and \
-                          the contents of their .sift files, and the cluster patches' name is \
-                          a key of that one and of the build's settings, so reconstructions \
-                          with the same images share both files, and another image set or \
-                          another extraction gets files of its own beside them. Every step \
-                          that reads the files finds them once the build is done; no tool \
-                          opens one. A SIFT index that is there is kept when only the cluster \
-                          patches are missing; otherwise both are built, replacing what is \
-                          there. Refused when no .sift file of the node can be found; \
-                          build_sift_files makes them first. It reads every descriptor and photograph of the capture, \
-                          so it runs on a worker thread and answers as fit_bench_track does.",
-            kind: Write,
-            category: ToolCategory::FilesAndVersions,
-            schema: object(&[], &[("reconstruction_label", edited_label_schema())]),
-            examples: vec![
-                example(
-                    "Build the SIFT index and the cluster patches",
-                    json!({ "reconstruction_label": DINO }),
-                ),
-            ],
-        },
     ]
 }
 

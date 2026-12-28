@@ -280,7 +280,7 @@ fn a_find_with_nothing_usable_pushes_no_version() {
     let note = format!(
         ". There was no SIFT index: no image has SIFT features to index. There were no cluster \
          patches: no image has SIFT features to make them from. {}",
-        state.sift_files_remedy(id)
+        state.sift_files_remedy(id).expect("no workspace")
     );
     assert!(rows[0].2.ends_with(&note), "{rows:?}");
 }

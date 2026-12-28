@@ -38,7 +38,7 @@ adding a second way to do the same thing:
 - A `.sfmr` with no points and no images reads and writes
   (`test_empty_reconstruction` in `sfmtool-sfmr-format`).
 - The workspace has **index files** of each reconstruction's images, a SIFT index and a
-  cluster-patches `.matches` file, built by *Build Index Files*, each there or
+  cluster-patches `.matches` file, built by the steps that read them, each there or
   not ([../gui/index-files.md](../gui/index-files.md)).
   *Resect Image* and *Create Track Here* read the clusters from it. This draft
   replaces the cluster-patches half of that arrangement (§ 2).
@@ -140,8 +140,8 @@ placed are in one file and one history.
   Any other file is refused with one sentence naming what it is: a pairwise
   backbone, or clusters with no cluster-patches section. *Unload Clusters File*
   removes it. Over MCP these are tools on the node.
-- **Building one.** *Build Cluster Patches* runs what *Build Index Files* runs
-  for the cluster patches today, writes the file to a path the person chooses,
+- **Building one.** *Build Cluster Patches* runs what a step that reads the
+  cluster patches runs to build them today, writes the file to a path the person chooses,
   defaulting to the workspace's clusters file, and loads it as the node's
   clusters file.
 - **Reopening.** Opening a `.sfmr` loads `<stem>-cluster-patches.matches`
@@ -201,15 +201,15 @@ the chosen file of § 2. Adding images a few at a time then builds both files ag
 at each run that asks, a cost that [workspace-cache.md § "Which reconstructions
 share one"](workspace-cache.md#which-reconstructions-share-one) gives. Whether a
 person can also give a node a file of their own is open there. The maintainer has
-also decided that a run builds a missing index itself, and that *Build Index
-Files* is removed once every step that reads the files can build them.
+also decided that a run builds a missing index itself, and the viewer's entry
+that built both files, *Build Index Files*, is gone.
 
 - **Where they live.** A workspace's index files are under
   `<workspace>/indexes/`, named after the last component of the feature folder
   the `.sift` files are in: `<feature_type>-<hash>-sift-index.kdf` and
   `<feature_type>-<hash>-cluster-patches.matches`. A workspace whose
   reconstructions use two feature settings has a pair for each.
-- **What they cover.** *Build Index Files* builds the index over every image
+- **What they cover.** One build makes the index over every image
   of the workspace that has a `.sift` file under that feature folder, and the
   clusters file from that index. It is offered on a reconstruction node and,
   with § 1, on the workspace row.
