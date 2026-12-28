@@ -1921,11 +1921,7 @@ impl RowsView<'_> {
             under_pinned.clamp(0.0, -past_right)
         };
         if by != 0.0 {
-            ui.scroll_with_delta_animation(
-                egui::vec2(by, 0.0),
-                egui::style::ScrollAnimation::none(),
-            );
-            ui.ctx().request_repaint();
+            ui.scroll_with_delta(egui::vec2(by, 0.0));
         }
     }
 
@@ -1957,7 +1953,9 @@ impl RowsView<'_> {
         // Both ways: the columns can be wider than the panel.
         let mut area = egui::ScrollArea::both()
             .id_salt("track_table_rows")
-            .auto_shrink([false, false]);
+            .auto_shrink([false, false])
+            // The next frame draws the column in view.
+            .animated(into_view.is_none());
         if let Some(row) = scroll_to {
             let centred = row as f32 * row_height - 0.5 * ui.available_height() + row_height;
             area = area.vertical_scroll_offset(centred.max(0.0));
