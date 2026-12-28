@@ -225,8 +225,9 @@ A column belongs to one of two **cost classes**. A **stored** column is read
 from data the reconstruction already holds, in O(1) or O(track length) per
 point. A **computed** column costs a triangulation, a pass over every pair of
 observations, a projection, a viewing angle or a view-direction term's value of
-every observation, or a self-similarity reading of a patch bitmap, per point. The class decides only
-where a caller runs the work; it makes no difference to what a column means.
+every observation, or a self-similarity reading of a patch bitmap, per point.
+The class decides only where a caller runs the work; it makes no difference to
+what a column means.
 The class is the column's, not the reconstruction's: the two reference
 columns are computed though most of their values may come from a stored
 reading, because a point without one reads its bitmap, which is the costliest
@@ -482,8 +483,7 @@ that scripts and tests read exactly the numbers the viewer shows. It lives in
 ## Testing
 
 The Rust tests in
-[track_table/tests.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests.rs)
-,
+[track_table/tests.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests.rs),
 [track_table/tests/observation_quality.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/observation_quality.rs)
 and
 [track_table/tests/view_direction_terms.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/view_direction_terms.rs)
@@ -510,8 +510,8 @@ row's flag, and `merge` moving the flags with their column; and a sort and a bou
 `back_facing_observations` putting the frameless points last. The two columns of
 the view-direction term are checked against a size and a range worked out by
 hand for cameras placed by hand, with a term fitted at zero, a point with no
-term and one with no calibrated view. They check the query's inclusive bounds, NaN against a bound, a bound with
-neither end, `+∞` against a `min` and a finite `max`, `seen_in_image`, ties in
+term and one with no calibrated view. They check the query's inclusive bounds,
+NaN against a bound, a bound with neither end, `+∞` against a `min` and a finite `max`, `seen_in_image`, ties in
 both sort orders, `+∞` sorting as the largest value ahead of the no-value
 rows, no-value rows last in both orders and both refusals; that `merge`
 moves the missing columns, keeps the ones already held and refuses a table of another version; that a

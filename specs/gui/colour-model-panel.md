@@ -79,7 +79,8 @@ scroll under them, and only the rows on screen are laid out.
 
 In a panel narrower than the table, only the table scrolls sideways: the
 header, the *Connected set* dropdown, the histograms and the *Cameras* and
-*Points* sections stay where they are, and the sideways scroll bar is at the bottom of the panel.
+*Points* sections stay where they are, and the sideways scroll bar is at the
+bottom of the panel.
 *Img* and *Name* are pinned at the panel's left edge, as the Track Table's Point
 column is
 ([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
@@ -245,7 +246,7 @@ photographs show is its range over the views, a column of the Track Table.
   or hovered in any panel. The bound two standard deviations below the mean is
   drawn only where it is not below zero, since no size is.
 
-With no term the section is the first line alone. The section has no list of
+With no term there is no histogram, note or control. The section has no list of
 points: the Track Table lists, filters and selects them, and dims the rest in
 the 3D view.
 
@@ -280,11 +281,11 @@ By the [interaction rules](interaction-rules.md):
   point with a term while no bin has been clicked, sorted by *Dir. term* with
   the largest first, and raises that panel through `AppState::show_panel_beside`
   ([track-table.md](track-table.md#the-query-is-panel-state) says what it does
-  to the rest of the query). Its hover text says how many points that is. The
-  bounds it sets include both ends as the Track Table's do, while a bin leaves
-  out its upper edge, so for a bin with a size exactly on that edge above it the
-  maximum is the largest size the bin holds. The bin is forgotten when the panel
-  shows another version, since its bins are others.
+  to the rest of the query). Its hover text says which points those are. The
+  Track Table's bounds include both ends, while a bin leaves out its upper edge.
+  So where the next bin holds a size exactly on that edge, the maximum set is
+  the largest size in the clicked bin (`Histogram::inclusive_bounds`). The bin is
+  forgotten when the panel shows another version, since its bins are others.
 
 A selection made in another panel scrolls to its row once, where the row is not
 already on screen. A click in this panel never scrolls it: a click on a bin
