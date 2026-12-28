@@ -61,7 +61,7 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 |---|---|
 | A reconstruction (its Scene tree row, or its Colour Model row, whose click selects it) | Nothing. A reconstruction is selected whenever one is loaded, since it is what the panels show, so a Ctrl-click on one is a click: on the selected one it keeps the reconstruction and every selection inside it, and writes no row. |
 | An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode, a row or a histogram bin in the Colour Model panel, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
-| A camera (a Camera Intrinsics row in the Scene tree) | The camera, and the image taken through it with it (`select_camera(None)`). |
+| A camera (a Camera Intrinsics row in the Scene tree, a camera's title in the Colour Model panel) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | The point. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
 | An endpoint (an endpoint block in Measurement View, its mark in the 3D view or Image Detail) | The endpoint alone: the image and the stored measurement its click selected stay selected, and a focused measurement item stays focused. |

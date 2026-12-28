@@ -299,7 +299,7 @@ refused:`.
   the largest channel's held-out leftover, and its menu holds the three entries
   ([../scene-graph.md](../scene-graph.md#tree-rows)).
 - **The Colour Model panel** lists each image's offsets and standard errors,
-  with histograms ([../colour-model-panel.md](../colour-model-panel.md)).
+  with histograms, and plots each camera's vignetting and response ([../colour-model-panel.md](../colour-model-panel.md)).
 - **The Image Browser's tooltip** ends an image's third line with `, colour
   calibrated` for an image the model holds as calibrated
   ([../multi-panel-image-browser.md](../multi-panel-image-browser.md)
@@ -390,10 +390,3 @@ a calibration has something to find.
   ([../track-view.md](../track-view.md) § "Colour Correction"). Readings
   through the model are the later stages of
   [../../drafts/image-photometric-model.md](../../drafts/image-photometric-model.md).
-- **The cameras' curves.** The Colour Model panel shows each image's record and
-  its standard error
-  ([../colour-model-panel.md](../colour-model-panel.md)). The vignetting curves
-  and the responses are in the file and in the binding's report; the viewer
-  shows each camera's response in the entry, and `get_colour_model` gives their
-  coefficients. Plots of them are proposed in
-  [../../drafts/colour-model-view.md](../../drafts/colour-model-view.md).

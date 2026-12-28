@@ -1241,7 +1241,7 @@ point, and the refusal says that rather than quoting a count.
 
 The numbers above are illustrations. Both tools report what the Colour Model
 panel shows ([colour-model-panel.md](colour-model-panel.md)), from the same
-functions, `image_figures` and `connected_sets` in
+functions, `image_figures`, `camera_figures` and `connected_sets` in
 [figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs), and
 read only what the reconstruction stores, no photograph.
 
@@ -1252,6 +1252,9 @@ every value past that end and runs to the step past the farthest one, so it can
 be wider than the others, though the panel draws it as wide as they are. With
 the identity model `calibration` is `null` and `connected_sets` is empty. A
 camera whose vignetting was not kept has `kept` false and coefficients of zero.
+The panel draws these curves; the reply gives what the file stores of them, and
+[core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md#the-model)
+gives the formulas.
 
 `get_colour_records` pages as `list_camera_images` does: 50 rows by default, 500
 at most, and an `offset` past the end is an empty page. An image that is not

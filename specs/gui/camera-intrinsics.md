@@ -1018,7 +1018,7 @@ split the way `track_view/body/` is: `intrinsics_detail.rs` owns the state and
 the one frame, with `derived`, `header`, `parameters`, `extrinsics`, `format`,
 `projection_plot` and `proposal` under it. The histograms and what the plots
 share are the crate's `histogram` and `plot` modules, since the Colour Model
-panel draws the same histograms.
+panel draws the same histograms, and its cameras' curves on the same axes.
 
 A sixth dock tab, `Tab::IntrinsicsDetail`, title **"Camera Intrinsics"**,
 defaulting into the same top-right tab group as Track View, as the non-active

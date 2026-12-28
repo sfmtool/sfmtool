@@ -1,16 +1,14 @@
 # The Colour Model Panel's Other Sections, and the Colour Model in Track View and the 3D View
 
-**Status:** Draft. The panel, its Images section, the Scene tree's row,
-`get_colour_model` and `get_colour_records` are built and described in
+**Status:** Draft. The panel, its Images and Cameras sections, the Scene tree's
+row, `get_colour_model` and `get_colour_records` are built and described in
 [gui/colour-model-panel.md](../gui/colour-model-panel.md). Nothing proposed
 here is built. The colour model, its calibration and its storage are, and so are
 the *Colour Correction* boxes of Track View and of the 3D view's HUD.
 
 Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
-the panel shows the images' records only and links this draft, and
-[gui/edits/calibrate-colour-model.md](../gui/edits/calibrate-colour-model.md),
-whose § "Non-goals" says the viewer plots no camera's curves. If built, it also
-changes
+the panel shows the images' records and the cameras' curves only and links this
+draft. If built, it also changes
 [gui/track-view.md](../gui/track-view.md),
 [gui/track-table.md](../gui/track-table.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
@@ -28,12 +26,11 @@ the others and in which channels, how each camera darkens toward its corners
 and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
-SfM Explorer shows the images' part of this in the Colour Model panel. A person
-cannot see what a camera's curves look like, which points carry a large
-view-direction term, or how one view of a point compares with what the model
-predicts for it.
+SfM Explorer shows the images' and the cameras' parts of this in the Colour
+Model panel. A person cannot see which points carry a large view-direction term,
+or how one view of a point compares with what the model predicts for it.
 
-This draft proposes three more sections for that panel, three additions to
+This draft proposes two more sections for that panel, three additions to
 Track View for the point it shows, and a display setting of the 3D view that
 brightens or darkens each patch by its view-direction term as the user orbits.
 
@@ -41,9 +38,6 @@ brightens or darkens each patch by its view-direction term as the user orbits.
 
 | Shown | Source |
 |---|---|
-| Per camera: a vignetting curve per channel and its covered radius; one response curve, common to the channels, and its covered level | Stored: `ColourModel::vignetting`, `ColourModel::response` |
-| Per camera: whether each curve is kept | The response has a stored status. The vignetting has none; it is not kept where `CameraVignetting::is_zero` |
-| Per camera: *why* a curve is not kept, and the curves' standard errors | Not stored. They are in the calibration's report, `ColourCalibration`, from which the Action Log row is written |
 | Per point: the view-direction term, three coefficients, and whether the point has one | Stored: `PointSet::view_direction_terms` |
 | For the reconstruction: the held-out leftover and view spread, the figures the terms were fitted under | Stored: the calibration record |
 | Per view of a point: the residual | Neither stored nor reported by any function. It needs the photographs (§ "The residual") |
@@ -53,16 +47,15 @@ opening a file.
 
 ## The panel's layout
 
-Under the header and the *Images* section, the panel gains the sections
-*Cameras*, *Points* and *Residuals*, in the one scrolling column, each of which
-can be collapsed (the numbers here and below are illustrations):
+Under the header and the *Images* and *Cameras* sections, the panel gains the
+sections *Points* and *Residuals*, in the one scrolling column, each of which can
+be collapsed (the numbers here and below are illustrations):
 
 ```
 kerry_park · 48 of 48 images calibrated
 held-out leftover R 0.162, G 0.162, B 0.183 stops
 ▾ Images      (built)
-▾ Cameras     #0  [vignetting plot] [response plot]
-              #1  …
+▾ Cameras     (built)
 ▾ Points      316 with a view-direction term · 64 without
               [histogram: term size]                   [List in Track Table]
 ▾ Residuals   [Compute Residuals]
@@ -72,27 +65,6 @@ With no image calibrated there is still no section. The histograms are those of
 the Images section
 ([colour-model-panel.md](../gui/colour-model-panel.md#the-histograms)), with its
 end bins for a population over 400 values.
-
-## Cameras
-
-One block per camera, drawn with the painter code of the projection plot
-([plot.rs](../../crates/sfm-explorer/src/plot.rs)). A click
-on a block's title selects the camera.
-
-- **Vignetting.** x is the normalised radius, 0 at the image centre and 1 at a
-  corner; y is `log2 v` in stops, one line per channel, labelled `R`, `G` and
-  `B` at its end so that colour is not the only thing that tells them apart. A
-  vertical line marks the covered radius. Past it the lines are dotted: the
-  model holds them level there, since almost no observation reaches that far.
-- **Response.** x is the pixel's brightest stored value, 0 to 255; y is
-  `log2 w` in stops. There is one line, since the response is the same for the
-  three channels. Vertical lines mark stored value 128, where the curve starts,
-  and the covered level, past which the line is dotted.
-- **Kept or not.** The plot's title says `Vignetting: kept, to radius 0.73`,
-  `Vignetting: not kept`, `Response: calibrated, to stored level 236` or
-  `Response: not calibrated`. A curve that is not kept is drawn as its zero
-  line. The panel does not say why it was not kept, or give the curve's error,
-  since the file holds neither ([decision 4](#decisions)).
 
 ## Points
 
@@ -577,7 +549,7 @@ Each step is a pull request that is useful without the ones after it.
 1. The panel, the Scene tree's row and the Images section, with the histogram
    code moved where both panels call it; `get_colour_model` and
    `get_colour_records`. Built.
-2. The Cameras section.
+2. The Cameras section. Built.
 3. The term's size and range as Track Table columns and in `get_point`, and the
    Points section.
 4. The 3D view's *View Direction* box, with its HUD control and its
