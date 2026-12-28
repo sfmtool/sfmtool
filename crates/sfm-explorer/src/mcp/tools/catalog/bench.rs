@@ -143,19 +143,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           (the node's SIFT index), and keeps the first track that passes its \
                           gates. The run first builds what the workspace is missing of the \
                           .sift files, the SIFT index and the cluster patches, which can take \
-                          minutes and writes them in the workspace; a member whose file could \
-                          not be built refuses. A track that is built is put on the \
-                          bench and focused (one version) and committed (a second), so \
-                          one undo takes the point back and leaves the track on the bench. The \
-                          reply is commit_bench_track's (the version, the item and the point \
-                          by index and id) with the member that built it. When every member \
-                          refuses nothing is committed and the tool error carries the last \
-                          member's stage and reason, then each member's in order. Refused in \
-                          the call for an image that is not posed, a pixel off the photograph, \
-                          and a reconstruction whose observations are .sift feature indexes. \
-                          It runs on a worker thread and decodes every photograph, so a run \
-                          still going after 200 ms replies with running: true and an \
-                          operation_id to poll with get_background_tasks.",
+                          minutes and writes them in the workspace, and fails with the \
+                          reason where it cannot have the index or the cluster patches. A \
+                          track that is built is put on the bench and focused (one version) \
+                          and committed (a second), so one undo takes the point back and \
+                          leaves the track on the bench. The reply is commit_bench_track's \
+                          (the version, the item and the point by index and id) with the \
+                          member that built it. When every member refuses nothing is committed \
+                          and the tool error carries the last member's stage and reason, then \
+                          each member's in order. Refused in the call for an image that is not \
+                          posed, a pixel off the photograph, and a reconstruction whose \
+                          observations are .sift feature indexes. It runs on a worker thread \
+                          and decodes every photograph, so a run still going after 200 ms \
+                          replies with running: true and an operation_id to poll with \
+                          get_background_tasks.",
             kind: Write,
             category: ToolCategory::Bench,
             schema: object(
@@ -189,30 +190,31 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           sweep of the pixel's own patch runs when they leave its distance open. \
                           The run first builds what the workspace is missing of the .sift \
                           files, the SIFT index and the cluster patches, which can take \
-                          minutes and writes them in the workspace; a source whose input could \
-                          not be built is skipped and named in sources. The \
-                          tracks are grouped into depth layers, ranked with a confidence that \
-                          the pixel is on each, and labelled `<group> <rank><letter>`, \
-                          `frame_13@412,230 1a` for the nearest the pixel on the best-ranked \
-                          layer, which is focused. An existing point near the pixel \
-                          goes on the bench as its own track, as create_bench_track puts it, \
-                          under its label with ` pt <index>` and is never committed. A track \
-                          whose built track has an existing point's sightings, or those of a \
-                          track before it, is a duplicate: it gets no label, stays off the \
-                          bench, and is counted in duplicates. A label \
-                          another item holds takes the \" (2)\" suffix. One undo takes back the \
-                          whole find, points and bench items together. The reply carries the \
-                          group label, the layers (range, rank, confidence), every usable track \
-                          (label, item, point by index and id when committed or existing, \
-                          source, layer, rank, confidence, range, pixel in the queried image, \
-                          and error when it could not be built or committed) and what each \
-                          source did. Finding nothing usable pushes no version and replies with \
-                          changed: false and no tracks. Refused in the call for an image that is \
-                          not posed, a pixel off the photograph, and, when committing, a \
-                          reconstruction whose observations are .sift feature indexes. It runs \
-                          on a worker thread and decodes every photograph, so a run still going \
-                          after 200 ms replies with running: true and an operation_id to poll \
-                          with get_background_tasks.",
+                          minutes and writes them in the workspace, and fails with the \
+                          reason where it cannot have the index or the cluster patches. \
+                          Guided matching needs the .sift file of every image; where one has \
+                          none it is skipped and named in sources. The tracks are grouped into \
+                          depth layers, ranked with a confidence that the pixel is on each, \
+                          and labelled `<group> <rank><letter>`, `frame_13@412,230 1a` for the \
+                          nearest the pixel on the best-ranked layer, which is focused. An \
+                          existing point near the pixel goes on the bench as its own track, as \
+                          create_bench_track puts it, under its label with ` pt <index>` and \
+                          is never committed. A track whose built track has an existing \
+                          point's sightings, or those of a track before it, is a duplicate: it \
+                          gets no label, stays off the bench, and is counted in duplicates. A \
+                          label another item holds takes the \" (2)\" suffix. One undo takes \
+                          back the whole find, points and bench items together. The reply \
+                          carries the group label, the layers (range, rank, confidence), every \
+                          usable track (label, item, point by index and id when committed or \
+                          existing, source, layer, rank, confidence, range, pixel in the \
+                          queried image, and error when it could not be built or committed) \
+                          and what each source did. Finding nothing usable pushes no version \
+                          and replies with changed: false and no tracks. Refused in the call \
+                          for an image that is not posed, a pixel off the photograph, and, \
+                          when committing, a reconstruction whose observations are .sift \
+                          feature indexes. It runs on a worker thread and decodes every \
+                          photograph, so a run still going after 200 ms replies with running: \
+                          true and an operation_id to poll with get_background_tasks.",
             kind: Write,
             category: ToolCategory::Bench,
             schema: object(

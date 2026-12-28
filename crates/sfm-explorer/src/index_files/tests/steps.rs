@@ -3,7 +3,7 @@
 
 //! The bench steps that read the index files, over a workspace that lacks some of
 //! them: the queue a run is given, what it builds first, what a cancel leaves and
-//! what a run does where nothing can be built. What a step then finds is tested
+//! what a run fails with where it cannot have a file. What a step then finds is tested
 //! with it.
 
 use std::path::Path;
@@ -14,6 +14,7 @@ use crate::resect::tests::{unbuilt, Unbuilt};
 use crate::scene::{ImageRef, PointRef, ReconId};
 use crate::sift_index::tests::{searchable, state_in, with_sift_files, POINT};
 use crate::state::AppState;
+use crate::test_support::phase_rows;
 
 /// One of the three steps.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,10 +201,94 @@ fn file_directory(state: &AppState, id: ReconId, name: &str) -> std::path::PathB
     recon.workspace_dir.join(name)
 }
 
-/// The search over a workspace whose index cannot be written fails naming that.
-/// The other two run without the index files, say why in what they answer, and warn
-/// once naming the file. A file in the place of the directory stands for a
-/// workspace that cannot be written.
+/// What `step` fails with, started on the node `id` with `track` on its bench. It
+/// writes one failed row with that sentence and pushes no version.
+fn failure_of(step: Step, state: &mut AppState, id: ReconId, track: &str) -> String {
+    let versions = |state: &AppState| state.node(id).expect("loaded").history.versions().len();
+    let before = versions(state);
+    let task = step.start(state, id, track, [960.0, 540.0]);
+    state.finish_background_task(task);
+    let finished = state.finished_task(task).expect("it is over");
+    let why = finished.outcome.clone().expect_err("it cannot have a file");
+    assert_eq!(versions(state), before, "{step:?}");
+    let rows = state.action_log.entries();
+    let rows = rows.filter(|row| row.failed && row.text == why).count();
+    assert_eq!(rows, 1, "{step:?}: {why}");
+    why
+}
+
+impl Step {
+    /// What the step's failures begin with.
+    fn lead(self, track: &str) -> String {
+        match self {
+            Step::Search => format!("Cannot search {track}: "),
+            Step::Create => "Cannot create a track in image_000.jpg: ".to_string(),
+            Step::Find => "Cannot find nearby tracks in image_000.jpg: ".to_string(),
+        }
+    }
+}
+
+/// On a node of another feature tool with no `.sift` file each step fails in the
+/// fast queue, saying which file the workspace lacks and what a person can do. It
+/// asks for no photograph and writes no file.
+#[test]
+fn a_step_that_can_have_no_features_fails_before_it_reads_a_photograph() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = state_in(dir.path());
+    let point = PointRef::new(id, POINT as usize);
+    let track = state.put_point_on_bench(point, None).expect("a live point");
+    for step in STEPS {
+        assert_eq!(
+            failure_of(step, &mut state, id, &track),
+            format!(
+                "{}the workspace has no SIFT index of these images: no image has SIFT features \
+                 to index. No image has a .sift file of the feature tool 'none', which the \
+                 reconstruction records, and only sfmtool's features are extracted here. Use \
+                 Switch SIFT Extraction to sfmtool in SfM Explorer.",
+                step.lead(&track)
+            )
+        );
+        let finished = state.last_finished_task().unwrap();
+        assert_eq!(finished.queue, Queue::Fast);
+        // A decode is a phase of its own.
+        let phases = phase_rows(&finished.detail);
+        let phases: Vec<_> = phases.into_iter().map(|(name, ..)| name).collect();
+        let asked = match step {
+            Step::Search => FIND_INDEX,
+            Step::Create | Step::Find => FIND_PATCHES,
+        };
+        assert_eq!(phases, [asked], "{step:?}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// Cluster patches, an index or a `.sift` file that is there and does not read
+/// fails each step that reads it, naming the file.
+#[test]
+fn a_step_fails_over_a_file_that_does_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id, track) = searchable(dir.path());
+    let patches = crate::cluster_patches::tests::patches_of(dir.path());
+    let index = crate::sift_index::tests::index_of(dir.path());
+    let recon = state.node(id).expect("loaded").recon();
+    let features = recon.sift_path_for_image(3);
+    let all = &STEPS[..];
+    for (path, steps) in [(patches, &STEPS[1..]), (index, all), (features, all)] {
+        let kept = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"no archive").unwrap();
+        for &step in steps {
+            let why = failure_of(step, &mut state, id, &track);
+            let named = why.contains(&path.display().to_string());
+            assert!(why.starts_with(&step.lead(&track)) && named, "{why}");
+        }
+        std::fs::write(&path, kept).unwrap();
+    }
+}
+
+/// Each step fails, naming the file that is missing, in a workspace whose index
+/// cannot be written, and the two that read the cluster patches in one where only
+/// those cannot. The run warns once with the path. A file in the place of a
+/// directory stands for a workspace that cannot be written.
 #[test]
 fn a_step_in_a_workspace_that_cannot_be_written_says_so() {
     let dir = tempfile::tempdir().unwrap();
@@ -211,33 +296,31 @@ fn a_step_in_a_workspace_that_cannot_be_written_says_so() {
     let point = PointRef::new(id, POINT as usize);
     let track = state.put_point_on_bench(point, None).expect("a live point");
     with_sift_files(&state, id, [900.0, 500.0]);
-    std::fs::write(dir.path().join(".sfm-sift-indexes"), b"").unwrap();
-    let why = "the workspace cannot be written";
-    for step in STEPS {
-        let job = step.job(&mut state, id, &track, [960.0, 540.0]);
-        let (finished, reported) = run_reported(job, |_, _| false);
-        let note = match finished {
-            Finished::Failed(text) => Some(text),
-            Finished::TrackAtPixel(run) => run.index_note,
-            Finished::NearbyTracks(run) => run.index_note,
-            _ => panic!("{step:?} has no answer"),
-        };
-        let expected = match step {
-            Step::Search => format!(
-                "Cannot search {track}: the workspace has no SIFT index of these images: {why}."
-            ),
-            Step::Create => format!(
-                "The constellation member had no SIFT index: {why}. The clusters member had no \
-                 cluster patches: {why}."
-            ),
-            Step::Find => {
-                format!("There was no SIFT index: {why}. There were no cluster patches: {why}.")
-            }
-        };
-        assert_eq!(note, Some(expected));
-        let names_it = |m: &&String| m.contains(".sfm-sift-indexes");
-        let warned = reported.messages.iter().filter(names_it).count();
-        assert_eq!(warned, 1, "{step:?}: {:?}", reported.messages);
+    for (directory, steps, missing) in [
+        (".sfm-sift-indexes", &STEPS[..], "SIFT index"),
+        (".sfm-cluster-patches", &STEPS[1..], "cluster patches"),
+    ] {
+        let in_the_way = dir.path().join(directory);
+        std::fs::write(&in_the_way, b"").unwrap();
+        for &step in steps {
+            let job = step.job(&mut state, id, &track, [960.0, 540.0]);
+            let (finished, reported) = run_reported(job, |_, _| false);
+            let Finished::Failed(why) = finished else {
+                panic!("{step:?} did not fail");
+            };
+            assert_eq!(
+                why,
+                format!(
+                    "{}the workspace has no {missing} of these images: the workspace cannot be \
+                     written.",
+                    step.lead(&track)
+                )
+            );
+            let names_it = |m: &&String| m.contains(directory);
+            let warned = reported.messages.iter().filter(names_it).count();
+            assert_eq!(warned, 1, "{step:?}: {:?}", reported.messages);
+        }
+        std::fs::remove_file(&in_the_way).unwrap();
     }
 }
 

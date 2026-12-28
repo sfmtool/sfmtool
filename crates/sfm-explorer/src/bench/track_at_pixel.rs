@@ -10,15 +10,15 @@
 //! what the viewer owns around it:
 //!
 //! - **the sources**: the node's index files, which the workspace's cache builds
-//!   where they are missing ([`crate::index_files::IndexFilesRequest`]), so a
-//!   member refuses for want of its file only where that could not be built;
+//!   where they are missing ([`crate::index_files::IndexFilesRequest`]). A run
+//!   that cannot have one fails;
 //! - **the landing**: the track put on the bench as the focused item (one bench
 //!   version), and then committed by [`AppState::commit_bench_track`], the step
 //!   Track View's *Commit* button takes (one edit version), so an Undo takes
 //!   back the point first and leaves the track on the bench;
 //! - **the refusal**: one failed Action Log row in one sentence, the last
 //!   member's stage and reason, with every member's refusal among the row's
-//!   detail lines, and why an index file was missing when one was.
+//!   detail lines.
 
 use std::sync::Arc;
 
@@ -83,9 +83,6 @@ pub(crate) struct TrackAtPixelRun {
     /// The label the caller named for the track, before the collision
     /// suffix, or `None` to mint one from the image stem and the pixel.
     pub(crate) label: Option<String>,
-    /// Which index files the run went without and why ([`IndexFiles::note`]), or
-    /// `None` when it had both.
-    pub(crate) index_note: Option<String>,
     /// The track and how it was built, or every member's refusal in order.
     pub(crate) result: Result<(EditableTrack, TrackAtPixelReport), Vec<MemberRefusal>>,
 }
@@ -145,9 +142,8 @@ impl AppState {
     ///
     /// What greys the Image Detail entry with its hover text and what the step
     /// and the wire refuse with, so the three say one thing. The index files
-    /// are not asked about: the run builds those that are missing, and two of the
-    /// cascade's four members read neither, so a node that cannot have them can
-    /// still have a track built.
+    /// are not asked about: the run builds those that are missing, and fails
+    /// where it cannot have one.
     pub(crate) fn create_track_here_refusal(&self, image: ImageRef) -> Option<String> {
         if let Some(why) = self.posed_image_refusal(image) {
             return Some(why);
@@ -232,9 +228,8 @@ impl AppState {
     /// runs the real work.
     ///
     /// **An index file that is missing is built first**, in front of the decode, so
-    /// that the photographs are not held through a build. One that cannot be is
-    /// left out, so the member that reads it refuses, and the refusal's sentence
-    /// says why.
+    /// that the photographs are not held through a build. A run that cannot have
+    /// one fails there, saying why.
     pub(crate) fn create_track_at_pixel_job(
         &mut self,
         image: ImageRef,
@@ -280,7 +275,15 @@ impl AppState {
             }
             let (index_files, rest) = match index_files.both_and_rest(progress) {
                 Ok(found) => found,
-                Err(finished) => return *finished,
+                Err(finished) => {
+                    return match *finished {
+                        Finished::Failed(why) => Finished::Failed(format!(
+                            "Cannot create a track in {}: {why}",
+                            plan.image_name
+                        )),
+                        finished => finished,
+                    }
+                }
             };
             let [p_decode, p_work] = rest.split(DECODE_AND_STEP);
             let decoded = match views.decode(&p_decode) {
@@ -318,14 +321,13 @@ impl AppState {
             image_name,
             image_stem,
             label,
-            index_note,
             result,
         } = run;
         let at = format!("({:.1}, {:.1}) in {image_name}", pixel[0], pixel[1]);
         match result {
             Err(refusals) => {
                 let last = refusals.last();
-                let mut sentence = match last {
+                let sentence = match last {
                     Some(last) => format!(
                         "Cannot create a track at {at}: every member refused; the last, {}, \
                          at {}: {}",
@@ -333,10 +335,6 @@ impl AppState {
                     ),
                     None => format!("Cannot create a track at {at}: no member was asked"),
                 };
-                if let Some(note) = index_note {
-                    sentence.push_str(". ");
-                    sentence.push_str(&note);
-                }
                 let refusals = refusals.iter().map(refusal_line).collect();
                 (Err(sentence), CreatedTrack::Refused { refusals }, None)
             }
@@ -434,8 +432,8 @@ fn run(
     progress: &Progress<'_>,
 ) -> Finished {
     let sources = TrackAtPixelSources {
-        sift_index: index_files.sift_index.as_ref().ok().map(|i| i.source()),
-        clusters: index_files.clusters.as_ref().ok(),
+        sift_index: Some(index_files.sift_index.source()),
+        clusters: Some(&index_files.clusters),
     };
     let pool = RegionPool::for_kernel_call();
     let result = build_track_at_pixel(
@@ -473,12 +471,6 @@ fn run(
         image_name: plan.image_name,
         image_stem: plan.image_stem,
         label: plan.label,
-        // Each file is named with the member that reads it, because that is why a
-        // person reading the refusal should care.
-        index_note: index_files.note(
-            "The constellation member had no SIFT index",
-            "The clusters member had no cluster patches",
-        ),
         result,
     }))
 }

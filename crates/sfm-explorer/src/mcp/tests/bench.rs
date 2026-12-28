@@ -3496,12 +3496,12 @@ fn the_reads_say_whether_the_numbers_are_current_and_the_radius_is_an_input() {
 // ── Create Track Here ───────────────────────────────────────────────────
 
 /// `create_track_at_pixel` over the plane capture Create Track Here's own tests
-/// use, as `run_a`: a grid of points on a textured plane, every photograph
-/// cached.
+/// use, as `run_a`: a grid of points on a textured plane, with its photographs
+/// and index files.
 fn plane_benchable() -> (AppState, Viewer3D) {
     let (mut state, viewer) = benchable_with(crate::bench::track_at_pixel::tests::plane_recon());
     let id = state.scene[0].id;
-    crate::bench::track_at_pixel::tests::cache_photographs(&mut state, id);
+    crate::bench::track_at_pixel::tests::give_plane_files(&mut state, id);
     (state, viewer)
 }
 
@@ -3604,11 +3604,6 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
         error.starts_with("Cannot create a track at (2.0, 125.0) in image_0.jpg: every member refused; the last, constellation, at constellation: "),
         "{error}"
     );
-    // What makes the `.sift` files, which is the step missing: this fixture has no
-    // workspace, so no step can make them, and the sentence says why.
-    let remedy = state.sift_files_remedy(state.scene[0].id).expect("why");
-    assert!(remedy.contains("workspace directory"), "{remedy}");
-    assert!(error.contains(&remedy), "{error}");
     let lines: Vec<&str> = error.lines().filter(|l| l.starts_with("- ")).collect();
     assert_eq!(lines.len(), 4, "{error}");
     for (line, member) in lines
@@ -3633,6 +3628,44 @@ fn create_track_at_pixel_refuses_with_every_members_stage() {
         "{off}"
     );
     assert!(state.running_tasks().next().is_none());
+}
+
+/// A run that cannot have the index files is a tool error with the reason, for
+/// both tools that need them, and pushes no version: here over a node whose
+/// workspace directory is not there.
+#[test]
+fn a_track_tool_that_cannot_have_the_index_files_is_an_error_saying_why() {
+    use crate::bench::track_at_pixel::tests::{plane_recon, textured_pixel};
+    let (mut state, mut viewer) = benchable_with(plane_recon());
+    let remedy = state.sift_files_remedy(state.scene[0].id).expect("why");
+    assert!(remedy.contains("workspace directory"), "{remedy}");
+    let versions = state.scene[0].history.versions().len();
+    let arguments =
+        json!({ "reconstruction_label": "run_a", "camera_image": 0, "pixel": textured_pixel() });
+    for (tool, lead) in [
+        ("create_track_at_pixel", "Cannot create a track in"),
+        ("find_nearby_tracks", "Cannot find nearby tracks in"),
+    ] {
+        let command = tools::parse(tool, arguments.as_object()).expect("parses");
+        let Outcome::Deferred(super::super::Deferred::Background(pending)) =
+            agent(&mut state, &mut viewer, command)
+        else {
+            panic!("{tool} must defer to a worker");
+        };
+        state.finish_background_tasks();
+        let reply = super::super::edit::background_reply(&state, &pending);
+        let Err(error) = reply.expect("the operation finished") else {
+            panic!("{tool} has no index files to read");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{lead} image_0.jpg: the workspace has no SIFT index of these images: no image \
+                 has SIFT features to index. {remedy}"
+            )
+        );
+    }
+    assert_eq!(state.scene[0].history.versions().len(), versions);
 }
 
 // ── Find Nearby Tracks ──────────────────────────────────────────────────
@@ -3742,11 +3775,11 @@ fn find_nearby_tracks_lands_the_existing_points_under_their_labels() {
 /// the caller's group label.
 #[test]
 fn find_nearby_tracks_commits_the_new_tracks_unless_told_not_to() {
-    use crate::bench::track_at_pixel::tests::{cache_far_photographs, far_plane_recon, FAR_PIXEL};
+    use crate::bench::track_at_pixel::tests::{far_plane_recon, give_far_plane_files, FAR_PIXEL};
     let far = || {
         let (mut state, viewer) = benchable_with(far_plane_recon());
         let id = state.scene[0].id;
-        cache_far_photographs(&mut state, id);
+        give_far_plane_files(&mut state, id);
         (state, viewer)
     };
 

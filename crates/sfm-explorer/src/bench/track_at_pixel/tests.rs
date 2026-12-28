@@ -224,13 +224,32 @@ fn cache_photographs_at(state: &mut AppState, id: ReconId, depth: f64) {
     }
 }
 
-/// A state holding the plane capture as its one node, with its photographs
-/// cached.
+/// Give the plane capture its photographs, in the cache, and a workspace with its
+/// index files, which a run needs. The files hold the few features an image that a
+/// clustering needs, in the corner, and no track is built from them.
+pub(crate) fn give_plane_files(state: &mut AppState, id: ReconId) {
+    give_files_at(state, id, PLANE_Z);
+}
+
+/// [`give_plane_files`] for the plane [`FAR_DEPTH`] out.
+pub(crate) fn give_far_plane_files(state: &mut AppState, id: ReconId) {
+    give_files_at(state, id, FAR_DEPTH);
+}
+
+fn give_files_at(state: &mut AppState, id: ReconId, depth: f64) {
+    // First, since the cache keeps a photograph under its path.
+    crate::resect::tests::give_workspace(state, id, 4);
+    cache_photographs_at(state, id, depth);
+    crate::index_files::tests::build_index_files(state, id);
+}
+
+/// A state holding the plane capture as its one node, with its photographs and
+/// index files.
 pub(crate) fn plane_state() -> (AppState, ReconId) {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(plane_recon()));
     let id = state.selected_recon.expect("a selected reconstruction");
-    cache_photographs(&mut state, id);
+    give_plane_files(&mut state, id);
     (state, id)
 }
 
@@ -239,14 +258,14 @@ pub(crate) fn plane_state() -> (AppState, ReconId) {
 pub(crate) const FAR_DEPTH: f64 = 1e7;
 
 /// A state holding the capture of a plane [`FAR_DEPTH`] out, with its
-/// photographs cached, and the pixel of image 0 to query: the middle of the
-/// photograph. The node's one point sits well away from it, past the reach of
-/// the points source, so a find there is the far-field sweep's.
+/// photographs and index files, and the pixel of image 0 to query: the middle
+/// of the photograph. The node's one point sits well away from it, past the
+/// reach of the points source, so a find there is the far-field sweep's.
 pub(crate) fn far_plane_state() -> (AppState, ReconId, [f64; 2]) {
     let mut state = AppState::new();
     state.append_node(SceneNode::demo(far_plane_recon()));
     let id = state.selected_recon.expect("a selected reconstruction");
-    cache_far_photographs(&mut state, id);
+    give_far_plane_files(&mut state, id);
     (state, id, FAR_PIXEL)
 }
 
@@ -396,8 +415,8 @@ fn a_track_built_at_a_pixel_is_put_on_the_bench_and_committed() {
             state.last_finished_task().map(|t| &t.outcome)
         );
     };
-    // The node has no features to build index files from, so the clusters member
-    // has nothing to read and the neighbours' transfer is what builds it.
+    // The index files hold nothing near the pixel, so the clusters member refuses
+    // and the neighbours' transfer is what builds it.
     assert_eq!(member, "transfer");
     assert!(point.changed && point.replaced.is_none(), "{point:?}");
     // Labelled as a cluster started at the same pixel would be.
@@ -447,8 +466,8 @@ fn a_track_built_at_a_pixel_is_put_on_the_bench_and_committed() {
 
 /// A pixel with no point anywhere near it: every member refuses, nothing is
 /// put on the bench or committed, and one failed row says so in one sentence
-/// -- the last member's stage and reason, then why there are no index files --
-/// with every member's refusal among its detail lines.
+/// -- the last member's stage and reason -- with every member's refusal among its
+/// detail lines.
 #[test]
 fn a_refused_run_commits_nothing_and_logs_each_member() {
     let (mut state, id) = plane_state();
@@ -489,18 +508,6 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
         "{}",
         entry.text
     );
-    // The index files the clusters and constellation members read could not be
-    // built.
-    assert!(
-        entry
-            .text
-            .contains("The constellation member had no SIFT index: no image has SIFT features to index.")
-            && entry.text.contains(
-                "The clusters member had no cluster patches: no image has SIFT features to make them from."
-            ),
-        "{}",
-        entry.text
-    );
     let messages: Vec<&str> = entry
         .detail
         .iter()
@@ -509,13 +516,18 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
             _ => None,
         })
         .collect();
-    for (member, stage) in [
-        ("clusters", "clusters"),
-        ("transfer", "neighbourhood"),
-        ("sweep", "prior"),
-        ("constellation", "constellation"),
+    // The two that read an index file searched it.
+    for (member, stage, why) in [
+        ("clusters", "clusters", "no cluster has a member within"),
+        ("transfer", "neighbourhood", ""),
+        ("sweep", "prior", ""),
+        (
+            "constellation",
+            "constellation",
+            "the constellation of 4 keypoints",
+        ),
     ] {
-        let line = format!("{member} refused at {stage}: ");
+        let line = format!("{member} refused at {stage}: {why}");
         assert!(
             messages.iter().any(|m| m.starts_with(&line)),
             "no detail line {line:?} in {messages:?}"
@@ -528,14 +540,16 @@ fn a_refused_run_commits_nothing_and_logs_each_member() {
         panic!("expected a refusal");
     };
     assert_eq!(refusals.len(), 4, "{refusals:?}");
+    let last = "constellation refused at constellation: ";
+    let reason = refusals[3].strip_prefix(last).expect("the last member's");
+    assert!(entry.text.ends_with(reason), "{}", entry.text);
 }
 
 // ── The index files ────────────────────────────────────────────────────
 
 /// With both index files there the run reads them before the decode without moving
 /// the bar, so the decode has its first half and the cascade the rest. A missing
-/// index is built first, over three quarters of it. A cluster-patches file that
-/// does not read is warned of and does not end the run.
+/// index is built first, over three quarters of it.
 #[test]
 fn the_index_files_come_before_the_decode_and_a_build_has_a_share_of_the_bar() {
     let dir = tempfile::tempdir().expect("a directory");
@@ -545,39 +559,20 @@ fn the_index_files_come_before_the_decode_and_a_build_has_a_share_of_the_bar() {
             .create_track_at_pixel_job(ImageRef::new(id, 0), [960.0, 540.0], None)
             .expect("a posed image of an embedded_patches node");
         let (finished, reported) = run_reported(job, |_, _| false);
-        let Finished::TrackAtPixel(run) = finished else {
-            panic!("the run has an answer");
-        };
+        assert!(matches!(finished, Finished::TrackAtPixel(_)));
         let bar: Vec<f32> = reported.fractions.iter().map(|&(_, f)| f).collect();
         assert!(bar.is_sorted(), "the bar runs backwards: {bar:?}");
-        (run.index_note, reported)
+        reported
     };
     let ends_at = |reported: &Reported, phase: &str, end: f32| {
         let last = reported.last_in(phase);
         assert!((last - end).abs() < 1e-6, "{phase} ends at {last}");
     };
 
-    let (note, reported) = run();
-    assert_eq!(note, None);
-    ends_at(&reported, "decode images", 0.5);
+    ends_at(&run(), "decode images", 0.5);
 
     std::fs::remove_file(crate::sift_index::tests::index_of(dir.path())).unwrap();
-    let (note, reported) = run();
-    assert_eq!(note, None);
-    ends_at(&reported, "decode images", 0.875);
-
-    let path = crate::cluster_patches::tests::patches_of(dir.path());
-    std::fs::write(&path, b"no archive").unwrap();
-    let (note, reported) = run();
-    let note = note.expect("the clusters member had nothing to read");
-    assert!(
-        note.starts_with("The clusters member had no cluster patches: ")
-            && note.contains(&path.display().to_string()),
-        "{note}"
-    );
-    let warned = |m: &&String| m.starts_with("The run has no cluster patches: ");
-    let warned = reported.messages.iter().filter(warned).count();
-    assert_eq!(warned, 1, "{:?}", reported.messages);
+    ends_at(&run(), "decode images", 0.875);
 }
 
 // ── When the gesture is greyed ─────────────────────────────────────────
