@@ -7,9 +7,9 @@
 //!
 //! The curves are the stored model's own, evaluated by
 //! [`CameraVignetting::log2_gains`] and [`CameraResponse::log2_gain`], which
-//! keep each curve at its last value past where it was fitted. The plots draw that part
-//! dotted, past a labelled rule, as the projection plot does its extrapolated
-//! part.
+//! keep each curve at its last value past where it was fitted. The plots draw
+//! that part dotted, past a labelled rule, as the projection plot does its
+//! extrapolated part.
 
 use egui::{pos2, vec2, FontId, Pos2, Rect, RichText, Sense};
 use sfmtool_core::reconstruction::colour_model::{

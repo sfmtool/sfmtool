@@ -74,8 +74,9 @@ scroll under them, and only the rows on screen are laid out.
 
 In a panel narrower than the table, only the table scrolls sideways: the
 header, the *Connected set* dropdown, the histograms and the *Cameras* section
-stay where they are, and the sideways scroll bar is at the bottom of the panel. *Img* and *Name* are
-pinned at the panel's left edge, as the Track Table's Point column is
+stay where they are, and the sideways scroll bar is at the bottom of the panel.
+*Img* and *Name* are pinned at the panel's left edge, as the Track Table's Point
+column is
 ([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
 them, so each row still says which image it is. In a panel too narrow to show
 the widest of the other columns beside them, one under 306 px wide, *Name*
