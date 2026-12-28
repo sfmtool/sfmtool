@@ -231,8 +231,9 @@ def export_to_nerfstudio(
     correction or rolling-shutter rates, is refused with ``ValueError`` before
     any file is written: each frame's lens is an undistorted pinhole. So are two
     images whose file names are the same or differ only in letter case, and an
-    ``output_dir`` that is not missing or empty, so no existing file is replaced. The directory is
-    marked, since its images are copies, so searches for photographs leave it out.
+    ``output_dir`` that is not missing or empty, so no existing file is replaced.
+    The directory is marked, since its images are copies, so searches for
+    photographs leave it out.
 
     ``progress``, a :class:`sfmtool.progress.Progress`, receives for each
     image a phase named by the image, in which the image is copied into

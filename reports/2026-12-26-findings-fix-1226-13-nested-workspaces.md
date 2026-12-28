@@ -57,9 +57,23 @@ same nested workspace, which `search_boundary_of` can tell.
   exported site takes them for photographs. Confirmed by running: with an
   export of `seoul_bull_sculpture_ground_truth_v02.sfmr` beside its 17
   photographs, `sfm ws mipmaps --check .` counted 19 images, the site's
-  `patches-0.jpg` and `thumbs-0.jpg` among them. The command does not mark its output, because the directory is a
-  site to publish and `--overwrite` accepts one that holds other files.
+  `patches-0.jpg` and `thumbs-0.jpg` among them. The command does not mark its
+  output, because the directory is a site to publish and `--overwrite` accepts
+  one that holds other files.
 - **Proposed fix:** Decide whether the site may carry a
   `.sfm-not-photographs`, or put the pictures in a subdirectory that does.
+- **Effort:** Small.
+- **Risk:** Low.
+
+**An interrupted `sfm undistort` leaves images that a search of the source workspace takes**
+
+- **Location:** `undistort_reconstruction_images` in
+  [`_undistort_images.py`](../src/sfmtool/_undistort_images.py).
+- **Problem:** The command writes the images first and the output's
+  `.sfm-workspace.json` last. A search leaves the output out only because of
+  that file, so after an interrupted run a search of the source workspace takes
+  the images written so far as photographs. Read from the code, not run.
+- **Proposed fix:** Write the `.sfm-workspace.json` before the first image, and
+  check what else then treats the unfinished output as a workspace.
 - **Effort:** Small.
 - **Risk:** Low.
