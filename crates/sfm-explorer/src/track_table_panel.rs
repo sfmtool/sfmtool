@@ -1317,6 +1317,7 @@ impl TrackTablePanel {
                 rows: &self.rows.rows,
                 document,
                 layout: &layout,
+                into_view,
                 selected,
                 hovered,
                 stale,
@@ -1330,7 +1331,6 @@ impl TrackTablePanel {
             let shown = rows.show(
                 ui,
                 scroll_to,
-                into_view,
                 self.scroll,
                 &mut self.motion,
                 &mut self.pictures,
@@ -1865,6 +1865,8 @@ struct RowsView<'a> {
     /// to date, the version before an edit while they are not.
     document: VersionSerial,
     layout: &'a ColumnLayout,
+    /// The column this frame scrolls sideways to, if any.
+    into_view: Option<TrackTableColumn>,
     selected: Option<PointRef>,
     hovered: Option<PointRef>,
     /// Whether the rows are of a version the node has left, kept on show
@@ -1926,7 +1928,7 @@ impl RowsView<'_> {
     }
 
     /// Draw the visible rows, scrolling row `scroll_to` into view, and column
-    /// `into_view` from the next frame on. With no row to scroll to and a row
+    /// [`Self::into_view`] from the next frame on. With no row to scroll to and a row
     /// height other than the last frame's (`last_scroll`, the height and
     /// offset it was drawn at), the offset is scaled to the new height, so the
     /// same rows stay at the top. A click and a hover go into `asked`. The
@@ -1940,7 +1942,6 @@ impl RowsView<'_> {
         &self,
         ui: &mut egui::Ui,
         scroll_to: Option<usize>,
-        into_view: Option<TrackTableColumn>,
         last_scroll: Option<(f32, f32)>,
         motion: &mut ScrollMotion,
         pictures: &mut PictureTextures,
@@ -1955,7 +1956,7 @@ impl RowsView<'_> {
             .id_salt("track_table_rows")
             .auto_shrink([false, false])
             // The next frame draws the column in view.
-            .animated(into_view.is_none());
+            .animated(self.into_view.is_none());
         if let Some(row) = scroll_to {
             let centred = row as f32 * row_height - 0.5 * ui.available_height() + row_height;
             area = area.vertical_scroll_offset(centred.max(0.0));
@@ -1973,7 +1974,7 @@ impl RowsView<'_> {
             let top = ui.max_rect().top();
             let left = ui.max_rect().left();
             drawn_left = left;
-            if let Some((x, width)) = into_view.and_then(|c| self.layout.value_column(c)) {
+            if let Some((x, width)) = self.into_view.and_then(|c| self.layout.value_column(c)) {
                 self.scroll_to_column(ui, left + x, width);
             }
             if let Some(wait) = motion.observe(range.clone(), now) {
