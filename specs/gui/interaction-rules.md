@@ -60,7 +60,7 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 | The target denotes | A Ctrl-click on the selected one clears |
 |---|---|
 | A reconstruction (its Scene tree row, or its Colour Model row, whose click selects it) | Nothing. A reconstruction is selected whenever one is loaded, since it is what the panels show, so a Ctrl-click on one is a click: on the selected one it keeps the reconstruction and every selection inside it, and writes no row. |
-| An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode, a row or a histogram bin in the Colour Model panel, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
+| An image (a thumbnail, a minibar position, an image row, a frustum, a row of Track View's table in Viewed mode or its mark in the picture of the view-direction term, a row or a histogram bin in the Colour Model panel, a per-image histogram bin or the image name in the extrinsics header in Camera Intrinsics) | The image. Its camera stays, as it does when the image is cleared any other way (`select_image(None)`). A frustum's click selects the image and its camera, and its Ctrl-click clears only the image. A histogram bin names the image its click would select. |
 | A camera (a Camera Intrinsics row in the Scene tree, a camera's title in the Colour Model panel) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row, a bin of the Colour Model panel's histogram of the view-direction terms' sizes) | The point. A histogram bin names the point its click would select. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
@@ -161,8 +161,8 @@ in the order the list shows, in place of the selection. Ctrl+Shift-click adds
 those rows to the selection. On macOS, Cmd stands for Ctrl. Track View's
 observation table in Edited mode is such a list; in Viewed mode it has no row
 selection, and its rows are G1's image targets. A mark that stands for one of its rows, an
-observation's mark in Image Detail's bench layer or its circle on the 3D view's
-bench figure, takes the row's click and Ctrl-click.
+observation's mark in Image Detail's bench layer, its circle on the 3D view's
+bench figure or its mark in Track View's picture of the view-direction term, takes the row's click and Ctrl-click.
 
 **G13. A picture kept while its replacement loads takes no click.** A panel
 that keeps drawing the picture it showed before while the one now selected

@@ -53,7 +53,11 @@ either mode, and
 [body/](../../crates/sfm-explorer/src/track_view/body/) is the one body that
 draws both modes: `mod.rs` the header, the toolbar and the boxes, `table.rs` the
 observation table, `tile.rs` the tile each row draws and its hover view, as
-rendered and in the reference photograph's colours (§ "Colour Correction"),
+rendered and in the reference photograph's colours (§ "Colour Correction",
+§ "View Direction"),
+[`term_picture.rs`](../../crates/sfm-explorer/src/track_view/body/term_picture.rs)
+the line and the picture of the track's view-direction term (§ "The picture of
+the view-direction term"),
 `crop.rs` the values of a row's crop read off its track, `surface_plot.rs` the self-similarity surface plot,
 [`patch_surface.rs`](../../crates/sfm-explorer/src/track_view/body/patch_surface.rs)
 the pictures of the track's patch surface (§ "The patch surface"),
@@ -624,8 +628,10 @@ nothing else on the bench: the bench as a list is the Scene tree's.
 and the viewed track and its bars are `AppState`'s, so a step taken anywhere, in
 this panel, in the Scene tree or by an undo, shows here on the next frame. What
 the body owns is about looking rather than about the track: where the boxes
-stand during a drag, whether *Lock* and *Colour Correction* are ticked, the tiles
-and crops it has rendered, the header's summary, and the bars' judgement of each row.
+stand during a drag, whether *Lock*, *Colour Correction* and *View Direction* are
+ticked, whether the picture of the view-direction term is open, the tiles and
+crops it has rendered, the header's summary, the track's view-direction term as
+last read, and the bars' judgement of each row.
 
 #### The header
 
@@ -724,10 +730,12 @@ egui's bundled fonts draw) left of the label, as the Viewed header puts one left
 of its Point ID (`track_view::infinity_mark`), so the header's first glyph says
 a direction before any number is read.
 
-**The track's own patch stands at the left, under the header**, 64 points
+**The track's own patch stands at the left, under the header** and the line of
+the view-direction term (§ "The picture of the view-direction term"), 64 points
 square (`STORED_PATCH_SIZE`) with nearest filtering and no label, since the
 picture says what it is, with the *Colour Correction* box under it (§
-"Colour Correction"). The line under the header, the toolbar and the
+"Colour Correction") and the *View Direction* box under that (§ "View
+Direction"). The line under the header, the toolbar and the
 two geometry search boxes stand to its right, and the table's separator runs directly
 under it. At the track stage it is the patch bitmap
 (`TrackPayload::bitmap`): for the viewed track that is the point's stored patch,
@@ -796,7 +804,7 @@ the carried rows are the point's stored rows, since its frame is the point's.
 
 **The height field** is a slot of the patch slot's size, 64 points square, to
 the right of it. Each included texel is coloured by its height on a diverging
-ramp (`colormap::HEIGHT_COLORMAP`): pale grey at `0`, the flat patch square,
+ramp (`colormap::DIVERGING_COLORMAP`): pale grey at `0`, the flat patch square,
 running to red above it and to blue below it, along the patch's normal. The
 ramp is scaled symmetrically to the largest height of the included texels, so
 the deepest colour is the tallest bump on this patch, and a surface whose
@@ -1099,6 +1107,162 @@ and about 14 ms to its hover view's 2.4 ms at 192, once per row, model and
 reference; with the identity response, about 1.3 ms and 11 ms (measured on
 2026-12-16).
 
+#### View Direction
+
+A point can have a **view-direction term**, three coefficients `b` that say how
+the brightness of its patch changes with the direction it is seen from: `b · d`
+stops from the unit direction `d`, along the patch's `u`, `v` and normal
+([`../core/reconstruction/colour-model.md`](../core/reconstruction/colour-model.md#the-view-direction-terms)).
+*Colour Correction* does not apply it, so a shiny patch's tiles still differ in
+brightness with that box ticked. The **View Direction** box, under it, applies
+the term as well: it brings each tile from the brightness the term predicts from
+the row's direction to the one it predicts from the reference's, so where the
+model is right for the point every tile matches the track's patch.
+
+**What it draws.** Each picture *Colour Correction* draws in the reference
+photograph's colours, a row's tile and that tile's hover view, has its light
+multiplied by
+
+```text
+2^(b · (d_ref − d_j))
+```
+
+with `d_j` the row's direction and `d_ref` the reference row's. The gain is
+applied where the two steps of § "Colour Correction" meet: to the linear light
+in the common colour space, after the row's photograph's record is applied and
+before the reference photograph's is taken out again, so a value brighter than
+white is held and drawn white as it is there (`tile::Correction::light_gain`,
+`TermView::tile_gain`). It is not held within the range of the term over the
+views, as the 3D view's box holds it
+([`patch-rendering.md`](patch-rendering.md#view-direction)), since every
+direction it is evaluated at is one a photograph was taken from. The reference's
+own row, whose gain is 1, and a row of an image that is not calibrated are drawn
+as *Colour Correction* draws them. The hover view's line on the colour ends, for
+a row it changes, `and at the brightness the point's view-direction term predicts
+from the reference's direction, so that where the colour model is right it
+matches the track's patch`.
+
+**The term and the directions** are those of the picture below: the term a
+commit of the track would write, and for each row the direction from its patch,
+slid onto the row's keypoint, to the camera.
+
+**It changes what is drawn and nothing else**, and is a control and a tool
+setting exactly as *Colour Correction* is: clear when the viewer starts, kept for
+the session, in no version, and the check box named `View Direction` in
+`get_widgets`, which `click` ticks.
+
+**The box is live while *Colour Correction* is ticked and in effect and the
+track has a term**, and is greyed otherwise, keeping its tick. Its hover text
+then says which is missing: that it changes only the tiles *Colour Correction*
+draws, or that the track has no term, whose reason the line under the header
+gives.
+
+**Both pictures of a row are kept**, with the term and without it, beside the
+tiles as rendered (`TrackBody::corrected_tiles`, keyed by the observation and
+whether the term was applied), since a click ticks the box partway through its
+frame and the rows below it draw on that same frame. They are dropped as
+§ "Colour Correction" says, and also when the term is not the one they were
+mapped through, which `corrected_for` holds with the model and the reference.
+
+#### The picture of the view-direction term
+
+Under the header, above the track's patch and the toolbar, one line states the
+view-direction term of the track drawn, at the track stage and in both modes:
+
+```
+▶ View direction: 0.41 stops, 0.28 over the views
+```
+
+The first number is the term's size and the second its range over the views,
+core's two numbers for a term, which the Track Table's *Dir. term* and *Dir.
+range* columns show. Without a view of a calibrated image there is no range, and
+the line states the size alone. It is one line whatever the panel's width: a
+longer one is cut short with an ellipsis, and its hover text is the whole.
+
+**A click on the line opens the picture**, and another closes it. It is closed
+when the viewer starts, and stays as it was left for the session, across tracks
+and modes.
+
+**A track with no term** has the line `View direction: no term`, followed by the
+first of these that holds, where what the version stores says so:
+
+| The line goes on | When |
+|---|---|
+| `, a point at infinity` | the track is a direction, which every view shares |
+| `, no patch normal` | the track has no patch frame |
+| `, no calibrated image` | the colour model holds no image as calibrated |
+| `, a track that is not a point yet` | the track has no origin that is a live point, so a commit writes a new point |
+| `, a commit of the edited track drops it` | the track's point has a term and a commit of the track as it stands leaves none |
+| `, a constraint holds the point` | the point is held or ranged, and a calibration fits no term to one |
+| `, 3 views of calibrated images, where a calibration asks 4` | the `in` views of calibrated images are fewer than the number the calibration record states |
+
+The picture still opens, with the marks on a disc of no shade, but for a point
+at infinity and a track with no patch frame, which have no directions to mark:
+their line is plain text and opens nothing. A cluster has no patch and no line.
+
+**While a track is edited the term is the one a commit would write**
+(`bench::committed_view_direction_term`,
+[`../core/bench/editable-track.md`](../core/bench/editable-track.md#the-commit)):
+the stored coefficients carried into the patch frame as it stands, and none after
+a change that drops it, such as a change of the patch's size or taking another
+point's sighting. The directions are of the track's patch and keypoints as they
+stand too. For the viewed track, which nothing changes, it is the stored term.
+
+**The picture** is 160 points square, with its scale beside it. It is a disc: the
+hemisphere of directions in front of the patch, seen along its normal.
+
+- **Position.** The centre is the patch's normal, and the distance from it is the
+  viewing angle, linearly, with rings at 30° and 60° and the rim at 90°. `+u`
+  points right and `+v` up, as in the track's patch picture and its tiles, so a
+  photograph taken from the right of the patch is marked on the right. A small
+  pair of axes in the corner names the two.
+- **Shade.** The colour at a direction `d` is `b · d` less its mean over the
+  track's `in` views of calibrated images, in stops
+  (`view_direction_term_mean_stops`; the mean is 0 with no such view): the
+  predicted change from what the views show on average. It is on the ramp the
+  patch surface's heights are drawn on (`colormap::DIVERGING_COLORMAP`), blue
+  where the patch is predicted darker, pale grey at the mean and red where it is
+  brighter. The ramp's ends are equal and opposite, at the largest magnitude the
+  shade takes anywhere on the disc, so the whole ramp is used and nothing is
+  clamped; the scale prints both and the zero.
+- **Strength.** The shade is opaque within the convex hull of the marks of the
+  `in` views of calibrated images, as they are placed on the disc, and at 35%
+  over the panel's background outside it, since the model says nothing of
+  directions the point was not photographed from. Fewer than three such marks, or
+  marks on one line, enclose nothing, and the whole disc is then faint.
+- **Marks.** One per observation, at its direction `d_j`: from the centre of the
+  patch slid onto the view's keypoint, the direction a calibration fits the term
+  by (`view_direction_in_patch_frame`), to the camera. A mark is a yellow
+  circle with a dark edge, the same for every view of a calibrated image and a
+  colour the ramp does not have. A view of an image that is not calibrated is an
+  empty circle, a yellow line, and a view from behind
+  the patch a triangle on the rim, pointing outward, empty for an image that is
+  not calibrated. An observation whose image has no pose has no mark. Where two marks
+  overlap, the later row's is on top and takes the pointer. In Edited
+  mode a row that is not `in` keeps its mark, drawn fainter: it is not in the
+  mean, the range or the hull.
+- **Hover.** A mark stands for its view's row. The pointer on it is on the row's
+  image (G6), which highlights the row, and its hover text gives the image's
+  name, the viewing angle, what the term predicts against the mean of the views,
+  and that the image is not calibrated or the row not in the track where it is
+  so. The pointer on a row, or on the image in another panel, enlarges the mark.
+- **Click.** A click on a mark is a click on its row, by the same code (G8,
+  `table::take_row_clicks`): in Viewed mode G1's click, Ctrl-click and G2's
+  double-click, and in Edited mode the click and the Ctrl-click a mark takes
+  under G12. It has no menu of its own.
+
+The disc is drawn once per track and version, into a texture, and the marks on
+every frame (`term_picture::TermView`, `DrawnDisc`).
+
+The line, the picture (`View direction picture`) and each mark (`View direction
+of image 12 IMG_0012.jpg: 34.2°, +0.12 stops`) are named widgets, so an agent
+reads the numbers from `get_widgets`, opens the picture and presses a mark with
+`click`, and sees it in a `screenshot` of the panel. The picture and the marks
+are listed only while it is open, which is how the listing says that it is.
+
+The residual of each view, which will fill the marks, is proposed in
+[`../drafts/colour-model-view.md`](../drafts/colour-model-view.md#track-view).
+
 #### The masked-plane cells
 
 *Masked Plane Normal* reads a square three patch widths across in small
@@ -1219,7 +1383,7 @@ classes that have a height its colour is the height
 | `unseen` | not drawn: the reference's photograph does not hold the cell, so no view matched it |
 
 The height's colour is on the ramp of the header's height field
-(`colormap::HEIGHT_COLORMAP`, § "The patch surface"): pale grey on the plane,
+(`colormap::DIVERGING_COLORMAP`, § "The patch surface"): pale grey on the plane,
 red above it, along the patch's normal, and blue below it. The ramp is full
 at the largest height, above or below, of the `member` cells
 (`MaskedPlaneCells::height_scale`), and a height beyond that is drawn in the
@@ -2047,7 +2211,7 @@ that is not there prints a bare `-`, with no unit.
 | Column | Cluster stage | Track stage |
 |---|---|---|
 | Crop | the photograph around the observation's parallelogram, with the parallelogram over it; hovering it shows it in context, with the patch's two axes in pixels | the photograph around the patch's outline as Image Detail draws it, with the outline over it; hovering it shows it in context, with the projection and the patch's two axes in pixels |
-| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection; with *Colour Correction* ticked, in the reference photograph's colours where the row's image is calibrated, as rendered on the reference's own row, and marked `not calibrated` where the row's image is not calibrated (§ "Colour Correction") |
+| Patch (the tile) | the `R x R` grid the refinement kernel samples where the observation sits, at its shape; hovering it shows it in context | the patch re-rendered from this observation, re-anchored where it sits, through `patch::patch_color_image`, following a measured patch surface (§ "The patch surface"); hovering it shows it in context, with the projection; with *Colour Correction* ticked, in the reference photograph's colours where the row's image is calibrated, as rendered on the reference's own row, and marked `not calibrated` where the row's image is not calibrated (§ "Colour Correction"), and with *View Direction* ticked too, at the brightness the view-direction term predicts from the reference's direction (§ "View Direction") |
 | Heights (Edited) | the empty frame: no *Masked Plane Normal* runs on a cluster | the cells the track's last *Masked Plane Normal* read, each where this photograph shows it, on the table's faint ground; hovering a cell that holds marks shows them over the tile's hover view; the empty frame on a row that draws none (§ "The masked-plane cells") |
 | Keep (Edited) | a switch, on for `in` and off for `out`, then a pushpin, solid on a verdict set by hand and a faint outline otherwise; each takes clicks over the whole height of the row; the cell is tinted by what the bars propose | same |
 | Verdict (Viewed) | absent: a cluster has no Viewed mode | `in` or `out`, the verdict the read-only bars give the row, with the number of bars an `out` row fails in brackets (`out (2)`), in a cell tinted green or red by it; `-` untinted where nothing has measured the row, or on the pinned reference row the bars cannot judge until the bitmap is rendered again |
@@ -2889,6 +3053,9 @@ says what the rule leaves to this panel. In both modes:
 - **Hover a row**: G6, set the cross-panel image hover, which brightens the
   frustum and outlines the thumbnail. The body produces no point hover, since
   every row is about the one track, so owning the pointer clears it.
+- **A mark of the view-direction term's picture** stands for its row and takes
+  the row's click, Ctrl-click, double-click and hover (§ "The picture of the
+  view-direction term").
 - **Copy Point ID**, **Copy coordinates** and **Go to Point**, in the header,
   and in the empty state *Go to Point...*: copy the ID or the coordinates
   (`1.234, -0.567, 2.891, 1`), or open the dialog.
@@ -3227,6 +3394,21 @@ texels, so their geometry is checked without reading pixels off the screen.
   after its Undo, and none after another step turns the patch; and
   [mcp/tests/bench.rs](../../crates/sfm-explorer/src/mcp/tests/bench.rs) the
   `masked_plane_cells` block of `get_bench_track`.
+- **The view-direction term** (§ "View Direction", § "The picture of the
+  view-direction term"):
+  [track_view/body/term_picture/tests.rs](../../crates/sfm-explorer/src/track_view/body/term_picture/tests.rs)
+  checks the picture's geometry at values computed by hand: where a direction is
+  placed and which one is shaded there, the end of the scale, the hull, the
+  colours and the strength of the disc, a tile's gain and a mark's text.
+  [track_view/body/tests/view_direction.rs](../../crates/sfm-explorer/src/track_view/body/tests/view_direction.rs)
+  draws the panel over the calibrated demo scene: the line against core's two
+  numbers, each reason for no term, the edited track's term against the one a
+  commit would write, the picture opened by a click and kept open across tracks,
+  the marks' shapes counted among the painted shapes, a mark's hover and clicks
+  against its row's, the box greyed without *Colour Correction* or a term, and
+  each tile against the light *Colour Correction* maps times the gain of core's
+  values. [mcp/tests/names.rs](../../crates/sfm-explorer/src/mcp/tests/names.rs)
+  reads and presses all of it as widgets.
 - **Colour Correction** (§ "Colour Correction"):
   [track_view/body/tests/colour_correction.rs](../../crates/sfm-explorer/src/track_view/body/tests/colour_correction.rs),
   on a bench track of the demo scene, whose photographs are given an
