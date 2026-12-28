@@ -29,7 +29,9 @@ endpoint's, and that one rule is made more liberal, for endpoints and
 vertices alike. The direction on what more liberal means stands, its details
 all open: the rule looks at the nearest keypoints in the image and extends
 their square or surface by a few texels
-(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"). A vertex's flags
+(§ "[A vertex's 3D position](#8-a-vertexs-3d-position)"), and a measured
+patch surface is continued past its included texels from its nearest point
+as it projects into the image. A vertex's flags
 restrict which of that rule's candidates the vertex takes. The file still
 stores no 3D position.
 
@@ -945,7 +947,11 @@ change would rewrite.
 
 ### How strict the endpoint rule is
 
-Checked against
+This subsection describes the rule as it is built today. None of it is the
+proposal: the change, which does extend past a square and past a measured
+surface, is under
+"[The change proposed to the endpoint rule](#the-change-proposed-to-the-endpoint-rule)"
+below. Checked against
 [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
 and [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs):
 
@@ -957,8 +963,11 @@ and [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/mea
   `|s| ≤ 1` and `|t| ≤ 1`. The border is inside: a ray that meets the square
   exactly on its edge is held. Any amount past the edge is outside, with no
   tolerance, and the observation is then not a candidate at all.
-- **On a measured patch surface the ray is met with the surface, inside the
-  square only.** The ray is marched through the box `[−1, 1]²` by the range
+- **Today, on a measured patch surface the ray is met with the surface,
+  inside the square only.** This is the rule as it stands, which the
+  proposal changes
+  ("[How a measured surface is continued](#how-a-measured-surface-is-continued)"
+  below). The ray is marched through the box `[−1, 1]²` by the range
   of the surface's heights
   ([core/reconstruction/patch-surface.md § "Marching a ray through the surface"](../core/reconstruction/patch-surface.md#marching-a-ray-through-the-surface)).
   Out to the square's edge, across the half texel past the outermost texel
@@ -966,9 +975,9 @@ and [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/mea
   hole the ray passes through, and so is the half texel around it. A ray
   that meets no included texel, or meets the surface at a texel whose
   visibility bit the observation has at `0`, makes the observation no
-  candidate, and the rule does not fall back to the flat square. So past a
-  surface's included texels there is no position, inside the square as well
-  as outside it.
+  candidate, and the rule does not fall back to the flat square. So today,
+  past a surface's included texels there is no position, inside the square
+  as well as outside it.
 - **Otherwise it refuses.** Where no square holds the pixel the answer is
   `EndpointRefusal::NoCoveringSquare`, whose sentence names the remedy:
   "use Create Track Here at the endpoint's pixel to build a track observed
@@ -1018,7 +1027,10 @@ measurement's endpoint and an edge's vertex:
    plane or surface, which gives `(s, t)` with `|s|` or `|t|` over `1`, and
    the position is that place on the point's own patch continued,
    `X_p + s·u + t·v` with the surface's height where there is one, for the
-   reason the rule reads the point's own patch today.
+   reason the rule reads the point's own patch today. A measured surface
+   is continued from its nearest point as it projects into the image
+   ("[How a measured surface is continued](#how-a-measured-surface-is-continued)"
+   below).
 4. Past the allowed extension the rule refuses, with a reason.
 
 For a flat square the extension is the patch's plane, and the system the rule
@@ -1044,8 +1056,9 @@ what is open for the rule's own pick.
   texels makes the observation no candidate, and the endpoint is
   `NoCoveringSquare` where no other square holds the pixel
   (§ "[On a measured patch surface](../core/reconstruction/measurement-endpoint.md#on-a-measured-patch-surface)").
-  With the surface continued across excluded texels, a pixel within the
-  limit of the included ones would resolve.
+  With the surface continued from its nearest point across excluded
+  texels, a pixel within the limit of the included ones would resolve, in
+  a hole inside the square as it would outside the square.
 
 **Refusals that stay.** An endpoint not placed, an image index past the
 images, an image with no pose, a pixel outside the image or the camera
@@ -1063,7 +1076,9 @@ miss, because "the photograph shows something else at the pixel, which is
 what the bit records". That reason holds however far the rule extends a
 surface, which is a case for leaving it a miss. Against it, this section's
 own account is that the texels past an edge are the ones excluded or not
-seen.
+seen. The same question decides whether such a texel can be the nearest
+point a surface is continued from ("How a measured surface is continued"
+below).
 
 **A pixel that resolves today** resolves the same under step 2, so a stored
 measurement whose two endpoints resolve today keeps its reading. That is no
@@ -1081,9 +1096,11 @@ past where the patch was fitted or measured. On a flat square the position
 is the same expression `X_p + s·u + t·v` on both sides of the border, so the
 reading changes continuously as an endpoint moves across the border, and
 ends at the limit, where the endpoint is refused. Past a measured surface's
-included texels it is continuous or not by the rule that continues the
-surface (below). The standing spec gives the reason an answer is less
-certain away from the patch's centre: "A patch is a plane fitted to the
+included texels the position is continued from the surface's nearest
+point, and whether the reading is continuous there depends on what is
+extrapolated from that point (below). The standing spec gives the reason
+an answer is less certain away from the patch's centre: "A patch is a plane
+fitted to the
 surface around its centre, and how far the surface departs from that plane,
 through curvature or an error in the normal, grows with the distance from
 the centre". Past the border the distance from the centre is larger still.
@@ -1177,29 +1194,89 @@ both which observation is nearest and whether it is near enough. One
 observation or several is left to the maintainer; the direction says
 "keypoint(s)".
 
-**How a measured surface is extended.** Two places need it: past the
-square's border, and inside the square across excluded texels.
+##### How a measured surface is continued
 
-- *The plane the heights are stated against*, the patch's own frame at
-  height `0`. The picture Track View shows on hovering a tile does this
-  around a tile that follows a surface: "the plane it continues is the one
-  the heights are stated against, the patch's own frame", and it notes that
-  "where the surface's edge stands off that plane the picture steps at the
-  box"
-  ([gui/track-view.md](../gui/track-view.md)). The same step would be in an
-  endpoint's or a vertex's position.
-- *The surface's height at its border, held*, which is how the rule
-  already treats the half texel past the outermost centres. No step at the
-  border; a slope at the border is not followed.
-- *The surface's slope at the border, continued.*
-  `PatchSurfaceHeights::slope_at` gives the slope of the reading inside a
-  cell and `0` across the clamped half texel, so the slope has to be taken
-  a little inside the border. It follows a curved surface best over a short
-  distance and is the most sensitive to noise in the outermost texels.
+**Decided, its details open: a measured surface is extended past its
+included texels, from its nearest point as it projects into the image.**
+The maintainer, on reading the account of today's rule above: "Is this
+saying that we don't extend past the surface? I think we should. Not sure
+if there's a really efficient way to get it, but imagine drawing the patch
+projected onto the image. Now if the keypoint is 2 or 3 pixels from the
+surface, we could find the nearest point we rendered on the patch, and
+extrapolate the surface to the keypoint." In that sentence "the keypoint"
+is the pixel being read, the endpoint's or the vertex's own pixel, and not
+an observation's keypoint. So, as the maintainer's direction:
 
-No recommendation: which is closest to the surface past its edge is a
-question for a measurement on patches whose surface is known beyond their
-square, and none is stated in the repository.
+- the rule gives a position past a measured surface's included texels;
+- it finds the nearest point of the surface as the surface projects into
+  the image, and extrapolates the surface from there to the pixel;
+- the distance is thought of in image pixels, "2 or 3 pixels";
+- how to compute it efficiently is not settled.
+
+The rest of this subsection is the draft's proposal for the details, each
+open.
+
+- **Nearest in what measure.** Proposed: the distance in image pixels, in
+  the photograph being read, from the pixel to the projection of the centre
+  of a texel of the observation's surface that is included and that the
+  observation sees. The projection is the one `texel_pixel` makes for one
+  observation and one texel
+  ([core/reconstruction/measurement-endpoint.md § "The views of an endpoint"](../core/reconstruction/measurement-endpoint.md#the-views-of-an-endpoint)).
+  Nearest to a texel's centre and nearest to the outline of the drawn
+  texels differ by up to half a texel's size in the image; which is meant
+  is open.
+- **Holes as well as the outside.** The same step covers a pixel past the
+  square's border and a pixel inside the square over excluded texels: in
+  both the ray meets no included texel, and the nearest included one is
+  looked for.
+- **What is extrapolated.** Two forms. *The height held*: the surface is
+  continued at the nearest texel's height, the pixel's ray is met with the
+  plane through that texel's place parallel to the patch's own, and the
+  position is `X_p + s·u + t·v + h·e·n` with `h` that texel's height.
+  *The tangent plane*: the plane through that texel's place with the
+  surface's slope there, taken from `PatchSurfaceHeights::slope_at` a
+  little inside the border, since it gives `0` across the clamped half
+  texel. Proposed: the height held. It needs one texel, it has no step at
+  that texel, it is how the rule already treats the half texel past the
+  outermost centres, and over two or three pixels a slope adds little
+  while being the part most sensitive to noise in the outermost texels.
+  The tangent plane follows a sloped or curved surface better and is the
+  form to take if a measurement shows the held height is not enough; none
+  is stated in the repository.
+- **Not taken: the plane the heights are stated against**, the patch's own
+  frame at height `0`, which the draft listed before this direction. It
+  does not start from the surface's nearest point, and where the surface's
+  edge stands off that plane the position would step there, as Track
+  View's picture of a tile does, which "steps at the box"
+  ([gui/track-view.md](../gui/track-view.md)).
+- **The limit, in pixels or in texels.** The maintainer's earlier
+  direction for extending says "a few texels", and this one says "2 or 3
+  pixels". The two differ by the size of a texel in the image: `k` texels
+  are `k` pixels only where a texel is drawn one pixel wide, more on a
+  patch seen large and fewer on one seen small or obliquely. The limit
+  recommended above for a flat square is in the patch's coordinates with a
+  default in texels. Whether a measured surface's limit is in image
+  pixels, the flat square's stays in texels, or one unit serves both is
+  open, and so are the defaults.
+- **A texel the observation does not see.** Whether a texel whose
+  visibility bit the observation has at `0` can be the nearest point is the
+  question already open above ("A texel the observation does not see").
+  The measure proposed here takes only texels the observation sees.
+- **Which observation.** Where several observations' surfaces are near the
+  pixel, the distance in image pixels to each one's nearest point is a
+  measure of *nearest* beside the two above, and is the one this direction
+  uses. Whether it replaces the distance past the border for a measured
+  surface is open with that question.
+- **One possible way to compute it, not decided.** No render is needed:
+  for each candidate observation, project the centre of each included
+  texel it sees into the image and take the one nearest the pixel. That is
+  at most `R²` projections through the camera model for one observation,
+  `R` the surface's resolution, and it is done for every observation in the
+  image unless those whose projected square is further from the pixel than
+  the limit are left out first. Whether that cost is acceptable where
+  every vertex of every edge is read after each edit, and whether a
+  faster search is needed, is open; the maintainer names efficiency as
+  unsettled.
 
 #### What a vertex reads, with its side flags
 
@@ -1318,7 +1395,8 @@ from one inside a square, each candidate carries what it carries today, the
 point and the observation, `(s, t)`, the position, the depth and its standing,
 and in addition: how far past the border it went, in the unit of the limit,
 `0` inside a square, with `(s, t)` outside `[−1, 1]` where it is extended; and
-whether a measured surface was continued and by which rule. A refusal for a
+whether a measured surface was continued, from which texel, and how far
+from the pixel that texel projects in the image. A refusal for a
 pixel past the limit names the nearest observation and its distance past the
 border. Where a pixel has an answer on each of two surfaces, as at a
 crease, the two are two of the candidates.
@@ -1404,8 +1482,11 @@ beside each other. Nothing in this draft uses the positions inside a step
    that write new images.
 9. The endpoint rule made more liberal (§ 8), in the rule itself: how far
    a square or a surface is extended and in what unit, and the default;
-   what *nearest* is measured in and whether one observation answers; how
-   a measured surface is continued past its included texels; whether a
+   what *nearest* is measured in and whether one observation answers; for
+   a measured surface, which is continued from its nearest point as it
+   projects into the image (decided), the measure of nearest, what is
+   extrapolated from that point (proposed: its height held), whether the
+   limit is in image pixels or in texels, and how it is computed; whether a
    texel the observation does not see stays a miss; whether the extended
    candidates are returned beside a square that holds the pixel, and at
    what cost; what the rule reports; and its names.
