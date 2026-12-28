@@ -451,9 +451,9 @@ So does every image where no fitting image has a neighbour outside its own frame
 to measure the reach by.
 
 **Why a reach.** The count alone is not enough. On the large capture a pose can
-be tens of degrees off and still agree with over a hundred of the image's
-observations, where the carried pose agrees with few: by the count alone 357 of
-2,285 images are over 5° off there, where the carried poses leave none. The
+be over 5° off and still agree with dozens of the image's observations, where
+the carried pose agrees with fewer: by the count alone 357 of 2,285 images are
+over 5° off there, where the carried poses leave none. The
 reach says how far from its carried pose an image of this run is found when it
 is placed well, whatever the start's error was, and so needs no angle or
 distance of its own. It is read over every fitting image and not over the
@@ -474,8 +474,9 @@ reach the same pose when their counts are equal; deciding between them by the
 robust cost instead changes none of the figures measured.
 
 **What it gives up.** Few of these images come to fit: 260 of 6,271 on the
-test-data captures, nearly all on the dino, and none on the large one. Most of the poses taken are of
-images still classed stuck, and no point is triangulated from them. With few
+test-data captures, nearly all on the dino, and none on the large one. Most of
+the refined poses given are of images still classed stuck, and no point is
+triangulated from them. With few
 observations the count is weak evidence: on seattle, whose stuck images have
 19 observations of adjusted points at the median, the median centre of a stuck
 image is 0.4% of the extent off where the first refinement's is 0.3%, though
@@ -486,7 +487,7 @@ entry in `refined` ends fitting.
 **The motion is the call's own.** It is read from the poses the subset's images
 are given and the ones they end at. A caller that has already adjusted the
 subset and gives the call those poses beside the other images' old ones leaves
-no motion to carry by, and the images then stay about where they were given.
+no motion to carry by, and the carried poses are then about the ones given.
 
 ## The spread choice
 
