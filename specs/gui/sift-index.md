@@ -622,8 +622,7 @@ counts, the build's destination on a node with no index, and no destination on o
 with no workspace directory; the reconstruction row's menu carrying the build
 above *Convert to Embedded Patches*; the build entry greyed on a node with no `.sift`
 file; and each menu
-and the tooltip looking as it opens. That Track View's row menu and the image menu of
-the Image Browser and of a frustum look once, as they open, and that Track View then asks
+and the tooltip looking as it opens. That Track View's row menu looks once, as it opens, and that Track View then asks
 again whether there are `.sift` files to index, is in
 [dock/tests.rs](../../crates/sfm-explorer/src/dock/tests.rs).
 
