@@ -141,6 +141,30 @@ fn an_edge_that_differs_in_any_part_of_a_vertex_or_in_their_order_is_added() {
 }
 
 #[test]
+fn an_edge_that_differs_in_either_side_flag_is_added() {
+    let both = |image, x| EdgeVertex {
+        surface_right: true,
+        ..vertex(image, x)
+    };
+    let a = edge(&[both(1, 1.0), both(2, 2.0)], "a");
+    let no_left = EdgeVertex {
+        surface_left: false,
+        ..both(1, 2.0)
+    };
+    let others = [
+        edge(&[both(0, 1.0), no_left], "no surface on the left"),
+        edge(&[both(0, 1.0), vertex(1, 2.0)], "no surface on the right"),
+    ];
+    let merged = merge(std::slice::from_ref(&a), &others);
+    let labels: Vec<String> = rows(&merged).into_iter().map(|r| r.label).collect();
+    assert_eq!(
+        labels,
+        ["a", "no surface on the left", "no surface on the right"]
+    );
+    assert_eq!(left_out(&merged), (0, 0, 0));
+}
+
+#[test]
 fn edges_of_one_input_are_not_compared_with_each_other() {
     let twice = [
         edge(&[vertex(0, 1.0), vertex(1, 2.0)], "first time"),

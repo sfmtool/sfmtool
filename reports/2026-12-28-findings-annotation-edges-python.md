@@ -44,19 +44,3 @@ inputs' edges.
 - **Effort:** small.
 - **Risk:** low. The bundle adjustment may change a camera's parameters and
   not its image size, so no pixel leaves its image.
-
-**The drafts index still describes the geometric-annotations draft as unbuilt**
-
-- **Location:** `specs/drafts/README.md`, the row of
-  `geometric-annotations.md`.
-- **Problem:** the row's second column reads "New; would add a section to
-  formats/sfmr-file-format.md", and the row says nothing of the steps built.
-  The section is in the format since step 1 of the draft's step plan, and
-  the draft's own status paragraph says which steps are built and where
-  their text is. A reader of the index takes the draft for one with nothing
-  built. It breaks no section of `specs/STANDARDS.md`.
-- **Proposed fix:** say in the row that steps 1 and 2 are built and that the
-  section of the format exists, as the draft's status paragraph does, and
-  keep the row in step when a later step is built.
-- **Effort:** small.
-- **Risk:** none.

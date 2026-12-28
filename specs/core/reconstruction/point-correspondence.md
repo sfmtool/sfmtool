@@ -307,7 +307,10 @@ edge left with fewer than two vertices is dropped whole, the rule of an image
 subset
 ([stored-annotations.md](stored-annotations.md#what-each-operation-does-to-the-edges));
 `sfm merge` maps every image. `dropped_vertices` counts the vertices in
-unmapped images only, not the mapped vertices of an edge dropped whole.
+unmapped images only, not the mapped vertices of an edge dropped whole. The
+report of an image subset counts both, since it compares
+`edge_vertex_count` before and after, so the two counts differ for an edge
+dropped whole that had a vertex in a kept image.
 
 Two edges are the same edge when they have the same vertices in the same
 order: each vertex in the same merged image, with the same pixel and tangent,
