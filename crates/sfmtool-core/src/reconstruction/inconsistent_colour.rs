@@ -42,10 +42,11 @@ use crate::reconstruction::colour_model::{
     read_photographs, reading_sampler, srgb_encode, tile_in_common_colour, ColourModelError,
     PhotographColourRecord,
 };
-use crate::reconstruction::data::stored_surface_seen_texels;
+use crate::reconstruction::data::{stored_surface_seen_texels, PatchSurfaceHeights};
 use crate::reconstruction::{ObservationReading, SfmrReconstruction};
 use crate::{progress_info, progress_note};
 
+mod colour_residual;
 mod colour_test;
 mod crop;
 pub(in crate::reconstruction) mod direction_term;
@@ -55,6 +56,11 @@ mod statistic;
 pub(crate) mod tests;
 pub(in crate::reconstruction) mod tile_gain;
 
+pub use colour_residual::{
+    can_read_colour_residuals, colour_residuals, colour_residuals_at_views, ColourResidual,
+    ColourResidualError, ColourResidualReader, ColourResidualView, NoColourResidualReason,
+    ObservationColourResidual,
+};
 pub(crate) use colour_test::{ColourTest, SurfaceFlags, SurfaceView};
 pub(crate) use crop::{ColourCrop, ColourPair};
 use direction_term::{direction_to_camera, in_patch_frame, DirectionTermModel};
@@ -1226,6 +1232,34 @@ fn record_variances(recon: &SfmrReconstruction) -> Vec<RecordVariance> {
         .collect()
 }
 
+/// Per image of `recon`, its colour record at its camera's size where it is
+/// calibrated, with no photograph read.
+///
+/// # Errors
+///
+/// [`ColourModelError`] where an image's record cannot be taken.
+fn calibrated_records(
+    recon: &SfmrReconstruction,
+) -> Result<Vec<Option<PhotographColourRecord>>, ColourModelError> {
+    let model = recon.colour_model().model();
+    let intrinsics = recon.image_set.all_image_intrinsics();
+    (recon.image_set.images.iter().zip(&intrinsics))
+        .enumerate()
+        .map(|(i, (image, camera))| {
+            (model.images()[i].calibrated)
+                .then(|| {
+                    model.photograph_record(
+                        i,
+                        image.camera_index as usize,
+                        camera.width,
+                        camera.height,
+                    )
+                })
+                .transpose()
+        })
+        .collect()
+}
+
 /// What the points' view-direction terms are fitted with in a run on `recon`
 /// at `options`: the figures its calibration stored. `None` where `options`
 /// ask for no term, and where no point of `recon` has one: every view is then
@@ -1517,30 +1551,14 @@ impl<'a> Context<'a> {
         progress: &Progress<'_>,
     ) -> Result<View, ClearInconsistentColourError> {
         let set = &self.recon.point_set;
-        let r = self.resolution;
         let image = set.tracks[row].image_index;
         let keypoint = Some([
             f64::from(self.keypoints[[row, 0]]),
             f64::from(self.keypoints[[row, 1]]),
         ]);
-        // A measured point's view is read where the surface's geometry lets
-        // the camera see it, not where its stored bits say.
-        let surface = BitmapSurface::of_observation(set, p, row).map(|mut surface| {
-            surface.visible = if patch.w == 0.0 {
-                (0..r * r)
-                    .map(|k| surface.heights.texel_height(k).is_some())
-                    .collect()
-            } else {
-                stored_surface_seen_texels(
-                    patch,
-                    &surface.heights,
-                    view.camera,
-                    view.cam_from_world,
-                )
-            };
-            surface
-        });
-        read_view(
+        let surface = BitmapSurface::of_observation(set, p, row)
+            .map(|surface| surface_seen_by(patch, surface.heights, view));
+        Ok(read_view(
             patch,
             surface.as_ref(),
             row,
@@ -1549,12 +1567,55 @@ impl<'a> Context<'a> {
             record,
             self.record_variances[image as usize],
             &ViewRead {
-                resolution: r,
+                resolution: self.resolution,
                 sampler: self.sampler,
                 pool: self.pool,
             },
             progress,
-        )
+        )?)
+    }
+}
+
+/// The surface `heights` of `patch` as `view` is read through it: seen where
+/// the surface's geometry lets the camera see it, not where an observation's
+/// stored visibility bits say, and at every included texel for a patch at
+/// infinity.
+fn surface_seen_by(
+    patch: &OrientedPatch,
+    heights: PatchSurfaceHeights,
+    view: &ProjectedImage<'_>,
+) -> BitmapSurface {
+    let r = heights.resolution();
+    let visible = if patch.w == 0.0 {
+        (0..r * r)
+            .map(|k| heights.texel_height(k).is_some())
+            .collect()
+    } else {
+        stored_surface_seen_texels(patch, &heights, view.camera, view.cam_from_world)
+    };
+    BitmapSurface { heights, visible }
+}
+
+/// Why [`read_view`] could not read a view.
+enum ViewReadError {
+    /// A read of the photograph failed, or the call was cancelled.
+    Photograph(PhotographReadError),
+    /// The colour model could not be applied to the tile.
+    Model(ColourModelError),
+}
+
+impl From<PhotographReadError> for ViewReadError {
+    fn from(e: PhotographReadError) -> Self {
+        Self::Photograph(e)
+    }
+}
+
+impl From<ViewReadError> for ClearInconsistentColourError {
+    fn from(e: ViewReadError) -> Self {
+        match e {
+            ViewReadError::Photograph(e) => e.into(),
+            ViewReadError::Model(e) => Self::Model(e),
+        }
     }
 }
 
@@ -1583,7 +1644,7 @@ fn read_view(
     record_variance: RecordVariance,
     how: &ViewRead<'_>,
     progress: &Progress<'_>,
-) -> Result<View, ClearInconsistentColourError> {
+) -> Result<View, ViewReadError> {
     let r = how.resolution;
     let tile = render_observation_tile(
         patch,
@@ -1604,8 +1665,7 @@ fn read_view(
         r,
     );
     let clipped = source_clipped_samples(view.source, &positions, tile.jacobian, progress)?;
-    let common = tile_in_common_colour(&tile, &positions, record)
-        .map_err(ClearInconsistentColourError::Model)?;
+    let common = tile_in_common_colour(&tile, &positions, record).map_err(ViewReadError::Model)?;
     let texels = r * r;
     let colour = tile.channels() >= 3;
     let mut read = vec![false; texels];

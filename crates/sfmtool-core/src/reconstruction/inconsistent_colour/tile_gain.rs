@@ -61,7 +61,7 @@ pub(in crate::reconstruction) struct GainReading {
     /// tile, and how many texels each holds, where both hold one.
     pub halves: Option<([f32; 2], [usize; 2])>,
     /// The median, over the view's texels, of how many views the median
-    /// there was taken over, the view among them.
+    /// there was taken over, the view among them where it is a member.
     pub views: usize,
 }
 
@@ -103,23 +103,28 @@ pub(super) fn read_gains(views: &[&View], r: usize) -> Vec<Option<GainReading>> 
     read_light_gains(
         views.len(),
         r * r,
+        |_| true,
         |k, t| views[k].read[t].then(|| light(views[k].encoded[t])),
         |t| tile_half(t, r),
     )
 }
 
 /// Per view of a point's `n`, its gain against the per-texel median of the
-/// light of every view read there ([`GainReading`]), read at the texels at
-/// least two views read with light above zero; `None` for a view with no
-/// such texel. The median is common to the point's views, so the gains of two
-/// of them differ by how their light differs.
+/// light of every member view read there ([`GainReading`]), read at the
+/// texels at least two members read with light above zero; `None` for a view
+/// with no such texel. The median is common to the point's views, so the
+/// gains of two of them differ by how their light differs.
 ///
-/// `light(k, t)` is view `k`'s linear light at texel `t`, summed over the
-/// channels, `None` where it does not read the texel, and `half(t)` which of
-/// the tile's two interleaved halves the texel is in ([`tile_half`]).
+/// `member(k)` is whether view `k` is one the medians are taken over; a view
+/// that is not is read against the members' medians and moves none of them.
+/// `light(k, t)` is view `k`'s linear light at texel `t`, of one channel or
+/// summed over the channels, `None` where it does not read the texel, and
+/// `half(t)` which of the tile's two interleaved halves the texel is in
+/// ([`tile_half`]).
 pub(in crate::reconstruction) fn read_light_gains(
     n: usize,
     texels: usize,
+    member: impl Fn(usize) -> bool,
     light: impl Fn(usize, usize) -> Option<f32>,
     half: impl Fn(usize) -> usize,
 ) -> Vec<Option<GainReading>> {
@@ -135,18 +140,18 @@ pub(in crate::reconstruction) fn read_light_gains(
                 .filter_map(|k| Some((k, light(k, t)?)))
                 .filter(|&(_, l)| l > 0.0),
         );
-        if lights.len() < 2 {
+        values.clear();
+        values.extend(lights.iter().filter(|&&(k, _)| member(k)).map(|&(_, l)| l));
+        if values.len() < 2 {
             continue;
         }
-        values.clear();
-        values.extend(lights.iter().map(|&(_, l)| l));
         let reference = median(&values);
         let half = half(t);
         for &(k, l) in &lights {
             let ratio = (l / reference).log2();
             ratios[k].push(ratio);
             halves[k][half].push(ratio);
-            counts[k].push(lights.len() as f32);
+            counts[k].push(values.len() as f32);
         }
     }
     (0..n)

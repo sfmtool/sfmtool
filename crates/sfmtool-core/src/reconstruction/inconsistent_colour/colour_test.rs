@@ -39,9 +39,9 @@ use super::statistic::{
 };
 use super::tile_gain::{read_gains, TileGains};
 use super::{
-    direction_term_model, read_view, record_variances, stored_patches, stored_resolution,
-    stored_test_options, ClearInconsistentColourError, ClearInconsistentColourOptions, Context,
-    NullSource, ViewRead, MAX_GAIN_VIEWS, MAX_NULL_VIEWS,
+    calibrated_records, direction_term_model, read_view, record_variances, stored_patches,
+    stored_resolution, stored_test_options, ClearInconsistentColourError,
+    ClearInconsistentColourOptions, Context, NullSource, ViewRead, MAX_GAIN_VIEWS, MAX_NULL_VIEWS,
 };
 
 /// What the views of one reconstruction are judged against by colour: the
@@ -361,34 +361,12 @@ impl ColourTest {
         recon: &SfmrReconstruction,
         options: &ClearInconsistentColourOptions,
     ) -> Option<Self> {
-        let stored = recon.colour_model();
-        stored.colour_test()?;
-        let model = stored.model();
-        let intrinsics = recon.image_set.all_image_intrinsics();
-        let mut records = Vec::with_capacity(recon.image_count());
-        for (i, image) in recon.image_set.images.iter().enumerate() {
-            let record = if model.images()[i].calibrated {
-                let camera = intrinsics.get(i)?;
-                Some(
-                    model
-                        .photograph_record(
-                            i,
-                            image.camera_index as usize,
-                            camera.width,
-                            camera.height,
-                        )
-                        .ok()?,
-                )
-            } else {
-                None
-            };
-            records.push(record);
-        }
+        recon.colour_model().colour_test()?;
         Self::from_stored(
             recon,
             options,
             stored_resolution(recon),
-            records,
+            calibrated_records(recon).ok()?,
             record_variances(recon),
         )
     }
