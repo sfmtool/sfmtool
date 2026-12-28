@@ -515,8 +515,9 @@ one, so a flag there has no one side to mean. Proposed, all of it open:
   segment gives, with nothing to say which the person meant.
 - *Where it is reported.* The detection is a value a caller reads, not an
   error: core has a function of an edge that returns the vertices that
-  double back, as the endpoint rule returns an endpoint it does not resolve
-  as an `EndpointRefusal` with its sentence and not as an error
+  double back, as `resolve_distance_measurements` does not fail where an
+  endpoint does not resolve and returns that endpoint's `EndpointRefusal`,
+  with its sentence, inside the measurement's result
   ([core/reconstruction/measurement-endpoint.md § "Rust API"](../core/reconstruction/measurement-endpoint.md#rust-api)).
   The format reader and the verifier accept the edge, and the commit of an
   edited edge does not refuse it. Image Detail draws such a vertex in the
@@ -792,16 +793,15 @@ with both flags clear, read as "not stated", which depends on the open
 question of whether both clear is allowed (§ 2); if it is not, the step
 that starts an edge takes the flags as an argument. A vertex added after
 that, at the end or between two vertices, takes the flags of the vertex
-before it in the edge's order. So a person sets
-the sides once and they carry along the edge as it is drawn, and sets them
-again at the vertex where they change. A default that stated a side the
-person did not choose would put an answer in the file that nobody gave.
+before it in the edge's order. So a person sets the sides once and they
+carry along the edge as it is drawn, and sets them again at the vertex
+where they change. A default that stated a side the person did not choose
+would put an answer in the file that nobody gave.
 
-Open: whether the measurement's
-and the annotation's items share code (the origin, the label rule, the
-vertex check, the commit's replace-or-append) through a common part, or the
-annotation copies the shape; and what an edge's default label is, given that
-a measurement's is `measurement N`.
+Open: whether the measurement's and the annotation's items share code (the
+origin, the label rule, the vertex check, the commit's replace-or-append)
+through a common part, or the annotation copies the shape; and what an
+edge's default label is, given that a measurement's is `measurement N`.
 
 **In the viewer**, at the level of a draft:
 
@@ -1100,10 +1100,10 @@ included texels the position is continued from the surface's nearest
 point, and whether the reading is continuous there depends on what is
 extrapolated from that point (below). The standing spec gives the reason
 an answer is less certain away from the patch's centre: "A patch is a plane
-fitted to the
-surface around its centre, and how far the surface departs from that plane,
-through curvature or an error in the normal, grows with the distance from
-the centre". Past the border the distance from the centre is larger still.
+fitted to the surface around its centre, and how far the surface departs
+from that plane, through curvature or an error in the normal, grows with
+the distance from the centre". Past the border the distance from the centre
+is larger still.
 No measurement of that error past a border is stated in the repository.
 
 **Readers of the distance.** The measurement scale leaves out a measurement
@@ -1203,9 +1203,10 @@ saying that we don't extend past the surface? I think we should. Not sure
 if there's a really efficient way to get it, but imagine drawing the patch
 projected onto the image. Now if the keypoint is 2 or 3 pixels from the
 surface, we could find the nearest point we rendered on the patch, and
-extrapolate the surface to the keypoint." In that sentence "the keypoint"
-is the pixel being read, the endpoint's or the vertex's own pixel, and not
-an observation's keypoint. So, as the maintainer's direction:
+extrapolate the surface to the keypoint." This draft reads "the keypoint"
+in that sentence as the pixel being read, the endpoint's or the vertex's
+own pixel, and not an observation's keypoint. So, as the maintainer's
+direction:
 
 - the rule gives a position past a measured surface's included texels;
 - it finds the nearest point of the surface as the surface projects into
@@ -1502,8 +1503,8 @@ beside each other. Nothing in this draft uses the positions inside a step
     they are stored per vertex, an edge's direction is that of increasing
     vertex index, right is a driver's right, the direction at a vertex
     within the polyline is an approximation of the tangent, probably the
-    bisector, and a doubling-back vertex is detected and not refused.
-    Open:
+    bisector, and, tentatively, a doubling-back vertex is detected and not
+    refused. Open:
     - the exact approximation of the tangent at a vertex within the
       polyline (proposed: the normalised sum of the two segments' unit
       directions), the first and last vertex (proposed: their one
