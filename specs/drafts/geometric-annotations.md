@@ -2453,10 +2453,11 @@ enough to review and to leave `main` working: after it, what is built does
 what its spec says, and no command writes an edge with an image index
 that no longer names its image or loses an edge that a file holds without
 saying so. "[What step 1 has to cover](#what-step-1-has-to-cover)" below
-lists the commands that claim is checked against. A stack is opened and rebased as `AGENTS.md` § "Opening a pull
-request" says, and a step that changes what the viewer draws brings its
-screenshots. When a step is built, its content moves to the standing specs
-and the step is marked here, as those drafts mark theirs.
+lists the commands that claim is checked against. A stack is opened and
+rebased as `AGENTS.md` § "Opening a pull request" says, and a step that
+changes what the viewer draws brings its screenshots. When a step is built,
+its content moves to the standing specs and the step is marked here, as
+those drafts mark theirs.
 
 **The precedent** is how the distance measurements were built, read from
 `git log`:
@@ -2496,8 +2497,10 @@ Once the in-memory reconstruction holds the section, every command that
 builds an image set or writes a `.sfmr` from a loaded reconstruction meets
 it. Checked against the code, these are the places:
 
-- **The image set is built field by field in six places**, each an
-  `ImageSet { … }` literal, so a new field stops the compiler at each:
+- **The image set is built in six places**, each an `ImageSet { … }`
+  literal. Five name every field, so a new field stops the compiler there;
+  `materialize` takes the fields it does not name from the base's image
+  set, so a new field is copied from the base with no compile error:
   `SfmrReconstruction::from_sfmr_data`, which is the load
   ([`data/conversion.rs`](../../crates/sfmtool-core/src/reconstruction/data/conversion.rs));
   `SfmrReconstruction::demo` and the demo scene, which hold no edge;
@@ -2519,12 +2522,13 @@ it. Checked against the code, these are the places:
 - **Paths that keep every image at its index** and copy the image set:
   `add_images`, which appends
   ([`add_images.rs`](../../crates/sfmtool-core/src/reconstruction/add_images.rs)),
-  `apply_se3_transform`, `materialize`, and the transforms of `sfm xform`,
-  `sfm embed-patches`, `sfm align` and `sfm ws upgrade`, which edit a loaded
-  reconstruction and save it.
+  `apply_se3_transform`, `materialize`, and the other transforms of `sfm
+  xform`, `sfm embed-patches` and `sfm align`, which edit a loaded
+  reconstruction and save it, and `sfm ws upgrade`, which loads each file
+  and saves it.
 - **Python's `clone_with_changes`** can change the number of images and
-  each image's camera, through `image_names`, `cameras` and
-  `camera_indexes`
+  each image's camera, through `image_names`, `quaternions_wxyz`, `cameras`
+  and `camera_indexes`
   ([`reconstruction/clone.rs`](../../crates/sfmtool-py/src/reconstruction/clone.rs)).
   It validates the measurements against the settled images and cameras and
   raises where they no longer fit.
@@ -2603,8 +2607,7 @@ can carry the edges.
    counted, the validation and the replacing keyword in
    `clone_with_changes`, and `sfm merge`, `sfm undistort` and `sfm
    densify` leaving the section out and saying so. A test saves through
-   each of those paths. The
-   version change with all its parts
+   each of those paths. The version change with all its parts
    ([format-versions.md § "What a version change consists of"](../formats/format-versions.md#what-a-version-change-consists-of)):
    the constant, the tests of each older version, the format spec's
    section, version subsection and history line, and the release note.
@@ -2731,6 +2734,6 @@ can carry the edges.
 The questions that block the first step are the ones to settle first: the
 names still open, the format version, the tangent's tolerance and type, the
 least number of vertices, and whether a vertex with no other image is
-dropped by itself or with its whole edge. The limit of the endpoint rule and its unit,
-and what the rule's change means for measurements, block step 6 and with
-it steps 7 to 10, and block nothing in steps 1 to 5.
+dropped by itself or with its whole edge. The limit of the endpoint rule
+and its unit, and what the rule's change means for measurements, block step
+6 and with it steps 7 to 10, and block nothing in steps 1 to 5.
