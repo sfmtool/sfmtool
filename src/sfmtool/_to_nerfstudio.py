@@ -28,7 +28,10 @@ from ._sfmtool.fileio import (
 )
 from ._sfmtool.reconstruction import SfmrReconstruction
 from ._sfmtool.geometry import RotQuaternion
-from ._output_directory import require_new_or_empty_directory
+from ._output_directory import (
+    make_picture_directory,
+    require_new_or_empty_directory,
+)
 
 if TYPE_CHECKING:
     from .progress import Phase, Progress
@@ -228,7 +231,8 @@ def export_to_nerfstudio(
     correction or rolling-shutter rates, is refused with ``ValueError`` before
     any file is written: each frame's lens is an undistorted pinhole. So are two
     images whose file names are the same or differ only in letter case, and an
-    ``output_dir`` that is not missing or empty, so no existing file is replaced.
+    ``output_dir`` that is not missing or empty, so no existing file is replaced. The directory is
+    marked, since its images are copies, so searches for photographs leave it out.
 
     ``progress``, a :class:`sfmtool.progress.Progress`, receives for each
     image a phase named by the image, in which the image is copied into
@@ -282,6 +286,7 @@ def export_to_nerfstudio(
     require_new_or_empty_directory(
         output_dir, command="sfm to-nerfstudio", argument="as OUTPUT_DIR"
     )
+    make_picture_directory(output_dir)
     images_dir = output_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
 

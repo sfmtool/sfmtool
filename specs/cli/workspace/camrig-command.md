@@ -61,19 +61,20 @@ later applies to it, so what `create` scans is exactly what `solve` covers.
 ### Behaviour
 
 The pattern is matched relative to the rig root: a frame field (`%d`, `%0Nd`)
-matches a number only as printf writes it with the field (`%04d` matches
-`0007` and `12345`, not `007`), and `*` / `**` respect path-segment
-boundaries. The set of matched files is the sensor's images; every match must
-be an image file, or the command fails and asks the caller to narrow the
-pattern. `create` leaves out the images of
+matches a number only as printf writes it with the field (`%04d` matches `0007`
+and `12345`, not `007`), and `*` / `**` respect path-segment boundaries. The
+set of matched files is the sensor's images; every match must be an image file,
+or the command fails and asks the caller to narrow the pattern. `create` leaves
+out the images of
 [nested workspaces and directories of pictures](../../workspace/workspace.md#directories-a-search-leaves-out)
 that the pattern does not name before its first wildcard, and prints how many;
-a pattern that would match nothing else is an error. When `sfm solve` or another command applies the stored pattern, it finds
-none of these by itself either, but it covers every image of the run that it
-matches, one in such a directory included, such as a file named directly on the
-command line or held by a `.matches` file. A pattern the format refuses, such as one with a space-padded frame
-field (`%4d`), stops the command before it reads any image, with the
-format's message.
+a pattern that would match nothing else is an error. When `sfm solve` or
+another command applies the stored pattern, it finds none of these by itself
+either, but it covers every image of the run that it matches, one in such a
+directory included, such as a file named directly on the command line or held
+by a `.matches` file. A pattern the format refuses, such as one with a
+space-padded frame field (`%4d`), stops the command before it reads any image,
+with the format's message.
 
 Intrinsics are derived heuristically with pycolmap's EXIF inference
 (`infer_camera_from_image`), one inference per image. `--camera-model`

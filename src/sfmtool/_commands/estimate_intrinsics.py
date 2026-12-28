@@ -908,8 +908,8 @@ def _finish_sequence(
     rig_root = run.camrig_path.parent
     try:
         stored_pattern = normalize_pattern(run.camrig_pattern)
-        images = _resolved_images(file_image_names, workspace_dir)
-        found, _left_out = find_images(rig_root, stored_pattern, images)
+        # The pattern names no directory, so it reaches no nested workspace.
+        found, _left_out = find_images(rig_root, stored_pattern)
     except CamrigCreateError as e:
         run.reason = str(e)
         return

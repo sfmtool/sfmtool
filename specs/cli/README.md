@@ -55,11 +55,11 @@ they all report that mistake in the same words.
 ## Output paths that cannot be written
 
 [`_output_path.py`](../../src/sfmtool/_commands/_output_path.py) holds the
-Click types `OutputFile`, `OutputDirectory` and `PictureDirectory` of an output path that a command
-writes after long work. A path that is certain to fail is a usage error while
-the command line is read, before the command does anything, and the message
-ends with "Nothing was written." An empty value is not checked: each command
-says what it means, which for most is that no path is given.
+Click types `OutputFile`, `OutputDirectory` and `PictureDirectory` of an output
+path that a command writes after long work. A path that is certain to fail is a
+usage error while the command line is read, before the command does anything,
+and the message ends with "Nothing was written." An empty value is not checked:
+each command says what it means, which for most is that no path is given.
 
 For a file, the paths refused are a directory, a path below a file or below a
 link to nothing, a name the system refuses (too long or, on Windows, with a
@@ -82,10 +82,11 @@ fail, since they add that many characters for a temporary file.
 `pick-images --json`. `PictureDirectory`, an `OutputDirectory` that also
 refuses a directory holding files and no `.sfm-not-photographs`, is that of
 `heatmap`, `render-patches`, `sift --draw` and `motion --save-flow-dir`, which
-[mark the directory](../workspace/workspace.md#directories-a-search-leaves-out). `sfm solve` checks `--sfmr-dir` in the same way
-in its own code, and only without `--output`, which leaves the directory
-unused. The checks are `output_file_problem` and
-`output_directory_path_problem` in
+[mark the directory](../workspace/workspace.md#directories-a-search-leaves-out).
+`sfm solve` checks `--sfmr-dir` in the same way in its own code, and only
+without `--output`, which leaves the directory unused. The checks are
+`output_file_problem`, `output_directory_path_problem` and
+`picture_directory_problem` in
 [`_output_directory.py`](../../src/sfmtool/_output_directory.py), beside those
 of the commands that write only to a new or empty directory.
 
@@ -181,37 +182,37 @@ way:
 **The image-directory commands.** For `sift`, `match`, `motion`, `pick-images`
 and `solve`, a list replaces the image path arguments: the command takes either
 paths (or, for `motion`, a `.sfmr` file) or a list, and giving both is an
-error. `solve` given a single `.matches` file takes a list as a filter
-instead, described below. The workspace is the one the upward search from
-the current directory finds, and the images are the list's members, in the
-list's order, as absolute paths. Only the members that are image files are
-used, by the same extension test the command's own directory expansion applies
-(`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff` and `.bmp`, compared without regard
-to case, the rule of
+error. `solve` given a single `.matches` file takes a list as a filter instead,
+described below. The workspace is the one the upward search from the current
+directory finds, and the images are the list's members, in the list's order, as
+absolute paths. Only the members that are image files are used, by the same
+extension test the command's own directory expansion applies (`.png`, `.jpg`,
+`.jpeg`, `.tif`, `.tiff` and `.bmp`, compared without regard to case, the rule
+of
 [workspace.md § Which files are photographs](../workspace/workspace.md#which-files-are-photographs)),
 so a pattern such as `images/**` does not hand a command a `.sift` or `.json`
-file. The others are skipped without a message, as a directory listing
-skips them, and a list none of whose members is an image file is an error
-naming the list. The images of the
+file. The others are skipped without a message, as a directory listing skips
+them, and a list none of whose members is an image file is an error naming the
+list. The images of the
 [directories a search leaves out](../workspace/workspace.md#directories-a-search-leaves-out),
 nested workspaces and directories of pictures, are left out unless the list
-names the directory, and the command prints how many. A slice indexes the image files that are left, and the
-command takes them in the slice's order. `match`, `pick-images` and `solve` use
-the list's workspace as theirs.
+names the directory, and the command prints how many. A slice indexes the image
+files that are left, and the command takes them in the slice's order. `match`,
+`pick-images` and `solve` use the list's workspace as theirs.
 
 **`solve` with a `.matches` file.** A list given with a single `.matches` file
-keeps the file's images that are among the list's images, and the pairs
-between them; no matching runs again. The list is resolved in the workspace
-the `.matches` file resolves to, with the extension test, the
-directories a search leaves out, the range and the slice applied as for image paths, so a slice counts positions in the list,
-not among the file's images. The images of the list the file does not hold
-are ignored, and the command prints how many; when the file holds none of
-them, it is an error naming the lists file, the list and the `.matches`
-file. The kept images stay in the file's order. A range given alone keeps the
-file's images whose file number it holds. `estimate-intrinsics` selects the
-images of its `.matches` file the same way, through the same function, and
-prints the count of the list's images the file does not hold on stderr, so
-its `--json` output stays parseable
+keeps the file's images that are among the list's images, and the pairs between
+them; no matching runs again. The list is resolved in the workspace the
+`.matches` file resolves to, with the extension test, the directories a search
+leaves out, the range and the slice applied as for image paths, so a slice
+counts positions in the list, not among the file's images. The images of the
+list the file does not hold are ignored, and the command prints how many; when
+the file holds none of them, it is an error naming the lists file, the list and
+the `.matches` file. The kept images stay in the file's order. A range given
+alone keeps the file's images whose file number it holds. `estimate-intrinsics`
+selects the images of its `.matches` file the same way, through the same
+function, and prints the count of the list's images the file does not hold on
+stderr, so its `--json` output stays parseable
 ([estimate-intrinsics-command.md](reconstruction/estimate-intrinsics-command.md#selecting-images)).
 
 **The reconstruction commands.** For `analyze --metrics`, `panorama`,

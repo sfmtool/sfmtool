@@ -396,8 +396,8 @@ impl PyNamedImageLists {
     /// directory it is listing and is raised from it. Raises `ValueError`
     /// for an unknown name, a list that matches no file or only files it leaves
     /// out, a file two entries match, and a `narrow` given for a list
-    /// with an entry without a frame field; the `OSError` subclass for a directory that cannot be listed;
-    /// `InterruptedError` when `progress` was cancelled.
+    /// with an entry without a frame field; the `OSError` subclass for a
+    /// directory that cannot be listed; `InterruptedError` when `progress` was cancelled.
     #[pyo3(signature = (name, narrow=None, progress=None))]
     fn resolve(
         &self,

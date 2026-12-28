@@ -54,8 +54,10 @@ same nested workspace, which `search_boundary_of` can tell.
   [`web_export.rs`](../crates/sfmtool-core/src/web_export.rs).
 - **Problem:** The site holds pictures (`thumbs-N.jpg`, `patches-N.jpg`,
   `patches-coverage-N.png`), so a search of a workspace directory that holds an
-  exported site takes them for photographs. Read from the code, not confirmed
-  by running. The command does not mark its output, because the directory is a
+  exported site takes them for photographs. Confirmed by running: with an
+  export of `seoul_bull_sculpture_ground_truth_v02.sfmr` beside its 17
+  photographs, `sfm ws mipmaps --check .` counted 19 images, the site's
+  `patches-0.jpg` and `thumbs-0.jpg` among them. The command does not mark its output, because the directory is a
   site to publish and `--overwrite` accepts one that holds other files.
 - **Proposed fix:** Decide whether the site may carry a
   `.sfm-not-photographs`, or put the pictures in a subdirectory that does.

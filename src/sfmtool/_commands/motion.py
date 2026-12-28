@@ -151,6 +151,7 @@ def motion(
     if not image_paths:
         raise click.ClickException("No image files found in the provided paths.")
 
+    echo_left_out(found.left_out)
     sequences, outside = sequences_of_files(image_paths)
     if not sequences:
         raise click.ClickException(
@@ -165,7 +166,6 @@ def motion(
     )
     if outside:
         click.echo(skipped_images_message(outside))
-    echo_left_out(found.left_out)
 
     if save_flow_dir:
         try:

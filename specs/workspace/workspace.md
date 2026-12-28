@@ -583,7 +583,8 @@ A search for photographs leaves out every file below two kinds of directory:
   that workspace, not the one searched, so an output of `sfm undistort` inside
   its source workspace adds no image to a search of the source.
 - **A marked directory**: one that holds a file named `.sfm-not-photographs`.
-  Its files are pictures made from photographs, such as heatmaps.
+  Its files are pictures made from photographs, such as heatmaps, or copies of
+  photographs.
 
 Only the presence of either file counts. The directory searched is always
 searched, whether or not it is of one of the kinds or below one, so naming such
@@ -616,14 +617,16 @@ Left out 51 image(s): 34 in viz (marked .sfm-not-photographs), 17 in pin_undisto
 
 It names the three directories with the most images and counts the rest
 together. When nothing else was found it stops with an error that gives the
-same directories. The count is of images, not of files of other kinds.
+same directories. The count is of images, not of files of other kinds. The error
+for a named image list whose every match is left out gives the first directory
+only, and counts files of every kind.
 
 The searches for other files are not affected: the ones for `.camrig` and
 `.sfmr` files, and `sfm ws upgrade`, enter these directories.
 
 **Which commands mark a directory.** `sfm sift --draw`, `sfm epipolar
---pairs-dir`, `sfm heatmap`, `sfm render-patches` and `sfm motion
---save-flow-dir` write `.sfm-not-photographs` in their output directory before
+--pairs-dir`, `sfm heatmap`, `sfm render-patches`, `sfm motion
+--save-flow-dir` and `sfm to-nerfstudio` write `.sfm-not-photographs` in their output directory before
 the first picture, with two lines of text that say what the file does; a marker
 already there is kept as it is. A mark hides every photograph in the directory
 from later searches, so these commands write only to a directory that is new,
@@ -633,11 +636,13 @@ empty or already marked. They refuse any other before they do any work:
 Error: Invalid value for '-o' / '--output': images is not empty: it holds f_01.jpg, f_02.jpg, f_03.jpg and 14 more, and no .sfm-not-photographs. That file marks a directory of pictures, which searches for photographs leave out. Give a new or empty directory or, if this one holds no photograph, put an empty file of that name in it. Nothing was written.
 ```
 
-`sfm epipolar --pairs-dir` is stricter and takes only a
+`sfm epipolar --pairs-dir` and `sfm to-nerfstudio` are stricter and take only a
 [new or empty](../cli/visualization/epipolar-command.md#the-output-directory-is-new-or-empty)
 directory. A command that writes one picture to a path it is given marks
 nothing, and neither do the commands whose output is photographs, such as
-`sfm undistort` and `sfm extract-frames`. A user can put the marker in any
+`sfm undistort` and `sfm extract-frames`. `sfm web-export` does not mark its
+output either, since that is a site to publish and `--overwrite` accepts a
+directory that holds other files. A user can put the marker in any
 directory of their own.
 
 The rule is in

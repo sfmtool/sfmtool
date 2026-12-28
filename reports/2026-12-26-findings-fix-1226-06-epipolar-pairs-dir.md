@@ -12,7 +12,7 @@ on branch `fix-1226-06-epipolar-pairs-dir`, outside that change.
 > photographs leave the directory out and print how many images that is
 > ([workspace.md § Directories a search leaves out](../specs/workspace/workspace.md#directories-a-search-leaves-out)).
 > `sfm epipolar --pairs-dir`, `sfm heatmap`, `sfm render-patches`, `sfm sift
-> --draw` and `sfm motion --save-flow-dir` do, branch
+> --draw`, `sfm motion --save-flow-dir` and `sfm to-nerfstudio` do, branch
 > `fix-1226-13-nested-workspaces`._
 
 - **Location:** `pairs_dir` in

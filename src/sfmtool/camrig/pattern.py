@@ -100,20 +100,19 @@ def _match(
         if not hit.is_file() or under_mipmap_directory(hit, root):
             continue
         rel = hit.relative_to(root).as_posix()
-        path = hit.resolve()
         if hit.parent not in boundaries:
             boundaries[hit.parent] = search_boundary_of_match(root, pattern, rel)
         boundary = boundaries[hit.parent]
-        taken = boundary is None or path in images
+        taken = boundary is None or (bool(images) and hit.resolve() in images)
         if camrig_pattern_matches(pattern, rel, _CASE_INSENSITIVE):
             if taken:
-                matches.append(path)
-            elif has_extension(path, PHOTOGRAPH_EXTENSIONS):
+                matches.append(hit.resolve())
+            elif has_extension(hit, PHOTOGRAPH_EXTENSIONS):
                 left_out[boundary] += 1
         elif taken and camrig_pattern_matches_any_padding(
             pattern, rel, _CASE_INSENSITIVE
         ):
-            misses.append(path)
+            misses.append(hit.resolve())
     return sorted(matches), sorted(misses), left_out
 
 

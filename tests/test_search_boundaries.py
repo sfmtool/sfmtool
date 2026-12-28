@@ -215,6 +215,13 @@ def test_the_commands_take_the_photographs_of_their_workspace(
     assert "'wild' matches 5 file(s), all left out" in output
 
 
+def test_motion_prints_the_count_when_it_finds_no_sequence(workspace):
+    code, output = run("motion", "-r", "all[:2]")
+    assert code == 1
+    assert "No numbered sequences detected" in output
+    assert LINE in output
+
+
 def test_a_list_says_when_the_images_left_out_are_all_it_has(workspace):
     """The pattern matches the workspace's own files too, none of them an image."""
     for name in PHOTOS:
@@ -384,9 +391,13 @@ def test_camrig_cp_searches_the_folders_the_prefixes_name(workspace, photo):
         config.write_text(json.dumps([{"cameras": sensors}]))
         return run("camrig", "cp", config, "r.camrig")
 
+    # It covers the images of the nested workspace that the rig takes.
+    write_rig("a/other.camrig", "**/*.jpg")
     for second in ("c/", "a/pin/im/"):
         code, output = cp(second)
         assert code == 0, output
+        covers = "a/other.camrig already covers some of these images" in output
+        assert covers == (second == "a/pin/im/")
         assert "2 sensors, 3 frames" in output
         assert "  Left out 2 image(s): 1 in " in output
         assert f"b/pin ({WORKSPACE}), 1 in " in output
