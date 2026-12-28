@@ -68,6 +68,7 @@ use crate::state::{AppState, PeekedRead, PhotographSource, UNREADABLE_PHOTOGRAPH
 use crate::track_view::EDIT_LABEL;
 use crate::widget_name::set_widget_name;
 
+mod colour_residual;
 mod crop;
 mod masked_plane_cells;
 mod patch;
@@ -459,9 +460,10 @@ pub(crate) struct TrackBody {
     /// view-direction term. Closed when the viewer starts, and kept for the
     /// session and across tracks.
     term_open: bool,
-    /// The view-direction term of the track drawn, with the node, the track
-    /// and the version serial it was read at; `None` inside for a cluster.
-    term: Option<((ReconId, HeldTrack, u64), Option<term_picture::TermView>)>,
+    /// The view-direction term of the track drawn, with the node, the track,
+    /// the version serial and whether the track's readings are shown it was
+    /// read at; `None` inside for a cluster.
+    term: Option<((ReconId, HeldTrack, u64, bool), Option<term_picture::TermView>)>,
     /// The disc of the picture of [`TrackBody::term`], uploaded the first
     /// time the picture is drawn and dropped with it.
     term_disc: Option<term_picture::DrawnDisc>,
@@ -1578,12 +1580,14 @@ impl TrackBody {
     }
 
     /// Read the view-direction term of `track`, a track of `node`, again
-    /// where the track or the version is not the one it was last read at.
+    /// where the track, the version or whether its readings are shown is not
+    /// as it was last read at.
     fn reread_term_if_stale(&mut self, node: &SceneNode, track: &Arc<EditableTrack>) {
         let version = node.history.current_version().serial.as_u64();
-        let key = (node.id, HeldTrack::of(track), version);
+        let readings = colour_residual::shows_readings(&self.evaluation);
+        let key = (node.id, HeldTrack::of(track), version, readings);
         if self.term.as_ref().map(|(of, _)| of) != Some(&key) {
-            let view = term_picture::TermView::of(node.edited(), track);
+            let view = term_picture::TermView::of(node.edited(), track, readings);
             self.term = Some((key, view));
             self.term_disc = None;
         }

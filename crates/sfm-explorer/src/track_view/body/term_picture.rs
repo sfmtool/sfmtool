@@ -17,12 +17,14 @@ use std::sync::Arc;
 
 use eframe::egui;
 use sfmtool_core::bench::{committed_view_direction_term, EditableTrack, Observation, Verdict};
+use sfmtool_core::reconstruction::inconsistent_colour::{ColourResidual, NoColourResidualReason};
 use sfmtool_core::reconstruction::{
     view_direction_in_patch_frame, view_direction_term_mean_stops, view_direction_term_range_stops,
     view_direction_term_size_stops, view_direction_term_stops, ViewDirectionTermValue,
 };
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
+use super::colour_residual::{chroma, level, no_residual_text};
 use crate::colormap::{ramp, DIVERGING_COLORMAP};
 
 /// Side of the picture, in points.
@@ -35,8 +37,9 @@ const DISC_TEXELS: usize = 2 * (2 * DISC_RADIUS as usize);
 /// How opaque the shade is outside the hull of the marks, over the panel's
 /// background.
 const OUTSIDE_HULL_STRENGTH: f32 = 0.35;
-/// The one colour of every mark: the fill of a calibrated image's and the line
-/// of an empty one. No shade of the ramp is near it.
+/// The colour of a mark no residual fills: the fill of a calibrated image's
+/// view that has none, and the line of an empty mark. No shade of the ramp is
+/// near it.
 pub(super) const MARK_FILL: egui::Color32 = egui::Color32::from_rgb(245, 200, 60);
 /// The dark edge that sets a mark off from the shade under it.
 const MARK_EDGE: egui::Color32 = egui::Color32::from_gray(20);
@@ -57,7 +60,9 @@ const DIRECTIONS_HOVER: &str = "The directions in front of the patch, seen along
     normal is at the centre, the rings are at 30\u{b0} and 60\u{b0} from it and the rim at \
     90\u{b0}, with the patch's u to the right and its v up.";
 const MARKS_HOVER: &str =
-    "Each mark is one view; click it to select its image. An empty circle is \
+    "Each mark is one view; click it to select its image. It is filled with the brightness its \
+    photograph shows, on the same scale, so one the colour of the disc around it agrees with the \
+    prediction; a yellow one has no colour residual to fill it by. An empty circle is \
     a view of an image that is not calibrated, and a triangle on the rim a view from behind the \
     patch";
 
@@ -71,6 +76,9 @@ struct TermRow {
     calibrated: bool,
     /// Whether the row is `in`, so a commit keeps it.
     kept: bool,
+    /// The colour residual of the row's view, or why it has none; `None` where
+    /// it has not been read or the track could not be evaluated.
+    residual: Option<Result<ColourResidual, NoColourResidualReason>>,
 }
 
 /// What Track View shows of a track's view-direction term. Made by
@@ -94,8 +102,14 @@ pub(super) struct TermView {
 
 impl TermView {
     /// The view of `track`, a track of `edited`, or `None` at the cluster
-    /// stage, which has no patch.
-    pub(super) fn of(edited: &EditedReconstruction, track: &EditableTrack) -> Option<Self> {
+    /// stage, which has no patch. `readings` says whether the readings the
+    /// track carries are shown (`shows_readings`): without them no view has a
+    /// residual.
+    pub(super) fn of(
+        edited: &EditedReconstruction,
+        track: &EditableTrack,
+        readings: bool,
+    ) -> Option<Self> {
         let payload = track.track()?;
         let patch = (payload.patch_frame.as_ref()).filter(|_| !payload.at_infinity);
         let image_set = &edited.base.image_set;
@@ -111,6 +125,9 @@ impl TermView {
                 direction,
                 calibrated: records.get(image).is_some_and(|record| record.calibrated),
                 kept: observation.verdict == Verdict::In,
+                residual: (observation.track.as_ref())
+                    .filter(|_| readings)
+                    .and_then(|m| m.colour_residual),
             }
         };
         let mut view = Self {
@@ -215,6 +232,7 @@ impl TermView {
                     behind: direction[2] < 0.0,
                     calibrated: row.calibrated,
                     kept: row.kept,
+                    shown: self.shown(observation),
                 })
             })
             .collect()
@@ -246,6 +264,20 @@ impl TermView {
         Some(self.value(observation)?.stops - self.zero())
     }
 
+    /// The colour residual of `observation`'s view.
+    fn residual(&self, observation: usize) -> Option<&ColourResidual> {
+        self.rows.get(observation)?.residual.as_ref()?.as_ref().ok()
+    }
+
+    /// What the photograph of `observation` shows against [`Self::zero`], in
+    /// stops: what the term predicts of it plus the level of its colour
+    /// residual. `None` where it has no residual, and with no term, whose disc
+    /// has no shade to compare it with.
+    fn shown(&self, observation: usize) -> Option<f64> {
+        let residual = self.residual(observation)?;
+        Some(self.prediction(observation)? + f64::from(residual.level_stops))
+    }
+
     /// The lines a mark's hover view adds under its image's name.
     fn mark_lines(&self, observation: usize) -> Vec<String> {
         let mut lines = Vec::new();
@@ -272,6 +304,18 @@ impl TermView {
         let Some(row) = self.rows.get(observation) else {
             return lines;
         };
+        match row.residual {
+            Some(Ok(residual)) => lines.push(format!(
+                "Residual: {} stops level, {} chroma",
+                level(&residual),
+                chroma(&residual)
+            )),
+            // Said below, of the image.
+            Some(Err(NoColourResidualReason::ImageNotCalibrated)) | None => {}
+            Some(Err(reason)) => {
+                lines.push(format!("No colour residual: {}", no_residual_text(reason)));
+            }
+        }
         // Said of a mean and a range only where the picture has them.
         let has_mean = self.mean.is_some();
         if !row.calibrated {
@@ -319,6 +363,9 @@ impl TermView {
         if let Some(stops) = self.prediction(observation) {
             text += &format!(", {} stops", signed_stops(stops));
         }
+        if let Some(residual) = self.residual(observation) {
+            text += &format!(", residual {}", level(residual));
+        }
         if self
             .rows
             .get(observation)
@@ -340,6 +387,22 @@ struct Mark {
     behind: bool,
     calibrated: bool,
     kept: bool,
+    /// What the view's photograph shows, in stops against the picture's zero
+    /// ([`TermView::shown`]).
+    shown: Option<f64>,
+}
+
+impl Mark {
+    /// The colour the mark is filled with, on the disc's scale, which ends at
+    /// `end` stops: what its photograph shows, or [`MARK_FILL`] where it has
+    /// nothing to be filled by, a view with no residual or a disc with no
+    /// shade. `None` for an image that is not calibrated, whose mark is empty.
+    fn fill(&self, end: Option<f64>) -> Option<egui::Color32> {
+        self.calibrated.then(|| {
+            let end = end.filter(|&end| end > 0.0);
+            (self.shown.zip(end)).map_or(MARK_FILL, |(shown, end)| shade_colour(shown, end))
+        })
+    }
 }
 
 /// Where the direction `[d_u, d_v, d_n]` is on the unit disc: at the distance
@@ -376,7 +439,7 @@ fn direction_at([x, y]: [f64; 2]) -> Option<[f64; 3]> {
 ///
 /// Over the hemisphere the term is largest at its own direction where that is
 /// in front of the patch and otherwise on the rim, and smallest opposite.
-fn largest_shade(coefficients: [f32; 3], mean: f64) -> f64 {
+pub(super) fn largest_shade(coefficients: [f32; 3], mean: f64) -> f64 {
     let [u, v, n] = coefficients.map(f64::from);
     let (across, size) = (u.hypot(v), u.hypot(v).hypot(n));
     let highest = if n >= 0.0 { size } else { across };
@@ -457,13 +520,13 @@ fn disc_image(
 
 /// The colour of `shade` stops on the ramp whose ends are `-end` and `end`:
 /// the middle of the ramp where the ends are both `0`.
-fn shade_colour(shade: f64, end: f64) -> egui::Color32 {
+pub(super) fn shade_colour(shade: f64, end: f64) -> egui::Color32 {
     let along = if end > 0.0 { shade / end } else { 0.0 };
     ramp(along as f32, -1.0, 1.0, &DIVERGING_COLORMAP)
 }
 
 /// `stops` with its sign, to two decimals: `+0.12`, `−0.40`, `0.00`.
-fn signed_stops(stops: f64) -> String {
+pub(super) fn signed_stops(stops: f64) -> String {
     let text = format!("{:.2}", stops.abs());
     match (text.as_str(), stops < 0.0) {
         ("0.00", _) => text,
@@ -485,6 +548,12 @@ impl DrawnDisc {
             let options = egui::TextureOptions::LINEAR;
             (ctx.load_texture("view_direction_term", image, options), end)
         }))
+    }
+
+    /// What the ends of the disc's scale stand for, in stops: `None` for a
+    /// disc with no shade.
+    fn end(&self) -> Option<f64> {
+        self.0.as_ref().map(|&(_, end)| end)
     }
 }
 
@@ -546,7 +615,8 @@ pub(super) fn show_picture(
         // The enlarged marks last, so that no other covers them.
         marks.sort_by_key(|&(_, _, enlarged)| enlarged);
         for (mark, at, enlarged) in marks {
-            paint_mark(ui.painter(), rect.center(), at, &mark, enlarged);
+            let fill = mark.fill(disc.end());
+            paint_mark(ui.painter(), rect.center(), at, &mark, fill, enlarged);
         }
         if let Some(scale) = scale {
             ui.vertical(|ui| {
@@ -607,13 +677,14 @@ fn paint_disc(ui: &egui::Ui, rect: egui::Rect, disc: &DrawnDisc) {
 
 /// One mark at `at`, on the disc centred at `centre`: a circle, or for a view
 /// from behind the patch a triangle that points away from the centre; filled
-/// for a calibrated image and empty for one that is not; fainter for a row
-/// that is not `in`. A dark edge keeps it apart from any shade under it.
+/// with `fill` ([`Mark::fill`]), and empty without one; fainter for a row that
+/// is not `in`. A dark edge keeps it apart from any shade under it.
 fn paint_mark(
     painter: &egui::Painter,
     centre: egui::Pos2,
     at: egui::Pos2,
     mark: &Mark,
+    fill: Option<egui::Color32>,
     enlarged: bool,
 ) {
     let radius = if enlarged {
@@ -626,20 +697,16 @@ fn paint_mark(
     } else {
         NOT_IN_STRENGTH
     };
-    let ink = MARK_FILL.gamma_multiply(strength);
+    let ink = fill.unwrap_or(MARK_FILL).gamma_multiply(strength);
     let edge = MARK_EDGE.gamma_multiply(strength);
-    // An empty mark is a line of the marks' colour on a wider dark one, and a
-    // filled one a shape of that colour with a dark line around it.
-    let strokes: &[(f32, egui::Color32)] = if mark.calibrated {
+    // An empty mark is a yellow line on a wider dark one, and a filled one a
+    // shape of its colour with a dark line around it.
+    let strokes: &[(f32, egui::Color32)] = if fill.is_some() {
         &[(1.5, edge)]
     } else {
         &[(4.0, edge), (1.5, ink)]
     };
-    let fill = if mark.calibrated {
-        ink
-    } else {
-        egui::Color32::TRANSPARENT
-    };
+    let fill = fill.map_or(egui::Color32::TRANSPARENT, |_| ink);
     for (k, &(width, colour)) in strokes.iter().enumerate() {
         let fill = if k == 0 {
             fill

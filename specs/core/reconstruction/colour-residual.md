@@ -320,5 +320,7 @@ checks the binding.
   clearing inconsistent colour decides what is retired.
 - Storing the residuals. They are out of date after an edit of a keypoint, an
   observation or a normal, and are read again when asked for.
-- Showing them. SfM Explorer does not draw the residuals; that is proposed in
+- Showing them. SfM Explorer shows those of one track, in Track View
+  ([gui/track-view.md § The observation table](../../gui/track-view.md#the-observation-table));
+  showing those of a whole reconstruction is proposed in
   [drafts/colour-model-view.md](../../drafts/colour-model-view.md).

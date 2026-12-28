@@ -123,6 +123,7 @@ fn view() -> TermView {
         direction,
         calibrated,
         kept: true,
+        residual: None,
     };
     TermView {
         term: Some([0.5, -0.25, 1.0]),
@@ -203,6 +204,84 @@ fn a_mark_states_its_angle_and_what_the_term_predicts() {
     dropped.term = None;
     dropped.mean = None;
     assert_eq!(dropped.mark_lines(0), ["Viewing angle: 0.0\u{b0}"]);
+}
+
+/// A residual of `level` stops, with a chroma of 0.25.
+fn residual(level: f32) -> ColourResidual {
+    ColourResidual {
+        stops_rgb: [level; 3],
+        level_stops: level,
+        chroma_stops: 0.25,
+        level_uncertainty_stops: 0.0625,
+        chroma_uncertainty_stops: 0.125,
+        read_texels: 576,
+        view_count: 4,
+    }
+}
+
+/// A mark is filled with the disc's colour at what its photograph shows: the
+/// prediction less the mean, `1 − 2.5 / 3` stops in the first view, plus the
+/// level of its residual. One with no residual, and any on a disc with no
+/// shade, keeps the marks' yellow, and one of an image that is not calibrated
+/// is empty.
+#[test]
+fn a_mark_is_filled_by_what_its_photograph_shows() {
+    let mut view = view();
+    view.rows[0].residual = Some(Ok(residual(0.5)));
+    view.rows[1].residual = Some(Err(NoColourResidualReason::NoTexelRead));
+    view.rows[3].residual = Some(Err(NoColourResidualReason::ImageNotCalibrated));
+    let fill = |view: &TermView, end| -> Vec<Option<egui::Color32>> {
+        view.marks().iter().map(|mark| mark.fill(end)).collect()
+    };
+    let shown = shade_colour(1.0 - 2.5 / 3.0 + 0.5, 2.0);
+    assert_ne!(shown, shade_colour(1.0 - 2.5 / 3.0, 2.0));
+    assert_ne!(shown, shade_colour(1.5, 2.0));
+    let yellow = Some(MARK_FILL);
+    assert_eq!(fill(&view, Some(2.0)), [Some(shown), yellow, yellow, None]);
+    for no_scale in [None, Some(0.0)] {
+        assert_eq!(fill(&view, no_scale), [yellow, yellow, yellow, None]);
+    }
+    // Past the ends of the scale a mark has the colour of the end.
+    view.rows[0].residual = Some(Ok(residual(-9.0)));
+    assert_eq!(
+        fill(&view, Some(2.0))[0],
+        Some(shade_colour(-2.0, 2.0)),
+        "past the scale"
+    );
+    view.term = None;
+    view.mean = None;
+    assert_eq!(fill(&view, None)[0], yellow, "no term");
+}
+
+/// A mark's hover states the residual after the prediction, or why there is
+/// none; an image that is not calibrated is said once.
+#[test]
+fn a_mark_states_its_residual_after_the_prediction() {
+    let mut view = view();
+    view.rows[2].residual = Some(Ok(residual(-0.5)));
+    assert_eq!(
+        view.mark_lines(2),
+        [
+            "Viewing angle: 53.1\u{b0}",
+            "Predicted: \u{2212}0.43 stops against the mean of the views",
+            "Residual: \u{2212}0.50 \u{b1} 0.06 stops level, 0.25 \u{b1} 0.12 chroma"
+        ]
+    );
+    assert_eq!(
+        view.mark_name(2, 7, "a.jpg"),
+        "View direction of image 7 a.jpg: 53.1\u{b0}, \u{2212}0.43 stops, residual \
+         \u{2212}0.50 \u{b1} 0.06"
+    );
+    view.rows[2].residual = Some(Err(NoColourResidualReason::NoTexelRead));
+    let lines = view.mark_lines(2);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(
+        lines[2].starts_with("No colour residual: no texel of the patch"),
+        "{lines:?}"
+    );
+    let before = view.mark_lines(3);
+    view.rows[3].residual = Some(Err(NoColourResidualReason::ImageNotCalibrated));
+    assert_eq!(view.mark_lines(3), before);
 }
 
 /// Where there is no mean, no text speaks of one: with a term and no

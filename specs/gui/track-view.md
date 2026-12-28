@@ -1243,19 +1243,28 @@ is then no wider than the picture.
   marks on one line, enclose nothing, and the whole disc is then faint.
 - **Marks.** One per observation, at its direction `d_j`: from the centre of the
   patch slid onto the view's keypoint, the direction a calibration fits the term
-  by (`view_direction_in_patch_frame`), to the camera. A mark is a yellow
-  circle with a dark edge, the same for every view of a calibrated image and a
-  colour the ramp does not have. A view of an image that is not calibrated is an
-  empty circle, a yellow line, and a view from behind
-  the patch a triangle on the rim, pointing outward, empty for an image that is
-  not calibrated. An observation whose image has no pose has no mark. Where two marks
+  by (`view_direction_in_patch_frame`), to the camera. A mark is a
+  circle with a dark edge, and a view from behind the patch a triangle on the
+  rim, pointing outward. Either is empty, a yellow line, for an image that is not
+  calibrated. An observation whose image has no pose has no mark. Where two marks
   overlap, the later row's is on top and takes the pointer. In Edited
   mode a row that is not `in` keeps its mark, drawn fainter: it is not in the
   mean, the range or the hull.
+- **Fill.** A mark is filled in the disc's ramp by what its view shows: the
+  term's value from its direction plus the level of its colour residual (the
+  *Colour* column of § "The observation table"), less the same mean the shade
+  subtracts. So a mark the colour of the disc around it agrees with the
+  prediction and one that stands out does not. The scale stays the disc's: a
+  mark past either end has the colour of that end, and its hover text the
+  number. A mark is yellow, a colour the ramp does not have, where there is
+  nothing to fill it by: its view has no residual or has not been read yet, or
+  the track has no term and the disc no shade to compare it with. Only these
+  marks are filled so; those of the *Heights* column keep their own colours.
 - **Hover.** A mark stands for its view's row. The pointer on it is on the row's
   image (G6), which highlights the row, and its hover text gives the image's
   name, the viewing angle, what the term predicts against the mean of the views
-  (or, with no mean, against the term's zero),
+  (or, with no mean, against the term's zero), then the level and the chroma of its
+  colour residual with their uncertainties, or why it has none,
   and that the image is not calibrated or the row not in the track where it is
   so. The pointer on a row, or on the image in another panel, enlarges the mark.
 - **Click.** A click on a mark is a click on its row, by the same code (G8,
@@ -1267,13 +1276,10 @@ The disc is drawn once per track and version, into a texture, and the marks on
 every frame (`term_picture::TermView`, `DrawnDisc`).
 
 The line, the picture (`View direction picture`) and each mark (`View direction
-of image 12 IMG_0012.jpg: 34.2°, +0.12 stops`) are named widgets, so an agent
+of image 12 IMG_0012.jpg: 34.2°, +0.12 stops, residual +0.05 ± 0.04`) are named widgets, so an agent
 reads the numbers from `get_widgets`, opens the picture and presses a mark with
 `click`, and sees it in a `screenshot` of the panel. The picture and the marks
 are listed only while it is open, which is how the listing says that it is.
-
-The residual of each view, which will fill the marks, is proposed in
-[`../drafts/colour-model-view.md`](../drafts/colour-model-view.md#track-view).
 
 #### The masked-plane cells
 
@@ -2095,7 +2101,8 @@ Clicking a heading orders the rows by that column, worst first where a bar
 judges the column and increasing where none does, and clicking the same
 heading again reverses the order. Worst first is decreasing for *Keep* and
 *Verdict* (the most bars failed), *Self-similarity*, *Proj. err* and *Shift*,
-and increasing for *ZNCC*; *Img*, *Zoom*, *Reference*, *Status* and *Name*
+and increasing for *ZNCC*. *Colour*, which no bar judges, starts decreasing too,
+since its large values are the views least like what the colour model predicts; *Img*, *Zoom*, *Reference*, *Status* and *Name*
 start increasing. *Zoom* and *Reference* are among them because no bar judges
 them. The
 heading the rows are ordered by carries a small triangle after its word,
@@ -2110,6 +2117,8 @@ name is *Sort by* and the heading's text, *Sort by Proj. err*. The keys are what
 | Keep, Verdict | how many bars the row fails; among rows that fail the same number, the ones the bars propose `in` come first, so a row that fails none and is `out` because another sighting holds its image comes after the `in` rows |
 | ZNCC | the whole patch's ZNCC, at the track stage the blur-matched score against the stored bitmap |
 | Self-similarity | the whole tile's radius |
+| Colour | the size of the level residual over its uncertainty, whatever its sign |
+
 | Proj. err | the reprojection error in px |
 | Shift | the shift in px |
 | Zoom | the geometric mean of the two zooms, `1 / sqrt(abs(det J))` |
@@ -2156,7 +2165,8 @@ crop comes before the tile because it is the photograph as it is, and the tile
 beside it is that patch warped square, so the eye reads from the raw pixels to
 the picture the numbers are read from. The two photometric columns come
 straight after the verdict, *ZNCC* and then *Self-similarity*, since they are
-the readings the verdict is most often decided by; the reprojection error, the
+the readings the verdict is most often decided by, and *Colour*, the third
+reading of the photograph, after them; the reprojection error, the
 shift, the patch's zoom, the *Reference* column, the status and, in Edited
 mode, the provenance follow them. The image's name is the last column, 220 points wide: hovering it or the
 *Img* cell shows the name whole, so the room in the middle of the table goes to
@@ -2166,8 +2176,8 @@ bench track, so each of its later columns stands 52 points, one tile cell,
 left of its place in Edited mode; and it has no *From* column, since every row
 of a committed point came from the
 point, so *Name* moves left into the room *From* leaves as well
-(`table::ColumnLayout`). To the end of *Name* the table is 1512 points wide
-in Edited mode and 1350 in Viewed mode, and in a narrower panel it scrolls
+(`table::ColumnLayout`). To the end of *Name* the table is 1650 points wide
+in Edited mode and 1488 in Viewed mode, and in a narrower panel it scrolls
 sideways (above). The headings are drawn at
 the cells' own body size, in the weak text colour so they still read as
 headings. Each heading has hover text over the width of its
@@ -2204,7 +2214,9 @@ whole patch and `mid` over its middle half, what the two apart mean, and how
 the grid beside them is coloured. The *Self-similarity* heading's
 says what the radius is and what its two readings, its colours and its lines
 mean, and ends by saying that the box under the heading is the bar that judges
-the whole tile's radius. The *Proj. err* heading's says what the error is measured to before and
+the whole tile's radius. The *Colour* heading's says what the level and the
+chroma are, that a residual is smaller at few views, that no bar judges it, when
+a cell prints `-` and what the column orders by. The *Proj. err* heading's says what the error is measured to before and
 after the track is triangulated, and that the degrees are the same residual as
 an angle, and ends by saying that the box under the heading is the bar that
 judges the px.
@@ -2230,6 +2242,7 @@ that is not there prints a bare `-`, with no unit.
 | Img | the image's index; hovering it shows the file name whole, as hovering *Name* does | the same |
 | ZNCC | against the reference template, over the middle ZNCC: `92% whole` over `61% mid`, then the ZNCC grid | against the stored patch bitmap, read blur-matched, the scores the bars judge: `53% whole` over `61% mid`, then the ZNCC grid; the reference's own row reads `100%`; `-` where the row has no score, the Status cell saying why; hovering the numbers shows the stored bitmap, the bitmap as blurred for the row and the row's tile side by side, with the plain and blur-matched scores under them, and a note where the localizer could not read the row |
 | Self-similarity | the surface plot, then the tile's ZNCC self-similarity radius over its middle square's: `0.4 px whole` over `3+ px mid`, `3+` for the largest, then the self-similarity grid | the same |
+| Colour | `-` | the view's colour residual, the level over the chroma, each with its uncertainty, in stops: `+0.12 ± 0.07 level` over `0.03 ± 0.05 chroma`; `-` for a view with none; hovering it shows the values per channel and the number of views, or why there is none |
 | Proj. err | absent | the reprojection error: how far the keypoint sits from the point's projection, or, before the track is triangulated, from its patch's centre's, over the same residual as the ray angle, comparable across lenses and depths: `0.65 px` over `0.08°` |
 | Shift | how far the refinement moved the member off its seed, in patch-grid px: `1.20 px` | how far the correlation peak against the render of the track's reference, looked for within the shift bar, sits from the observation's own keypoint, in patch-grid px on the patch's plane; `0` on the reference's own row |
 | Zoom | `-` | patch-grid px, at the reconstruction's patch resolution `R`, per photograph pixel at the patch's centre, the reciprocals of the two singular values of the Jacobian there of the warp from the patch grid to the photograph, least over most, each to two significant digits: `0.71/1.3×`, and both numbers even where the two print the same, `0.19/0.19×`; `-` for a track with no patch yet, an observation with nothing saying where it sits, a patch whose centre is behind the camera or outside the camera model's domain, and a patch seen edge on |
@@ -2346,6 +2359,36 @@ beside the tile's centre does not project. A row whose evaluation is refused or
 failed, or that has no reading, has no hover. The hover adds to the cell and
 changes nothing about it: its text, its colours, its bar and the column's
 ordering are the radius's.
+
+**The Colour cell holds the view's colour residual** (see
+[`../core/reconstruction/colour-residual.md`](../core/reconstruction/colour-residual.md)):
+what the photograph shows of the patch less what the reconstruction's colour
+model predicts for it, in stops, positive where the view is brighter. The first
+line is the level, the mean over the three channels, always with its sign, and
+the second the chroma, how far the channels depart from the level, which has
+none. After each `±` is the size expected of it in a view the model describes.
+Every number has two decimals. No bar judges it and it changes no verdict, so it
+is in the plain text colour.
+
+It is a reading of the track as the table shows it: the live evaluation reads
+it after everything else, through the track's patch and any measured surface,
+at the rows' keypoints as they stand and against the term a commit would write
+([bench.md](bench.md) § "Live evaluation"). The level a view is compared with
+and the medians under it are taken over the `in` rows, and an `out` row is
+compared with those.
+
+Its hover text prints the two values again, the value of each channel, and the
+number of views the level was taken over, saying whether this one is among them.
+A residual is smaller at a track of few views than the same error gives at one
+of many, and the text says that too.
+
+A row with no residual prints `-`, and its hover text says why, one sentence for
+each of core's reasons (`NoColourResidualReason`): the image is not calibrated,
+which every row says where the colour model has no calibrated image; it has no
+photograph to hand; the track has no patch; fewer than two `in` rows are of
+calibrated images; or no texel of the patch could be compared. A row nothing has
+read says that its colour has not been read yet. A cluster's rows, and those of
+a track whose evaluation was refused or failed, print `-` with no hover.
 
 **The column opens with the tile's surface plot**, before the two readings:
 the whole tile's ZNCC against
@@ -3577,6 +3620,17 @@ texels, so their geometry is checked without reading pixels off the screen.
     `-` in the world row at the cluster stage, and the hover carrying exactly
     the ellipses of the row's measurement; and a long name cut in its middle,
     shown whole on hover while the row stays hovered.
+  - The *Colour* column
+    ([`tests/colour_residual.rs`](../../crates/sfm-explorer/src/track_view/body/tests/colour_residual.rs)):
+    a photograph made a stop brighter read as about a stop above the prediction
+    once the evaluation lands, and a row turned `out` no longer among the views
+    counted; the cell's text and hover, inside its column; each reason for a `-`
+    in the hover, one of them as the tooltip under the pointer; `-` on every
+    row of a colour model with no calibrated image; and the order by the level
+    over its uncertainty. There too, the fill of each mark of the picture of
+    the view-direction term against core's values, a row that is `out` fainter,
+    and yellow marks with no residual or no term. `term_picture/tests.rs`
+    holds the fill's zero, its ends and the marks' texts.
   - The tiles and the crops: a tile on every row at both stages, a fresh row's
     cut around its seed; the track-stage tile re-anchored on each
     observation's keypoint, and kept as stored with no keypoint or where the
@@ -3641,7 +3695,8 @@ texels, so their geometry is checked without reading pixels off the screen.
   - The order of the rows (§ "The rows are ordered by a column"): increasing
     by image at the start; each heading's first click worst first or
     increasing as the table there says and a second click reversing it;
-    *Keep* by the number of bars failed, *Zoom* by the mean zoom and
+    *Keep* by the number of bars failed, *Colour* by the level over its
+    uncertainty, *Zoom* by the mean zoom and
     *Reference* with the reference first and the pick next; a row with
     no key last both ways and ties in increasing order of image; and *Crop*,
     *Patch* and *From* ordering nothing.

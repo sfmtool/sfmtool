@@ -1003,6 +1003,10 @@ looking at is the one at the cursor, and this block reports it.
                         "verdict": "in", "pinned": true,
                         "pixel": [131.4, 208.9], "cluster": null,
                         "track": { /* get_bench_track's track measurement */ },
+                        "colour_residual": {         // null for a view with none
+                          "level_stops": 0.12, "level_uncertainty_stops": 0.07,
+                          "chroma_stops": 0.03, "chroma_uncertainty_stops": 0.05,
+                          "stops_rgb": [0.15, 0.11, 0.1] },
                         "patch_jacobian": [[5.2, 0.0], [0.0, 5.2]],
                         "patch_zoom": [0.19, 0.19],
                         "sampler": "bilinear_mip",
@@ -7288,6 +7292,18 @@ does not consider, and `stage_data` reports the row the rule picked as
 row `out` clears its standing and has the rule pick again among the rows still
 `in`, so `reference_view_observation` never names an `out` row. No bar judges
 them.
+
+**Each row also carries `colour_residual`**, what Track View's *Colour* column
+prints: what the row's view shows less what the reconstruction's colour model
+predicts for it, in stops, positive where it is brighter
+([`../core/reconstruction/colour-residual.md`](../core/reconstruction/colour-residual.md)).
+`level_stops` is the mean over the three channels, `chroma_stops` how far they
+depart from it, `level_uncertainty_stops` and `chroma_uncertainty_stops` the
+size expected of each in a view the model describes, and `stops_rgb` the value
+per channel. It is read by the evaluation over the `in` rows, and an `out` row
+is compared with those. It is null for a view with no residual, as every view is
+where no image is calibrated, at the cluster stage and until an evaluation has
+read it. No bar judges it.
 
 **`stage_data.patch_surface` is the patch surface a commit writes**, on a
 node that holds patch surfaces: `{"status": "measured", "included_texels":

@@ -50,10 +50,10 @@ use crate::test_support::FormDriver;
 
 /// The term the tests give their point: exact as `float16`, and large enough
 /// that two views differ by many levels.
-const TERM: [f32; 3] = [1.5, -0.75, 0.5];
+pub(super) const TERM: [f32; 3] = [1.5, -0.75, 0.5];
 
 /// The point [`on_the_bench`] takes: the demo's first seen in three images.
-fn point() -> usize {
+pub(super) fn point() -> usize {
     let recon = calibrated_demo();
     (0..recon.point_count())
         .find(|&p| recon.point_set.track_image_indices(p).unwrap().len() >= 3)
@@ -61,12 +61,12 @@ fn point() -> usize {
 }
 
 /// The calibrated demo with [`TERM`] on [`point`].
-fn termed() -> SfmrReconstruction {
+pub(super) fn termed() -> SfmrReconstruction {
     with_direction_terms(calibrated_demo(), &[(point(), TERM)])
 }
 
 /// `recon` in a state that views `point`, as a click on it does.
-fn viewing(recon: SfmrReconstruction, point: usize) -> (AppState, ReconId) {
+pub(super) fn viewing(recon: SfmrReconstruction, point: usize) -> (AppState, ReconId) {
     let (mut state, id) = colour_state_of(recon);
     state.select_point(PointRef::new(id, point));
     state.refresh_viewed_track();
@@ -103,7 +103,7 @@ fn values(recon: &SfmrReconstruction, point: usize) -> Vec<Option<ViewDirectionT
 }
 
 /// Put `track` in place of the bench's `label`, as a step does.
-fn install(state: &mut AppState, label: &str, track: EditableTrack) {
+pub(super) fn install(state: &mut AppState, label: &str, track: EditableTrack) {
     let history = &mut state.scene[0].history;
     let bench = history.current_bench();
     let bench = bench.replace(label, BenchItem::Track(Arc::new(track)));
@@ -125,15 +125,15 @@ fn with_patch(
 
 /// A panel driven through a [`FormDriver`], whose widgets are found by name,
 /// with the response of its last frame.
-struct Driven {
-    panel: TrackBody,
-    driver: FormDriver,
+pub(super) struct Driven {
+    pub(super) panel: TrackBody,
+    pub(super) driver: FormDriver,
     response: TrackBodyResponse,
 }
 
 impl Driven {
     /// The panel over `state` after two frames, with the picture open.
-    fn open(state: &AppState) -> Self {
+    pub(super) fn open(state: &AppState) -> Self {
         Self::open_at(state, 1400.0)
     }
 
@@ -150,7 +150,7 @@ impl Driven {
         driven
     }
 
-    fn frame(&mut self, state: &AppState, events: Vec<egui::Event>) {
+    pub(super) fn frame(&mut self, state: &AppState, events: Vec<egui::Event>) {
         let (panel, response) = (&mut self.panel, &mut self.response);
         self.driver.frame(events, &mut |ui| {
             *response = panel.show(ui, state);
@@ -159,7 +159,7 @@ impl Driven {
 
     /// Where the mark of `image` answers the pointer.
     #[track_caller]
-    fn mark(&self, image: usize) -> egui::Pos2 {
+    pub(super) fn mark(&self, image: usize) -> egui::Pos2 {
         let start = format!("View direction of image {image} ");
         let mut found = (self.driver.widgets.iter())
             .filter(|w| w.role == Role::Button && w.name.starts_with(&start));
@@ -199,7 +199,7 @@ impl Driven {
     /// filled triangles and empty triangles, at a mark's size, how many
     /// marks are drawn at the size of the hovered one, and how many filled
     /// circles are faint.
-    fn drawn_marks(&mut self, state: &AppState) -> [usize; 6] {
+    pub(super) fn drawn_marks(&mut self, state: &AppState) -> [usize; 6] {
         let mut output = self.driver.ctx.run_ui(input(Vec::new()), |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.panel.show(ui, state);

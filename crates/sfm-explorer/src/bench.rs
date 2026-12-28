@@ -44,6 +44,7 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::readable::Readable;
+use sfmtool_core::reconstruction::inconsistent_colour::ColourResidualError;
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{OpContext, OpError, TrackInputs};
 
@@ -3024,14 +3025,24 @@ pub(crate) fn evaluate_job(
             &FitOptions::default(),
             &p_work,
         );
-        note_region_reads(&p_work, &pool);
-        match evaluated {
+        let answer = match evaluated {
             Ok((measured, report)) => {
-                live::Measured::Track(Box::new(measured), (report.turned_in, report.turned_out))
+                // The colour residuals of the track the evaluation ends with,
+                // so that they are taken over the rows it left `in`.
+                match bench::read_colour_residuals(&measured, &edited, &views, &pool, &p_work) {
+                    Ok(read) => live::Measured::Track(
+                        Box::new(read),
+                        (report.turned_in, report.turned_out),
+                    ),
+                    Err(ColourResidualError::Cancelled) => live::Measured::Cancelled,
+                    Err(e) => live::Measured::Failed(format!("Cannot evaluate {label}: {e}")),
+                }
             }
             Err(sfmtool_core::bench::EvaluateError::Cancelled) => live::Measured::Cancelled,
             Err(e) => live::Measured::Failed(format!("Cannot evaluate {label}: {e}")),
-        }
+        };
+        note_region_reads(&p_work, &pool);
+        answer
     })
 }
 

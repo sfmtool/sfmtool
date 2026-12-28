@@ -770,8 +770,19 @@ pub fn score_bitmap(
     images: &[ProjectedImage<'_>],
     pool: &RegionPool,
     options: &EvaluateOptions,
-    progress: &Progress<'_>,
+        progress: &Progress<'_>,
 ) -> Result<EditableTrack, EvaluateError>;
+
+// Read the colour residual of every row of a track-stage track as it stands,
+// or why a row has none, into `TrackMeasurement::colour_residual`, changing
+// nothing else (§ "The colour residuals"). A cluster comes back unchanged.
+pub fn read_colour_residuals(
+    track: &EditableTrack,
+    edited: &EditedReconstruction,
+    images: &[ProjectedImage<'_>],
+    pool: &RegionPool,
+    progress: &Progress<'_>,
+) -> Result<EditableTrack, ColourResidualError>;
 
 // `evaluate`'s reading, then, for a track-stage track with a patch frame and
 // either no bitmap, a bitmap an unpin left pending its render, or an unpinned
@@ -3168,6 +3179,7 @@ stored bitmap for its score. What lands in each slot is:
 | `viewing_angle_deg`, `tilt_direction_deg`, `coverage`, `clipped_share` | The angle the view sees the patch at at the keypoint and the direction its ray leans in the patch's plane, the share of the tile on the photograph, and the share of the photograph under the tile that is clipped (§ "The reference view"). No bar judges them. |
 | `zoom` | The tile's `[least, most]` zoom, `[1/σ_major, 1/σ_minor]` of the Jacobian of its warp at its centre, grid px per photograph px. No bar judges it; a commit stores it with the row's other readings (§ "The commit"). |
 | `pair_zncc`, `pair_zncc_grid`, `cell_deficit`, `reference_view` | For an `in` row: its agreement with the other `in` rows over the whole tile and each ninth, how far it falls below the track's typical agreement in its worst ninth, and what the reference-view rule decided about it (§ "The reference view"). `None` on an `out` row. No bar judges them. |
+| `colour_residual` | The colour residual of the row's view, or why it has none. An evaluation clears it and does not read it; `read_colour_residuals` does (§ "The colour residuals"). No bar judges it, and a commit does not write it. |
 | `reason` | The localizer's refusal where it could not read the row, whether or not the row has a score; otherwise why there is no score, and absent where there is one. |
 
 The projection offset, the residual and the self-similarity rows are filled for
@@ -3283,6 +3295,30 @@ the reference row, that round's reference is the rule's pick among the rest. A
 row read in the first round keeps that round's numbers: a contested round
 re-reads the `in` observations with one of them left out, and that answers a
 question about the *other* hypothesis.
+
+#### The colour residuals
+
+`read_colour_residuals`
+([bench/colour_residuals.rs](../../../crates/sfmtool-core/src/bench/colour_residuals.rs))
+gives each row of a track-stage track its colour residual, what its view shows
+less what the stored colour model predicts for it
+([colour-residual.md](../reconstruction/colour-residual.md)), through
+`ColourResidualReader::read`. It reads the track as a commit would write it: the
+patch frame at its stored precision, the measured patch surface where the
+track's tiles follow one (`RenderSurface`), each row at its own site, and the
+view-direction term `committed_view_direction_term` gives. The point's level and
+the medians are over the `in` rows, and an `out` row is compared with those. So
+the residuals of a point just put on the bench are the ones `colour_residuals`
+reads for the stored point.
+
+It is a step of its own, and `evaluate`, a fit and the normal steps do not run
+it: no bar and no other reading depends on a residual, so only a caller that
+shows them pays for them. `evaluate` clears them, since they are of the track
+before it. A reconstruction whose colour model has no calibrated image is not an
+error here: every row then has `NoColourResidualReason::ImageNotCalibrated`. A
+track with no patch frame gives `NoPatch` on every row, and an image past the
+end of `images` `NoPhotograph`. It carries the repaint mark across, as
+`score_bitmap` does.
 
 ### Fitting
 
@@ -5081,6 +5117,17 @@ photograph was taken.
   nothing.
 - A base whose readings stand under other options gets rows with nothing
   measured.
+
+### [bench/tests/colour_residuals.rs](../../../crates/sfmtool-core/src/bench/tests/colour_residuals.rs)
+
+- The residuals of a track just put on the bench equal those
+  `colour_residuals_at_views` reads for its point, nothing else of the track
+  changes, and an evaluation clears them.
+- A row turned `out` leaves the views every residual is taken over; a moved
+  keypoint, a wider patch, a missing term and a measured patch surface each
+  change what is read.
+- Each reason a row has none, a colour model with no calibrated image included;
+  a cluster unchanged; and a cancelled read refused.
 
 ### [bench/search/tests.rs](../../../crates/sfmtool-core/src/bench/search/tests.rs)
 

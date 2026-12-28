@@ -5615,6 +5615,7 @@ fn a_heading_click_starts_worst_first_and_a_second_reverses() {
         (SortColumn::Verdict, true),
         (SortColumn::Zncc, false),
         (SortColumn::SelfSimilarity, true),
+        (SortColumn::Colour, true),
         (SortColumn::ProjectionError, true),
         (SortColumn::Shift, true),
         (SortColumn::Zoom, false),
@@ -6535,6 +6536,7 @@ fn the_hover_bitmap_is_none_at_the_cluster_stage() {
 // ── Viewed mode ─────────────────────────────────────────────────────────────
 
 mod colour_correction;
+mod colour_residual;
 mod masked_plane_cells;
 mod patch_surface;
 mod region_reads;

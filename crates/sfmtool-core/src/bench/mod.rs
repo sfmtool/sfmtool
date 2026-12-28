@@ -66,6 +66,7 @@
 pub mod annotation;
 pub mod classify;
 pub mod cluster_patches;
+pub mod colour_residuals;
 pub mod commit;
 pub mod evaluate;
 pub mod expand_track_views;
@@ -110,6 +111,7 @@ pub use cluster_patches::{
     build_cluster_patches, BuildClusterPatchesError, BuiltClusterPatches, ClusterPatchesKey,
     FoundClusterPatches, CLUSTER_PATCHES_DIR_NAME, CLUSTER_PATCHES_KEY_OPTION,
 };
+pub use colour_residuals::read_colour_residuals;
 pub use commit::{commit, committed_view_direction_term, CommitError, CommitReport};
 pub use evaluate::{
     bitmap_target, evaluate, evaluate_preconditions, evaluate_rendering_bitmap, open_localizer,

@@ -1,4 +1,4 @@
-# The Colour Model Panel's Residuals Section, and the Colour Model in Track View
+# The Colour Model Panel's Residuals Section
 
 **Status:** Draft. The panel, its Images, Cameras and Points sections, the Scene
 tree's row, `get_colour_model` and `get_colour_records` are built and described
@@ -9,18 +9,19 @@ the range of a point's view-direction term, as two Track Table columns and in
 and [gui/track-table.md](../gui/track-table.md), the 3D view's *View
 Direction* box in
 [gui/patch-rendering.md](../gui/patch-rendering.md#view-direction), and Track
-View's *View Direction* box and picture of the term in
+View's *View Direction* box, picture of the term and *Colour* column, which
+shows the residual of each view of the track there, in
 [gui/track-view.md](../gui/track-view.md#view-direction). The function that
 reads a view's residual and its Python binding are built and described in
-[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md);
-nothing shows the residuals, and nothing else proposed here is built. The colour
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md).
+Nothing shows the residuals of a whole reconstruction, and nothing else proposed
+here is built. The colour
 model, its calibration and its storage are, and so are the *Colour Correction*
 boxes of Track View and of the 3D view's HUD.
 
 Amends: [gui/colour-model-panel.md](../gui/colour-model-panel.md), which says
 the panel shows the images' records, the cameras' curves and the sizes of the
 points' terms only and links this draft. If built, it also changes
-[gui/track-view.md](../gui/track-view.md),
 [gui/track-table.md](../gui/track-table.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
 [gui/cross-panel-hover.md](../gui/cross-panel-hover.md),
@@ -29,7 +30,7 @@ points' terms only and links this draft. If built, it also changes
 [gui/mcp-server.md](../gui/mcp-server.md),
 [core/analysis/track-table.md](../core/analysis/track-table.md) and
 [core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md),
-which says that SfM Explorer does not draw the residuals.
+which says that SfM Explorer shows the residuals of one track only.
 
 ## Purpose
 
@@ -39,12 +40,13 @@ and stores its highlights, and how the brightness of each point's patch changes
 with the direction it is seen from
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)).
 SfM Explorer shows the images' and the cameras' parts of this in the Colour
-Model panel, with a histogram of the sizes of the points' terms. A person cannot
-see in which directions a point's term brightens it, or how one view of a point
-compares with what the model predicts for it.
+Model panel, with a histogram of the sizes of the points' terms, and
+Track View shows how each view of one point compares with what the model
+predicts for it. A person cannot see how the views of the whole reconstruction
+compare, or which of them differ most.
 
-This draft proposes one more section for that panel and two additions to
-Track View for the point it shows.
+This draft proposes one more section for that panel, with a Track Table column
+and a wire tool that read the same values.
 
 ## What is stored and what has to be computed
 
@@ -85,9 +87,9 @@ and the wire.** It is the colour residual of
 which gives, for each view of a point, what the view shows less what the stored
 model predicts for it, in stops: its **level** and its **chroma**, each with the
 size expected of it, the values per channel, the number of views the point's
-level was taken over, or the reason the view has none. The core functions and
-the Python binding are built. What is proposed here is where the residuals are
-shown.
+level was taken over, or the reason the view has none. The core
+functions, the Python binding and Track View's column are built. What is
+proposed here is where the residuals of a whole reconstruction are shown.
 
 **At a point of few views a residual is smaller than the same error would give
 at a point of many**, as
@@ -95,19 +97,16 @@ at a point of many**, as
 The interface shows the number of views beside a residual for this reason, and
 its hover text says it.
 
-**When it runs.**
-
-- **For the point in Track View**, as part of the live evaluation, which has
-  the photographs of the track's views decoded. It calls
-  `ColourResidualReader::read` with the track's own frame, keypoints and rows.
-- **For the whole reconstruction**, when asked by the *Compute Residuals*
-  button. It reads every photograph the points observe and renders each
-  observation once, so it is an operation, `Compute colour residuals`,
-  cancellable, in the slow queue. It pushes no version and locks no node. The
-  answer is kept in a cache keyed by `(ReconId, document_serial)`, as the track
-  table's is, and is not written to the file. After an edit the section says
-  `Computed for v4; the reconstruction is at v5` with the button beside it, and
-  an undo to `v4` shows the answer again.
+**When it runs.** For the point in Track View the live evaluation reads it
+([gui/bench.md § Live evaluation](../gui/bench.md#live-evaluation)). For the
+whole reconstruction it is read when asked by the *Compute Residuals* button.
+It reads every photograph the points observe and renders each observation once,
+so it is an operation, `Compute colour residuals`, cancellable, in the slow
+queue. It pushes no version and locks no node. The answer is kept in a cache
+keyed by `(ReconId, document_serial)`, as the track table's is, and is not
+written to the file. After an edit the section says `Computed for v4; the
+reconstruction is at v5` with the button beside it, and an undo to `v4` shows
+the answer again.
 
 **The section** then shows two histograms over every view, of the level and of
 the chroma, and under each a row of ticks at the values of the selected point's
@@ -116,34 +115,6 @@ Track View shows the row, and steps through the bin by value. G1's table of
 what a Ctrl-click clears has no row for a view of a point, so it gains one: the
 point, and the image stays. A hover over a bin sets `hovered_point`. A tick is
 the selected point's view in one image: it hovers and selects that image.
-
-## Track View
-
-**The residual column.** A column *Colour* follows *Self-similarity*, at the
-track stage:
-
-```
-+0.12 ± 0.07 level
- 0.03 ± 0.05 chroma
-```
-
-It sorts by the level residual's magnitude over its uncertainty, largest first.
-No bar judges it and it changes no verdict. It reads `-` for a view with no
-residual, and its hover says which reason holds, the values per channel and the
-number of views. For a track being edited, the level and the medians are taken
-over its `in` rows at their keypoints as they stand, and an `out` row is
-compared with those.
-
-**The marks of the picture.** Track View draws the point's term as a picture,
-with a mark for each view, and its *View Direction* box draws the tiles through
-the term
-([track-view.md § The picture of the view-direction term](../gui/track-view.md#the-picture-of-the-view-direction-term)).
-Every mark of a calibrated image is filled in one plain colour there. This
-draft proposes that the residual fill it: a mark is filled in the disc's ramp by
-what the view shows, `b · d_j` plus its level residual, less the same mean. A
-mark the colour of the disc around it agrees with the prediction; one that
-stands out does not; and a view far from all the others is seen to be. Its hover
-text states the residual after the prediction.
 
 ## The 3D view
 
@@ -218,7 +189,6 @@ Under the conventions of [mcp-server.md](../gui/mcp-server.md), with
 
 | Tool | Proposed |
 |---|---|
-| `get_bench_track` | Per observation, `colour_residual`: `null`, or `level_stops`, `chroma_stops`, their uncertainties and `stops_rgb` |
 | `get_colour_residuals` (new, read) | The residuals of a page of observations with the two histograms. It starts the operation where the cache has no answer for the version, and waits, as `find_points` does |
 | `find_points` | The residual's column. A query that names it while the cache has none is refused with a sentence naming `get_colour_residuals` |
 
@@ -278,7 +248,7 @@ Each step is a pull request that is useful without the ones after it.
    `patch_view_direction` field. Built.
 5. The picture of the term in Track View, its marks filled in one plain colour,
    and the *View Direction* box. Built.
-6. The core residual function and its binding. Built. The *Colour* column in
-   Track View and the marks filled by what each view shows. Not built.
+6. The core residual function and its binding, the *Colour* column in Track View,
+   and the marks filled by what each view shows. Built.
 7. The operation over the whole reconstruction, its cache, the Residuals
    section, the residual's Track Table column and `get_colour_residuals`.
