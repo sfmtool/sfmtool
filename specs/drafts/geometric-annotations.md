@@ -2450,8 +2450,10 @@ tests and the spec sections it makes true, as the step plans of
 [session-recording.md](session-recording.md#step-plan) and
 [demo-scene.md](demo-scene.md#step-plan) are. Each is meant to be small
 enough to review and to leave `main` working: after it, what is built does
-what its spec says, and no command loses an edge that a file holds without
-saying so. A stack is opened and rebased as `AGENTS.md` § "Opening a pull
+what its spec says, and no command writes an edge with an image index
+that no longer names its image or loses an edge that a file holds without
+saying so. "[What step 1 has to cover](#what-step-1-has-to-cover)" below
+lists the commands that claim is checked against. A stack is opened and rebased as `AGENTS.md` § "Opening a pull
 request" says, and a step that changes what the viewer draws brings its
 screenshots. When a step is built, its content moves to the standing specs
 and the step is marked here, as those drafts mark theirs.
@@ -2476,8 +2478,9 @@ and the step is marked here, as those drafts mark theirs.
 - the drawing in the 3D view and Image Detail last, with the *Show all
   measurements* option and its fields of the display tools (#1366);
 - `sfm merge` came to carry the measurements five weeks after the section
-  (#1914). Step 2 below puts the carrying beside the section, so that no
-  command drops edges in between.
+  (#1914). Step 1 below has `sfm merge` say that it drops the edges, and
+  step 2 gives it its rule, so that no command drops edges without saying
+  so in between.
 
 **Two groups.** Steps 1 to 5 need no 3D position of a vertex: they store
 edges, carry them, edit them and draw them in the photographs. Steps 6 to
@@ -2487,6 +2490,104 @@ only the measurement code and its specs, depend on none of steps 1 to 5,
 and can be reviewed before them or beside them. The order below puts the
 group with fewer open questions first.
 
+### What step 1 has to cover
+
+Once the in-memory reconstruction holds the section, every command that
+builds an image set or writes a `.sfmr` from a loaded reconstruction meets
+it. Checked against the code, these are the places:
+
+- **The image set is built field by field in six places**, each an
+  `ImageSet { … }` literal, so a new field stops the compiler at each:
+  `SfmrReconstruction::from_sfmr_data`, which is the load
+  ([`data/conversion.rs`](../../crates/sfmtool-core/src/reconstruction/data/conversion.rs));
+  `SfmrReconstruction::demo` and the demo scene, which hold no edge;
+  `apply_se3_transform` and `subset_by_image_indices`
+  ([`reconstruction/edit.rs`](../../crates/sfmtool-core/src/reconstruction/edit.rs));
+  and `EditedReconstruction::materialize`
+  ([`reconstruction/edited.rs`](../../crates/sfmtool-core/src/reconstruction/edited.rs)),
+  through which every edit of the viewer is written. `to_sfmr_data`, beside
+  the load, reads the fields back for the save.
+- **Paths that give images other indexes or drop images.**
+  `subset_by_image_indices` is the one function that does it. Its callers
+  are `sort_images_by_name`, which keeps every image
+  ([`sort_images.rs`](../../crates/sfmtool-core/src/reconstruction/sort_images.rs)),
+  the viewer's image delete, `sfm xform`'s image-range filter
+  ([`_filter_by_image_range.py`](../../src/sfmtool/xform/_filter_by_image_range.py)),
+  the range options of other commands
+  ([`_range_options.py`](../../src/sfmtool/_commands/_range_options.py)) and
+  `sfm panorama`.
+- **Paths that keep every image at its index** and copy the image set:
+  `add_images`, which appends
+  ([`add_images.rs`](../../crates/sfmtool-core/src/reconstruction/add_images.rs)),
+  `apply_se3_transform`, `materialize`, and the transforms of `sfm xform`,
+  `sfm embed-patches`, `sfm align` and `sfm ws upgrade`, which edit a loaded
+  reconstruction and save it.
+- **Python's `clone_with_changes`** can change the number of images and
+  each image's camera, through `image_names`, `cameras` and
+  `camera_indexes`
+  ([`reconstruction/clone.rs`](../../crates/sfmtool-py/src/reconstruction/clone.rs)).
+  It validates the measurements against the settled images and cameras and
+  raises where they no longer fit.
+- **Commands that build their output from parts**, so that the output
+  holds only what the command passes in. `sfm merge` clones the first
+  input with the merged images, cameras and tracks through
+  `clone_with_changes` and passes the merged measurements explicitly
+  (`_create_merged_reconstruction` in
+  [`merge/reconstructions.py`](../../src/sfmtool/merge/reconstructions.py)),
+  so the first input's edges would be kept with the first input's image
+  indexes unless the merge replaces them. `sfm undistort` writes new
+  images and builds its `.sfmr` from a dict
+  (`SfmrReconstruction.from_data` in
+  [`_undistort_images.py`](../../src/sfmtool/_undistort_images.py)), and
+  `sfm densify` builds its output from the COLMAP reconstruction it
+  densified (`pycolmap_to_rust_sfmr`, called in
+  [`_densify.py`](../../src/sfmtool/_densify.py)). Neither passes the
+  measurements on today, and neither says so
+  ([`reports/2026-12-28-findings-annotations-draft-decisions.md`](../../reports/2026-12-28-findings-annotations-draft-decisions.md)).
+- `sfm solve` and `sfm from-colmap-bin` make a reconstruction from no
+  `.sfmr` and have nothing to carry.
+
+**Proposed: step 1 takes the least that keeps that claim true**, and step
+2 the rest. In step 1:
+
+- `subset_by_image_indices` gives each vertex its image's new index. A
+  vertex in a dropped image is dropped there, the decision's "drop if none
+  available" with no other image looked for yet, by this draft's reading of
+  what is dropped (§ 7); step 10 adds the switch. The function reports how
+  many vertices and how many edges it dropped, and each command that calls
+  it prints or logs those counts. The image sort keeps every image, so it
+  only gives new indexes.
+- `add_images`, `apply_se3_transform` and `materialize` copy the section
+  as they copy the measurements.
+- `clone_with_changes` validates the section after its changes, as it
+  validates the measurements, and raises where a vertex's image or pixel no
+  longer fits. It takes a keyword that replaces the section, which is what
+  `sfm merge` needs to pass an empty one.
+- `sfm merge`, `sfm undistort` and `sfm densify` write an output without
+  the section and say how many edges they left out, as § 7 prescribes for a
+  command that writes new images.
+
+Step 2 then has the rest of the Python surface, `sfm inspect`, `sfm
+merge`'s rule, and whether `sfm densify`, whose images are its input's,
+can carry the edges.
+
+**The alternatives, for the maintainer to choose between:**
+
+- *Keep the section out of the in-memory reconstruction until step 2*, so
+  that step 1 is the format crate and `sfmtool.fileio` only. A loaded
+  reconstruction keeps nothing of the file but its fields: the save builds
+  the file's data again from them in `to_sfmr_data`. So a load and a save
+  would lose the edges, in `sfm ws upgrade` and in every `sfm xform`,
+  unless the load refuses a file that holds edges until step 2. With that
+  refusal the alternative holds, at the cost that no command but
+  `sfmtool.fileio` opens such a file in between.
+- *Fold all of step 2's command rules into step 1*: `sfm merge`'s rule and
+  the carrying through `sfm densify` with the rest. Nothing is then left
+  out in between, the first pull request is larger, and it waits on `sfm
+  merge`'s rule (question 8) as well.
+
+### The steps
+
 1. **The section in the file.** In the format crate, `annotations/edge/`
    with its metadata and entries, the reader, the writer and the verifier
    with every rule of § 1 (the vertex check, the unit tangent, the flags'
@@ -2495,38 +2596,43 @@ group with fewer open questions first.
    `sfmtool.fileio`, the key of the dict `read_sfmr` returns and
    `write_sfmr` takes. The in-memory reconstruction holds the section so
    that a load and a save keep it, which is what makes `sfm ws upgrade`
-   and every command that saves a loaded reconstruction carry it. The
+   and every command that saves a loaded reconstruction carry it, with
+   what "What step 1 has to cover" above lists for the commands that
+   change the images or build their output from parts: new image indexes
+   in the subset and the sort, a vertex in a dropped image dropped and
+   counted, the validation and the replacing keyword in
+   `clone_with_changes`, and `sfm merge`, `sfm undistort` and `sfm
+   densify` leaving the section out and saying so. A test saves through
+   each of those paths. The
    version change with all its parts
    ([format-versions.md § "What a version change consists of"](../formats/format-versions.md#what-a-version-change-consists-of)):
    the constant, the tests of each older version, the format spec's
    section, version subsection and history line, and the release note.
-   After it, a file can hold edges and no tool of sfmtool but
-   `sfmtool.fileio` makes one. *Waits on:* the names still open, the
-   section's, the kind's, the keys' and the types', and the flags' element
-   type (question 1); the tangent's type and the tolerance on its length
-   (question 2); the least number of vertices and whether two neighbours
-   may be at one pixel (question 3); the format version (question 5); and
-   flags per vertex or per segment (question 11), which would change the
-   entries if it were reopened.
-2. **The reconstruction, Python, `sfm inspect` and the commands that change
-   the images.** The section on `SfmrReconstruction` in Rust and Python, a
-   count per kind, and `clone_with_changes` taking a replacement; the line
-   of `sfm inspect`; and the rules of § 7 that need no 3D position: the
-   images sorted, images added, an image dropped, `sfm merge`, and a
-   command that writes new images dropping the section and saying so. A
-   test saves through each path that writes a `.sfmr`. In this step a
-   vertex in a dropped image is dropped, which is the decision's "drop if
-   none available" with no other image looked for yet; step 10 adds the
-   switch. After it, no command loses an edge without a rule that says so.
-   *Waits on:* whether a vertex with no other image is dropped by itself
-   or with its whole edge, `sfm merge`'s rule for one edge in two inputs,
-   and the list of commands that write new images (question 8); the least
-   number of vertices (question 3); what `sfm inspect` prints (question
-   6); and the Python names (question 1). Whether dropping vertices for
-   the time between this step and step 10 is acceptable is the
-   maintainer's to say; the alternative is to hold the dropped-image rule
-   back until step 10 and refuse, until then, to drop an image that holds a
-   vertex.
+   After it, a file can hold edges, no tool of sfmtool but
+   `sfmtool.fileio` makes one, and no command writes one with a stale image
+   index or leaves one out without saying so. *Waits on:* the names still
+   open, the section's, the kind's, the keys' and the types', the flags'
+   element type, and the keyword of `clone_with_changes` (question 1); the
+   tangent's type and the tolerance on its length (question 2); the least
+   number of vertices and whether two neighbours may be at one pixel
+   (question 3); the format version (question 5); whether a vertex with no
+   other image is dropped by itself or with its whole edge (question 8);
+   and flags per vertex or per segment (question 11), which would change
+   the entries if it were reopened. Whether dropping vertices for the time
+   between this step and step 10 is acceptable is the maintainer's to say;
+   the alternative is to refuse, until step 10, to drop an image that holds
+   a vertex.
+2. **The rest of the Python surface, `sfm inspect` and `sfm merge`'s
+   rule.** The section's getters on `SfmrReconstruction` in Python and a
+   count per kind; the line of `sfm inspect`; `sfm merge` merging the
+   inputs' edges in place of leaving them out; and `sfm densify` carrying
+   them if its images are its input's in the same order, which is to be
+   checked. `sfm undistort` keeps leaving them out and saying so until an
+   edge is mapped through the change of its images (§ 7). After it, the
+   only commands that leave edges out are the ones that write new images.
+   *Waits on:* `sfm merge`'s rule for one edge in two inputs (question 8);
+   what `sfm inspect` prints (question 6); and the Python names (question
+   1).
 3. **The editable edge in core.** The item beside the editable track and
    the editable measurement, every step of § 6 with its refusals, the
    commit and its preconditions, the direct delete with its row map, what
@@ -2595,7 +2701,7 @@ group with fewer open questions first.
    tangent and flags, with each side's pick where both flags are set; its
    Python binding; the reading in the tool that reads an edge; and the
    offer of a tangent from a neighbour in another image, which needs the
-   neighbour's position. Needs steps 2 and 6, and step 7 on measured
+   neighbour's position. Needs steps 1 and 6, and step 7 on measured
    surfaces; the offer extends the function of step 3, and the tool is one
    of step 4. *Waits on:* in question 11, whether a flag counts a far
    surface, what the reading returns where the two sides differ, and which
@@ -2616,14 +2722,15 @@ group with fewer open questions first.
     image, each vertex in it is switched to a view in a kept image, with
     its tangent carried and its flags tested, and dropped where there is
     none; the same for an item on the bench; and the report of what was
-    switched and dropped. Needs steps 2 and 8, and steps 3 and 4 for the
+    switched and dropped. Needs steps 1 and 8, and steps 3 and 4 for the
     item on the bench. *Waits on:* the open points of question 8 on the
     switch; whether an extrapolated position has views in other images
     (question 10), without which few vertices on an edge can be switched;
     and the least number of vertices (question 3).
 
 The questions that block the first step are the ones to settle first: the
-names still open, the format version, the tangent's tolerance and type, and
-the least number of vertices. The limit of the endpoint rule and its unit,
+names still open, the format version, the tangent's tolerance and type, the
+least number of vertices, and whether a vertex with no other image is
+dropped by itself or with its whole edge. The limit of the endpoint rule and its unit,
 and what the rule's change means for measurements, block step 6 and with
 it steps 7 to 10, and block nothing in steps 1 to 5.
