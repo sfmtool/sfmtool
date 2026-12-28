@@ -150,9 +150,10 @@ def test_camrig_create_matches_no_drawing(workspace):
     create = ["camrig", "create"]
     params = ["--camera-model", "PINHOLE", "--params", "8,8,4,2"]
     # A pattern that matches nothing in the current directory, since on Windows
-    # Click expands one that does.
+    # Click expands one that does. `*.jpg` would leave out the `.JPG` file where
+    # file names differ by case.
     out = workspace.parent / f"{workspace.name}.camrig"
-    pattern = f"{workspace.name}/*/*.jpg"
+    pattern = f"{workspace.name}/*/*"
     result = run(*create, pattern, out, *params)
     assert result.exit_code == 0, result.output
     assert "  images:   4\n  Left out 2 drawing(s)" in result.output
