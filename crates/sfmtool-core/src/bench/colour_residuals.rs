@@ -82,6 +82,7 @@ pub fn read_colour_residuals(
         return Ok(next);
     };
     let phase = progress.phase("read colour residuals");
+    phase.check_cancel()?;
     let all = |reason| vec![Err(reason); track.observations.len()];
     let residuals = match (
         payload.patch_frame.as_ref(),

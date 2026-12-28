@@ -61,7 +61,9 @@ pub(super) fn colour_cell(
         return no_reading(None);
     }
     match (observation.track.as_ref()).and_then(|m| m.colour_residual) {
-        None => no_reading(Some("This view's colour has not been read yet.".to_string())),
+        None => no_reading(Some(
+            "This view's colour has not been read yet.".to_string(),
+        )),
         Some(Err(reason)) => no_reading(Some(format!(
             "No colour residual: {}.",
             no_residual_text(reason)

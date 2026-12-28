@@ -5929,9 +5929,19 @@ fn get_bench_track_carries_each_observations_colour_residual() {
         calibrated_demo, colour_state_of, with_images_not_calibrated,
     };
     let point = (0..calibrated_demo().point_count())
-        .find(|&p| calibrated_demo().point_set.track_image_indices(p).unwrap().len() >= 4)
+        .find(|&p| {
+            calibrated_demo()
+                .point_set
+                .track_image_indices(p)
+                .unwrap()
+                .len()
+                >= 4
+        })
         .expect("a point seen four times");
-    let left_out = calibrated_demo().point_set.track_image_indices(point).unwrap()[0] as usize;
+    let left_out = calibrated_demo()
+        .point_set
+        .track_image_indices(point)
+        .unwrap()[0] as usize;
     let recon = with_images_not_calibrated(calibrated_demo(), &[left_out]);
     let (mut state, id) = colour_state_of(recon);
     let mut viewer = Viewer3D::new();
@@ -5982,9 +5992,15 @@ fn get_bench_track_carries_each_observations_colour_residual() {
             assert!((got - f64::from(value)).abs() < 1e-6, "{got}, not {value}");
         };
         near(&wire["level_stops"], residual.level_stops);
-        near(&wire["level_uncertainty_stops"], residual.level_uncertainty_stops);
+        near(
+            &wire["level_uncertainty_stops"],
+            residual.level_uncertainty_stops,
+        );
         near(&wire["chroma_stops"], residual.chroma_stops);
-        near(&wire["chroma_uncertainty_stops"], residual.chroma_uncertainty_stops);
+        near(
+            &wire["chroma_uncertainty_stops"],
+            residual.chroma_uncertainty_stops,
+        );
         for (c, stops) in residual.stops_rgb.into_iter().enumerate() {
             near(&wire["stops_rgb"][c], stops);
         }

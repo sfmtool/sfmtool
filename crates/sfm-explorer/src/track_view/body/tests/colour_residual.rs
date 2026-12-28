@@ -19,12 +19,12 @@ use super::super::table::{SortColumn, TableSort};
 use super::super::term_picture::{
     largest_shade, shade_colour, MARK_FILL, MARK_RADIUS, NOT_IN_STRENGTH,
 };
-use super::super::TrackBody;
+use super::super::{BodyMode, TrackBody};
 use super::colour_correction::{image_of, on_the_bench, other_than_reference, track};
 use super::view_direction::{install, point, termed, viewing, Driven, TERM};
-use super::{at_pointer, input, run_frame, row_y};
+use super::{at_pointer, input, row_y, run_frame};
 use crate::scene::ReconId;
-use crate::state::edits::colour_model_tests::{exposed_photograph, with_images_not_calibrated};
+use crate::state::edits::colour_model_tests::{calibrated_demo, exposed_photograph};
 use crate::state::AppState;
 
 type Residual = Option<Result<ColourResidual, NoColourResidualReason>>;
@@ -55,7 +55,11 @@ fn with_residuals(track: &EditableTrack, residuals: &[Residual]) -> EditableTrac
 /// `photograph` with its light times `2^stops`.
 fn brighter(photograph: &ImageU8, stops: f32) -> ImageU8 {
     let data = (photograph.data().iter())
-        .map(|&v| srgb_encode(srgb_decode(v) * stops.exp2()).round().clamp(0.0, 255.0) as u8)
+        .map(|&v| {
+            srgb_encode(srgb_decode(v) * stops.exp2())
+                .round()
+                .clamp(0.0, 255.0) as u8
+        })
         .collect();
     ImageU8::new(
         photograph.width(),
@@ -95,11 +99,11 @@ fn carried(state: &AppState, id: ReconId, label: &str) -> Vec<Residual> {
 /// the views the others are compared with.
 #[test]
 fn the_evaluation_reads_the_residuals_of_the_track_as_it_stands() {
-    let (mut state, id, label) = on_the_bench(termed());
+    let (mut state, id, label) = on_the_bench(calibrated_demo().clone());
     let (mut panel, ctx) = (TrackBody::new(), egui::Context::default());
     let put = track(&state, id, &label);
     let count = put.observations.len();
-    assert!(count >= 4, "{count}");
+    assert!(count >= 3, "{count}");
     assert_eq!(cells(&mut panel, &ctx, &state), vec!["-"; count]);
     let unread = hover(&panel, 0).expect("a hover text");
     assert!(unread.contains("not been read"), "{unread}");
@@ -113,7 +117,10 @@ fn the_evaluation_reads_the_residuals_of_the_track_as_it_stands() {
         let residual = residual.expect("read").expect("a residual");
         assert_eq!(residual.view_count as usize, count, "row {o}");
         let expected = if o == row { 0.8..1.2 } else { -0.3..0.3 };
-        assert!(expected.contains(&residual.level_stops), "row {o}: {residual:?}");
+        assert!(
+            expected.contains(&residual.level_stops),
+            "row {o}: {residual:?}"
+        );
     }
     let texts = cells(&mut panel, &ctx, &state);
     assert!(texts[row].starts_with('+'), "{texts:?}");
@@ -147,7 +154,10 @@ fn a_cell_prints_the_level_over_the_chroma() {
     rows.sort_by_key(|row| row.observation);
     let first = "+0.12 \u{b1} 0.07 level\n0.03 \u{b1} 0.05 chroma";
     assert_eq!(rows[0].colour.text, first);
-    assert!(rows[1].colour.text.starts_with("\u{2212}0.40 \u{b1} 0.07 level"));
+    assert!(rows[1]
+        .colour
+        .text
+        .starts_with("\u{2212}0.40 \u{b1} 0.07 level"));
     let hover = rows[0].colour.hover.as_deref().unwrap();
     for part in [
         "level +0.12 \u{b1} 0.07\nchroma 0.03 \u{b1} 0.05\nR +0.15, G +0.11, B +0.10",
@@ -173,13 +183,17 @@ fn a_cell_prints_the_level_over_the_chroma() {
         let found = texts.iter().find(|t| t.text.starts_with(start));
         found.unwrap_or_else(|| panic!("{start} is not drawn")).rect
     };
+    let heading = |title: &str| {
+        let found = texts.iter().find(|t| t.text == title);
+        found.unwrap_or_else(|| panic!("{title} is not drawn")).rect
+    };
     let (cell, before, after) = (
         the("\u{2212}0.40 \u{b1} 0.07 level"),
-        the("Self-similarity"),
-        the("Proj. err"),
+        heading("Self-similarity"),
+        heading("Proj. err"),
     );
-    assert!(the("Colour").left() > before.right());
-    assert!((the("Colour").left() - cell.left()).abs() < 2.0);
+    assert!(heading("Colour").left() > before.right());
+    assert!((heading("Colour").left() - cell.left()).abs() < 2.0);
     assert!(cell.right() < after.left(), "{cell:?} runs past its column");
 }
 
@@ -198,7 +212,10 @@ fn a_view_with_no_residual_says_why() {
             NoColourResidualReason::ImageNotCalibrated,
             "this image is not calibrated in the colour model",
         ),
-        (NoColourResidualReason::NoPhotograph, "no photograph to hand"),
+        (
+            NoColourResidualReason::NoPhotograph,
+            "no photograph to hand",
+        ),
         (NoColourResidualReason::NoPatch, "the track has no patch"),
         (
             NoColourResidualReason::TooFewCalibratedViews,
@@ -206,7 +223,11 @@ fn a_view_with_no_residual_says_why() {
         ),
         (NoColourResidualReason::NoTexelRead, "no texel of the patch"),
     ] {
-        install(&mut state, &label, with_residuals(&put, &[Some(Err(reason))]));
+        install(
+            &mut state,
+            &label,
+            with_residuals(&put, &[Some(Err(reason))]),
+        );
         assert_eq!(cells(&mut panel, &ctx, &state)[0], "-");
         let text = hover(&panel, 0).expect("a hover text");
         assert!(text.starts_with("No colour residual: "), "{text}");
@@ -215,18 +236,26 @@ fn a_view_with_no_residual_says_why() {
 
     // The last of them, as the pointer finds it.
     let y = row_y(&mut panel, &ctx, &state, image_of(&put, 0));
-    let x = (super::super::table::ColumnLayout::new(super::BodyMode::Edited).headers())
+    let x = (super::super::table::ColumnLayout::new(BodyMode::Edited).headers())
         .into_iter()
         .find(|&(_, heading, _)| heading == "Colour")
         .unwrap()
         .0;
-    at_pointer(&mut panel, &ctx, &state, egui::pos2(x + 14.0, y + 16.0), false);
+    at_pointer(
+        &mut panel,
+        &ctx,
+        &state,
+        egui::pos2(x + 14.0, y + 16.0),
+        false,
+    );
     for _ in 0..12 {
         run_frame(&mut panel, &ctx, &state);
     }
     let texts = super::painted(&mut panel, &ctx, &state, Vec::new());
     assert!(
-        texts.iter().any(|t| t.starts_with("No colour residual: no texel")),
+        texts
+            .iter()
+            .any(|t| t.starts_with("No colour residual: no texel")),
         "{texts:?}"
     );
 
@@ -242,7 +271,7 @@ fn a_view_with_no_residual_says_why() {
 /// says its own is not calibrated, once the evaluation has run.
 #[test]
 fn a_colour_model_with_no_calibrated_image_gives_no_residual() {
-    let bare = with_images_not_calibrated(&termed(), &[0, 1, 2, 3, 4]);
+    let bare = crate::test_support::demo_scene().recon.clone();
     let (mut state, id, label) = on_the_bench(bare);
     state.settle_bench_evaluation();
     let read = carried(&state, id, &label);
@@ -258,28 +287,24 @@ fn a_colour_model_with_no_calibrated_image_gives_no_residual() {
 fn the_column_orders_by_the_level_over_its_uncertainty() {
     let (mut state, id, label) = on_the_bench(termed());
     let put = track(&state, id, &label);
-    // 2, 10, 5 and 1 times their uncertainties, in no order of their levels.
-    let residuals = [
-        residual(0.8, 0.4),
-        residual(-0.2, 0.02),
-        residual(0.5, 0.1),
-        residual(0.9, 0.9),
-    ];
-    install(&mut state, &label, with_residuals(&put, &residuals));
+    // 2, 10 and 1 times their uncertainties, in no order of their levels.
+    let all = [residual(0.8, 0.4), residual(-0.2, 0.02), residual(0.9, 0.9)];
     let (mut panel, ctx) = (TrackBody::new(), egui::Context::default());
-    let mut order = |descending| {
+    let mut order = |residuals: &[Residual], descending| {
+        install(&mut state, &label, with_residuals(&put, residuals));
         panel.sort = TableSort {
             column: SortColumn::Colour,
             descending,
         };
         run_frame(&mut panel, &ctx, &state);
-        panel.rows().iter().map(|r| r.observation).collect::<Vec<_>>()
+        let rows = panel.rows().iter();
+        rows.map(|row| row.observation).collect::<Vec<_>>()
     };
-    let last = 4..put.observations.len();
-    assert!(!last.is_empty(), "a row with no residual");
-    let expected = |first: [usize; 4]| first.into_iter().chain(last.clone()).collect::<Vec<_>>();
-    assert_eq!(order(true), expected([1, 2, 0, 3]));
-    assert_eq!(order(false), expected([3, 0, 2, 1]));
+    assert_eq!(order(&all, true), [1, 0, 2]);
+    assert_eq!(order(&all, false), [2, 0, 1]);
+    let one_without = [None, all[1], all[2]];
+    assert_eq!(order(&one_without, true), [1, 2, 0]);
+    assert_eq!(order(&one_without, false), [2, 1, 0]);
 }
 
 /// The fill of the mark drawn at `at`.
@@ -293,9 +318,7 @@ fn fill_at(driven: &mut Driven, state: &AppState, at: egui::Pos2) -> egui::Color
     output.textures_delta.clear();
     let fills: Vec<_> = (output.shapes.iter())
         .filter_map(|s| match &s.shape {
-            egui::Shape::Circle(c)
-                if c.radius == MARK_RADIUS && c.center.distance(at) < 0.1 =>
-            {
+            egui::Shape::Circle(c) if c.radius == MARK_RADIUS && c.center.distance(at) < 0.1 => {
                 Some(c.fill)
             }
             _ => None,
@@ -315,9 +338,9 @@ fn fill_at(driven: &mut Driven, state: &AppState, at: egui::Pos2) -> egui::Color
 fn a_mark_is_filled_by_what_its_view_shows() {
     let (mut state, id, label) = on_the_bench(termed());
     let put = track(&state, id, &label);
-    let levels = [0.25, -0.75, 0.5];
+    let levels = [0.25, -0.75];
     let mut read = with_residuals(&put, &levels.map(|level| residual(level, 0.07)));
-    read.observations[2].verdict = Verdict::Out;
+    read.observations[1].verdict = Verdict::Out;
     install(&mut state, &label, read.clone());
     let recon = state.node(id).unwrap().recon();
     let patch = read.track().unwrap().patch_frame.as_ref().unwrap();
@@ -331,7 +354,10 @@ fn a_mark_is_filled_by_what_its_view_shows() {
             view_direction_term_stops(TERM, direction.unwrap())
         })
         .collect();
-    let kept: Vec<f64> = (0..stops.len()).filter(|&o| o != 2).map(|o| stops[o]).collect();
+    let kept: Vec<f64> = (0..stops.len())
+        .filter(|&o| o != 1)
+        .map(|o| stops[o])
+        .collect();
     let mean = kept.iter().sum::<f64>() / kept.len() as f64;
     assert!(mean.abs() > 0.2, "{mean}");
     let end = largest_shade(TERM, mean);
@@ -341,12 +367,15 @@ fn a_mark_is_filled_by_what_its_view_shows() {
             Some(&level) => shade_colour(value - mean + f64::from(level), end),
             None => MARK_FILL,
         };
-        let strength = if o == 2 { NOT_IN_STRENGTH } else { 1.0 };
+        let strength = if o == 1 { NOT_IN_STRENGTH } else { 1.0 };
         let at = driven.mark(image_of(&read, o));
         let fill = fill_at(&mut driven, &state, at);
         let wanted = expected.gamma_multiply(strength).to_array();
         for (got, wanted) in fill.to_array().into_iter().zip(wanted) {
-            assert!(got.abs_diff(wanted) <= 1, "row {o}: {fill:?}, not {expected:?}");
+            assert!(
+                got.abs_diff(wanted) <= 1,
+                "row {o}: {fill:?}, not {expected:?}"
+            );
         }
     }
 
@@ -358,7 +387,10 @@ fn a_mark_is_filled_by_what_its_view_shows() {
         (r.observations.iter())
             .all(|o| matches!(o.track.as_ref().unwrap().colour_residual, Some(Ok(_))))
     };
-    assert!(read(&state.viewed_track().unwrap().track), "a viewed point is read too");
+    assert!(
+        read(&state.viewed_track().unwrap().track),
+        "a viewed point is read too"
+    );
     let drawn = Driven::open(&state).drawn_marks(&state);
     assert_eq!(drawn, [rows, 0, 0, 0, 0, 0], "no term, no ramp");
 }

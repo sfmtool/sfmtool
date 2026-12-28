@@ -138,7 +138,7 @@ impl Driven {
     }
 
     /// [`Self::open`], `width` points wide.
-    fn open_at(state: &AppState, width: f32) -> Self {
+    pub(super) fn open_at(state: &AppState, width: f32) -> Self {
         let mut driven = Self {
             panel: TrackBody::new(),
             driver: FormDriver::new(egui::vec2(width, 900.0)),

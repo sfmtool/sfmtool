@@ -27,7 +27,8 @@ use crate::state::AppState;
 /// and 2, at their exact projections.
 const POINT: u32 = 2;
 
-const VIEWPORT: egui::Vec2 = egui::vec2(1400.0, 900.0);
+/// Wide enough for the whole table, so every column answers the pointer.
+const VIEWPORT: egui::Vec2 = egui::vec2(1700.0, 900.0);
 
 /// The tiled photograph of the image a pyramid made in the test is built
 /// from, which holds every tile of that pyramid.

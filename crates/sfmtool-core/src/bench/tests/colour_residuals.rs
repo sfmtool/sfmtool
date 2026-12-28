@@ -12,8 +12,7 @@ use std::sync::Arc;
 use crate::bench::steps::track_of_point;
 use crate::bench::{
     evaluate, read_colour_residuals, set_stage, set_verdict, EditableTrack, EvaluateOptions,
-    FitOptions,
-    RenderSurface, Stage, StageKind, TrackPatchSurface, Verdict,
+    FitOptions, Origin, RenderSurface, Stage, StageKind, TrackPatchSurface, Verdict,
 };
 use crate::camera::sampler::test_pool;
 use crate::patch::normal_refine::ProjectedImage;
@@ -52,7 +51,11 @@ impl Scene {
     }
 
     fn track(&self) -> EditableTrack {
-        track_of_point(&self.edited(), POINT, None).unwrap()
+        let origin = Origin {
+            version: 1,
+            point: POINT,
+        };
+        track_of_point(&self.edited(), POINT, Some(origin)).unwrap()
     }
 
     fn read(&self, track: &EditableTrack) -> EditableTrack {

@@ -3030,10 +3030,9 @@ pub(crate) fn evaluate_job(
                 // The colour residuals of the track the evaluation ends with,
                 // so that they are taken over the rows it left `in`.
                 match bench::read_colour_residuals(&measured, &edited, &views, &pool, &p_work) {
-                    Ok(read) => live::Measured::Track(
-                        Box::new(read),
-                        (report.turned_in, report.turned_out),
-                    ),
+                    Ok(read) => {
+                        live::Measured::Track(Box::new(read), (report.turned_in, report.turned_out))
+                    }
                     Err(ColourResidualError::Cancelled) => live::Measured::Cancelled,
                     Err(e) => live::Measured::Failed(format!("Cannot evaluate {label}: {e}")),
                 }

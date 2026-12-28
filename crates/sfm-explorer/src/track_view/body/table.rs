@@ -1396,9 +1396,7 @@ impl TrackBody {
                         |m| m.zncc_self_similarity_radius,
                         |m| m.zncc_self_similarity_radius,
                     )),
-                    SortColumn::Colour => {
-                        number_key(readings(|_| None, level_over_uncertainty))
-                    }
+                    SortColumn::Colour => number_key(readings(|_| None, level_over_uncertainty)),
                     SortColumn::ProjectionError => number_key(readings(
                         |_| None,
                         |m| m.reprojection_error.or(m.projection_offset_px),

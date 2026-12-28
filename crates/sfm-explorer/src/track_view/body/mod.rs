@@ -463,7 +463,10 @@ pub(crate) struct TrackBody {
     /// The view-direction term of the track drawn, with the node, the track,
     /// the version serial and whether the track's readings are shown it was
     /// read at; `None` inside for a cluster.
-    term: Option<((ReconId, HeldTrack, u64, bool), Option<term_picture::TermView>)>,
+    term: Option<(
+        (ReconId, HeldTrack, u64, bool),
+        Option<term_picture::TermView>,
+    )>,
     /// The disc of the picture of [`TrackBody::term`], uploaded the first
     /// time the picture is drawn and dropped with it.
     term_disc: Option<term_picture::DrawnDisc>,
