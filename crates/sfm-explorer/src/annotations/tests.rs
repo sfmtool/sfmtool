@@ -126,6 +126,7 @@ fn the_selected_edge_stays_inside_the_selected_reconstruction() {
             state.select_point(PointRef::new(other, 0))
         }),
     ];
+    let mut cleared_by = Vec::new();
     for (what, select) in select_other {
         let (mut state, id) = edged_state();
         let other = state.append_node(SceneNode::demo(SfmrReconstruction::demo(8)));
@@ -136,8 +137,11 @@ fn the_selected_edge_stays_inside_the_selected_reconstruction() {
             "test setup"
         );
         select(&mut state, other);
-        assert_eq!(state.selected_annotation, None, "another {what}");
+        if state.selected_annotation.is_none() {
+            cleared_by.push(what);
+        }
     }
+    assert_eq!(cleared_by, ["reconstruction", "image", "camera", "point"]);
 
     let (mut state, id) = edged_state();
     state.select_annotation(AnnotationRef::edge(id, 0));
