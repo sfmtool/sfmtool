@@ -351,7 +351,7 @@ fn feature_size_without_sift_is_an_error() {
     let first_obs = recon.point_set.observation_offsets[point_index as usize];
     let first_image = recon.point_set.tracks[first_obs].image_index as usize;
     let example = missing_sift_example.expect("a missing file names its path");
-    assert_eq!(example, recon.sift_path_for_image(first_image));
+    assert_eq!(example, recon.sift_path_for_image(first_image).unwrap());
     assert!(!example.exists());
     // The message states the fact with the path, and says nothing about poses.
     assert!(message.contains("not found"), "{message}");
@@ -902,7 +902,7 @@ fn write_demo_sift(recon: &mut SfmrReconstruction) -> (Vec<f64>, tempfile::TempD
             thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
         };
         sfmtool_sift_format::write_sift(
-            &recon.sift_path_for_image(img),
+            &recon.sift_path_for_image(img).unwrap(),
             &data,
             3,
             &crate::progress::Progress::none(),
@@ -1042,7 +1042,7 @@ fn feature_size_with_unreadable_sift_is_not_a_missing_file() {
     recon.workspace_dir = dir.clone();
     recon.metadata.workspace.contents.feature_prefix_dir = "features".into();
     for img in 0..recon.image_set.images.len() {
-        let path = recon.sift_path_for_image(img);
+        let path = recon.sift_path_for_image(img).unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"not a sift file").unwrap();
     }

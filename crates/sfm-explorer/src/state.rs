@@ -2284,7 +2284,10 @@ pub(crate) fn ensure_sift_cached<'a>(
 
     // Taken before the file is opened, so a file replaced while it is being
     // checked has another stamp and is asked again.
-    let stamp = photograph_requests::file_stamp(&recon.sift_path_for_image(image_idx));
+    let stamp = recon
+        .sift_path_for_image(image_idx)
+        .ok()
+        .and_then(|path| photograph_requests::file_stamp(&path));
     let refused = cache.get(&image).and_then(|c| c.other_extraction);
     if refused.is_some() {
         if refused == stamp {

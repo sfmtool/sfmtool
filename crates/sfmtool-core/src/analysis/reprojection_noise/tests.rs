@@ -121,7 +121,7 @@ pub(crate) fn as_sift_only(recon: &SfmrReconstruction, dir: &TempDir) -> SfmrRec
             descriptors: Array2::<u8>::zeros((count, 128)),
             thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
         };
-        let path = out.sift_path_for_image(image);
+        let path = out.sift_path_for_image(image).unwrap();
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();

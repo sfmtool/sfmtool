@@ -681,7 +681,7 @@ pub(crate) fn without_inline_keypoints(
 /// keeps its entry.
 pub(crate) fn record_sift_content_hashes(recon: &mut sfmtool_core::SfmrReconstruction) {
     for image in 0..recon.image_count() {
-        let path = recon.sift_path_for_image(image);
+        let path = recon.sift_path_for_image(image).unwrap();
         let Ok((_, _, stored)) = sfmtool_sift_format::read_sift_metadata(&path) else {
             continue;
         };

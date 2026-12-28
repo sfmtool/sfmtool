@@ -53,7 +53,7 @@ fn fixture(dir: &TempDir) -> SfmrReconstruction {
             descriptors: Array2::<u8>::zeros((count, 128)),
             thumbnail_y_x_rgb: Array3::<u8>::zeros((128, 128, 3)),
         };
-        let path = recon.sift_path_for_image(image);
+        let path = recon.sift_path_for_image(image).unwrap();
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();
@@ -94,7 +94,7 @@ fn fills_every_observation_from_its_feature() {
 fn a_missing_sift_leaves_the_column_absent() {
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
-    std::fs::remove_file(recon.sift_path_for_image(3)).unwrap();
+    std::fs::remove_file(recon.sift_path_for_image(3).unwrap()).unwrap();
 
     match recon.fill_keypoints_from_sift(&Progress::none()) {
         SiftKeypointFill::Unavailable { image, reason } => {
@@ -112,7 +112,7 @@ fn a_missing_sift_leaves_the_column_absent() {
 fn an_unreadable_sift_is_named_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
-    let path = recon.sift_path_for_image(3);
+    let path = recon.sift_path_for_image(3).unwrap();
     let count = |message: &str| message.matches(&path.display().to_string()).count();
     std::fs::write(&path, b"not a zip archive").unwrap();
     for _ in ["damaged", "missing"] {
@@ -145,7 +145,7 @@ fn a_sift_from_another_extraction_leaves_the_column_absent() {
     let dir = tempfile::tempdir().unwrap();
     let mut recon = fixture(&dir);
     recon.reverse_sift_features(0);
-    let named = recon.sift_path_for_image(0).display().to_string();
+    let named = recon.sift_path_for_image(0).unwrap().display().to_string();
 
     match recon.fill_keypoints_from_sift(&Progress::none()) {
         SiftKeypointFill::Unavailable { image, reason } => {
@@ -262,7 +262,7 @@ fn load_fills_a_version_16_file_without_the_column() {
 fn save_refuses_a_value_whose_sift_files_cannot_supply_the_column() {
     let dir = tempfile::tempdir().unwrap();
     let recon = fixture(&dir);
-    let missing = recon.sift_path_for_image(2);
+    let missing = recon.sift_path_for_image(2).unwrap();
     std::fs::remove_file(&missing).unwrap();
     let path = dir.path().join("refused.sfmr");
 

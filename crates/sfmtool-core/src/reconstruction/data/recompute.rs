@@ -91,10 +91,17 @@ impl SfmrReconstruction {
     ///   `image_feature_to_point` maps are empty and the observations are found
     ///   by scanning `tracks` for this image instead. The pairs come in row
     ///   order.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::ImageIndexOutOfRange`] for an index past the
+    /// images, and the errors of [`Self::read_sift_positions`] where the
+    /// observed pixels come from the image's `.sift` file.
     pub fn compute_observation_reprojection_errors(
         &self,
         image_index: usize,
     ) -> Result<Vec<(u32, f32)>, ReconstructionError> {
+        self.check_image_index(image_index)?;
         if self.feature_indexes().is_none() {
             return Ok(self.embedded_observation_reprojection_errors(image_index));
         }

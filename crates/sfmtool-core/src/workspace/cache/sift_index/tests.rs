@@ -215,7 +215,7 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
     assert_eq!(cache.stats().open_sift_indexes, 1);
 
     // One file is missing, and another is older than its photograph.
-    let sift = |image| recon.sift_path_for_image(image);
+    let sift = |image| recon.sift_path_for_image(image).unwrap();
     std::fs::remove_file(sift(1)).unwrap();
     would(true);
     let old = stamp(&sift(0));
@@ -519,7 +519,7 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
 
     // The file of one image is there: the index is of that one.
     present(request(&cache_of(&sfmtool), &sfmtool).0);
-    std::fs::remove_file(colmap.sift_path_for_image(0)).unwrap();
+    std::fs::remove_file(colmap.sift_path_for_image(0).unwrap()).unwrap();
     let (answer, reported) = request(&cache_of(&colmap), &colmap);
     let index = present(answer);
     let source = index.source();
@@ -527,7 +527,7 @@ fn features_of_another_tool_or_of_old_settings_are_not_extracted() {
     assert!(source.keypoints[0].is_empty() && !source.keypoints[1].is_empty());
     assert!(reported.warnings[0].contains("the 1 of 2 images"));
     assert!(reported.warnings[0].contains("`sfm sift --extract`"));
-    assert!(!colmap.sift_path_for_image(0).exists());
+    assert!(!colmap.sift_path_for_image(0).unwrap().exists());
 }
 
 #[test]
@@ -628,12 +628,15 @@ fn a_look_follows_the_files_and_opens_each_index_once() {
     assert!(Arc::ptr_eq(&second, &forest(look())));
 
     // Other features in one file: there is no index of them yet.
-    let (from, to) = (recon.sift_path_for_image(0), recon.sift_path_for_image(1));
+    let (from, to) = (
+        recon.sift_path_for_image(0).unwrap(),
+        recon.sift_path_for_image(1).unwrap(),
+    );
     std::fs::copy(from, to).unwrap();
     assert!(matches!(look().found, Ok(Err(SiftIndexAbsent::NotBuilt))));
 
     // A damaged one fails the look and a request, by name.
-    std::fs::write(recon.sift_path_for_image(1), b"not a .sift file").unwrap();
+    std::fs::write(recon.sift_path_for_image(1).unwrap(), b"not a .sift file").unwrap();
     let error = look().found.err().expect("the key cannot be computed");
     assert!(matches!(error, WorkspaceCacheError::SiftIndex(_)));
     assert!(error.to_string().contains("image_1.png.sift"), "{error}");

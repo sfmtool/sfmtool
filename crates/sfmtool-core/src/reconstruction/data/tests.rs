@@ -2048,7 +2048,7 @@ fn test_recompute_point_errors_from_sift_files_is_the_rms() {
             descriptors: Array2::<u8>::zeros((count, 128)),
             thumbnail_y_x_rgb: ndarray::Array3::<u8>::zeros((128, 128, 3)),
         };
-        let path = recon.sift_path_for_image(image);
+        let path = recon.sift_path_for_image(image).unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         sfmtool_sift_format::write_sift(&path, &data, 3, &crate::progress::Progress::none())
             .unwrap();

@@ -193,7 +193,7 @@ pub(crate) fn with_sift_files(state: &AppState, id: ReconId, center: [f64; 2]) {
                     .collect(),
             ),
         };
-        let path = recon.sift_path_for_image(image as usize);
+        let path = recon.sift_path_for_image(image as usize).unwrap();
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         write_sift(
             &path,
@@ -317,7 +317,7 @@ pub(crate) fn index_with_rows(
     for (row, &image) in (0..).zip(row_images) {
         let name = &recon.image_set.images[image as usize].name;
         sources.image_names.push(name.clone());
-        let sift = recon.sift_path_for_image(image as usize);
+        let sift = recon.sift_path_for_image(image as usize).unwrap();
         if !sift.is_file() {
             sources.feature_tool_hashes.push([0; 16]);
             sources.sift_content_hashes.push([0; 16]);
@@ -537,7 +537,7 @@ fn sift_files_that_changed_on_disk_have_another_index() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id, _) = searchable(dir.path());
     let recon = Arc::clone(&state.node(id).expect("loaded").history.current().base);
-    let sift = |image: u32| recon.sift_path_for_image(image as usize);
+    let sift = |image: u32| recon.sift_path_for_image(image as usize).unwrap();
     let name = |image: u32| &recon.image_set.images[image as usize].name;
     let write = |image: u32| {
         let positions = [[10.0, 20.0], [30.0, 40.0]];
@@ -581,7 +581,7 @@ fn a_version_asks_for_the_index_again_only_when_it_moves_the_image_set() {
     // whether there was one.
     let recon = Arc::clone(&state.node(id).expect("loaded").history.current().base);
     write_sift(
-        &recon.sift_path_for_image(2),
+        &recon.sift_path_for_image(2).unwrap(),
         &recon.image_set.images[2].name,
         &vec![vec![9u8; DIM]; 3],
         &[[11.0, 21.0], [31.0, 41.0], [51.0, 61.0]],
@@ -677,7 +677,12 @@ fn a_look_logs_what_is_wrong_with_the_files() {
     let expected = format!("{} is not the SIFT index its name says", path.display());
     assert!(text.starts_with(&expected), "{text}");
 
-    let sift = state.node(id).unwrap().recon().sift_path_for_image(2);
+    let sift = state
+        .node(id)
+        .unwrap()
+        .recon()
+        .sift_path_for_image(2)
+        .unwrap();
     std::fs::write(&sift, b"not a .sift file").unwrap();
     let text = failed(&mut state);
     assert!(
@@ -764,7 +769,7 @@ fn a_look_that_finds_the_same_index_keeps_the_forest() {
     state.look_for_sift_index(id);
     assert!(Arc::ptr_eq(&held(&state, id).forest, &forest));
 
-    let sift = recon.sift_path_for_image(2);
+    let sift = recon.sift_path_for_image(2).unwrap();
     let written = || std::fs::metadata(&sift).unwrap().modified().unwrap();
     let before = written();
     let bytes = std::fs::read(&sift).unwrap();
@@ -787,7 +792,7 @@ fn a_search_looks_at_the_sift_files_as_they_are() {
     let recon = state.node(id).unwrap().recon().clone();
     let built = held(&state, id).path.clone();
     let mut search_without = |image: u32| {
-        std::fs::remove_file(recon.sift_path_for_image(image as usize)).unwrap();
+        std::fs::remove_file(recon.sift_path_for_image(image as usize).unwrap()).unwrap();
         let task = state.start_bench_descriptor_search(id, &label, 0, None, None);
         let task = task.expect("it starts").expect("a task");
         state.finish_background_tasks();

@@ -211,7 +211,7 @@ fn a_save_of_a_value_without_readings_records_the_hash_of_the_file_written() {
             descriptors: ndarray::Array2::zeros((0, 128)),
             thumbnail_y_x_rgb: ndarray::Array3::zeros((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)),
         };
-        let sift = recon.sift_path_for_image(i);
+        let sift = recon.sift_path_for_image(i).unwrap();
         write_sift(&sift, &data, 3, &sfmtool_core::progress::Progress::none())
             .expect("a writable temp dir");
         let (_, _, hash) = read_sift_metadata(&sift).expect("just written");
@@ -299,7 +299,7 @@ fn a_save_of_a_value_without_keypoints_records_the_hash_of_the_file_written() {
             descriptors: ndarray::Array2::zeros((count, 128)),
             thumbnail_y_x_rgb: ndarray::Array3::zeros((THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3)),
         };
-        let sift = recon.sift_path_for_image(i);
+        let sift = recon.sift_path_for_image(i).unwrap();
         write_sift(&sift, &data, 3, &sfmtool_core::progress::Progress::none())
             .expect("a writable temp dir");
         let (_, _, hash) = read_sift_metadata(&sift).expect("just written");
@@ -359,7 +359,7 @@ fn a_save_of_a_value_without_keypoints_or_sift_files_is_refused() {
     let dir = tmp.path().to_path_buf();
     let mut recon = SfmrReconstruction::demo(32);
     recon.workspace_dir = dir.clone();
-    let missing = recon.sift_path_for_image(0);
+    let missing = recon.sift_path_for_image(0).unwrap();
     let recon = crate::test_support::without_inline_keypoints(recon);
     let path = dir.join("recon.sfmr");
     let mut state = AppState::new();

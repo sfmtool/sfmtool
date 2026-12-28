@@ -671,7 +671,7 @@ impl SfmrReconstruction {
             cancelled(progress)?;
             progress.count(img_idx as u64, Some(image_count as u64), "images");
             let camera = &intrinsics[img_idx];
-            let sift_path = self.sift_path_for_image(img_idx);
+            let sift_path = self.sift_path_for_image_name(&image.name);
             // The read gets the loop's cancellation but not its reports, which
             // the count of images above already covers.
             let sift =

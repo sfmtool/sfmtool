@@ -10,7 +10,7 @@
 use nalgebra::{Point3, Vector3};
 
 use super::bundle_adjust::rescale_patch_frame;
-use super::data::{observation_reprojection_error, ImageSet, SfmrReconstruction};
+use super::data::{observation_reprojection_error, ImageSet, SfmrImage, SfmrReconstruction};
 use super::triangulation::triangulate_track;
 use crate::camera::CameraIntrinsics;
 use crate::geometry::resect_images::scene_scale;
@@ -179,7 +179,7 @@ pub fn move_camera(
     let stored_centre = stored.camera_center();
     let residual_before_px = residual_quantiles_px(
         &recon.image_intrinsics(image),
-        &pose_of(recon, image),
+        &pose_of(stored),
         &image_reprojection_samples(recon, image),
     );
 
@@ -305,7 +305,7 @@ pub fn move_camera(
     out.rescore_points_from_inline_keypoints(&moved);
     report.residual_after_px = residual_quantiles_px(
         &out.image_intrinsics(image),
-        &pose_of(&out, image),
+        &pose_of(&out.image_set.images[image]),
         &image_reprojection_samples(&out, image),
     );
     Ok((out, report))
@@ -409,14 +409,13 @@ pub fn residual_quantiles_px(
     Some([median_in_place(&mut residuals), p90])
 }
 
-/// The world-from-camera pose image `image` stands at, in the value's own
+/// The world-from-camera pose `image` stands at, in its reconstruction's own
 /// frame: the form [`move_camera`] takes and [`residual_quantiles_px`]
 /// measures against.
-pub fn pose_of(recon: &SfmrReconstruction, image: usize) -> Se3Transform {
-    let row = &recon.image_set.images[image];
+pub fn pose_of(image: &SfmrImage) -> Se3Transform {
     Se3Transform::new(
-        RotQuaternion::from_nalgebra(row.quaternion_wxyz.inverse()),
-        row.camera_center().coords,
+        RotQuaternion::from_nalgebra(image.quaternion_wxyz.inverse()),
+        image.camera_center().coords,
         1.0,
     )
 }

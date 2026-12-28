@@ -878,7 +878,9 @@ fn an_edit_history_jump_resnaps_camera_view_onto_the_version_it_lands_on() {
     state.select_recon(id);
     let viewed = ImageRef::new(id, 5);
     let pose = |state: &AppState| {
-        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), 5)
+        sfmtool_core::reconstruction::move_camera::pose_of(
+            &state.scene[0].recon().image_set.images[5],
+        )
     };
     let apart = |a: &sfmtool_core::Se3Transform, b: &sfmtool_core::Se3Transform| {
         (

@@ -2790,7 +2790,8 @@ impl AppState {
             let recon = index_files.recon();
             let keypoints = &source.keypoints[image];
             // The build extracts the features of every image it can.
-            if keypoints.is_empty() && !recon.sift_path_for_image(image).is_file() {
+            let sift_file = recon.sift_path_for_image_name(&image_name);
+            if keypoints.is_empty() && !sift_file.is_file() {
                 return failed(format!(
                     "{image_name} has no .sift file, so there are no keypoints to search from."
                 ));

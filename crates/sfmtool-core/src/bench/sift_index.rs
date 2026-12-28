@@ -205,10 +205,10 @@ pub fn read_sift_index_keypoints(
     recon: &SfmrReconstruction,
     progress: &Progress<'_>,
 ) -> Result<Vec<ImageKeypoints>, KdfError> {
-    (0..recon.image_set.images.len())
+    (recon.image_set.images.iter())
         .map(|image| {
             progress.check_cancel()?;
-            let path = recon.sift_path_for_image(image);
+            let path = recon.sift_path_for_image_name(&image.name);
             if path.is_file() {
                 ImageKeypoints::read(&path)
             } else {

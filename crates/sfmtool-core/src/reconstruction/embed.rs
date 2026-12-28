@@ -162,11 +162,11 @@ impl SfmrReconstruction {
         progress_note!(reading, "{n_images} images");
         let mut positions_per_image: Vec<Vec<[f32; 2]>> = Vec::with_capacity(n_images);
         let mut image_file_hashes: Vec<[u8; 16]> = Vec::with_capacity(n_images);
-        for i in 0..n_images {
+        for (i, image) in self.image_set.images.iter().enumerate() {
             // Between the images rather than inside one file's read: a `.sift`
             // read is one call, so this is where a cancel can land.
             reading.check_cancel()?;
-            let path = self.sift_path_for_image(i);
+            let path = self.sift_path_for_image_name(&image.name);
             let (_, meta, content_hash) = read_sift_metadata(&path)
                 .map_err(|e| ReconstructionError::sift_read(path.clone(), e))?;
             self.check_sift_content(i, &content_hash)?;
@@ -218,7 +218,7 @@ impl SfmrReconstruction {
                     let fidx = feature_indexes[j] as usize;
                     let pos = positions_per_image[img].get(fidx).ok_or_else(|| {
                         ReconstructionError::sift_read(
-                            self.sift_path_for_image(img),
+                            self.sift_path_for_image_name(&self.image_set.images[img].name),
                             SiftError::InvalidFormat(format!(
                                 "observation {j} references feature {fidx} of image {img}, but \
                                  only {} features were read",
