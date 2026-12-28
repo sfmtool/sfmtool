@@ -72,7 +72,9 @@ same nested workspace, which `search_boundary_of` can tell.
 - **Problem:** The command writes the images first and the output's
   `.sfm-workspace.json` last. A search leaves the output out only because of
   that file, so after an interrupted run a search of the source workspace takes
-  the images written so far as photographs. Read from the code, not run.
+  the images written so far as photographs. Confirmed by running: a run
+  stopped at its fourth image left three, and a search of the source workspace
+  took 20 images for its 17 photographs.
 - **Proposed fix:** Write the `.sfm-workspace.json` before the first image, and
   check what else then treats the unfinished output as a workspace.
 - **Effort:** Small.
