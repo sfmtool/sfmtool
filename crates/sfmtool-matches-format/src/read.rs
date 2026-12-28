@@ -3,9 +3,11 @@
 
 //! `.matches` file reading.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use ndarray::{Array1, Array2, Array3, Array4};
+use zip::ZipArchive;
 
 use crate::cells::{
     cell_entry_errors, normalize_cell_statuses, read_member_cell_status_legend, MemberCellData,
@@ -18,18 +20,9 @@ use crate::validate::{
     image_name_count_errors, image_name_errors, section_count_errors,
 };
 use sfmtool_archive_io::{
-    check_read_version, read_json_entry, unsupported_version_message, DecodedEntries,
+    check_read_version, read_json_entry, unsupported_version_message, with_archive, DecodedEntries,
     VersionRefusal,
 };
-
-fn open_archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, MatchesError> {
-    let file = std::fs::File::open(path).map_err(|e| MatchesError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-    Ok(zip::ZipArchive::new(file)?)
-}
 
 /// Refuse a `metadata.version` this build does not read: one below
 /// [`MATCHES_OLDEST_READ_VERSION`] that a release wrote, with
@@ -96,8 +89,9 @@ pub(crate) fn parse_metadata(
 /// A file of a version this build does not read is refused, as
 /// [`read_matches`] refuses it.
 pub fn read_matches_metadata(path: &Path) -> Result<MatchesMetadata, MatchesError> {
-    let mut archive = open_archive(path)?;
-    parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)
+    with_archive(path, |archive| {
+        parse_metadata(read_json_entry(archive, entries::metadata())?, path)
+    })
 }
 
 /// The workspace directory a `.matches` file records, or `None` when none of
@@ -145,9 +139,16 @@ pub fn resolve_workspace_dir(matches_path: &Path, metadata: &MatchesMetadata) ->
 pub fn read_matches_image_names(
     path: &Path,
 ) -> Result<(MatchesMetadata, Vec<String>), MatchesError> {
-    let mut archive = open_archive(path)?;
-    let metadata = parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)?;
-    let image_names: Vec<String> = read_json_entry(&mut archive, entries::images_names())?;
+    with_archive(path, |archive| read_image_names(archive, path))
+}
+
+/// [`read_matches_image_names`] over the open archive of the file at `path`.
+fn read_image_names(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(MatchesMetadata, Vec<String>), MatchesError> {
+    let metadata = parse_metadata(read_json_entry(archive, entries::metadata())?, path)?;
+    let image_names: Vec<String> = read_json_entry(archive, entries::images_names())?;
     let mut errors = Vec::new();
     image_name_count_errors(
         image_names.len(),
@@ -195,12 +196,15 @@ pub fn read_matches_image_names(
 /// the format defines them. A file that breaks one is refused with the first
 /// finding as [`MatchesError::InvalidFormat`].
 pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
-    let mut archive = open_archive(path)?;
+    with_archive(path, |archive| read_all(archive, path))
+}
 
+/// [`read_matches`] over the open archive of the file at `path`.
+fn read_all(archive: &mut ZipArchive<File>, path: &Path) -> Result<MatchesData, MatchesError> {
     // Top-level metadata, read on its own so the rules below that need only
     // the metadata and the entry names are checked before any other entry is
     // decompressed.
-    let metadata = parse_metadata(read_json_entry(&mut archive, entries::metadata())?, path)?;
+    let metadata = parse_metadata(read_json_entry(archive, entries::metadata())?, path)?;
 
     if metadata.has_cluster_patches && !metadata.has_clusters {
         return Err(MatchesError::InvalidFormat(
@@ -227,7 +231,7 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
         .collect::<Result<Vec<String>, _>>()?;
     let inlier_count = if metadata.has_two_view_geometries {
         let tvg_metadata: TvgMetadata =
-            read_json_entry(&mut archive, entries::two_view_geometries_metadata())?;
+            read_json_entry(archive, entries::two_view_geometries_metadata())?;
         Some(u64::from(tvg_metadata.inlier_count))
     } else {
         None
@@ -244,7 +248,7 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
         (metadata.has_cluster_patches, metadata.cluster_member_count)
     {
         let cp_meta: serde_json::Value =
-            read_json_entry(&mut archive, entries::cluster_patches_metadata())?;
+            read_json_entry(archive, entries::cluster_patches_metadata())?;
         first_error(cell_entry_errors(
             names.iter().map(String::as_str),
             member_count as usize,
@@ -257,7 +261,7 @@ pub fn read_matches(path: &Path) -> Result<MatchesData, MatchesError> {
     // below then look up the entries this file's metadata says exist. An
     // unknown entry, one whose stem the version does not define, is read as
     // if absent, so it is not decompressed.
-    let decoded = DecodedEntries::read_where(&mut archive, entries::is_defined)?;
+    let decoded = DecodedEntries::read_where(archive, entries::is_defined)?;
     let content_hash: MatchesContentHash = decoded.json_entry(entries::content_hash())?;
 
     let image_count = metadata.image_count as usize;

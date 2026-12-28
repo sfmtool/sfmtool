@@ -24,6 +24,7 @@
 //! order above is therefore also the reported order.
 
 use std::borrow::Cow;
+use std::fs::File;
 use std::io::Seek;
 use std::path::Path;
 
@@ -41,7 +42,7 @@ use crate::validate::{
     config_type_errors, entry_name_errors, image_dims_errors, image_name_count_errors,
     image_name_errors, inlier_errors, pair_errors, section_count_errors, ClusterSlices,
 };
-use sfmtool_archive_io::{format_hash, raw_to_f32, raw_to_u32, read_zst_entry};
+use sfmtool_archive_io::{format_hash, raw_to_f32, raw_to_u32, read_zst_entry, with_archive};
 
 /// Check the backbone rule and metadata flag / summary-count / zip-entry
 /// consistency, and that the archive holds no entry of a section its metadata
@@ -138,17 +139,19 @@ fn structure_errors(
 /// entry it must read that is missing or does not decode; a `metadata.json`
 /// the readers refuse is reported in the list.
 pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> {
-    let file = std::fs::File::open(path).map_err(|e| MatchesError::IoPath {
-        operation: "Failed to open file",
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-    let mut archive = zip::ZipArchive::new(file)?;
+    with_archive(path, |archive| verify_archive(archive, path))
+}
+
+/// [`verify_matches`] over the open archive of the file at `path`.
+fn verify_archive(
+    archive: &mut ZipArchive<File>,
+    path: &Path,
+) -> Result<(bool, Vec<String>), MatchesError> {
     let mut errors = Vec::new();
 
     // Read metadata before anything else so a version the readers refuse stops
     // without producing misleading diagnostics.
-    let metadata_raw = read_zst_entry(&mut archive, entries::metadata())?;
+    let metadata_raw = read_zst_entry(archive, entries::metadata())?;
     let metadata = match crate::read::parse_metadata(serde_json::from_slice(&metadata_raw)?, path) {
         Ok(metadata) => metadata,
         Err(e @ (MatchesError::VersionNoLongerRead { .. } | MatchesError::InvalidFormat(_))) => {
@@ -158,7 +161,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
     };
 
     // Read stored hashes
-    let content_hash_bytes = read_zst_entry(&mut archive, entries::content_hash())?;
+    let content_hash_bytes = read_zst_entry(archive, entries::content_hash())?;
     let stored: MatchesContentHash = serde_json::from_slice(&content_hash_bytes)?;
 
     // Backbone / flag / entry consistency. A file that fails these is
@@ -178,7 +181,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
             .any(|n| n == entries::two_view_geometries_metadata())
     {
         serde_json::from_slice::<serde_json::Value>(&read_zst_entry(
-            &mut archive,
+            archive,
             entries::two_view_geometries_metadata(),
         )?)
         .ok()
@@ -197,7 +200,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
     // hash would take in an entry the writer did not hash, or miss one.
     if metadata.has_cluster_patches {
         let cp_meta: serde_json::Value = serde_json::from_slice(&read_zst_entry(
-            &mut archive,
+            archive,
             entries::cluster_patches_metadata(),
         )?)?;
         let cell_errors = cell_entry_errors(
@@ -230,14 +233,14 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
 
     // === Images ===
     let (images_hash, feature_counts_raw) =
-        verify_images_section(&mut archive, &metadata, &stored, &mut errors)?;
+        verify_images_section(archive, &metadata, &stored, &mut errors)?;
     section_digests.push(images_hash);
 
     // === The correspondence backbone, and what it carries ===
     let mut pairs = None;
     if !metadata.has_clusters {
         let (pairs_hash, pairs_raw) = verify_image_pairs_section(
-            &mut archive,
+            archive,
             &metadata,
             &feature_counts_raw,
             &stored,
@@ -247,7 +250,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
         pairs = pairs_raw;
     } else {
         let (clusters_hash, backbone) = verify_clusters_section(
-            &mut archive,
+            archive,
             &metadata,
             &feature_counts_raw,
             &stored,
@@ -256,8 +259,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
         section_digests.push(clusters_hash);
 
         if metadata.has_cluster_patches {
-            let cp_hash =
-                verify_cluster_patches_section(&mut archive, &backbone, &stored, &mut errors)?;
+            let cp_hash = verify_cluster_patches_section(archive, &backbone, &stored, &mut errors)?;
             section_digests.push(cp_hash);
         }
     }
@@ -265,7 +267,7 @@ pub fn verify_matches(path: &Path) -> Result<(bool, Vec<String>), MatchesError> 
     // === Two-view geometries (optional) ===
     if metadata.has_two_view_geometries {
         let tvg_hash = verify_two_view_geometries_section(
-            &mut archive,
+            archive,
             &metadata,
             pairs.as_ref(),
             &stored,

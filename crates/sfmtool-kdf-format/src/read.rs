@@ -3,11 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
-use sfmtool_archive_io::{check_read_version, format_hash, parse_hash};
+use sfmtool_archive_io::{check_read_version, format_hash, parse_hash, with_archive, with_file};
 use sfmtool_progress::Progress;
 use xxhash_rust::xxh3::{xxh3_128, Xxh3};
 use zip::ZipArchive;
@@ -341,7 +341,7 @@ pub fn read_kdf_workspace(path: &Path) -> Result<Option<KdfWorkspaceMetadata>, K
 /// define.
 pub fn read_kdf_version(path: &Path) -> Result<u32, KdfError> {
     let metadata = read_metadata_only(path)?;
-    match stored_scalar_type(&metadata)? {
+    match stored_scalar_type(&metadata).map_err(|e| e.in_file(path))? {
         StoredScalar::U8 => drop(KdfFile::<u8>::open(path, KdfOpenOptions::default())?),
         StoredScalar::F32 => drop(KdfFile::<f32>::open(path, KdfOpenOptions::default())?),
     }
@@ -359,16 +359,16 @@ pub(crate) enum StoredScalar {
 /// The parsed `metadata.json.zst` of the `.kdf` at `path`, read under the
 /// default metadata limit, without opening the rest of the file.
 pub(crate) fn read_metadata_only(path: &Path) -> Result<Metadata, KdfError> {
-    let file = std::fs::File::open(path)?;
-    let mut archive = ZipArchive::new(file)?;
-    let mut entries = HashMap::new();
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        entries.insert(entry.name()?.into_owned(), entry.compressed_size());
-    }
-    let limit = KdfOpenOptions::default().max_metadata_bytes;
-    let raw = read_bounded_json_raw(&mut archive, &entries, "metadata.json.zst", limit)?;
-    parse_metadata(&raw)
+    with_archive(path, |archive| {
+        let mut entries = HashMap::new();
+        for i in 0..archive.len() {
+            let entry = archive.by_index(i)?;
+            entries.insert(entry.name()?.into_owned(), entry.compressed_size());
+        }
+        let limit = KdfOpenOptions::default().max_metadata_bytes;
+        let raw = read_bounded_json_raw(archive, &entries, "metadata.json.zst", limit)?;
+        parse_metadata(&raw)
+    })
 }
 
 /// The scalar type `metadata` names, or `InvalidFormat` for one the format
@@ -384,7 +384,10 @@ pub(crate) fn stored_scalar_type(metadata: &Metadata) -> Result<StoredScalar, Kd
 }
 
 /// An open immutable `.kdf` snapshot with lazy, integrity-checked payload access.
+///
+/// An error of a read names the file, as [`KdfFile::open`]'s do.
 pub struct KdfFile<S: KdfScalar> {
+    path: PathBuf,
     archive: Mutex<ZipArchive<std::fs::File>>,
     entries: HashMap<String, u64>,
     metadata: Metadata,
@@ -422,7 +425,15 @@ impl<S: KdfScalar> KdfFile<S> {
                 "all byte limits must be positive".into(),
             ));
         }
-        let file = std::fs::File::open(path)?;
+        with_file(path, |file| Self::open_checked(file, path, options))
+    }
+
+    /// [`Self::open`] over the open `file` at `path`, with `options` checked.
+    fn open_checked(
+        file: std::fs::File,
+        path: &Path,
+        options: KdfOpenOptions,
+    ) -> Result<Self, KdfError> {
         let mut archive = ZipArchive::new(file.try_clone()?)?;
         // `zip` indexes central-directory records by name and silently keeps
         // only one record when a malformed archive repeats a filename. Its
@@ -602,6 +613,7 @@ impl<S: KdfScalar> KdfFile<S> {
             largest_item,
         );
         Ok(Self {
+            path: path.to_path_buf(),
             archive: Mutex::new(archive),
             entries,
             metadata,
@@ -776,6 +788,7 @@ impl<S: KdfScalar> KdfFile<S> {
 
     /// Borrow one decoded tree chunk for an operation. The callback must not
     /// request another cache entry: admission can wait for this pin to drop.
+    /// Its error is one of reading the file, and is returned naming it.
     pub fn with_tree_chunk<R>(
         &self,
         tree: u32,
@@ -786,7 +799,7 @@ impl<S: KdfScalar> KdfFile<S> {
         let Cached::Tree(chunk) = &*pin else {
             unreachable!()
         };
-        visit(chunk)
+        visit(chunk).map_err(|e| e.in_file(&self.path))
     }
 
     /// Visit vectors in the supplied order, borrowing consecutive rows
@@ -840,7 +853,8 @@ impl<S: KdfScalar> KdfFile<S> {
         if chunk.logical_node_ids[address.local as usize] != address.logical {
             return Err(KdfError::InvalidFormat(
                 "child logical ID does not match addressed node".into(),
-            ));
+            )
+            .in_file(&self.path));
         }
         Ok(node)
     }
@@ -862,7 +876,8 @@ impl<S: KdfScalar> KdfFile<S> {
             return Err(KdfError::ResourceLimit(format!(
                 "leaf has {len} features; max_leaf_features={}",
                 self.max_leaf_features
-            )));
+            ))
+            .in_file(&self.path));
         }
         let range = start as usize..(start + len) as usize;
         Ok(DecodedLeaf {
@@ -1026,6 +1041,12 @@ impl<S: KdfScalar> KdfFile<S> {
     /// descriptor and geometry block and every tree chunk. A cancel stops the
     /// pass before its next block, with [`KdfError::Cancelled`].
     pub fn verify_content(&self, progress: &Progress<'_>) -> Result<(), KdfError> {
+        self.check_digests(progress)
+            .map_err(|e| e.in_file(&self.path))
+    }
+
+    /// [`Self::verify_content`], whose errors do not name the file.
+    fn check_digests(&self, progress: &Progress<'_>) -> Result<(), KdfError> {
         let has_sources = self.metadata.feature_source == "sift_files";
         let corpus_blocks = self
             .len()
@@ -1160,6 +1181,19 @@ impl<S: KdfScalar> KdfFile<S> {
         Ok(out)
     }
 
+    /// The cache's entry for `key`, decoded by `load` when the cache does not
+    /// hold it. An error of either names the file.
+    fn cached(
+        &self,
+        key: CacheKey,
+        decoded_bytes: usize,
+        load: impl FnOnce() -> Result<(Cached<S>, u64), KdfError>,
+    ) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
+        self.cache
+            .get_or_load(key, decoded_bytes, load)
+            .map_err(|e| e.in_file(&self.path))
+    }
+
     fn tree_chunk(&self, tree: u32, chunk: u32) -> Result<crate::cache::CachePin<'_, S>, KdfError> {
         let meta = self
             .metadata
@@ -1168,7 +1202,7 @@ impl<S: KdfScalar> KdfFile<S> {
             .and_then(|t| t.chunks.get(chunk as usize))
             .ok_or_else(|| KdfError::InvalidQuery("tree chunk address out of range".into()))?;
         // Opening the file checked that the size fits a `usize`.
-        self.cache.get_or_load(
+        self.cached(
             CacheKey::Tree(tree, chunk),
             meta.decoded_bytes as usize,
             || self.load_tree_chunk(tree, chunk, meta),
@@ -1263,18 +1297,17 @@ impl<S: KdfScalar> KdfFile<S> {
         let start = block as usize * q;
         let r = q.min(self.len() - start);
         let declared = r * self.dim() * std::mem::size_of::<S>();
-        self.cache
-            .get_or_load(CacheKey::Descriptor(block), declared, || {
-                let (raw, compressed) =
-                    self.read_corpus_frame(&self.corpus, "descriptor", block, declared)?;
-                let values: Vec<S> = bytes_to_pod(&raw);
-                if values.iter().any(|&x| !x.is_finite()) {
-                    return Err(KdfError::InvalidFormat(
-                        "descriptor block contains non-finite vector".into(),
-                    ));
-                }
-                Ok((Cached::Descriptor(values), compressed))
-            })
+        self.cached(CacheKey::Descriptor(block), declared, || {
+            let (raw, compressed) =
+                self.read_corpus_frame(&self.corpus, "descriptor", block, declared)?;
+            let values: Vec<S> = bytes_to_pod(&raw);
+            if values.iter().any(|&x| !x.is_finite()) {
+                return Err(KdfError::InvalidFormat(
+                    "descriptor block contains non-finite vector".into(),
+                ));
+            }
+            Ok((Cached::Descriptor(values), compressed))
+        })
     }
 
     fn geometry_block(
@@ -1290,18 +1323,16 @@ impl<S: KdfScalar> KdfFile<S> {
         let start = block as usize * q;
         let rows = q.min(self.len() - start);
         let declared = rows * std::mem::size_of::<FeatureGeometry>();
-        self.cache
-            .get_or_load(CacheKey::Geometry(block), declared, || {
-                let (raw, compressed) =
-                    self.read_corpus_frame(corpus, "geometry", block, declared)?;
-                let values: Vec<FeatureGeometry> = bytes_to_pod(&raw);
-                if values.iter().flatten().flatten().any(|v| !v.is_finite()) {
-                    return Err(KdfError::InvalidFormat(
-                        "geometry block contains non-finite value".into(),
-                    ));
-                }
-                Ok((Cached::Geometry(values), compressed))
-            })
+        self.cached(CacheKey::Geometry(block), declared, || {
+            let (raw, compressed) = self.read_corpus_frame(corpus, "geometry", block, declared)?;
+            let values: Vec<FeatureGeometry> = bytes_to_pod(&raw);
+            if values.iter().flatten().flatten().any(|v| !v.is_finite()) {
+                return Err(KdfError::InvalidFormat(
+                    "geometry block contains non-finite value".into(),
+                ));
+            }
+            Ok((Cached::Geometry(values), compressed))
+        })
     }
 
     /// The origins of `block`, which the caller has checked is in the file.
@@ -1310,46 +1341,45 @@ impl<S: KdfScalar> KdfFile<S> {
         let start = block as usize * q;
         let r = q.min(self.len() - start);
         let declared = r * 8;
-        self.cache
-            .get_or_load(CacheKey::Origin(block), declared, || {
-                let a_name = format!("origins/{block}/image_indexes.{r}.uint32.zst");
-                let f_name = format!("origins/{block}/image_feature_indexes.{r}.uint32.zst");
-                let mut archive = self.archive.lock().unwrap();
-                let (a_raw, a) = read_exact_counted(
-                    &mut archive,
-                    &self.entries,
-                    &a_name,
-                    r * 4,
-                    self.max_compressed_bytes,
-                )?;
-                let (f_raw, f) = read_exact_counted(
-                    &mut archive,
-                    &self.entries,
-                    &f_name,
-                    r * 4,
-                    self.max_compressed_bytes,
-                )?;
-                drop(archive);
-                let images: Vec<u32> = bytes_to_pod(&a_raw);
-                let features: Vec<u32> = bytes_to_pod(&f_raw);
-                let origins: Vec<FeatureOrigin> = images
-                    .into_iter()
-                    .zip(features)
-                    .map(|(image_index, image_feature_index)| FeatureOrigin {
-                        image_index,
-                        image_feature_index,
-                    })
-                    .collect();
-                if origins
-                    .iter()
-                    .any(|o| o.image_index as usize >= self.image_count.expect("validated"))
-                {
-                    return Err(KdfError::InvalidFormat(
-                        "origin image index out of range".into(),
-                    ));
-                }
-                Ok((Cached::Origin(origins), a + f))
-            })
+        self.cached(CacheKey::Origin(block), declared, || {
+            let a_name = format!("origins/{block}/image_indexes.{r}.uint32.zst");
+            let f_name = format!("origins/{block}/image_feature_indexes.{r}.uint32.zst");
+            let mut archive = self.archive.lock().unwrap();
+            let (a_raw, a) = read_exact_counted(
+                &mut archive,
+                &self.entries,
+                &a_name,
+                r * 4,
+                self.max_compressed_bytes,
+            )?;
+            let (f_raw, f) = read_exact_counted(
+                &mut archive,
+                &self.entries,
+                &f_name,
+                r * 4,
+                self.max_compressed_bytes,
+            )?;
+            drop(archive);
+            let images: Vec<u32> = bytes_to_pod(&a_raw);
+            let features: Vec<u32> = bytes_to_pod(&f_raw);
+            let origins: Vec<FeatureOrigin> = images
+                .into_iter()
+                .zip(features)
+                .map(|(image_index, image_feature_index)| FeatureOrigin {
+                    image_index,
+                    image_feature_index,
+                })
+                .collect();
+            if origins
+                .iter()
+                .any(|o| o.image_index as usize >= self.image_count.expect("validated"))
+            {
+                return Err(KdfError::InvalidFormat(
+                    "origin image index out of range".into(),
+                ));
+            }
+            Ok((Cached::Origin(origins), a + f))
+        })
     }
 }
 

@@ -1061,7 +1061,8 @@ folder of them is better told what it opens than shown the reader's ZIP error:
 
 Each refusal starts "Failed to load {path}: ". A file named `.sfmr`, and a ZIP
 archive under another name, go to the reader, so a damaged reconstruction file
-is refused with the reader's own error once the task runs.
+is refused with the reader's own error, which names the file, once the task runs:
+"Failed to read '{path}': {what is wrong}".
 
 **An open locks no node.** The node it makes does not exist until it finishes,
 so `BackgroundTask::node` is `None` for it and every loaded node stays editable

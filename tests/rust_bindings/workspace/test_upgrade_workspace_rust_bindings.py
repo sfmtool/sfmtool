@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -75,6 +76,25 @@ def test_dry_run_reports_each_file_of_the_tree_and_writes_nothing(tmp_path):
     assert report["linked_directories"] == []
     assert report["notes"] == []
     assert report["nothing_to_do"] is True
+
+
+def test_the_reason_a_damaged_file_is_left_does_not_repeat_its_path(tmp_path):
+    _write_workspace(tmp_path)
+    for name in ("a.sfmr", "b.matches", "c.camrig", "d.kdf"):
+        (tmp_path / name).write_bytes(b"not an archive")
+    report = upgrade_workspace(tmp_path, dry_run=True)
+    assert [Path(file["path"]).name for file in report["files"]] == [
+        "a.sfmr",
+        "b.matches",
+        "c.camrig",
+        "d.kdf",
+    ]
+    # One reason, so `sfm ws upgrade` prints the four files as one group.
+    (reason,) = {file["reason"] for file in report["files"]}
+    assert reason.startswith(
+        "the current reader refuses it, so it is left as it is: ZIP error: "
+    )
+    assert str(tmp_path) not in reason
 
 
 def test_run_reports_each_file_and_counts_its_progress(tmp_path):

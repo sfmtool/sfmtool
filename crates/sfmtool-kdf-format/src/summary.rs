@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use sfmtool_archive_io::with_file;
 use zip::ZipArchive;
 
 use crate::read::{decode_json_entry, parse_metadata_of_a_read_version};
@@ -205,7 +206,8 @@ fn add_bytes(total: u64, bytes: u64) -> Result<u64, KdfError> {
 /// limit [`crate::KdfOpenOptions`] applies at open.
 ///
 /// A file of a version this build does not read is refused with
-/// [`KdfError::InvalidFormat`] and the message [`crate::KdfFile::open`] gives,
+/// [`KdfError::InvalidFormat`], in the [`KdfError::InFile`] that names the
+/// file, and the message [`crate::KdfFile::open`] gives,
 /// checked before any other metadata field is parsed.
 ///
 /// # Example
@@ -220,7 +222,11 @@ fn add_bytes(total: u64, bytes: u64) -> Result<u64, KdfError> {
 /// # }
 /// ```
 pub fn kdf_summary(path: &Path, max_metadata_bytes: usize) -> Result<KdfSummary, KdfError> {
-    let file = std::fs::File::open(path)?;
+    with_file(path, |file| summarize(file, max_metadata_bytes))
+}
+
+/// [`kdf_summary`] of the open `file`.
+fn summarize(file: std::fs::File, max_metadata_bytes: usize) -> Result<KdfSummary, KdfError> {
     let file_bytes = file.metadata()?.len();
     let mut archive = ZipArchive::new(file)?;
 

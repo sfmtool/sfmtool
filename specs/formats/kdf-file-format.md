@@ -623,9 +623,9 @@ reading older versions, which the `.sfmr`, `.matches`, `.sift` and `.camrig`
 crates hold. `KdfFile::open`, `read_kdf_workspace`, `read_kdf_version`,
 `kdf_summary`, `upgrade_kdf` and `verify_kdf_counts` return the refusal of a
 version this build does not read ([Format versions](#format-versions)) as
-`KdfError::InvalidFormat`, which the Python bindings raise as `OSError`
-(opening a `LazyKdForest` too), and `verify_kdf` reports it as
-`(false, [message])`. Each reads `version` from the decoded JSON before the
+`KdfError::InvalidFormat`, in the `KdfError::InFile` that names the file, which
+the Python bindings raise as `OSError` (opening a `LazyKdForest` too), and
+`verify_kdf` reports it as `(false, [message])`. Each reads `version` from the decoded JSON before the
 typed parse of the metadata. The ZIP dependency indexes the central directory
 by filename, so `KdfFile::open` also counts the directory's raw file records
 and rejects a count greater than that index's; otherwise a duplicate name would
@@ -670,6 +670,16 @@ gives no length, and one that decodes to more bytes than its limit is a
 `ResourceLimit` error, from the summary as from an open. A frame that is too
 long and needs a window over 128 MiB is an `Io` error instead, since the decoder
 that tells the two apart does not accept it.
+
+Every error about the file names it once, from an open, a summary, a
+verification or a later read of a block or a chunk through an open `KdfFile` or
+`LazyKdForest`. A failed filesystem call is `KdfError::IoPath`, and any other
+error about the file, a `ResourceLimit` it exceeds included, is the `source` of a
+`KdfError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+`InvalidQuery` and `InvalidOptions`, which are about the caller's arguments, do
+not name it. In `verify_sift_sources`, `MissingSource` and an error of reading a
+`.sift` file name what is missing or damaged there, not the `.kdf`.
 
 The block, chunk, node and vector accessors of `KdfFile` return `InvalidQuery`
 for a feature ID, a block, a tree chunk or a node the file does not have, and for

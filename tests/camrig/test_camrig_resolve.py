@@ -400,7 +400,8 @@ def test_resolve_camrig_refuses_a_camera_the_reader_refuses(tmp_path: Path):
     with pytest.raises(CamrigSolveError) as excinfo:
         resolve_camrig_for_solve(imgs, tmp_path, None)
     message = str(excinfo.value)
-    assert message.startswith(f"could not read {camrig_file}: ")
+    assert message.startswith(f"Failed to read '{camrig_file}': ")
+    assert message.count(str(camrig_file)) == 1
     assert message.endswith(
         "camera 0: invalid parameter 'focal_length_y' for camera model 'PINHOLE': "
         "-97 is not positive and finite"

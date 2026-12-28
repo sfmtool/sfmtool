@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use sfmtool_archive_io::{format_hash, read_zst_entry};
+use sfmtool_archive_io::{format_hash, read_zst_entry, with_archive};
 use sfmtool_progress::Progress;
 
-use crate::read::{with_archive, EntryCount};
+use crate::read::EntryCount;
 use crate::types::*;
 
 /// Verify integrity of a `.sift` file using content hashes.

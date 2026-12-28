@@ -90,12 +90,19 @@ pub(super) fn is_file_system_error(error: &(dyn std::error::Error + 'static)) ->
 /// The outcome of a file whose read failed with `error`: a file the file
 /// system will not give up fails; one whose content the current reader
 /// refuses is left as it is.
+///
+/// The report gives each file's path beside its reason and groups the files
+/// that share one, so a reader's error that adds the path to another error is
+/// given as that other error, its source.
 pub(super) fn read_failure<E: std::error::Error + 'static>(error: E) -> UpgradeOutcome {
+    let reason = error
+        .source()
+        .map_or_else(|| error.to_string(), ToString::to_string);
     if is_file_system_error(&error) {
-        UpgradeOutcome::Failed(format!("it cannot be read: {error}"))
+        UpgradeOutcome::Failed(format!("it cannot be read: {reason}"))
     } else {
         UpgradeOutcome::NotConverted(format!(
-            "the current reader refuses it, so it is left as it is: {error}"
+            "the current reader refuses it, so it is left as it is: {reason}"
         ))
     }
 }

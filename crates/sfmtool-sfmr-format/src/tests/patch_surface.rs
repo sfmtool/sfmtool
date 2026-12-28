@@ -10,6 +10,7 @@ use std::path::Path;
 use ndarray::{Array1, Array2, Array3, Array4};
 use sfmtool_archive_io::format_hash;
 
+use super::problem_in;
 use super::{
     archive_names, decompressed_entries, make_test_data, read_points3d_metadata, relabel_version,
     rewrite_as_version_before_patch_surface, rewrite_entries, rewrite_points3d_metadata,
@@ -489,7 +490,7 @@ fn version_16_and_17_files_read_without_the_patch_surface() {
 /// Assert that `read_sfmr` refuses `path` with a message holding `expected`,
 /// and that `verify_sfmr` reports one that does.
 fn assert_refused(path: &Path, expected: &str) {
-    match read_sfmr(path).err() {
+    match read_sfmr(path).map_err(|e| problem_in(e, path)).err() {
         Some(SfmrError::InvalidFormat(m)) => assert!(m.contains(expected), "{m}"),
         other => panic!("expected InvalidFormat with {expected:?}, got {other:?}"),
     }
@@ -552,7 +553,7 @@ fn a_version_16_or_17_file_with_a_patch_surface_key_or_entry_is_refused() {
         );
         assert_refused(&with_entries, &expected);
         for (reader, error) in super::every_reader_error(&with_entries) {
-            match error {
+            match error.map(|e| problem_in(e, &with_entries)) {
                 Some(SfmrError::InvalidFormat(m)) => {
                     assert!(m.contains(&expected), "{reader}: {m}")
                 }
@@ -577,7 +578,7 @@ fn a_version_16_or_17_file_with_a_patch_surface_key_or_entry_is_refused() {
         );
         assert_refused(&status_only, &expected);
         for (reader, error) in super::every_reader_error(&status_only) {
-            match error {
+            match error.map(|e| problem_in(e, &status_only)) {
                 Some(SfmrError::InvalidFormat(m)) => {
                     assert!(m.contains(&expected), "{reader}: {m}")
                 }

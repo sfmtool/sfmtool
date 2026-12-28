@@ -61,7 +61,14 @@ pub(crate) fn write_to_py_err(err: KdfError) -> PyErr {
 
 fn kdf_err_to_py(err: &KdfError, direction: Direction) -> PyErr {
     let message = err.to_string();
+    kdf_message_to_py(err, message, direction)
+}
+
+/// The exception for `err`, with `message` as its text.
+fn kdf_message_to_py(err: KdfError, message: String, direction: Direction) -> PyErr {
     let fault = match err {
+        // The class is that of what is wrong with the file; `message` names it.
+        KdfError::InFile { source, .. } => return kdf_message_to_py(*source, message, direction),
         KdfError::Cancelled(_) => {
             return pyo3::exceptions::PyInterruptedError::new_err(message);
         }
@@ -73,6 +80,7 @@ fn kdf_err_to_py(err: &KdfError, direction: Direction) -> PyErr {
         }
         KdfError::ResourceLimit(_) => return pyo3::exceptions::PyMemoryError::new_err(message),
         KdfError::Io(e) => FormatFault::Io(e.kind()),
+        KdfError::IoPath { source, .. } => FormatFault::Io(source.kind()),
         KdfError::Zip(_) | KdfError::Json(_) => FormatFault::Container,
         KdfError::InvalidFormat(_) | KdfError::ShapeMismatch(_) | KdfError::Integrity(_) => {
             FormatFault::Content

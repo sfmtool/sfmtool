@@ -75,10 +75,9 @@ change.
 
 > _Status (2026-12-27): **Done** — `checked_sift_path_from_recon` of
 > `src/sfmtool/sift/file.py` compares the hash for `sfm epipolar`, in every
-> mode, `sfm flow --reconstruction` and `sfm sift --draw --filter-sfm`. The
-> other commands that do not check it are a finding of
-> [2026-12-27-findings-fix-1226-18-sift-files-checked.md](2026-12-27-findings-fix-1226-18-sift-files-checked.md),
-> branch `fix-1226-18-sift-files-checked`._
+> mode, `sfm flow --reconstruction` and `sfm sift --draw --filter-sfm`, branch
+> `fix-1226-18-sift-files-checked`. The other commands that read the file by
+> feature index check it on branch `fix-1226-19-sift-content-checked`._
 
 **A damaged `.sift` file gives an error that does not name the file**
 

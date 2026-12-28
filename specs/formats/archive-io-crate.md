@@ -17,6 +17,8 @@ The primitives live in
 [sfmtool-archive-io/src/lib.rs](../../crates/sfmtool-archive-io/src/lib.rs),
 the workspace lookup in
 [sfmtool-archive-io/src/workspace.rs](../../crates/sfmtool-archive-io/src/workspace.rs),
+the opening of a file so that its errors name it in
+[sfmtool-archive-io/src/archive_file.rs](../../crates/sfmtool-archive-io/src/archive_file.rs),
 the image-name rule in
 [sfmtool-archive-io/src/image_name.rs](../../crates/sfmtool-archive-io/src/image_name.rs),
 the version check in
@@ -309,6 +311,40 @@ writes. Both borrow an array in standard layout, which is every array a reader
 builds and nearly every one a caller does, and copy only the others, so a
 standard-layout write costs nothing extra. They are here because the `.sift`,
 `.sfmr`, `.matches` and `.camrig` writers all need them.
+
+### Naming the file in an error
+
+A reader or verifier that takes a path opens the file with one of two
+functions, so that an error of opening it, or of the read, names the file:
+
+```rust
+/// Open the ZIP archive at `path` and run `read` on it.
+pub fn with_archive<T, E: ArchiveFileError>(
+    path: &Path, read: impl FnOnce(&mut ZipArchive<File>) -> Result<T, E>) -> Result<T, E>;
+/// The same for a reader that needs the file itself.
+pub fn with_file<T, E: ArchiveFileError>(
+    path: &Path, read: impl FnOnce(File) -> Result<T, E>) -> Result<T, E>;
+
+pub trait ArchiveFileError: From<ArchiveIoError> {
+    fn from_file_io(operation: &'static str, path: &Path, source: std::io::Error) -> Self;
+    fn in_file(self, path: &Path) -> Self;
+}
+```
+
+`impl_archive_file_error!(MyError, kept: VersionNoLongerRead, kept: Cancelled)`
+implements the trait for a format crate's error enum, and gives the enum
+`in_file` as a method of its own. `in_file` turns an `Io` into `IoPath`, whose
+message is `Failed to read file 'PATH': …`, and puts any other variant inside
+`InFile`, whose message is `Failed to read 'PATH': …`. It returns `IoPath`,
+`InFile` and each variant given as `kept:` as they are: one whose message names
+its file already, or one that is not about the file, such as a cancel. So the
+message names the file once however many callers pass the error on through
+`in_file`, and a caller prints a reader's error without adding the path.
+
+`.kdf` opens a `KdfFile` that reads its blocks later, so the handle keeps the
+path and names the file in the errors of those reads itself. A verifier's list
+of reasons does not name the file, except for a version no longer read, since
+it is an answer about the path the caller gave.
 
 ### Versions a reader reads
 
@@ -712,6 +748,12 @@ another belongs escapes it; `archive_entry_names_pin_call_sites` pins the
 entry listing of archives the writer produces to catch that.
 
 ## Testing
+
+[archive_file/tests.rs](../../crates/sfmtool-archive-io/src/archive_file/tests.rs)
+checks what `in_file` makes of each kind of error, that it changes no error that
+names a file already, and that a missing file and one that is not an archive are
+named. Each format crate's tests damage a file in several ways and check that
+each of its readers names it once.
 
 [sfmtool-archive-io/src/tests.rs](../../crates/sfmtool-archive-io/src/tests.rs)
 covers the primitives in isolation: JSON and binary round trips (including the

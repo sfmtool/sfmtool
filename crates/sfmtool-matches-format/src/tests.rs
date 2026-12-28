@@ -17,6 +17,18 @@ mod validation;
 mod verify_rules;
 mod workspace;
 
+/// What `err`, an error of reading the file at `path`, says is wrong with it,
+/// checking that it names the file.
+fn problem_in(err: MatchesError, path: &std::path::Path) -> MatchesError {
+    match err {
+        MatchesError::InFile {
+            path: named,
+            source,
+        } if named == path => *source,
+        other => panic!("{other:?} does not name {}", path.display()),
+    }
+}
+
 /// Create minimal valid MatchesData without TVGs for testing.
 fn make_test_data() -> MatchesData {
     // 3 images, 2 pairs, 5 total matches
@@ -2027,7 +2039,7 @@ fn a_version_above_the_current_one_or_zero_is_refused_as_unsupported() {
             "unsupported .matches format version {version} (this build reads versions 10 to 10)"
         );
         for (reader, error) in every_reader_error(&dst) {
-            match error {
+            match error.map(|e| problem_in(e, &dst)) {
                 Some(MatchesError::InvalidFormat(m)) => assert_eq!(m, expected, "{reader}"),
                 other => panic!("{reader} gave {other:?}"),
             }
@@ -2074,7 +2086,7 @@ fn a_current_file_without_a_backbone_flag_is_refused() {
         });
         let expected = format!("metadata.json.zst has no {key}");
         for (reader, error) in every_reader_error(&dst) {
-            match error {
+            match error.map(|e| problem_in(e, &dst)) {
                 Some(MatchesError::InvalidFormat(m)) => assert_eq!(m, expected, "{reader}"),
                 other => panic!("{reader} gave {other:?}"),
             }

@@ -129,7 +129,7 @@ impl SfmrReconstruction {
     ///
     /// A file of a version the reader no longer reads is refused with
     /// [`SfmrError::VersionNoLongerRead`], whose message names the release to
-    /// upgrade it with.
+    /// upgrade it with. Every error names the file.
     ///
     /// `progress` is where this call names the stages an open divides into:
     /// `read`, the archive entries and the decompression
@@ -170,7 +170,7 @@ impl SfmrReconstruction {
         };
         let mut recon = {
             let mut phase = progress.phase("derive");
-            let recon = Self::from_sfmr_data(data)?;
+            let recon = Self::from_sfmr_data(data).map_err(|e| e.in_file(path))?;
             progress_note!(phase, "{} observations", recon.point_set.tracks.len());
             recon
         };

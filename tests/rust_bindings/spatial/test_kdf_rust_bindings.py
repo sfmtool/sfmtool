@@ -456,7 +456,7 @@ def test_a_newer_version_is_refused_for_its_version_whatever_its_fields(tmp_path
     assert verify_kdf(str(newer_path)) == (False, [message])
     with pytest.raises(OSError) as raised:
         read_kdf_metadata(str(newer_path))
-    assert str(raised.value) == message
+    assert str(raised.value) == f"Failed to read '{newer_path}': {message}"
 
 
 def _edit_metadata(source, target, edit):
@@ -503,7 +503,7 @@ def test_a_generic_file_with_an_origin_block_size_is_refused(tmp_path):
     assert verify_kdf(str(bad)) == (False, [message])
     with pytest.raises(OSError) as raised:
         LazyKdForest(str(bad))
-    assert str(raised.value) == message
+    assert str(raised.value) == f"Failed to read '{bad}': {message}"
 
 
 def test_more_declared_origin_blocks_than_the_archive_has_are_refused(tmp_path):

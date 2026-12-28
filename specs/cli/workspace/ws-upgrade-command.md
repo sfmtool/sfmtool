@@ -165,7 +165,9 @@ These files are listed in the report with the reason, and left unchanged:
 - any other `.sfmr`, `.matches`, `.camrig` or `.kdf` file the current reader
   refuses, such as a `.sfmr` below the current version whose camera has a
   parameter its model does not define, a `.kdf` index of a version no release
-  wrote, whose reason says to rebuild it, or a file that is not an archive.
+  wrote, whose reason says to rebuild it, or a file that is not an archive. The
+  report gives the file's path beside the reason, so the reason is the reader's
+  message without the path, and files that share one are grouped.
 
 A file the file system will not give up, or a version 16 `sift_files` file
 whose `.sift` files cannot supply its inline keypoints, is not one of these:

@@ -193,7 +193,7 @@ fn verify_kdf_is_an_error_for_a_file_that_is_not_an_archive() {
     std::fs::write(&path, b"not a zip archive").unwrap();
 
     assert!(matches!(
-        super::verify_kdf(&path, &Progress::none()),
+        super::verify_kdf(&path, &Progress::none()).map_err(|e| crate::tests::problem_in(e, &path)),
         Err(KdfError::Zip(_))
     ));
 }
