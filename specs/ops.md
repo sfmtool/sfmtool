@@ -455,11 +455,11 @@ pub struct SiftIndexViewSourceOptions {
   `SlowToBuildClusterPatches`: slow where the run would first build the workspace's
   cluster patches or a file they are made from, and fast otherwise.
   `OpMeta::task_name` is the title in sentence case, which names a run in a list of
-  runs and inside a sentence; a test checks that it is the title in that case. What a run changes is not declared, because the roles of the output
-  ports say it, and the viewer reads the kind of a run's Action Log row and its
-  node lock off them ([The surfaces](#the-surfaces)). Whether a run is a *quiet*
-  one, which the viewer starts by itself, depends on who starts it and is no
-  fact of the op.
+  runs and inside a sentence; a test checks that it is the title in that case. What
+  a run changes is not declared, because the roles of the output ports say it, and
+  the viewer reads the kind of a run's Action Log row and its node lock off them
+  ([The surfaces](#the-surfaces)). Whether a run is a *quiet* one, which the viewer
+  starts by itself, depends on who starts it and is no fact of the op.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op

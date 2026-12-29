@@ -197,7 +197,8 @@ A description comes from one of two places
   Masked plane normal.
 - **A constant of `background::Operation`**, for every other operation in the table. The
   constant states the five facts itself, and `From` makes the description of them. The
-  start functions take either, so a constant is named only where its task is started.
+  start functions, and the check of whether a start is refused, take either, so a
+  constant is named only where its task is started or that is asked.
 
 Whether a task is quiet (§ "Quiet tasks") is in neither: it is quiet when it is started
 with `AppState::start_quiet_task`. The table's last column says which are.
