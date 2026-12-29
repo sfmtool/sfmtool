@@ -4012,8 +4012,9 @@ can carry the edges.
    - *A click on a tip.* It selects its vertex, and a double-click looks through
      its image, as on the mark. A right-click on a tip does not offer the
      removal, which is on the mark alone.
-   - *A tip released near its vertex.* Within the mark's 5 points it gives no
-     direction and changes nothing.
+   - *A tip released near its vertex.* Within the radius the mark is drawn at, 5
+     points or the selected vertex's 8, it gives no direction and changes
+     nothing.
    - *A drag's grab.* The mark goes to the pixel under the pointer, as a
      measurement's handle does, without keeping the distance from the pointer
      to the mark's centre. A drag does not select its vertex.

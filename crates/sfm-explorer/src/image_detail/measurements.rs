@@ -133,6 +133,10 @@ impl ImageDetail {
     /// the image shown, or moves that vertex there or turns its tangent toward
     /// the release; a click on the indicator centres the panel on the pixel it
     /// points to, at the current zoom.
+    ///
+    /// A press held when another image is selected is abandoned: by
+    /// [`measurement_marks::follow`] while the previous photograph is kept
+    /// (G13), and here where the new one is drawn at once.
     pub(super) fn update_measurement_press(
         &mut self,
         ui: &egui::Ui,
@@ -147,6 +151,10 @@ impl ImageDetail {
             return false;
         }
         let screen = self.measurement_screen(painter, at);
+        match self.measurement_press.as_mut() {
+            Some(held) => held.cancelled |= self.measurement_press_image != Some(at.image),
+            None => self.measurement_press_image = Some(at.image),
+        }
         let followed =
             measurement_marks::follow(&mut self.measurement_press, ui, interact, |pos| {
                 let (layer, edges) = (self.measurements.layer(), self.edges.layer());
@@ -266,7 +274,7 @@ impl ImageDetail {
         if let Some(press) = self
             .measurement_press
             .as_ref()
-            .filter(|p| p.moved && !p.click.toggles())
+            .filter(|p| p.moved && !p.cancelled && !p.click.toggles())
         {
             if let Target::Mark(id, side) = &press.target {
                 if measurement_marks::is_handle(self.measurements.layer(), &press.target) {

@@ -7,6 +7,10 @@ What the change that made an edge item's marks and arrow tips handles
 
 **An endpoint's mark follows the pointer after Escape abandons its drag.**
 
+> _Status (2026-12-29): **Done** — an abandoned press moves no mark as it is
+> drawn, whether Escape or another selected image abandoned it, branch
+> `annotation-edge-handles`._
+
 - Location: `ImageDetail::draw_measurements` in
   `crates/sfm-explorer/src/image_detail/measurements.rs`.
 - Problem: while a measurement item's endpoint handle is dragged, the mark is

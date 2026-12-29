@@ -866,7 +866,8 @@ pub(crate) struct Press {
     pub(crate) to: Pos2,
     /// Whether the pointer has travelled more than [`CLICK_TRAVEL`].
     pub(crate) moved: bool,
-    /// Escape abandoned it.
+    /// Escape abandoned it, or the picture it was made on is no longer the
+    /// selected one (G13).
     pub(crate) cancelled: bool,
     /// Which of G1's clicks the press is: a Ctrl press is taken only on a
     /// mark or a line, and its release selects or clears and moves nothing.
@@ -895,8 +896,9 @@ pub(crate) struct Followed {
 /// that its click is a Ctrl-click on the measurement rather than one on what
 /// is drawn under it; a Ctrl drag from one moves nothing.
 ///
-/// A response that senses no click takes no press: Image Detail's while it
-/// keeps the previous photograph (G13), over which the hover still works.
+/// A response that senses no click takes no press and abandons one already
+/// held, for good: Image Detail's while it keeps the previous photograph
+/// (G13), over which the hover still works.
 ///
 /// **The press decides the target, not the drag**, as for the bench layers'
 /// handles: the view's own pan or orbit would otherwise start on the motion
@@ -947,7 +949,7 @@ pub(crate) fn follow(
             held.to = pos;
             held.moved |= pos.distance(held.from) > CLICK_TRAVEL;
         }
-        held.cancelled |= escape;
+        held.cancelled |= escape || !response.sense.senses_click();
     }
     let mut released = None;
     if !down {

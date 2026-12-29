@@ -6,7 +6,9 @@
 //! close handles a press takes, the selected vertex's mark, and *Remove
 //! Vertex* in the menu.
 
-use super::super::super::measurements::tests::Frame;
+use super::super::super::measurements::tests::{
+    assert_a_new_image_abandons_a_press, circle_centres, Frame,
+};
 use super::*;
 use crate::image_detail::{BenchMenu, ImageDetail};
 
@@ -299,6 +301,68 @@ fn a_view_only_bench_has_no_edge_handles() {
     let (layer, at) = built(&stored, false);
     let tip = at.to_panel([100.0, 100.0]) + egui::vec2(26.0, 0.0);
     assert_eq!(layer.tip_target(&at, tip), None);
+}
+
+/// [`assert_a_new_image_abandons_a_press`] of a press `offset` from the first
+/// vertex's mark moved by `by`, with the marks and the arrows' heads in place.
+fn assert_a_new_image_abandons(offset: egui::Vec2, by: egui::Vec2) {
+    let (state, _) = state_with_the_sill();
+    let mark = placement(&state, &ImageDetail::new()).to_panel([100.0, 100.0]);
+    // A turned arrow moves no circle: its head is a filled triangle.
+    let drawn = |frame: &Frame| {
+        let heads = frame.shapes.iter().filter_map(|shape| match shape {
+            egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                Some(path.points[0])
+            }
+            _ => None,
+        });
+        (circle_centres(frame), heads.collect::<Vec<_>>())
+    };
+    assert_a_new_image_abandons_a_press(&state, mark + offset, by, drawn);
+}
+
+/// Selecting another image while a mark is held abandons its drag: the vertex
+/// is drawn back and the release makes no step.
+#[test]
+fn selecting_another_image_abandons_a_mark_drag() {
+    assert_a_new_image_abandons(egui::Vec2::ZERO, egui::vec2(30.0, 60.0));
+}
+
+/// The same for an arrow's tip.
+#[test]
+fn selecting_another_image_abandons_a_tip_drag() {
+    assert_a_new_image_abandons(egui::vec2(26.0, 0.0), egui::vec2(30.0, 60.0));
+}
+
+/// The same for a press that has not moved: its release selects no vertex.
+#[test]
+fn selecting_another_image_abandons_a_click_on_a_mark() {
+    assert_a_new_image_abandons(egui::Vec2::ZERO, egui::Vec2::ZERO);
+}
+
+/// A tip released inside its vertex's mark gives no direction, by the radius
+/// the mark is drawn at: 5 points, and 8 on the selected vertex.
+#[test]
+fn a_tip_released_inside_the_mark_as_drawn_turns_nothing() {
+    let (mut state, id) = state_with_the_sill();
+    for (selected, inside, outside) in [(None, 4.5, 6.0), (Some(0), 7.5, 8.5)] {
+        if let Some(vertex) = selected {
+            state.click_item_vertex(id, vertex, Click::Select);
+        }
+        let (layer, at) = built(&state, false);
+        let mark = at.to_panel([100.0, 100.0]);
+        let tip = mark + egui::vec2(26.0, 0.0);
+        let turned = |distance: f32| {
+            let to = mark + egui::vec2(0.0, distance);
+            let press = dragging(layer.tip_target(&at, tip).unwrap(), tip, to);
+            layer.drag_step(&press, &at).is_some()
+        };
+        assert_eq!(
+            [turned(inside), turned(outside)],
+            [false, true],
+            "selected: {selected:?}"
+        );
+    }
 }
 
 /// Put a vertex after the item's first, in the same image, which then has the index

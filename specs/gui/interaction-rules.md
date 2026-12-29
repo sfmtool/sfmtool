@@ -175,7 +175,10 @@ loads, as Image Detail keeps the previous photograph until the new one's first
 tiles land, takes no click, double-click, drag or right-click on that picture:
 the drawn picture is not the selected one, so a click would select, edit or
 open a menu on something the user did not choose. No selection is made or
-cleared, no drag pans the view or moves a mark, and no menu opens. Hover still
+cleared, no drag pans the view or moves a mark, and no menu opens. A press on a
+mark or a line of a measurement or an edge that is already held when the other
+picture is selected is abandoned: what it moved is drawn back, and its release
+does nothing, also where the selected picture is drawn by then. Hover still
 works under G6, and the wheel and the keys that move the view, such as `Z`,
 still move it, and the view they leave carries over to the picture that
 replaces it. Once the selected picture is

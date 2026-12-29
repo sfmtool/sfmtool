@@ -345,10 +345,20 @@ impl EdgeLayer {
         of_a_vertex && self.handles.is_some()
     }
 
+    /// The radius the mark of the focused item's vertex `index` is drawn at,
+    /// the selected one's larger.
+    fn item_mark_radius(&self, index: usize) -> f32 {
+        if self.selected_vertex == Some(index) {
+            MARK_RADIUS * SELECTED_MARK_SCALE
+        } else {
+            MARK_RADIUS
+        }
+    }
+
     /// The vertex `press` drags, as it would be left by a release where the
     /// pointer is: a mark's at the pixel under it, held inside the image, and
     /// an arrow tip's with its tangent toward it. `None` for a press that
-    /// drags no vertex of the item, one Escape abandoned, a Ctrl drag, and an
+    /// drags no vertex of the item, an abandoned one, a Ctrl drag, and an
     /// arrow's tip held inside the vertex's mark, where it points nowhere.
     fn dragged(&self, press: &Press, at: &Placement) -> Option<DrawnVertex> {
         if !press.moved
@@ -373,7 +383,7 @@ impl EdgeLayer {
             });
         }
         let toward = press.to - at.to_panel(held.pixel);
-        (toward.length() > MARK_RADIUS).then_some(DrawnVertex {
+        (toward.length() > self.item_mark_radius(target.index)).then_some(DrawnVertex {
             tangent: [toward.x, toward.y],
             ..held
         })
@@ -450,7 +460,6 @@ impl EdgeLayer {
             let drawn = &self.drawn[edge.drawn];
             let item = drawn.stored.is_none();
             let dragged = dragged.filter(|_| item);
-            let selected = self.selected_vertex.filter(|_| item);
             let shown = |v: &DrawnVertex| dragged.filter(|d| d.index == v.index).unwrap_or(*v);
             for [a, b] in edge.lines() {
                 let (a, b) = (at.to_panel(shown(a).pixel), at.to_panel(shown(b).pixel));
@@ -459,8 +468,8 @@ impl EdgeLayer {
                 }
             }
             let radius = |v: &DrawnVertex| {
-                if selected == Some(v.index) {
-                    MARK_RADIUS * SELECTED_MARK_SCALE
+                if item {
+                    self.item_mark_radius(v.index)
                 } else {
                     MARK_RADIUS
                 }

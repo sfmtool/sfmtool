@@ -322,6 +322,9 @@ pub(crate) struct ImageDetail {
     /// indicator holds, from the press until the button comes up, for the
     /// reason [`ImageDetail::bench_drag`] is held.
     measurement_press: Option<crate::measurement_marks::Press>,
+    /// The image drawn when [`ImageDetail::measurement_press`] was last taken:
+    /// drawing another one abandons the press.
+    measurement_press_image: Option<ImageRef>,
     /// What the pointer is over among the measurements and the edges, for
     /// the hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
@@ -510,6 +513,7 @@ impl ImageDetail {
             measurements: Default::default(),
             edges: Default::default(),
             measurement_press: None,
+            measurement_press_image: None,
             measurement_hover: None,
         }
     }
