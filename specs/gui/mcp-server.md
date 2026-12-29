@@ -2089,10 +2089,10 @@ and answers `changed: false`. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench (in the sentence
 that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
-edge #0:* for an edge with fewer than two vertices, an empty label, and a
-vertex whose image is past the image set or whose pixel is outside its image.
-An annotation item is committed only by this tool: Measurement View's
-Auto-Commit does not apply to it.
+edge #0:* for an edge with fewer than two vertices, a label the file does not
+store, and a vertex whose image is past the image set or whose pixel is outside
+its image. An annotation item is committed only by this tool: Measurement
+View's Auto-Commit does not apply to it.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
@@ -2223,7 +2223,11 @@ the step was, such as *Cannot move vertex 1 of edge #0:*:
 - removing the only vertex of an edge (*this is the edge's only vertex, and an
   edge on the bench keeps at least one*); `discard_bench_item` takes the item
   off the bench;
-- a label that is empty or only white space.
+- a label that breaks the file's rule for one
+  ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)): it is
+  empty or only white space, has more than 512 characters, or holds a control
+  character or a line break (*a label has at most 512 characters, and this one
+  has 513*).
 
 A refused call pushes no version.
 
@@ -6956,35 +6960,34 @@ version, `Set the stated distance of distance #2 to 4.2 cm`. The reply names
 the `item` and carries `stated_distance` and `unit`. Each answers `changed:
 false` with the no-effect row as its `report` where the item holds that value
 already, and is refused while a background task holds the node and on a
-view-only bench; the label is refused too where it is empty or only white
-space, and the distance for text that does not read, an
-unknown unit, and a value that is not finite and strictly positive, in core's
-sentence ([measurement-view.md](measurement-view.md) § "The label and the
-stated distance").
-`set_bench_measurement_endpoint` takes `reconstruction_label`, `item` (the
-focused item where it names none), `endpoint` (`a` or `b`), `camera_image`
-(an index or a name) and `pixel`, and moves that endpoint there in one bench
-version: `Moved endpoint A of distance #2
-to IMG_0004.jpg (412.3, 230.5)`, or `Set endpoint B of distance #2 to ...` for
-an endpoint not placed. Any pixel inside the image is taken, not only one
+view-only bench; the label is refused too where it breaks the file's rule for
+one ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)),
+and the distance for text that does not read, an unknown unit, and a value that
+is not finite and strictly positive, in core's sentence
+([measurement-view.md](measurement-view.md) § "The label and the stated
+distance"). `set_bench_measurement_endpoint` takes `reconstruction_label`,
+`item` (the focused item where it names none), `endpoint` (`a` or `b`),
+`camera_image` (an index or a name) and `pixel`, and moves that endpoint there
+in one bench version: `Moved endpoint A of distance #2 to IMG_0004.jpg (412.3,
+230.5)`, or `Set endpoint B of distance #2 to ...` for an endpoint not placed.
+Any pixel inside the image is taken, not only one
 `get_measurement_endpoint_views` offers, and no tool sets an endpoint's point,
 texel or 3D position, which follow from the image and pixel. It answers
 `changed: false` where the endpoint is there already, and is refused while a
 background task holds the node, on a view-only bench, and for a pixel outside
 `[0, width) x [0, height)` of the image, in the commit's sentence
-([measurement-view.md](measurement-view.md) § "Switching an endpoint's
-image"). The reply names the `item` and carries `endpoint`, `camera_image`
-and `pixel`.
+([measurement-view.md](measurement-view.md) § "Switching an endpoint's image").
+The reply names the `item` and carries `endpoint`, `camera_image` and `pixel`.
 `commit_bench_measurement` takes `reconstruction_label` and `item`, the focused
 item where it names none, and is Measurement View's *Commit*
-(`AppState::commit_bench_measurement`): the row its origin names replaced, or
-a row appended where it names none, as one `Edit` version; a row that already
+(`AppState::commit_bench_measurement`): the row its origin names replaced, or a
+row appended where it names none, as one `Edit` version; a row that already
 holds the item answers `changed: false`. The reply carries `measurement`, the
 row written as `measurement_kind`, `measurement_index` and `replaced`. Each is
-refused in the panel's words ([bench.md](bench.md) § "Measurement items"); on
-a view-only bench the put is allowed and the commit refused. `get_bench`
-lists a measurement item with `kind: "measurement"`, its `measurement_kind`,
-its `origin` (`{ "measurement_index": n }` or null), its `label` and
+refused in the panel's words ([bench.md](bench.md) § "Measurement items"); on a
+view-only bench the put is allowed and the commit refused. `get_bench` lists a
+measurement item with `kind: "measurement"`, its `measurement_kind`, its
+`origin` (`{ "measurement_index": n }` or null), its `label` and
 `counts.endpoints`, and `get_measurement` with `item` reads it whole.
 
 **The four steps follow Measurement View's Auto-Commit**

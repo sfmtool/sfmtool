@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::{
-    is_valid_measurement_label, DistanceMeasurementEndpoint, DistanceMeasurementRow,
-    DistanceMeasurementsData, LengthUnit, MeasurementsData,
+    validate_stored_label, DistanceMeasurementEndpoint, DistanceMeasurementRow,
+    DistanceMeasurementsData, LengthUnit, MeasurementsData, StoredLabelError,
 };
 
 use super::steps::ClusterSeed;
@@ -143,8 +143,8 @@ pub struct EditableMeasurement {
     /// appends a row where it resolves to none.
     pub origin: Option<MeasurementOrigin>,
     /// The measurement's own label, written into the file on commit. A commit
-    /// needs it not empty and not only white space, but it need not be unique,
-    /// so it is not the item's bench label.
+    /// needs it to be one the file stores ([`validate_stored_label`]), but it
+    /// need not be unique, so it is not the item's bench label.
     pub label: String,
     /// What it measures.
     pub body: EditableMeasurementBody,
@@ -476,46 +476,19 @@ pub fn default_measurement_label(bench: &Bench, edited: &EditedReconstruction) -
 ///
 /// # Errors
 ///
-/// [`MeasurementLabelRefusal::Empty`] for a label that is empty or only white
-/// space, which the file refuses, in the commit's sentence.
+/// The part of the file's rule for a label ([`validate_stored_label`]) that
+/// `label` breaks: it is empty or only white space, has more than
+/// [`STORED_LABEL_MAX_CHARACTERS`](crate::STORED_LABEL_MAX_CHARACTERS)
+/// characters, or holds a control character or a line break.
 pub fn set_measurement_label(
     item: &EditableMeasurement,
     label: &str,
-) -> Result<EditableMeasurement, MeasurementLabelRefusal> {
-    if !is_valid_measurement_label(label) {
-        return Err(MeasurementLabelRefusal::Empty);
-    }
+) -> Result<EditableMeasurement, StoredLabelError> {
+    validate_stored_label(label)?;
     Ok(EditableMeasurement {
         label: label.to_string(),
         ..item.clone()
     })
-}
-
-/// Why a label cannot be given to a measurement ([`set_measurement_label`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MeasurementLabelRefusal {
-    /// The label is empty or only white space.
-    Empty,
-}
-
-impl std::fmt::Display for MeasurementLabelRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            MeasurementLabelRefusal::Empty => empty_label_sentence(f),
-        }
-    }
-}
-
-impl std::error::Error for MeasurementLabelRefusal {}
-
-/// The sentence for a label that is empty or only white space, shared by
-/// [`MeasurementLabelRefusal::Empty`] and
-/// [`MeasurementCommitRefusal::EmptyLabel`].
-fn empty_label_sentence(f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(
-        f,
-        "a measurement needs a label, and this one is empty or only white space"
-    )
 }
 
 /// The item with its stated distance set to `distance` in `unit`, and nothing
@@ -849,8 +822,8 @@ impl std::error::Error for StatedDistanceRefusal {}
 /// naming the endpoint as the panel does, `A` or `B`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MeasurementCommitRefusal {
-    /// The label is empty or only white space.
-    EmptyLabel,
+    /// The label is not one the file stores ([`validate_stored_label`]).
+    Label(StoredLabelError),
     /// The stated distance is not finite and positive.
     DistanceNotPositive {
         /// The distance given.
@@ -895,7 +868,7 @@ fn letter(side: usize) -> &'static str {
 impl std::fmt::Display for MeasurementCommitRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MeasurementCommitRefusal::EmptyLabel => empty_label_sentence(f),
+            MeasurementCommitRefusal::Label(error) => write!(f, "{error}"),
             MeasurementCommitRefusal::DistanceNotPositive { distance } => {
                 not_positive_sentence(f, *distance)
             }
@@ -989,9 +962,7 @@ fn checked_distance(
     origin_row: Option<u32>,
 ) -> Result<DistanceMeasurementRow, MeasurementCommitRefusal> {
     let EditableMeasurementBody::Distance(distance) = &item.body;
-    if !is_valid_measurement_label(&item.label) {
-        return Err(MeasurementCommitRefusal::EmptyLabel);
-    }
+    validate_stored_label(&item.label).map_err(MeasurementCommitRefusal::Label)?;
     for (side, endpoint) in distance.endpoints.iter().enumerate() {
         if let Some(endpoint) = endpoint {
             check_endpoint(base, side, *endpoint)?;
@@ -1051,7 +1022,7 @@ fn checked_distance(
 ///     MeasurementCommitRefusal, MeasurementEndpoint,
 /// };
 /// use sfmtool_core::reconstruction::EditedReconstruction;
-/// use sfmtool_core::{LengthUnit, SfmrReconstruction};
+/// use sfmtool_core::{LengthUnit, SfmrReconstruction, StoredLabelError};
 ///
 /// let base = EditedReconstruction::new(Arc::new(SfmrReconstruction::demo(10)));
 /// let item = EditableMeasurement {
@@ -1064,7 +1035,7 @@ fn checked_distance(
 ///     }),
 /// };
 /// let refused = commit_measurement(&base, &item, None).unwrap_err();
-/// assert_eq!(refused, MeasurementCommitRefusal::EmptyLabel);
+/// assert_eq!(refused, MeasurementCommitRefusal::Label(StoredLabelError::Blank));
 /// ```
 pub fn commit_measurement(
     base: &EditedReconstruction,

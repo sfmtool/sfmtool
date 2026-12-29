@@ -9,8 +9,11 @@ use std::sync::Arc;
 use ndarray::{Array1, Array2, Array3};
 
 use super::super::*;
+use super::refused_labels;
 use crate::reconstruction::edited::EditedReconstruction;
-use crate::{DistanceMeasurementsData, LengthUnit, MeasurementsData, SfmrReconstruction};
+use crate::{
+    DistanceMeasurementsData, LengthUnit, MeasurementsData, SfmrReconstruction, StoredLabelError,
+};
 
 /// The demo reconstruction (eight images, one 1920 x 1080 camera) with three
 /// distance measurements: rows 0 and 1 in images 0 and 3, row 2 in images 5
@@ -345,18 +348,13 @@ fn each_refusal_says_what_is_wrong() {
         );
         refusal
     };
-    for empty in ["", "  \t"] {
-        let mut unlabelled = item.clone();
-        unlabelled.label = empty.to_string();
-        assert_eq!(
-            refused(&unlabelled, Some(0)),
-            MeasurementCommitRefusal::EmptyLabel
-        );
+    for (label, error, sentence) in refused_labels() {
+        let mut mislabelled = item.clone();
+        mislabelled.label = label;
+        let refusal = refused(&mislabelled, Some(0));
+        assert_eq!(refusal, MeasurementCommitRefusal::Label(error));
+        assert_eq!(refusal.to_string(), sentence);
     }
-    assert_eq!(
-        MeasurementCommitRefusal::EmptyLabel.to_string(),
-        "a measurement needs a label, and this one is empty or only white space"
-    );
     let negative = with_distance(&item, |d| d.distance = Some(-1.0));
     assert_eq!(
         refused(&negative, Some(0)),
@@ -544,7 +542,7 @@ fn columns_of_different_lengths_are_read_without_a_panic() {
     assert_eq!(short.label, "");
     assert_eq!(
         commit_measurement(&value, &short, Some(1)).unwrap_err(),
-        MeasurementCommitRefusal::EmptyLabel
+        MeasurementCommitRefusal::Label(StoredLabelError::Blank)
     );
     let (next, map) = delete_measurement(&value, MeasurementKind::Distance, 1).unwrap();
     assert_eq!(map, vec![Some(0), None]);
@@ -563,19 +561,14 @@ fn setting_the_label_changes_the_label_and_nothing_else() {
     assert_eq!(next.origin, item.origin);
     assert_eq!(next.body, item.body);
     // A label is kept as given, spaces and all.
-    assert_eq!(
-        set_measurement_label(&item, " paw ").unwrap().label,
-        " paw "
-    );
-    // An empty label, or one of only white space, is refused in the commit's
-    // sentence.
-    for empty in ["", " ", "\t\n"] {
-        let refused = set_measurement_label(&item, empty).unwrap_err();
-        assert_eq!(refused, MeasurementLabelRefusal::Empty);
-        assert_eq!(
-            refused.to_string(),
-            MeasurementCommitRefusal::EmptyLabel.to_string()
-        );
+    for label in [" paw ", "façade 正面 🏠", &"é".repeat(512)] {
+        assert_eq!(set_measurement_label(&item, label).unwrap().label, label);
+    }
+    // One the file does not store is refused in the commit's sentence.
+    for (label, error, sentence) in refused_labels() {
+        let refused = set_measurement_label(&item, &label).unwrap_err();
+        assert_eq!(refused, error);
+        assert_eq!(refused.to_string(), sentence);
     }
     // A commit writes the new label into the row and nothing else.
     let commit = commit_measurement(&value, &next, Some(0)).unwrap();

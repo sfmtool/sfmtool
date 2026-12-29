@@ -122,11 +122,7 @@ pub fn default_measurement_label(bench: &Bench, edited: &EditedReconstruction) -
 pub fn set_measurement_label(
     item: &EditableMeasurement,
     label: &str,
-) -> Result<EditableMeasurement, MeasurementLabelRefusal>;
-
-pub enum MeasurementLabelRefusal {
-    Empty, // empty or only white space
-}
+) -> Result<EditableMeasurement, StoredLabelError>;
 
 pub fn set_stated_distance(
     item: &EditableMeasurement,
@@ -185,7 +181,7 @@ impl MeasurementCommit {
 }
 
 pub enum MeasurementCommitRefusal {
-    EmptyLabel,
+    Label(StoredLabelError),
     DistanceNotPositive { distance: f64 },
     NoSuchImage { side: usize, image: u32, image_count: usize },
     PixelOutsideImage { side: usize, image: u32, pixel: [f64; 2], width: u32, height: u32 },
@@ -238,8 +234,9 @@ lands on. The commit does not follow anything itself, because core has no
 history.
 
 **The label is the measurement's, not the item's.** `label` is the text the
-file stores for the measurement; it must not be empty or only white space,
-as the file requires, and need not be unique. The
+file stores for the measurement; it must follow the file's rule for a label
+([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#labels)),
+and need not be unique. The
 item's name on the bench is the bench's, minted by `put_measurement` from the
 kind and the row: `distance #2`, with the bench's collision suffix where
 another item holds that ([bench.md](bench.md) § "Labels"). One started from a
@@ -312,10 +309,12 @@ assert_eq!(bench.measurement(&label).unwrap().label, "measurement 1");
 `set_measurement_label` and `set_stated_distance` are the steps that edit an
 item's label and stated distance, each from one `EditableMeasurement` to the
 next, with nothing else changed. A caller that keeps versions replaces the item's `Arc` under the same
-`ItemId` with the result. Any text is a label, kept as given, except one that
-is empty or only white space (`str::trim`), which the file refuses: it is
-refused as `MeasurementLabelRefusal::Empty`, in the commit's sentence, *"a
-measurement needs a label, and this one is empty or only white space"*. A
+`ItemId` with the result. A label is kept as given, and one that breaks
+the file's rule is refused with the `StoredLabelError` of the format crate's
+`validate_stored_label`, in the commit's sentence: *"a label must not be empty
+or only white space"*, *"a label has at most 512 characters, and this one has
+513"*, *"a label must not hold a control character, and this one holds U+000A
+at index 3, counting characters from 0"*. A
 stated distance is refused where it is not finite and strictly positive as the
 `float32` the file will hold, in the commit's sentence: *"the stated distance
 is -2, which must be finite and strictly positive"*. `set_stated_distance`
@@ -356,7 +355,7 @@ than 0 and 1 is `NoSuchEndpoint`.
 
 ## The commit
 
-The commit checks, in order, that the label is not empty or only white space,
+The commit checks, in order, that the label follows the file's rule,
 that each placed endpoint names an image of the reconstruction and a pixel
 inside `[0, width) × [0, height)` of that image's camera (as the `float32` the
 file will hold), that a stated distance, where one is given, is finite and
@@ -364,8 +363,8 @@ strictly positive as a `float32`, and that `origin_row`, where given, is a row
 of the item's kind. An endpoint not placed and no stated distance do not stop
 it: the row stores them as absent
 ([../../formats/sfmr-file-format.md](../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)).
-Each refusal's `Display` is the sentence a person reads: *"a measurement
-needs a label, and this one is empty or only white space"*.
+Each refusal's `Display` is the sentence a person reads: *"a label must not
+be empty or only white space"*.
 
 An endpoint that the resolver refuses does not stop a commit: the pixel is what
 the file stores, and it stores it whether or not a square of the reconstruction
@@ -474,12 +473,12 @@ its row map, the last row leaving the kind absent, a value with
 measurements of its own materializing them, an item with no endpoints and no
 distance committed as such, the three steps changing their
 field and nothing else (an endpoint placed where none was, and a moved one
-written by the commit), an empty or white-space label refused in the commit's
-sentence, a stated distance that is not finite and positive
-refused in the commit's sentence, an endpoint outside the images refused in
-the commit's sentence and a side past B refused, and the parser: each unit
-suffix with and without a space, a bare number in the unit given, the number's
-other spellings, and each refusal.
+written by the commit), each label the file does not store refused in the
+commit's sentence, a stated distance that is not finite and positive refused in
+the commit's sentence, an endpoint outside the images refused in the commit's
+sentence and a side past B refused, and the parser: each unit suffix with and
+without a space, a bare number in the unit given, the number's other spellings,
+and each refusal.
 [tests/rust_bindings/bench/test_bench_measurement_rust_bindings.py](../../../tests/rust_bindings/bench/test_bench_measurement_rust_bindings.py)
 covers the same through the bindings.
 
