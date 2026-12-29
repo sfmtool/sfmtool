@@ -726,16 +726,6 @@ pub(crate) enum Command {
     ConvertToEmbeddedPatches {
         reconstruction_label: String,
     },
-    /// Give every point of one node an unmeasured patch surface, as one
-    /// version.
-    ConvertToPatchSurfaces {
-        reconstruction_label: String,
-    },
-    /// Discard one node's patch surfaces, measured ones included, as one
-    /// version.
-    DropPatchSurfaces {
-        reconstruction_label: String,
-    },
     /// Calibrate one node's colour model jointly from its photographs, as one
     /// version.
     CalibrateColourModel {
@@ -744,10 +734,6 @@ pub(crate) enum Command {
     /// Calibrate the images of one node's colour model that are not
     /// calibrated, against its calibrated records, as one version.
     CalibrateUncalibratedImages {
-        reconstruction_label: String,
-    },
-    /// Reset one node's colour model to the identity model, as one version.
-    DropColourModel {
         reconstruction_label: String,
     },
     /// Judge every view of one node by colour through its colour model and
@@ -2431,25 +2417,20 @@ pub(crate) fn apply_with_window(
         Command::ConvertToEmbeddedPatches {
             reconstruction_label,
         } => edit::convert_to_embedded_patches(state, &reconstruction_label),
-        Command::ConvertToPatchSurfaces {
-            reconstruction_label,
-        } => edit::patch_surfaces(state, &reconstruction_label, false),
-        Command::DropPatchSurfaces {
-            reconstruction_label,
-        } => edit::patch_surfaces(state, &reconstruction_label, true),
         Command::CalibrateColourModel {
             reconstruction_label,
-        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Joint),
-        Command::CalibrateUncalibratedImages {
-            reconstruction_label,
-        } => edit::colour_model(
+        } => edit::calibrate_colour_model(
             state,
             &reconstruction_label,
-            edit::ColourModelEdit::ImagesNotCalibrated,
+            crate::state::edits::ColourCalibrationKind::Joint,
         ),
-        Command::DropColourModel {
+        Command::CalibrateUncalibratedImages {
             reconstruction_label,
-        } => edit::colour_model(state, &reconstruction_label, edit::ColourModelEdit::Drop),
+        } => edit::calibrate_colour_model(
+            state,
+            &reconstruction_label,
+            crate::state::edits::ColourCalibrationKind::ImagesNotCalibrated,
+        ),
         Command::ClearInconsistentColour {
             reconstruction_label,
         } => edit::clear_inconsistent_colour(state, &reconstruction_label),

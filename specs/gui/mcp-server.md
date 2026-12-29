@@ -267,7 +267,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or `resect_camera_image` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or `drop_colour_model` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -4937,14 +4937,15 @@ human's. Neither is special-cased anywhere.
 ```
 
 **`changed` is whether the call moved the history**, except for a run of
-`refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or
-`resect_camera_image`. It is read off the cursor
+`refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
+`resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or
+`drop_colour_model`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those four tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those seven tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -6099,6 +6100,10 @@ surfaces: 280 points unmeasured, 24x24 texels"* and *"Dropped the patch
 surfaces of 280 points of seoul_bull, discarding 31 measured surfaces; those
 points' bitmaps and readings were rendered again on the flat square"*, whose
 last clause says when they were cleared instead ([scene-graph.md](scene-graph.md)).
+Both are ops of `sfmtool-ops`, run as `prune_covered_observations` is, so the reply
+also has the run's `values`: the counts of the sentence, and `bitmaps_and_readings`
+of the drop, `nothing_else`, `rendered_again` or `cleared`
+([../ops.md](../ops.md#the-ops)).
 Every point keeps its index unless a point edit was pending, whose deleted
 slots close up first (§ "The editing family").
 `convert_to_patch_surfaces` is refused on a node with no patch frames, naming
@@ -6153,7 +6158,9 @@ calibrated: judged against the held-out leftover 0.090 common and 0.048
 chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
 seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
-curve and 0 had a calibrated response"*. A calibration that leaves the model
+curve and 0 had a calibrated response"*. `drop_colour_model` is an op of
+`sfmtool-ops`, so its reply also has those counts as the run's `values`
+([../ops.md](../ops.md#the-ops)). A calibration that leaves the model
 as it was pushes no version and replies `"changed": false`. `get_scene`'s `colour_model` and
 `get_camera_image`'s `colour_calibrated` read what each left.
 

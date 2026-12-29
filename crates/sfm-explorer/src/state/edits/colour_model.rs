@@ -1,30 +1,28 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Calibrate Colour Model`, `Calibrate Images Not Calibrated` and `Drop
-//! Colour Model`: the three edits that replace a node's colour model.
+//! `Calibrate Colour Model` and `Calibrate Images Not Calibrated`, the two edits
+//! that calibrate a node's colour model, and what the menu says of the model.
+//! `Drop Colour Model` is an op, which `AppState::start_op` runs.
 //!
-//! Each is a bulk edit through one `SfmrReconstruction` operation,
-//! [`calibrate_colour_model`](SfmrReconstruction::calibrate_colour_model),
-//! [`calibrate_uncalibrated_images`](SfmrReconstruction::calibrate_uncalibrated_images)
-//! and [`drop_colour_model`](SfmrReconstruction::drop_colour_model), run on a
-//! worker as `Drop Patch Surfaces` is. The two calibrations read the
+//! Each calibration is a bulk edit through one `SfmrReconstruction` operation,
+//! [`calibrate_colour_model`](SfmrReconstruction::calibrate_colour_model) or
+//! [`calibrate_uncalibrated_images`](SfmrReconstruction::calibrate_uncalibrated_images),
+//! run on a worker. They read the
 //! photographs of the images the points observe through the photograph cache,
 //! as Refit All Points does, and share its gate. Every point keeps its index,
 //! so the row map is the identity, and the bench is carried along. See
-//! `specs/gui/edits/calibrate-colour-model.md`,
-//! `specs/gui/edits/drop-colour-model.md` and
+//! `specs/gui/edits/calibrate-colour-model.md` and
 //! `specs/core/reconstruction/colour-model.md`.
 
 use sfmtool_core::camera::sampler::RegionPool;
 use sfmtool_core::reconstruction::colour_model::{
-    ColourCalibration, ColourCalibrationError, ColourCalibrationOptions, DroppedColourModel,
-    ImageCalibrationOutcome, StoredColourModel, UncalibratedImageCalibration,
-    UncalibratedImageReason, UncalibratedResponseReason, VignettingNotKeptReason,
+    ColourCalibration, ColourCalibrationError, ColourCalibrationOptions, ImageCalibrationOutcome,
+    StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
+    UncalibratedResponseReason, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 
-use super::patch_surfaces::identity_after;
 use super::refit_all_points::{counted, observed_images, whole_value_bench_refusal};
 use crate::action_log::Kind;
 use crate::background::{Finished, Job, Operation};
@@ -121,27 +119,6 @@ pub(crate) fn calibrate_images_not_calibrated_refusal(
             }
         })
     })
-}
-
-/// Why the colour model of `node` cannot be dropped, or `None` when it can:
-/// `busy` (with an open camera model proposal's sentence folded in), then a
-/// node that holds the identity model, which leaves nothing to drop.
-pub(crate) fn drop_colour_model_refusal(node: &SceneNode, busy: Option<&str>) -> Option<String> {
-    if let Some(why) = busy {
-        return Some(why.to_string());
-    }
-    is_identity(node).then(|| {
-        format!(
-            "{} holds the identity colour model: no image is calibrated and no camera has a \
-             vignetting curve or a response.",
-            node.label
-        )
-    })
-}
-
-/// Whether `node` holds the identity colour model.
-fn is_identity(node: &SceneNode) -> bool {
-    node.recon().image_set.colour_model_in_step().is_identity()
 }
 
 /// What the colour model of `node` holds, as one sentence: how many of its
@@ -509,27 +486,6 @@ pub(crate) fn images_not_calibrated_text(
     )
 }
 
-/// The Action Log's sentence for a drop of `label`'s colour model, which held
-/// what `dropped` says, over `images` images and `cameras` cameras, in the
-/// words `sfm xform --drop-colour-model` prints.
-pub(crate) fn dropped_text(
-    label: &str,
-    images: usize,
-    cameras: usize,
-    dropped: DroppedColourModel,
-) -> String {
-    format!(
-        "Dropped the colour model of {label}: {} of {} {} calibrated, {} of {} had a \
-         vignetting curve and {} had a calibrated response",
-        dropped.calibrated_images,
-        counted(images, "image", "images"),
-        was(dropped.calibrated_images),
-        dropped.cameras_with_vignetting,
-        counted(cameras, "camera", "cameras"),
-        dropped.cameras_with_response,
-    )
-}
-
 impl AppState {
     /// Why calibrating `id`'s colour model as `kind` is refused right now, or
     /// `None`: the menu entry's gate asked of a node this state holds, which
@@ -551,14 +507,6 @@ impl AppState {
         }
     }
 
-    /// Why dropping `id`'s colour model is refused right now, or `None`.
-    pub(crate) fn drop_colour_model_refusal(&self, id: ReconId) -> Option<String> {
-        let Some(node) = self.node(id) else {
-            return Some(NOT_LOADED.to_string());
-        };
-        drop_colour_model_refusal(node, self.edit_refusal(id).as_deref())
-    }
-
     /// Start a calibration of `id`'s colour model as `kind`, as the node's
     /// next version, on a worker, at the calibration's default settings.
     ///
@@ -573,19 +521,6 @@ impl AppState {
         let outcome = self
             .calibrate_colour_model_job(id, kind)
             .and_then(|job| self.start_background_task(kind.operation(), id, job))
-            .map(Some);
-        if let Err(message) = &outcome {
-            self.action_log.fail(Kind::Edit, message.clone());
-        }
-        outcome
-    }
-
-    /// Start dropping `id`'s colour model, as the node's next version, on a
-    /// worker. As [`Self::start_calibrate_colour_model`].
-    pub(crate) fn start_drop_colour_model(&mut self, id: ReconId) -> Result<Option<u64>, String> {
-        let outcome = self
-            .drop_colour_model_job(id)
-            .and_then(|job| self.start_background_task(Operation::DROP_COLOUR_MODEL, id, job))
             .map(Some);
         if let Err(message) = &outcome {
             self.action_log.fail(Kind::Edit, message.clone());
@@ -698,44 +633,13 @@ impl AppState {
             }
         }))
     }
+}
 
-    /// The drop, as a function of the
-    /// [`Progress`](sfmtool_core::progress::Progress) it reports through. It
-    /// reads no file: the identity model takes the place of the one held.
-    pub(crate) fn drop_colour_model_job(&self, id: ReconId) -> Result<Job, String> {
-        let label = self
-            .node(id)
-            .map(|node| node.label.clone())
-            .ok_or_else(|| NOT_LOADED.to_string())?;
-        if let Some(why) = self.drop_colour_model_refusal(id) {
-            return Err(format!("Drop colour model of {label} refused: {why}"));
-        }
-        let edited = self
-            .node(id)
-            .expect("just resolved")
-            .history
-            .current()
-            .clone();
-        Ok(Box::new(move |progress| {
-            if progress.is_cancelled() {
-                return Finished::Cancelled;
-            }
-            let (materialised, mat_map) = if !edited.has_edits() {
-                (None, None)
-            } else {
-                let _phase = progress.phase("materialise");
-                let (value, map) = edited.materialize();
-                (Some(value), Some(PointMap::Rows(map)))
-            };
-            let source: &SfmrReconstruction = materialised.as_ref().unwrap_or(&edited.base);
-            let (value, dropped) = source.drop_colour_model();
-            let text = dropped_text(&label, value.image_count(), value.camera_count(), dropped);
-            Finished::Produced {
-                value,
-                map: identity_after(mat_map),
-                version_label: format!("Dropped the colour model of {label}"),
-                text,
-            }
-        }))
-    }
+/// The identity, stated, after the fold of a pending overlay where there was
+/// one: each calibration keeps every point at its index.
+fn identity_after(folded: Option<PointMap>) -> PointMap {
+    let mut steps = Vec::new();
+    steps.extend(folded);
+    steps.push(PointMap::Removed(Vec::new()));
+    PointMap::Chain(steps)
 }

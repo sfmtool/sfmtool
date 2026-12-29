@@ -1656,19 +1656,9 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
-        // Two more bulk edits on a worker, landing as the conversion's does.
-        if let Some(id) = response.convert_to_patch_surfaces {
-            let _ = self.state.start_convert_to_patch_surfaces(id);
-        }
-        if let Some(id) = response.drop_patch_surfaces {
-            let _ = self.state.start_drop_patch_surfaces(id);
-        }
-        // The colour model's three, landing as the conversion's does.
+        // The colour model's two calibrations, landing as the conversion's does.
         if let Some((id, kind)) = response.calibrate_colour_model {
             let _ = self.state.start_calibrate_colour_model(id, kind);
-        }
-        if let Some(id) = response.drop_colour_model {
-            let _ = self.state.start_drop_colour_model(id);
         }
         if let Some(id) = response.clear_inconsistent_colour {
             let _ = self.state.start_clear_inconsistent_colour(id);

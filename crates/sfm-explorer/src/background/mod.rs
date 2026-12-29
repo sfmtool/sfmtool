@@ -419,37 +419,6 @@ impl Operation {
         locks: true,
     };
 
-    /// One node given an unmeasured patch surface per point, the conversion
-    /// `sfm xform --to-patch-surfaces` runs
-    /// (`specs/core/reconstruction/patch-surface.md`).
-    ///
-    /// Cancellable because `SfmrReconstruction::to_patch_surfaces` polls the
-    /// flag through its count over the points and between its stages, and
-    /// hands back `ReconstructionError::Cancelled` with nothing built.
-    pub(crate) const TO_PATCH_SURFACES: Operation = Operation {
-        name: "Convert to patch surfaces",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-    };
-
-    /// One node's patch surfaces dropped, its measured points rendered and
-    /// read again on their flat squares, as `sfm xform --drop-patch-surfaces`
-    /// does.
-    ///
-    /// Cancellable because the photographs are decoded with the flag polled
-    /// between them, and `SfmrReconstruction::drop_patch_surfaces` polls it
-    /// before it starts and through the render, and hands back
-    /// `ReconstructionError::Cancelled` with nothing built.
-    pub(crate) const DROP_PATCH_SURFACES: Operation = Operation {
-        name: "Drop patch surfaces",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-    };
-
     /// One node's colour model calibrated jointly from its photographs, as
     /// `sfm xform --calibrate-colour-model` does
     /// (`specs/gui/edits/calibrate-colour-model.md`).
@@ -476,19 +445,6 @@ impl Operation {
     /// through the render of the tiles and between the images it fits.
     pub(crate) const CALIBRATE_IMAGES_NOT_CALIBRATED: Operation = Operation {
         name: "Calibrate images not calibrated",
-        cancellable: true,
-        kind: Kind::Edit,
-        queue: QueueRule::Slow,
-        locks: true,
-    };
-
-    /// One node's colour model dropped, leaving the identity model, as `sfm
-    /// xform --drop-colour-model` does (`specs/gui/edits/drop-colour-model.md`).
-    ///
-    /// Cancellable before it starts: the drop is one copy of the value with
-    /// no poll inside it, so the job reads the flag in front of it.
-    pub(crate) const DROP_COLOUR_MODEL: Operation = Operation {
-        name: "Drop colour model",
         cancellable: true,
         kind: Kind::Edit,
         queue: QueueRule::Slow,
@@ -902,16 +858,13 @@ impl Operation {
     /// declaration nothing checks is a declaration that rots.
     // Read by those tests alone, which is what it is for.
     #[cfg(test)]
-    pub(crate) const ALL: [Operation; 30] = [
+    pub(crate) const ALL: [Operation; 27] = [
         Operation::OPEN,
         Operation::LOAD_DEMO_DATA,
         Operation::BUNDLE_ADJUST,
         Operation::TO_EMBEDDED_PATCHES,
-        Operation::TO_PATCH_SURFACES,
-        Operation::DROP_PATCH_SURFACES,
         Operation::CALIBRATE_COLOUR_MODEL,
         Operation::CALIBRATE_IMAGES_NOT_CALIBRATED,
-        Operation::DROP_COLOUR_MODEL,
         Operation::CLEAR_INCONSISTENT_COLOUR,
         Operation::RETRIANGULATE_ALL_POINTS,
         Operation::RETRIANGULATE_ALL_POINTS_CONSENSUS,

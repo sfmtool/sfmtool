@@ -659,10 +659,11 @@ fixed-height for virtualization.
   surfaces."*; the drop is **live only on a node that holds patch surfaces**,
   greyed otherwise with *"‹label› holds no patch surfaces."*; both after the
   busy and proposal sentences. So the pair shows which mode the node is in.
-  The gates are `state::edits::to_patch_surfaces_refusal` and
-  `drop_patch_surfaces_refusal`, which the wire's `convert_to_patch_surfaces`
-  and `drop_patch_surfaces` and the edits themselves also ask, and
-  `get_scene`'s `patch_surfaces` reports the mode ([mcp-server.md](mcp-server.md)).
+  Both are ops of `sfmtool-ops` ([../ops.md](../ops.md#the-ops)), which the
+  entries and the wire's `convert_to_patch_surfaces` and `drop_patch_surfaces`
+  run through `AppState::start_op`, and the gate is `op_refusal`, which each of
+  them and the start ask. `get_scene`'s `patch_surfaces` reports the mode
+  ([mcp-server.md](mcp-server.md)).
 - **`Calibrate Colour Model`**, **`Calibrate Images Not Calibrated`** and
   **`Drop Colour Model`**, directly under `Drop Patch Surfaces`, replace the
   node's colour model, each as the node's next version on a worker thread
@@ -677,11 +678,12 @@ fixed-height for virtualization.
   model with no calibrated image, in the core's sentence, and on one whose
   every image is calibrated; the drop on a node that holds the identity model,
   and its hover text ends with what the model holds, the images calibrated and
-  the last joint calibration's held-out leftover. The gates are
-  `state::edits::calibrate_colour_model_refusal`,
-  `calibrate_images_not_calibrated_refusal` and `drop_colour_model_refusal`,
-  which the wire's `calibrate_colour_model`, `calibrate_uncalibrated_images`
-  and `drop_colour_model` and the edits themselves also ask.
+  the last joint calibration's held-out leftover. The gates of the
+  calibrations are `state::edits::calibrate_colour_model_refusal` and
+  `calibrate_images_not_calibrated_refusal`, which the wire's
+  `calibrate_colour_model` and `calibrate_uncalibrated_images` and the edits
+  themselves also ask. The drop is an op, started and gated as the patch
+  surface pair is.
 - **`Clear Inconsistent Colour`**, directly under `Drop Colour Model`, judges
   every view of every point by colour through the node's colour model and
   retires the views that differ from their point's other views over too much
@@ -2042,7 +2044,7 @@ bundle from `retain_nodes` on the next frame.
   `Convert to Embedded Patches`, in that order; on a node with patch frames and
   no patch surfaces the conversion live and the drop dead, the reverse once the
   node is converted, and both dead on a node with no patch frames. The edits
-  themselves (`state/edits/patch_surfaces/tests.rs`): the version each pushes,
+  themselves (`state/edits/run_op/tests/patch_surfaces.rs`): the version each pushes,
   its Action Log sentence, undo and redo; a drop that renders the measured
   points' bitmaps again with the photographs at hand and keeps every other
   row, whose undo restores the bitmaps and the surface exactly; a drop with no

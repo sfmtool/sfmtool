@@ -1354,8 +1354,9 @@ reconstruction rather than in the edit layer because, like those, they
 replace a part of the value as a whole, and the edit layer holds edits of
 points; the viewer runs `to_patch_surfaces` and `drop_patch_surfaces`, and
 these three, as bulk edits on a worker and commits each result as one
-version. The binding, `sfm xform` and the viewer call these and nothing
-else.
+version, the two patch surface methods and `drop_colour_model` through the ops
+of the same subjects ([../../ops.md](../../ops.md#the-ops)). The binding,
+`sfm xform` and the viewer call these and nothing else.
 
 ```rust
 let views: Vec<Option<ProjectedImage<'_>>> = /* one per image */;

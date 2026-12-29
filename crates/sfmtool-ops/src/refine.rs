@@ -154,6 +154,7 @@ impl Op for RefineAllNormals {
                 format!("with the {}", noun(title)),
             ),
             outcome: outcome::outcome(report),
+            sentence: None,
         }
     }
 }

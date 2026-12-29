@@ -34,6 +34,8 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 `OutputValue`; and the facts the viewer's background queues need of an op, in the
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
+Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
+with no settings, from `sfmtool.ops.run`, the viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
 run reads files through, the point map and "unchanged" in the output, one
@@ -1528,7 +1530,7 @@ that name is left.
 
 ### The struct's fields
 
-Built for the six constants whose tasks ran a registered op: their facts are in the
+Built for the nine constants whose tasks run a registered op: their facts are in the
 op's declaration, by the rules below, and the constants are gone. The rest of the
 constants stay until their tasks are ops ([Every constant as an
 op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
@@ -1565,7 +1567,7 @@ the panel, the lock and the cancel work from
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that. No declaration of it is built, since the rule gives the kind
-    and the lock of each of the six ops, and an op with no output has no description
+    and the lock of each of the nine ops, and an op with no output has no description
     until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
@@ -1595,7 +1597,7 @@ the panel, the lock and the cancel work from
 
 The per-task `Job` closure goes with it. Today each starter builds a `Job`
 (`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
-and the job returns one of sixteen `Finished` variants. The common one is
+and the job returns one of seventeen `Finished` variants. The common one is
 `Finished::Produced { value, map, version_label, text }`: the next value, its
 `PointMap`, the version's label and the Action Log sentence. The others
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
@@ -1608,10 +1610,11 @@ share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-`Operation` had 35 constants, all listed in `Operation::ALL`. Six are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Nine are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
-Covered Observations, Resect Image, Grown Plane Normal and Masked Plane Normal. The
-other 29 are left. The table lists all 35:
+Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
+to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model. The
+other 27 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -1620,6 +1623,7 @@ other 29 are left. The table lists all 35:
 | Grown Plane Normal, Masked Plane Normal (2) | the same, and the `TrackNormal` family: the ops Track View's buttons run and the ops Refine All Normals' op choice offers are the same ops |
 | Create Track at Pixel, Find Nearby Tracks (2) | ops with an image and a pixel as params, whose outputs are `New` tracks on the bench and the reconstruction they are committed into, `Replaces` |
 | Find Points (1) | an op with values only: the track table columns the cache lacks, which are per-point values |
+| Compute colour residuals (1) | an op with values only: the colour residual of each view of each point, which are values per observation |
 | Live Evaluation (1) | an op with values only, run quietly: one bench track evaluated against its current inputs |
 | Camera Model Proposal (1) | not an op of its own: Switch Camera Model, run quietly, with its `Replaces` output held by the open proposal as a preview rather than pushed. Its job is the switch of the proposal's camera and, while the preview is asked for, the retriangulation of the camera's tracks; Apply runs the same switch and retriangulation as the Switch Camera Model task, which pushes the version. So a run needs one more argument besides quiet: whether its `Replaces` output is installed or kept as a preview |
 | Open, Load Demo Data (2) | ops with a `New` reconstruction output: Open with the paths of the files as its param, Load Demo Data with the number of points its dialog asks for, from which it writes the demo workspace in a temporary directory and opens it. Opening a file and then running a pipeline on it is then one pipeline |
@@ -2250,7 +2254,7 @@ One op at a time, each step leaving every surface working:
    Its second part is built: the queues, the Background Tasks panel, the lock and
    the cancel test work from one description of a task, `TaskDescription`, made from
    an op's declaration or, for a task that is not an op yet, from its `Operation`
-   constant, and the constants of the six registered ops are gone
+   constant, and the constants of the six ops registered then are gone
    ([The struct's fields](#the-structs-fields)). The adapter is `From<Operation>` for
    that description, and not a `DynOp` that wraps the constant and its `Job`. A
    `DynOp` has params, ports and values, and gives its outputs from `run`, which can
@@ -2258,7 +2262,14 @@ One op at a time, each step leaving every surface working:
    inputs, and answers with a `Finished` of the viewer's own. Such a `DynOp` would
    state ports that its run does not have.
 
-   Left of this step: the other 29 constants, converted one at a time, each with
+   The first three constants converted after that are Convert to Patch Surfaces, Drop
+   Patch Surfaces and Drop Colour Model ([ops.md](../ops.md#the-ops)), which have no
+   settings. Each refuses a reconstruction on which it has nothing to do, as the edit
+   did, so none says "unchanged". Their `sfm xform` options keep transforms of their
+   own, since `OpTransform` would change what the options print and what they do where
+   there is nothing to drop or a photograph is missing.
+
+   Left of this step: the other 27 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last
