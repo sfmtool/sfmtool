@@ -173,7 +173,7 @@ fn fill_surface_gaps_is_refused_without_patch_surfaces() {
 /// counts and lists the fill-in with its neighbours and its agreement with
 /// each, under the indexes of the version at the cursor: a neighbour deleted
 /// since reads `null`, a fill-in deleted since is left out, and with the run
-/// undone there is no report.
+/// undone there is no report until it is redone.
 #[test]
 fn the_report_follows_the_fill_ins_to_the_version_at_the_cursor() {
     let (mut state, _) = gap_state();
@@ -294,12 +294,22 @@ fn the_report_follows_the_fill_ins_to_the_version_at_the_cursor() {
         &mut state,
         &mut viewer,
         "get_fill_surface_gaps_report",
-        args,
+        args.clone(),
     );
     assert!(
         refusal.to_string().contains("No run of Fill Surface Gaps"),
         "{refusal}"
     );
+
+    state.redo(id).expect("the run to redo");
+    let report = call(
+        &mut state,
+        &mut viewer,
+        "get_fill_surface_gaps_report",
+        args,
+    );
+    assert_eq!(report["version"], json!(made));
+    assert_eq!(report["fill_ins"][0]["point"], json!(3), "{report}");
 }
 
 /// A bulk edit after the run closes up a deleted slot and so renumbers the

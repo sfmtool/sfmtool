@@ -14,13 +14,13 @@
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
 //! Views, Prune Covered Observations, Resect Image, Convert to Patch Surfaces,
-//! Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps. `sfmtool.ops.run` in Python takes
-//! each op that edits a reconstruction, all but the normal steps, through code
-//! that names no op, and options of `sfm xform` run three of those: Refine All
-//! Normals, Expand All Track Views and Prune Covered Observations. In the viewer
-//! `AppState::start_op` takes them, for the menu entries, the settings dialogs
-//! and the MCP tools, and the normal steps, which turn one track, have code of
-//! their own.
+//! Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps.
+//! `sfmtool.ops.run` in Python takes each op that edits a reconstruction, all
+//! but the normal steps, through code that names no op, and options of
+//! `sfm xform` run three of those: Refine All Normals, Expand All Track Views
+//! and Prune Covered Observations. In the viewer `AppState::start_op` takes
+//! them, for the menu entries, the settings dialogs and the MCP tools, and the
+//! normal steps, which turn one track, have code of their own.
 //!
 //! What a run reads besides its ports comes through an [`OpContext`], which holds
 //! the workspace's cache ([`OpContext::cache`]). Each op's run receives it, and
