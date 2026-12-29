@@ -4,7 +4,7 @@
 //! The JSON the read tools emit, and the blocks the write tools echo back.
 //!
 //! Every shape an agent sees is built here, once. Several tools return the same
-//! block — all six selection tools return [`selection`], `get_scene` and
+//! block — all seven selection tools return [`selection`], `get_scene` and
 //! `open_reconstruction` both return a [`reconstruction`] entry — and a block
 //! that two tools rendered separately would eventually disagree with itself
 //! about a field name, which is the drift the wire vocabulary exists to
@@ -212,7 +212,7 @@ fn tint_name(node: &SceneNode) -> Option<String> {
     }
 }
 
-/// The `selection` block, which all six selection tools return and `get_scene`
+/// The `selection` block, which all seven selection tools return and `get_scene`
 /// embeds.
 ///
 /// Each of the three finer selections is rendered whole rather than as a bare
@@ -241,7 +241,7 @@ pub(super) fn selection(state: &AppState) -> Value {
                 .node(point.recon)
                 .map(|node| scene::point_id(node, point.index())),
         })),
-        "measurement": state.selected_measurement.map(|measurement| json!({
+        "measurement": state.selected_measurement().map(|measurement| json!({
             "reconstruction_label": label_of(state, measurement.recon),
             "measurement_kind": measurement.kind.name(),
             "measurement_index": measurement.index(),
@@ -249,7 +249,7 @@ pub(super) fn selection(state: &AppState) -> Value {
         // `a` or `b`, the endpoint of the selected measurement a click on its
         // block selected, or null.
         "measurement_endpoint": state.selected_endpoint.map(|side| side.wire_name()),
-        "annotation": state.selected_annotation.map(|annotation| json!({
+        "annotation": state.selected_annotation().map(|annotation| json!({
             "reconstruction_label": label_of(state, annotation.recon),
             "annotation_kind": annotation.kind.name(),
             "annotation_index": annotation.index(),
@@ -259,7 +259,7 @@ pub(super) fn selection(state: &AppState) -> Value {
 
 /// The reply every selection tool returns: the resulting `selection` block.
 ///
-/// All six return it after the fact, so the agent sees what the coupling
+/// All seven return it after the fact, so the agent sees what the coupling
 /// rules in `AppState` did to its request.
 pub(super) fn selection_reply(state: &AppState) -> super::JsonReply {
     Ok(json!({ "selection": selection(state) }))

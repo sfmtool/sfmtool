@@ -315,6 +315,11 @@ pub(crate) fn parse(
                 Some(name) => Some(args.endpoint_side(&name)?),
             },
         },
+        "select_annotation" => Command::SelectAnnotation {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            annotation_kind: args.annotation_kind()?,
+            annotation_index: args.required_usize("annotation_index")?,
+        },
         "get_measurement_endpoint_views" => Command::GetMeasurementEndpointViews {
             reconstruction_label: args.required_string("reconstruction_label")?,
             item: args.optional_string("item")?,

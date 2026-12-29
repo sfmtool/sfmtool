@@ -1030,7 +1030,7 @@ impl AppState {
             self.unfocus_bench_item();
             return Ok(());
         }
-        match self.selected_measurement.filter(|m| m.recon == id) {
+        match self.selected_measurement().filter(|m| m.recon == id) {
             Some(measurement) => self.put_measurement_on_bench(measurement).map(|_| ()),
             None => {
                 let (node, label) = self

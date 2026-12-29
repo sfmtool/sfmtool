@@ -79,11 +79,20 @@ pub(crate) struct MeasurementRef {
 
 pub(crate) enum EndpointSide { A, B } // endpoint 0 and 1 of the format
 
+/// A stored measurement or a stored annotation: what the one selection of
+/// the two holds (state.rs).
+pub(crate) enum MeasurementOrAnnotationRef {
+    Measurement(MeasurementRef),
+    Annotation(AnnotationRef),
+}
+
 // on AppState, beside selected_point
-pub(crate) selected_measurement: Option<MeasurementRef>,
-pub(crate) selected_endpoint: Option<EndpointSide>,
+pub(crate) selected_measurement_or_annotation: Option<MeasurementOrAnnotationRef>,
+pub(crate) selected_endpoint: Option<EndpointSide>, // never with an annotation selected
 
 impl AppState {
+    /// The selected measurement, or None where none or an annotation is.
+    pub(crate) fn selected_measurement(&self) -> Option<MeasurementRef>;
     pub(crate) fn select_measurement(&mut self, measurement: MeasurementRef);
     pub(crate) fn select_endpoint(&mut self, measurement: MeasurementRef, side: EndpointSide);
     /// A click (G1): `select_measurement`, or on the one selected a
@@ -327,6 +336,23 @@ state.select_endpoint(MeasurementRef::distance(id, 2), EndpointSide::A);
 A measurement is selected the way a point is: one selected measurement in the
 whole viewer, inside the selected reconstruction.
 
+**A stored measurement and a stored annotation share one selection.** At most
+one of them is selected at a time: `AppState::selected_measurement_or_annotation`
+holds either a `MeasurementRef` or an `AnnotationRef`
+([scene-graph.md](scene-graph.md) § "Tree rows", the Annotations group), and
+`AppState::selected_measurement()` reads it as the selected measurement, or
+none where an annotation is selected. Selecting a measurement deselects a
+selected annotation, and selecting an annotation deselects the selected
+measurement and its endpoint, by every gesture, step and tool that selects
+either: a click on a row, on a link in the panel's empty state or on a
+measurement's line in a view, `select_measurement` and `select_annotation`, a
+put on the bench, a commit, which selects the row it wrote, and focusing an
+item. The Action Log takes the one `Selected …` row of the new selection and
+no `Deselected …` row for the one it replaced, as selecting a point while
+another point is selected does. So with *Show all measurements* off, selecting
+an annotation stops the views drawing the measurement that was selected
+(§ "Drawing measurements").
+
 **Selecting a measurement selects it and its reconstruction, and nothing
 more.** Selecting the reconstruction keeps the other selections inside it, as
 selecting a reconstruction does. Neither endpoint's image nor its point is
@@ -363,6 +389,12 @@ the selected measurement is then the item's origin at the cursor, so an undo
 or a redo that brings the origin's row back selects it again, with no Action
 Log row beside the move's own. A selection the person cleared while the item
 stayed focused stays cleared across an undo or a redo.
+
+The selection follows the measurement map only while it is a measurement. An
+edit that renumbers the annotations' rows and not the measurements', such as
+deleting an annotation, leaves a selected measurement on its row, and an
+image delete, which renumbers both kinds, moves a selected measurement by its
+measurement rows and a selected annotation by its annotation rows.
 
 ## The readings
 
@@ -687,7 +719,8 @@ again.* ([bench.md](bench.md) § "A view-only bench").
 followed to the cursor, or none where its row is gone or the person cleared the
 selection, and the selected point is left alone: selecting a point on the same
 node keeps the item focused, and
-selecting any other measurement, or anything on another node, unfocuses it
+selecting any other measurement, any stored annotation, or anything on
+another node, unfocuses it
 ([bench.md](bench.md) § "The focused item").
 
 ## The edited mode
@@ -1395,14 +1428,15 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 - `get_scene` gives each reconstruction a `measurement_counts` block, by kind,
   and its `selection` block carries `measurement` (its reconstruction label,
   `measurement_kind` and `measurement_index`) and `measurement_endpoint` (`a`,
-  `b` or null).
+  `b` or null). Both are null while an annotation is selected, which the
+  block's `annotation` then names.
 - `list_measurements` lists every measurement of a reconstruction with the
   reading its Scene tree row shows and the result's numbers.
 - `get_measurement` gives one measurement whole: each endpoint's resolution
   with every candidate, or its refusal, the result, and the median line.
 - `select_measurement` selects a measurement as a row click does, and, naming
   an `endpoint`, that endpoint as a click on its block does, including the
-  reveal.
+  reveal. It deselects a selected annotation.
 - `put_measurement_on_bench` is a row's double-click without the raise and the
   framing, and where the item is on the bench already its reply's `report`
   says so and names it; `set_bench_measurement_label` and

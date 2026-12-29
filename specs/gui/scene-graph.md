@@ -922,7 +922,9 @@ it, or focuses its item where it is on the bench already, which selects it;
 raises Measurement View beside the tree through `show_panel_beside` (G9); and
 frames the measurement's finite endpoints in the 3D view, keeping its
 orientation ([measurement-view.md](measurement-view.md) § "The Edit box"). The
-selected measurement's row is drawn selected. A secondary click (G3) opens
+selected measurement's row is drawn selected, and selecting a measurement
+deselects a selected annotation, whose row is then drawn unselected (the
+Annotations group, below). A secondary click (G3) opens
 the row's menu: *Edit on Bench*, which is the double-click,
 and *Delete*, which deletes the stored measurement as a direct edit
 (`delete_measurement` in the response, applied by the dock), greyed while a
@@ -953,16 +955,23 @@ vertex with its image, pixel, tangent and flagged sides, as the file stores
 them, and then the row's gestures. No view draws an annotation, so the group
 has no eye.
 
-A stored annotation is selected the way a stored measurement is: one in the
-whole viewer, `AppState::selected_annotation`, an `AnnotationRef` that names
-its node, its kind and its row within that kind's rows, held beside the
-selected measurement and not in place of it. A **click** on a row (G1) selects
-the annotation and its reconstruction, and nothing more: no image of a vertex
-and no point, and the Action Log takes one
-row, `Selected edge #1 in run_a`. A focused track or measurement item stays
-focused; a focused annotation item stays focused when the annotation is its
-origin and is unfocused otherwise, as a focused measurement item is by a
-click on another measurement ([bench.md](bench.md) § "The focused item"). The
+A stored annotation and a stored measurement share one selection: at most
+one of them is selected in the whole viewer. It is
+`AppState::selected_measurement_or_annotation`, which holds a
+`MeasurementRef` or an `AnnotationRef`, the latter naming its node, its kind
+and its row within that kind's rows; `AppState::selected_annotation()` reads
+it as the selected annotation, or none where a measurement is selected
+([measurement-view.md](measurement-view.md) § "The selection"). A **click**
+on a row (G1) selects the annotation and its reconstruction, and nothing
+more: no image of a vertex and no point. It deselects a selected measurement
+and its endpoint, so that measurement's row is drawn unselected and, with
+*Show all measurements* off, the views stop drawing its marks. The Action Log
+takes one row, `Selected edge #1 in run_a`, and none for the measurement
+deselected. A focused track stays focused; a focused measurement item is
+unfocused, since no annotation is its origin; and a focused annotation item
+stays focused when the annotation is its origin and is unfocused otherwise,
+as a focused measurement item is by a click on another measurement
+([bench.md](bench.md) § "The focused item"). The
 selected annotation's row is drawn
 selected. A **Ctrl-click** on that row deselects it (`Deselected edge`). Both
 clicks go through `AppState::click_annotation`, which the dock calls with
@@ -980,7 +989,10 @@ model proposal holds the node. Both travel in the response, as
 The selection stays inside the selected reconstruction, as every other
 selection does: selecting another reconstruction, or an image, a camera or a
 point of one, clears it, and so do `clear_selection` and closing its node.
-When an edit renumbers the rows, the selection follows its annotation:
+Selecting a stored measurement of any reconstruction replaces it. When an
+edit renumbers the annotations' rows, a selected annotation follows its
+annotation, and a selected measurement is moved only by the measurements'
+rows:
 
 - **Deleting an image** drops each vertex in it and each edge left with fewer
   than two vertices, and the edges after a dropped one take lower indexes. The
@@ -1009,7 +1021,9 @@ The group is drawn by
 and the rows' text and the row map of an image delete are in
 [annotations.rs](../../crates/sfm-explorer/src/annotations.rs). Over MCP,
 `get_scene` gives each reconstruction's `annotation_counts` and the selected
-annotation in its `selection` block, `list_annotations` and
+annotation in its `selection` block, `select_annotation` selects a row as a
+click does ([mcp-server.md](mcp-server.md#the-seven-selection-tools)),
+`list_annotations` and
 `get_annotation` read the rows
 ([mcp-server.md](mcp-server.md#list_annotations--get_annotation)), and
 `put_annotation_on_bench` and `delete_annotation` are the row's double-click
@@ -1814,7 +1828,7 @@ when more than one is contributing:
 | **Image Browser** | Bound to the **selected** reconstruction; a small header names it, shown only once more than one file is loaded (with a single one it would be chrome in an already-short panel). Thumbnail cache guarded by the owning `ReconId` (fixing the count-only invalidation bug; index keys stay local since the strip only ever shows one reconstruction, so a recon switch drops the old textures instead of accumulating them). Animation and the color barcode are per-selected-recon. A thumbnail's right click opens the image menu for that image of the selected reconstruction. |
 | **Image Detail** | Selection-driven — works via `ImageRef` naturally. Its photograph tiles and overlay state are keyed by `ImageRef`. |
 | **Colour Model** | Follows the selected reconstruction ([colour-model-panel.md](colour-model-panel.md)). |
-| **Measurement View** | Follows the selected reconstruction and `AppState::selected_measurement`, a `MeasurementRef` that names its node ([measurement-view.md](measurement-view.md)). |
+| **Measurement View** | Follows the selected reconstruction and `AppState::selected_measurement()`, a `MeasurementRef` that names its node ([measurement-view.md](measurement-view.md)). |
 | **Track View** | Selection-driven via `PointRef` in Viewed mode, and through the focused item, which names its node, in Edited mode. Its `pt3d_<hash>_<index>` IDs already embed the per-recon content hash, so displayed IDs are already unambiguous across files. Texture maps re-keyed by `ImageRef`. |
 
 Cross-panel selection semantics are otherwise untouched: clicking a frustum in
@@ -1902,7 +1916,9 @@ bundle from `retain_nodes` on the next frame.
   columns of mismatched lengths, undo and redo carrying the selection through
   each step's row map, the prune, and an
   image sort keeping each edge at its row with each vertex in the same
-  photograph. `ui_basic` opens a copy of the seoul_bull ground truth that
+  photograph. `annotations/tests/one_selection.rs` covers the one selection
+  an edge shares with a measurement ([bench.md](bench.md) § "Testing").
+  `ui_basic` opens a copy of the seoul_bull ground truth that
   stores two edges, finds the group and its two rows in the Scene tree, and
   checks that a click on a row selects that edge, that a Ctrl-click deselects
   it, and what `list_annotations` and `get_annotation` answer; a second test

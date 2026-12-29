@@ -202,7 +202,7 @@ fn select_measurement_selects_the_measurement_and_its_endpoint() {
     assert_eq!(reply["selection"]["measurement_endpoint"], "a");
     assert_eq!(reply["selection"]["camera_image"]["index"], 1);
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 4))
     );
     assert_eq!(state.selected_endpoint, Some(EndpointSide::A));
@@ -351,7 +351,7 @@ fn delete_and_commit_a_measurement_over_the_wire() {
         })
     );
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 4))
     );
     let error = refused_call(

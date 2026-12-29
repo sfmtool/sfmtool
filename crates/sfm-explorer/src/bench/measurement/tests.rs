@@ -88,7 +88,7 @@ fn a_put_copies_the_row_focuses_the_item_and_selects_its_row() {
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_item_kind(), Some(ItemKind::Measurement));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     assert_eq!(state.selected_point, Some(PointRef::new(id, 1)));
@@ -138,7 +138,7 @@ fn a_focused_measurement_keeps_the_point_selection_and_leaves_with_another_row()
     state.unfocus_bench_item();
     assert_eq!(state.selected_point, Some(PointRef::new(id, 2)));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 0))
     );
 }
@@ -188,7 +188,7 @@ fn the_edit_box_puts_focuses_and_unfocuses() {
     state.set_measurement_editing(id, false).unwrap();
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench(id).unwrap().len(), 1);
-    state.selected_measurement = None;
+    state.selected_measurement_or_annotation = None;
     state.set_measurement_editing(id, true).unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
 }
@@ -206,7 +206,7 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
         .unwrap();
     assert_eq!(origin_row(&state, id, "distance #3"), Some(2));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
     assert!(state
@@ -221,7 +221,7 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
         .delete_measurement(MeasurementRef::distance(id, 2))
         .unwrap();
     assert_eq!(origin_row(&state, id, "distance #3"), None);
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
     assert!(committed.changed);
     assert!(!committed.replaced);
@@ -232,7 +232,7 @@ fn the_origin_follows_a_delete_and_a_deleted_row_commits_as_a_new_one() {
     // The commit seats the item on the row it added and selects it.
     assert_eq!(origin_row(&state, id, "distance #3"), Some(3));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 3))
     );
 }
@@ -286,7 +286,7 @@ fn a_commit_replaces_the_row_and_an_undo_restores_it() {
     assert_eq!(stated_of(&state, id, 1), 3.5);
     assert_eq!(state.focused_measurement_label(id), Some("distance #1"));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     assert!(state
@@ -309,13 +309,13 @@ fn a_commit_that_changes_nothing_pushes_no_version() {
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
-    state.selected_measurement = None;
+    state.selected_measurement_or_annotation = None;
     let before = version_count(&state, id);
     let committed = state.commit_bench_measurement(id, "distance #0").unwrap();
     assert!(!committed.changed);
     assert_eq!(version_count(&state, id), before);
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 0))
     );
     assert!(state
@@ -427,17 +427,17 @@ fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
         .delete_measurement(MeasurementRef::distance(id, 1))
         .unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     state.undo(id).unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
     state.redo(id).unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     // Undo the delete again, then delete image 1, which drops rows 1 and 4.
@@ -445,24 +445,24 @@ fn undo_and_redo_carry_the_selected_measurement_across_a_renumbering() {
     state.select_measurement(MeasurementRef::distance(id, 3));
     state.delete_image(ImageRef::new(id, 1)).unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
     state.undo(id).unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 3))
     );
     state.redo(id).unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
     // A selected row the redone step drops is cleared.
     state.undo(id).unwrap();
     state.select_measurement(MeasurementRef::distance(id, 4));
     state.redo(id).unwrap();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
 }
 
 /// `tab` moved into the Scene tree's node, behind it, and the Scene tree
@@ -522,26 +522,26 @@ fn undo_and_redo_reselect_a_focused_item_s_origin() {
     state
         .delete_measurement(MeasurementRef::distance(id, 3))
         .unwrap();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     state.undo(id).unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 3))
     );
 
     // The delete again, then a commit that appends the row as row 4.
     state.redo(id).unwrap();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     let committed = state.commit_bench_measurement(id, "distance #3").unwrap();
     assert_eq!(committed.measurement, MeasurementRef::distance(id, 4));
     state.undo(id).unwrap();
     // The version before the commit holds four rows, so nothing is selected.
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     state.redo(id).unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 4))
     );
 }
@@ -559,13 +559,13 @@ fn a_cleared_selection_stays_cleared_across_an_undo() {
         .delete_measurement(MeasurementRef::distance(id, 0))
         .unwrap();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
     state.clear_selection();
     assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
     state.undo(id).unwrap();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     assert_eq!(state.focused_measurement_label(id), Some("distance #3"));
 }
 
@@ -1341,7 +1341,7 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
         row.text
     );
     assert_eq!(state.focused_measurement_label(id), Some(label));
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     assert_eq!(state.selected_recon, Some(id));
     let held = item(&state, id, label);
     assert_eq!(held.origin, None);
@@ -1604,7 +1604,7 @@ fn a_new_measurement_commits_with_or_without_endpoint_b_and_a_distance() {
     assert_eq!(rows[stored].label, "door width");
     assert_eq!(rows[stored].stated, Some(42.0));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, stored))
     );
     assert!(state.node(id).unwrap().history.is_dirty());
@@ -1698,7 +1698,7 @@ fn with_auto_commit_each_step_and_its_commit_are_one_version() {
     assert_eq!((b.image, b.pixel), (1, [300.0, 200.5]));
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 2))
     );
 
@@ -1754,7 +1754,7 @@ fn with_auto_commit_a_new_measurement_appends_its_row() {
     assert_eq!(rows[stored].endpoint(EndpointSide::B), None);
     assert_eq!(origin_row(&state, id, label), Some(stored as u32));
     let row = MeasurementRef::distance(id, stored);
-    assert_eq!(state.selected_measurement, Some(row));
+    assert_eq!(state.selected_measurement(), Some(row));
 
     let set = state
         .set_bench_measurement_distance(id, label, "42 cm")
@@ -1961,7 +1961,7 @@ fn with_auto_commit_a_step_adds_a_deleted_row_back_and_a_discard_keeps_it() {
     assert!(!done.replaced);
     assert_eq!(done.measurement, MeasurementRef::distance(id, count));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, count))
     );
     assert!(

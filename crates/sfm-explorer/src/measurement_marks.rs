@@ -310,7 +310,7 @@ impl AppState {
             .collect();
         MeasurementLayerKey {
             show_all,
-            selected: self.selected_measurement,
+            selected: self.selected_measurement(),
             selected_endpoint: self.selected_endpoint,
             item,
             nodes,
@@ -337,7 +337,7 @@ impl AppState {
         for node in &self.scene {
             // A node that draws nothing here is not resolved for it.
             let selected_here = self
-                .selected_measurement
+                .selected_measurement()
                 .is_some_and(|m| m.recon == node.id);
             if !crate::scene::is_visible(node, self.solo) || !(show_all || selected_here) {
                 continue;
@@ -352,7 +352,7 @@ impl AppState {
             let color = Color32::from_rgb(color[0], color[1], color[2]);
             for (index, row) in rows.iter().enumerate() {
                 let measurement = MeasurementRef::distance(node.id, index);
-                let is_selected = self.selected_measurement == Some(measurement);
+                let is_selected = self.selected_measurement() == Some(measurement);
                 if !is_selected && !show_all {
                     continue;
                 }

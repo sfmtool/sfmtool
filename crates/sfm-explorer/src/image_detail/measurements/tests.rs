@@ -297,7 +297,7 @@ fn a_mark_owns_its_press_and_answers_a_click_and_a_double_click() {
     );
     // The same click on the feature with no measurement drawn selects its
     // point.
-    state.selected_measurement = None;
+    state.selected_measurement_or_annotation = None;
     let responses = click(&mut detail, &ctx, &state, &photograph, a, 1);
     assert!(
         responses.iter().any(|r| r.select_point.is_some()),

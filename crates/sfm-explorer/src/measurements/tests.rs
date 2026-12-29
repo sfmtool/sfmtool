@@ -366,7 +366,7 @@ fn selecting_a_measurement_selects_nothing_else_and_clears_the_endpoint() {
     let image_before = state.selected_image;
     state.select_measurement(MeasurementRef::distance(id, 1));
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     assert_eq!(state.selected_endpoint, None);
@@ -392,7 +392,7 @@ fn selecting_an_endpoint_selects_its_image_and_asks_image_detail_to_reveal_it() 
     let row = state.distance_row(measurement).unwrap();
     assert_eq!(row.image(EndpointSide::B), 1);
     let image = ImageRef::new(id, 1);
-    assert_eq!(state.selected_measurement, Some(measurement));
+    assert_eq!(state.selected_measurement(), Some(measurement));
     assert_eq!(state.selected_endpoint, Some(EndpointSide::B));
     assert_eq!(state.selected_image, Some(image));
     let [x, y] = row.pixel(EndpointSide::B);
@@ -413,7 +413,7 @@ fn selecting_an_endpoint_selects_its_image_and_asks_image_detail_to_reveal_it() 
     // image it was selected with.
     state.select_image(Some(ImageRef::new(id, 0)));
     assert_eq!(state.selected_endpoint, None);
-    assert_eq!(state.selected_measurement, Some(measurement));
+    assert_eq!(state.selected_measurement(), Some(measurement));
 }
 
 // ── Ctrl-click (G1) ─────────────────────────────────────────────────────────
@@ -513,7 +513,7 @@ fn a_ctrl_click_on_the_selected_reconstruction_keeps_what_is_inside_it() {
         assert_eq!(state.selected_recon, Some(id), "{click:?}");
         assert_eq!(state.selected_image, image, "{click:?}");
         assert_eq!(state.selected_point, Some(point), "{click:?}");
-        assert_eq!(state.selected_measurement, Some(measurement), "{click:?}");
+        assert_eq!(state.selected_measurement(), Some(measurement), "{click:?}");
         assert_eq!(state.selected_endpoint, Some(EndpointSide::B), "{click:?}");
     }
     assert_eq!(
@@ -550,24 +550,24 @@ fn a_ctrl_click_on_the_selected_measurement_or_endpoint_deselects_it() {
     );
     state.click_endpoint(measurement, EndpointSide::A, Click::Toggle);
     assert_eq!(state.selected_endpoint, None);
-    assert_eq!(state.selected_measurement, Some(measurement));
+    assert_eq!(state.selected_measurement(), Some(measurement));
     assert_eq!(last_row(&state).as_deref(), Some("Deselected endpoint"));
 
     state.select_endpoint(measurement, EndpointSide::B);
     state.click_measurement(measurement, Click::Select);
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(measurement),
         "a click toggled it off"
     );
     state.select_endpoint(measurement, EndpointSide::B);
     state.click_measurement(measurement, Click::Toggle);
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     assert_eq!(state.selected_endpoint, None);
     assert_eq!(last_row(&state).as_deref(), Some("Deselected measurement"));
     state.click_measurement(measurement, Click::Toggle);
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(measurement),
         "a Ctrl-click selects"
     );
@@ -615,7 +615,7 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 1))
     );
     let node = crate::scene::node_by_id(&state.scene, id).unwrap();
@@ -630,7 +630,7 @@ fn a_deleted_image_moves_the_selection_with_its_measurement_or_clears_it() {
     state
         .delete_image(ImageRef::new(id, 1))
         .expect("the delete runs");
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
 }
 
 /// Undo and redo carry the selection across the delete that renumbered the
@@ -648,7 +648,7 @@ fn undo_and_redo_carry_the_selection_with_its_measurement() {
     state.undo(id).expect("an undo");
     state.prune_measurement_selection();
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 3)),
         "the selection follows its measurement back to its own row"
     );
@@ -656,10 +656,10 @@ fn undo_and_redo_carry_the_selection_with_its_measurement() {
     state.select_measurement(MeasurementRef::distance(id, 4));
     state.redo(id).expect("a redo");
     state.prune_measurement_selection();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
     state.undo(id).expect("an undo");
     state.prune_measurement_selection();
-    assert_eq!(state.selected_measurement, None);
+    assert_eq!(state.selected_measurement(), None);
 }
 
 /// The fixture's measurement endpoints land on its points: the first two
@@ -708,7 +708,7 @@ fn deleting_an_image_of_mismatched_measurement_columns_does_not_panic() {
         [None, None]
     );
     assert_eq!(
-        state.selected_measurement,
+        state.selected_measurement(),
         Some(MeasurementRef::distance(id, 3))
     );
 }

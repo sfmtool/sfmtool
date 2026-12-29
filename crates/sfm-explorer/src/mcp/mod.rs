@@ -272,6 +272,12 @@ pub(crate) enum Command {
         measurement_index: usize,
         endpoint: Option<crate::measurements::EndpointSide>,
     },
+    /// Select a stored annotation, as a click on its row does.
+    SelectAnnotation {
+        reconstruction_label: Option<String>,
+        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_index: usize,
+    },
     ClearSelection {
         scope: SelectionScope,
     },
@@ -1893,6 +1899,16 @@ pub(crate) fn apply_with_window(
             measurement_kind,
             measurement_index,
             endpoint,
+        )),
+        Command::SelectAnnotation {
+            reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        } => done(annotations::select_annotation(
+            state,
+            reconstruction_label.as_deref(),
+            annotation_kind,
+            annotation_index,
         )),
         Command::ClearSelection { scope } => done(write::clear_selection(state, scope)),
         Command::SetReconstructionDisplay {

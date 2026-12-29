@@ -643,7 +643,7 @@ impl MeasurementView {
         let rows = measurements::distance_rows(node.edited().measurements());
         let readings = measurements::readings(node);
         let selected = state
-            .selected_measurement
+            .selected_measurement()
             .filter(|m| m.recon == node.id && m.index() < rows.len());
         let editing = state.focused_measurement_label(node.id).map(str::to_string);
         show_edit_box(

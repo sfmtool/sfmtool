@@ -3,8 +3,9 @@
 
 //! The annotation tools: `list_annotations` and `get_annotation`, which read
 //! the annotations a reconstruction stores, as the Scene tree's Annotations
-//! rows list them, and an annotation item on the bench; and the ones that
-//! edit, `put_annotation_on_bench`, `create_bench_edge`, the eight step
+//! rows list them, and an annotation item on the bench; `select_annotation`,
+//! which selects a stored annotation as a click on its row does; and the
+//! ones that edit, `put_annotation_on_bench`, `create_bench_edge`, the eight step
 //! tools of an item ([`step_bench_annotation`]), `commit_bench_annotation`
 //! and `delete_annotation`, each one `AppState` call
 //! ([`crate::bench::annotation`]).
@@ -20,7 +21,7 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::EdgeAnnotationRow;
 
-use super::{edit, resolve_reconstruction, JsonReply, ToolError};
+use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::{self, AnnotationKind, AnnotationRef};
 use crate::bench::annotation::{not_an_annotation, AnnotationStep};
 use crate::scene::{ReconId, SceneNode};
@@ -97,6 +98,20 @@ pub(super) fn get_annotation(
         .expect("a summary is an object")
         .insert("vertices".into(), Value::Array(vertices));
     Ok(out)
+}
+
+/// `select_annotation`: select a stored annotation as a click on its Scene
+/// tree row does, which replaces a selected measurement.
+pub(super) fn select_annotation(
+    state: &mut AppState,
+    reconstruction_label: Option<&str>,
+    kind: AnnotationKind,
+    index: usize,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, reconstruction_label)?;
+    let annotation = resolve_annotation(state, id, kind, index)?;
+    state.select_annotation(annotation);
+    render::selection_reply(state)
 }
 
 /// The annotation `kind` `index` names in node `id`, or a refusal that says

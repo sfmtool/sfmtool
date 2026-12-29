@@ -5946,6 +5946,19 @@ fn annotation_rows_drawn_selected(
     state: &mut AppState,
     id: crate::scene::ReconId,
 ) -> Vec<usize> {
+    rows_drawn_selected(panel, ctx, state, id, "annotation_edge", 3)
+}
+
+/// Which of the rows `{rows}_0` to `{rows}_{count - 1}` of node `id` one
+/// frame paints with the selection fill, the background of a selected row.
+fn rows_drawn_selected(
+    panel: &mut SceneGraphPanel,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    id: crate::scene::ReconId,
+    rows: &str,
+    count: usize,
+) -> Vec<usize> {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), VIEWPORT)),
         ..Default::default()
@@ -5962,14 +5975,38 @@ fn annotation_rows_drawn_selected(
         .filter(|rect| rect.fill == fill)
         .map(|rect| rect.rect)
         .collect();
-    (0..3)
+    (0..count)
         .filter(|index| {
             let row = panel
-                .hit_rect(row_id(id, &format!("annotation_edge_{index}")))
+                .hit_rect(row_id(id, &format!("{rows}_{index}")))
                 .expect("the row was drawn");
             filled.iter().any(|rect| rect.contains(row.center()))
         })
         .collect()
+}
+
+/// A stored measurement and a stored edge share one selection, so at most
+/// one Measurements or Annotations row is drawn selected: a click on an
+/// edge's row leaves the selected measurement's row unselected, and a click
+/// on a measurement's row leaves the edge's.
+#[test]
+fn one_measurements_or_annotations_row_is_drawn_selected() {
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let distance = crate::measurements::MeasurementRef::distance(id, 1);
+    let edge = crate::annotations::AnnotationRef::edge(id, 2);
+    let mut drawn = |state: &mut AppState| {
+        (
+            rows_drawn_selected(&mut panel, &ctx, state, id, "measurement_distance", 5),
+            rows_drawn_selected(&mut panel, &ctx, state, id, "annotation_edge", 3),
+        )
+    };
+    state.click_measurement(distance, Click::Select);
+    assert_eq!(drawn(&mut state), (vec![1], vec![]));
+    state.click_annotation(edge, Click::Select);
+    assert_eq!(drawn(&mut state), (vec![], vec![2]));
+    state.click_measurement(distance, Click::Select);
+    assert_eq!(drawn(&mut state), (vec![1], vec![]));
 }
 
 /// A right-click on an Annotations row selects nothing (rule G3) and opens

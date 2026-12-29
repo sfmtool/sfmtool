@@ -103,3 +103,59 @@ pub(crate) fn editable_edged_state() -> (crate::state::AppState, crate::scene::R
     let id = state.append_node(node);
     (state, id)
 }
+
+/// The edges [`measured_and_edged_state`] stores, in the three images of the
+/// measured fixture:
+///
+/// | # | Label | Vertices, as image and x |
+/// |---|---|---|
+/// | 0 | `ridge` | image 0 at 10, image 1 at 11, image 2 at 12 |
+/// | 1 | `sill` | image 1 at 13, image 2 at 14 |
+/// | 2 | `eave` | image 0 at 15, image 0 at 16, image 1 at 17 |
+///
+/// No measurement of that fixture has an endpoint in image 2, so deleting
+/// image 2 keeps every measurement at its row, while it leaves `ridge` two
+/// vertices at row 0, drops `sill` and moves `eave` to row 1: the two row
+/// maps of that delete differ at rows 1 and 2.
+pub(crate) fn edges_in_three_images() -> Vec<EdgeAnnotationRow> {
+    vec![
+        EdgeAnnotationRow {
+            vertices: vec![
+                vertex(0, 10.0, ALONG_X, (true, false)),
+                vertex(1, 11.0, ALONG_X, (true, false)),
+                vertex(2, 12.0, ALONG_X, (true, true)),
+            ],
+            label: "ridge".into(),
+        },
+        EdgeAnnotationRow {
+            vertices: vec![
+                vertex(1, 13.0, SLANTED, (false, true)),
+                vertex(2, 14.0, SLANTED, (false, true)),
+            ],
+            label: "sill".into(),
+        },
+        EdgeAnnotationRow {
+            vertices: vec![
+                vertex(0, 15.0, ALONG_X, (true, true)),
+                vertex(0, 16.0, ALONG_X, (true, true)),
+                vertex(1, 17.0, ALONG_X, (true, true)),
+            ],
+            label: "eave".into(),
+        },
+    ]
+}
+
+/// The measured fixture ([`crate::measurements::fixture`]), in metres, also
+/// storing [`edges_in_three_images`], in a fresh viewer state, as its one
+/// node, labelled `measured`, with its id: five distance measurements and
+/// three edges in one reconstruction, for the tests of the one selection of
+/// the two. Its bench takes every step.
+pub(crate) fn measured_and_edged_state() -> (crate::state::AppState, crate::scene::ReconId) {
+    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    recon.image_set.annotations.edge =
+        Some(EdgeAnnotationsData::from_rows(&edges_in_three_images()));
+    let mut state = crate::state::AppState::new();
+    let node = crate::scene::SceneNode::from_path(std::path::Path::new("measured.sfmr"), recon);
+    let id = state.append_node(node);
+    (state, id)
+}

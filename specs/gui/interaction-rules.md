@@ -31,7 +31,8 @@ and the work that brings each into line is
 
 **G1. A click selects what it is on, and nothing more.** The selection is the
 viewer's one selected item of each kind: a reconstruction, an image, a camera,
-a point, a measurement and its endpoint, a stored annotation, and the bench
+a point, a measurement with its endpoint or a stored annotation (one
+selection for the two, so selecting either deselects the other), and the bench
 observation Track View edits. Other panels follow it:
 the Image Browser and the Scene tree scroll it into view, the Track Table
 scrolls its row into view, and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
@@ -65,7 +66,7 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row, a bin of the Colour Model panel's histogram of the view-direction terms' sizes) | The point. A histogram bin names the point its click would select. A focused item stays focused. |
 | A view of a point (a bin of the Colour Model panel's histograms of the residuals), whose click selects the point and the image | The point. The image stays. A histogram bin names the view its click would select. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
-| A stored annotation (an Annotations row) | The annotation. The selected measurement and a focused bench item stay as they are, a focused annotation item included. |
+| A stored annotation (an Annotations row) | The annotation. A focused bench item stays as it is, a focused annotation item included. |
 | An endpoint (an endpoint block in Measurement View, its mark in the 3D view or Image Detail) | The endpoint alone: the image and the stored measurement its click selected stay selected, and a focused measurement item stays focused. |
 | An item on the bench (a Bench row) | The focus: the focused item is unfocused, as clearing *Edit* does (`AppState::unfocus_bench_item`). Its node stays selected. |
 

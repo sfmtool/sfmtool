@@ -49,6 +49,30 @@ fn the_option_draws_the_selected_measurement_or_all_of_them() {
     assert_eq!(state.measurement_layer(false).drawn[0].width, LINE_WIDTH);
 }
 
+/// Selecting a stored edge deselects the selected measurement, so with the
+/// option off the views draw no stored measurement, and with it on they draw
+/// every one with none emphasised. The layer's key changes with the
+/// selection, so a view builds its layer again.
+#[test]
+fn selecting_an_edge_stops_drawing_the_measurement_that_was_selected() {
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let selected = MeasurementRef::distance(id, 2);
+    state.select_measurement(selected);
+    assert_eq!(
+        ids(&state.measurement_layer(false)),
+        vec![(DrawnId::Stored(selected), Role::Selected)],
+        "test setup"
+    );
+    let key = state.measurement_layer_key(false);
+
+    state.select_annotation(crate::annotations::AnnotationRef::edge(id, 0));
+    assert!(state.measurement_layer(false).drawn.is_empty());
+    assert!(state.measurement_layer_key(false) != key);
+    let all = state.measurement_layer(true);
+    assert_eq!(all.drawn.len(), 5);
+    assert!(all.drawn.iter().all(|d| d.role == Role::Other));
+}
+
 /// A hidden reconstruction draws none of its stored measurements, with the
 /// option off or on; the focused item is the bench's and is drawn whatever
 /// the eye says.

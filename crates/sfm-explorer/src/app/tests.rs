@@ -815,7 +815,7 @@ fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
     let orientation = viewer.camera.camera.orientation;
     let measurement = MeasurementRef::distance(id, 0);
     super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
-    assert_eq!(state.selected_measurement, Some(measurement));
+    assert_eq!(state.selected_measurement(), Some(measurement));
     assert!(state.is_panel_open(crate::dock::Tab::MeasurementView));
     let (position, end_orientation, _, camera_view) =
         viewer.transition_end().expect("the view moves");
