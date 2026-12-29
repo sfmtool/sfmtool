@@ -40,12 +40,11 @@ of back-facing observations) and how far its brightness changes between its
 views by its view-direction term, one column read from the photographs, a
 point's largest colour residual (§ "The colour residual column"), and two
 picture columns: **Crop**, the point's reference photograph cut around its patch
-(§ "The Crop column"), and **Patch**, its patch bitmap (§ "The Patch column"). A box under the header
-applies the table's filter to the 3D Viewer, dimming or hiding the points it
-does not list
-(§ "Filtering the 3D view"). `get_track_table_query` and
-`set_track_table_query` read and write the panel's query over the wire
-(§ "The query is panel state").
+(§ "The Crop column"), and **Patch**, its patch bitmap (§ "The Patch column"). A
+box under the header applies the table's filter to the 3D Viewer, dimming or
+hiding the points it does not list (§ "Filtering the 3D view").
+`get_track_table_query` and `set_track_table_query` read and write the panel's
+query over the wire (§ "The query is panel state").
 
 ## Placement
 

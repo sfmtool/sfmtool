@@ -250,13 +250,11 @@ point. A **computed** column costs a triangulation, a pass over every pair of
 observations, a projection, a viewing angle or a view-direction term's value of
 every observation, or a self-similarity reading of a patch bitmap, per point. A
 **supplied** column is read from the photographs by the caller
-(`TrackTable::supply`).
-Between the first two the class decides only where a caller runs the work; it makes no difference to
-what a column means.
-The class is the column's, not the reconstruction's: the two reference
-columns are computed though most of their values may come from a stored
-reading, because a point without one reads its bitmap, which is the costliest
-work the table does.
+(`TrackTable::supply`). Between the first two the class decides only where a
+caller runs the work; it makes no difference to what a column means. The class
+is the column's, not the reconstruction's: the two reference columns are
+computed though most of their values may come from a stored reading, because a
+point without one reads its bitmap, which is the costliest work the table does.
 
 | Wire name | Class | Definition | Point at infinity | Absent when |
 |---|---|---|---|---|
@@ -284,8 +282,8 @@ work the table does.
 A column that is **absent** for a whole reconstruction is reported by
 `TrackTableColumn::is_available`, and `compute` skips it rather than failing, so
 `has` is false for it. A supplied column is available where its values can be
-read, and `has` is false for it until they are supplied. **No value** for a single point is a NaN in its
-column.
+read, and `has` is false for it until they are supplied. **No value** for a
+single point is a NaN in its column.
 
 **Lower bounds.** A self-similarity ellipse flags each axis whose true
 length may be larger than the reading shows, `axes_is_at_least`
@@ -427,8 +425,8 @@ indexes:
   the rows keep `live_indexes()` order, which is ascending point index.
 - A bound or a sort on a column the `TrackTable` does not hold is refused with
   `ColumnNotComputed`, which covers a column the caller did not ask for, one the
-  reconstruction could not supply and a supplied column not yet supplied. A `seen_in_image` past the
-  image set is refused with `ImageOutOfRange`.
+  reconstruction could not supply and a supplied column not yet supplied. A
+  `seen_in_image` past the image set is refused with `ImageOutOfRange`.
 
 The `TrackTable` must have been computed from the same version the query is
 run against: the query reads the reconstruction only for `seen_in_image` and
@@ -544,15 +542,15 @@ term and one with no calibrated view. In
 [track_table/tests/supplied.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/supplied.rs),
 the supplied column is skipped by `compute`, sorted and bounded once supplied,
 replaced by a second supply, refused for another column or count of rows, and
-absent without a calibrated image or keypoints. The tests check the query's inclusive
-bounds, NaN against a bound, a bound with neither end, `+∞` against a `min` and
-a finite `max`, `seen_in_image`, ties in both sort orders, `+∞` sorting as the
-largest value ahead of the no-value rows, no-value rows last in both orders
-and both refusals; that `merge` moves the missing columns, keeps the ones
-already held and refuses a table of another version; that a cancelled
-`compute` returns `Cancelled`;
-that progress runs to the end through both passes; and that the values are
-bit-identical with one thread and with four. The viewer's own tests of the
+absent without a calibrated image or keypoints. The tests check the query's
+inclusive bounds, NaN against a bound, a bound with neither end, `+∞` against a
+`min` and a finite `max`, `seen_in_image`, ties in both sort orders, `+∞`
+sorting as the largest value ahead of the no-value rows, no-value rows last in
+both orders and both refusals; that `merge` moves the missing columns, keeps the
+ones already held and refuses a table of another version; that a cancelled
+`compute` returns `Cancelled`; that progress runs to the end through both
+passes; and that the values are bit-identical with one thread and with four. The
+viewer's own tests of the
 per-point functions in `crates/sfm-explorer/src/metrics/tests.rs` run against
 these definitions through its re-exports.
 
