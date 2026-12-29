@@ -757,8 +757,11 @@ with one. No element is added, removed or renumbered but by the merge of the pen
 edits. Where the data determine no image, the output holds the identity model.
 
 A run whose model and view-direction terms are those that the merged input holds changed
-nothing. The figures of a calibration do not say so, and the op's `unchanged_text` adds
-`; the colour model is unchanged` to its outcome and its sentence.
+nothing. The two are compared as a file stores them, with the terms' coefficients rounded to
+`float16`, by core's `SfmrReconstruction::stores_same_colour_model`, so that a run on a
+reopened file finds the model it was saved with. The figures of a calibration do not say
+so, and the op's `unchanged_text` adds `; the colour model is unchanged` to its outcome and
+its sentence.
 
 Its values are core's `ColourCalibration` without the model and the points' terms, which
 are state of the reconstruction. Eleven of them have an entry per image or per camera
@@ -1267,8 +1270,10 @@ and without pending edits and with a point at infinity, and that the model holds
 exposures given; which values are per image and per camera; that a second run changes
 nothing and says so, with pending edits too; the settings of the schema and the refusal of
 one that a range cannot say; and the label and the sentence over reports made without a
-run. `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
-them.
+run. On the photographs of `seoul_bull_sculpture`, where some points have a view-direction
+term, it checks that a run after a save and a load changes nothing, and that a run on the
+same model with one term gone gives a next version that has it. `tests/normal_ops.rs`
+checks the same of the normal ops, where it applies to them.
 In `tests/run_contract.rs`, `a_finished_run_leaves_no_pending_edits` goes through the
 registry and holds every op that edits one reconstruction to the rule on pending edits, on an input
 with a moved, an added and a deleted point and a replaced one at infinity, at

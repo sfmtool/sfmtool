@@ -512,6 +512,7 @@ impl SfmrReconstruction {
     pub fn drop_colour_model(&self) -> (Self, DroppedColourModel);
     pub fn set_colour_model(&mut self, model: StoredColourModel) -> Result<(), ColourModelError>;
     pub fn colour_model_columns(&self) -> ColourModelColumns;
+    pub fn stores_same_colour_model(&self, other: &Self) -> bool;
     pub fn view_direction_figures(&self) -> Option<&ViewDirectionTermFigures>;
     pub fn set_view_direction_terms(
         &mut self,
@@ -1219,6 +1220,11 @@ in two places:
   `view_direction_figures` gives them only where some point has a term, and
   `colour_model_columns`, which a save writes, states them only there: an
   edit that drops the last term leaves them in the record held.
+
+`stores_same_colour_model` says whether two reconstructions hold the same model
+and terms as a file stores them: the columns of `colour_model_columns`, and the
+coefficients rounded to `float16`. A fresh fit and the same fit read back from a
+file differ in the `f32` coefficients they hold, and store the same.
 
 `set_view_direction_terms` replaces the terms and checks the format's rules:
 no term on a point at infinity or on one whose frame gives no normal, finite

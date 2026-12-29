@@ -9,7 +9,7 @@ use sfmtool_core::reconstruction::colour_model::{
     calibrate_colour_model_preconditions, ColourCalibration, ColourCalibrationOptions,
     UncalibratedResponseReason, VignettingNotKeptReason,
 };
-use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
+use sfmtool_core::EditedReconstruction;
 use sfmtool_progress::Progress;
 
 use crate::context::{OpContext, PhotographScope};
@@ -27,12 +27,17 @@ use crate::text::{counted, OpText, VersionLabel};
 /// the output is a reconstruction with none, every point at its index in that
 /// value. Its images, cameras and points are the input's, so every index in the
 /// report names one of them. A run whose model and view-direction terms are those
-/// that the input holds gives the input with its pending edits merged, or leaves it
-/// unchanged ([`Replaced::Unchanged`]) where it has none.
+/// that the input holds, as a file stores them
+/// ([`SfmrReconstruction::stores_same_colour_model`]), gives the input with its
+/// pending edits merged, or leaves it unchanged ([`Replaced::Unchanged`]) where it
+/// has none.
 ///
 /// The run loads the photographs of the images that some live point observes from
 /// the cache of its context as it starts. An image that no point observes has no
 /// view to calibrate it by, so it is left not calibrated without its photograph.
+///
+/// [`SfmrReconstruction::calibrate_colour_model`]: sfmtool_core::SfmrReconstruction::calibrate_colour_model
+/// [`SfmrReconstruction::stores_same_colour_model`]: sfmtool_core::SfmrReconstruction::stores_same_colour_model
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CalibrateColourModel;
 
@@ -99,7 +104,7 @@ impl Op for CalibrateColourModel {
         );
         note_region_reads(&pool, &p_calibrate);
         let (next, calibration) = calibrated?;
-        let output = if holds_the_same_model(&recon, &next) {
+        let output = if next.stores_same_colour_model(&recon) {
             inputs.nothing_changed(recon, map)
         } else {
             Replaced::next(next, map)
@@ -131,15 +136,6 @@ impl Op for CalibrateColourModel {
 /// How a run's progress is divided between reading the photographs and the
 /// calibration, as weights for [`Progress::split`].
 const READ_AND_CALIBRATE: [f32; 2] = [1.0, 9.0];
-
-/// Whether `next`, which a calibration made of `recon`, holds the colour model and
-/// the points' view-direction terms that `recon` does: all that a calibration
-/// writes.
-fn holds_the_same_model(recon: &SfmrReconstruction, next: &SfmrReconstruction) -> bool {
-    let held = recon.image_set.colour_model_in_step();
-    *next.image_set.colour_model_in_step() == *held
-        && next.point_set.view_direction_terms == recon.point_set.view_direction_terms
-}
 
 /// What the version's label says of a calibration after the reconstruction's name:
 /// how many of its images are calibrated, with the held-out leftover where any is.

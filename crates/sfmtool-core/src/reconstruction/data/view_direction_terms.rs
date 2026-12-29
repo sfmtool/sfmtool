@@ -434,6 +434,23 @@ impl SfmrReconstruction {
         columns
     }
 
+    /// Whether a `.sfmr` file stores the same colour model and view-direction
+    /// terms for this reconstruction as for `other`: whether their
+    /// [`Self::colour_model_columns`] are equal, and their terms are in the form
+    /// a write stores ([`ViewDirectionTermColumns::canonicalize`]).
+    ///
+    /// The coefficients are held as `f32` and stored as `float16`, so a fresh
+    /// fit differs from the same fit read back from a file, and the two store
+    /// the same.
+    pub fn stores_same_colour_model(&self, other: &Self) -> bool {
+        let terms = |recon: &Self| {
+            let mut columns = recon.point_set.view_direction_term_columns();
+            columns.canonicalize();
+            columns
+        };
+        self.colour_model_columns() == other.colour_model_columns() && terms(self) == terms(other)
+    }
+
     /// Replace the points' view-direction terms by `columns`, which the
     /// format's rules are checked for
     /// ([`validate_view_direction_terms`]) against this

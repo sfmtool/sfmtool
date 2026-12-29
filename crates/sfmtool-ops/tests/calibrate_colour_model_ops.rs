@@ -5,11 +5,12 @@
 //! the core step on the input merged, a second run finds the same model, the
 //! settings the op takes and refuses, and its text.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::camera::sampler::RegionPool;
-use sfmtool_core::camera::{Gamma, TiledPhotograph};
+use sfmtool_core::camera::{Gamma, PhotographCache, PhotographCacheOptions, TiledPhotograph};
 use sfmtool_core::reconstruction::colour_model::{
     srgb_decode, srgb_encode, CameraResponse, CameraVignetting, ColourCalibration,
     ColourCalibrationError, ColourCalibrationOptions, ColourCalibrationState, ColourModel,
@@ -81,8 +82,12 @@ static CACHE: LazyLock<WorkspaceCache> = LazyLock::new(|| {
 });
 
 fn run(edited: &EditedReconstruction) -> DynRun {
+    run_with(edited, &CACHE)
+}
+
+fn run_with(edited: &EditedReconstruction, cache: &WorkspaceCache) -> DynRun {
     let inputs = [ObjectValue::new(edited.clone())];
-    let context = OpContext::new(&CACHE);
+    let context = OpContext::new(cache);
     let run = CALIBRATE.run(&inputs, &json!({}), &context, &Progress::none());
     let run = run.expect("the scene is taken");
     CALIBRATE.values_schema().check_values(&run.values).unwrap();
@@ -95,7 +100,12 @@ static FIRST: LazyLock<DynRun> =
 
 /// The reconstruction of [`FIRST`].
 fn calibrated() -> Arc<EditedReconstruction> {
-    match replaced_reconstruction(CALIBRATE, FIRST.outputs.clone()).unwrap() {
+    next_of(&FIRST)
+}
+
+/// The next reconstruction that `run` gave.
+fn next_of(run: &DynRun) -> Arc<EditedReconstruction> {
+    match replaced_reconstruction(CALIBRATE, run.outputs.clone()).unwrap() {
         Replaced::Next { object, .. } => object,
         other => panic!("a next reconstruction, not {other:?}"),
     }
@@ -224,6 +234,66 @@ fn a_second_run_changes_nothing_and_says_so() {
     pending.replace_point(last, record).unwrap();
     let ran = run(&pending);
     pending_edits::assert_merged(CALIBRATE, &pending, &ran, true);
+}
+
+/// On photographs whose calibration gives some points a view-direction term, the
+/// output has the terms. A file stores them as `float16`, so a save and a load
+/// change them, and a run on what is read back still changes nothing. A run on the
+/// same model with one term gone gives a next version that has it again.
+#[test]
+fn the_view_direction_terms_are_compared_as_a_file_stores_them() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data/images/seoul_bull_sculpture");
+    let truth = SfmrReconstruction::load(
+        &dir.join("seoul_bull_sculpture_ground_truth_v01.sfmr"),
+        &Progress::none(),
+    )
+    .expect("the ground truth loads");
+    // A third of the points, for time.
+    let kept: Vec<bool> = (0..truth.point_count()).map(|p| p % 3 == 0).collect();
+    let truth = truth.filter_points_by_mask(&kept);
+    let images = &truth.image_set.images;
+    let paths: Vec<PathBuf> = images.iter().map(|i| dir.join(&i.name)).collect();
+    let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let decoder = PhotographCache::new(PhotographCacheOptions {
+        budget_bytes: 0,
+        ..Default::default()
+    });
+    let (found, _) = decoder.get_many(&refs, &Progress::none()).unwrap();
+    let photographs = (found.into_iter())
+        .map(|p| TiledPhotograph::clone(&p.expect("every photograph is checked in")))
+        .collect();
+    let cache = WorkspaceCache::with_photographs(&dir, photographs);
+
+    let first = next_of(&run_with(&EditedReconstruction::new(truth.into()), &cache));
+    let terms = |recon: &SfmrReconstruction| recon.point_set.view_direction_terms.clone();
+    let fitted = terms(&first.base).expect("some point has a term");
+    let with_term = fitted.iter().position(Option::is_some).unwrap();
+    assert!(fitted.iter().any(Option::is_none));
+
+    // The file is a minimal one, so its reader needs a workspace around it.
+    let saved = tempfile::tempdir().unwrap();
+    let marker = ".sfm-workspace.json";
+    std::fs::copy(dir.join(marker), saved.path().join(marker)).unwrap();
+    let path = saved.path().join("calibrated.sfmr");
+    first.base.save(&path, &Progress::none()).unwrap();
+    let mut read = SfmrReconstruction::load(&path, &Progress::none()).unwrap();
+    // The cache holds the photographs of the first workspace.
+    read.workspace_dir = dir;
+    assert_ne!(terms(&read), Some(fitted.clone()));
+    let again = run_with(&EditedReconstruction::new(read.into()), &cache);
+    let output = replaced_reconstruction(CALIBRATE, again.outputs).unwrap();
+    assert!(matches!(output, Replaced::Unchanged), "{output:?}");
+
+    let mut without = first.base.clone_for_edit();
+    without.point_set.view_direction_terms.as_mut().unwrap()[with_term] = None;
+    assert_eq!(without.colour_model(), first.base.colour_model());
+    let restored = next_of(&run_with(
+        &EditedReconstruction::new(without.into()),
+        &cache,
+    ));
+    assert_eq!(restored.base.colour_model(), first.base.colour_model());
+    assert_eq!(terms(&restored.base), Some(fitted));
 }
 
 /// The op takes the calibration's own settings at core's defaults. One out of its

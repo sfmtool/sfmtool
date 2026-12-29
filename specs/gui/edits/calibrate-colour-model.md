@@ -216,7 +216,9 @@ No point moves, so the map of either run is the identity after the fold, as for 
 surface pair.
 
 **A run that leaves the colour model as it was.** A joint calibration run a second time on
-the same photographs finds the same model. It pushes a version that holds the same
+the same photographs finds the same model, also after a save and a reopening of the file:
+the model and the view-direction terms are compared as a file stores them, the terms'
+coefficients as `float16`. It pushes a version that holds the same
 reconstruction, as every finished run of an op does, and its label is its whole sentence,
 which ends in *"; the colour model is unchanged"*, and after that *"; pending edits
 merged"* where the node had some. A calibration of the images not calibrated that
