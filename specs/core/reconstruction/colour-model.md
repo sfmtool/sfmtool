@@ -248,6 +248,7 @@ pub fn tile_in_common_colour(
     record: &PhotographColourRecord,
 ) -> Result<CommonColourTile, ColourModelError>;
 
+#[derive(Params)] // specs/params.md
 pub struct ColourCalibrationOptions {
     pub min_observations: usize, // 3
     pub min_texels: usize,       // 20
@@ -285,6 +286,8 @@ impl VignettingNotKeptReason {
     pub fn name(self) -> &'static str; // "no_data", "not_converged", "not_determined"
 }
 
+// This and the enums it holds derive Values (specs/params.md); `model` and
+// `point_view_direction_terms` are `skip`.
 pub struct ColourCalibration {
     pub model: ColourModel,
     pub state: ColourCalibrationState,
@@ -324,9 +327,12 @@ pub struct ColourCalibration {
 pub enum ColourCalibrationError {
     Cancelled,
     Photograph(PhotographReadError),
-    Options(String),
+    Options { name: &'static str, why: String },
     NoInlineKeypoints,
     PatchFrames(String),
+    NoPatchFrames,                                          // these three only from
+    NoPosedImage,                                           // calibrate_colour_model_preconditions
+    ImageOutOfRange { point: u32, image: u32, image_count: usize },
     ViewCount { views: usize, images: usize },
     LeftOutViewCount { flags: usize, observations: usize },
     ModelSize { model_images: usize, model_cameras: usize, images: usize, cameras: usize },
@@ -477,6 +483,12 @@ pub struct ColourCalibrationRecord {
 }
 
 // sfmtool_core::SfmrReconstruction and sfmtool_core::reconstruction::ImageSet
+
+// What a caller that offers the joint calibration as an edit refuses before it reads
+// a photograph. The value is judged with its pending point edits.
+pub fn calibrate_colour_model_preconditions(
+    edited: &EditedReconstruction,
+) -> Result<(), ColourCalibrationError>;
 
 impl SfmrReconstruction {
     pub fn colour_model(&self) -> &StoredColourModel;
@@ -1354,7 +1366,8 @@ reconstruction rather than in the edit layer because, like those, they
 replace a part of the value as a whole, and the edit layer holds edits of
 points; the viewer runs `to_patch_surfaces` and `drop_patch_surfaces`, and
 these three, as bulk edits on a worker and commits each result as one
-version, the two patch surface methods and `drop_colour_model` through the ops
+version, all but
+`calibrate_uncalibrated_images` through the ops
 of the same subjects ([../../ops.md](../../ops.md#the-ops)). The binding,
 `sfm xform` and the viewer call these and nothing else.
 
@@ -1390,7 +1403,14 @@ println!("{} images were calibrated", dropped.calibrated_images);
   figures its curve was judged by, why each camera's response that is not
   calibrated was left so (`camera_response_reasons`) with the standard
   error of each fitted response, how many passes judged them
-  (`keep_passes`), and the counts.
+  (`keep_passes`), and the counts. The report's
+  `Values` ([../../params.md](../../params.md)) are the values of the op
+  `calibrate_colour_model`, as its options are the op's params, so every surface names
+  them alike. In them an entry per image or per camera carries its index, and a figure
+  that is `NaN` in the struct because nothing was there to measure is `null`; an infinite
+  standard error stays infinite. The calibration itself takes a reconstruction with no
+  patch frame or no posed image, and calibrates no image of it; the op refuses one with
+  `calibrate_colour_model_preconditions`.
 - **`calibrate_uncalibrated_images`** takes its settled calibration from
   the model the reconstruction holds: the model, the calibration record's
   connected sets, its held-out leftover and the ratios of the records' part

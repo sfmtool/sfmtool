@@ -107,7 +107,6 @@ impl Command {
             Command::ProposeCameraModel { .. } => "propose_camera_model",
             Command::CancelCameraModelProposal { .. } => "cancel_camera_model_proposal",
             Command::ConvertToEmbeddedPatches { .. } => "convert_to_embedded_patches",
-            Command::CalibrateColourModel { .. } => "calibrate_colour_model",
             Command::CalibrateUncalibratedImages { .. } => "calibrate_uncalibrated_images",
             Command::ClearInconsistentColour { .. } => "clear_inconsistent_colour",
             Command::GetBench { .. } => "get_bench",
@@ -266,9 +265,6 @@ impl Command {
                 ..
             }
             | Command::ConvertToEmbeddedPatches {
-                reconstruction_label,
-            }
-            | Command::CalibrateColourModel {
                 reconstruction_label,
             }
             | Command::CalibrateUncalibratedImages {
@@ -516,7 +512,6 @@ impl Command {
             | Command::BakeReconstructionTransform { .. }
             | Command::ScaleReconstructionToMedianMeasurement { .. }
             | Command::ConvertToEmbeddedPatches { .. }
-            | Command::CalibrateColourModel { .. }
             | Command::CalibrateUncalibratedImages { .. }
             | Command::ClearInconsistentColour { .. }
             // The two bench steps whose row is an `Edit`, because each is one

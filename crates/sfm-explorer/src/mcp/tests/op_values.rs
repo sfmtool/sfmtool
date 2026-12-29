@@ -150,6 +150,66 @@ fn a_released_version_s_run_has_its_values_and_no_records() {
     );
 }
 
+/// The records of a value per image are read for an image named or given by its
+/// index at the cursor, which is found in the run's version by its name though a
+/// later deletion moved it, and those of a value per camera by the camera's index
+/// in the run's version. One that is not there is answered with why.
+#[test]
+fn a_run_s_records_are_read_per_image_and_per_camera() {
+    use crate::state::edits::colour_model_tests::{colour_state, the_calibration};
+    let (mut state, id) = colour_state();
+    state.start_op(id, &the_calibration()).expect("it can run");
+    state.finish_background_tasks();
+    let names: Vec<String> = (state.scene[0].recon().image_set.images.iter())
+        .map(|image| image.name.clone())
+        .collect();
+    let removed = crate::scene::ImageRef::new(id, 1);
+    state.delete_image(removed).expect("an image");
+    let records = |state: &AppState, element: ElementType, index: u32| {
+        let run = state.scene[0].history.versions()[1].op_run.as_ref();
+        let records = run.expect("a run").records_of(element, index);
+        Value::Object(records.expect("held"))
+    };
+    let mut viewer = Viewer3D::new();
+    let asked = json!({
+        "camera_images": [1, names[1], 9, "none.jpg"],
+        "camera_intrinsics_indexes": [0, 7],
+    });
+    let reply = values(&mut state, &mut viewer, asked);
+    assert_eq!(reply["op"], json!("calibrate_colour_model"));
+    assert_eq!(reply["points"], json!([]));
+
+    let images = reply["camera_images"].as_array().expect("a list");
+    assert_eq!(images.len(), 4);
+    // The image at 1 now was at 2 when the run made its version.
+    for (entry, index) in [(&images[0], 2), (&images[1], 1)] {
+        assert_eq!(entry["index"], json!(index), "{reply}");
+        assert_eq!(entry["records"], records(&state, ElementType::Image, index));
+        assert_eq!(entry["refused"], Value::Null);
+    }
+    assert_eq!(images[1]["camera_image"], json!(names[1]));
+    let per_image: Vec<&String> = images[0]["records"].as_object().unwrap().keys().collect();
+    assert_eq!(per_image.len(), 3, "{reply}");
+    let used = &images[0]["records"]["image_observation_counts"]["value"];
+    assert!(used.as_u64().expect("a count") > 0, "{reply}");
+    for (entry, says) in [(&images[2], "9"), (&images[3], "none.jpg")] {
+        assert_eq!(entry["index"], Value::Null, "{reply}");
+        assert_eq!(entry["records"], Value::Null, "{reply}");
+        let why = entry["refused"].as_str().expect("a reason");
+        assert!(why.contains(says), "{why}");
+    }
+
+    let cameras = reply["camera_intrinsics"].as_array().expect("a list");
+    assert_eq!(
+        cameras[0]["records"],
+        records(&state, ElementType::Camera, 0)
+    );
+    let f = &cameras[0]["records"]["camera_vignetting_f_values"]["value"];
+    assert!(f.is_number(), "{reply}");
+    let why = cameras[1]["refused"].as_str().expect("a reason");
+    assert!(why.contains("index 7 is out of range"), "{why}");
+}
+
 /// Images are indexes and names, cameras indexes, and each list holds at most a
 /// page.
 #[test]

@@ -14,7 +14,8 @@
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
 //! Views, Prune Covered Observations, Resect Image, Convert to Patch Surfaces,
-//! Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps.
+//! Drop Patch Surfaces, Drop Colour Model, Fill Surface Gaps and Calibrate Colour
+//! Model.
 //! `sfmtool.ops.run` in Python takes each op that edits a reconstruction, all
 //! but the normal steps, through code that names no op, and options of
 //! `sfm xform` run three of those: Refine All Normals, Expand All Track Views
@@ -52,6 +53,7 @@
 //! # }
 //! ```
 
+mod calibrate_colour_model;
 mod colour_model;
 mod context;
 mod dyn_op;
@@ -72,6 +74,7 @@ pub mod registry;
 mod resect;
 mod text;
 
+pub use calibrate_colour_model::CalibrateColourModel;
 pub use colour_model::{DropColourModel, DropColourModelOptions, DropColourModelReport};
 pub use context::{OpContext, PhotographScope};
 pub use dyn_op::{DynOp, DynRun};

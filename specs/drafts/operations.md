@@ -35,7 +35,8 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
 Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
-with no settings, and Fill Surface Gaps, which has some, from `sfmtool.ops.run`, the
+with no settings, and Fill Surface Gaps and
+Calibrate Colour Model, which have some, from `sfmtool.ops.run`, the
 viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
@@ -1081,12 +1082,14 @@ fitted, too few compared texels`: the floors are in the report and not
 printed. A narrative built from the values gives the floors and the test's
 source.
 
-**Calibrate Colour Model.** Its output `Replaces` the reconstruction, and
+**Calibrate Colour Model.** It is an op ([ops.md](../ops.md#the-ops)). Its output
+`Replaces` the reconstruction, and
 the fitted model with its calibration record, the stored colour test
 included, is object state. Its report is `ColourCalibration`
 ([`colour_model/calibrate.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/calibrate.rs)),
-and one of its fields is not a value: `model`, the fitted model, is the
-object state of the output. `StoredColourModel::from_calibration`
+and two of its fields are not values, being object state of the output:
+`point_view_direction_terms`, the points' terms, and `model`, the fitted model.
+`StoredColourModel::from_calibration`
 ([`colour_model/stored.rs`](../../crates/sfmtool-core/src/reconstruction/colour_model/stored.rs))
 stores it, or the identity model where `state` says no image was
 calibrated.
@@ -1108,7 +1111,7 @@ Every other field is a value:
   `judged_fit_returned`, `rounds`, `converged`), and `options`, the
   settings the calibration ran with;
 - per image: `image_connected_sets`, `image_observation_counts` and
-  `image_record_standard_errors_stops_rgb`;
+  `image_record_standard_errors`;
 - per camera: the vignetting at the covered radius,
   `camera_vignetting_log2_gains_at_covered_radii_rgb`, with
   `camera_vignetting_standard_errors_stops_rgb`,
@@ -1124,9 +1127,8 @@ the held-out leftovers and the options. Those copies are object state of
 the output, which later ops read, as Calibrate Images Not Calibrated reads
 the connected sets and the held-out leftover; the report's fields are the
 values of this run. No field describes the edit: whether the output
-differs from the input is found by comparing its model with the input's,
-as the viewer does before it pushes a version (`Finished::NoChange` in
-[`state/edits/colour_model.rs`](../../crates/sfm-explorer/src/state/edits/colour_model.rs)).
+differs from the input is found by comparing its model and terms with the input's,
+as the op does before it returns.
 
 One value is proposed:
 `colour_test`, the test the run read and stored, in the form Clear
@@ -1550,7 +1552,7 @@ that name is left.
 
 ### The struct's fields
 
-Built for the ten constants whose tasks run a registered op: their facts are in the
+Built for the eleven constants whose tasks run a registered op: their facts are in the
 op's declaration, by the rules below, and the constants are gone. The rest of the
 constants stay until their tasks are ops ([Every constant as an
 op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
@@ -1587,7 +1589,7 @@ the panel, the lock and the cancel work from
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that. No declaration of it is built, since the rule gives the kind
-    and the lock of each of the ten ops, and an op with no output has no description
+    and the lock of each of the eleven ops, and an op with no output has no description
     until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
@@ -1625,16 +1627,16 @@ report beside the value (`BundleAdjusted`, `Retriangulated`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 output objects, each handled by its port role, the index map, and its values
 with the narrative built from them ([Values](#values)), so the nine
-`*_job` methods left of the whole-reconstruction edits (the two calibrations
-share one), and the job builders of the other tasks, are removed.
+`*_job` methods left of the whole-reconstruction edits, and the job builders of the other
+tasks, are removed.
 
 ### Every constant as an op
 
-There have been 36 `Operation` constants, listed in `Operation::ALL`. Ten are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Eleven are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
 Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
-to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps. The
-other 26 are left. The table lists all 36:
+to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model, Fill Surface Gaps and Calibrate
+Colour Model. The other 25 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -2287,8 +2289,7 @@ One op at a time, each step leaving every surface working:
    names the op and the port.
 
    The rest comes with the first op that needs it: the image and camera maps
-   with the first op that renumbers images, `PerElement` with the first op that
-   has values per image or per camera, which Calibrate Colour Model has, and the
+   with the first op that renumbers images, and the
    undo step that spans nodes with the first op that replaces an object of one
    node and adds another node, which none of the constants does.
 
@@ -2318,6 +2319,15 @@ One op at a time, each step leaving every surface working:
    `OpTransform` lacks for it is a place for the option's `report`, a file, and
    `colour_reading`, which is no setting of the op.
 
+   The fifth is Calibrate Colour Model, the first op with values per image and per
+   camera ([params.md § A value per element](../params.md#a-value-per-element)). Its
+   figures do not say that a run changed nothing, so an op can write the text of such a
+   run itself (`Op::unchanged_text`, [ops.md](../ops.md)). Its `sfm xform` option still
+   has a transform of its own, which is to go too
+   ([Settled choices](#settled-choices)). What `OpTransform` lacks for it is an op to
+   run for the option's `images=uncalibrated`, which is Calibrate Images Not
+   Calibrated, still a constant.
+
    Clear Inconsistent Colour stays a constant, since its report needs what the op layer
    does not have. It has values per image (`images`), which are a `PerElement`, and
    values keyed to the points and observations of the input (`points`, `observations`,
@@ -2327,7 +2337,7 @@ One op at a time, each step leaving every surface working:
    Until it is an op, a run of it that changes nothing pushes no version and leaves the pending edits
    of its node pending.
 
-   Left of this step: the other 26 constants, converted one at a time, each with
+   Left of this step: the other 25 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last

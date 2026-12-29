@@ -31,6 +31,19 @@ impl OpText {
     }
 }
 
+impl OpText {
+    /// This text with `clause` after its outcome, set off by a semicolon, and
+    /// the same label.
+    pub(crate) fn and_then(mut self, clause: &str) -> Self {
+        let clause = format!("; {clause}");
+        self.outcome.push_str(&clause);
+        if let Some(sentence) = &mut self.sentence {
+            sentence.after.push_str(&clause);
+        }
+        self
+    }
+}
+
 /// The label of the version a run made, without the name of the node or
 /// track it ran on, which only the surface knows. An op's own sentence
 /// ([`OpText::sentence`]) is one too.

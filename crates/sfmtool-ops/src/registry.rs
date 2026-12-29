@@ -8,6 +8,7 @@
 //! that belongs to a family is listed both in [`OPS`] and in its family's
 //! list.
 
+use crate::calibrate_colour_model::CalibrateColourModel;
 use crate::colour_model::DropColourModel;
 use crate::dyn_op::DynOp;
 use crate::expand::ExpandAllTrackViews;
@@ -30,6 +31,7 @@ pub static OPS: &[&dyn DynOp] = &[
     &DropPatchSurfaces,
     &DropColourModel,
     &FillSurfaceGaps,
+    &CalibrateColourModel,
 ];
 
 /// The members of the [`TrackNormal`](crate::TrackNormal) family, the

@@ -67,7 +67,7 @@ calibration, which its hover text explains.
 **With no image calibrated**, as in the identity model every reconstruction
 starts with, the header is `No image is calibrated.`, followed by the count of
 cameras with a calibrated response where the model holds one. A line under it
-says how to calibrate, naming *Calibrate Colour Model*, and there is no section.
+says how to calibrate, naming the entry *Calibrate Colour Model...*, and there is no section.
 
 ## Images
 

@@ -141,4 +141,14 @@ pub trait Op: Send + Sync + 'static {
 
     /// What a finished run at `params` did, in words, read off its `values`.
     fn text(params: &Self::Params, values: &Self::Values) -> OpText;
+
+    /// [`Op::text`] of a run that changed nothing: one whose outputs that
+    /// replace an input all say so
+    /// ([`Replaced::changed_nothing`](crate::Replaced::changed_nothing)). An op
+    /// whose values do not show it, as the figures of a calibration do not,
+    /// writes a text of its own here. [`DynOp::run`](crate::DynOp::run) asks for
+    /// this one by the outputs, so the text agrees with them.
+    fn unchanged_text(params: &Self::Params, values: &Self::Values) -> OpText {
+        Self::text(params, values)
+    }
 }

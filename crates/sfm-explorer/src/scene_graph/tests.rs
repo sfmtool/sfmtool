@@ -3803,6 +3803,13 @@ fn runs(
     (response.run_op.as_ref()).map(|(id, op)| (*id, op.id()))
 }
 
+/// The node and the id of the op whose settings dialog `response` opens.
+fn opens(
+    response: &crate::scene_graph::SceneGraphResponse,
+) -> Option<(crate::scene::ReconId, &'static str)> {
+    (response.open_op_settings.as_ref()).map(|(id, op)| (*id, op.id()))
+}
+
 /// Whether a click on each of the two entries of `id`'s menu reports the node,
 /// as `(convert, drop)`; each entry is asserted drawn, live or greyed.
 fn patch_surface_clicks(state: &mut AppState, id: crate::scene::ReconId) -> (bool, bool) {
@@ -3870,7 +3877,6 @@ fn the_patch_surface_entries_sit_under_the_conversion_and_follow_the_mode() {
 /// Whether a click on each of the colour model's three entries of `id`'s
 /// menu, in order, reports the node; each entry is asserted drawn.
 fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool; 3] {
-    use crate::state::edits::ColourCalibrationKind::{ImagesNotCalibrated, Joint};
     let names = [
         "calibrate_colour_model",
         "calibrate_images_not_calibrated",
@@ -3885,9 +3891,9 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
         );
         let response = click(&mut panel, &ctx, state, row_id(id, name));
         match name {
-            "calibrate_colour_model" => response.calibrate_colour_model == Some((id, Joint)),
+            "calibrate_colour_model" => opens(&response) == Some((id, name)),
             "calibrate_images_not_calibrated" => {
-                response.calibrate_colour_model == Some((id, ImagesNotCalibrated))
+                response.calibrate_images_not_calibrated == Some(id)
             }
             _ => runs(&response) == Some((id, name)),
         }
@@ -3895,7 +3901,8 @@ fn colour_model_clicks(state: &mut AppState, id: crate::scene::ReconId) -> [bool
 }
 
 /// The three entries sit directly under `Drop Patch Surfaces`, in order. On
-/// the demo scene's identity model only the joint calibration is live; on a
+/// the demo scene's identity model only Calibrate Colour Model is live, which opens its
+/// settings dialog; on a
 /// calibrated one the calibration of the images not calibrated is dead with
 /// every image calibrated, and the drop is live, its hover text saying how
 /// many images are calibrated and how many cameras have a calibrated
@@ -4107,7 +4114,6 @@ fn the_colour_model_row_lines_up_with_the_groups() {
 /// leaves up and a click on a live one closes.
 #[test]
 fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
-    use crate::state::edits::ColourCalibrationKind;
     let (mut state, id) = crate::state::edits::colour_model_tests::colour_state();
     let (mut panel, ctx) = settled(&mut state);
     let row = row_id(id, super::colour_model::ROW);
@@ -4144,10 +4150,7 @@ fn the_colour_model_row_selects_opens_and_has_the_colour_models_menu() {
     let entry = row_id(id, "calibrate_colour_model");
     assert!(panel.hit_rect(entry).is_some(), "the menu closed");
     let chosen = click(&mut panel, &ctx, &mut state, entry);
-    assert_eq!(
-        chosen.calibrate_colour_model,
-        Some((id, ColourCalibrationKind::Joint))
-    );
+    assert_eq!(opens(&chosen), Some((id, "calibrate_colour_model")));
     run_frame(&mut panel, &ctx, &mut state, Vec::new());
     assert!(panel.hit_rect(entry).is_none(), "the menu stayed open");
 }

@@ -59,8 +59,8 @@ const DECIMALS: usize = 3;
 const NOT_CALIBRATED: &str = "not calibrated";
 
 /// The line under the header of a model that calibrates no image.
-const HOW_TO_CALIBRATE: &str = "To fit one, right-click the reconstruction or its Colour Model \
-                                row in the Scene tree and choose Calibrate Colour Model.";
+const HOW_TO_CALIBRATE: &str = "To fit one, choose Calibrate Colour Model... in the menu of the \
+                                reconstruction or of its Colour Model row in the Scene tree.";
 
 /// A column of the *Images* table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

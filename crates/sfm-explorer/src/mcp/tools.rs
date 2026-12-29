@@ -772,9 +772,6 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "calibrate_colour_model" => Command::CalibrateColourModel {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
         "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },

@@ -78,7 +78,7 @@ pub use calibrate_images::{
     UncalibratedImageReason,
 };
 
-pub use operations::DroppedColourModel;
+pub use operations::{calibrate_colour_model_preconditions, DroppedColourModel};
 /// What the last joint calibration of a stored colour model measured, and
 /// the settings it ran with, as a `.sfmr` file records them.
 pub use sfmtool_sfmr_format::{
@@ -160,12 +160,14 @@ impl ImageRecordPart {
 /// is independent of that of the exposure offset. A quantity that moves by
 /// `Σ_ch v_ch e_ch` for an error `e_ch` in each channel's log gain moves with
 /// the variance `σ_t² (Σ v)² + (3/2) σ_c² (Σ v² − (Σ v)²/3)`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, sfmtool_params::Values)]
 pub struct ImageRecordStandardErrors {
     /// `σ_t`: the standard error of the exposure offset.
+    #[value(unit = "stops")]
     pub exposure_offset_stops: f32,
     /// `σ_c`: the standard error of each channel offset, the same for the
     /// three.
+    #[value(unit = "stops")]
     pub channel_offset_stops: f32,
 }
 
