@@ -107,11 +107,16 @@ fn plain() -> &'static SfmrReconstruction {
     })
 }
 
+/// The demo scene's photographs, each filled with one colour.
+fn coloured(values: [[u8; 3]; 5]) -> Vec<Pixels> {
+    (demo_pixels().into_iter().zip(values))
+        .map(|((w, h, data), value)| (w, h, value.repeat(data.len() / 3)))
+        .collect()
+}
+
 /// The demo scene's photographs, each filled with one grey value.
 fn filled(values: [u8; 5]) -> Vec<Pixels> {
-    (demo_pixels().into_iter().zip(values))
-        .map(|((w, h, data), value)| (w, h, vec![value; data.len()]))
-        .collect()
+    coloured(values.map(|value| [value; 3]))
 }
 
 fn read_points(
@@ -326,6 +331,107 @@ fn a_clipped_pixel_s_texels_are_not_read() {
         assert_near(r.level_stops, 0.0);
         assert!(j == 0 || r.read_texels == texels);
     }
+}
+
+#[test]
+fn a_texel_with_a_channel_at_zero_is_read_in_its_other_channels() {
+    // View 0 is brighter in red and green, and black in blue, over most of
+    // its tile, and like the others on the left side. Red and green are read
+    // on the whole tile, so their median is the block's. Blue is read on the
+    // left side alone, where it is off by nothing: a zero read as a dark
+    // value would make the median of its ratios that of the block.
+    let k = step();
+    let recon = plain();
+    let keypoints = recon.keypoints_xy().unwrap();
+    let (x, y) = (keypoints[[0, 0]] as i64, keypoints[[0, 1]] as i64);
+    let mut pixels = painted(&filled([DIM; 5]), 0, x - 3, y - 100, 200, 0);
+    for pixel in pixels[0].2.as_chunks_mut::<3>().0 {
+        if *pixel == [0; 3] {
+            *pixel = [BRIGHT, BRIGHT, 0];
+        }
+    }
+    for (j, r) in read_first(recon, &pixels).iter().enumerate() {
+        let expected = if j == 0 { [k, k, 0.0] } else { [0.0; 3] };
+        for (r, expected) in r.stops_rgb.into_iter().zip(expected) {
+            assert_near(r, expected);
+        }
+        assert_eq!((r.read_texels, r.view_count), (24 * 24, 5));
+    }
+}
+
+#[test]
+fn a_view_with_no_light_in_a_channel_has_no_residual_and_is_in_the_others_levels() {
+    let k = step();
+    let recon = plain();
+    let read = |values| -> Vec<Result<ColourResidual, NoColourResidualReason>> {
+        read_points(recon, &coloured(values), Some(&[0]))
+            .iter()
+            .map(|o| o.residual)
+            .collect()
+    };
+    let none = Err(NoColourResidualReason::NoTexelRead);
+    #[track_caller]
+    fn assert_rgb(read: Result<ColourResidual, NoColourResidualReason>, expected: [f32; 3]) {
+        let r = read.unwrap();
+        for (r, expected) in r.stops_rgb.into_iter().zip(expected) {
+            assert_near(r, expected);
+        }
+        assert_near(r.level_stops, expected.iter().sum::<f32>() / 3.0);
+    }
+
+    // View 1 is black in blue. Its red is one of three bright ones among
+    // five, so red's median is bright; without it two of four would be, and
+    // each view off by half of k.
+    let (d, b) = (DIM, BRIGHT);
+    let one = read([[b, d, d], [b, d, 0], [b, d, d], [d, d, d], [d, d, d]]);
+    assert_eq!(one[1], none);
+    for (j, red) in [(0, 0.0), (2, 0.0), (3, -k), (4, -k)] {
+        assert_rgb(one[j], [red, 0.0, 0.0]);
+        // Blue's level is over four views, red's and green's over five.
+        assert_eq!(one[j].unwrap().view_count, 4);
+    }
+
+    // Three of the five views are black in blue, so the middle of the five
+    // lights there is zero. Blue's median is over the two that hold light.
+    let middle = read([[d, d, b], [d, d, d], [d, d, 0], [d, d, 0], [d, d, 0]]);
+    assert_rgb(middle[0], [0.0, 0.0, 0.5 * k]);
+    assert_rgb(middle[1], [0.0, 0.0, -0.5 * k]);
+    assert_eq!(middle[0].unwrap().view_count, 2);
+    assert_eq!(middle[2..], [none; 3]);
+
+    // Blue in one view alone has nothing to be compared with.
+    let alone = read([[d, d, d], [d, d, 0], [d, d, 0], [d, d, 0], [d, d, 0]]);
+    assert_eq!(alone, [none; 5]);
+
+    // A view black in every channel is in no median and no level.
+    let black = read([[b; 3], [0; 3], [d; 3], [d; 3], [0; 3]]);
+    assert_eq!([black[1], black[4]], [none; 2]);
+    for (j, expected) in [(0, k), (2, 0.0), (3, 0.0)] {
+        assert_rgb(black[j], [expected; 3]);
+        assert_eq!(black[j].unwrap().view_count, 3);
+    }
+
+    // Each of three `in` views is black in another channel, so none has a
+    // residual, and an `out` view is still compared with the two that hold
+    // light in each.
+    let pixels = coloured([[b; 3], [d, d, 0], [d, 0, d], [0, d, d], [d; 3]]);
+    let photographs = Photographs::new(recon, &pixels);
+    let (patch, mut views) = first_point(recon, &photographs.views());
+    views[0].is_in = false;
+    let reader = ColourResidualReader::new(recon).unwrap();
+    let out = reader
+        .read(
+            &patch,
+            None,
+            None,
+            &views[..4],
+            test_pool(),
+            &Progress::none(),
+        )
+        .unwrap();
+    assert_rgb(out[0], [k; 3]);
+    assert_eq!(out[0].unwrap().view_count, 2);
+    assert_eq!(out[1..], [none; 3]);
 }
 
 #[test]
@@ -681,14 +787,16 @@ fn middle(values: &[f64]) -> f64 {
 /// Per view and texel, a view's light in each channel, where it is read.
 type Lights = Vec<Vec<Option<[f64; 3]>>>;
 
-/// `x_j` of each view: the middle, over the texels at least two views read,
-/// of the log2 ratio of what `of` reads of its light to the middle of the
-/// views'; with the spread of the ratios about it and their count.
+/// `x_j` of each view: the middle, over the texels where `of` reads light
+/// above zero in at least two views, of the log2 ratio of what it reads of
+/// the view's light to the middle of theirs; with the spread of the ratios
+/// about it and their count.
 fn ratios(lights: &Lights, of: impl Fn([f64; 3]) -> f64) -> Vec<(f64, f64, usize)> {
     let mut ratios = vec![Vec::new(); lights.len()];
     for t in 0..lights[0].len() {
         let here: Vec<(usize, f64)> = (0..lights.len())
             .filter_map(|j| Some((j, of(lights[j][t]?))))
+            .filter(|&(_, l)| l > 0.0)
             .collect();
         if here.len() >= 2 {
             let m = middle(&here.iter().map(|&(_, l)| l).collect::<Vec<_>>());
@@ -819,8 +927,7 @@ fn residuals_of_photographs_on_disk_are_those_of_a_second_implementation() {
             };
             let light = (view.read.iter().zip(&view.encoded))
                 .map(|(&read, e)| {
-                    let light = e.map(|e| f64::from(sfmtool_sfmr_format::colour_srgb_decode(e)));
-                    (read && light.iter().all(|&l| l > 0.0)).then_some(light)
+                    read.then(|| e.map(|e| f64::from(sfmtool_sfmr_format::colour_srgb_decode(e))))
                 })
                 .collect();
             lights.push(light);
