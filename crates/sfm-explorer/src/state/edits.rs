@@ -1290,6 +1290,8 @@ impl AppState {
         // follows below.
         let measurement_rows =
             crate::measurements::distance_rows_after_deleting_image(source, removed);
+        // So do the stored edges, and the selected one follows its row.
+        let edge_rows = crate::annotations::edge_rows_after_deleting_image(source, removed);
         let subset = {
             let _phase = collector.phase("subset");
             source
@@ -1356,6 +1358,7 @@ impl AppState {
         let parent = version_before(node, serial);
         self.follow_selection_forward(image.recon);
         self.follow_measurement_rows(image.recon, &measurement_rows);
+        self.follow_annotation_rows(image.recon, &edge_rows);
         // The selected observations are indexes into the focused track's list,
         // which the delete may have shortened, so they follow it; a focused
         // track the delete discarded is unfocused.
@@ -1965,6 +1968,7 @@ impl AppState {
             && self.selected_measurement == self.focused_measurement_origin();
         let step = collector.phase(kind.phase());
         while self.scene[index].history.cursor() != target {
+            let annotation_rows = self.selected_annotation_kind_count(id);
             let node = &mut self.scene[index];
             let stepping_back = target < node.history.cursor();
             let stepped = {
@@ -1983,6 +1987,7 @@ impl AppState {
                 let landed = self.scene[index].history.current_version().serial;
                 self.follow_measurement_step(id, landed, false);
             }
+            self.follow_annotation_step(id, annotation_rows);
             // Per step rather than once at the end, so the stage's row counts
             // the steps like every other stage's. The name is the one the move
             // started from at each of them, so what decides is the version the
@@ -2017,6 +2022,7 @@ impl AppState {
         // undone commit had appended) is cleared now, so a reply to the move
         // never names it.
         self.prune_measurement_selection();
+        self.prune_annotation_selection();
         let landed = self.scene[index].history.current_version();
         let (to, text) = (landed.serial, kind.text(&left_label, &landed.label));
         {

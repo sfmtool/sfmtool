@@ -257,6 +257,7 @@ fn refused_call_with(
     }
 }
 
+mod annotations;
 mod bench;
 mod catalog;
 mod display;

@@ -592,6 +592,55 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ],
         },
         ToolSpec {
+            name: "list_annotations",
+            description: "Every geometric annotation one reconstruction stores, a place a \
+                          person marked in the photographs that states no quantity, each as \
+                          its Scene tree row shows it: annotation_kind and annotation_index \
+                          (the handle get_annotation takes), label, row_text (the row as \
+                          drawn), vertex_count and camera_image_count, the number of \
+                          different images its vertices are in. The one kind is edge, a \
+                          polyline along an edge of the scene. annotation_counts gives the \
+                          count of each kind. These are the reconstruction's stored \
+                          annotations, not the annotations of a tool in tools/list.",
+            kind: Read,
+            category: ToolCategory::Annotations,
+            schema: object(&[("reconstruction_label", reconstruction_label_schema())], &[]),
+            examples: vec![
+                example(
+                    "List the edges the reconstruction stores",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "get_annotation",
+            description: "One stored annotation whole, as the file stores it: \
+                          list_annotations' fields, then for an edge its vertices in order, \
+                          each with vertex (its index in the edge), camera_image and \
+                          camera_image_name, pixel (x, y in that image, top-left origin), \
+                          tangent (tx, ty, the edge's unit direction at the vertex in that \
+                          image's pixel axes, pointing the way the vertex index increases), \
+                          and surface_left and surface_right, whether there is a surface to \
+                          the left and to the right of the edge there, left and right being \
+                          a driver's when driving along the tangent on the image. It gives \
+                          no 3D position.",
+            kind: Read,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[
+                    ("reconstruction_label", reconstruction_label_schema()),
+                    ("annotation_kind", annotation_kind_schema()),
+                ],
+                &[("annotation_index", annotation_index_schema())],
+            ),
+            examples: vec![
+                example(
+                    "Read stored edge 0 with its vertices",
+                    json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+                ),
+            ],
+        },
+        ToolSpec {
             name: "get_measurement_endpoint_views",
             description: "The other images that show the place one endpoint of a measurement \
                           item names, as Measurement View's Switch image… popup lists them: \

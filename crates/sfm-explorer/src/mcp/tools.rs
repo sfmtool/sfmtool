@@ -75,6 +75,7 @@ pub(crate) enum ToolCategory {
     FilesAndVersions,
     CameraImagesIntrinsicsAndPoints,
     Measurements,
+    Annotations,
     Editing,
     Bench,
     BenchObservationsAndPatches,
@@ -87,11 +88,12 @@ pub(crate) enum ToolCategory {
 impl ToolCategory {
     /// Every category, in the order they are listed.
     #[cfg(test)]
-    pub(crate) const ALL: [ToolCategory; 11] = [
+    pub(crate) const ALL: [ToolCategory; 12] = [
         ToolCategory::SceneAndSelection,
         ToolCategory::FilesAndVersions,
         ToolCategory::CameraImagesIntrinsicsAndPoints,
         ToolCategory::Measurements,
+        ToolCategory::Annotations,
         ToolCategory::Editing,
         ToolCategory::Bench,
         ToolCategory::BenchObservationsAndPatches,
@@ -108,6 +110,7 @@ impl ToolCategory {
             ToolCategory::FilesAndVersions => "Files and versions",
             ToolCategory::CameraImagesIntrinsicsAndPoints => "Camera images, intrinsics and points",
             ToolCategory::Measurements => "Measurements",
+            ToolCategory::Annotations => "Annotations",
             ToolCategory::Editing => "Editing a reconstruction",
             ToolCategory::Bench => "The bench",
             ToolCategory::BenchObservationsAndPatches => "Bench track observations and patches",
@@ -276,6 +279,14 @@ pub(crate) fn parse(
         },
         "list_measurements" => Command::ListMeasurements {
             reconstruction_label: args.optional_string("reconstruction_label")?,
+        },
+        "list_annotations" => Command::ListAnnotations {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+        },
+        "get_annotation" => Command::GetAnnotation {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            annotation_kind: args.annotation_kind()?,
+            annotation_index: args.required_usize("annotation_index")?,
         },
         "get_measurement_scale" => Command::GetMeasurementScale {
             reconstruction_label: args.optional_string("reconstruction_label")?,
@@ -1628,6 +1639,19 @@ impl Args<'_> {
             Some(name) => crate::measurements::MeasurementKind::from_name(&name).ok_or_else(|| {
                 self.error(format!(
                     "does not know the measurement_kind {name:?} — expected distance."
+                ))
+            }),
+        }
+    }
+
+    /// The `annotation_kind` an annotation tool names, `edge` when it names
+    /// none.
+    fn annotation_kind(&self) -> Result<crate::annotations::AnnotationKind, ToolError> {
+        match self.optional_string("annotation_kind")? {
+            None => Ok(crate::annotations::AnnotationKind::Edge),
+            Some(name) => crate::annotations::AnnotationKind::from_name(&name).ok_or_else(|| {
+                self.error(format!(
+                    "does not know the annotation_kind {name:?} — expected edge."
                 ))
             }),
         }

@@ -5783,3 +5783,223 @@ fn a_ctrl_click_on_the_focused_bench_row_unfocuses_it() {
     assert_eq!(response.edit_bench_item, None);
     assert_eq!(panel.take_bench_edit(), None, "a Ctrl double-click raised");
 }
+
+// ── Annotations ─────────────────────────────────────────────────────────
+
+/// The Annotations group is drawn only on a node that stores annotations,
+/// with one row per edge, and a row reads as the edge's row text.
+#[test]
+fn the_annotations_group_appears_only_on_a_node_with_annotations() {
+    let mut state = AppState::new();
+    let plain = state.append_node(file_node("/runs/plain.sfmr", 3, "p"));
+    let (panel, ctx) = settled(&mut state);
+    assert!(!drawn(&ctx, row_id(plain, "annotations")));
+    assert!(panel.hit_rect(row_id(plain, "annotation_edge_0")).is_none());
+
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    assert!(drawn(&ctx, row_id(id, "annotations")));
+    for i in 0..3 {
+        assert!(
+            panel
+                .hit_rect(row_id(id, &format!("annotation_edge_{i}")))
+                .is_some(),
+            "row {i} was not drawn"
+        );
+    }
+    assert!(panel.hit_rect(row_id(id, "annotation_edge_3")).is_none());
+    let texts = painted_at_width(&mut panel, &ctx, &mut state, 1200.0);
+    assert!(texts.iter().any(|t| t == "Annotations (3)"), "{texts:?}");
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Edge #2  eave  3 vertices in 2 images"),
+        "{texts:?}"
+    );
+}
+
+/// An Annotations row's hover text lists each vertex with its image, pixel,
+/// tangent and flagged sides, then the gesture.
+#[test]
+fn hovering_an_annotation_row_lists_its_vertices() {
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let row = panel
+        .hit_rect(row_id(id, "annotation_edge_1"))
+        .expect("the row was drawn");
+    let hovered = hover_texts_at(&mut panel, &ctx, &mut state, row.center());
+    let expected = "Vertex 0: image_001.jpg at (13.0, 20.0), tangent (0.60, 0.80), surface on \
+                    the right\n\
+                    Vertex 1: image_002.jpg at (14.0, 20.0), tangent (0.60, 0.80), surface on \
+                    the right\n\
+                    Click to select";
+    assert!(
+        hovered.iter().any(|text| text == expected),
+        "{expected:?} was not the tooltip: {hovered:?}"
+    );
+}
+
+/// The Annotations group sits after the Measurements group and before the
+/// Index Files group.
+#[test]
+fn the_annotations_group_sits_after_the_measurements_group() {
+    use sfmtool_core::{EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex};
+    let vertex = |image: u32| EdgeVertex {
+        image,
+        xy: [30.0, 40.0],
+        tangent_xy: [1.0, 0.0],
+        surface_left: true,
+        surface_right: false,
+    };
+    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&[EdgeAnnotationRow {
+        vertices: vec![vertex(0), vertex(1)],
+        label: "ridge".into(),
+    }]));
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::from_path(
+        std::path::Path::new("both.sfmr"),
+        recon,
+    ));
+    let (panel, _ctx) = settled(&mut state);
+    let top = |key: &str| {
+        panel
+            .hit_rect(row_id(id, key))
+            .unwrap_or_else(|| panic!("{key} was not drawn"))
+            .min
+            .y
+    };
+    let last_measurement = top("measurement_distance_4");
+    let header = top("annotations_header");
+    let row = top("annotation_edge_0");
+    let index_files = top("index_files_row");
+    assert!(last_measurement < header, "{last_measurement} {header}");
+    assert!(header < row, "{header} {row}");
+    assert!(row < index_files, "{row} {index_files}");
+}
+
+/// A click on an Annotations row selects that edge and asks for nothing
+/// else, and so does each click of a double-click: nothing is framed, opened
+/// or put on the bench. The selected edge's row is the one drawn selected.
+#[test]
+fn an_annotation_rows_click_selects_it_and_nothing_else() {
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let row = row_id(id, "annotation_edge_1");
+    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    let pos = panel.hit_rect(row).expect("the row was drawn").center();
+    for response in [
+        click(&mut panel, &ctx, &mut state, row),
+        click_at(&mut panel, &ctx, &mut state, pos),
+    ] {
+        assert_eq!(response.select_annotation, Some(edge));
+        assert_eq!(response.click, Click::Select);
+        assert_eq!(response.select_recon, None);
+        assert_eq!(response.select_image, None);
+        assert_eq!(response.select_point, None);
+        assert_eq!(response.select_measurement, None);
+        assert_eq!(response.open_measurement, None);
+        assert_eq!(response.zoom_to_node, None);
+        assert_eq!(response.request_camera_view, None);
+    }
+    assert_eq!(panel.take_measurement_open(), None);
+    assert_eq!(panel.take_bench_edit(), None);
+
+    // The dock applies the click; that edge's row is then the one painted
+    // with the selection fill.
+    run_frame(&mut panel, &ctx, &mut state, vec![egui::Event::PointerGone]);
+    assert_eq!(
+        annotation_rows_drawn_selected(&mut panel, &ctx, &mut state, id),
+        Vec::<usize>::new()
+    );
+    state.click_annotation(edge, Click::Select);
+    assert_eq!(
+        annotation_rows_drawn_selected(&mut panel, &ctx, &mut state, id),
+        [1]
+    );
+}
+
+/// Which of the fixture's three Annotations rows one frame paints with the
+/// selection fill, the background of a selected row.
+fn annotation_rows_drawn_selected(
+    panel: &mut SceneGraphPanel,
+    ctx: &egui::Context,
+    state: &mut AppState,
+    id: crate::scene::ReconId,
+) -> Vec<usize> {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), VIEWPORT)),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            panel.show(ui, state);
+        });
+    });
+    output.textures_delta.clear();
+    let fill = ctx.global_style().visuals.selection.bg_fill;
+    let filled: Vec<egui::Rect> = crate::test_support::output_rects(&output)
+        .into_iter()
+        .filter(|rect| rect.fill == fill)
+        .map(|rect| rect.rect)
+        .collect();
+    (0..3)
+        .filter(|index| {
+            let row = panel
+                .hit_rect(row_id(id, &format!("annotation_edge_{index}")))
+                .expect("the row was drawn");
+            filled.iter().any(|rect| rect.contains(row.center()))
+        })
+        .collect()
+}
+
+/// A right-click on an Annotations row selects nothing (rule G3) and opens no
+/// menu, since a row has none.
+#[test]
+fn a_right_click_on_an_annotation_row_selects_nothing_and_opens_no_menu() {
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let pos = panel
+        .hit_rect(row_id(id, "annotation_edge_1"))
+        .expect("the row was drawn")
+        .center();
+    let mut responses = vec![run_frame(
+        &mut panel,
+        &ctx,
+        &mut state,
+        vec![egui::Event::PointerMoved(pos)],
+    )];
+    for pressed in [true, false] {
+        responses.push(run_frame(
+            &mut panel,
+            &ctx,
+            &mut state,
+            vec![button(pos, egui::PointerButton::Secondary, pressed)],
+        ));
+    }
+    responses.push(run_frame(&mut panel, &ctx, &mut state, Vec::new()));
+    for response in &responses {
+        assert_eq!(response.select_annotation, None);
+        assert_eq!(response.select_recon, None);
+    }
+    assert!(!egui::Popup::is_any_open(&ctx), "a menu opened");
+
+    // The reconstruction's own row has a menu, so a right-click here does
+    // reach a row and open one.
+    let (mut panel, ctx) = settled(&mut state);
+    open_context_menu(&mut panel, &ctx, &mut state, row_id(id, "node_label"));
+    assert!(egui::Popup::is_any_open(&ctx), "test setup");
+}
+
+/// A Ctrl-click on an Annotations row reports it with the Ctrl-click, which
+/// the dock hands to `AppState::click_annotation`.
+#[test]
+fn a_ctrl_click_on_an_annotation_row_reports_the_ctrl_click() {
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    let (mut panel, ctx) = settled(&mut state);
+    let row = row_id(id, "annotation_edge_1");
+    let response = ctrl_click(&mut panel, &ctx, &mut state, row, 1);
+    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    assert_eq!(response.select_annotation, Some(edge));
+    assert_eq!(response.click, Click::Toggle);
+}

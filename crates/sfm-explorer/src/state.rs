@@ -6,6 +6,7 @@
 use egui_dock::DockState;
 
 use crate::action_log::{ActionLog, Kind};
+use crate::annotations::AnnotationRef;
 use crate::click::Click;
 use crate::dock::Tab;
 use crate::goto_point::{self, GotoPointDialog};
@@ -562,6 +563,13 @@ pub(crate) struct AppState {
     /// through [`AppState::select_endpoint`]; cleared when another measurement
     /// is selected and when the image selection moves to another image.
     pub(crate) selected_endpoint: Option<EndpointSide>,
+
+    /// The selected stored annotation: one in the whole viewer, inside the
+    /// selected reconstruction, beside the selected measurement and not
+    /// instead of it. Set through [`AppState::select_annotation`], which
+    /// selects nothing else, and kept on its row across a version that still
+    /// holds the row ([`AppState::prune_annotation_selection`]).
+    pub(crate) selected_annotation: Option<AnnotationRef>,
 
     /// Where the Image Detail panel is being asked to look: the image, and the
     /// request in that image's own source coordinates.
@@ -1167,6 +1175,7 @@ impl AppState {
             selected_point: None,
             selected_measurement: None,
             selected_endpoint: None,
+            selected_annotation: None,
             look: None,
             image_detail_view: None,
             image_detail_tiles: None,
@@ -1351,6 +1360,7 @@ impl AppState {
         self.selected_point = None;
         self.selected_measurement = None;
         self.selected_endpoint = None;
+        self.selected_annotation = None;
         self.look = None;
         self.image_detail_view = None;
         self.image_detail_view_layout = None;
@@ -1386,6 +1396,7 @@ impl AppState {
         self.selected_camera = self.selected_camera.filter(|c| c.recon != id);
         self.selected_point = self.selected_point.filter(|p| p.recon != id);
         self.keep_measurement_in(|recon| recon != id);
+        self.keep_annotation_in(|recon| recon != id);
         self.look = self.look.filter(|(image, _)| image.recon != id);
         self.image_detail_view = self.image_detail_view.filter(|view| view.image.recon != id);
         if self.image_detail_view.is_none() {
@@ -1456,6 +1467,7 @@ impl AppState {
         self.selected_camera = self.selected_camera.filter(|c| c.recon == id);
         self.selected_point = self.selected_point.filter(|p| p.recon == id);
         self.keep_measurement_in(|recon| recon == id);
+        self.keep_annotation_in(|recon| recon == id);
         if moved {
             let label = self.label_of(id);
             self.action_log.record_run(
@@ -1548,6 +1560,7 @@ impl AppState {
         self.selected_camera = self.camera_of(image);
         self.selected_point = self.selected_point.filter(|p| p.recon == image.recon);
         self.keep_measurement_in(|recon| recon == image.recon);
+        self.keep_annotation_in(|recon| recon == image.recon);
         if moved {
             // The endpoint is a pixel of the image it was selected with, so
             // another image leaves it; `select_endpoint` sets it after this.
@@ -1657,6 +1670,7 @@ impl AppState {
         }
         self.selected_point = self.selected_point.filter(|p| p.recon == camera.recon);
         self.keep_measurement_in(|recon| recon == camera.recon);
+        self.keep_annotation_in(|recon| recon == camera.recon);
         if moved {
             let text = format!(
                 "Selected camera intrinsics #{} in {}",
@@ -1682,16 +1696,18 @@ impl AppState {
             && self.selected_camera.is_none()
             && self.selected_point.is_none()
             && self.selected_measurement.is_none()
+            && self.selected_annotation.is_none()
         {
             return;
         }
         self.action_log.mute();
         // `select_camera(None)` clears the image with it, so "everything" is
-        // that followed by the point and the measurement.
+        // that followed by the point, the measurement and the annotation.
         self.select_camera(None);
         self.selected_point = None;
         self.selected_measurement = None;
         self.selected_endpoint = None;
+        self.selected_annotation = None;
         self.action_log.unmute();
         self.action_log.record(Kind::Selection, "Cleared selection");
     }
@@ -1890,6 +1906,125 @@ impl AppState {
         }
     }
 
+    /// Keep the selected annotation only where `keep` holds of its node: the
+    /// recon-scoped half of every selection setter.
+    fn keep_annotation_in(&mut self, keep: impl Fn(ReconId) -> bool) {
+        self.selected_annotation = self.selected_annotation.filter(|a| keep(a.recon));
+    }
+
+    /// Whether the version node `annotation.recon` shows stores the row
+    /// `annotation` names.
+    pub(crate) fn holds_annotation(&self, annotation: AnnotationRef) -> bool {
+        self.node(annotation.recon).is_some_and(|node| {
+            annotation.index() < annotation.kind.count(node.edited().annotations())
+        })
+    }
+
+    /// Select a stored annotation, and with it the reconstruction that holds
+    /// it.
+    ///
+    /// **Selecting an annotation selects nothing else**: no image of its
+    /// vertices and no point, so the 3D view and Image Detail stay where they
+    /// are, and the selected measurement and a focused bench item are left as
+    /// they are. The other selections are kept inside the annotation's
+    /// reconstruction as [`Self::select_recon`] keeps them. An annotation the
+    /// version on screen does not hold selects nothing. Selecting the
+    /// annotation already selected changes nothing and writes no row.
+    pub(crate) fn select_annotation(&mut self, annotation: AnnotationRef) {
+        if !self.holds_annotation(annotation) {
+            return;
+        }
+        self.select_recon(annotation.recon);
+        if self.selected_annotation == Some(annotation) {
+            return;
+        }
+        self.selected_annotation = Some(annotation);
+        let text = format!(
+            "Selected {} in {}",
+            annotation.lower_title(),
+            self.label_of(annotation.recon)
+        );
+        self.action_log
+            .record_run(Kind::Selection, "annotation", text);
+    }
+
+    /// Drop the annotation selection alone.
+    pub(crate) fn deselect_annotation(&mut self) {
+        if let Some(annotation) = self.selected_annotation.take() {
+            self.action_log.record(
+                Kind::Selection,
+                format!("Deselected {}", annotation.kind.name()),
+            );
+        }
+    }
+
+    /// A click on a stored annotation (G1): a click selects it
+    /// ([`Self::select_annotation`]). A Ctrl-click on the annotation already
+    /// selected deselects it ([`Self::deselect_annotation`]).
+    pub(crate) fn click_annotation(&mut self, annotation: AnnotationRef, click: Click) {
+        if click.toggles() && self.selected_annotation == Some(annotation) {
+            self.deselect_annotation();
+        } else {
+            self.select_annotation(annotation);
+        }
+    }
+
+    /// Move the selected edge of node `id` to the row `rows` puts it at, an
+    /// edit's map from each old row to its new one, or clear it where the
+    /// edit dropped its row.
+    pub(crate) fn follow_annotation_rows(&mut self, id: ReconId, rows: &[Option<u32>]) {
+        let Some(annotation) = self.selected_annotation.filter(|a| a.recon == id) else {
+            return;
+        };
+        self.selected_annotation = rows
+            .get(annotation.index())
+            .copied()
+            .flatten()
+            .map(|index| AnnotationRef {
+                index,
+                ..annotation
+            });
+    }
+
+    /// How many annotations of the selected annotation's kind the version
+    /// node `id` shows stores, or `None` where the selected annotation is not
+    /// on that node. Read before one step of an undo or a redo, for
+    /// [`Self::follow_annotation_step`] to compare after it.
+    pub(crate) fn selected_annotation_kind_count(&self, id: ReconId) -> Option<usize> {
+        let annotation = self.selected_annotation.filter(|a| a.recon == id)?;
+        let node = self.node(id)?;
+        Some(annotation.kind.count(node.edited().annotations()))
+    }
+
+    /// Carry the selected annotation of node `id` across one step of an undo
+    /// or a redo, given `before`, what
+    /// [`Self::selected_annotation_kind_count`] read before the step.
+    ///
+    /// A version records no map of its annotation rows, so the selection is
+    /// kept only where the step left the number of rows of its kind as it
+    /// was: every edit that removes or adds a row changes that number, and an
+    /// edit that changes none (a point edit, an image sort, an image delete
+    /// that drops no edge) leaves each row at its index. Where the number
+    /// changed, the row at the selection's index may be another annotation,
+    /// so the selection is cleared.
+    pub(crate) fn follow_annotation_step(&mut self, id: ReconId, before: Option<usize>) {
+        if before.is_some() && self.selected_annotation_kind_count(id) != before {
+            self.selected_annotation = None;
+        }
+    }
+
+    /// Clear the annotation selection where the version on screen no longer
+    /// holds its row. Called once a frame, before the panels draw, as
+    /// [`Self::prune_measurement_selection`] is.
+    pub(crate) fn prune_annotation_selection(&mut self) {
+        if self
+            .selected_annotation
+            .is_some_and(|annotation| !self.holds_annotation(annotation))
+        {
+            self.selected_annotation = None;
+        }
+    }
+
     /// Drop the point selection alone.
     pub(crate) fn deselect_point(&mut self) {
         if self.selected_point.take().is_some() {
@@ -2066,6 +2201,7 @@ impl AppState {
         self.selected_image = self.selected_image.filter(|i| i.recon == point.recon);
         self.selected_camera = self.selected_camera.filter(|c| c.recon == point.recon);
         self.keep_measurement_in(|recon| recon == point.recon);
+        self.keep_annotation_in(|recon| recon == point.recon);
         if moved {
             let id = self
                 .node(point.recon)

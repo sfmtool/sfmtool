@@ -23,6 +23,8 @@
 //!       selected: pt3d_a1b2c3_88231   ← the selection row only
 //!   ▾   Measurements (2)       ← stored measurements, when there are any
 //!         Distance #0  12 cm  → 11.94 cm  −0.5%
+//!   ▾   Annotations (1)        ← stored annotations, when there are any
+//!         Edge #0  ridge  3 vertices in 2 images
 //!   ▾   Index Files  1 of 2 current
 //!         SIFT Index       1.2M descriptors   ← current / none
 //!         Cluster Patches  none               ← clusters / none
@@ -41,6 +43,7 @@
 //! the dock reads back. The rest is one module per kind of thing a row is made
 //! of:
 //!
+//! - [`mod@annotations`] — the Annotations group, one row per stored edge.
 //! - [`mod@cameras`] — the Camera Intrinsics and Camera Images groups, and the
 //!   virtualized image list, whose rows open the image menu
 //!   ([`crate::image_menu`]) that the Image Browser strip opens too.
@@ -69,18 +72,21 @@ use crate::action_log::{
     interactive_text, point_style_text, visibility_text, ActionLog, Kind, Layer,
 };
 use crate::align::AlignOptions;
+use crate::annotations::AnnotationRef;
 use crate::click::Click;
 use crate::index_files::IndexFileState;
 use crate::measurements::MeasurementRef;
 use crate::scene::{point_id, CameraRef, ImageRef, PointRef, PointStyle, ReconId, SceneNode};
 use crate::state::AppState;
 
+mod annotations;
 mod cameras;
 mod colour_model;
 mod measurements;
 mod menus;
 mod widgets;
 
+use annotations::show_annotations_group;
 use cameras::{show_camera_images_group, show_camera_intrinsics_group};
 use colour_model::show_colour_model_row;
 use measurements::show_measurements_group;
@@ -354,6 +360,9 @@ pub(crate) struct SceneGraphResponse {
     pub(crate) open_measurement: Option<MeasurementRef>,
     /// *Delete* chosen in a Measurements row's menu.
     pub(crate) delete_measurement: Option<MeasurementRef>,
+    /// An Annotations row was clicked: select that annotation and nothing
+    /// else.
+    pub(crate) select_annotation: Option<AnnotationRef>,
 }
 
 /// Scene Graph panel state.
@@ -530,6 +539,7 @@ impl SceneGraphPanel {
         let selected_camera = state.selected_camera;
         let selected_point = state.selected_point;
         let selected_measurement = state.selected_measurement;
+        let selected_annotation = state.selected_annotation;
         let hovered_image = state.hovered_image;
         let focused_item = state.focused_item().copied();
         // Auto-scroll fires on a selection change from *another* panel; a click
@@ -572,6 +582,7 @@ impl SceneGraphPanel {
                         selected_camera,
                         selected_point,
                         selected_measurement,
+                        selected_annotation,
                         hovered_image,
                         selection_moved,
                     };
@@ -748,6 +759,7 @@ struct NodeContext {
     selected_camera: Option<CameraRef>,
     selected_point: Option<PointRef>,
     selected_measurement: Option<MeasurementRef>,
+    selected_annotation: Option<AnnotationRef>,
     hovered_image: Option<ImageRef>,
     selection_moved: bool,
 }
@@ -770,6 +782,7 @@ fn show_node(ui: &mut egui::Ui, node: &mut SceneNode, ctx: &NodeContext, out: &m
         show_camera_images_group(ui, node, ctx, out);
         show_points_group(ui, node, ctx, out);
         show_measurements_group(ui, node, ctx, out);
+        show_annotations_group(ui, node, ctx, out);
         show_bench_groups(ui, node, out);
         show_index_files_group(ui, node, out);
     });

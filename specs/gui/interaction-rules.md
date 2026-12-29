@@ -31,8 +31,8 @@ and the work that brings each into line is
 
 **G1. A click selects what it is on, and nothing more.** The selection is the
 viewer's one selected item of each kind: a reconstruction, an image, a camera,
-a point, a measurement and its endpoint, and the bench observation Track View
-edits. Other panels follow it:
+a point, a measurement and its endpoint, a stored annotation, and the bench
+observation Track View edits. Other panels follow it:
 the Image Browser and the Scene tree scroll it into view, the Track Table
 scrolls its row into view, and Image Detail reveals a pixel it names under G5. A click never moves the 3D view, never
 raises a panel and never pushes a version. A click on the item already
@@ -64,6 +64,7 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 | A camera (a Camera Intrinsics row in the Scene tree, a camera's title in the Colour Model panel) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row, a bin of the Colour Model panel's histogram of the view-direction terms' sizes) | The point. A histogram bin names the point its click would select. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
+| A stored annotation (an Annotations row) | The annotation. The selected measurement and a focused bench item stay as they are. |
 | An endpoint (an endpoint block in Measurement View, its mark in the 3D view or Image Detail) | The endpoint alone: the image and the stored measurement its click selected stay selected, and a focused measurement item stays focused. |
 | An item on the bench (a Bench row) | The focus: the focused item is unfocused, as clearing *Edit* does (`AppState::unfocus_bench_item`). Its node stays selected. |
 
@@ -81,6 +82,7 @@ first.** It is the click, then one action chosen by what the target denotes:
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Measurement View for a measurement), and move the 3D view onto a track's point under G4. |
 | A stored measurement (a Measurements row) | Put it on the bench when it is not there already, which pushes a version, raise Measurement View on it, and frame its endpoints in the 3D view. |
+| A stored annotation (an Annotations row) | Nothing after the click: no panel shows an annotation and no view draws one. |
 | A set of things (a reconstruction, a camera's images) | Frame the set in the 3D view. |
 | A part of the reconstruction that one panel shows (the Colour Model row in the Scene tree) | Raise that panel, which follows the reconstruction the click selected. |
 | A position inside a picture with nothing on it (empty photograph in Image Detail) | Zoom the picture about the pointer. |

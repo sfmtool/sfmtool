@@ -1,22 +1,26 @@
 # Geometric annotations: edges drawn in the photographs
 
-**Status:** Draft. Steps 1 to 3 of the [step plan](#step-plan) are built:
+**Status:** Draft. Steps 1 to 3 of the [step plan](#step-plan) and the
+first part of step 4 are built:
 the `.sfmr` file has the `annotations/edge/` section, a reconstruction in
 memory holds it, and every command that changes the images or rewrites a
 reconstruction keeps the stored edges valid or says what it dropped
 (step 1); Python reads the section from a reconstruction, `sfm inspect`
 counts the edges, and `sfm merge` merges its inputs' edges (step 2); and an
 edge is an item of core's bench, made, edited and committed from Rust and
-Python (step 3). Their text is in
+Python (step 3); and SfM Explorer lists a reconstruction's stored edges in
+its Scene tree, where one can be selected, and reads them over MCP (the
+listing and reading part of step 4). Their text is in
 [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
-[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations)
-and
-[core/bench/editable-annotation.md](../core/bench/editable-annotation.md);
+[core/reconstruction/point-correspondence.md § "Merging edges"](../core/reconstruction/point-correspondence.md#merging-edges-merge_annotations),
+[core/bench/editable-annotation.md](../core/bench/editable-annotation.md),
+[gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows) and
+[gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Nothing else here is built: SfM Explorer
-puts no edge on its bench and has no tool for one, nothing draws one, and
-nothing reads a vertex as a 3D position.
+puts no edge on its bench and has no tool that makes, edits or deletes one,
+nothing draws one, and nothing reads a vertex as a 3D position.
 Decided by the maintainer: the
 edges are stored in a section of their own beside `measurements/`, not as a
 kind of measurement, and that section is made to hold several kinds of
@@ -2906,6 +2910,80 @@ can carry the edges.
    catalog's annotations (§ 1, question 1). This step can be divided as the
    measurements' was, the listing and reading first and each group of
    steps after.
+
+   *Built: the listing and reading part.* The Scene tree's Annotations group
+   with a row per stored edge, the selected annotation, the tools
+   `list_annotations` and `get_annotation`, and the selection kept right by
+   the viewer's image delete, image sort, undo and redo. Their text is
+   [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows)
+   ("Annotations group row") and
+   [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
+   the code is
+   [`annotations.rs`](../../crates/sfm-explorer/src/annotations.rs),
+   [`scene_graph/annotations.rs`](../../crates/sfm-explorer/src/scene_graph/annotations.rs)
+   and
+   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
+   *Not built:* an edge on the viewer's bench, the group of annotation items,
+   the item in the node's history with its row map, the tools that put an
+   edge on the bench, make each step, commit and delete, and a panel if
+   there is to be one. For each point the step waited on that this part
+   touches, it took this draft's proposal where the draft has one, and where
+   it has none it did what the stored measurements do in the same place.
+   Each is this part's choice and stays the maintainer's to change:
+
+   - *The tools and their names* (question 7). The draft says the tools
+     "would mirror the measurement tools" and proposes no names. Built on
+     `list_measurements` and `get_measurement`: `list_annotations`, which
+     lists every kind, and `get_annotation`, which names one by
+     `annotation_kind` (`edge`, the default) and `annotation_index`, as a
+     measurement is named by `measurement_kind` and `measurement_index`.
+     `get_scene` gives `annotation_counts` beside `measurement_counts`, and
+     its `selection` block an `annotation` beside `measurement`.
+   - *What the tool that reads an edge gives*: the draft's proposal in § 6,
+     each vertex's image and pixel, its tangent as two numbers and its two
+     flags as two booleans. The field names are this part's: `vertex`,
+     `camera_image` and `camera_image_name` as a measurement endpoint has
+     them, `pixel`, `tangent`, and `surface_left` and `surface_right`, the
+     names of `EdgeVertex`'s fields. The list gives `vertex_count` and
+     `camera_image_count` where a measurement's gives its endpoints. No
+     reading and no 3D position, which is step 8's.
+   - *The word* annotation *beside the tool catalog's annotations* (§ 1,
+     question 1). The draft asks for the section's name to be confirmed
+     once a tool brings the two uses into one catalog, and proposes no other
+     word. Built with the section's word: the tools above, and a tool
+     category titled *Annotations* after *Measurements*. So that a reader of
+     the catalog does not take one for the other, `list_annotations`'
+     description and the tools' section of the MCP spec say that these are
+     the reconstruction's stored annotations and not a tool's.
+   - *The group's name and its rows' text.* The draft says only that the
+     Scene tree lists the stored annotations as it lists measurements. Built
+     on the Measurements group: `Annotations (N)`, counting every kind, after
+     the Measurements group and before the Bench groups, with one row per
+     edge directly under it, `Edge #0  ridge  3 vertices in 2 images`: the
+     kind and index as a measurement's row has them, the label, and, where a
+     measurement's row has its stated distance and reading, the number of
+     vertices and of different images they are in. The hover text lists the
+     vertices.
+   - *The selection.* Built as the selected measurement is: one selected
+     annotation in the viewer, set by a click on its row and cleared by a
+     Ctrl-click, which selects no image and no point. It is held beside the
+     selected measurement, so one of each can be selected at once. Not
+     built: a tool that selects an annotation, as `select_measurement`
+     selects a measurement; `clear_selection` clears it.
+   - *A double-click and a right-click on a row.* A measurement's row puts
+     the measurement on the bench on a double-click and has a menu with
+     *Edit on Bench* and *Delete*. Both wait on the bench part, so here a
+     double-click does nothing after its clicks and a row has no menu. The
+     interaction rules gained a row for a stored annotation under G1 and
+     under G2, which the bench part would change.
+   - *Undo and redo with an edge selected.* A version records a map of its
+     measurement rows and none of its annotation rows, which is the row map
+     of the bench part. Until then the selected edge is kept across a step
+     that leaves the number of edges as it was and cleared across one that
+     changes it, so it never moves to another edge. A selected measurement is
+     carried back to its own row by its map; a selected edge is not.
+   - *A panel or none* and *commit on request or with each step* (question
+     7) are not touched by this part.
 5. **Edges in Image Detail.** Drawing first: the marks, the segments
    between consecutive vertices in the image shown, the tangent arrows and
    the ticks of the flagged sides, *Show all edges* and the option for the

@@ -175,6 +175,11 @@ write_sfmr("scene_with_edge.sfmr", data)
 - **The viewer's image delete** subsets the images too, and its Action Log
   row says what it dropped
   ([gui/action-log.md](../../gui/action-log.md)).
+- **SfM Explorer** lists a reconstruction's stored edges in the Scene tree's
+  Annotations group, where a click selects one, and reads them over MCP with
+  `list_annotations` and `get_annotation`
+  ([gui/scene-graph.md § "Tree rows"](../../gui/scene-graph.md#tree-rows),
+  [gui/mcp-server.md](../../gui/mcp-server.md#list_annotations--get_annotation)).
 - **`sfm merge`** builds its output from parts and merges its inputs' edges
   into it: each vertex takes its image's index in the merged file, and an
   edge that an earlier input also holds is left out. It prints how many edges
@@ -229,8 +234,8 @@ with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
 Outside the bench
 ([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
 makes or edits an edge but a caller that builds the columns: SfM Explorer
-puts none on its bench and lists and draws none. No reader gives a vertex a
-3D position. A vertex in a dropped
+lists the stored edges and puts none on its bench and draws none. No reader
+gives a vertex a 3D position. A vertex in a dropped
 image is not looked for in another image, `sfm merge` joins no two edges
 that differ in any vertex, and no command maps an edge through a change of
 its images. Each of these is proposed in

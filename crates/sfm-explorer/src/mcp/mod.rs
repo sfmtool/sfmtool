@@ -47,6 +47,7 @@ use crate::state::AppState;
 use crate::viewer_3d::Viewer3D;
 
 mod add_images;
+mod annotations;
 mod bench;
 mod call_check;
 mod choices;
@@ -179,6 +180,17 @@ pub(crate) enum Command {
         measurement_kind: crate::measurements::MeasurementKind,
         measurement_index: Option<usize>,
         item: Option<String>,
+    },
+    /// Every stored annotation of one reconstruction, as the Scene tree rows
+    /// show them.
+    ListAnnotations {
+        reconstruction_label: Option<String>,
+    },
+    /// One stored annotation whole: for an edge, its label and its vertices.
+    GetAnnotation {
+        reconstruction_label: Option<String>,
+        annotation_kind: crate::annotations::AnnotationKind,
+        annotation_index: usize,
     },
     /// The scale one reconstruction's stored distance measurements give it in
     /// one unit, as the Scale to Median Measurement dialog shows it. `None`
@@ -1674,6 +1686,22 @@ pub(crate) fn apply_with_window(
         } => done(measurements::list_measurements(
             state,
             reconstruction_label.as_deref(),
+        )),
+        Command::ListAnnotations {
+            reconstruction_label,
+        } => done(annotations::list_annotations(
+            state,
+            reconstruction_label.as_deref(),
+        )),
+        Command::GetAnnotation {
+            reconstruction_label,
+            annotation_kind,
+            annotation_index,
+        } => done(annotations::get_annotation(
+            state,
+            reconstruction_label.as_deref(),
+            annotation_kind,
+            annotation_index,
         )),
         Command::GetMeasurementScale {
             reconstruction_label,

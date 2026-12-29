@@ -66,6 +66,8 @@ Scene (root, implicit)
 │   │   └── ▸ selected: pt3d_a1b2c3_88231   ← the selection row only
 │   ├── Measurements (4)           ← the stored measurements, when there are any
 │   │   └── Distance #0  ear to ear  12 cm  → 11.94 cm  −0.5%
+│   ├── Annotations (2)            ← the stored annotations, when there are any
+│   │   └── Edge #0  ridge  3 vertices in 2 images
 │   ├── Bench Points (2)           ← the bench's track-stage items, when it has any
 │   │   └── pt3d_a1b2c3_88231  5 in   ← one row per item, the focused one marked
 │   ├── Bench Clusters (1)         ← its cluster-stage items, likewise
@@ -927,6 +929,66 @@ response as `open_measurement`, which the panel keeps for
 back in the state, for the reason the Bench rows' double-click is applied there
 (below). The group is drawn by
 [scene_graph/measurements.rs](../../crates/sfm-explorer/src/scene_graph/measurements.rs).
+
+**Annotations group row** — `[▸] Annotations (2)` — no eye, between the
+Measurements group and the Bench groups, drawn only on a node whose version on
+screen stores annotations
+([stored-annotations.md](../core/reconstruction/stored-annotations.md)). The
+count is of every kind. It expands, open by default, to one row per
+annotation, directly under the group while the edge is the one kind:
+
+```
+Edge #0  ridge  3 vertices in 2 images
+Edge #1  sill  2 vertices in 1 image
+```
+
+Each row names its kind and index, its label, and how many vertices the edge
+has in how many different images (`annotations::row_text`). An annotation
+states no quantity, so a row has no reading. Its hover text lists each
+vertex with its image, pixel, tangent and flagged sides, as the file stores
+them. No view draws an annotation, so the group has no eye.
+
+A stored annotation is selected the way a stored measurement is: one in the
+whole viewer, `AppState::selected_annotation`, an `AnnotationRef` that names
+its node, its kind and its row within that kind's rows, held beside the
+selected measurement and not in place of it. A **click** on a row (G1) selects
+the annotation and its reconstruction, and nothing more: no image of a vertex
+and no point, a focused bench item stays focused, and the Action Log takes one
+row, `Selected edge #1 in run_a`. The selected annotation's row is drawn
+selected. A **Ctrl-click** on that row deselects it (`Deselected edge`). Both
+clicks go through `AppState::click_annotation`, which the dock calls with
+`select_annotation` from the panel's response. A **double-click** does
+nothing after its clicks (G2, a stored annotation). A row has no menu, so a
+secondary click on it opens none and selects nothing (G3).
+
+The selection stays inside the selected reconstruction, as every other
+selection does: selecting another reconstruction, or an image, a camera or a
+point of one, clears it, and so do `clear_selection` and closing its node.
+When an edit renumbers the rows, the selection follows its annotation:
+
+- **Deleting an image** drops each vertex in it and each edge left with fewer
+  than two vertices, and the edges after a dropped one take lower indexes. The
+  selected edge moves to its new row, or the selection is cleared where its
+  edge was dropped (`annotations::edge_rows_after_deleting_image`,
+  `AppState::follow_annotation_rows`). The delete's Action Log row says how
+  many vertices and edges it dropped.
+- **Sort Images by Name** keeps every edge at its row and gives each vertex
+  its image's new index, so the selection stays where it is.
+- **An undo or a redo** keeps the selection across each step that leaves the
+  number of annotations of its kind as it was, and clears it across a step
+  that changes that number, since the row at its index may then be another
+  annotation (`AppState::follow_annotation_step`).
+- A selection on a row the version on screen does not hold is cleared before
+  the panels draw (`AppState::prune_annotation_selection`).
+
+The group is drawn by
+[scene_graph/annotations.rs](../../crates/sfm-explorer/src/scene_graph/annotations.rs),
+and the rows' text and the row map of an image delete are in
+[annotations.rs](../../crates/sfm-explorer/src/annotations.rs). Over MCP,
+`get_scene` gives each reconstruction's `annotation_counts` and the selected
+annotation in its `selection` block, and `list_annotations` and
+`get_annotation` read the rows
+([mcp-server.md](mcp-server.md#list_annotations--get_annotation)).
 
 **Bench group rows** — `[▸] Bench Points (2)`, `[▸] Bench Clusters (1)` and
 `[▸] Bench Measurements (1)` — no eye: one per **stage** of the node's bench's
@@ -1793,6 +1855,24 @@ bundle from `retain_nodes` on the next frame.
   selection auto-scroll, eye and interaction-cursor toggles,
   selected-reconstruction marking, `Align to` menu gating (point mode
   disabled without feature indexes).
+- **The Annotations group** (`scene_graph/tests.rs`): it is drawn only on a
+  node that stores annotations, with one row per edge reading as its row
+  text, after the last Measurements row and before the Index Files group; a
+  click and each click of a double-click report the edge and nothing else,
+  and the row of the selected edge is the one painted with the selection
+  fill; a right-click reports nothing and opens no menu; a Ctrl-click reports
+  the Ctrl-click. `annotations/tests.rs` covers the rows' text, that
+  selecting an edge leaves the image and the point selected and logs one row,
+  the Ctrl-click, that selecting another reconstruction or an image, a camera
+  or a point of one clears the selected edge, the selection following its
+  edge through an image delete or cleared with it, the delete's row map on
+  columns of mismatched lengths, undo and redo keeping the selection only
+  across steps that leave the number of edges as it was, the prune, and an
+  image sort keeping each edge at its row with each vertex in the same
+  photograph. `ui_basic` opens a copy of the seoul_bull ground truth that
+  stores two edges, finds the group and its two rows in the Scene tree, and
+  checks that a click on a row selects that edge, that a Ctrl-click deselects
+  it, and what `list_annotations` and `get_annotation` answer.
 - **The point style**: a node made from a file with patch frames and bitmaps
   starts in Patches, and one with neither or with frames alone in Dots; the
   Dots/Squares/Patches selector is drawn under the Points row on a node with

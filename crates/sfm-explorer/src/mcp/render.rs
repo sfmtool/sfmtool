@@ -117,6 +117,8 @@ pub(super) fn reconstruction(node: &SceneNode, solo: Option<ReconId>, index_file
         // How many measurements of each kind the version on screen stores,
         // which list_measurements lists.
         "measurement_counts": super::measurements::counts(node.edited()),
+        // The same for the stored annotations, which list_annotations lists.
+        "annotation_counts": super::annotations::counts(node.edited()),
         "transformed": node.has_transform(),
         // The display transform in force, always present and reading as the
         // identity for a node that carries none, so an agent that wants the
@@ -247,6 +249,11 @@ pub(super) fn selection(state: &AppState) -> Value {
         // `a` or `b`, the endpoint of the selected measurement a click on its
         // block selected, or null.
         "measurement_endpoint": state.selected_endpoint.map(|side| side.wire_name()),
+        "annotation": state.selected_annotation.map(|annotation| json!({
+            "reconstruction_label": label_of(state, annotation.recon),
+            "annotation_kind": annotation.kind.name(),
+            "annotation_index": annotation.index(),
+        })),
     })
 }
 
