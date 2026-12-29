@@ -6006,4 +6006,26 @@ fn get_bench_track_carries_each_observations_colour_residual() {
         }
     }
     assert!(read >= 3, "{track}");
+
+    // A step leaves the previous evaluation's numbers on the rows until the
+    // next lands, the residual among them, and `state` says so.
+    state
+        .set_bench_verdict(id, &item, 1, sfmtool_core::bench::Verdict::Out)
+        .expect("not refused");
+    let stepped = get(&mut state, &mut viewer);
+    assert_eq!(track["evaluation"]["state"], "current");
+    assert_eq!(stepped["evaluation"]["state"], "evaluating");
+    for (o, row) in rows.iter().enumerate() {
+        let after = &stepped["observations"][o];
+        assert_eq!(after["colour_residual"], row["colour_residual"], "row {o}");
+        assert!(row["track"]["blur_matched_zncc"].is_number(), "row {o}");
+        assert_eq!(
+            after["track"]["blur_matched_zncc"], row["track"]["blur_matched_zncc"],
+            "row {o}"
+        );
+    }
+    state.settle_bench_evaluation();
+    let landed = get(&mut state, &mut viewer);
+    let of = |track: &Value| track["observations"][2]["colour_residual"].clone();
+    assert_ne!(of(&landed), of(&track));
 }

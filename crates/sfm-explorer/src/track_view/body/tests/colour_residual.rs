@@ -282,9 +282,52 @@ fn a_refused_evaluation_shows_no_residual() {
         assert_eq!(cell.hover.is_some(), shown, "{cell:?}");
         assert_eq!(shows_readings(&evaluation), shown);
         let edited = state.node(id).unwrap().edited();
-        let view = TermView::of(edited, &read, shows_readings(&evaluation)).unwrap();
+        let view = TermView::of(edited, &read, &evaluation).unwrap();
         let name = view.mark_name(0, 0, "a.jpg");
         assert_eq!(name.contains("residual"), shown, "{name}");
+    }
+}
+
+/// While an evaluation of the track's inputs is on its way the rows carry the
+/// residuals of the inputs before them. No mark is filled by one, and neither
+/// its name nor its hover text states one: both say it is being evaluated. The
+/// evaluated track's marks show them.
+#[test]
+fn a_mark_shows_no_residual_from_before_an_edit() {
+    let (mut state, id, label) = on_the_bench(termed());
+    let put = track(&state, id, &label);
+    let count = put.observations.len();
+    let read = with_residuals(&put, &vec![residual(0.55, 0.07); count]);
+    install(&mut state, &label, read.clone());
+    let image = image_of(&read, 0);
+    for (evaluation, shown) in [(Evaluation::Evaluating, false), (Evaluation::Current, true)] {
+        if shown {
+            state.mark_bench_evaluated(id, &label);
+        }
+        assert_eq!(state.bench_evaluation(id, &label), Some(evaluation));
+        let mut driven = Driven::open(&state);
+        let at = driven.mark(image);
+        let yellow = fill_at(&mut driven, &state, at) == MARK_FILL;
+        assert_eq!(yellow, !shown);
+        let start = format!("View direction of image {image} ");
+        let mut widgets = driven.driver.widgets.iter();
+        let mark = widgets.find(|w| w.name.starts_with(&start)).unwrap();
+        assert_eq!(mark.name.contains("0.55"), shown, "{}", mark.name);
+        let awaited = mark.name.ends_with(", residual being evaluated");
+        assert_eq!(awaited, !shown, "{}", mark.name);
+
+        (driven.driver.ctx).all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        driven.frame(&state, vec![egui::Event::PointerMoved(at)]);
+        for _ in 0..12 {
+            driven.frame(&state, Vec::new());
+        }
+        let line = |start: &str| {
+            let mut texts = driven.driver.texts.iter();
+            texts.any(|text| text.starts_with(start))
+        };
+        let texts = &driven.driver.texts;
+        assert_eq!(line("Residual: +0.55"), shown, "{texts:?}");
+        assert_eq!(line("Residual: being evaluated"), !shown, "{texts:?}");
     }
 }
 
@@ -363,6 +406,7 @@ fn a_mark_is_filled_by_what_its_view_shows() {
     let mut read = with_residuals(&put, &levels.map(|level| residual(level, 0.07)));
     read.observations[1].verdict = Verdict::Out;
     install(&mut state, &label, read.clone());
+    state.mark_bench_evaluated(id, &label);
     let recon = state.node(id).unwrap().recon();
     let patch = read.track().unwrap().patch_frame.as_ref().unwrap();
     let stops: Vec<f64> = (0..read.observations.len())

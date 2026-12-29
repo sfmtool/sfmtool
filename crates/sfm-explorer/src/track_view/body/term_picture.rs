@@ -25,6 +25,7 @@ use sfmtool_core::reconstruction::{
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 
 use super::colour_residual::{chroma, level, no_residual_text};
+use crate::bench::live::Evaluation;
 use crate::colormap::{ramp, DIVERGING_COLORMAP};
 
 /// Side of the picture, in points.
@@ -62,7 +63,8 @@ const DIRECTIONS_HOVER: &str = "The directions in front of the patch, seen along
 const MARKS_HOVER: &str =
     "Each mark is one view; click it to select its image. It is filled with the brightness its \
     photograph shows, on the same scale, so one the colour of the disc around it agrees with the \
-    prediction; a yellow one has no colour residual to fill it by. An empty circle is \
+    prediction; a yellow one has no colour residual to fill it by, or one still being \
+    evaluated. An empty circle is \
     a view of an image that is not calibrated, and a triangle on the rim a view from behind the \
     patch";
 
@@ -77,12 +79,13 @@ struct TermRow {
     /// Whether the row is `in`, so a commit keeps it.
     kept: bool,
     /// The colour residual of the row's view, or why it has none; `None` where
-    /// it has not been read or the track could not be evaluated.
+    /// the track has no evaluation of its current inputs to read it.
     residual: Option<Result<ColourResidual, NoColourResidualReason>>,
 }
 
 /// What Track View shows of a track's view-direction term. Made by
-/// [`TermView::of`] and kept while the track and the version stand.
+/// [`TermView::of`] and kept while the track, the version and the state of the
+/// track's evaluation stand.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct TermView {
     /// The coefficients a commit of the track would write, or `None` for a
@@ -95,6 +98,9 @@ pub(super) struct TermView {
     pub(super) opens: bool,
     /// One entry per observation of the track.
     rows: Vec<TermRow>,
+    /// Whether an evaluation of the track's current inputs is on its way, so
+    /// that the residuals it will read are not known yet.
+    evaluating: bool,
     /// The mean of the term over the `in` views of calibrated images, or
     /// `None` with no term or no such view.
     mean: Option<f64>,
@@ -102,14 +108,17 @@ pub(super) struct TermView {
 
 impl TermView {
     /// The view of `track`, a track of `edited`, or `None` at the cluster
-    /// stage, which has no patch. `readings` says whether the readings the
-    /// track carries are shown (`shows_readings`): without them no view has a
-    /// residual.
+    /// stage, which has no patch. `evaluation` is where the track's evaluation
+    /// stands. The view takes the residuals the track carries only where they
+    /// are of its current inputs: a mark adds its residual to what the term
+    /// predicts of the track as it stands, and a residual read before an edit
+    /// is of another prediction.
     pub(super) fn of(
         edited: &EditedReconstruction,
         track: &EditableTrack,
-        readings: bool,
+        evaluation: &Evaluation,
     ) -> Option<Self> {
+        let current = *evaluation == Evaluation::Current;
         let payload = track.track()?;
         let patch = (payload.patch_frame.as_ref()).filter(|_| !payload.at_infinity);
         let image_set = &edited.base.image_set;
@@ -126,7 +135,7 @@ impl TermView {
                 calibrated: records.get(image).is_some_and(|record| record.calibrated),
                 kept: observation.verdict == Verdict::In,
                 residual: (observation.track.as_ref())
-                    .filter(|_| readings)
+                    .filter(|_| current)
                     .and_then(|m| m.colour_residual),
             }
         };
@@ -135,6 +144,7 @@ impl TermView {
             line: String::new(),
             opens: patch.is_some(),
             rows: track.observations.iter().map(row).collect(),
+            evaluating: *evaluation == Evaluation::Evaluating,
             mean: None,
         };
         let kept: Vec<_> = (0..view.rows.len()).map(|o| view.kept_value(o)).collect();
@@ -269,6 +279,12 @@ impl TermView {
         self.rows.get(observation)?.residual.as_ref()?.as_ref().ok()
     }
 
+    /// Whether the residual of `observation`'s view is still to be read: an
+    /// evaluation is on its way, and the image is one it can be read in.
+    fn awaits_residual(&self, observation: usize) -> bool {
+        self.evaluating && self.rows.get(observation).is_some_and(|row| row.calibrated)
+    }
+
     /// What the photograph of `observation` shows against [`Self::zero`], in
     /// stops: what the term predicts of it plus the level of its colour
     /// residual. `None` where it has no residual, and with no term, whose disc
@@ -304,6 +320,9 @@ impl TermView {
         let Some(row) = self.rows.get(observation) else {
             return lines;
         };
+        if self.awaits_residual(observation) {
+            lines.push("Residual: being evaluated".to_string());
+        }
         match row.residual {
             Some(Ok(residual)) => lines.push(format!(
                 "Residual: {} stops level, {} chroma",
@@ -365,6 +384,8 @@ impl TermView {
         }
         if let Some(residual) = self.residual(observation) {
             text += &format!(", residual {}", level(residual));
+        } else if self.awaits_residual(observation) {
+            text += ", residual being evaluated";
         }
         if self
             .rows

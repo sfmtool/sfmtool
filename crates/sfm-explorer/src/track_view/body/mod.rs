@@ -150,8 +150,8 @@ struct HeaderSummary {
 type SummaryKey = (BodyMode, ReconId, String, Option<HeldTrack>, u64);
 
 /// What [`TrackBody::term`] was read at: the node, the track, the version's
-/// serial, and whether the track's readings are shown.
-type TermKey = (ReconId, HeldTrack, u64, bool);
+/// serial, and which state the track's evaluation was in.
+type TermKey = (ReconId, HeldTrack, u64, std::mem::Discriminant<Evaluation>);
 
 /// The track one of the panel's caches was computed from, in that cache's key.
 ///
@@ -1583,14 +1583,14 @@ impl TrackBody {
     }
 
     /// Read the view-direction term of `track`, a track of `node`, again
-    /// where the track, the version or whether its readings are shown is not
-    /// as it was last read at.
+    /// where the track, the version or the state of the track's evaluation is
+    /// not as it was last read at.
     fn reread_term_if_stale(&mut self, node: &SceneNode, track: &Arc<EditableTrack>) {
         let version = node.history.current_version().serial.as_u64();
-        let readings = colour_residual::shows_readings(&self.evaluation);
-        let key = (node.id, HeldTrack::of(track), version, readings);
+        let evaluation = std::mem::discriminant(&self.evaluation);
+        let key = (node.id, HeldTrack::of(track), version, evaluation);
         if self.term.as_ref().map(|(of, _)| of) != Some(&key) {
-            let view = term_picture::TermView::of(node.edited(), track, readings);
+            let view = term_picture::TermView::of(node.edited(), track, &self.evaluation);
             self.term = Some((key, view));
             self.term_disc = None;
         }

@@ -1258,7 +1258,13 @@ is then no wider than the picture.
   mark past either end has the colour of that end, and its hover text the
   number. A mark is yellow, a colour the ramp does not have, where there is
   nothing to fill it by: its view has no residual or has not been read yet, or
-  the track has no term and the disc no shade to compare it with. Only these
+  the track has no term and the disc no shade to compare it with. While an
+  evaluation of the track's current inputs is on its way every mark of a
+  calibrated image is yellow too, and its hover text and its name say that the
+  residual is being evaluated: the residuals the rows carry are of the inputs
+  before the edit, and added to the prediction of the track as it stands they
+  would be the brightness of neither. The table greys its previous numbers
+  instead, but a fainter mark already means a row that is not `in`. Only these
   marks are filled so; those of the *Heights* column keep their own colours.
 - **Hover.** A mark stands for its view's row. The pointer on it is on the row's
   image (G6), which highlights the row, and its hover text gives the image's
@@ -3628,7 +3634,9 @@ texels, so their geometry is checked without reading pixels off the screen.
     row of a colour model with no calibrated image; and the order by the level
     over its uncertainty. There too, the fill of each mark of the picture of
     the view-direction term against core's values, a row that is `out` fainter,
-    and yellow marks with no residual or no term. `term_picture/tests.rs`
+    and yellow marks with no residual or no term; and, while an evaluation is
+    on its way over rows that carry earlier residuals, a yellow mark whose name
+    and hover say the residual is being evaluated. `term_picture/tests.rs`
     holds the fill's zero, its ends and the marks' texts.
   - The tiles and the crops: a tile on every row at both stages, a fresh row's
     cut around its seed; the track-stage tile re-anchored on each

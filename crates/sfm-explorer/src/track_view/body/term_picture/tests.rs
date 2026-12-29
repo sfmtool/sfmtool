@@ -136,6 +136,7 @@ fn view() -> TermView {
             row(Some([0.0, 0.0, -1.0]), false),
             row(None, true),
         ],
+        evaluating: false,
         mean: Some(2.5 / 3.0),
     }
 }

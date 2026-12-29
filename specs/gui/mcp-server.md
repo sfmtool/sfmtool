@@ -7303,7 +7303,9 @@ size expected of each in a view the model describes, and `stops_rgb` the value
 per channel. It is read by the evaluation over the `in` rows, and an `out` row
 is compared with those. It is null for a view with no residual, as every view is
 where no image is calibrated, at the cluster stage and until an evaluation has
-read it. No bar judges it.
+read it. While `evaluation.state` is `evaluating` it is the previous
+evaluation's, as the numbers under `track` are, and null on a row whose numbers
+the step removed. No bar judges it.
 
 **`stage_data.patch_surface` is the patch surface a commit writes**, on a
 node that holds patch surfaces: `{"status": "measured", "included_texels":
