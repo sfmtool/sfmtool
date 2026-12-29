@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Headless tests of Measurement View's layout across panel widths: nothing
+//! Headless tests of Annotation View's layout across panel widths: nothing
 //! is wider than the panel, and the endpoint blocks stack where two do not
 //! fit and sit side by side where they do. The panel is drawn inside a
 //! scroll area that scrolls both ways, with the tab body's margin, as
@@ -45,7 +45,7 @@ fn long_named_state() -> (AppState, ReconId) {
 /// egui_dock's `DockArea` with its default style draws a tab. The part of the
 /// content the scroll area shows comes back.
 fn dock_frame(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     width: f32,
@@ -83,7 +83,7 @@ fn dock_frame(
 fn layout_faults(state: &AppState) -> Vec<String> {
     let mut faults = Vec::new();
     for (width, side_by_side) in WIDTHS {
-        let mut panel = MeasurementView::new();
+        let mut panel = AnnotationView::new();
         let ctx = egui::Context::default();
         let mut shown = egui::Rect::NOTHING;
         for _ in 0..2 {
@@ -101,7 +101,7 @@ fn layout_faults(state: &AppState) -> Vec<String> {
 /// side by side where they should stack (`side_by_side` false) or stacked
 /// where they should sit side by side.
 fn frame_faults(
-    panel: &MeasurementView,
+    panel: &AnnotationView,
     ctx: &egui::Context,
     shown: egui::Rect,
     width: f32,
@@ -217,7 +217,7 @@ fn the_first_frame_at_a_new_width_fits_it() {
         }
         for (width, side_by_side) in WIDTHS {
             let from = if side_by_side { 200.0 } else { 900.0 };
-            let mut panel = MeasurementView::new();
+            let mut panel = AnnotationView::new();
             let ctx = egui::Context::default();
             for _ in 0..2 {
                 dock_frame(&mut panel, &ctx, &state, from);

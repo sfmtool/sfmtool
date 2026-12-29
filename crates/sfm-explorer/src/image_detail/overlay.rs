@@ -618,7 +618,7 @@ impl ImageDetail {
             //
             // New Measurement from Here is offered whatever is focused, and
             // starts a measurement item at the pixel the menu was opened at;
-            // it raises Measurement View, so the panel keeps it for `app.rs`
+            // it raises Annotation View, so the panel keeps it for `app.rs`
             // (`ImageDetail::take_measurement_start`).
             ui.separator();
             let button = egui::Button::new(crate::bench::measurement::NEW_MEASUREMENT_HERE_LABEL);
@@ -627,7 +627,7 @@ impl ImageDetail {
                     .add(button)
                     .on_hover_text(
                         "Start a distance measurement with endpoint A at this pixel of this \
-                         photograph, and open Measurement View on it.",
+                         photograph, and open Annotation View on it.",
                     )
                     .clicked(),
                 Err(why) => {

@@ -3,7 +3,7 @@
 """Write a copy of a reconstruction with artificial distance measurements.
 
 No checked-in reconstruction stores measurements, and SfM Explorer's
-Measurement View cannot be judged or tested without them. This script reads a
+Annotation View cannot be judged or tested without them. This script reads a
 reconstruction, gives it a set of distance measurements whose readings are
 known by construction, and writes the result to a path it is given. It never
 writes into ``test-data/``.
@@ -24,7 +24,7 @@ error is known. The set covers, in order:
 - endpoints in two images, at the same factor;
 - a second measurement in one image, at the same factor;
 - one bad measurement among the good ones, at ``--bad-factor``, so
-  Measurement View's median line flags it;
+  Annotation View's median line flags it;
 - an endpoint that is refused: a pixel no observation's square holds;
 - an endpoint several squares hold, where such a pixel can be found among the
   first observations of the reconstruction's images.

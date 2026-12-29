@@ -57,7 +57,7 @@ pub(crate) enum OverlayTarget {
     /// rays and the bench figure).
     Scene,
     /// The measurements' layer, blended on encoded values and painted over
-    /// the scene by egui (`specs/gui/measurement-view.md` § "Drawing
+    /// the scene by egui (`specs/gui/annotation-view.md` § "Drawing
     /// measurements").
     MeasurementLayer,
 }

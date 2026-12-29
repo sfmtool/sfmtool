@@ -3,7 +3,7 @@
 """Tests for ``scripts/measurements/add_artificial_measurements.py``.
 
 The script writes a copy of a reconstruction with distance measurements whose
-readings are known by construction, for SfM Explorer's Measurement View. These
+readings are known by construction, for SfM Explorer's Annotation View. These
 tests run it on a copy of the seoul bull ground truth and read the copy back
 through the resolver, so each case is checked against what the viewer reads.
 """

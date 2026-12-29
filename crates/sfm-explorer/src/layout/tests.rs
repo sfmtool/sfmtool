@@ -47,7 +47,7 @@ const DEFAULT_JSON: &str = r#"{
             "active": "viewer_3d"
           },
           "second": {
-            "tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
+            "tabs": ["track_view", "annotation_view", "camera_intrinsics", "colour_model"],
             "active": "track_view"
           }
         },
@@ -182,7 +182,7 @@ fn the_viewport_opens_with_image_detail_behind_it_and_the_tables_beside_it() {
         right.0,
         vec![
             Tab::TrackView,
-            Tab::MeasurementView,
+            Tab::AnnotationView,
             Tab::IntrinsicsDetail,
             Tab::ColourModel
         ]
@@ -310,7 +310,7 @@ fn every_panel_appears_exactly_once_in_the_default() {
     assert!(layout.validate("layout").is_ok());
 }
 
-/// The menu lists the panels in this fixed order, Measurement View after
+/// The menu lists the panels in this fixed order, Annotation View after
 /// Track View and the Track Table and the Colour Model, the eleventh panel and
 /// the twelfth, last.
 #[test]
@@ -324,7 +324,7 @@ fn tab_all_is_in_the_menus_order() {
             Tab::ImageBrowser,
             Tab::ImageDetail,
             Tab::TrackView,
-            Tab::MeasurementView,
+            Tab::AnnotationView,
             Tab::IntrinsicsDetail,
             Tab::ActionLog,
             Tab::EditHistory,
@@ -567,9 +567,9 @@ fn a_raise_from_a_gesture_does_not_cover_the_panel_it_came_from() {
 fn a_panel_opened_into_the_gestures_node_goes_in_behind_it() {
     let mut state = docked_behind_image_detail(Tab::IntrinsicsDetail);
     state.hide_panel(Tab::TrackView);
-    // Measurement View is a group-mate too, and an open one would take Track
+    // Annotation View is a group-mate too, and an open one would take Track
     // View into its own node.
-    state.hide_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
     state.show_panel_beside(Tab::TrackView, Tab::ImageDetail);
     let leaf = main_leaves(&state.layout())
         .into_iter()
@@ -661,7 +661,7 @@ fn an_unknown_panel_name_lists_them_all() {
     assert_eq!(
         message,
         "layout.main: unknown panel \"viewer3d\"; the panels are scene, background_tasks, viewer_3d, \
-         image_browser, image_detail, track_view, measurement_view, camera_intrinsics, action_log, \
+         image_browser, image_detail, track_view, annotation_view, camera_intrinsics, action_log, \
          edit_history, track_table, colour_model"
     );
 }
@@ -686,16 +686,17 @@ fn a_layout_saved_before_the_colour_model_panel_loads_with_it_closed() {
     }
 }
 
-/// The two panels Track View took the place of, and the Background Task panel
-/// renamed Background Tasks, are unknown names like any other: a file naming
-/// one is refused whole, with no alias for the old spelling and no rule for a
-/// file that names both.
+/// The two panels Track View took the place of, the Background Task panel
+/// renamed Background Tasks and the Measurement View panel renamed Annotation
+/// View are unknown names like any other: a file naming one is refused whole,
+/// with no alias for the old spelling and no rule for a file that names both.
 #[test]
 fn a_retired_panel_name_is_refused_whole() {
     for (retired, current) in [
         ("point_track", "track_view"),
         ("track_edit", "track_view"),
         ("background_task", "background_tasks"),
+        ("measurement_view", "annotation_view"),
     ] {
         let message = layout_refusal(&format!(
             r#"{{"main": {{"tabs": ["{retired}"], "active": "{retired}"}}}}"#
@@ -714,7 +715,7 @@ fn a_retired_panel_name_is_refused_whole() {
 #[test]
 fn the_earlier_stock_layout_is_refused_and_leaves_the_dock_alone() {
     let earlier = DEFAULT_JSON.replace(
-        r#""tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
+        r#""tabs": ["track_view", "annotation_view", "camera_intrinsics", "colour_model"],
             "active": "track_view""#,
         r#""tabs": ["point_track", "camera_intrinsics", "track_edit"],
             "active": "point_track""#,
@@ -724,7 +725,7 @@ fn the_earlier_stock_layout_is_refused_and_leaves_the_dock_alone() {
     assert_eq!(
         message,
         "layout.main.second.first.second: unknown panel \"point_track\"; the panels are scene, \
-         background_tasks, viewer_3d, image_browser, image_detail, track_view, measurement_view, \
+         background_tasks, viewer_3d, image_browser, image_detail, track_view, annotation_view, \
          camera_intrinsics, action_log, edit_history, track_table, colour_model"
     );
 }

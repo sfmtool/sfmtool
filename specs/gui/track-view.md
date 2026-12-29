@@ -233,20 +233,20 @@ takes.
 
 A dock tab, `Tab::TrackView`, titled **Track View** and named `track_view` in
 the layout file and on the wire. Its home is the top-right node, as the first
-and active tab of that leaf with Measurement View and Camera Intrinsics behind
+and active tab of that leaf with Annotation View and Camera Intrinsics behind
 it, so the stock grid
 is
 
 ```
 +--------+--------------------------------------+---------------------------------------------------+
-| Scene  |[3D Viewer][Image Detail][Track Table]| [Track View][Measurement View][Camera Intrinsics] |
+| Scene  |[3D Viewer][Image Detail][Track Table]| [Track View][Annotation View][Camera Intrinsics]  |
 +--------+--------------------------------------+---------------------------------------------------+
 |Backgr. |[Image Browser][Action Log][Edit History]                                                 |
 +--------+------------------------------------------------------------------------------------------+
 ```
 
 and the group the layout's placement rules call home is
-`[TrackView, MeasurementView, IntrinsicsDetail]` ([`panel-layout.md`](panel-layout.md) § "Home
+`[TrackView, AnnotationView, IntrinsicsDetail]` ([`panel-layout.md`](panel-layout.md) § "Home
 positions"). The narrow right-hand column suits the panel because it is a table
 of rows about a selection rather than a picture of one, and reads beside the
 picture rather than instead of it. It is a panel like any other: closeable,
@@ -257,7 +257,7 @@ Those are unknown panel names like any other, and the refusal is the ordinary
 one from [`panel-layout.md`](panel-layout.md) § "Validation", prefixed with the
 path to the leaf and listing the twelve names that exist: `unknown panel
 "point_track"; the panels are scene, background_tasks, viewer_3d, image_browser,
-image_detail, track_view, measurement_view, camera_intrinsics, action_log, edit_history,
+image_detail, track_view, annotation_view, camera_intrinsics, action_log, edit_history,
 track_table, colour_model`. The
 reader carries no alias for either, and the at-most-once rule applies to
 `track_view` as to every other name. Reset Layout is the way back, and saving the
@@ -282,8 +282,8 @@ drawn above it in either mode.
 **The box shows the focused item, not an independent setting.** It is checked
 if and only if the focused item is a track on the selected node's bench
 (`AppState::focused_track_label`, [`bench.md`](bench.md) § "The focused item").
-A focused measurement leaves it clear: Measurement View's own *Edit* box is
-ticked for that ([measurement-view.md](measurement-view.md) § "The Edit box"),
+A focused measurement leaves it clear: Annotation View's own *Edit* box is
+ticked for that ([annotation-view.md](annotation-view.md) § "The Edit box"),
 and focusing either kind unfocuses the other, there being one focused item.
 Every way the focused item can change therefore moves the box on the next frame
 with no code keeping the two in step: a Scene tree double-click, a step that
@@ -345,8 +345,8 @@ select a point, double-click a track in the Scene tree's Bench Points and Bench
 Clusters groups, or right-click a pixel in Image Detail and choose "Start
 cluster on the bench here"."*, the last quoted from that entry's own constant
 (`track_view::nothing_to_edit`). It names the groups that hold tracks and not
-Bench Measurements, since a measurement item is edited in Measurement View
-([measurement-view.md](measurement-view.md)).
+Bench Measurements, since a measurement item is edited in Annotation View
+([annotation-view.md](annotation-view.md)).
 
 **The recent list** is `AppState::recent_items`: every item focused this
 session, most recently focused first and each once. Every focus, whether a
@@ -484,7 +484,7 @@ edge annotation` and its number of vertices (`3 vertices`).
 focuses it through `AppState::focus_bench_item`, which selects the item's node
 first when it is on another one, then its origin, or clears the point selection
 for an item with no origin. A measurement item focused from its chip is shown
-in Measurement View, and Track View's box is then clear; an annotation item
+in Annotation View, and Track View's box is then clear; an annotation item
 focused from its chip is shown in no panel, and both boxes are clear. A focus is no
 version, so a chip is never greyed while a background task holds the node.
 
@@ -556,7 +556,7 @@ double-click one in the Scene tree's Bench Points and Bench Clusters groups to
 edit it."*, and otherwise names the pixel gesture: *"To work on a track from a
 pixel: right-click it in the Image Detail panel and choose "Start cluster on
 the bench here"."*. The count leaves out measurement items, which
-Measurement View edits, so a bench holding only measurements takes the pixel
+Annotation View edits, so a bench holding only measurements takes the pixel
 gesture's line.
 
 A selected index the version at the cursor does not hold -- a point an edit

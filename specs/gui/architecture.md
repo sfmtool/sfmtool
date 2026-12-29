@@ -319,7 +319,7 @@ shader writes as linear and encodes it on write, and decodes a sample of an
 
 **The exception is the measurements' layer** (`MEASUREMENT_TARGET_FORMAT`,
 `Rgba8Unorm`), which egui composites over the scene as it composites its own
-painting ([measurement-view.md](measurement-view.md) § "Drawing
+painting ([annotation-view.md](annotation-view.md) § "Drawing
 measurements"). egui works on encoded values, so the layer holds them: the
 measurements' pipeline is built on the overlay shader's `vs_measurement`
 entry, which draws each piece's bytes as they are, with no decoding. Those
@@ -398,7 +398,7 @@ Pass 4:  Measurements, then the track rays and the bench figure (while the
 The 3D view paints the measurement layer over the scene texture, the grid and
 the axes, where the egui overlay it replaced was painted, so egui composites a
 translucent mark or line exactly as it composited the overlay's
-([measurement-view.md](measurement-view.md) § "Drawing measurements").
+([annotation-view.md](annotation-view.md) § "Drawing measurements").
 
 For detailed specifications of each pass, see:
 - [point-cloud-rendering.md](point-cloud-rendering.md) — Points, the dimmed

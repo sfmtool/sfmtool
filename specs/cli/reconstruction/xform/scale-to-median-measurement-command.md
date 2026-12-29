@@ -57,8 +57,8 @@ sfm xform in.sfmr out.sfmr \
 
 The measurements are the `.sfmr` file's own `measurements/distance/` section
 ([sfmr-file-format.md](../../../formats/sfmr-file-format.md#distance-measurements-measurementsdistance)),
-which SfM Explorer's Measurement View writes
-([gui/measurement-view.md](../../../gui/measurement-view.md)). The step reads
+which SfM Explorer's Annotation View writes
+([gui/annotation-view.md](../../../gui/annotation-view.md)). The step reads
 nothing else: no side file and no Point ID.
 
 ## Where it sits in the pipeline

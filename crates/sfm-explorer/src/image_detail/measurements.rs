@@ -8,7 +8,7 @@
 //! What is drawn, the hit test and the press are
 //! [`crate::measurement_marks`]'s, which the 3D view shares; what is here is
 //! where a pixel lands in the panel, the handle drag, and what a click on the
-//! indicator does. See `specs/gui/measurement-view.md` § "Drawing
+//! indicator does. See `specs/gui/annotation-view.md` § "Drawing
 //! measurements".
 
 use eframe::egui::{self, Pos2, Rect, Vec2};

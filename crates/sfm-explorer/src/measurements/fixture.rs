@@ -3,7 +3,7 @@
 
 //! A small synthetic reconstruction with distance measurements whose readings
 //! are known by construction, for the tests of the selection, the readings,
-//! the Scene tree rows, Measurement View and the wire.
+//! the Scene tree rows, Annotation View and the wire.
 //!
 //! Two cameras on a short arc at radius 8 around the origin and a third posed
 //! image that observes nothing, as core's resolver tests build theirs, with

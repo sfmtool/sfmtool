@@ -1,15 +1,15 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Measurement View panel: one measurement of the selected reconstruction,
+//! The Annotation View panel: one measurement of the selected reconstruction,
 //! in the way Track View shows one track. With the **Edit** box clear it shows
 //! the selected stored measurement, read-only; with it ticked, the focused
 //! measurement item on the bench, with its live readings and the controls that
 //! edit it. The layout, the endpoint blocks and their gestures are specified
-//! in `specs/gui/measurement-view.md`.
+//! in `specs/gui/annotation-view.md`.
 //!
 //! The panel decides nothing. What a person does lands in
-//! [`MeasurementViewResponse`], and the dock applies it through `AppState`.
+//! [`AnnotationViewResponse`], and the dock applies it through `AppState`.
 //! A stored measurement's reading is the node's cached one
 //! ([`crate::measurements::readings`]), and the focused item's is the node's
 //! too (`SceneNode::item_reading`).
@@ -63,7 +63,7 @@ pub(crate) const RENAME_NAME: &str = "measurement item name";
 
 /// What one frame of the panel asks the dock to do.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(crate) struct MeasurementViewResponse {
+pub(crate) struct AnnotationViewResponse {
     /// Whether the pointer is over the panel, which makes it the owner of
     /// the hover fields for the frame.
     pub(crate) has_pointer: bool,
@@ -429,16 +429,16 @@ struct EndpointPictures {
     patch: Option<egui::TextureHandle>,
 }
 
-/// Measurement View panel state: the pictures of the shown measurement's
+/// Annotation View panel state: the pictures of the shown measurement's
 /// endpoints, the focused item's readings, a rename in progress, and the
 /// region pool its crops are read through.
 #[derive(Default)]
-pub(crate) struct MeasurementView {
+pub(crate) struct AnnotationView {
     regions: PanelRegionPool,
     pictures: HashMap<PictureKey, EndpointPictures>,
     /// The photograph tiles each endpoint's crop not cut yet needed when it
     /// was last tried ([`crate::state::read_peeked`]), kept and dropped with
-    /// [`MeasurementView::pictures`].
+    /// [`AnnotationView::pictures`].
     picture_needs: HashMap<PictureKey, Vec<TileKey>>,
     /// The focused item's live readings, as the node's cache gave them on the
     /// last frame ([`SceneNode::item_reading`]).
@@ -481,7 +481,7 @@ pub(crate) struct MeasurementView {
     /// needs are there.
     offer_crops: HashMap<OfferKey, Crop>,
     /// The photograph tiles each popup row's crop not cut yet needed when it
-    /// was last tried, dropped with [`MeasurementView::offer_crops`].
+    /// was last tried, dropped with [`AnnotationView::offer_crops`].
     offer_needs: HashMap<OfferKey, Vec<TileKey>>,
     /// The popup's rows as the last frame drew them: where each row's image
     /// name was drawn, and the image and pixel the row moves the endpoint to.
@@ -511,7 +511,7 @@ struct OfferKey {
     pixel: [u64; 2],
 }
 
-impl MeasurementView {
+impl AnnotationView {
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -611,8 +611,8 @@ impl MeasurementView {
     }
 
     /// Draw the panel and report what the person did with it.
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, state: &AppState) -> MeasurementViewResponse {
-        let mut response = MeasurementViewResponse::default();
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, state: &AppState) -> AnnotationViewResponse {
+        let mut response = AnnotationViewResponse::default();
         if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
             response.has_pointer = ui.available_rect_before_wrap().contains(pos);
         }
@@ -695,7 +695,7 @@ impl MeasurementView {
         });
         let target = Target::Stored(measurement);
         egui::ScrollArea::vertical()
-            .id_salt("measurement_view")
+            .id_salt("annotation_view")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let width = ui.available_width();
@@ -722,7 +722,7 @@ impl MeasurementView {
         label: &str,
         rows: &[DistanceRow],
         resolved: &[ResolvedDistanceMeasurement],
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         let Some(item) = state.bench_measurement(node.id, label).cloned() else {
             return;
@@ -742,7 +742,7 @@ impl MeasurementView {
         });
         let row = measurements::item_row(&item);
         egui::ScrollArea::vertical()
-            .id_salt("measurement_view_item")
+            .id_salt("annotation_view_item")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let width = ui.available_width();
@@ -797,7 +797,7 @@ impl MeasurementView {
         node: &SceneNode,
         label: &str,
         item: &EditableMeasurement,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         let refusal = state.bench_edit_refusal(node.id, ViewOnlyStep::MeasurementEdit);
         let bare =
@@ -919,7 +919,7 @@ impl MeasurementView {
         state: &AppState,
         id: ReconId,
         label: &str,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         let busy = state.busy_refusal(id);
         let commit_refusal = state.measurement_commit_refusal(id, label);
@@ -1011,7 +1011,7 @@ impl MeasurementView {
         target: Target,
         blocks: &[Option<Endpoint>; 2],
         edit: Option<&ItemEdit<'_>>,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         let document = node.history.current_version().document_serial;
         let unit = node.recon().metadata.world_space_unit.as_deref();
@@ -1131,7 +1131,7 @@ impl MeasurementView {
         side: EndpointSide,
         button: &egui::Response,
         open_from_menu: bool,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         let popup = egui::Popup::from_toggle_button_response(button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -1346,7 +1346,7 @@ impl MeasurementView {
         node: &SceneNode,
         rows: &[DistanceRow],
         resolved: &[ResolvedDistanceMeasurement],
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) {
         ui.label(NO_MEASUREMENT);
         if rows.is_empty() {
@@ -1482,7 +1482,7 @@ fn show_edit_box(
     id: ReconId,
     editing: bool,
     selected: Option<MeasurementRef>,
-    response: &mut MeasurementViewResponse,
+    response: &mut AnnotationViewResponse,
 ) {
     let recent = state.most_recent_item_of(sfmtool_core::bench::ItemKind::Measurement);
     let refusal = if editing {
@@ -1748,7 +1748,7 @@ fn unit_of(node: &SceneNode) -> Option<&str> {
 
 /// The start of the edited mode's header: the item's bench label and node,
 /// and where it came from. The label and stated distance fields follow
-/// ([`MeasurementView::show_header_fields`]), then the median line
+/// ([`AnnotationView::show_header_fields`]), then the median line
 /// ([`show_item_comparison`]).
 fn show_item_origin(
     ui: &mut egui::Ui,
@@ -2020,7 +2020,7 @@ impl EndpointBlock<'_> {
         width: f32,
         pictures: Option<&EndpointPictures>,
         fields: Option<BlockFields<'_>>,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) -> BlockDrawn {
         let visuals = ui.visuals().clone();
         let frame = if self.selected {
@@ -2228,7 +2228,7 @@ impl EndpointBlock<'_> {
         &self,
         ui: &mut egui::Ui,
         fields: BlockFields<'_>,
-        response: &mut MeasurementViewResponse,
+        response: &mut AnnotationViewResponse,
     ) -> egui::Response {
         let BlockFields {
             item,
@@ -2383,7 +2383,7 @@ impl EndpointBlock<'_> {
 
     /// How the endpoint was resolved: the point, the texel and the position,
     /// with the candidates where it was ranked; or why it has no position.
-    fn show_resolution(&self, ui: &mut egui::Ui, response: &mut MeasurementViewResponse) {
+    fn show_resolution(&self, ui: &mut egui::Ui, response: &mut AnnotationViewResponse) {
         let resolution = match self.resolution {
             Ok(resolution) => resolution,
             Err(refusal) => {

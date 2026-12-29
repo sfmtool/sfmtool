@@ -1156,7 +1156,7 @@ impl App {
         let image_detail = &mut self.image_detail;
         let track_view = &mut self.track_view;
         let track_table = &mut self.track_table;
-        let measurement_view = &mut self.measurement_view;
+        let annotation_view = &mut self.annotation_view;
         let intrinsics_detail = &mut self.intrinsics_detail;
         let colour_model = &mut self.colour_model;
 
@@ -1215,7 +1215,7 @@ impl App {
                     image_detail,
                     track_view,
                     track_table,
-                    measurement_view,
+                    annotation_view,
                     intrinsics_detail,
                     colour_model,
                     frame: *progress,
@@ -1690,7 +1690,7 @@ fn apply_bench_edit(
 /// menu: put the measurement on the bench and focus it, or focus its item
 /// where it is on the bench already
 /// ([`crate::state::AppState::put_measurement_on_bench`], which selects it),
-/// raise Measurement View beside the tree, and frame the measurement's finite
+/// raise Annotation View beside the tree, and frame the measurement's finite
 /// endpoints in the 3D view, keeping its orientation
 /// ([`crate::viewer_3d::Viewer3D::frame_keeping_orientation`]). A measurement
 /// with no finite endpoint leaves the view where it is. A refused put (a busy
@@ -1709,7 +1709,7 @@ pub(crate) fn apply_measurement_open(
         return;
     }
     state.show_panel_beside(
-        crate::dock::Tab::MeasurementView,
+        crate::dock::Tab::AnnotationView,
         crate::dock::Tab::SceneGraph,
     );
     let points = crate::measurements::world_endpoints(&state.scene, measurement);

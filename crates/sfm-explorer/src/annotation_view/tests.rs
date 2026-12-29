@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Headless tests for Measurement View: the empty state and its links, the
+//! Headless tests for Annotation View: the empty state and its links, the
 //! header, the result block, and the endpoint blocks' gestures, on the fixture
 //! in [`crate::measurements::fixture`]. The frames run through
 //! `Context::run_ui`, which needs neither a GPU nor a window. The fixture's
@@ -26,11 +26,11 @@ fn input(events: Vec<egui::Event>) -> egui::RawInput {
 }
 
 fn run_frame(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     events: Vec<egui::Event>,
-) -> MeasurementViewResponse {
+) -> AnnotationViewResponse {
     let mut response = None;
     crate::test_support::run_frame_headless(ctx, input(events), |ui| {
         egui::CentralPanel::default().show(ui, |ui| {
@@ -40,7 +40,7 @@ fn run_frame(
     response.expect("the panel ran")
 }
 
-fn painted(panel: &mut MeasurementView, ctx: &egui::Context, state: &AppState) -> Vec<String> {
+fn painted(panel: &mut AnnotationView, ctx: &egui::Context, state: &AppState) -> Vec<String> {
     crate::test_support::painted_texts(ctx, input(Vec::new()), |ui| {
         egui::CentralPanel::default().show(ui, |ui| {
             panel.show(ui, state);
@@ -60,13 +60,13 @@ fn button(pos: egui::Pos2, which: egui::PointerButton, pressed: bool) -> egui::E
 /// Hover, press and release `which` at `pos`, `times` times, returning the
 /// response of every frame after the first.
 fn clicks(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     pos: egui::Pos2,
     which: egui::PointerButton,
     times: usize,
-) -> Vec<MeasurementViewResponse> {
+) -> Vec<AnnotationViewResponse> {
     let mut out = vec![run_frame(
         panel,
         ctx,
@@ -87,8 +87,8 @@ fn clicks(
 
 /// A panel and context that have laid out twice, so a click lands on the
 /// rects of the frame before.
-fn settled(state: &AppState) -> (MeasurementView, egui::Context) {
-    let mut panel = MeasurementView::new();
+fn settled(state: &AppState) -> (AnnotationView, egui::Context) {
+    let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     for _ in 0..2 {
         run_frame(&mut panel, &ctx, state, Vec::new());
@@ -293,7 +293,7 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     assert_eq!(clicked.look_through, None);
 
     let ctx = egui::Context::default();
-    let mut panel = MeasurementView::new();
+    let mut panel = AnnotationView::new();
     for _ in 0..2 {
         run_frame(&mut panel, &ctx, &state, Vec::new());
     }
@@ -313,7 +313,7 @@ fn an_endpoint_blocks_gestures_are_track_views_row_gestures() {
     );
 
     let ctx = egui::Context::default();
-    let mut panel = MeasurementView::new();
+    let mut panel = AnnotationView::new();
     for _ in 0..2 {
         run_frame(&mut panel, &ctx, &state, Vec::new());
     }
@@ -565,7 +565,7 @@ fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
 }
 
 /// A settled panel showing the focused item `distance #0`.
-fn editing(state: &mut AppState, id: ReconId) -> (MeasurementView, egui::Context) {
+fn editing(state: &mut AppState, id: ReconId) -> (AnnotationView, egui::Context) {
     state
         .put_measurement_on_bench(MeasurementRef::distance(id, 0))
         .unwrap();
@@ -575,12 +575,12 @@ fn editing(state: &mut AppState, id: ReconId) -> (MeasurementView, egui::Context
 /// Click into `field`, select what it holds and type `text` over it,
 /// returning the response of every frame.
 fn type_over(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     field: HeaderField,
     text: &str,
-) -> Vec<MeasurementViewResponse> {
+) -> Vec<AnnotationViewResponse> {
     let at = panel
         .field_rect(field)
         .expect("the field was drawn")
@@ -598,11 +598,11 @@ fn type_over(
     out
 }
 
-fn any_label(responses: &[MeasurementViewResponse]) -> Option<(ReconId, String, String)> {
+fn any_label(responses: &[AnnotationViewResponse]) -> Option<(ReconId, String, String)> {
     responses.iter().find_map(|r| r.set_label.clone())
 }
 
-fn any_distance(responses: &[MeasurementViewResponse]) -> Option<(ReconId, String, String)> {
+fn any_distance(responses: &[AnnotationViewResponse]) -> Option<(ReconId, String, String)> {
     responses.iter().find_map(|r| r.set_distance.clone())
 }
 
@@ -819,7 +819,7 @@ fn moving_from_the_label_field_to_the_distance_field_commits_the_label() {
 // ── The endpoint blocks' layout ─────────────────────────────────────────
 
 /// One frame of the panel in a viewport `width` points wide.
-fn run_narrow(panel: &mut MeasurementView, ctx: &egui::Context, state: &AppState, width: f32) {
+fn run_narrow(panel: &mut AnnotationView, ctx: &egui::Context, state: &AppState, width: f32) {
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::pos2(0.0, 0.0),
@@ -834,7 +834,7 @@ fn run_narrow(panel: &mut MeasurementView, ctx: &egui::Context, state: &AppState
     });
 }
 
-/// At the width Measurement View has in the default layout of a 1280 x 720
+/// At the width Annotation View has in the default layout of a 1280 x 720
 /// window, about 340 points, the two endpoint blocks are drawn one above the
 /// other, each inside the panel, and neither over the other; wide enough for
 /// two, they are side by side. In both modes.
@@ -848,7 +848,7 @@ fn the_endpoint_blocks_never_overlap() {
                 .put_measurement_on_bench(MeasurementRef::distance(id, 1))
                 .unwrap();
         }
-        let mut panel = MeasurementView::new();
+        let mut panel = AnnotationView::new();
         let ctx = egui::Context::default();
         for _ in 0..2 {
             run_narrow(&mut panel, &ctx, &state, 340.0);
@@ -1090,12 +1090,12 @@ fn an_offer_reads_its_length_angle_and_mark() {
 /// Click at `at`, select what the field there holds and type `text` over it,
 /// returning the response of every frame.
 fn type_at(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     at: egui::Pos2,
     text: &str,
-) -> Vec<MeasurementViewResponse> {
+) -> Vec<AnnotationViewResponse> {
     let mut out = clicks(panel, ctx, state, at, egui::PointerButton::Primary, 1);
     out.push(run_frame(
         panel,
@@ -1109,7 +1109,7 @@ fn type_at(
     out
 }
 
-fn pixel_field(panel: &MeasurementView, side: EndpointSide, axis: PixelAxis) -> egui::Pos2 {
+fn pixel_field(panel: &AnnotationView, side: EndpointSide, axis: PixelAxis) -> egui::Pos2 {
     panel
         .pixel_field_rect(side, axis)
         .expect("the field was drawn")
@@ -1117,7 +1117,7 @@ fn pixel_field(panel: &MeasurementView, side: EndpointSide, axis: PixelAxis) -> 
 }
 
 /// Every endpoint set asked for over `responses`.
-fn sets(responses: &[MeasurementViewResponse]) -> Vec<crate::bench::measurement::EndpointSet> {
+fn sets(responses: &[AnnotationViewResponse]) -> Vec<crate::bench::measurement::EndpointSet> {
     responses
         .iter()
         .filter_map(|r| r.set_endpoint.clone())
@@ -1282,7 +1282,7 @@ fn the_image_drop_down_sets_the_image_and_keeps_the_pixel() {
     let (mut panel, ctx) = editing(&mut state, id);
     let (image, pixel) = held(&state, id, EndpointSide::A);
     assert_eq!(image, 0);
-    let open = |panel: &mut MeasurementView| {
+    let open = |panel: &mut AnnotationView| {
         let at = panel
             .image_field_rect(EndpointSide::A)
             .expect("the drop-down was drawn")
@@ -1449,7 +1449,7 @@ fn a_pixel_field_fits_its_coordinate() {
         .unwrap();
     let value = pixel_text(117.847664);
     assert_eq!(value, "117.847664");
-    let (mut panel, ctx) = (MeasurementView::new(), ctx);
+    let (mut panel, ctx) = (AnnotationView::new(), ctx);
     for _ in 0..2 {
         run_frame(&mut panel, &ctx, &state, Vec::new());
     }
@@ -1489,7 +1489,7 @@ fn a_field_takes_typing_while_the_window_lacks_focus() {
         .unwrap()
         .label;
     let (mut panel, ctx) = settled(&state);
-    let unfocused = |panel: &mut MeasurementView, events: Vec<egui::Event>| {
+    let unfocused = |panel: &mut AnnotationView, events: Vec<egui::Event>| {
         let mut response = None;
         let raw = egui::RawInput {
             focused: false,
@@ -1547,7 +1547,7 @@ fn a_field_takes_typing_while_the_window_lacks_focus() {
 
 /// The galley painted for `text` in one frame of the panel.
 fn painted_galley(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     text: &str,
@@ -1597,7 +1597,7 @@ fn an_unplaced_endpoint_s_instruction_is_not_justified() {
     }
 }
 
-/// Measurement View and the drawing of the focused item read one cached
+/// Annotation View and the drawing of the focused item read one cached
 /// resolution: frames of both resolve the item once, and a step on it once
 /// more.
 #[test]

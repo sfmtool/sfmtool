@@ -123,7 +123,7 @@ pub(crate) fn show(
             start_refusal.as_deref(),
             "Start a distance measurement with endpoint A at the spot on this point's \
              patch that was right-clicked, as the image its patch is rendered from shows \
-             it, and open Measurement View on it.",
+             it, and open Annotation View on it.",
             record,
         ) {
             chosen = Some(PointGesture::NewMeasurementHere(spot));

@@ -529,7 +529,7 @@ impl Command {
             | Command::CalibrateUncalibratedImages { .. }
             | Command::ClearInconsistentColour { .. }
             // The two bench steps whose row is an `Edit`, because each is one
-            // (`specs/gui/edits/commit-track.md`, `specs/gui/measurement-view.md`).
+            // (`specs/gui/edits/commit-track.md`, `specs/gui/annotation-view.md`).
             | Command::CommitBenchTrack { .. }
             | Command::CommitBenchMeasurement { .. }
             | Command::DeleteMeasurement { .. }

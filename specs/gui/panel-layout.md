@@ -40,7 +40,7 @@ panel leaves an empty dock and an intact menu bar; the Panels menu is how
 anything comes back.
 
 A closed panel keeps its state. Panel structs (`ImageBrowser`, `ImageDetail`,
-`TrackView`, `MeasurementView`, `IntrinsicsDetail`, `SceneGraphPanel`,
+`TrackView`, `AnnotationView`, `IntrinsicsDetail`, `SceneGraphPanel`,
 `TrackTablePanel`, `ColourModelPanel`, `Viewer3D`) live on
 `App` for the life of the process and are not touched by closing; the dock
 merely stops asking them to draw. Re-opening the Image Detail panel shows the
@@ -66,7 +66,7 @@ Panels
   ✓ Image Browser
   ✓ Image Detail
   ✓ Track View
-  ✓ Measurement View
+  ✓ Annotation View
   ✓ Camera Intrinsics
   ✓ Action Log
   ✓ Edit History
@@ -121,7 +121,7 @@ as nearly as the current arrangement allows. Three rules, tried in order:
 2. **A default group-mate is open:** push it into that node, behind the
    current tabs, then make it active. There are four groups. Three of them are
    the multi-tab nodes of the default layout (3D Viewer / Image Detail / Track
-   Table, Track View / Measurement View / Camera Intrinsics / Colour Model, and Image Browser /
+   Table, Track View / Annotation View / Camera Intrinsics / Colour Model, and Image Browser /
    Action Log / Edit History), and a panel from any of them goes home to
    whichever of its group-mates is still there. The fourth, Scene /
    Background Tasks, is a
@@ -136,7 +136,7 @@ as nearly as the current arrangement allows. Three rules, tried in order:
    | Scene, Background Tasks | left | 0.18 |
    | 3D Viewer, Track Table | *(takes the root)* | — |
    | Image Browser, Action Log, Edit History | below | 0.20 |
-   | Image Detail, Track View, Measurement View, Camera Intrinsics, Colour Model | right | 0.33 |
+   | Image Detail, Track View, Annotation View, Camera Intrinsics, Colour Model | right | 0.33 |
 
    "Takes the root" for the 3D Viewer and the Track Table means: if the dock
    is empty it becomes the root leaf; if not, it is pushed into the root's first
@@ -162,8 +162,8 @@ the 3D viewport or Image Detail (and the double-click on a point, a tracked
 feature, a Track Table row or the Scene tree's `selected:` row that does the
 same), and Image Detail's *Start cluster on the bench
 here*, each show Track View; a double-click on a Bench row in the Scene tree
-shows Track View or Measurement View, the panel that edits the item; a
-double-click on a Measurements row shows Measurement View; one on the Colour
+shows Track View or Annotation View, the panel that edits the item; a
+double-click on a Measurements row shows Annotation View; one on the Colour
 Model row shows the Colour Model panel; and that panel's *List in Track Table*
 shows the Track Table. Those go through
 `AppState::show_panel_beside(tab, from)`, where `from` is the panel the
@@ -273,7 +273,7 @@ observed a window (a headless `AppState`):
             "active": "viewer_3d"
           },
           "second": {
-            "tabs": ["track_view", "measurement_view", "camera_intrinsics", "colour_model"],
+            "tabs": ["track_view", "annotation_view", "camera_intrinsics", "colour_model"],
             "active": "track_view"
           }
         },
@@ -451,7 +451,7 @@ which makes them greppable against the `Tab` enum and readable in a diff:
 | `image_browser` | `ImageBrowser` | Image Browser |
 | `image_detail` | `ImageDetail` | Image Detail |
 | `track_view` | `TrackView` | Track View |
-| `measurement_view` | `MeasurementView` | Measurement View |
+| `annotation_view` | `AnnotationView` | Annotation View |
 | `camera_intrinsics` | `IntrinsicsDetail` | Camera Intrinsics |
 | `action_log` | `ActionLog` | Action Log |
 | `edit_history` | `EditHistory` | Edit History |
@@ -460,7 +460,8 @@ which makes them greppable against the `Tab` enum and readable in a diff:
 
 A name follows its panel's title, and a name no panel carries is not an alias
 for one: `background_task`, the singular of Background Tasks' name, is refused
-like any unknown name, as `point_track` and `track_edit` are (§ "Validation").
+like any unknown name, as `point_track`, `track_edit` and `measurement_view`,
+the former name of `annotation_view`, are (§ "Validation").
 
 The word is **panel**, on the wire as in the specs, which use it several hundred
 times against a handful of "pane". `Tab` stays the Rust name: it is
@@ -524,7 +525,7 @@ each with its message:
   be an arrangement, null, or "default"`.
 - Inside `layout`: every panel name is one of the twelve (`unknown panel
   "viewer3d"; the panels are scene, background_tasks, viewer_3d, image_browser,
-  image_detail, track_view, measurement_view, camera_intrinsics, action_log,
+  image_detail, track_view, annotation_view, camera_intrinsics, action_log,
   edit_history,
   track_table, colour_model`); **every panel appears at most
   once** across `main` and every window (`panel "scene" appears more than once`),
@@ -1038,7 +1039,7 @@ nothing to raise.
 | Scene / Background Tasks home | left, `0.18` | § "Home positions" rule 3 (`Tab::home`). |
 | `layout::LEFT_COLUMN_SPLIT` | `0.72` | The Scene tree's share of the left column, the Background Tasks panel taking the rest. |
 | Image Browser / Action Log / Edit History home | below, `0.20` | Same. |
-| Image Detail / Track View / Measurement View / Camera Intrinsics / Colour Model home | right, `0.33` | Same. |
+| Image Detail / Track View / Annotation View / Camera Intrinsics / Colour Model home | right, `0.33` | Same. |
 | 3D Viewer / Track Table home | the root | Same: the root's first leaf, or the root of an empty dock. |
 | `layout::DEFAULT_LAYOUT_FILE_NAME` | `.sfm-explorer-default-layout.json` | The file the viewer reads at startup, and the name the save dialog offers. |
 | `--no-default-layout` | off | Skip the startup load (`cli::Args::no_default_layout`). |
@@ -1083,11 +1084,12 @@ default-layout test lives here too, beside the layout it checks.
   layout without `colour_model`.
 - **A renamed panel's old name refuses the whole file:** a file naming
   `point_track`, and one naming `track_edit`, is refused with the unknown-panel
-  message listing `track_view`, and one naming `background_task` with the
-  message listing `background_tasks`; the stock layout an earlier viewer wrote, with
-  both names in one leaf, is refused at the first of them with the leaf's path;
-  and `track_view` in two leaves is refused by the at-most-once rule like any
-  other panel.
+  message listing `track_view`, one naming `background_task` with the
+  message listing `background_tasks`, and one naming `measurement_view` with
+  the message listing `annotation_view`; the stock layout an earlier viewer
+  wrote, with both names in one leaf, is refused at the first of them with the
+  leaf's path; and `track_view` in two leaves is refused by the at-most-once
+  rule like any other panel.
 - **A default-layout file the viewer cannot read starts it on the stock grid:**
   `load_layout_file` over a file named `.sfm-explorer-default-layout.json` that
   names `point_track`, on a freshly built `AppState`, which is what the startup

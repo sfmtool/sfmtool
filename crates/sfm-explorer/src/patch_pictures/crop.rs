@@ -457,7 +457,7 @@ impl DrawnCrop {
     }
 
     /// Where the picture's keypoint lands when the picture is drawn fitted
-    /// into `cell`, as [`Self::paint_cell`] draws it: what Measurement View
+    /// into `cell`, as [`Self::paint_cell`] draws it: what Annotation View
     /// draws its cross at.
     pub(crate) fn keypoint_in(&self, cell: Rect) -> Pos2 {
         let rect = self.fitted(cell);

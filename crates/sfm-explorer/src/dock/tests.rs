@@ -268,7 +268,7 @@ struct Panels {
     intrinsics_detail: IntrinsicsDetail,
     colour_model: ColourModelPanel,
     track_table: crate::track_table_panel::TrackTablePanel,
-    measurement_view: crate::measurement_view::MeasurementView,
+    annotation_view: crate::annotation_view::AnnotationView,
 }
 
 impl Default for Panels {
@@ -282,7 +282,7 @@ impl Default for Panels {
             intrinsics_detail: IntrinsicsDetail::new(),
             colour_model: ColourModelPanel::new(),
             track_table: crate::track_table_panel::TrackTablePanel::new(),
-            measurement_view: crate::measurement_view::MeasurementView::new(),
+            annotation_view: crate::annotation_view::AnnotationView::new(),
         }
     }
 }
@@ -326,7 +326,7 @@ impl Panels {
                 image_detail: &mut self.image_detail,
                 track_view: &mut *track_view,
                 track_table: &mut self.track_table,
-                measurement_view: &mut self.measurement_view,
+                annotation_view: &mut self.annotation_view,
                 intrinsics_detail: &mut self.intrinsics_detail,
                 colour_model: &mut self.colour_model,
                 frame: Progress::none(),
@@ -540,7 +540,7 @@ fn an_image_detail_sighting_edit_starts_no_sequence() {
     assert!(state.surface_tiling.is_none(), "{}", last.text);
 }
 
-/// A double-click on an endpoint block in Measurement View is the click, then
+/// A double-click on an endpoint block in Annotation View is the click, then
 /// camera view through the endpoint's image turned toward its pixel: the same
 /// end state `Viewer3D::look_through_toward_feature` gives that pixel, as a
 /// double-click on a Track View row does.
@@ -566,9 +566,9 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
     let mut track_view = TrackView::new();
     let mut end = None;
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 select_endpoint: Some((measurement, EndpointSide::B)),
                 look_through: Some((measurement, EndpointSide::B)),
                 ..Default::default()
@@ -627,9 +627,9 @@ fn the_measurement_header_fields_reach_their_steps() {
         .unwrap();
     let mut track_view = TrackView::new();
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 set_label: Some((id, "distance #0".into(), "paw width".into())),
                 set_distance: Some((id, "distance #0".into(), "0cm".into())),
                 ..Default::default()
@@ -648,9 +648,9 @@ fn the_measurement_header_fields_reach_their_steps() {
     // A label the file does not store is a failed row too, and the item
     // keeps the label it had.
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 set_label: Some((id, "distance #0".into(), "x".repeat(513))),
                 ..Default::default()
             },
@@ -681,10 +681,10 @@ fn a_switch_popup_row_reaches_its_step() {
     let before = state.node(id).unwrap().history.versions().len();
     let mut track_view = TrackView::new();
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
-                switch_endpoint: Some(crate::measurement_view::EndpointSwitch {
+            crate::annotation_view::AnnotationViewResponse {
+                switch_endpoint: Some(crate::annotation_view::EndpointSwitch {
                     node: id,
                     item: "distance #1".into(),
                     side: EndpointSide::A,
@@ -730,9 +730,9 @@ fn the_endpoint_fields_reach_their_step() {
     let before = state.node(id).unwrap().history.versions().len();
     let mut track_view = TrackView::new();
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 set_endpoint: Some(set([100.0, 50.5])),
                 ..Default::default()
             },
@@ -749,9 +749,9 @@ fn the_endpoint_fields_reach_their_step() {
     assert_eq!((b.image, b.pixel), (1, [100.0, 50.5]));
 
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 set_endpoint: Some(set([100.0, 480.0])),
                 ..Default::default()
             },
@@ -768,9 +768,9 @@ fn the_endpoint_fields_reach_their_step() {
 
     let why = "Cannot move endpoint B of distance #0: \"abc\" is not a number.";
     with_tabs(&mut state, &mut track_view, |tabs, ui| {
-        tabs.apply_measurement_view_response(
+        tabs.apply_annotation_view_response(
             ui,
-            crate::measurement_view::MeasurementViewResponse {
+            crate::annotation_view::AnnotationViewResponse {
                 endpoint_refused: Some(why.into()),
                 ..Default::default()
             },
@@ -1525,7 +1525,7 @@ fn moving_a_front_tab_brings_it_into_view() {
     frames.drag(&[from, from + egui::vec2(60.0, 60.0), to, to]);
     let tabs = [
         Tab::TrackView,
-        Tab::MeasurementView,
+        Tab::AnnotationView,
         Tab::IntrinsicsDetail,
         Tab::ColourModel,
         Tab::SceneGraph,
@@ -1548,15 +1548,15 @@ fn moving_a_front_tab_brings_it_into_view() {
 #[test]
 fn closing_the_front_tab_brings_the_next_into_view() {
     let mut frames = DockFrames::new();
-    for tab in [Tab::ColourModel, Tab::MeasurementView] {
+    for tab in [Tab::ColourModel, Tab::AnnotationView] {
         frames.state.show_panel(tab);
         frames.run(Vec::new());
     }
     assert!(!frames.is_in_view(Tab::TrackView), "its bar has room");
     // The close button is right of the title.
-    let title = frames.title(Tab::MeasurementView)[0];
+    let title = frames.title(Tab::AnnotationView)[0];
     frames.drag(&[title.right_center() + egui::vec2(20.0, 0.0)]);
-    assert!(!frames.state.is_panel_open(Tab::MeasurementView));
+    assert!(!frames.state.is_panel_open(Tab::AnnotationView));
     assert!(frames.state.panel_is_in_front(Tab::TrackView));
     assert!(frames.is_in_view(Tab::TrackView));
 }
@@ -1567,7 +1567,7 @@ fn closing_the_front_tab_brings_the_next_into_view() {
 fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
     let mut frames = DockFrames::new();
     let front = Tab::ColourModel;
-    frames.state.hide_panel(Tab::MeasurementView);
+    frames.state.hide_panel(Tab::AnnotationView);
     frames.state.show_panel(front);
     frames.run(Vec::new());
     frames.leaf(front).scroll = 0.0;
@@ -1587,7 +1587,7 @@ fn a_change_that_moves_no_front_tab_leaves_the_bars_alone() {
     }
     assert_ne!(path(&frames), before, "the tree was not restructured");
     stays_away(&mut frames);
-    frames.state.show_panel_beside(Tab::MeasurementView, front);
+    frames.state.show_panel_beside(Tab::AnnotationView, front);
     frames.run(Vec::new());
     assert_eq!(frames.leaf(front).tabs.len(), 4);
     assert!(frames.state.panel_is_in_front(front));

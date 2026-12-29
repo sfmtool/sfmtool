@@ -627,7 +627,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_measurement",
-            description: "One measurement whole, as Measurement View shows it: \
+            description: "One measurement whole, as Annotation View shows it: \
                           list_measurements' fields, then each endpoint with its camera image, \
                           pixel and resolution (chosen, an index into candidates; each \
                           candidate's point and point_id, observation, patch_coords (s, t), \
@@ -639,7 +639,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           a distance and has a reading (null with fewer than two). Name item \
                           instead of \
                           measurement_index for a measurement item on the bench, read live \
-                          from the item as Measurement View's edited mode reads it: the same \
+                          from the item as Annotation View's edited mode reads it: the same \
                           fields, plus item, focused and origin (the row its commit would \
                           replace, null where it would append one); an endpoint not placed is \
                           null, and the result's state is then not_placed; median leaves out \
@@ -657,7 +657,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "Read stored distance measurement 0, as Measurement View shows it",
+                    "Read stored distance measurement 0, as Annotation View shows it",
                     json!({ "reconstruction_label": DINO, "measurement_index": 0 }),
                 ),
                 example(
@@ -735,7 +735,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_measurement_endpoint_views",
             description: "The other images that show the place one endpoint of a measurement \
-                          item names, as Measurement View's Switch image… popup lists them: \
+                          item names, as Annotation View's Switch image… popup lists them: \
                           for each observation in the endpoint's image whose square holds its \
                           pixel (chosen or not), every other observation of that point, at \
                           the pixel where that observation's square holds the same texel. \

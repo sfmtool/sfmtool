@@ -49,7 +49,7 @@ Both fields are cleared in `append_node()` alongside `selected_image` and
 | Image Detail | — | From nearest-feature hit-test (8px radius) |
 | Track View | From an observation row, or its mark in the picture of the view-direction term: the row's image, in Viewed and Edited mode ([track-view.md](track-view.md)) | — |
 | Track Table | — | From a live row: the row's point ([track-table.md](track-table.md#selection-and-hover)) |
-| Measurement View | From an endpoint block: the endpoint's image ([measurement-view.md](measurement-view.md)) | — |
+| Annotation View | From an endpoint block: the endpoint's image ([annotation-view.md](annotation-view.md)) | — |
 | Camera Intrinsics | From a per-image histogram's bin: the image a click there selects ([camera-intrinsics.md](camera-intrinsics.md#2-parameters)) | — |
 | Colour Model | From an image's row, from a bin of an images' histogram or from a tick under a residuals' histogram: the image a click there selects ([colour-model-panel.md](colour-model-panel.md#gestures)) | From a bin of the view-direction terms' sizes, or of the residuals: the point a click there selects |
 

@@ -726,7 +726,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     let mut viewer = Viewer3D::new();
-    state.hide_panel(crate::dock::Tab::MeasurementView);
+    state.hide_panel(crate::dock::Tab::AnnotationView);
     let made = call(
         &mut state,
         &mut viewer,
@@ -743,7 +743,7 @@ fn create_bench_measurement_starts_an_item_the_other_tools_finish() {
     assert_eq!(made["camera_image"], 1);
     assert_eq!(made["pixel"], json!([141.6, 198.4]));
     assert_eq!(state.focused_measurement_label(id), Some(label));
-    assert!(!state.is_panel_open(crate::dock::Tab::MeasurementView));
+    assert!(!state.is_panel_open(crate::dock::Tab::AnnotationView));
 
     let item = call(
         &mut state,
@@ -1018,7 +1018,7 @@ fn scaling_to_the_median_measurement_leaves_the_camera_and_the_transform_alone()
     );
 }
 
-/// The step tools follow Measurement View's Auto-Commit, which
+/// The step tools follow Annotation View's Auto-Commit, which
 /// `get_measurement_auto_commit` reads ticked at launch: ticked, a step and
 /// its commit are one version and the reply names the row; cleared through
 /// `set_measurement_auto_commit`, the step stays on the bench and the reply

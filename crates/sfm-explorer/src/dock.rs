@@ -4,7 +4,7 @@
 //! Dock tab identity and tab rendering.
 //!
 //! Names the twelve panels (Scene, Background, 3D Viewer, Image Browser, Image
-//! Detail, Track View, Measurement View, Camera Intrinsics, Action Log, Edit
+//! Detail, Track View, Annotation View, Camera Intrinsics, Action Log, Edit
 //! History, Track Table, Colour Model) and holds the `TabViewer`
 //! implementation that renders each panel's content. How they are *arranged* —
 //! the default grid, the Panels menu, the layout file — is [`crate::layout`].
@@ -49,8 +49,8 @@ pub(crate) enum Tab {
     /// while its *Edit* box is ticked. See [`crate::track_view`].
     TrackView,
     /// One measurement of the selected reconstruction: its endpoints and what
-    /// the reconstruction makes of it. See [`crate::measurement_view`].
-    MeasurementView,
+    /// the reconstruction makes of it. See [`crate::annotation_view`].
+    AnnotationView,
     IntrinsicsDetail,
     ActionLog,
     EditHistory,
@@ -71,7 +71,7 @@ impl Tab {
             Tab::ImageBrowser => "Image Browser",
             Tab::ImageDetail => "Image Detail",
             Tab::TrackView => "Track View",
-            Tab::MeasurementView => "Measurement View",
+            Tab::AnnotationView => "Annotation View",
             Tab::IntrinsicsDetail => "Camera Intrinsics",
             Tab::ActionLog => "Action Log",
             Tab::EditHistory => "Edit History",
@@ -105,7 +105,7 @@ pub(crate) struct TabContext<'a> {
     pub(crate) image_browser: &'a mut ImageBrowser,
     pub(crate) image_detail: &'a mut ImageDetail,
     pub(crate) track_view: &'a mut TrackView,
-    pub(crate) measurement_view: &'a mut crate::measurement_view::MeasurementView,
+    pub(crate) annotation_view: &'a mut crate::annotation_view::AnnotationView,
     pub(crate) track_table: &'a mut TrackTablePanel,
     pub(crate) intrinsics_detail: &'a mut IntrinsicsDetail,
     pub(crate) colour_model: &'a mut ColourModelPanel,
@@ -159,7 +159,7 @@ impl TabViewer for TabContext<'_> {
             Tab::ImageBrowser => self.show_image_browser(ui),
             Tab::ImageDetail => self.show_image_detail(ui),
             Tab::TrackView => self.show_track_view(ui),
-            Tab::MeasurementView => self.show_measurement_view(ui),
+            Tab::AnnotationView => self.show_annotation_view(ui),
             Tab::IntrinsicsDetail => self.show_intrinsics_detail(ui),
             // One of the two tabs with no empty state: an empty scene still has
             // a session, and the log is exactly what says so.
@@ -1122,7 +1122,7 @@ impl TabContext<'_> {
         }
     }
 
-    /// The Measurement View tab: the selected measurement, and what its
+    /// The Annotation View tab: the selected measurement, and what its
     /// endpoint blocks and links report.
     ///
     /// An endpoint's click selects the endpoint and its image and reveals its
@@ -1130,17 +1130,17 @@ impl TabContext<'_> {
     /// does that, then enters camera view through the image turned toward the
     /// pixel, as a double-click on a Track View row does. The panel owns both
     /// hover fields while it has the pointer, and produces no hovered point.
-    fn show_measurement_view(&mut self, ui: &mut egui::Ui) {
-        let response = self.measurement_view.show(ui, self.state);
-        self.apply_measurement_view_response(ui, response);
+    fn show_annotation_view(&mut self, ui: &mut egui::Ui) {
+        let response = self.annotation_view.show(ui, self.state);
+        self.apply_annotation_view_response(ui, response);
     }
 
-    /// Apply what Measurement View asked for: the hover, the selections, the
+    /// Apply what Annotation View asked for: the hover, the selections, the
     /// *Edit* box, the toolbar, the Go to Point dialog and the camera view.
-    pub(crate) fn apply_measurement_view_response(
+    pub(crate) fn apply_annotation_view_response(
         &mut self,
         ui: &egui::Ui,
-        response: crate::measurement_view::MeasurementViewResponse,
+        response: crate::annotation_view::AnnotationViewResponse,
     ) {
         if response.has_pointer {
             self.state.own_hover(response.hovered_image, None);
@@ -1238,7 +1238,7 @@ impl TabContext<'_> {
         }
     }
 
-    /// A double-click on an endpoint, on its block in Measurement View or on
+    /// A double-click on an endpoint, on its block in Annotation View or on
     /// its mark in the 3D view or Image Detail: select the endpoint as a click
     /// does, then enter camera view through its image turned toward its pixel,
     /// as a double-click on a Track View row does. An endpoint whose image is

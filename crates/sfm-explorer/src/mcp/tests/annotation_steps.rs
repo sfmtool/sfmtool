@@ -233,7 +233,7 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
 
 /// Each step on an item is one bench version labelled for what it did, a
 /// step that leaves the item as it is pushes none and says so, and no step
-/// writes the stored row, also with Measurement View's Auto-Commit ticked.
+/// writes the stored row, also with Annotation View's Auto-Commit ticked.
 /// An undo takes the last step back and a redo makes it again, the item
 /// focused throughout.
 #[test]

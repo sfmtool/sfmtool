@@ -30,7 +30,7 @@ use crate::scene::SceneNode;
 ///
 /// A click on a row selects the measurement and nothing else, as a click on a
 /// Bench row does. A double-click puts it on the bench and focuses it (or
-/// focuses its item where it is on the bench already), raises Measurement
+/// focuses its item where it is on the bench already), raises Annotation
 /// View beside the tree and frames the measurement's finite endpoints in the
 /// 3D view (`app::apply_measurement_open`). A right-click selects nothing and
 /// opens the row's menu: *Edit on Bench*, which is the double-click, and
@@ -146,8 +146,7 @@ fn row_hover(
     if unit.is_none() {
         lines.push("su: the reconstruction's own scene units".to_string());
     }
-    lines
-        .push("Click to select, double-click to edit on the bench in Measurement View".to_string());
+    lines.push("Click to select, double-click to edit on the bench in Annotation View".to_string());
     lines.join("\n")
 }
 

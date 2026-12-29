@@ -179,7 +179,7 @@ spelling").
 | `select_camera_image` | write | Select a camera image — and with it the intrinsics it was shot through |
 | `select_camera_intrinsics` | write | Select an intrinsics record |
 | `select_point` | write | Select a 3D point |
-| `select_measurement` | write | Select a measurement, or one of its endpoints as a click on its block in Measurement View does |
+| `select_measurement` | write | Select a measurement, or one of its endpoints as a click on its block in Annotation View does |
 | `select_annotation` | write | Select a stored annotation, as a click on its Annotations row does |
 | `clear_selection` | write | Drop the selection, wholly or one kind of it |
 | `set_reconstruction_display` | write | One reconstruction's eyes, point style, tint, interactivity |
@@ -222,14 +222,14 @@ spelling").
 |------|------|--------------|
 | `list_measurements` | read | Every measurement one reconstruction stores, each with the reading its Scene tree row shows |
 | `get_measurement_scale` | read | The scale one reconstruction's distance measurements give it in a physical unit, as the Scale to Median Measurement dialog shows it: the median factor, its statistics, each measurement's factor, and the ones that give none |
-| `get_measurement` | read | One measurement whole, as Measurement View shows it: each endpoint's resolution with every candidate or its refusal, the result, and the median line; or a measurement item on the bench, read live |
-| `get_measurement_endpoint_views` | read | The other images that show the place one endpoint of a measurement item names, as Measurement View's *Switch image…* popup lists them |
+| `get_measurement` | read | One measurement whole, as Annotation View shows it: each endpoint's resolution with every candidate or its refusal, the result, and the median line; or a measurement item on the bench, read live |
+| `get_measurement_endpoint_views` | read | The other images that show the place one endpoint of a measurement item names, as Annotation View's *Switch image…* popup lists them |
 | `scale_reconstruction_to_median_measurement` | write | Scale the reconstruction to a physical unit by the median of its distance measurements' factors, as one version, leaving the 3D view where it is |
 | `delete_measurement` | write | Delete one stored measurement, the rows after it renumbered |
 | `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
 | `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
-| `get_measurement_auto_commit` | read | Whether Measurement View's Auto-Commit is ticked, which commits each step on a measurement item with it |
-| `set_measurement_auto_commit` | write | Tick or clear Measurement View's Auto-Commit; a tick commits what the focused measurement item holds uncommitted |
+| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on a measurement item with it |
+| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused measurement item holds uncommitted |
 | `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
 | `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
@@ -490,7 +490,7 @@ argument `reconstruction_label`.
 
 The twelve names are the layout file's, and there is no second spelling of them
 anywhere: `scene`, `background_tasks`, `viewer_3d`, `image_browser`,
-`image_detail`, `track_view`, `measurement_view`, `camera_intrinsics`, `action_log`,
+`image_detail`, `track_view`, `annotation_view`, `camera_intrinsics`, `action_log`,
 `edit_history`, `track_table`, `colour_model` (`Tab::wire_name`). An unknown name is refused with a message
 listing all twelve (`Tab::all_wire_names`), and that includes a name no panel
 carries any more: `point_track`, `track_edit` and `background_task` are refused
@@ -1805,9 +1805,9 @@ selections:
   the selected endpoint, and it deselects a selected annotation, since a
   stored measurement and a stored annotation share one selection (below).
   Naming an `endpoint` (`a` or `b`) does what a click on
-  its block in Measurement View does: the measurement, then the endpoint's
+  its block in Annotation View does: the measurement, then the endpoint's
   camera image with its pixel for Image Detail to reveal, then the endpoint;
-  the selected point stays ([measurement-view.md](measurement-view.md)
+  the selected point stays ([annotation-view.md](annotation-view.md)
   § "The selection"). Every other selection tool but `select_annotation`
   keeps the measurement only inside the reconstruction it leaves selected, and
   a camera image other than the endpoint's clears the endpoint.
@@ -1872,8 +1872,8 @@ rule — `"camera_image"` drops the camera image and keeps the intrinsics
 ```
 
 The measurements a reconstruction stores, read as the Scene tree's
-Measurements rows and Measurement View read them
-([measurement-view.md](measurement-view.md)). A measurement is named by
+Measurements rows and Annotation View read them
+([annotation-view.md](annotation-view.md)). A measurement is named by
 `measurement_kind`, the subsection of the file its rows are numbered in
 (`distance`, the default and the one kind), and `measurement_index`, its row
 there. An index past the rows is refused with the count.
@@ -1922,8 +1922,8 @@ names them) or its `refusal` (`sentence`, which names the remedy, and
 than two measurements that state a distance and have a reading.
 
 **Naming `item` in place of `measurement_index`** reads a measurement item on
-the bench, live from the item as Measurement View's edited mode reads it
-([measurement-view.md](measurement-view.md) § "Live readings"): the same
+the bench, live from the item as Annotation View's edited mode reads it
+([annotation-view.md](annotation-view.md) § "Live readings"): the same
 fields, plus `item`, `focused`, and `origin`, `{ "measurement_index": n }` for
 the row its commit would replace or null where it would append one. An
 endpoint not placed is null in `endpoints`, and `result` is then
@@ -2130,7 +2130,7 @@ that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
 edge #0:* for an edge with fewer than two vertices, a label the file does not
 store, and a vertex whose image is past the image set or whose pixel is outside
-its image. An annotation item is committed only by this tool: Measurement
+its image. An annotation item is committed only by this tool: Annotation
 View's Auto-Commit does not apply to it.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
@@ -2176,7 +2176,7 @@ none. A vertex is named by `vertex`, its index in the edge from 0, as
 version**, with one `Bench` row in the Action Log, so `undo` takes it back
 and `redo` makes it again, and the item stays focused. **No step writes the
 reconstruction**: the node is not marked dirty, and the stored row changes
-only when `commit_bench_annotation` is called, whatever Measurement View's
+only when `commit_bench_annotation` is called, whatever Annotation View's
 Auto-Commit says. A step that leaves the item as the file would store it
 pushes no version and answers `changed: false`, its `report` the row with
 *no effect* and why.
@@ -2276,9 +2276,9 @@ A refused call pushes no version.
 { "reconstruction_label": "seoul_bull", "item": "distance #0", "endpoint": "a" }
 ```
 
-The offers of Measurement View's *Switch image…* popup for one endpoint of a
+The offers of Annotation View's *Switch image…* popup for one endpoint of a
 measurement item, the focused item where `item` names none
-([measurement-view.md](measurement-view.md) § "Switching an endpoint's
+([annotation-view.md](annotation-view.md) § "Switching an endpoint's
 image"): core's `endpoint_views` at the endpoint's image and pixel
 ([measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)
 § "The views of an endpoint"). The reply names the `item`, the `endpoint`, its
@@ -2314,7 +2314,7 @@ A 3D point's **reference pixel**: the image and keypoint of its reference
 observation (`tracks/reference_observations`), which *Set Endpoint A Here* and
 *Set Endpoint B Here* in the 3D view's point menu set an endpoint of the
 focused measurement item to where the right-click that opened the menu was
-not on the point's drawn patch ([measurement-view.md](measurement-view.md) §
+not on the point's drawn patch ([annotation-view.md](annotation-view.md) §
 "The spot under the pointer"), so an agent can place an endpoint from a point
 as the menu does there. The tool has no pointer, so it never gives the spot on
 the patch a right-click on it takes; a right-click through `click` does. The
@@ -3965,7 +3965,7 @@ items left is not listed until the next frame.
   still be clicked, but nothing in the tree says what it is. The Scene tree's
   row rectangles are an example. A scroll bar is a `scroll_bar`, a panel's or
   the dock's resize handle a `splitter`, an egui collapsing header (the
-  Measurement View's "Chosen from N squares") a `disclosure_triangle`, and the
+  Annotation View's "Chosen from N squares") a `disclosure_triangle`, and the
   dock's tab buttons are
   `button`s named `Close tab`, `Close all tabs` and `Collapse leaf`.
 - **`name`**: the name a screen reader is given for the widget, or `null`,
@@ -4662,7 +4662,7 @@ Where the window is, and which panels are where. No arguments.
     "image_browser":     { "open": true,  "active": true },
     "image_detail":      { "open": true,  "active": false },
     "track_view":        { "open": true,  "active": true },
-    "measurement_view":  { "open": true,  "active": false },
+    "annotation_view":  { "open": true,  "active": false },
     "camera_intrinsics": { "open": true,  "active": false },
     "action_log":        { "open": true,  "active": false },
     "edit_history":      { "open": true,  "active": false },
@@ -7000,7 +7000,7 @@ that ends *then start the measurement again.*), and for a pixel
 outside `[0, width) x [0, height)` of the image, in the commit's sentence. The
 reply names the `item` and carries `camera_image` and `pixel`.
 `set_bench_measurement_label` takes `reconstruction_label`, `item` (the
-focused item where it names none) and `label`, and is Measurement View's label
+focused item where it names none) and `label`, and is Annotation View's label
 field: one bench version, `Set the label of distance #2 to "paw width"`. The
 reply names the `item` and carries `measurement_label`. `set_bench_measurement_distance` takes
 `reconstruction_label`, `item` and `distance`, a string such as `"12in"` or
@@ -7015,7 +7015,7 @@ view-only bench; the label is refused too where it breaks the file's rule for
 one ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)),
 and the distance for text that does not read, an unknown unit, and a value that
 is not finite and strictly positive, in core's sentence
-([measurement-view.md](measurement-view.md) § "The label and the stated
+([annotation-view.md](annotation-view.md) § "The label and the stated
 distance"). `set_bench_measurement_endpoint` takes `reconstruction_label`,
 `item` (the focused item where it names none), `endpoint` (`a` or `b`),
 `camera_image` (an index or a name) and `pixel`, and moves that endpoint there
@@ -7027,10 +7027,10 @@ texel or 3D position, which follow from the image and pixel. It answers
 `changed: false` where the endpoint is there already, and is refused while a
 background task holds the node, on a view-only bench, and for a pixel outside
 `[0, width) x [0, height)` of the image, in the commit's sentence
-([measurement-view.md](measurement-view.md) § "Switching an endpoint's image").
+([annotation-view.md](annotation-view.md) § "Switching an endpoint's image").
 The reply names the `item` and carries `endpoint`, `camera_image` and `pixel`.
 `commit_bench_measurement` takes `reconstruction_label` and `item`, the focused
-item where it names none, and is Measurement View's *Commit*
+item where it names none, and is Annotation View's *Commit*
 (`AppState::commit_bench_measurement`): the row its origin names replaced, or a
 row appended where it names none, as one `Edit` version; a row that already
 holds the item answers `changed: false`. The reply carries `measurement`, the
@@ -7041,8 +7041,8 @@ measurement item with `kind: "measurement"`, its `measurement_kind`, its
 `origin` (`{ "measurement_index": n }` or null), its `label` and
 `counts.endpoints`, and `get_measurement` with `item` reads it whole.
 
-**The four steps follow Measurement View's Auto-Commit**
-([measurement-view.md](measurement-view.md) § "Auto-Commit"), which is ticked
+**The four steps follow Annotation View's Auto-Commit**
+([annotation-view.md](annotation-view.md) § "Auto-Commit"), which is ticked
 at launch. While it is ticked, `create_bench_measurement` and the three
 `set_bench_measurement_*` tools commit the item with the step, in the same
 version, as `commit_bench_measurement` would: one `Edit` version labelled with

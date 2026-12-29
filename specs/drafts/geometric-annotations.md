@@ -25,8 +25,9 @@ text is in
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Beside those steps, the one selection of a
-stored measurement or annotation is built (panel step P1, below). Nothing
-else here is built: SfM Explorer
+stored measurement or annotation is built (panel step P1, below),
+and SfM Explorer's Measurement View panel is renamed Annotation View (panel
+step P2). Nothing else here is built: SfM Explorer
 has no gesture that adds, moves or removes a vertex of an edge on its bench
 or sets its tangent, flags or label; no panel shows an edge; nothing draws
 an edge; and nothing reads a vertex as a 3D position.
@@ -44,9 +45,11 @@ parts of step 4 made: two separate selections, no panel for an edge, and an
 edge committed only on request. The first of those pull requests, panel step
 P1, is built: a stored measurement and a stored annotation share one
 selection, and the tool `select_annotation` selects an edge
-([gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection),
+([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
 [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)).
-The panel is not renamed yet and still shows nothing of an edge.
+The second, panel step P2, is built too: the panel is renamed
+([gui/annotation-view.md](../gui/annotation-view.md)), and it still shows
+nothing of an edge.
 The maintainer has since answered the four questions that section asked
 (§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
 Annotation View is the panel's name and nothing else is renamed, with a
@@ -129,10 +132,10 @@ It added a section to
 step 3), and would add it to the viewer's bench
 ([gui/bench.md](../gui/bench.md)), and it follows the editable measurement
 ([core/bench/editable-measurement.md](../core/bench/editable-measurement.md))
-and Measurement View ([gui/measurement-view.md](../gui/measurement-view.md))
-throughout. It would rename that panel to Annotation View and give it the
-edges to show (§ 9), which changes
-[gui/measurement-view.md](../gui/measurement-view.md),
+and Annotation View ([gui/annotation-view.md](../gui/annotation-view.md))
+throughout. It has renamed that panel from Measurement View and would give it
+the edges to show (§ 9), which changes
+[gui/annotation-view.md](../gui/annotation-view.md),
 [gui/panel-layout.md](../gui/panel-layout.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
 [gui/scene-graph.md](../gui/scene-graph.md) and
@@ -258,20 +261,20 @@ The draft builds on these, each checked against the code:
   candidates nearest the camera, the front layer, are ranked
   (§ "[Occlusion at an edge](../core/reconstruction/measurement-endpoint.md#occlusion-at-an-edge)").
 - **The viewer's half.** The Scene tree lists a reconstruction's stored
-  measurements and its measurement items on the bench, Measurement View shows
+  measurements and its measurement items on the bench, Annotation View shows
   and edits one, Image Detail and the 3D view draw them, and the item's marks
   in Image Detail are handles that set an endpoint's pixel
-  ([gui/measurement-view.md](../gui/measurement-view.md),
+  ([gui/annotation-view.md](../gui/annotation-view.md),
   [gui/bench.md § "Measurement items"](../gui/bench.md#measurement-items)).
   The MCP tools for them are listed in
-  [gui/measurement-view.md § "MCP"](../gui/measurement-view.md#mcp) and
+  [gui/annotation-view.md § "MCP"](../gui/annotation-view.md#mcp) and
   specified in [gui/mcp-server.md](../gui/mcp-server.md#list_measurements--get_measurement).
 - **What happens to measurements when the reconstruction changes.**
   `SfmrReconstruction::subset_by_image_indices` keeps a stored row whose
   present endpoints all lie in images that are kept, gives them their new
   indexes, and drops every other row; the viewer's image delete does the
   same to the stored rows
-  ([gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection)).
+  ([gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection)).
   An item on the bench has an endpoint in the deleted image cleared, and is
   discarded when it is left with none
   ([core/bench/editable-measurement.md § "When an image is deleted"](../core/bench/editable-measurement.md#when-an-image-is-deleted)).
@@ -621,7 +624,7 @@ Two rules are left open because they depend on the editing steps (§ 6):
 - **`MeasurementKind` and the editable measurement do not change.**
   `MeasurementKind` keeps its one variant, and every reader of the
   measurements (`resolve_distance_measurements`, the scale to median
-  measurement, `merge_measurements`, Measurement View, the measurement
+  measurement, `merge_measurements`, Annotation View, the measurement
   tools) reads what it reads today. The cost is on the other side: the
   annotations need what the measurements have, a kind enum, an editable
   item, a place in `ImageSet` and in `EditedReconstruction`'s overlay beside
@@ -1335,7 +1338,7 @@ edge's default label is, given that a measurement's is `measurement N`.
 - **What Image Detail draws of an edge**, proposed. It follows what the
   panel draws of a measurement, "a mark at that endpoint's pixel, and a line
   between the two where both are in that image"
-  ([gui/measurement-view.md § "Drawing measurements"](../gui/measurement-view.md#drawing-measurements)):
+  ([gui/annotation-view.md § "Drawing measurements"](../gui/annotation-view.md#drawing-measurements)):
   a mark at each vertex that is in the image shown, with its tangent and its
   flagged sides (below), and a line between two consecutive vertices where
   both are in it. An edge with no vertex in the image shown draws nothing
@@ -1350,7 +1353,7 @@ edge's default label is, given that a measurement's is `measurement N`.
   measurement item focused, Image Detail shows a photograph of the item's
   node, and *Set Endpoint B Here* sets the endpoint to "the image shown and
   the pixel the menu was opened at"
-  ([gui/measurement-view.md § "Setting an endpoint by hand"](../gui/measurement-view.md#setting-an-endpoint-by-hand)).
+  ([gui/annotation-view.md § "Setting an endpoint by hand"](../gui/annotation-view.md#setting-an-endpoint-by-hand)).
   An edge would be continued the same way: the edge stays the focused item
   when another image is shown, and the gesture that adds a vertex adds it to
   the focused edge at the pointer's pixel in the image shown, whichever
@@ -1388,7 +1391,7 @@ edge's default label is, given that a measurement's is `measurement N`.
   each endpoint that resolves to a finite position, and a line between the
   two where both do", the positions "put through the node's display
   transform", in the layer the measurements' marks and lines are drawn in
-  ([gui/measurement-view.md § "Drawing measurements"](../gui/measurement-view.md#drawing-measurements)):
+  ([gui/annotation-view.md § "Drawing measurements"](../gui/annotation-view.md#drawing-measurements)):
   each vertex is drawn at its 3D position as the rule of § 8 reads it, among
   the candidates on its flagged sides, and consecutive vertices are joined
   by a line where both have a finite position. This is the one view that
@@ -1457,7 +1460,7 @@ edge's default label is, given that a measurement's is `measurement N`.
 - **The two options that show or hide** (decided: one for the edges, similar
   to how measurements are shown or hidden, and one for the tangents and
   flagged sides, on by default). The measurements' model
-  ([gui/measurement-view.md § "Drawing measurements"](../gui/measurement-view.md#drawing-measurements)):
+  ([gui/annotation-view.md § "Drawing measurements"](../gui/annotation-view.md#drawing-measurements)):
   the selected measurement and the focused measurement item are drawn, and
   "A **Show all measurements** option, off by default, draws every stored
   measurement of every visible reconstruction as well". "Each view has its
@@ -1507,13 +1510,14 @@ edge's default label is, given that a measurement's is `measurement N`.
   The code of the new layers follows
   [STANDARDS.md § "Viewer items are no more visible than their users need"](../STANDARDS.md#viewer-items-are-no-more-visible-than-their-users-need),
   which is about the visibility of Rust items and not about what is drawn.
-- **The panel** (decided, as a direction: Measurement View becomes
-  Annotation View and shows the edges with the measurements). The draft
-  had left open whether an edge needs a panel, and the bench part of step 4
-  was built with none. § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
-  quotes the maintainer and proposes what the panel shows for an edge. An
-  edge has a label and a list of vertices, each an image and a pixel with
-  its tangent and flags, and no reading, so its body is shorter than a
+- **The panel** (decided, as a direction: Measurement View becomes Annotation
+  View and shows the edges with the measurements; the rename is built, panel
+  step P2). The draft had left open whether an edge needs a panel, and the
+  bench part of step 4 was built with none.
+  § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
+  quotes the maintainer and proposes what the panel shows for an edge. An edge
+  has a label and a list of vertices, each an image and a pixel with its
+  tangent and flags, and no reading, so its body is shorter than a
   measurement's. The vertices, their tangents and their flags are still
   entered in Image Detail.
 - **Whether a step is committed as it is made.** The panel has an
@@ -1570,7 +1574,7 @@ tangent carried into that image (below).
   dropped image is dropped whole; an absent endpoint drops no row
   (`subset_distance_measurements` in
   [`reconstruction/edit.rs`](../../crates/sfmtool-core/src/reconstruction/edit.rs);
-  [gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection):
+  [gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection):
   "Deleting an image drops the measurements with an endpoint in it"). A
   measurement item on the bench is treated differently: its endpoint in the
   deleted image is cleared, and the item is discarded when it is left with
@@ -1593,10 +1597,10 @@ tangent carried into that image (below).
   where no other image is available for it. Whether that drop is of the
   vertex alone or of its whole edge is open (below).
 
-  **The code that sentence names, as it is today.** Measurement View's
+  **The code that sentence names, as it is today.** Annotation View's
   *Switch image…* popup lists, for an endpoint of a measurement item on the
   bench, the other photographs that show the same place
-  ([gui/measurement-view.md § "Switching an endpoint's image"](../gui/measurement-view.md#switching-an-endpoints-image)).
+  ([gui/annotation-view.md § "Switching an endpoint's image"](../gui/annotation-view.md#switching-an-endpoints-image)).
   Core's `endpoint_views` finds them
   ([core/reconstruction/measurement-endpoint.md § "The views of an endpoint"](../core/reconstruction/measurement-endpoint.md#the-views-of-an-endpoint),
   [`measurement_endpoint.rs`](../../crates/sfmtool-core/src/reconstruction/measurement_endpoint.rs)):
@@ -2053,9 +2057,9 @@ is open.
   a vertex whose image is dropped finds its other images through the same
   code (§ 7), so the answer also decides how many vertices on an edge can
   be switched.
-- *Measurement View* draws a cross at the endpoint's texel on the chosen
+- *Annotation View* draws a cross at the endpoint's texel on the chosen
   point's patch bitmap
-  ([gui/measurement-view.md § "The distance body"](../gui/measurement-view.md#the-distance-body)).
+  ([gui/annotation-view.md § "The distance body"](../gui/annotation-view.md#the-distance-body)).
   An extrapolated texel is off the bitmap.
 - *The cost.* The offset factor `O = 1 + offset_weight · ρ²` is defined for
   any `ρ` and keeps growing past `1`. It is read only where candidates are
@@ -2063,7 +2067,7 @@ is open.
 
 **Whether a measurement says that an endpoint was extrapolated.** The rule's
 answer would carry it ("What the rule reports" below), so no reader has to
-infer it from `(s, t)`. Whether Measurement View's endpoint blocks, the
+infer it from `(s, t)`. Whether Annotation View's endpoint blocks, the
 measurement scale's report and the measurement tools show it, and whether an
 extrapolated endpoint is drawn differently in Image Detail and the 3D view,
 is open.
@@ -2366,7 +2370,7 @@ inside a step (§ "[Not in this draft](#not-in-this-draft)").
 - By the answers to their open questions:
   [core/reconstruction/measurement-scale.md](../core/reconstruction/measurement-scale.md),
   [core/analysis/reconstruction-alignment.md § "Correspondences by points"](../core/analysis/reconstruction-alignment.md#correspondences-by-points-cross_triangulationrs)
-  and [gui/measurement-view.md](../gui/measurement-view.md).
+  and [gui/annotation-view.md](../gui/annotation-view.md).
 
 ## 9. Annotation View and the one selection
 
@@ -2395,7 +2399,8 @@ the panel's Auto-Commit. It changes choices that the built parts of
 step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
 Of this section, the one selection is built (panel step P1,
-§ "[The one selection](#the-one-selection)"). Nothing else in it is.
+§ "[The one selection](#the-one-selection)"), and so is the panel's rename
+(panel step P2, § "[The panel](#the-panel)"). Nothing else in it is.
 
 ### The answers to questions 12 to 15
 
@@ -2451,23 +2456,24 @@ Read from the code on the branch of the bench part of step 4, before any
 panel step. Panel step P1 has since replaced the two selections with one, so
 the paragraphs "The two selections", "The focused item" and "On the wire"
 below, and the table between them, describe the code as it was then, and
-"What does not change" and P1's entry say what it is now. The other
-paragraphs still hold.
+"What does not change" and P1's entry say what it is now. Panel step P2 has
+since renamed the panel, and the paragraphs below give it its present names.
+The other paragraphs still hold.
 
-**The panel.** It is the dock tab `Tab::MeasurementView`
-([`dock.rs`](../../crates/sfm-explorer/src/dock.rs)), titled `Measurement
+**The panel.** It is the dock tab `Tab::AnnotationView`
+([`dock.rs`](../../crates/sfm-explorer/src/dock.rs)), titled `Annotation
 View` by `Tab::title`. Its name on the wire and in a layout file is
-`measurement_view`, given by `Tab::wire_name` in
+`annotation_view`, given by `Tab::wire_name` in
 [`layout.rs`](../../crates/sfm-explorer/src/layout.rs). It is the seventh
 entry of `Tab::ALL`, which is the order of the Panels menu, after Track
-View. Its default group (`GROUPS`) is Track View, Measurement View, Camera
+View. Its default group (`GROUPS`) is Track View, Annotation View, Camera
 Intrinsics and Colour Model, and where none of that group is open its home
 is the right edge with a share of 0.33 (`Tab::home`). The code is the module
-[`measurement_view.rs`](../../crates/sfm-explorer/src/measurement_view.rs),
-the struct `MeasurementView`, with its tests under `measurement_view/`, and
-its spec is [gui/measurement-view.md](../gui/measurement-view.md).
+[`annotation_view.rs`](../../crates/sfm-explorer/src/annotation_view.rs),
+the struct `AnnotationView`, with its tests under `annotation_view/`, and
+its spec is [gui/annotation-view.md](../gui/annotation-view.md).
 
-**What it shows** (`MeasurementView::show`). With no reconstruction loaded,
+**What it shows** (`AnnotationView::show`). With no reconstruction loaded,
 one line. Otherwise the **Edit** box, and under it one of three things: the
 focused measurement item, where the focused item is a measurement on the
 selected node's bench (`AppState::focused_measurement_label`), with the
@@ -2564,16 +2570,16 @@ underscores
 so the title fixes the name. If the panel is given a better name, its wire
 name follows that title in the same way.
 
-What the rename costs, from the code. One function gives a panel its name
-and one reads a name back: `Tab::wire_name`, and `Tab::from_wire_name`,
-which compares a name with each panel's exactly. The layout file's reader
-(`tab_from_json`), the `panel_name` argument of every MCP tool
-(`Args::panel` in
+The rename is built (panel step P2). What it costs, from the code. One
+function gives a panel its name and one reads a name back: `Tab::wire_name`,
+and `Tab::from_wire_name`, which compares a name with each panel's exactly.
+The layout file's reader (`tab_from_json`), the `panel_name` argument of every
+MCP tool (`Args::panel` in
 [`mcp/tools.rs`](../../crates/sfm-explorer/src/mcp/tools.rs)) and the
-argument's schema (`panel_name_schema`, an enum built from `Tab::ALL`) all
-go through those two. So changing one string renames the panel in a saved
-layout, in `get_window_layout` and `set_window_layout`, and in the
-`panel_name` of `show_panel`, `hide_panel`, `screenshot`, `get_widgets`,
+argument's schema (`panel_name_schema`, an enum built from `Tab::ALL`) all go
+through those two. So changing one string renamed the panel in a saved layout,
+in `get_window_layout` and `set_window_layout`, and in the `panel_name` of
+`show_panel`, `hide_panel`, `screenshot`, `get_widgets`,
 `click`, `hover`, `drag`, `scroll` and `press_key`. After it:
 
 - *A saved layout that names `measurement_view` is refused whole*, with
@@ -2589,36 +2595,34 @@ layout, in `get_window_layout` and `set_window_layout`, and in the
 - *An MCP call with `panel_name: "measurement_view"` is refused*, in the
   sentence that lists the panels.
 
-That is what the standing rule prescribes: "a name no panel carries is not
-an alias for one", and the layout tests hold a case for it, "A renamed
-panel's old name refuses the whole file", written for the panels renamed
-before this one (`point_track` and `track_edit`, now `track_view`, and
-`background_task`, now `background_tasks`). Reading the old name as the new
-one would be a few lines in `Tab::from_wire_name`. It is not done:
-it would make this panel the one whose old name is read, which
+That is what the standing rule prescribes: "a name no panel carries is not an
+alias for one", and the layout tests hold a case for it, "A renamed panel's
+old name refuses the whole file", which covers this panel's old name beside
+those of the panels renamed before it (`point_track` and `track_edit`, now
+`track_view`, and `background_task`, now `background_tasks`). Reading the old
+name as the new one would be a few lines in `Tab::from_wire_name`. It is not
+done: it would make this panel the one whose old name is read, which
 [STANDARDS.md § "A convention has no documented exceptions"](../STANDARDS.md#a-convention-has-no-documented-exceptions)
-rules out, and the other way to keep old layouts loading, a change of the
-rule for every renamed panel, was put to the maintainer as question 13. The
-answer keeps the rule: "Refuse the old wire name, no cruft from back
-compat." The two refusals above are the cost of the rename, and it is
-accepted.
+rules out, and the other way to keep old layouts loading, a change of the rule
+for every renamed panel, was put to the maintainer as question 13. The answer
+keeps the rule: "Refuse the old wire name, no cruft from back compat." The two
+refusals above are the cost of the rename, and it is accepted.
 
-**The code and the spec are renamed with the panel**: `Tab::AnnotationView`,
+**The code and the spec were renamed with the panel**: `Tab::AnnotationView`,
 the module `annotation_view.rs` with its tests under `annotation_view/`, the
-struct `AnnotationView`, and the spec `gui/annotation-view.md`. Counted in
-the viewer's source, tests included: the variant is written as
+struct `AnnotationView`, and the spec `gui/annotation-view.md`. Counted in the
+viewer's source before the rename, tests included: the variant was written as
 `Tab::MeasurementView` in 10 places outside the tests; `MeasurementView`
-appears 105 times in 16 files; and the title `Measurement View` appears 95
-times in 34 files, 13 of those lines in the MCP tool catalog's
-descriptions. The `ui_basic` tests name the panel 18 times by its title and
-16 by its wire name. 79 links in 30 files point at `measurement-view.md`,
-this draft's own included, 8 of those files Rust sources whose comments
-cite the spec. The module is 2,704 lines and nearly all of it is the
-distance measurement's body. Proposed: the rename moves the files and
-changes the names and nothing else, and the step that adds the edge's body
-puts it in a submodule, `annotation_view/edge.rs`.
-Whether the distance body then moves to a submodule of its own is left to
-that step.
+appeared 105 times in 16 files; and the title `Measurement View` appeared 97
+times in 36 files, 13 of those lines in the MCP tool catalog's descriptions.
+The `ui_basic` tests named the panel 18 times by its title and 16 by its wire
+name. 83 links in 30 files pointed at `measurement-view.md`, this draft's own
+included, 8 of those files Rust sources whose comments cite the spec. The
+module is 2,704 lines and nearly all of it is the distance measurement's body.
+The rename moved the files and changed the names and nothing else. Proposed:
+the step that adds the edge's body puts it in a submodule,
+`annotation_view/edge.rs`. Whether the distance body then moves to a submodule
+of its own is left to that step.
 
 **The placement does not change**: the same group, the same home and the
 same place in the Panels menu.
@@ -2629,7 +2633,7 @@ selected node's bench. Under it:
 
 | The state | The panel shows |
 |---|---|
-| A stored measurement selected, the box clear | What Measurement View shows today, unchanged |
+| A stored measurement selected, the box clear | What Annotation View shows today, unchanged |
 | A measurement item focused | The edited mode of today, unchanged |
 | A stored edge selected, the box clear | The edge's header and its vertices, read-only (below) |
 | An annotation item focused | The item's toolbar and header, and its vertices (below) |
@@ -3727,13 +3731,13 @@ can carry the edges.
      this part was built. A double-click on a stored edge's row, and *Edit
      on Bench*, put the edge
      on the bench and focus it; they raise no panel and move no view, where
-     a measurement's raise Measurement View and frame its endpoints. A
+     a measurement's raise Annotation View and frame its endpoints. A
      double-click on a Bench Annotations row focuses the item and raises
      nothing. The maintainer has since decided that the panel shows edges
      (§ 9); panel step P3 changes this.
    - *Commit on request or with each step* (question 7). On request: an
      item is written only by `commit_bench_annotation`. The draft proposes
-     neither. The viewer's measurement items follow Measurement View's
+     neither. The viewer's measurement items follow Annotation View's
      Auto-Commit, which is a checkbox of that panel, ticked at launch; this
      part does not apply it to annotation items. Neither of this part's two
      steps could be committed with itself: after a put the row already
@@ -3847,7 +3851,7 @@ can carry the edges.
      `reverse_bench_edge`, core's step unchanged.
    - *Commit on request or with each step* (question 7). On request, as the
      bench part chose: an item is written only by
-     `commit_bench_annotation`, and no step commits, whatever Measurement
+     `commit_bench_annotation`, and no step commits, whatever Annotation
      View's Auto-Commit says. No setting was added. The draft's own note in
      § 6 gives the cost of the other choice, "one version per vertex makes a
      long undo list; a commit only on request loses nothing while the item
@@ -3986,7 +3990,7 @@ position in its row, and the framing of an edge on a double-click.
   measurement deselects the selected edge; so the pull request carries
   screenshots of
   the Scene tree and a view. It makes true the selection sections of
-  [gui/measurement-view.md](../gui/measurement-view.md),
+  [gui/annotation-view.md](../gui/annotation-view.md),
   [gui/scene-graph.md](../gui/scene-graph.md),
   [gui/bench.md § "The focused item"](../gui/bench.md#the-focused-item),
   [gui/mcp-server.md](../gui/mcp-server.md) and G1 of
@@ -4003,7 +4007,7 @@ position in its row, and the framing of an edge on a double-click.
   *Built: the one selection.* `AppState` holds
   `selected_measurement_or_annotation`, and a stored measurement and a
   stored annotation are never both selected. Its text is
-  [gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection),
+  [gui/annotation-view.md § "The selection"](../gui/annotation-view.md#the-selection),
   [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
   [gui/bench.md § "The focused item"](../gui/bench.md#the-focused-item),
   [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)
@@ -4014,11 +4018,11 @@ position in its row, and the framing of an edge on a double-click.
   [`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) and
   `select_annotation` in
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-  *Not built:* any change to the panel, which keeps its name and shows
-  nothing of an edge (P2, P3), and Auto-Commit for an edge (P4). That there
-  is one selection from the union is the maintainer's decision. Each point
-  below is this step's choice, taken from § 9's proposal where it has one,
-  and stays the maintainer's to change:
+  *Not built in this step:* any change to the panel, whose rename is P2, built
+  since, and which shows nothing of an edge until P3, and Auto-Commit for an
+  edge (P4). That there is one selection from the union is the maintainer's
+  decision. Each point below is this step's choice, taken from § 9's proposal
+  where it has one, and stays the maintainer's to change:
 
   - *The state's names.* As § 9 proposes them: the type
     `MeasurementOrAnnotationRef` and the field
@@ -4072,8 +4076,9 @@ position in its row, and the framing of an edge on a double-click.
     `measurement_endpoint` is null whenever `measurement` is.
   - *The interaction rules.* Of the rows § 9 lists, this step changed G1's
     opening sentence and the sentence of G1's "A stored annotation" row that
-    said the selected measurement stays. The other rows name the panel, the
-    edge's link or the vertex row, and wait for P2 and P3.
+    said the selected measurement stays. P2 has since changed the panel's
+    name in the rows that have it. What the rows say of the edge's link, the
+    vertex row and the panel raised for an edge waits for P3.
   - *What a person sees.* As § 9 says: with *Show all measurements* off,
     selecting an edge stops the views drawing the measurement that was
     selected, and its Measurements row is drawn unselected; selecting a
@@ -4096,6 +4101,29 @@ position in its row, and the framing of an edge on a double-click.
   the panel titled Annotation View shows only measurements. Folding P2 into
   P3 would avoid that at the cost of a rename of some hundreds of lines in
   the same review as the new body, and is not chosen (question 15).
+
+  *Built: the rename.* The panel is `Tab::AnnotationView`, titled Annotation
+  View and named `annotation_view` in a layout file and over MCP. Its text is
+  [gui/annotation-view.md](../gui/annotation-view.md), moved from
+  `gui/measurement-view.md`, and
+  [gui/panel-layout.md § "Vocabulary"](../gui/panel-layout.md#vocabulary);
+  the code is
+  [`annotation_view.rs`](../../crates/sfm-explorer/src/annotation_view.rs),
+  [`dock.rs`](../../crates/sfm-explorer/src/dock.rs) and
+  [`layout.rs`](../../crates/sfm-explorer/src/layout.rs). The panel's name
+  and the refused old wire name are the maintainer's decisions. A layout file
+  or an MCP call that names `measurement_view` is refused with the ordinary
+  unknown-panel sentence, and `LAYOUT_VERSION` is unchanged. *Not built:*
+  anything of an edge in the panel (P3) and Auto-Commit for an edge (P4). Two
+  points are this step's own:
+
+  - *What keeps its name.* The items named for a measurement and not for the
+    panel, such as `AppState::measurement_auto_commit`, the module
+    `measurement_marks` and `app::apply_measurement_open`.
+  - *The release's statement.* The repository holds no changelog or release
+    notes file, so the sentence that a saved layout naming
+    `measurement_view` has to be saved again is not in it. It is for the
+    notes of the release that carries this step.
 - **P3. The edge in the panel.** The panel's states for a stored edge and
   for a focused annotation item: the header, the count line and the vertex
   rows with their click and double-click; the empty state listing the
