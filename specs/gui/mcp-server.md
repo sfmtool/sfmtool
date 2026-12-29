@@ -124,7 +124,7 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and fifty tools. Thirty-four read -- thirty-three that answer with JSON, and
+One hundred and fifty-one tools. Thirty-five read -- thirty-four that answer with JSON, and
 `screenshot`, which closes the loop by handing back a picture -- one hundred and six
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
@@ -211,6 +211,7 @@ spelling").
 | `get_intrinsic_adjustments` | read | Every camera image of one intrinsics record with its intrinsic adjustment |
 | `get_colour_model` | read | What one reconstruction's colour model holds: the last joint calibration's figures, each camera's vignetting and response, and the Colour Model panel's histograms |
 | `get_colour_records` | read | Every camera image's part of the colour model, paginated: its offsets, their standard errors, whether it is calibrated, and its connected set |
+| `get_colour_residuals` | read | How far each view of each point is from what the colour model predicts for it, paginated, with the Colour Model panel's two histograms of that; computes them where the version has none with *Compute colour residuals*, on a worker thread |
 | `get_point` | read | One 3D point: position, colour, RMS reprojection error (`rms_error_px`), patch frame, full track, and the viewed track's evaluation for the viewed point |
 | `find_points` | read | The points of one reconstruction that pass bounds on the track table's columns, optionally only those one camera image sees, sorted by a column, a page at a time with the values asked for; computes the columns it lacks with *Find points*, on a worker thread |
 | `get_point_reference_pixel` | read | A 3D point's reference pixel, the image and keypoint of its reference observation, which the 3D view's *New Measurement from Here* starts a measurement at and its *Set Endpoint A Here* and *Set Endpoint B Here* set a measurement endpoint to where the right-click was not on the point's drawn patch |
@@ -267,7 +268,7 @@ spelling").
 | `fill_surface_gaps` | write | Add a measured patch between each pair of neighbouring patch surfaces that look like one surface and overlap little, as new points after the reconstruction's own, with the run's settings, on a worker thread |
 | `get_fill_surface_gaps_report` | read | The report of the `fill_surface_gaps` run behind the version one reconstruction is at: its counts, and its fill-ins, the one that agrees worst with a neighbour first, a page at a time, under the indexes of the version at the cursor |
 | `expand_all_track_views` | write | Add to every 3D point an observation in each image that sees its patch and that its track's thresholds take in, as Track View's Geometry Search and Commit do for one track with every observation kept, with the settings of the op Expand All Track Views, on a worker thread |
-| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or `resect_camera_image` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
+| `get_op_values` | read | What the run of `refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`, `resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or `drop_colour_model` that made one version of a reconstruction reported: the values of the whole run, and the records of the points the call names |
 | `prune_covered_observations` | write | Retire every observation a finer one covers, and drop the points left with too few, on a worker thread |
 | `delete_camera_image` | write | Delete one camera image, its observations, and any track left with none |
 | `move_camera_image` | write | Put one camera image at a pose, as one version of its reconstruction |
@@ -379,7 +380,7 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
+Every tool is annotated: the thirty-four reads that answer with JSON and `screenshot` carry
 `readOnlyHint: true`, the one hundred and six writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
@@ -1307,6 +1308,60 @@ at most, and an `offset` past the end is an empty page. An image that is not
 calibrated is a row with `calibrated` false and every figure `null`; a standard
 error the calibration does not know is `null` alone.
 
+### `get_colour_residuals`
+
+```jsonc
+// get_colour_residuals { "reconstruction_label": "dino", "limit": 2 }
+{ "reconstruction_label": "dino", "total": 23432, "with_residual": 23102,
+  "without_residual": { "no_photograph": 270, "no_texel_read": 60 },
+  "histograms": {                        // each null where no view has a residual
+    "level_stops": { "mean": 0.001, "edges": [/* … */], "counts": [/* … */] },
+    "chroma_stops": { "mean": 0.031, "edges": [/* … */], "counts": [/* … */] } },
+  "offset": 0,
+  "views": [
+    { "point_index": 0, "point_id": "pt3d_1f0c2a77_0",
+      "camera_image_index": 3, "camera_image_name": "images/IMG_0042.jpg",
+      "colour_residual": {
+        "level_stops": 0.12, "level_uncertainty_stops": 0.07,
+        "chroma_stops": 0.03, "chroma_uncertainty_stops": 0.05,
+        "stops_rgb": [0.13, 0.15, 0.08] },
+      "view_count": 5, "read_texels": 412, "no_residual_reason": null },
+    { "point_index": 0, "point_id": "pt3d_1f0c2a77_0",
+      "camera_image_index": 9, "camera_image_name": "images/IMG_0048.jpg",
+      "colour_residual": null, "view_count": null, "read_texels": null,
+      "no_residual_reason": "no_photograph" } ] }
+```
+
+The numbers above are illustrations. The colour residual is that of
+[core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md),
+and the reply is what the *Residuals* section of the Colour Model panel shows
+([colour-model-panel.md](colour-model-panel.md#residuals)), in
+[mcp/colour_model.rs](../../crates/sfm-explorer/src/mcp/colour_model.rs).
+
+- **`views` is a page of the views of the points**, in order of the point's index
+  and then of its track. It pages as `list_camera_images` does: 50 rows by
+  default, 500 at most, and an `offset` past `total` is an empty page. A view
+  with no residual is a row, with the reason by core's name
+  (`NoColourResidualReason::name`).
+- **`colour_residual`** has the fields `get_bench_track` gives one. `view_count`
+  is the number of the point's views it is compared with, itself among them: at
+  few views a residual is smaller than the same error gives at many.
+- **The histograms** are of every view with a residual, whatever the page, as
+  the panel bins them, end bins included.
+- **A call the cache answers is answered in the frame it is drained.** Otherwise
+  it starts **Compute colour residuals** and waits for it as
+  [`find_points`](#find_points) waits for *Find points*: a reply when it lands
+  within `REPLY_DIRECTLY_WITHIN`, and otherwise a handle, after which the caller
+  polls `get_background_tasks` and calls again. A call made while a run for the
+  version is under way, the panel's or another call's, waits for that run. The
+  task reads every calibrated photograph and is in the slow queue, so it waits
+  behind a bundle adjustment.
+- **Refusals.** A reconstruction with no calibrated image and one that stores no
+  keypoints, in the sentences the panel gives; and *"{label} changed before its
+  colour residuals could be read back; call get_colour_residuals again."* where
+  the version at the cursor is not the one the call was made at when its run
+  lands. The run's answer is kept for the version it is of.
+
 ### `find_points`
 
 A read that runs the track table query
@@ -2062,10 +2117,10 @@ and answers `changed: false`. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench (in the sentence
 that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
-edge #0:* for an edge with fewer than two vertices, an empty label, and a
-vertex whose image is past the image set or whose pixel is outside its image.
-An annotation item is committed only by this tool: Annotation View's
-Auto-Commit does not apply to it.
+edge #0:* for an edge with fewer than two vertices, a label the file does not
+store, and a vertex whose image is past the image set or whose pixel is outside
+its image. An annotation item is committed only by this tool: Annotation
+View's Auto-Commit does not apply to it.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
@@ -2196,7 +2251,11 @@ the step was, such as *Cannot move vertex 1 of edge #0:*:
 - removing the only vertex of an edge (*this is the edge's only vertex, and an
   edge on the bench keeps at least one*); `discard_bench_item` takes the item
   off the bench;
-- a label that is empty or only white space.
+- a label that breaks the file's rule for one
+  ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)): it is
+  empty or only white space, has more than 512 characters, or holds a control
+  character or a line break (*a label has at most 512 characters, and this one
+  has 513*).
 
 A refused call pushes no version.
 
@@ -4906,14 +4965,15 @@ human's. Neither is special-cased anywhere.
 ```
 
 **`changed` is whether the call moved the history**, except for a run of
-`refine_all_normals`, `expand_all_track_views`, `prune_covered_observations` or
-`resect_camera_image`. It is read off the cursor
+`refine_all_normals`, `expand_all_track_views`, `prune_covered_observations`,
+`resect_camera_image`, `convert_to_patch_surfaces`, `drop_patch_surfaces` or
+`drop_colour_model`. It is read off the cursor
 before and after the call, or, for an edit that runs on a worker, off whether
 the run pushed a version. An edit that was allowed to run and found nothing to
 do pushes no version and answers `changed: false`, with `serial` and `cursor`
 the version the node still stands at and `report` the edit's own no-effect
 sentence, so an agent tells the two cases apart without comparing serials
-across calls ([bench.md](bench.md) § "The wire"). Those four tools run an op
+across calls ([bench.md](bench.md) § "The wire"). Those seven tools run an op
 ([../ops.md](../ops.md)), and every run of an op that finishes pushes a version, so
 that one `undo` takes back one call. For them `changed` is whether that version has
 another reconstruction than the one before it: a run that found nothing to do
@@ -5616,7 +5676,8 @@ table that say so: this one, `open_reconstruction`,
 `find_nearby_tracks`, and the
 bench's `fit_bench_track`, `fit_bench_track_normal`, `set_bench_track_stage`,
 `search_bench_track_descriptors` and `search_bench_track_geometry`. Each starts
-one of the operations `background::Operation` declares, and each answers
+one of the operations of [background-tasks.md § "Two
+queues"](background-tasks.md#two-queues), and each answers
 through the same two-level reply. Every other edit is synchronous on the GUI
 thread, and a reconstruction large enough to take more than the apply timeout
 will still time out the call while the work goes on and finishes. An agent that gets a
@@ -6067,6 +6128,10 @@ surfaces: 280 points unmeasured, 24x24 texels"* and *"Dropped the patch
 surfaces of 280 points of seoul_bull, discarding 31 measured surfaces; those
 points' bitmaps and readings were rendered again on the flat square"*, whose
 last clause says when they were cleared instead ([scene-graph.md](scene-graph.md)).
+Both are ops of `sfmtool-ops`, run as `prune_covered_observations` is, so the reply
+also has the run's `values`: the counts of the sentence, and `bitmaps_and_readings`
+of the drop, `nothing_else`, `rendered_again` or `cleared`
+([../ops.md](../ops.md#the-ops)).
 Every point keeps its index unless a point edit was pending, whose deleted
 slots close up first (§ "The editing family").
 `convert_to_patch_surfaces` is refused on a node with no patch frames, naming
@@ -6121,7 +6186,9 @@ calibrated: judged against the held-out leftover 0.090 common and 0.048
 chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
 seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
-curve and 0 had a calibrated response"*. A calibration that leaves the model
+curve and 0 had a calibrated response"*. `drop_colour_model` is an op of
+`sfmtool-ops`, so its reply also has those counts as the run's `values`
+([../ops.md](../ops.md#the-ops)). A calibration that leaves the model
 as it was pushes no version and replies `"changed": false`. `get_scene`'s `colour_model` and
 `get_camera_image`'s `colour_calibrated` read what each left.
 
@@ -6928,35 +6995,34 @@ version, `Set the stated distance of distance #2 to 4.2 cm`. The reply names
 the `item` and carries `stated_distance` and `unit`. Each answers `changed:
 false` with the no-effect row as its `report` where the item holds that value
 already, and is refused while a background task holds the node and on a
-view-only bench; the label is refused too where it is empty or only white
-space, and the distance for text that does not read, an
-unknown unit, and a value that is not finite and strictly positive, in core's
-sentence ([annotation-view.md](annotation-view.md) § "The label and the
-stated distance").
-`set_bench_measurement_endpoint` takes `reconstruction_label`, `item` (the
-focused item where it names none), `endpoint` (`a` or `b`), `camera_image`
-(an index or a name) and `pixel`, and moves that endpoint there in one bench
-version: `Moved endpoint A of distance #2
-to IMG_0004.jpg (412.3, 230.5)`, or `Set endpoint B of distance #2 to ...` for
-an endpoint not placed. Any pixel inside the image is taken, not only one
+view-only bench; the label is refused too where it breaks the file's rule for
+one ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)),
+and the distance for text that does not read, an unknown unit, and a value that
+is not finite and strictly positive, in core's sentence
+([annotation-view.md](annotation-view.md) § "The label and the stated
+distance"). `set_bench_measurement_endpoint` takes `reconstruction_label`,
+`item` (the focused item where it names none), `endpoint` (`a` or `b`),
+`camera_image` (an index or a name) and `pixel`, and moves that endpoint there
+in one bench version: `Moved endpoint A of distance #2 to IMG_0004.jpg (412.3,
+230.5)`, or `Set endpoint B of distance #2 to ...` for an endpoint not placed.
+Any pixel inside the image is taken, not only one
 `get_measurement_endpoint_views` offers, and no tool sets an endpoint's point,
 texel or 3D position, which follow from the image and pixel. It answers
 `changed: false` where the endpoint is there already, and is refused while a
 background task holds the node, on a view-only bench, and for a pixel outside
 `[0, width) x [0, height)` of the image, in the commit's sentence
-([annotation-view.md](annotation-view.md) § "Switching an endpoint's
-image"). The reply names the `item` and carries `endpoint`, `camera_image`
-and `pixel`.
+([annotation-view.md](annotation-view.md) § "Switching an endpoint's image").
+The reply names the `item` and carries `endpoint`, `camera_image` and `pixel`.
 `commit_bench_measurement` takes `reconstruction_label` and `item`, the focused
 item where it names none, and is Annotation View's *Commit*
-(`AppState::commit_bench_measurement`): the row its origin names replaced, or
-a row appended where it names none, as one `Edit` version; a row that already
+(`AppState::commit_bench_measurement`): the row its origin names replaced, or a
+row appended where it names none, as one `Edit` version; a row that already
 holds the item answers `changed: false`. The reply carries `measurement`, the
 row written as `measurement_kind`, `measurement_index` and `replaced`. Each is
-refused in the panel's words ([bench.md](bench.md) § "Measurement items"); on
-a view-only bench the put is allowed and the commit refused. `get_bench`
-lists a measurement item with `kind: "measurement"`, its `measurement_kind`,
-its `origin` (`{ "measurement_index": n }` or null), its `label` and
+refused in the panel's words ([bench.md](bench.md) § "Measurement items"); on a
+view-only bench the put is allowed and the commit refused. `get_bench` lists a
+measurement item with `kind: "measurement"`, its `measurement_kind`, its
+`origin` (`{ "measurement_index": n }` or null), its `label` and
 `counts.endpoints`, and `get_measurement` with `item` reads it whole.
 
 **The four steps follow Annotation View's Auto-Commit**
@@ -8497,6 +8563,12 @@ where a test hands no host over.
   found cached, is refused with "call find_points again". The cache's keying,
   its merge of a second run, its replacement after an edit, the dropped run that lands after one, and the close that drops it
   are in `track_table::tests`.
+- **`get_colour_residuals`**, in `mcp::tests::colour_residuals`: a call with
+  nothing cached waits for *Compute colour residuals* and answers when it lands,
+  and a second call waits for the same run; the counts, the histograms and the
+  rows, with and without a residual, are those of the cache; the pages are
+  slices of one order; bad arguments, no calibrated image and an unknown label
+  are refused; and so is a call whose version moved or whose run was cancelled.
 - **`get_track_table_query` / `set_track_table_query`**, in
   `mcp::tests::track_table_query`: the get answers with the default query and
   the selected reconstruction's label, under a `Query` row; a set changes the
@@ -8944,7 +9016,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and fifty tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and fifty-one tools**, thirty-five of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and
@@ -9236,6 +9308,7 @@ Other candidates, in rough order of value:
 | `list_camera_images` `limit` | `50` (`read::DEFAULT_LIMIT`) | Rows per page. `0` is refused, as the schema's `"minimum": 1` says. |
 | `list_camera_images` `limit` cap | `500` (`read::MAX_LIMIT`) | The most one call will return, whatever it asked for. |
 | `find_points` `limit` | `50` (`read::DEFAULT_LIMIT`), at most `500` (`read::MAX_LIMIT`) | Points per page, as `list_camera_images`. |
+| `get_colour_residuals` `limit` | `50` (`read::DEFAULT_LIMIT`), at most `500` (`read::MAX_LIMIT`) | Views per page, as `list_camera_images`. |
 | `screenshot` `max_dimension` | none — the native size of whatever was photographed | Longest side of the returned PNG. Below `16` (`frame::MIN_MAX_DIMENSION`, the schema's `"minimum"`) is refused. |
 | `get_action_log` `limit` | `200` (`read::ACTION_LOG_DEFAULT_LIMIT`) | Entries per call. `0` is refused, as the schema's `"minimum": 1` says. |
 | `get_action_log` `limit` cap | `1000` (`read::ACTION_LOG_MAX_LIMIT`) | The most one call will return, whatever it asked for. |

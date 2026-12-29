@@ -18,7 +18,7 @@ use sfmtool_ops::{
 use sfmtool_params::serde_json::{json, Value};
 
 use crate::action_log::Kind;
-use crate::background::{Finished, Job, Operation};
+use crate::background::{Finished, Job, TaskDescription};
 use crate::document::PointMap;
 use crate::scene::{ReconId, SceneNode};
 use crate::state::{AppState, NOT_LOADED};
@@ -72,25 +72,25 @@ impl ConfiguredOp {
     }
 
     /// The op's id.
-    #[cfg(any(test, feature = "mcp"))]
     pub(crate) fn id(&self) -> &'static str {
         self.op.id()
     }
 }
 
-/// The background operation `op` runs as, or why this path takes `op` on no
+/// What a background task that runs `op` is, or why this path takes `op` on no
 /// reconstruction, by what the op declares.
-pub(crate) fn operation_of(op: &dyn DynOp) -> Result<Operation, &'static str> {
+pub(crate) fn operation_of(op: &dyn DynOp) -> Result<TaskDescription, &'static str> {
     if !edits_one_reconstruction(op) {
         return Err("The operation does not run on one reconstruction.");
     }
-    Operation::of_op(op.id()).ok_or("The viewer has no queue for the operation.")
+    TaskDescription::of_op(op)
 }
 
 /// Why `op` cannot run on `node`, or `None` when it can.
 ///
-/// `busy` comes first, since an operation already running on the node is the
-/// reason that is still true a moment later. The rest are the op's own
+/// `busy` is [`AppState::edit_refusal`]'s answer for the node, a busy node or an
+/// open camera model proposal. It comes first, since it is the reason that is
+/// still true a moment later. The rest are the op's own
 /// refusals ([`DynOp::check`]) asked before the gesture. Whether each
 /// photograph can be read is not asked here, since it reads files and the menu
 /// asks this every frame it is open; the job refuses it on the worker. A node
@@ -127,6 +127,23 @@ pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
     format!("{}{}.", first.unwrap_or_default(), rest.as_str())
 }
 
+/// Why the op refused, or failed on, the reconstruction called `label`, as a
+/// sentence: `error`'s own, with `label` in the place of "the reconstruction"
+/// where the error is about what that reconstruction holds, and the entry of the
+/// Scene tree that gives it what it lacks where there is one.
+fn sentence_about(error: &OpError, label: &str) -> String {
+    let text = match error.with_name(label) {
+        Some(text) => format!("{text}."),
+        None => sentence(error),
+    };
+    match error {
+        OpError::NoFramesForPatchSurfaces => {
+            format!("{text} Convert it with Convert to Embedded Patches first.")
+        }
+        _ => text,
+    }
+}
+
 /// What a finished `run` of `op` on the node called `label` gives the frame
 /// that installs it.
 ///
@@ -136,7 +153,7 @@ pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
 /// version of the node's reconstruction, or that it is unchanged.
 fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Result<Finished, OpError> {
     let version_label = run.text.label.with_name(label);
-    let text = format!("{version_label}: {}", run.text.outcome);
+    let text = run.text.sentence(label);
     let (next, version_label) = match replaced_reconstruction(op, run.outputs)? {
         // The output holds no pending edit, and nothing else holds it, so its
         // base comes out without a copy.
@@ -178,7 +195,7 @@ impl AppState {
         started
     }
 
-    /// The run of `op` on `id`, and the operation it runs as.
+    /// The run of `op` on `id`, and what the task that runs it is.
     ///
     /// The job owns what it reads: a clone of the value at the cursor, whose
     /// `base` is the `Arc` the node goes on drawing, the settings, and the cache
@@ -190,13 +207,13 @@ impl AppState {
         &self,
         id: ReconId,
         op: &ConfiguredOp,
-    ) -> Result<(Operation, Job), String> {
+    ) -> Result<(TaskDescription, Job), String> {
         let node = self.node(id).ok_or(NOT_LOADED)?;
         let label = node.label.clone();
         let operation = operation_of(op.op)?;
         let refused =
             move |label: &str, why: String| format!("{} of {label} refused: {why}", operation.name);
-        if let Some(why) = op_refusal(node, self.busy_refusal(id).as_deref(), op) {
+        if let Some(why) = op_refusal(node, self.edit_refusal(id).as_deref(), op) {
             return Err(refused(&label, why));
         }
         let cache = self.workspace_cache(&node.history.current().base.workspace_dir);
@@ -212,7 +229,7 @@ impl AppState {
                 Err(OpError::WorkspaceCache(error)) => {
                     Finished::Failed(refused(&label, super::refusal_sentence(error)))
                 }
-                Err(error) => Finished::Failed(refused(&label, sentence(&error))),
+                Err(error) => Finished::Failed(refused(&label, sentence_about(&error, &label))),
             }
         });
         Ok((operation, job))

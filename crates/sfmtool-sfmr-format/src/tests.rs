@@ -11,6 +11,7 @@ mod entry_names;
 mod former_cameras;
 mod image_names;
 mod image_readings;
+mod labels;
 mod layout;
 mod lens_corrections;
 mod measurements;

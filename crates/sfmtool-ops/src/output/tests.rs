@@ -15,8 +15,9 @@ use sfmtool_progress::Progress;
 
 use super::*;
 use crate::{
-    registry, replaced_reconstruction, DynOp, ObjectType, Op, OpContext, OpError, OpMeta, OpText,
-    Outputs, Port, PortRole, ReconstructionMaps, TrackInputs, TrackOutputs, VersionLabel,
+    registry, replaced_reconstruction, CostClass, DynOp, ObjectType, Op, OpContext, OpError,
+    OpMeta, OpText, Outputs, Port, PortRole, ReconstructionMaps, TrackInputs, TrackOutputs,
+    VersionLabel,
 };
 
 /// Moves the reconstruction's points by a map and copies its track, or leaves
@@ -89,8 +90,11 @@ impl Op for CopyTrack {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Copy Track",
+            task_name: "Copy track",
             doc: "Copy the track.",
             good_for: "",
+            cancellable: false,
+            cost: CostClass::Fast,
         }
     }
 
@@ -135,6 +139,7 @@ impl Op for CopyTrack {
         OpText {
             label: VersionLabel::around("Copied", ""),
             outcome: format!("{} copies", report.copies),
+            sentence: None,
         }
     }
 }

@@ -1254,7 +1254,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           new, or its row was deleted) a row is appended, labelled like \
                           \"Added edge #4 in dino\". Only the annotations change: no point \
                           index moves. Refused, in the step's words, for an edge with fewer \
-                          than two vertices, a label that is empty or only white space, a \
+                          than two vertices, a label the file does not store (the rule is \
+                          set_bench_annotation_label's), a \
                           vertex's image past the image set or its pixel outside its image, \
                           on a sift_files reconstruction (view-only bench) and while a \
                           background task or a camera model proposal holds the node. The item \
@@ -1576,7 +1577,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           item's bench label, which rename_bench_item changes. Labels need \
                           not be unique, and the text is kept as given. The label the item \
                           has already pushes no version (changed: false). Refused for a label \
-                          that is empty or only white space, on a sift_files reconstruction \
+                          that is empty or only white space, has more than 512 characters, or \
+                          holds a control character (a newline, a tab, a NUL) or a line \
+                          break, on a sift_files reconstruction \
                           and while a background task holds the node. The reply names the \
                           item and carries annotation_label and vertex_count. Naming no item \
                           acts on the focused one.",
@@ -1588,11 +1591,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("reconstruction_label", edited_label_schema()),
                     (
                         "label",
-                        json!({
-                            "type": "string",
-                            "description":
-                                "The annotation's label. Not empty and not only white space.",
-                        }),
+                        stored_label_schema("The annotation's label"),
                     ),
                 ],
             ),
@@ -1728,8 +1727,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           cursor is replaced, and where it names none (the item's row was \
                           deleted) a row is appended. Only the measurements change: no point \
                           index moves. An endpoint not placed and no stated distance are \
-                          written as absent. Refused, in the panel's words, for a label that \
-                          is empty or only white space, a placed endpoint's image past the \
+                          written as absent. Refused, in the panel's words, for a label the \
+                          file does not store (the rule is set_bench_measurement_label's), \
+                          a placed endpoint's image past the \
                           image set or its pixel outside its image, on a sift_files \
                           reconstruction (view-only bench) and while a background task holds \
                           the node. The item stays on \
@@ -1767,8 +1767,10 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           committed. The reply carries auto_commit, committed (the row the \
                           item was committed under, with measurement_kind, measurement_index \
                           and replaced, or null) and, where the commit was refused and the \
-                          step stands on the bench alone, commit_refused with the sentence. Any text is a label, kept as given, except one that is \
-                          empty or only white space, which is refused; it is not the item's \
+                          step stands on the bench alone, commit_refused with the sentence. The label is kept as given, and refused where it is \
+                          empty or only white space, has more than 512 characters, or holds a \
+                          control character (a newline, a tab, a NUL) or a line break; it \
+                          is not the item's \
                           name on the bench, which rename_bench_item sets. A label the \
                           item holds already pushes no version (changed: false). Refused on a \
                           sift_files reconstruction (view-only bench) and while a background \
@@ -1782,10 +1784,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     ("reconstruction_label", edited_label_schema()),
                     (
                         "label",
-                        json!({
-                            "type": "string",
-                            "description": "The measurement's label, not empty or only white space.",
-                        }),
+                        stored_label_schema("The measurement's label"),
                     ),
                 ],
             ),

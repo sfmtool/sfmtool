@@ -11,3 +11,5 @@ Findings made while showing the colour residual in Track View, on branch
 - Proposed fix: call `progress.check_cancel()?` before each view in the loop that reads the views, and test it with a flag set before the call.
 - Effort: small.
 - Risk: low.
+
+> _Status (2026-12-28): **Done** — `ColourResidualReader::read` looks for a cancel before it reads each view, and `a_cancelled_read_of_one_point_reads_no_view` tests it, branch `colour-residuals-section`._

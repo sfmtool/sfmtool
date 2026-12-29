@@ -30,7 +30,7 @@ use crate::context::OpContext;
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
 use crate::object::{ObjectType, ObjectValue};
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::{OutputValue, Replaced};
 use crate::photographs::{note_region_reads, read_views};
 use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
@@ -170,10 +170,17 @@ fn load_and_run(
     Ok((TrackOutputs { track }, report))
 }
 
-/// Declares the op `$op` for a normal step: its id, title, doc,
+/// Declares the op `$op` for a normal step: its id, title, task name, doc,
 /// "good for" text, options struct and the core function it calls.
+///
+/// Both steps can be cancelled and turn one track, so both are fast. The read
+/// of the photographs polls the flag between them. Grown Plane Normal polls it in
+/// front of every pick, every window stage of a view's growth and every
+/// shift-only fit, and in the reading it ends with. Masked Plane Normal polls it
+/// in its Grown Plane stage as that does, and between the rounds and views of
+/// its masked fit.
 macro_rules! normal_op {
-    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $doc:literal, $good_for:literal, $options:ty, $step:path) => {
+    ($(#[$attr:meta])* $op:ident, $id:literal, $title:literal, $task_name:literal, $doc:literal, $good_for:literal, $options:ty, $step:path) => {
         $(#[$attr])*
         #[derive(Debug, Clone, Copy, Default)]
         pub struct $op;
@@ -188,8 +195,11 @@ macro_rules! normal_op {
             fn meta() -> OpMeta {
                 OpMeta {
                     title: $title,
+                    task_name: $task_name,
                     doc: $doc,
                     good_for: $good_for,
+                    cancellable: true,
+                    cost: CostClass::Fast,
                 }
             }
 
@@ -226,6 +236,7 @@ macro_rules! normal_op {
                 OpText {
                     label: version_label($title),
                     outcome: report.to_string(),
+                    sentence: None,
                 }
             }
         }
@@ -237,6 +248,7 @@ normal_op!(
     GrownPlaneNormal,
     "grown_plane_normal",
     "Grown Plane Normal",
+    "Grown plane normal",
     "Turn the track's patch to the one plane its views agree on, fitted directly to the photographs.",
     "Turning most patches at a low cost, also ones that start far from their surface, such \
      as a patch that faces its cameras after a solve, and ones seen by views far apart. It \
@@ -258,6 +270,7 @@ normal_op!(
     MaskedPlaneNormal,
     "masked_plane_normal",
     "Masked Plane Normal",
+    "Masked plane normal",
     "Turn the track's patch to the plane fitted to the part of a square three patch widths across that lies on it, after Grown Plane Normal.",
     "A precise normal over a whole reconstruction, and measuring patch surfaces, which no \
      other op does. It reads a square three times as wide as the patch, which holds more \

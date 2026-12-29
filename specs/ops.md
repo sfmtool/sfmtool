@@ -20,15 +20,16 @@ which make up the `track_normal` family, Refine All Normals, whose params
 choose one of them, Expand All Track Views, which adds to each point's track
 observations in the images that see its patch, found by the geometry and by
 the workspace's SIFT index, Prune Covered
-Observations, which retires the observations that finer ones cover, and Resect
-Image, which estimates the pose of one image again. The
-four whose input is a reconstruction (Refine All Normals, Expand All Track
-Views, Prune Covered Observations and Resect Image) run from Python
-through code that names no op, `sfmtool.ops.run`, with a Python function per op
-that calls the same code, and the first three from `sfm xform` through
-`OpTransform`. In the
-viewer and its MCP endpoint the four run through such code too, `start_op`, and the
-normal steps, which turn one track, through code of their own
+Observations, which retires the observations that finer ones cover, Resect
+Image, which estimates the pose of one image again, Convert to Patch Surfaces
+and Drop Patch Surfaces, which give a reconstruction patch surfaces and discard
+them, and Drop Colour Model, which resets its colour model. The
+seven whose input is a reconstruction, which are all but the normal steps, run
+from Python through code that names no op, `sfmtool.ops.run`, with a Python
+function per op that calls the same code. Refine All Normals, Expand All Track
+Views and Prune Covered Observations run from `sfm xform` through `OpTransform`.
+In the viewer and its MCP endpoint the seven run through such code too,
+`start_op`, and the normal steps, which turn one track, through code of their own
 ([The surfaces](#the-surfaces)). The design in
 [drafts/operations.md](drafts/operations.md) proposes deriving the rest of
 each surface from the crate.
@@ -96,10 +97,14 @@ pub trait Outputs {
 }
 
 pub struct OpMeta {
-    pub title: &'static str,
+    pub title: &'static str,     // "Refine All Normals"
+    pub task_name: &'static str, // "Refine all normals"
     pub doc: &'static str,
     pub good_for: &'static str,
+    pub cancellable: bool,
+    pub cost: CostClass,
 }
+pub enum CostClass { Slow, Fast, SlowToBuildClusterPatches }
 impl OpMeta { pub fn summary(&self) -> &'static str; } // the doc's first sentence
 
 pub enum SiftIndexAbsent { NotBuilt, NoFeatures, NotWritable } // core's, re-exported
@@ -114,7 +119,11 @@ impl PhotographScope {
     pub fn images(self, input: &EditedReconstruction) -> Vec<usize>;
 }
 
-pub struct OpText { pub label: VersionLabel, pub outcome: String }
+pub struct OpText { pub label: VersionLabel, pub outcome: String, /* a sentence of its own */ }
+impl OpText {
+    // The run in one sentence: the label, a colon and the outcome, or the op's own.
+    pub fn sentence(&self, name: &str) -> String;
+}
 pub struct VersionLabel { /* the words before and after the name */ }
 impl VersionLabel { pub fn with_name(&self, name: &str) -> String; }
 
@@ -170,6 +179,12 @@ pub enum OpError {
     NoViewSource { path: ParamPath },
     ExpandTrackViews(ExpandTrackViewsError),
     PruneCovered(PruneCoveredError),
+    HoldsPatchSurfaces,
+    NoFramesForPatchSurfaces,
+    NoPatchSurfaces,
+    IdentityColourModel,
+    Unsupported(String), // core's refusal, in its words
+    Photograph(String),  // a photograph that failed while the run rendered from it
     // `got` says in words what the run gave on the port.
     UnexpectedOutput { op: &'static str, port: &'static str, got: String },
 }
@@ -178,6 +193,9 @@ impl OpError {
     pub fn under(self, at: &ParamPath) -> Self;
     // The setting a refusal names, and the reason without the setting's path.
     pub fn setting(&self) -> Option<(ParamPath, String)>;
+    // The text with `name` for "the reconstruction", for an error that says what
+    // the reconstruction holds or lacks; None for any other.
+    pub fn with_name(&self, name: &str) -> Option<String>;
     // Whether the op refused the request, rather than failed while it ran.
     pub fn is_refusal(&self) -> bool;
 }
@@ -212,6 +230,9 @@ pub struct RefineAllNormals;      // refine_all_normals
 pub struct ExpandAllTrackViews;   // expand_all_track_views
 pub struct PruneCoveredObservations; // prune_covered_observations
 pub struct ResectImage;           // resect_image
+pub struct ConvertToPatchSurfaces; // convert_to_patch_surfaces
+pub struct DropPatchSurfaces;     // drop_patch_surfaces
+pub struct DropColourModel;       // drop_colour_model
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
 pub struct TrackOutputs { pub track: Replaced<EditableTrack> } // Replaces("track")
@@ -267,6 +288,9 @@ pub struct SiftIndexViewSourceOptions {
 
 // Prune Covered Observations' params are core's PruneCoveredOptions, described
 // in core/reconstruction/prune-covered-observations.md.
+
+// The params of the last three have no fields: ConvertToPatchSurfacesOptions,
+// DropPatchSurfacesOptions and DropColourModelOptions.
 ```
 
 ### Why it is shaped this way
@@ -343,6 +367,8 @@ pub struct SiftIndexViewSourceOptions {
   |---|---|---|
   | `Params`, `PortCount`, `WrongObjectType`, `NoSuchPoint`, `NoViewSource` | all | |
   | `NoImageGiven`, `NoSuchImage`, `TooFewPosedImages`, `ResectionRefused` | all | |
+  | `HoldsPatchSurfaces`, `NoFramesForPatchSurfaces`, `NoPatchSurfaces`, `IdentityColourModel`, `Unsupported` | all | |
+  | `Photograph` | | all: a photograph's file changed or could not be read after the run opened it |
   | `NoClusterPatches`, `ResectionFailed` | | all: the workspace has no cluster patches and the run could not build them, or the core function could not read what it was given |
   | `Cancelled` | | all |
   | `UnexpectedOutput` | | all: a fault of the op or of its caller |
@@ -373,9 +399,10 @@ pub struct SiftIndexViewSourceOptions {
   with nothing of the kernel's work lost; and a run decodes each photograph at most once.
   What fails is `OpError::WorkspaceCache`, which holds the cache's error, and a request
   that was cancelled is `OpError::Cancelled`. The op divides its own `Progress` between
-  the read and the kernel, half each for a normal step and one part to nine for Refine
-  All Normals and Expand All Track Views, whose kernels go over every point. For the
-  last, that is what the request for the index leaves: a quarter of the range where it
+  the read and the kernel, half each for a normal step, one part to four for Drop Patch
+  Surfaces, and one part to nine for Refine
+  All Normals and Expand All Track Views, whose kernels go over every point. For Expand
+  All Track Views, that is what the request for the index leaves: a quarter of the range where it
   built something, and all of it where it did not. The op writes the phases
   `decode images`, whose note says
   how many photographs were read from disk and how many the cache already had, and
@@ -440,8 +467,25 @@ pub struct SiftIndexViewSourceOptions {
   values, the label of the version and a sentence that says what the run did.
   The label is a `VersionLabel`, two pieces of text around a name that only
   the surface has: "Refined the normals of" *name* "with the masked-plane
-  normal". Values cannot be read back from JSON, so `DynOp` has no such
+  normal". `OpText::sentence` puts the two together with a colon; Drop Patch
+  Surfaces writes a sentence of its own instead, which has its count before the
+  name: "Dropped the patch surfaces of 280 points of bull, discarding 31 measured
+  surfaces". Values cannot be read back from JSON, so `DynOp` has no such
   function, and a `DynRun` carries the text of its run.
+- **An op declares the facts of a run that nothing else says, and no others.**
+  `OpMeta::cancellable` says whether a run stops when its `Progress` is
+  cancelled: a run that never polls the flag cannot be told from one that has not
+  reached a poll yet, so nothing can infer it. `OpMeta::cost` is the **cost
+  class**, how long a run takes, by which a surface chooses what a run waits behind.
+  It is fixed for each op and never estimated from the input's size. Resect Image is
+  `SlowToBuildClusterPatches`: slow where the run would first build the workspace's
+  cluster patches or a file they are made from, and fast otherwise.
+  `OpMeta::task_name` is the title in sentence case, which names a run in a list of
+  runs and inside a sentence; a test checks that it is the title in that case. What
+  a run changes is not declared, because the roles of the output ports say it, and
+  the viewer reads the kind of a run's Action Log row and its node lock off them
+  ([The surfaces](#the-surfaces)). Whether a run is a *quiet* one, which the viewer
+  starts by itself, depends on who starts it and is no fact of the op.
 - **A family is registered by hand.** Whether a type implements a trait
   cannot be asked at run time, so `registry::TRACK_NORMAL` lists the members
   of the `track_normal` family beside `registry::OPS`. A member is an op
@@ -624,6 +668,31 @@ It reads no photograph itself; a build does. A refused estimate is a refusal of 
 (`OpError::ResectionRefused`), with no output. An accepted one is always a `Next`. The map
 leads from the input's points to the kept ones, and from a dropped one to nothing.
 
+**Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model.** Each
+reads a reconstruction and writes the next version of it, has no settings, and is
+one method of core's `SfmrReconstruction`: `to_patch_surfaces`,
+`drop_patch_surfaces`
+([core/reconstruction/patch-surface.md](core/reconstruction/patch-surface.md)) and
+`drop_colour_model`
+([core/reconstruction/colour-model.md](core/reconstruction/colour-model.md#calibrating-storing-and-dropping-the-model)).
+The check of each refuses a reconstruction on which it has nothing to do: for the
+first, one that holds patch surfaces already, or has no patch frames to state them
+against; for the second, one that holds none; for the third, one that holds the
+identity colour model. So a run is always a `Next`. Every live point is kept, and the
+map leads to its index after the pending point edits are merged.
+
+The values are, for the first, the count of points and the surfaces' `resolution`;
+for the second, the count of points, how many were `measured`, and
+`bitmaps_and_readings`, which is `nothing_else`, `rendered_again` or `cleared`; and
+for the third, the counts of images and cameras, with how many of them the model had
+calibrated.
+
+Only Drop Patch Surfaces reads photographs, those of the images some live point
+observes, and only where the reconstruction stores patch bitmaps or observation
+readings. A photograph that does not exist, cannot be read or is not its camera's
+size does not fail the run: it drops the bitmaps and clears the measured points'
+readings, and its values and outcome say so. Any other error of the cache fails it.
+
 ## The surfaces
 
 Four surfaces take a value of the `track_normal` op choice from their caller,
@@ -727,12 +796,14 @@ if done.changed:
   photograph; then `images` and `cache` together, `images` that are not one per
   image, a `cache` of another workspace where the run asks it for a file, features of another
   tool than `sfmtool` that the run needs and that were not extracted, and a
-  photograph that is not its camera's size. Each is a `ValueError`, and one that `OpError::is_refusal`
+  photograph that is not its camera's size, but for a file that Drop Patch Surfaces
+  reads, which then goes on without photographs. Each is a `ValueError`, and one that `OpError::is_refusal`
   calls a refusal is an `sfmtool.ops.OpRefusedError`, a subclass of it, so a
   caller can tell what the op refused from a photograph of the wrong size.
   `parse_op_text` raises the same type for settings the op does not take. A
-  cancelled run is an `InterruptedError`, and a photograph that does not exist a
-  `FileNotFoundError`.
+  cancelled run is an `InterruptedError`, a photograph that does not exist a
+  `FileNotFoundError`, but for Drop Patch Surfaces, and `OpError::Photograph` a
+  `RuntimeError`.
 - **What it can run** is an op that takes one reconstruction and writes its next
   version. The refusal of another, a normal step, says what it takes and points
   to `sfmtool.bench`, which has a function that does the same.
@@ -807,14 +878,27 @@ the run is a usage error, `click.UsageError`, exit status 2, which adds for a
 Any other exception is a failure of the step, exit status 1.
 `--op-help` takes the id of any op in the registry.
 
+Three options do what an op does through a transform of their own, on the method of
+`SfmrReconstruction`: `--to-patch-surfaces`, `--drop-patch-surfaces`
+([xform-command.md § "Representation"](cli/reconstruction/xform/xform-command.md#representation))
+and `--drop-colour-model`
+([drop-colour-model-command.md](cli/reconstruction/xform/drop-colour-model-command.md)).
+`OpTransform` would change what they print and record, and more: where there is
+nothing to drop, the two drops say so and succeed, and the op refuses; and where a
+photograph is missing `--drop-patch-surfaces` fails, and the op goes on without
+photographs.
+
 **The viewer** runs such an op with `AppState::start_op(id, &ConfiguredOp)`
 ([run_op.rs](../crates/sfm-explorer/src/state/edits/run_op.rs)), which names no
 op. A `ConfiguredOp` is an op with settings that `DynOp::check_params` has
 taken. Every surface of the viewer goes through it:
 
-- **The refusal** is `op_refusal(node, busy, &op)`: the busy sentence, then an op
+- **The refusal** is `op_refusal(node, busy, &op)`: the sentence of a busy node or of
+  an open camera model proposal, then an op
   this path does not take, by its ports, then the op's own `check` on the value
-  at the cursor, as a sentence. The menu entry, the dialog, MCP and the start
+  at the cursor, as a sentence. A refusal that says what the reconstruction holds or
+  lacks names the node (`OpError::with_name`), and the one for want of patch frames
+  adds that Convert to Embedded Patches makes them. The menu entry, the dialog, MCP and the start
   itself ask it. That the node has no SIFT index or no cluster patches is not among the
   reasons, since the run builds them, and the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
@@ -832,7 +916,7 @@ taken. Every surface of the viewer goes through it:
   every run holds. The op loads inside its run, on the worker, and has the whole bar
   and all the phases to itself. Expand All Track Views is always in the slow queue,
   whether it has to build the SIFT index or not. Resect Image is quick where the cluster
-  patches are there, so its operation's `QueueRule` asks the cache when the run is
+  patches are there, so its cost class has the viewer ask the cache when the run is
   started, and the run is in the slow queue where it has something to build
   ([gui/background-tasks.md](gui/background-tasks.md#two-queues)).
   A photograph that cannot be read fails the run in the sentence that the viewer's other
@@ -849,11 +933,13 @@ taken. Every surface of the viewer goes through it:
   run. When the run ends, however it ended, the node's rows look for what it built, and
   the panels read the node's `.sift` files again where it extracted any. A run that does
   not read the index or the cluster patches neither looks for one nor reads a keypoint.
-- **The run** is a background task of the `background::Operation` that
-  `Operation::of_op` gives for the op's id
-  ([gui/background-tasks.md](gui/background-tasks.md)), on a clone of the value
-  at the cursor. `OpError::Cancelled` lands as a cancel and any other error as a
-  failure, `<operation> of <label> refused: ` and the reason; neither pushes a
+- **The run** is a background task on a clone of the value at the cursor. What the
+  task is comes from the op's declaration (`TaskDescription::of_op`,
+  [gui/background-tasks.md](gui/background-tasks.md#two-queues)): its name is the
+  op's task name, its queue follows from the cost class, and the kind of its row
+  and its node lock from the output ports. A normal step's task on a bench track
+  is described in the same way. `OpError::Cancelled` lands as a cancel and any other
+  error as a failure, `<operation> of <label> refused: ` and the reason; neither pushes a
   version.
 - **Every run that finishes pushes a version**, so one Undo takes back one run
   whatever the run found. A `Next` output is the node's next version, with the
@@ -863,8 +949,7 @@ taken. Every surface of the viewer goes through it:
   ([gui/document-model.md](gui/document-model.md)): nothing is copied, the pending
   point edits stay pending, the selection stays, and a node that was clean stays
   clean. Like any version it discards the versions that were undone. The Action
-  Log's row is the op's label with the node's name, a colon and the op's
-  sentence. The version's label is the op's label for a `Next` output, and the
+  Log's row is the op's sentence with the node's name (`OpText::sentence`). The version's label is the op's label for a `Next` output, and the
   whole sentence for an `Unchanged` one, so that the Edit History panel says that
   the run changed nothing.
 - **The values are kept with the version** the run made, as an `OpRun`
@@ -889,7 +974,9 @@ taken. Every surface of the viewer goes through it:
   op's doc and how it runs. The dialog
   ([gui/property-sheet.md](gui/property-sheet.md#the-dialog-of-an-op)) ends a
   camera held in hand on the node before `Run` starts the op, as the family's
-  dialog does and as MCP does before the tool of an op. An op that
+  dialog does and as MCP does before the tool of an op. An op with no settings has an
+  entry named by its title, with no `...`, which runs it: Convert to Patch Surfaces,
+  Drop Patch Surfaces and Drop Colour Model. An op that
   takes one image of the reconstruction, as Resect Image does, has its entry in the image
   menu, and choosing it runs the op on that image at the defaults, with no dialog.
 
@@ -906,8 +993,10 @@ only the count of entries of a value per point. The tool of Resect Image is
 of the points a call names, for the run that made a version
 ([gui/mcp-server.md](gui/mcp-server.md) § "`get_op_values`").
 
-For the viewer and MCP, one more op of this sort is its `background::Operation`
-constant and its arm of `Operation::of_op`, one `show_op_entry` call at its
+The tools of Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model
+have descriptions written for them.
+
+For the viewer and MCP, one more op of this sort is one `show_op_entry` call at its
 place in the menu, and one `op_tool` call with its example calls in the catalog.
 
 **Expand All Track Views** is on four surfaces, each of which reads the op's
@@ -923,7 +1012,7 @@ refusals, are the op's, so each source of views in
 | The viewer: `Expand All Track Views...` on a reconstruction row's menu | a dialog, the property sheet of the params ([gui/edits/expand-all-track-views.md](gui/edits/expand-all-track-views.md) § "The settings dialog") | the *Geometry* section's *Min relative zncc* set to 0.5 |
 | MCP: `expand_all_track_views` | the params' keys as arguments beside `reconstruction_label`, each with the params' own JSON Schema ([gui/mcp-server.md](gui/mcp-server.md)) | `{ "reconstruction_label": "seoul_bull", "geometry": { "min_relative_zncc": 0.5 } }` |
 
-The viewer runs the op as the background task `Operation::EXPAND_ALL_TRACK_VIEWS`,
+The viewer runs the op as the background task `Expand all track views`,
 through `start_op`. The dialog and the tool hold no name of a setting: the dialog
 draws the sheet of the op's params schema, and the tool advertises and parses by
 the same schema.
@@ -954,7 +1043,8 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas, each output replacing
+members in order, with consistent ports and params schemas, a task name that is the
+title in sentence case, each output replacing
 an input of its object type that no other output replaces, or having a name that no
 input has; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
@@ -1045,8 +1135,11 @@ prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
 map and values are the core step's; that a prune which retires nothing gives
 `Unchanged`, whose map keeps every index; and the labels and sentences of
-each op, which are also the ones the viewer writes for Refine All Normals,
-Expand All Track Views and Prune Covered Observations.
+each op, which are also the ones the viewer writes; and, for the three ops with no
+settings, that the output, map and values are the core method's on a value with
+pending edits and a point at infinity, that each refuses a value it has nothing to do
+on, and that the drop of patch surfaces clears where a photograph cannot be read, and
+asks for none where the value stores nothing to render.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
 [`output/tests.rs`](../crates/sfmtool-ops/src/output/tests.rs) runs an op of its own
@@ -1099,6 +1192,12 @@ and
 the second also checking what is kept with the version, and the SIFT index: a run
 that reads it is given the node's, builds it where it is missing, or is told that no
 image has features, and one that does not read it reads no keypoints.
+[`tests/patch_surfaces.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/patch_surfaces.rs)
+checks the two patch surface ops through `start_op`: the versions, Action Log
+sentences, phases, undo and redo, refusals that name the node as it is called when
+they are shown, and the refusal while a camera model proposal is open. Drop Colour
+Model's tests are beside the calibrations'
+([gui/edits/drop-colour-model.md](gui/edits/drop-colour-model.md#testing)).
 [`values/tests.rs`](../crates/sfm-explorer/src/state/edits/run_op/values/tests.rs)
 finds the values per point of a report that holds them at the top, in an option,
 in a list and in a variant, and checks that a release drops their entries alone.
@@ -1132,8 +1231,11 @@ reading the photographs, and no `OpRefusedError`, before the run works on a poin
 checks, for the function of every op, that it gives what `run` gives at the same
 settings and at the defaults, that its signature has the schema's settings and
 defaults and no name twice, that its docstring describes each argument and says the
-same of the run's own arguments as every other, and that a refusal names the keyword. The
-two ops' own tests from Python are
+same of the run's own arguments as every other, and that a refusal names the keyword.
+[`test_patch_surface_and_colour_model_ops_rust_bindings.py`](../tests/rust_bindings/ops/test_patch_surface_and_colour_model_ops_rust_bindings.py)
+checks the three ops with no settings against the methods of `SfmrReconstruction`,
+their words, refusals and cancel, and the drop without photographs. The tests of Refine All Normals and Expand All
+Track Views from Python are
 [`test_refine_all_normals_rust_bindings.py`](../tests/rust_bindings/ops/test_refine_all_normals_rust_bindings.py)
 and
 [`test_expand_all_track_views_rust_bindings.py`](../tests/rust_bindings/ops/test_expand_all_track_views_rust_bindings.py).

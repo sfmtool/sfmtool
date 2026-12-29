@@ -205,6 +205,13 @@ pub(crate) fn parse(
                 .optional_usize_at_least("limit", 1)?
                 .unwrap_or(super::read::DEFAULT_LIMIT),
         },
+        "get_colour_residuals" => Command::GetColourResiduals {
+            reconstruction_label: args.optional_string("reconstruction_label")?,
+            offset: args.optional_usize("offset")?.unwrap_or(0),
+            limit: args
+                .optional_usize_at_least("limit", 1)?
+                .unwrap_or(super::read::DEFAULT_LIMIT),
+        },
         "get_point" => Command::GetPoint {
             point: args.point("point")?,
         },
@@ -765,19 +772,10 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "convert_to_patch_surfaces" => Command::ConvertToPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_patch_surfaces" => Command::DropPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
         "calibrate_colour_model" => Command::CalibrateColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_colour_model" => Command::DropColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "clear_inconsistent_colour" => Command::ClearInconsistentColour {

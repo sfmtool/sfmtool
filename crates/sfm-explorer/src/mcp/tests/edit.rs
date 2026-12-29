@@ -2057,7 +2057,8 @@ fn a_background_edit_that_changes_nothing_answers_changed_false() {
     let (serial, label) = (before.serial.to_string(), before.label.clone());
     state
         .start_background_task(
-            crate::background::Operation::PRUNE_COVERED_OBSERVATIONS,
+            crate::state::edits::operation_of(&sfmtool_ops::PruneCoveredObservations)
+                .expect("it edits one reconstruction"),
             id,
             Box::new(|_progress| {
                 crate::background::Finished::NoChange("Nothing to prune".to_string())
@@ -2242,6 +2243,9 @@ fn the_patch_surface_tools_convert_and_drop() {
         report.starts_with("Converted run_a to patch surfaces: 120 points unmeasured"),
         "{report}"
     );
+    assert_eq!(reply["changed"], json!(true), "{reply}");
+    let values = json!({ "points": 120, "resolution": 24 });
+    assert_eq!(reply["values"], values, "{reply}");
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(scene["scene"][0]["patch_surfaces"], json!(true), "{scene}");
     let error = refused_call(
@@ -2262,6 +2266,12 @@ fn the_patch_surface_tools_convert_and_drop() {
         ),
         "{report}"
     );
+    let values = json!({
+        "points": 120,
+        "measured": 0,
+        "bitmaps_and_readings": "nothing_else",
+    });
+    assert_eq!(reply["values"], values, "{reply}");
     let scene = call(&mut state, &mut viewer, "get_scene", json!({}));
     assert_eq!(scene["scene"][0]["patch_surfaces"], json!(false), "{scene}");
     let error = refused_call(&mut state, &mut viewer, "drop_patch_surfaces", label);
@@ -2473,6 +2483,12 @@ fn the_colour_model_tools_calibrate_and_drop() {
     assert!(
         report.contains(&format!(" and {cameras} had a calibrated response (")),
         "{report}"
+    );
+    assert_eq!(reply["values"]["calibrated_images"], json!(5), "{reply}");
+    assert_eq!(
+        reply["values"]["cameras_with_response"],
+        json!(cameras),
+        "{reply}"
     );
     let scene = colour_model(&mut state, &mut viewer);
     assert_eq!(

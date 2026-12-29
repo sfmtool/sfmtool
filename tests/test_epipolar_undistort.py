@@ -1,7 +1,8 @@
 # Copyright The SfM Tool Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""What `sfm epipolar --undistort` draws, measured in the pictures it writes.
+"""What `sfm epipolar --undistort` and `--rectify` draw, measured in the
+pictures they write.
 
 The photographs of a pair are replaced by black ones with a white disc at each
 feature of a few tracks. In the picture of the pair, a feature's marker must
@@ -192,8 +193,8 @@ def _write_discs(path: Path, centres: np.ndarray, width: int, height: int) -> No
     write_image_rgb(path, image)
 
 
-def _epipolar(sfmr: Path, *options: str):
-    result = CliRunner().invoke(main, ["epipolar", str(sfmr), "--undistort", *options])
+def _epipolar(sfmr: Path, *options: str, mode: str = "--undistort"):
+    result = CliRunner().invoke(main, ["epipolar", str(sfmr), mode, *options])
     assert result.exit_code == 0, result.output
     return result.output
 
@@ -218,18 +219,30 @@ def discs(request, tmp_path):
     return sfmr
 
 
-@pytest.mark.parametrize("discs", CAMERAS, indirect=True)
-def test_markers_lie_on_their_features_and_lines_pass_through_them(discs, tmp_path):
+@pytest.mark.parametrize(
+    "discs, mode",
+    [(camera, "--undistort") for camera in CAMERAS]
+    + [
+        (camera, "--rectify") for camera, (data, _) in CAMERAS.items() if data == "bull"
+    ],
+    indirect=["discs"],
+)
+def test_markers_lie_on_their_features_and_lines_pass_through_them(
+    discs, mode, tmp_path
+):
+    """In a rectified pair, the line of two matching features is one row of both
+    pictures."""
     names = SfmrReconstruction.load(discs).image_names[:2]
     pictures = {}
     for lines in ("--no-lines", "--draw-lines"):
         out = tmp_path / f"{lines}.png"
         options = ("--side-by-side", "--feature-size", "1", lines)
-        _epipolar(discs, *names, "--draw", str(out), *options)
+        _epipolar(discs, *names, "--draw", str(out), *options, mode=mode)
         pictures[lines] = np.split(read_image_rgb(out).astype(int), 2, axis=1)
 
     colors = get_color_palette(TRACK_COUNT)
     off_disc, off_line = [], []
+    marker_rows, line_rows = [], []
     for markers, lines in zip(pictures["--no-lines"], pictures["--draw-lines"]):
         # What is not black is a disc and the marker drawn on it. A marker off
         # its disc is a component of its own, of 5 pixels.
@@ -242,11 +255,13 @@ def test_markers_lie_on_their_features_and_lines_pass_through_them(discs, tmp_pa
             y, x = np.nonzero((markers == color).all(axis=2))
             assert len(x) > 0
             marker = np.array([x.mean(), y.mean()])
+            marker_rows.append(marker[1])
             to_discs = np.linalg.norm(disc_centres - marker, axis=1)
             off_disc.append(to_discs.min())
             discs_marked.add(to_discs.argmin())
 
             y, x = np.nonzero((lines == color).all(axis=2))
+            line_rows.append(np.unique(y[np.abs(x - marker[0]) > 5]))
             line = np.column_stack([x, y]) - marker
             line = line[np.linalg.norm(line, axis=1) > 5]
             assert len(line) > 40
@@ -258,6 +273,13 @@ def test_markers_lie_on_their_features_and_lines_pass_through_them(discs, tmp_pa
     assert len(off_disc) == len(off_line) == 2 * TRACK_COUNT
     assert max(off_disc) < 1
     assert max(off_line) < 1
+    if mode == "--rectify":
+        halves = zip(marker_rows[:TRACK_COUNT], marker_rows[TRACK_COUNT:])
+        # The features are exact matches, so they are on one row up to rounding
+        # error, which can put them on two sides of the border between two rows.
+        assert max(abs(row1 - row2) for row1, row2 in halves) <= 1
+        for rows1, rows2 in zip(line_rows[:TRACK_COUNT], line_rows[TRACK_COUNT:]):
+            assert len(rows1) == 1 and (rows1 == rows2).all()
 
 
 def test_pairs_dir_draws_the_picture_of_a_single_pair(kerry_park_workspace, tmp_path):
@@ -384,6 +406,28 @@ def test_sweep_undistort_draws_through_the_command(kerry_park_workspace, tmp_pat
     output = _epipolar(kerry_park_workspace, *names, "--draw", str(out), *options)
     assert "Visualized 20 sweep matches" in output
     assert read_image_rgb(out).shape == (480, 480, 3)
+
+
+def test_sweep_rectify_draws_through_the_command(seoul_bull_workspace, tmp_path):
+    out = tmp_path / "sweep.png"
+    options = ("--sweep-with-max-features", "300", "--max-features", "20")
+    options += ("--no-lines", "--feature-size", "1", "--side-by-side")
+    output = _epipolar(
+        seoul_bull_workspace, "1", "2", "--draw", str(out), *options, mode="--rectify"
+    )
+    assert "Visualized 20 sweep matches" in output
+    # Each match is marked, and most are correct and so on one row: a match that
+    # the sweep accepts can be a wrong one some rows away.
+    offsets = []
+    for color in get_color_palette(20):
+        rows = [
+            np.nonzero((picture == color).all(axis=2))[0]
+            for picture in np.split(read_image_rgb(out), 2, axis=1)
+        ]
+        if len(rows[0]) and len(rows[1]):
+            offsets.append(abs(rows[0].mean() - rows[1].mean()))
+    assert len(offsets) > 15
+    assert np.median(offsets) <= 1
 
 
 def _pinhole(focal: float) -> CameraIntrinsics:

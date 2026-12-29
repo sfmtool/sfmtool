@@ -359,15 +359,9 @@ These read through the bindings:
 The viewer reads the background photograph of camera view with
 `ImageU8::read_rgba`.
 
-Two readers decode inside other libraries, and both ignore the orientation
-tag:
-
-- COLMAP's extractor decodes the photograph inside COLMAP for its features;
-  only the thumbnail sfmtool writes beside them is decoded by
-  `read_image_rgb`.
-- `epipolar --rectify` reads the two images with `pycolmap.Bitmap.read`, because
-  the pycolmap undistorter it calls takes a `Bitmap`. `Bitmap.to_array` returns
-  RGB, so the drawing on it is in RGB as everywhere else.
+One reader decodes inside another library, and it ignores the orientation tag:
+COLMAP's extractor decodes the photograph inside COLMAP for its features. Only
+the thumbnail sfmtool writes beside them is decoded by `read_image_rgb`.
 
 ## Code that writes images
 

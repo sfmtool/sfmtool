@@ -12,19 +12,19 @@ use std::sync::{Arc, OnceLock};
 use sfmtool_core::camera::image::ImageU8;
 use sfmtool_core::reconstruction::colour_model::{
     srgb_decode, srgb_encode, CameraResponse, CameraVignetting, ColourCalibration,
-    ColourCalibrationOptions, ColourCalibrationState, ColourModel, DroppedColourModel,
-    ImageCalibrationOutcome, ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors,
-    StoredColourModel, UncalibratedImageCalibration, UncalibratedImageReason,
-    UncalibratedResponseReason, ViewDirectionTermFigures, VignettingNotKeptReason,
+    ColourCalibrationOptions, ColourCalibrationState, ColourModel, ImageCalibrationOutcome,
+    ImageColourRecord, ImageRecordPart, ImageRecordStandardErrors, StoredColourModel,
+    UncalibratedImageCalibration, UncalibratedImageReason, UncalibratedResponseReason,
+    ViewDirectionTermFigures, VignettingNotKeptReason,
 };
 use sfmtool_core::SfmrReconstruction;
 use sfmtool_sfmr_format::{ViewDirectionStatus, ViewDirectionTermColumns};
 
 use super::{
-    colour_model_state, dropped_text, images_not_calibrated_text, joint_label, joint_text,
-    ColourCalibrationKind,
+    colour_model_state, images_not_calibrated_text, joint_label, joint_text, ColourCalibrationKind,
 };
 use crate::scene::{ReconId, SceneNode};
+use crate::state::edits::{op_refusal, ConfiguredOp};
 use crate::state::AppState;
 
 /// The exposure, in stops, each of the demo scene's five photographs is
@@ -183,12 +183,17 @@ fn calibrated_images(state: &AppState) -> usize {
         .count()
 }
 
+/// Drop Colour Model, which is an op.
+fn the_drop() -> ConfiguredOp {
+    ConfiguredOp::at_defaults(&sfmtool_ops::DropColourModel)
+}
+
 /// Start the calibration of `kind`, or the drop where `kind` is `None`, on
 /// `id`, and drive it to its end.
 fn run(state: &mut AppState, id: ReconId, kind: Option<ColourCalibrationKind>) {
     match kind {
         Some(kind) => state.start_calibrate_colour_model(id, kind),
-        None => state.start_drop_colour_model(id),
+        None => state.start_op(id, &the_drop()).map(Some),
     }
     .expect("not refused");
     state.finish_background_tasks();
@@ -375,13 +380,13 @@ fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
     );
     assert!(newest(&state).1, "the refusal is logged as a failure");
     assert_eq!(
-        state.drop_colour_model_refusal(id).as_deref(),
+        op_refusal(&state.scene[0], None, &the_drop()).as_deref(),
         Some(
             "demo holds the identity colour model: no image is calibrated and no camera has \
              a vignetting curve or a response."
         )
     );
-    assert!(state.start_drop_colour_model(id).is_err());
+    assert!(state.start_op(id, &the_drop()).is_err());
     assert_eq!(state.scene[0].history.versions().len(), 1);
 
     let (state, id) = colour_state_of(calibrated_demo().clone());
@@ -391,7 +396,7 @@ fn each_edit_is_refused_in_its_greyed_entry_s_sentence() {
             .as_deref(),
         Some("Every one of the 5 images of demo is calibrated already.")
     );
-    assert_eq!(state.drop_colour_model_refusal(id), None);
+    assert_eq!(op_refusal(&state.scene[0], None, &the_drop()), None);
 
     let mut state = AppState::new();
     state.append_node(crate::scene_graph::tests::resectable_node(
@@ -885,27 +890,6 @@ fn the_images_not_calibrated_words_read_for_one_and_for_many() {
         "Calibrated no image of bull: judged against the held-out leftover 0.084 common and \
          0.047 chromatic stops, 1 image left not calibrated (1 with no view that can be compared \
          with calibrated views)"
-    );
-}
-
-/// The drop's entry reads correctly for one and for many.
-#[test]
-fn the_drop_s_words_read_for_one_and_for_many() {
-    let dropped =
-        |calibrated_images, cameras_with_vignetting, cameras_with_response| DroppedColourModel {
-            calibrated_images,
-            cameras_with_vignetting,
-            cameras_with_response,
-        };
-    assert_eq!(
-        dropped_text("bull", 1, 1, dropped(1, 1, 0)),
-        "Dropped the colour model of bull: 1 of 1 image was calibrated, 1 of 1 camera had a \
-         vignetting curve and 0 had a calibrated response"
-    );
-    assert_eq!(
-        dropped_text("bull", 17, 2, dropped(16, 0, 1)),
-        "Dropped the colour model of bull: 16 of 17 images were calibrated, 0 of 2 cameras \
-         had a vignetting curve and 1 had a calibrated response"
     );
 }
 

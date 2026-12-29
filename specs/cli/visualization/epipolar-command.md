@@ -27,7 +27,7 @@ sfm epipolar <RECONSTRUCTION.sfmr> --pairs-dir <DIR> [OPTIONS...]
 | `--max-features` | int | all | Maximum shared features to visualize |
 | `--line-thickness` | int | 1 | Thickness of epipolar lines (pixels) |
 | `--feature-size` | int | 3 | Size of feature markers (pixels) |
-| `--rectify / --no-rectify` | bool | `false` | Apply stereo rectification ([COLMAP's pinhole and radial models only](#camera-models-and-epipolar-curves)) |
+| `--rectify / --no-rectify` | bool | `false` | Remove lens distortion and rectify the pair ([below](#rectified-pictures); not for fisheye cameras) |
 | `--undistort` | flag | | Remove lens distortion and draw straight lines ([below](#undistorted-pictures); mutually exclusive with `--rectify`) |
 | `--draw-lines / --no-lines` | bool | `true` | Draw epipolar lines/curves vs. horizontal scanlines |
 | `--side-by-side / --separate` | bool | `false` | Single combined image, or two separate files (the second suffixed `_other`, [which must not exist yet](#single-pair)) |
@@ -135,7 +135,8 @@ A pair that cannot be drawn, such as one with no shared features, with a
 [`.sift` file](#where-the-features-come-from) that is missing or not the
 reconstruction's, with a
 [photograph of another size](#photographs-of-another-size) or, with `--rectify`,
-with [one camera centre](#images-with-one-camera-centre), is reported on
+with [one camera centre](#images-with-one-camera-centre) or
+[no rectified view](#rectified-pictures), is reported on
 stderr with its error, and the other pairs are still drawn. So with a photograph
 of another size, its own picture and those of the images drawn with it as their
 neighbour are missing. The command ends with how many images it drew, and exits
@@ -191,11 +192,9 @@ reprojecting through the destination camera model — see
 [`specs/core/camera/epipolar-curves.md`](../../core/camera/epipolar-curves.md) for the algorithm,
 endpoint behavior (epipole / vanishing point), and degeneracies.
 
-`--rectify` requires a rectifying homography, which only exists for
-pinhole/radial models; it is rejected for fisheye cameras. It undistorts the
-images through COLMAP, so it is refused for an `SFMTOOL_PINHOLE` camera too,
-which no COLMAP model represents. It is also refused for
-[two images with one camera centre](#images-with-one-camera-centre).
+`--rectify` works for every perspective model, COLMAP's and `SFMTOOL_PINHOLE`,
+as [§ Rectified pictures](#rectified-pictures) says. It is refused for a pair
+with a fisheye camera, which no homography rectifies.
 `--undistort` works for every model but a panorama. For fisheye it discards the
 wide-FOV periphery, so the default (curves on the original images) is preferred
 for those cameras. A full panorama
@@ -230,6 +229,36 @@ how many do not, `--max-features` chooses from those that do, and a pair with
 none is an error. With `--sweep-with-max-features`, the features that lie
 inside the pictures are matched at their undistorted positions, through the
 pinhole cameras.
+
+### Rectified pictures
+
+`--rectify` starts from the [undistorted pictures](#undistorted-pictures) of the
+two images and their features there, so the image's own intrinsics, the features
+left out and the pair with none left are as that section says, also with
+`--sweep-with-max-features`. It then turns both pinhole cameras, by the
+rotations of `cv2.stereoRectify`, until the baseline is parallel to both
+picture planes and along their rows, or along their columns when that is
+nearer, and draws both pictures through one new pinhole camera. With the
+baseline along the rows, two matching features are on one row, and the line
+drawn is the row halfway between the two.
+
+Each rectified picture has the width and height of the camera, or, when the two
+differ, the larger of the widths and the larger of the heights. The focal length of the new camera is the longest that
+keeps both whole undistorted pictures in view, and the rest is black.
+
+Some pairs of perspective images have no such view, and the command refuses
+them with an error, before anything is written for the pair:
+
+- A part of a picture is 90° or more from the axis of the turned camera, where
+  no pinhole camera sees it. This is so when one camera is ahead of the other,
+  with the epipole inside a picture, and when the two are turned far apart.
+- The middle of a picture would be drawn at less than a tenth of its size,
+  because a corner that is nearly 90° from the axis takes up the rest, or
+  because the other picture covers a much wider view.
+
+A walk forward gives many such pairs: with the ground truth of
+`seattle_backyard`, 110 of the 114 pairs that are at most five images apart and
+share a point are refused.
 
 ### Images with one camera centre
 

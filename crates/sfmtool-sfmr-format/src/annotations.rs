@@ -15,7 +15,7 @@
 use ndarray::{Array1, Array2};
 use serde::{Deserialize, Serialize};
 
-use crate::measurements::is_valid_measurement_label;
+use crate::label::validate_label_row;
 use crate::types::{SfmrCamera, SfmrMetadata};
 
 /// The largest amount by which the Euclidean length of a stored tangent
@@ -56,7 +56,7 @@ pub struct EdgeVertex {
 pub struct EdgeAnnotationRow {
     /// The vertices, in the order the polyline is parametrised.
     pub vertices: Vec<EdgeVertex>,
-    /// The label ([`is_valid_measurement_label`]).
+    /// The label ([`validate_stored_label`](crate::validate_stored_label)).
     pub label: String,
 }
 
@@ -119,7 +119,7 @@ pub struct EdgeAnnotationsData {
     /// On disk `annotations/edge/vertex_sides_left_right.{V}.2.uint8.zst`.
     pub vertex_sides_left_right: Array2<u8>,
     /// `N` labels, one per edge, each valid by
-    /// [`is_valid_measurement_label`]: not empty and not only white space.
+    /// [`validate_stored_label`](crate::validate_stored_label).
     ///
     /// On disk `annotations/edge/labels.json.zst`.
     pub labels: Vec<String>,
@@ -263,7 +263,7 @@ pub fn validate_annotations(
 /// fit in `u32`, that every edge has at least [`EDGE_MIN_VERTEX_COUNT`]
 /// vertices, that the per-vertex columns have one row for each vertex the
 /// counts name and the labels one per edge, that every label is valid
-/// ([`is_valid_measurement_label`]), and for every vertex that its image
+/// ([`validate_stored_label`](crate::validate_stored_label)), and for every vertex that its image
 /// index is below `camera_indexes.len()` with a valid camera index, its
 /// `(x, y)` is finite and within `[0, width) × [0, height)` of its image's
 /// camera, its tangent is finite and of unit length within
@@ -339,13 +339,7 @@ pub fn validate_edge_annotations(
                  {EDGE_MIN_VERTEX_COUNT} vertices"
             ));
         }
-        let label = &edges.labels[i];
-        if !is_valid_measurement_label(label) {
-            return Err(format!(
-                "annotations/edge/labels row {i} is {label:?}, and a label must not be empty or \
-                 only white space"
-            ));
-        }
+        validate_label_row("annotations/edge/labels", i, &edges.labels[i])?;
         for k in 0..count as usize {
             let at = format!("vertex {k} of edge {i} (row {row})");
             let image = edges.image_indexes[row] as usize;

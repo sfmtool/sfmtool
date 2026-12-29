@@ -5,6 +5,7 @@
 
 use numpy::ndarray::Dimension;
 use numpy::{Element, PyArray, PyReadonlyArray1, PyUntypedArrayMethods};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
@@ -397,6 +398,48 @@ pub(crate) fn py_to_u128_bytes(obj: &Bound<'_, PyAny>) -> PyResult<Vec<[u8; 16]>
 /// latter), so the diagnostics stay consistent.
 pub(crate) fn dtype_name(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     obj.getattr("dtype")?.getattr("name")?.extract()
+}
+
+/// The qualified name of `value`'s type, for an error message.
+pub(crate) fn type_name(value: &Bound<'_, PyAny>) -> String {
+    value
+        .get_type()
+        .qualname()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// The required `labels` column of `dict`, a list of `str`. `section` is the
+/// dict's place for the error message, such as `measurements['distance']`.
+///
+/// Raises `KeyError` where it is missing, `TypeError` for a value that is not
+/// a list or an item that is not a `str`, and `ValueError` for a `str` that is
+/// not Unicode text because it holds a surrogate. The rest of the rule for a
+/// label is the format crate's, `sfmtool_sfmr_format::validate_stored_label`.
+pub(crate) fn extract_labels(dict: &Bound<'_, PyDict>, section: &str) -> PyResult<Vec<String>> {
+    let value = get_item(dict, "labels")?;
+    let list = value.cast::<PyList>().map_err(|_| {
+        PyTypeError::new_err(format!(
+            "{section}['labels'] must be a list of str, got {}",
+            type_name(&value)
+        ))
+    })?;
+    list.iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let text = item.cast::<PyString>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "{section}['labels'][{i}] must be str, got {}",
+                    type_name(&item)
+                ))
+            })?;
+            text.extract().map_err(|_| {
+                value_err(format!(
+                    "{section}['labels'][{i}] holds a surrogate, which is not Unicode text"
+                ))
+            })
+        })
+        .collect()
 }
 
 /// Extract a cameras list from Python as `Vec<SfmrCamera>`.

@@ -300,6 +300,75 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             )],
         },
         ToolSpec {
+            name: "get_colour_residuals",
+            description: "The colour residual of every view of every point of one \
+                          reconstruction, as the Colour Model panel's Residuals section shows \
+                          them: what a photograph shows of the point's patch less what the \
+                          colour model predicts for it from the point's views, in stops (a \
+                          factor of two in light), positive where the photograph is brighter. \
+                          histograms gives the mean, edges and counts of level_stops, the \
+                          residual's mean over the three colour channels, and of chroma_stops, \
+                          how far the channels depart from it, over every view with a residual \
+                          (each null when no view has one). Bin k runs from edges[k] to \
+                          edges[k + 1]; over 400 values the first or last bin can be wider than \
+                          the rest, holding every value past the 1st or 99th percentile's bin. \
+                          total counts the views, with_residual those that have one, and \
+                          without_residual the others by reason. views is a page of them, in \
+                          order of point_index and then of the point's track, each with its \
+                          camera_image_index and camera_image_name, its colour_residual as \
+                          get_bench_track gives it (level_stops, chroma_stops, the size \
+                          expected of each in a view the model describes as \
+                          level_uncertainty_stops and chroma_uncertainty_stops, and stops_rgb \
+                          per channel), view_count, the views of the point it is compared with, \
+                          itself among them, so that at few of them a residual is smaller than \
+                          the same error gives at many, and read_texels, the patch texels \
+                          compared. A view with no residual has null for these and \
+                          says why in no_residual_reason: image_not_calibrated, no_photograph \
+                          (none that can be read, or one of another size than its camera's), \
+                          no_patch, too_few_calibrated_views (fewer than two) or no_texel_read. \
+                          No bar judges a residual. They are computed for the version at the \
+                          cursor and cached; a call that finds none cached starts Compute \
+                          colour residuals, a background task that reads every calibrated \
+                          photograph and edits nothing, or waits for the one already under way \
+                          for that version, and answers when it lands, or with a handle when it \
+                          outlives 200 ms: poll get_background_tasks until the task has \
+                          finished, then call get_colour_residuals again, which is answered \
+                          from the cache. Refused where no image is calibrated and where the \
+                          reconstruction stores no keypoints. A refusal that says to call \
+                          get_colour_residuals again means the version moved while the task \
+                          ran.",
+            kind: Read,
+            category: ToolCategory::CameraImagesIntrinsicsAndPoints,
+            schema: object(
+                &[
+                    ("reconstruction_label", reconstruction_label_schema()),
+                    (
+                        "offset",
+                        json!({
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "How many views to skip. Defaults to 0.",
+                        }),
+                    ),
+                    (
+                        "limit",
+                        json!({
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": crate::mcp::read::MAX_LIMIT,
+                            "description":
+                                "How many views to return. Defaults to 50, capped at 500.",
+                        }),
+                    ),
+                ],
+                &[],
+            ),
+            examples: vec![example(
+                "Read the histograms of the colour residuals and the first 50 views'",
+                json!({ "reconstruction_label": DINO }),
+            )],
+        },
+        ToolSpec {
             name: "get_point",
             description: "One 3D point: position, colour, rms_error_px (the root mean square \
                           of its observations' reprojection errors, in pixels), whether it is \
@@ -945,7 +1014,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "What the run of an operation that made one version of one \
                           reconstruction reported, with its record of each point asked about: \
                           for a version made by refine_all_normals, expand_all_track_views, \
-                          prune_covered_observations or resect_camera_image, or by the menu \
+                          prune_covered_observations, resect_camera_image, \
+                          convert_to_patch_surfaces, drop_patch_surfaces or \
+                          drop_colour_model, or by the menu \
                           entry for one of them. serial is the version the run made, op the operation, label the \
                           version's label and cursor the version the viewer shows. values is \
                           what the run's own reply carried: the values of the whole run, with \

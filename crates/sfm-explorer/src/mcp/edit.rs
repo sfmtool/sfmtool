@@ -809,69 +809,23 @@ pub(super) fn convert_to_embedded_patches(state: &mut AppState, label: &str) -> 
     }
 }
 
-/// `convert_to_patch_surfaces` and `drop_patch_surfaces`: the Scene panel's
-/// `Convert to Patch Surfaces` and `Drop Patch Surfaces`, started on a worker
-/// and answered as `convert_to_embedded_patches` is, with the version or a
-/// handle; a refusal to begin is immediate, in the sentence the greyed menu
-/// entry carries.
-pub(super) fn patch_surfaces(state: &mut AppState, label: &str, drop: bool) -> super::Outcome {
-    let id = match resolve_reconstruction(state, Some(label)) {
-        Ok(id) => id,
-        Err(error) => return super::Outcome::Done(Err(error)),
-    };
-    let since = state.action_log.revision();
-    let started = if drop {
-        state.start_drop_patch_surfaces(id)
-    } else {
-        state.start_convert_to_patch_surfaces(id)
-    };
-    match started {
-        Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
-        Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
-            unchanged_reply(state, id, since)
-        }),
-    }
-}
-
-/// Which of the colour model's three edits a call asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ColourModelEdit {
-    /// `calibrate_colour_model`: the joint calibration.
-    Joint,
-    /// `calibrate_uncalibrated_images`: only the images not calibrated.
-    ImagesNotCalibrated,
-    /// `drop_colour_model`.
-    Drop,
-}
-
-/// `calibrate_colour_model`, `calibrate_uncalibrated_images` and
-/// `drop_colour_model`: the Scene panel's `Calibrate Colour Model`,
-/// `Calibrate Images Not Calibrated` and `Drop Colour Model`, started on a
-/// worker and answered as `drop_patch_surfaces` is, with the version or a
+/// `calibrate_colour_model` and `calibrate_uncalibrated_images`: the Scene
+/// panel's `Calibrate Colour Model` and `Calibrate Images Not Calibrated`,
+/// started on a worker and answered as an op's tool is, with the version or a
 /// handle; a calibration that leaves the model as it was answers with
 /// `changed: false`. A refusal to begin is immediate, in the sentence the
 /// greyed menu entry carries.
-pub(super) fn colour_model(
+pub(super) fn calibrate_colour_model(
     state: &mut AppState,
     label: &str,
-    which: ColourModelEdit,
+    kind: crate::state::edits::ColourCalibrationKind,
 ) -> super::Outcome {
-    use crate::state::edits::ColourCalibrationKind;
     let id = match resolve_reconstruction(state, Some(label)) {
         Ok(id) => id,
         Err(error) => return super::Outcome::Done(Err(error)),
     };
     let since = state.action_log.revision();
-    let started = match which {
-        ColourModelEdit::Joint => {
-            state.start_calibrate_colour_model(id, ColourCalibrationKind::Joint)
-        }
-        ColourModelEdit::ImagesNotCalibrated => {
-            state.start_calibrate_colour_model(id, ColourCalibrationKind::ImagesNotCalibrated)
-        }
-        ColourModelEdit::Drop => state.start_drop_colour_model(id),
-    };
-    match started {
+    match state.start_calibrate_colour_model(id, kind) {
         Err(message) => super::Outcome::Done(Err(ToolError::new(message))),
         Ok(started) => started_or(state, started, super::Answer::Version(id), |state| {
             unchanged_reply(state, id, since)
@@ -1223,6 +1177,11 @@ pub(super) fn background_reply(
             // from the track table cache the run filled.
             (super::Answer::FoundPoints(page), Ok(_)) => {
                 super::find_points::found_points_reply(state, page, outcome.found_points.as_deref())
+            }
+            // A `get_colour_residuals` answers with its page of what the run
+            // left in the cache.
+            (super::Answer::ColourResiduals(page), Ok(_)) => {
+                super::colour_model::colour_residuals_reply(state, page)
             }
             (&super::Answer::Opened { already_open }, Ok(_)) => {
                 super::write::opened_reply(state, outcome.opened, already_open)

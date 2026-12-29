@@ -14,7 +14,7 @@ use sfmtool_progress::Progress;
 use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
 use crate::photographs::{note_region_reads, read_views};
 use crate::port::Inputs;
@@ -73,11 +73,17 @@ impl Op for RefineAllNormals {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Refine All Normals",
+            task_name: "Refine all normals",
             doc: "Run a normal step on each finite point and commit the turned patch. A \
                   run that turns no normal and discards no measured patch surface \
                   leaves the reconstruction unchanged. \
                   `point_indexes` number the points of the reconstruction the run is given.",
             good_for: "",
+            // The read of the photographs polls the flag between them, and
+            // `refine_normals_by` in front of each stage and of each point's
+            // step and inside the step.
+            cancellable: true,
+            cost: CostClass::Slow,
         }
     }
 
@@ -148,6 +154,7 @@ impl Op for RefineAllNormals {
                 format!("with the {}", noun(title)),
             ),
             outcome: outcome::outcome(report),
+            sentence: None,
         }
     }
 }
