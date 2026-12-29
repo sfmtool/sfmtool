@@ -306,7 +306,7 @@ What the section shows under its heading:
 | State | Shown |
 |---|---|
 | Nothing computed for the reconstruction | `Not computed` |
-| A run for this version under way | `Computing · 34% · image 12/85`, or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
+| A run for this version under way | `Computing · 64% · points 336/1243`, or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
 | Computed for this version | the counts, the histograms and the ticks |
 | Computed for another version | `Computed for v4; the reconstruction is at v5` |
 | Residuals cannot be computed: the reconstruction stores no keypoints | the reason, with the button greyed |
@@ -374,9 +374,9 @@ By the [interaction rules](interaction-rules.md):
   select, and clears the hovered image.
 - **Click a bin of the residuals**: G1 for a view of a point, through
   `AppState::click_view`. It selects the point and the image of the bin's first
-  view by value, so Track View shows that view's row, and further clicks step
-  through the bin. A Ctrl-click on a view already selected clears the point and
-  keeps the image.
+  view by value, and further clicks step through the bin. Track View then shows
+  the point's track, and does not scroll to the row of that view. A Ctrl-click
+  on a view already selected clears the point and keeps the image.
 - **Hover such a bin**: G6. It sets the hovered point to that of the view a
   click would select, and clears the hovered image.
 - **Click a tick**: G1 for an image, that of the view, through
