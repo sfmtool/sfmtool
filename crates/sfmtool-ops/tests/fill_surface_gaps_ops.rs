@@ -25,6 +25,8 @@ use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, Values};
 use sfmtool_progress::Progress;
 
+#[path = "support/gap_report.rs"]
+mod gap_report;
 #[path = "support/gap_scene.rs"]
 mod gap_scene;
 #[path = "support/pending_edits.rs"]
@@ -229,7 +231,7 @@ fn outcome(report: &FillSurfaceGapsReport) -> String {
 /// reason in the report's order, and the three fill-ins that agree worst.
 #[test]
 fn the_text_counts_the_run_and_names_the_worst_fill_ins() {
-    let mixed = gap_scene::mixed_report(3.0);
+    let mixed = gap_report::mixed_report(3.0);
     let text = FillSurfaceGaps::text(&Default::default(), &mixed);
     assert_eq!(
         text.sentence("bull"),
@@ -244,7 +246,7 @@ fn the_text_counts_the_run_and_names_the_worst_fill_ins() {
         "Filled the surface gaps of bull"
     );
     // The bar is the run's own.
-    let strict = outcome(&gap_scene::mixed_report(0.75));
+    let strict = outcome(&gap_report::mixed_report(0.75));
     assert!(
         strict.contains("0 of them agreeing with both neighbours within 0.75 sigma"),
         "{strict}"
@@ -272,7 +274,7 @@ fn the_text_counts_the_run_and_names_the_worst_fill_ins() {
 /// a dropped one by the reason's name and its sentence.
 #[test]
 fn the_values_hold_every_site() {
-    let values = gap_scene::mixed_report(3.0).to_value();
+    let values = gap_report::mixed_report(3.0).to_value();
     FILL.values_schema().check_values(&values).unwrap();
     let kinds: Vec<&Value> = (values["sites"].as_array().unwrap().iter())
         .map(|site| &site["outcome"]["kind"])

@@ -87,7 +87,7 @@ pub struct FillSurfaceGapsOptions {
     /// How many standard deviations two readings may differ by before they
     /// disagree: the bar for a depth edge and for a crease, and the bar of the
     /// count of fill-ins that agree with both neighbours. It has to be above 0.
-    #[param(range = 0.0..)]
+    #[param(label = "Noise bar", range = 0.0.., unit = "sigma")]
     pub noise_bar_sigmas: f64,
     /// Largest ratio of the two neighbours' half-extents.
     #[param(range = 1.0..)]
@@ -96,12 +96,12 @@ pub struct FillSurfaceGapsOptions {
     /// normal, in their mean half-extents. At 1.5 two patches overlap by a
     /// quarter of their width; a closer pair overlaps enough to be compared
     /// directly. It has to be above 0.
-    #[param(range = 0.0..)]
+    #[param(range = 0.0.., unit = "half-extents")]
     pub min_separation: f64,
     /// Largest distance between the neighbours' centres, in their mean
     /// half-extents. At 3 a patch at the midpoint overlaps each neighbour by a
     /// quarter of its width. It has to be at least the smallest distance.
-    #[param(range = 0.0..)]
+    #[param(range = 0.0.., unit = "half-extents")]
     pub max_separation: f64,
     /// Share of the images of the neighbour with fewer of them that must
     /// observe both. Two shared images are needed whatever the share. It has to
@@ -126,7 +126,7 @@ pub struct FillSurfaceGapsOptions {
     /// How far one fit may move a fill-in's centre for it to count as settled,
     /// in half-extents. It has to be above 0.
     // Under the 0.083 half-extents one texel of a 24-texel patch is wide.
-    #[param(range = 0.0..)]
+    #[param(label = "Settled move", range = 0.0.., unit = "half-extents")]
     pub settled_half_extents: f64,
     /// Most fits of a fill-in after its normal is measured, while its centre
     /// still moves.

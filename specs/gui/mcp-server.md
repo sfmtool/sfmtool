@@ -6544,7 +6544,7 @@ by the parse, so `sfm explorer-call` refuses it without a viewer.
 
 ### `fill_surface_gaps`
 
-The Scene tree's `Fill Surface Gaps`
+The Scene tree's `Fill Surface Gaps...`
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)): a measured patch,
 a **fill-in**, is added between each pair of neighbouring patch surfaces that
 look like one surface and overlap little, its **site**, as a new point after
@@ -6570,7 +6570,7 @@ none: `keypoint_sigma_px`, `noise_bar_sigmas`, `max_size_ratio`,
 § "Parameters"). The steps that measure a fill-in run at their own defaults,
 so the masked-plane normal's `colour_reading`, which the `sfm xform` step
 also takes, is not taken here and is off.
-The menu entry runs at the defaults. The advertised schema is that of the op's
+The dialog of the menu entry has the same eleven. The advertised schema is that of the op's
 params, with each default, unit and range, and the parse refuses a value of the
 wrong type, one outside its range and one the op does not take, each naming the
 setting, so `sfm explorer-call` refuses it without a viewer:

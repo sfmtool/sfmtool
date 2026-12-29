@@ -397,7 +397,7 @@ fixed-height for virtualization.
   palette of distinguishable colors),
   `Bundle Adjust...`, `Retriangulate All Points ▸` (All Observations /
   Consensus), `Refit All Points`, `Refine All Normals ▸` (Grown Plane / Masked
-  Plane / With Settings...), `Fill Surface Gaps`, `Expand All Track Views...`,
+  Plane / With Settings...), `Fill Surface Gaps...`, `Expand All Track Views...`,
   `Prune Covered Observations...`, `Add Images...`, `Sort Images by Name`,
   `Switch SIFT Extraction to sfmtool` (only on a node that records another
   feature tool), `Convert to Embedded Patches`,
@@ -412,7 +412,7 @@ fixed-height for virtualization.
   While a camera model proposal is open on the node
   ([edits/switch-camera-model.md](edits/switch-camera-model.md)), the entries
   that edit it (`Reset Transform`, `Bake Transform`, `Scale to Median
-  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps`, `Expand All Track Views...`, `Prune
+  Measurement...`, `Bundle Adjust...`, `Retriangulate All Points`, `Refit All Points`, `Refine All Normals`, `Fill Surface Gaps...`, `Expand All Track Views...`, `Prune
   Covered Observations...`, `Add Images...`, `Sort Images by Name`, `Convert to Embedded Patches`, `Convert to Patch Surfaces`, `Drop Patch
   Surfaces`, `Calibrate Colour Model`, `Calibrate Images Not Calibrated`, `Drop
   Colour Model`) are greyed with *"Apply or cancel the camera
@@ -511,19 +511,22 @@ fixed-height for virtualization.
   photograph can be read is not asked by the gate; the operation refuses it on
   the worker. A run that writes no point makes a version that holds the same
   reconstruction, labelled with what the run found.
-- **`Fill Surface Gaps`** adds a measured patch, a fill-in, between each pair
+- **`Fill Surface Gaps...`** adds a measured patch, a fill-in, between each pair
   of the node's neighbouring patch surfaces that look like one surface and
   overlap little, as new points after the node's own, as the node's next
   version and on a worker thread
   ([background-tasks.md](background-tasks.md),
   [edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)). It moves and
   removes nothing, skips points at infinity, and reads every photograph the
-  points observe. It runs at the operation's default settings. It sits
+  points observe. The entry opens a dialog of the run's settings, the property
+  sheet of the params of the op Fill Surface Gaps ([../ops.md](../ops.md)), whose
+  `Run` starts the run. It sits
   directly under `Refine All Normals`, whose `Masked Plane` measures the
-  patch surfaces it reads. It is greyed for the refit's reasons in the
-  refit's order and then on a node that holds no patch surfaces, with a
-  sentence naming `Convert to Patch Surfaces` and `Refine All Normals ▸
-  Masked Plane`; the gate is `state::edits::op_refusal`, which
+  patch surfaces it reads. `show_op_entry` draws it, so its name and hover text
+  are the op's. It is greyed for the refit's reasons in the
+  refit's order and then on a node that holds no patch surfaces, in the op's
+  sentences, the last of which says to convert the reconstruction and refine its
+  normals first; the gate is `state::edits::op_refusal`, which the dialog,
   the wire's `fill_surface_gaps` and the start of the run also ask. A run that
   writes no fill-in makes a version that holds the same reconstruction,
   labelled with what the run found. The run's report stays with the version it
@@ -541,8 +544,8 @@ fixed-height for virtualization.
   the SIFT index the workspace has of the node's images. The entry opens a dialog of
   the run's settings, the property sheet of the params of the op Expand All Track
   Views ([../ops.md](../ops.md)), whose `Run` starts the run. It sits directly under
-  `Fill Surface Gaps`, which adds points where this adds observations. It is the entry
-  `show_op_entry` draws for an op, as the next one is, so its name and hover text are
+  `Fill Surface Gaps...`, which adds points where this adds observations. It is the entry
+  `show_op_entry` draws for an op, as the ones above and below it are, so its name and hover text are
   the op's. It is greyed for the refit's reasons in the refit's order, in the op's
   sentences; the gate is `state::edits::op_refusal`, which the dialog, the wire's
   `expand_all_track_views` and the start of the run also ask. A run that adds no
@@ -2037,21 +2040,22 @@ bundle from `retain_nodes` on the next frame.
   node, on a node with no patch frames and on a busy one.
 - **The reconstruction row's `Refine All Normals ▸`**, through the same whole
   frames: a live submenu on an embedded_patches node with patch frames, drawn
-  directly **under** `Refit All Points` and **above** `Fill Surface Gaps`,
+  directly **under** `Refit All Points` and **above** `Fill Surface Gaps...`,
   holding `Grown Plane` and `Masked Plane` in that order and `With Settings...`
   last, each entry reporting the node the menu was opened on while another node
   is selected, with its own step; drawn and dead, with the gate's sentence, on
   a `sift_files` node, on a node with no patch frames and on a busy one.
-- **The reconstruction row's `Fill Surface Gaps`**, through the same whole
+- **The reconstruction row's `Fill Surface Gaps...`**, through the same whole
   frames: live on a node that holds patch surfaces, drawn directly **under**
-  `Refine All Normals` and **above** `Expand All Track Views...`, and
-  reporting the node the menu was opened on while another node is selected;
+  `Refine All Normals` and **above** `Expand All Track Views...`,
+  reporting the node the menu was opened on while another node is selected, and
+  opening its dialog on that node with nothing started;
   drawn and dead, with the gate's sentence, on a node that holds no patch
   surfaces, on a `sift_files` node, on a node with no patch frames and on a
   busy one.
 - **The reconstruction row's `Expand All Track Views...`**, through the same
   whole frames: live on an embedded_patches node with patch frames, drawn
-  directly **under** `Fill Surface Gaps` and **above** `Prune Covered
+  directly **under** `Fill Surface Gaps...` and **above** `Prune Covered
   Observations...`, reporting the node the menu was opened on while another node
   is selected, and opening its dialog on that node with nothing started;
   drawn and dead, with the gate's sentence, on a `sift_files` node, on a node
@@ -2164,7 +2168,7 @@ bundle from `retain_nodes` on the next frame.
   Observations...` and `Add
   Images...` are enabled, `Sort Images by
   Name` is greyed since the demo's images are in order, `Convert to Embedded
-  Patches` is greyed, `Fill Surface Gaps` is greyed since the demo holds no
+  Patches` is greyed, `Fill Surface Gaps...` is greyed since the demo holds no
   patch surfaces, `Calibrate Colour Model` is enabled and `Calibrate Images
   Not Calibrated`, `Drop Colour Model` and `Clear Inconsistent Colour` greyed
   since the demo holds the identity colour model, and there is no `Switch SIFT

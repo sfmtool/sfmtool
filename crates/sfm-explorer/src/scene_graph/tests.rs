@@ -4529,7 +4529,7 @@ fn the_refit_entry_is_greyed_while_the_node_is_busy() {
 
 /// `Refine All Normals ▸` is live on an embedded_patches node with a patch
 /// frame per point, is drawn directly under `Refit All Points` and above
-/// `Fill Surface Gaps`, opens on `Grown Plane` and
+/// `Fill Surface Gaps...`, opens on `Grown Plane` and
 /// `Masked Plane` in that order, and each entry reports the node the menu was
 /// opened on rather than the selection, with its own step.
 #[test]
@@ -4710,7 +4710,7 @@ fn the_refine_entry_is_greyed_for_the_refit_s_reasons() {
 }
 
 /// A state holding two nodes, `run_a` and `run_b`, of [`prunable_node`]'s
-/// value converted to patch surfaces: what `Fill Surface Gaps` can start on.
+/// value converted to patch surfaces: what `Fill Surface Gaps...` can start on.
 fn surfaced_scene() -> AppState {
     let mut state = AppState::new();
     for path in ["/runs/run_a.sfmr", "/runs/run_b.sfmr"] {
@@ -4725,12 +4725,13 @@ fn surfaced_scene() -> AppState {
     state
 }
 
-/// `Fill Surface Gaps` is live on a node that holds patch surfaces, is drawn
+/// `Fill Surface Gaps...` is live on a node that holds patch surfaces, is drawn
 /// directly under `Refine All Normals` and above `Expand All Track
 /// Views...`, and reports the node it was opened on rather than the
-/// selection.
+/// selection, which opens the dialog of the run's settings on that node and
+/// starts nothing.
 #[test]
-fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
+fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces_and_opens_its_dialog() {
     let mut state = surfaced_scene();
     let selected = state.scene[0].id;
     let id = state.scene[1].id;
@@ -4746,7 +4747,7 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
         .unwrap_or_else(|| {
             panic!(
                 "the reconstruction row's menu offered no {}",
-                super::menus::FILL_SURFACE_GAPS
+                "Fill Surface Gaps..."
             )
         });
     let below = panel
@@ -4766,12 +4767,17 @@ fn the_fill_surface_gaps_entry_is_live_on_a_node_with_patch_surfaces() {
         &mut state,
         row_id(id, "fill_surface_gaps"),
     );
-    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
+    assert_eq!(response.run_op, None, "the entry ran");
+    let (chosen, op) = response.open_op_settings.expect("the entry was dead");
     assert_eq!(
-        response.run_op,
-        Some((id, fill)),
+        chosen, id,
         "the entry reported the selection rather than the row it was opened on"
     );
+
+    state.open_op_settings(chosen, op);
+    let prompt = &state.op_settings_prompts["fill_surface_gaps"];
+    assert_eq!(prompt.target(), Some(id));
+    assert!(state.running_tasks().next().is_none(), "the entry ran");
 }
 
 /// The fill entry's dead state and its hover sentence on a node it cannot
@@ -4789,7 +4795,7 @@ fn assert_fill_entry_dead(state: &mut AppState, id: crate::scene::ReconId, why: 
         "the entry was hidden rather than greyed"
     );
     let response = click(&mut panel, &ctx, state, row_id(id, "fill_surface_gaps"));
-    assert_eq!(response.run_op, None, "the entry was live");
+    assert!(response.open_op_settings.is_none(), "the entry was live");
 }
 
 /// It is greyed, with the gate's sentence: on a node that holds no patch
@@ -4802,11 +4808,11 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
     let mut state = AppState::new();
     state.append_node(prunable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
-    assert_fill_entry_dead(&mut state, id, "holds no patch surfaces");
+    assert_fill_entry_dead(&mut state, id, "holds no patch surface;");
 
     let mut state = keypointless_shoot();
     let id = state.scene[0].id;
-    assert_fill_entry_dead(&mut state, id, "Convert to Embedded Patches");
+    assert_fill_entry_dead(&mut state, id, "convert it to embedded patches");
 
     let mut state = resectable_scene();
     let id = state.scene[0].id;
@@ -4833,7 +4839,7 @@ fn the_fill_surface_gaps_entry_is_greyed_without_patch_surfaces_and_while_busy()
 
 /// `Expand All Track Views...` is live on a node that carries inline
 /// keypoints and a patch frame per point, is drawn directly under `Fill
-/// Surface Gaps` and above `Prune Covered Observations...`, and reports the node
+/// Surface Gaps...` and above `Prune Covered Observations...`, and reports the node
 /// it was opened on rather than the selection, which opens the dialog of the
 /// run's settings on that node and starts nothing.
 #[test]

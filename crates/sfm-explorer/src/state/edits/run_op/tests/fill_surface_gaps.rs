@@ -31,7 +31,11 @@ mod gap_scene;
 use gap_scene::{gap_recon, photographs, DEPTH, SIZE};
 
 #[cfg(feature = "mcp")]
-pub(crate) use gap_scene::mixed_report;
+#[path = "../../../../../../sfmtool-ops/tests/support/gap_report.rs"]
+mod gap_report;
+
+#[cfg(feature = "mcp")]
+pub(crate) use gap_report::mixed_report;
 
 fn fill() -> ConfiguredOp {
     ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps)
@@ -322,19 +326,17 @@ fn a_reconstruction_that_lacks_what_a_fill_in_needs_is_refused_at_the_start() {
     for (recon, why) in [
         (
             flat(),
-            "This reconstruction holds no patch surfaces. Convert to Patch Surfaces, then run \
-             Refine All Normals \u{25b8} Masked Plane, which measures them.",
+            "The reconstruction holds no patch surface; convert it to patch surfaces and refine \
+             its normals with the masked-plane normal first.",
         ),
         (
             no_frames,
-            "This reconstruction's points carry no patch frame, so there is no patch to fill \
-             between.",
+            "The points carry no patch frame, so there is no patch to fill between.",
         ),
         (
             no_keypoints,
-            "This reconstruction's observations are .sift feature indexes with no inline \
-             keypoints, and a fill-in is written with a keypoint per observation. Convert to \
-             Embedded Patches first.",
+            "Filling surface gaps needs an embedded_patches reconstruction; this one's \
+             observations are .sift features, so convert it to embedded patches first.",
         ),
         (no_pose, "No image of this reconstruction carries a pose."),
     ] {

@@ -56,7 +56,9 @@ pub(super) fn node_context_menu(ui: &mut egui::Ui, node: &mut SceneNode, out: &m
     show_retriangulate_entry(ui, node, out);
     show_refit_entry(ui, node, out);
     show_refine_normals_entry(ui, node, out);
-    show_fill_surface_gaps_entry(ui, node, out);
+    // Directly under the submenu whose Masked Plane measures the patch surfaces
+    // it reads.
+    show_op_entry(ui, node, &sfmtool_ops::FillSurfaceGaps, out);
     show_op_entry(ui, node, &sfmtool_ops::ExpandAllTrackViews, out);
     // Directly under the entries that re-read the points and that add to them,
     // since a reviewer uses it after them.
@@ -466,40 +468,6 @@ fn show_refine_normals_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut Tree
         }
     });
     out.hit(row_id(id, "refine_all_normals"), menu.response);
-}
-
-/// What the entry that fills a node's surface gaps is called, in the menu and
-/// in the tests that aim at it.
-pub(crate) const FILL_SURFACE_GAPS: &str = "Fill Surface Gaps";
-
-/// `Fill Surface Gaps`: a measured patch added between each pair of the
-/// node's neighbouring patch surfaces that look like one surface and overlap
-/// little, at the run's default settings.
-///
-/// Directly under [`show_refine_normals_entry`], since it is a run over the
-/// bench's steps as that one is, and reads the patch surfaces that entry's
-/// *Masked Plane* measures. Greyed rather than hidden when it cannot run, on
-/// the gate the job and the wire ask
-/// (`state::edits::op_refusal`).
-fn show_fill_surface_gaps_entry(ui: &mut egui::Ui, node: &SceneNode, out: &mut TreeOutput) {
-    let fill = ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
-    let refusal = op_refusal(node, out.edit_refusal(node.id), &fill);
-    let entry = ui
-        .add_enabled(refusal.is_none(), egui::Button::new(FILL_SURFACE_GAPS))
-        .on_disabled_hover_text(refusal.unwrap_or_default())
-        .on_hover_text(
-            "Add a measured patch between each pair of neighbouring patch surfaces that look \
-             like one surface and overlap little, as one version. Each is measured from the \
-             photographs as a track made by hand in Track View is, and the Action Log says how \
-             many agree with both neighbours and names the ones that agree worst. Moves and \
-             removes nothing, and skips points at infinity. Reads every photograph the points \
-             observe. Runs on a worker thread and can be cancelled; Undo (Ctrl+Z) removes the \
-             added points.",
-        );
-    if out.hit(row_id(node.id, fill.id()), entry).clicked() {
-        out.response.run_op = Some((node.id, fill));
-        ui.close();
-    }
 }
 
 /// The entry of `op`, its title and three dots, which opens its settings

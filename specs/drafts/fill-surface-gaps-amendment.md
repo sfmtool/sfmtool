@@ -4,12 +4,11 @@
 [gui/edits/fill-surface-gaps.md](../gui/edits/fill-surface-gaps.md), SfM
 Explorer's *Fill Surface Gaps* edit, and
 [core/bench/fill-surface-gaps.md](../core/bench/fill-surface-gaps.md), the
-operation underneath. Built: the menu entry, the MCP tools
-`fill_surface_gaps` and `get_fill_surface_gaps_report`, and the run's report
-kept with the version it made for the session. This draft proposes what is
-not built: a list of the fill-ins in the viewer, a control for the run's
-settings, a place for the report after the session, and a run limited to some
-points. Decided: the list's order, `FillIn::worst_abs_z` descending as
+operation underneath. Built: the menu entry with its dialog of the run's
+settings, the MCP tools `fill_surface_gaps` and `get_fill_surface_gaps_report`,
+and the run's report kept with the version it made for the session. This draft
+proposes what is not built: a list of the fill-ins in the viewer, a place for
+the report after the session, and a run limited to some points. Decided: the list's order, `FillIn::worst_abs_z` descending as
 `FillSurfaceGapsReport::worst_first` gives it, and that a fill-in stays an ordinary
 point with no mark in the file. Not decided: everything under "Open" below.
 
@@ -56,14 +55,6 @@ track table computes its columns from the reconstruction alone
 ([core/analysis/track-table.md](../core/analysis/track-table.md)) and the
 agreement is in the session's report, not in the reconstruction.
 
-## The settings
-
-The menu entry runs at the core defaults, and only the wire states a setting.
-A dialog in front of the run would state the
-keypoint noise, `keypoint_sigma_px`, and perhaps the others. The one dialog that
-serves every op ([ops.md](../ops.md#the-surfaces)) could be it, with the entry
-renamed `Fill Surface Gaps...`.
-
 ## Open
 
 - **Whether the list is a panel of its own or a mode of the Track Table**
@@ -84,8 +75,6 @@ renamed `Fill Surface Gaps...`.
 - **Which runs' reports are reachable.** The read returns the latest run
   behind the cursor. After two runs, the first run's fill-ins are listed only
   once the second is undone.
-- **Whether the settings dialog is worth its cost**, and which settings it
-  shows.
 - **Whether the edit offers to run on the selected points' neighbourhood
   only**, which the core function does not take.
 

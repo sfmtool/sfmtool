@@ -161,7 +161,7 @@ fn fill_surface_gaps_is_refused_without_patch_surfaces() {
     );
     assert!(
         refusal.to_string().contains(
-            "Fill surface gaps of run_a refused: This reconstruction holds no patch surfaces."
+            "Fill surface gaps of run_a refused: The reconstruction holds no patch surface;"
         ),
         "{refusal}"
     );

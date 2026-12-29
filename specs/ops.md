@@ -948,9 +948,9 @@ taken. Every surface of the viewer goes through it:
   this path does not take, by its ports, then the op's own `check` on the value
   at the cursor, as a sentence. A refusal that says what the reconstruction holds or
   lacks names the node (`OpError::with_name`), and the one for want of patch frames
-  adds that Convert to Embedded Patches makes them. Three refusals of Fill Surface Gaps
-  have sentences of the viewer's own (`sentence_about`), which name the menu entries
-  that give the node what it lacks. The menu entry, the dialog, MCP and the start
+  adds that Convert to Embedded Patches makes them. Every other refusal is
+  the error's own text, the kernel's where the op passes one on, in words that hold on
+  every surface. The menu entry, the dialog, MCP and the start
   itself ask it. That the node has no SIFT index or no cluster patches is not among the
   reasons, since the run builds them, and the op decides what a run without one does.
   The menu and the dialogs ask it in every frame they are drawn, and a check can
@@ -1038,11 +1038,7 @@ taken. Every surface of the viewer goes through it:
   camera held in hand on the node before `Run` starts the op, as the family's
   dialog does and as MCP does before the tool of an op. An op with no settings has an
   entry named by its title, with no `...`, which runs it: Convert to Patch Surfaces,
-  Drop Patch Surfaces and Drop Colour Model. Fill Surface Gaps has settings and an
-  entry of the same sort, `Fill Surface Gaps`, which runs it at the defaults; whether a
-  dialog is worth its cost is open
-  ([drafts/fill-surface-gaps-amendment.md](drafts/fill-surface-gaps-amendment.md#the-settings)).
-  An op that
+  Drop Patch Surfaces and Drop Colour Model. An op that
   takes one image of the reconstruction, as Resect Image does, has its entry in the image
   menu, and choosing it runs the op on that image at the defaults, with no dialog.
 
@@ -1217,8 +1213,9 @@ on the merged value, with and without pending edits and with a point at infinity
 that the map leads each point to itself and names the fill-in as created; that a run
 which writes no fill-in changes nothing; the settings of the schema; the sentence over a
 report of several sites; and that the values hold every site. The scene is in
-[`tests/support/gap_scene.rs`](../crates/sfmtool-ops/tests/support/gap_scene.rs), which
-the viewer's tests of the op include.
+[`tests/support/gap_scene.rs`](../crates/sfmtool-ops/tests/support/gap_scene.rs) and that
+report in [`tests/support/gap_report.rs`](../crates/sfmtool-ops/tests/support/gap_report.rs),
+which the viewer's tests of the op include.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
 In `tests/run_contract.rs`, `a_finished_run_leaves_no_pending_edits` goes through the
