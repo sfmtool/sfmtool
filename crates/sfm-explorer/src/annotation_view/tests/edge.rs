@@ -565,22 +565,16 @@ fn a_label_being_typed_belongs_to_its_item() {
     assert!(driver.paints("eave") && !driver.paints("lintel"));
 }
 
-/// The label field takes the width a header field has, and shrinks to a
-/// narrower panel rather than running past its edge.
+/// The label field takes the width a measurement's header field has in a
+/// panel with room for it. `layout::an_edge_fits_every_width` covers the
+/// narrower panels.
 #[test]
-fn an_annotation_items_label_field_fits_a_narrow_panel() {
+fn an_annotation_items_label_field_is_as_wide_as_a_header_field() {
     let (mut state, id) = editable_edged_state();
     state.put_annotation_on_bench(edge(id, 1)).unwrap();
-    let field = |width: f32| {
-        let driver = Driver::new(&state, egui::vec2(width, 700.0));
-        driver.panel.annotation_label_rect().expect("the field")
-    };
-    let wide = field(SIZE.x);
-    assert!(
-        wide.right() > 180.0,
-        "{wide:?} fits a narrow panel as it is"
-    );
-    assert!(field(180.0).right() <= 180.0);
+    let driver = Driver::new(&state, SIZE);
+    let field = driver.panel.annotation_label_rect().expect("the field");
+    assert_eq!(field.width(), super::super::HEADER_FIELD_WIDTH);
 }
 
 /// *Discard* and *Rename* report the item, *Rename* with the label typed in

@@ -1229,7 +1229,7 @@ impl AppState {
 }
 
 /// The label of Annotation View's checkbox that commits each step on a
-/// measurement item with it, and of its Action Log rows.
+/// measurement or annotation item with it, and of its Action Log rows.
 pub(crate) const AUTO_COMMIT_LABEL: &str = "Auto-Commit";
 
 /// `text` with its first letter in lower case: a commit's sentence

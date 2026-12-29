@@ -25,7 +25,8 @@ double-click on its row puts it on the bench as an item and focuses it, the
 panel's **Edit** box shows that item with its readings taken live from it, and
 *Commit* writes it back into the file in one step. While the toolbar's
 **Auto-Commit** is ticked, as it is at launch, each step on a measurement or an
-edge is committed with it instead, in the same version (§ "Auto-Commit"). The edited mode's header
+edge is committed with it instead, in the same version (§ "Auto-Commit"). The
+edited mode's header
 sets the item's label and its stated distance, and each endpoint block sets
 its endpoint's image and pixel in fields or switches it to another photograph
 that shows the same place. Image Detail's context menu and the 3D view's point
@@ -762,7 +763,8 @@ and rows, read from the item, under:
   item it was typed for, and is dropped when another item is focused, also one
   with the same label on another node's bench.
 
-The panel has no control that changes a vertex. The vertices are changed by the step tools over MCP
+The panel has no control that changes a vertex. The vertices are changed by the
+step tools over MCP
 ([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
 there is on the panel's next frame.
 
@@ -1254,7 +1256,8 @@ since the commit would write nothing.
 
 **A refused commit leaves the step on the bench.** Busy and view-only nodes
 refuse the step itself, and core's refusals do not follow an allowed step on
-a measurement item put on from a stored row or started in the viewer: the label step
+a measurement item put on from a stored row or started in the viewer: the label
+step
 refuses an empty label, the endpoint steps and the start refuse an image past
 the image set and a pixel outside the image, and a row read from a file holds
 neither, since the format refuses both. What is left is a camera model
@@ -1679,7 +1682,8 @@ at-infinity case is covered by the Rust tests.
   opened, which the panel keeps once; a right-click selects nothing.
 - **An edge in the panel** (`annotation_view/tests/edge.rs`): a stored edge's
   title, label, count line and vertex rows, with no toolbar; an item's
-  toolbar, origin line and own label in its field, its rows following a step on the item
+  toolbar, origin line and own label in its field, its rows following a step on
+  the item
   while the stored edge's stay, and its label on the bench changed by a rename;
   the Auto-Commit box ticked with no *Commit*, a click on it asking for each
   change, its hover texts, and *Commit* shown with it cleared; an item of one
@@ -1688,7 +1692,7 @@ at-infinity case is covered by the Rust tests.
   under an open camera model proposal and for a stored edge cut to one vertex;
   the label field's Enter, loss of focus, Escape and unchanged text, its greying
   by a task and on a view-only bench, its text kept while the line goes away and
-  dropped when another item is focused, and its width in a narrow panel;
+  dropped when another item is focused, and its width;
   *Commit*, *Discard* and *Rename* naming the item, and *Discard* and *Rename*
   greyed while a task holds the node; a vertex row's click,
   Ctrl-click, double-click, Ctrl double-click, right-click and hover; a vertex

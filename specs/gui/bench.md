@@ -1835,7 +1835,8 @@ a measurement's do; the tool does not. No view moves, since none draws an edge.
 **Annotation View shows the focused annotation item**
 ([`annotation-view.md`](annotation-view.md) § "The edge"): its toolbar with
 *Auto-Commit*, *Commit*, *Discard* and *Rename*, where it came from, its own
-label in a field, and a read-only row per vertex. Ticking the panel's *Edit* box with a stored edge
+label in a field, and a read-only row per vertex. Ticking the panel's *Edit*
+box with a stored edge
 selected puts the edge on the bench, and clearing it unfocuses the item.
 
 **Following the origin.** The origin names a row at the version the item was
@@ -1891,7 +1892,8 @@ was the deleted row stays on the bench with none.
 **The editing steps** (`AppState::step_bench_annotation`) are core's steps on
 an editable edge
 ([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
-each made as one version, as a measurement item's step is. The caller names the item and one `AnnotationStep`:
+each made as one version, as a measurement item's step is. The caller names the
+item and one `AnnotationStep`:
 
 | Step | Core's function | The version's label |
 |---|---|---|
@@ -1905,7 +1907,8 @@ each made as one version, as a measurement item's step is. The caller names the 
 | `SetLabel` | `set_annotation_label` | `Set the label of edge #1 to "rim"` |
 
 The label field in Annotation View's header makes the `SetLabel` step. The item
-keeps its bench label and its place on the bench, so it stays focused, and an undo takes the step back and a redo makes it again as
+keeps its bench label and its place on the bench, so it stays focused, and an
+undo takes the step back and a redo makes it again as
 for any bench step. A step that leaves the item as the file would store it
 (the label it has, the flags it has, a pixel that is the same `float32`)
 pushes no version and writes the no-effect row (`Set the label of edge #1 to

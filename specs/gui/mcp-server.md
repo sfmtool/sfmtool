@@ -2128,7 +2128,8 @@ both, `Reversed edge #0 and committed edge #0 in seoul_bull`, or `… and added
 edge #2 in seoul_bull` for the step that adds a new edge's second vertex, so
 one `undo` takes back both. While it is clear a step is a bench version with one
 `Bench` row, the node is not marked dirty, and the stored row changes only when
-`commit_bench_annotation` is called. A step that leaves the item as the file would store it
+`commit_bench_annotation` is called. A step that leaves the item as the file
+would store it
 pushes no version and answers `changed: false`, its `report` the row with
 *no effect* and why.
 
@@ -7017,7 +7018,8 @@ focused measurement or annotation item at once where it holds what its row does
 not and its commit is not refused, writing that commit's own `Edit` row.
 `committed` names the row written, in the shape of the item's kind
 (`measurement_kind` and `measurement_index`, or `annotation_kind` and
-`annotation_index`, with `replaced`), or is `null` where nothing was committed. The setting lives for
+`annotation_index`, with `replaced`), or is `null` where nothing was committed.
+The setting lives for
 the session.
 
 **A `sift_files` node's bench is view-only.** `create_bench_track` puts a

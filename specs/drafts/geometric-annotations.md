@@ -2766,7 +2766,8 @@ changed them. The
 bench part (pull request 1981) committed an edge item only by
 `commit_bench_annotation`, and its `create_bench_edge` did not read the
 setting. The third part of step 4, the tools for the other steps (pull
-request 1985), was built on the same choice. With the one setting those step tools follow it
+request 1985), was built on the same choice. With the one setting those step
+tools follow it
 as the `set_bench_measurement_*` tools do. Proposed: each reply carries
 `auto_commit`, `committed` and, where the commit was refused,
 `commit_refused`. The box is ticked at launch, so a caller that wants to
