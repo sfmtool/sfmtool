@@ -716,7 +716,6 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
             true,
         ),
         ("Refit all points", Slow, true),
-        ("Fill surface gaps", Slow, true),
         ("Switch camera model", Slow, true),
         ("Add image to tracks", Slow, true),
         ("Add images", Slow, true),
@@ -756,7 +755,7 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
 }
 
 /// What a task of each registered op is, from the op's declaration, written out:
-/// for the nine ops that had an [`Operation`] constant, what the constant said. A
+/// for the ten ops that had an [`Operation`] constant, what the constant said. A
 /// new op fails here until its row is added, here and in the spec's table.
 #[test]
 fn a_task_of_an_op_is_what_its_constant_said() {
@@ -806,6 +805,7 @@ fn a_task_of_an_op_is_what_its_constant_said() {
             Slow,
         ),
         ("drop_colour_model", "Drop colour model", Kind::Edit, Slow),
+        ("fill_surface_gaps", "Fill surface gaps", Kind::Edit, Slow),
     ]
     .map(|(id, name, kind, queue)| {
         let description = TaskDescription {
@@ -1261,8 +1261,9 @@ fn real_task(operation: TaskDescription) -> RealTask {
         // every image.
         "Fill surface gaps" => {
             let (state, id) = crate::state::edits::gap_state();
-            let job = state
-                .fill_surface_gaps_job(id, &sfmtool_core::bench::FillSurfaceGapsOptions::default())
+            let op = crate::state::edits::ConfiguredOp::at_defaults(&sfmtool_ops::FillSurfaceGaps);
+            let (_, job) = state
+                .op_job(id, &op)
                 .expect("the fixture holds measured patch surfaces");
             RealTask {
                 state,

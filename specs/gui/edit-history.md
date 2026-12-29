@@ -274,7 +274,7 @@ menu** instead, and act on the row right-clicked rather than on the selection:
 `Retriangulate All Points ▸` ([edits/retriangulate-point.md](edits/retriangulate-point.md)),
 `Refit All Points` ([edits/refit-all-points.md](edits/refit-all-points.md)), `Refine All
 Normals ▸` ([edits/refine-all-normals.md](edits/refine-all-normals.md)),
-`Fill Surface Gaps`
+`Fill Surface Gaps...`
 ([edits/fill-surface-gaps.md](edits/fill-surface-gaps.md)), `Expand All
 Track Views...`
 ([edits/expand-all-track-views.md](edits/expand-all-track-views.md)), `Prune Covered

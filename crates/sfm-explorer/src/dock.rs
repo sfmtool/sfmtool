@@ -1675,12 +1675,6 @@ impl TabContext<'_> {
         if let Some(id) = response.refine_all_normals_with_settings {
             self.state.open_refine_all_normals(id);
         }
-        if let Some(id) = response.fill_surface_gaps {
-            let _ = self.state.start_fill_surface_gaps(
-                id,
-                &sfmtool_core::bench::FillSurfaceGapsOptions::default(),
-            );
-        }
         if let Some((id, op)) = response.open_op_settings {
             self.state.open_op_settings(id, op);
         }

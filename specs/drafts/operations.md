@@ -35,7 +35,8 @@ the general shape of what a run returns on each output port, `Replaced<T>` and
 op's own declaration, with one description of a task made from it or from a
 `background::Operation` constant not converted yet; and
 Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model, three edits
-with no settings, from `sfmtool.ops.run`, the viewer and MCP by the same code; and
+with no settings, and Fill Surface Gaps, which has some, from `sfmtool.ops.run`, the
+viewer and MCP by the same code; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
 run reads files through, the point map and "unchanged" in the output, one
@@ -1534,7 +1535,7 @@ that name is left.
 
 ### The struct's fields
 
-Built for the nine constants whose tasks run a registered op: their facts are in the
+Built for the ten constants whose tasks run a registered op: their facts are in the
 op's declaration, by the rules below, and the constants are gone. The rest of the
 constants stay until their tasks are ops ([Every constant as an
 op](#every-constant-as-an-op)). Either gives the `TaskDescription` that the queues,
@@ -1571,7 +1572,7 @@ the panel, the lock and the cancel work from
   - Values alone do not choose between `Query` and `Display`. Find Points is
     `Query("find_points")`, named after the tool whose read it serves; the
     op declares that. No declaration of it is built, since the rule gives the kind
-    and the lock of each of the nine ops, and an op with no output has no description
+    and the lock of each of the ten ops, and an op with no output has no description
     until then.
   - Create Track at Pixel and Find Nearby Tracks are `Bench`, but both put
     new tracks on the bench and commit them into the reconstruction. Find
@@ -1601,24 +1602,24 @@ the panel, the lock and the cancel work from
 
 The per-task `Job` closure goes with it. Today each starter builds a `Job`
 (`Box<dyn FnOnce(&Progress) -> Finished + Send>`) that captures its inputs,
-and the job returns one of seventeen `Finished` variants. The common one is
+and the job returns one of sixteen `Finished` variants. The common one is
 `Finished::Produced { value, map, version_label, text }`: the next value, its
 `PointMap`, the version's label and the Action Log sentence. The others
 carry a bench track (`BenchTrack`), the files an open read (`Opened`), a
-report beside the value (`BundleAdjusted`, `FilledSurfaceGaps`,
+report beside the value (`BundleAdjusted`, `Retriangulated`,
 `SwitchedCamera`), and the like. Under the runner these are the run's
 output objects, each handled by its port role, the index map, and its values
-with the narrative built from them ([Values](#values)), so the fifteen
-`*_job` methods of the whole-reconstruction edits (the two calibrations
+with the narrative built from them ([Values](#values)), so the nine
+`*_job` methods left of the whole-reconstruction edits (the two calibrations
 share one), and the job builders of the other tasks, are removed.
 
 ### Every constant as an op
 
-There have been 36 `Operation` constants, listed in `Operation::ALL`. Nine are gone, since
+There have been 36 `Operation` constants, listed in `Operation::ALL`. Ten are gone, since
 their tasks run a registered op: Refine All Normals, Expand All Track Views, Prune
 Covered Observations, Resect Image, Grown Plane Normal, Masked Plane Normal, Convert
-to Patch Surfaces, Drop Patch Surfaces and Drop Colour Model. The
-other 27 are left. The table lists all 36:
+to Patch Surfaces, Drop Patch Surfaces, Drop Colour Model and Fill Surface Gaps. The
+other 26 are left. The table lists all 36:
 
 | Constants | As ops |
 |-----------|--------|
@@ -2285,7 +2286,22 @@ One op at a time, each step leaving every surface working:
    own, since `OpTransform` would change what the options print and what they do where
    there is nothing to drop or a photograph is missing.
 
-   Left of this step: the other 27 constants, converted one at a time, each with
+   The fourth is Fill Surface Gaps. Its report lists the sites, each between two
+   points, so the list is keyed to no element: it is a plain list marked `advanced`, of
+   which a reply gives the count ([ops.md](../ops.md#the-surfaces)). Its
+   `sfm xform` option keeps a transform of its own, for the settings and the file it
+   takes beside the op's.
+
+   Clear Inconsistent Colour stays a constant, since its report needs what the op layer
+   does not have. It has values per image (`images`), which are a `PerElement`, and
+   values keyed to the points and observations of the input (`points`, `observations`,
+   `reference_changes`), which holds elements that the run removed, and an op's values
+   are keyed to the reconstruction it returns ([Values](#values)). What becomes of
+   values about removed elements is an [open question](#open-questions). Until it is an
+   op, a run of it that changes nothing pushes no version and leaves the pending edits
+   of its node pending.
+
+   Left of this step: the other 26 constants, converted one at a time, each with
    its job builder and the `Finished` variant that only it uses; the declaration of a
    kind for an op with values alone; a run whose output is kept as a preview; and
    internal ops. The adapter and `background::Operation` are removed with the last

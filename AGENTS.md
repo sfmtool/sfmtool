@@ -229,13 +229,13 @@ empty-handed". Name the thing and say what it does.
     values, the type-erased `DynOp` a surface calls, and the registry of ops
     and op families; so far the two bench normal steps, Refine All
     Normals, Expand All Track Views, Prune Covered Observations, Resect
-    Image, Convert to Patch Surfaces, Drop Patch Surfaces and Drop Colour
-    Model. Above
+    Image, Convert to Patch Surfaces, Drop Patch Surfaces, Drop Colour
+    Model and Fill Surface Gaps. Above
     core. All but the normal steps run from Python through code that names no
     op, `sfmtool.ops.run`, which gives the op the workspace's cache, and the
     first three of those from `sfm xform` through
-    `OpTransform` (the last three have `sfm xform` options with transforms of
-    their own). In the viewer and MCP the seven run through
+    `OpTransform` (the last four have `sfm xform` options with transforms of
+    their own). In the viewer and MCP the eight run through
     `start_op`, which names no op either, and the normal steps through code of
     their own. Each op that `sfmtool.ops.run` runs is also a function of
     `sfmtool.ops` named by its id, made from the registry when the extension

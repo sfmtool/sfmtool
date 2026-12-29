@@ -483,6 +483,9 @@ without it the expansion does not compile.
 and a variant `rename` and `label`. `with` names a function from a reference
 to the field to a type that implements `ValueField`, for a field whose Rust
 type implements none: core writes a `nalgebra` vector as `[x, y, z]` with it.
+An `advanced` list is one that can be long, such as the sites of a run of Fill Surface
+Gaps: a surface gives its count and reads the entries on request, as it does a value per
+point ([ops.md](ops.md#the-surfaces)).
 A `skip` field is not a value, for what a report carries that no surface
 shows, such as a per-cell state or a raster. Beside unit variants and
 variants with named fields, a values enum takes a variant with one unnamed
