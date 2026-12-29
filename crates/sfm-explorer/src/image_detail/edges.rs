@@ -373,7 +373,7 @@ impl EdgeLayer {
             });
         }
         let toward = press.to - at.to_panel(held.pixel);
-        (toward.length() > MARK_RADIUS).then(|| DrawnVertex {
+        (toward.length() > MARK_RADIUS).then_some(DrawnVertex {
             tangent: [toward.x, toward.y],
             ..held
         })
