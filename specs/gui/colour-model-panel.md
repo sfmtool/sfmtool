@@ -10,7 +10,8 @@ panel of SfM Explorer shows the images' numbers as a table and as histograms, th
 cameras' curves as plots and the points' numbers as a histogram, so that a person
 can see which images are far from the rest, how well each image's numbers are
 known, what each camera does to its colours, and which points change most between
-views.
+views. When asked, it also reads the photographs and shows how far each view of
+each point is from what the model predicts for it.
 
 ## What the panel follows
 
@@ -22,7 +23,9 @@ applies in `TabContext::apply_colour_model_response`), with the *Cameras*
 section in
 [colour_model_panel/cameras.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras.rs),
 the *Points* section in
-[colour_model_panel/points.rs](../../crates/sfm-explorer/src/colour_model_panel/points.rs)
+[colour_model_panel/points.rs](../../crates/sfm-explorer/src/colour_model_panel/points.rs),
+the *Residuals* section in
+[colour_model_panel/residuals.rs](../../crates/sfm-explorer/src/colour_model_panel/residuals.rs)
 and the numbers in
 [colour_model_panel/figures.rs](../../crates/sfm-explorer/src/colour_model_panel/figures.rs),
 which the MCP tools `get_colour_model` and `get_colour_records` read too.
@@ -34,16 +37,15 @@ the cursor, and with none loaded reads `No reconstruction loaded`. Its home is
 the group of Track View, Measurement View and Camera Intrinsics, behind them
 ([panel-layout.md](panel-layout.md#home-positions)).
 
-Everything it shows is stored in the reconstruction
+The images' records, the cameras' curves and the sizes of the points'
+view-direction terms are stored in the reconstruction
 ([core/reconstruction/colour-model.md](../core/reconstruction/colour-model.md)),
-so it opens no file. The figures are computed once for a version and kept until
-the panel shows another (`(ReconId, document_serial)`).
-
-It shows the images' records, the cameras' curves and the sizes of the points'
-view-direction terms. It does not show how far each view is from what the model
-predicts; a section for that is proposed in
-[drafts/colour-model-view.md](../drafts/colour-model-view.md), and nothing in
-the panel stands in for it.
+so showing them opens no file. Their figures are computed once for a version and
+kept until the panel shows another (`(ReconId, document_serial)`). How far each
+view is from what the model predicts is not stored: the
+[*Residuals*](#residuals) section shows it once a person has asked for it to be
+computed. A Track Table column of it is proposed in
+[drafts/colour-model-view.md](../drafts/colour-model-view.md).
 
 ## The Scene tree's row
 
@@ -78,9 +80,9 @@ One row per image. The headings stay at the top of the panel while the rows
 scroll under them, and only the rows on screen are laid out.
 
 In a panel narrower than the table, only the table scrolls sideways: the
-header, the *Connected set* dropdown, the histograms and the *Cameras* and
-*Points* sections stay where they are, and the sideways scroll bar is at the
-bottom of the panel.
+header, the *Connected set* dropdown, the histograms and the *Cameras*, *Points*
+and *Residuals* sections stay where they are, and the sideways scroll bar is at
+the bottom of the panel.
 *Img* and *Name* are pinned at the panel's left edge, as the Track Table's Point
 column is
 ([track-table.md](track-table.md#what-it-shows)), and the other columns pass under
@@ -250,6 +252,94 @@ With no term there is no histogram, note or control. The section has no list of
 points: the Track Table lists, filters and selects them, and dims the rest in
 the 3D view.
 
+## Residuals
+
+A section under *Points* that can be collapsed and starts open, with its button
+on the line of its heading:
+
+```
+▾ Residuals   [Compute Residuals]
+23102 of 23432 views with a residual
+Level, stops        Chroma, stops
+[histogram]         [histogram]
+ | ||  |             ||  |  |
+Point #812: 5 of its 5 views have a residual
+```
+
+(The numbers are illustrations.) A view's **colour residual** is what its
+photograph shows of the point's patch less what the colour model predicts for it
+from the point's views, in stops. Its **level** is the mean over the three
+channels, positive where the photograph is brighter, and its **chroma** how far
+the channels depart from that mean, never negative
+([core/reconstruction/colour-residual.md](../core/reconstruction/colour-residual.md)).
+
+### Computing them
+
+**The button** starts `Compute colour residuals`, which reads the residual of
+every view of every point of the version at the cursor
+([background-tasks.md](background-tasks.md#two-queues)). It decodes every
+calibrated photograph and renders every view, so it is a cancellable task on the
+slow queue and never starts by itself. It pushes no version and locks no node,
+so it also runs while an edit of the node does. It is not refused by an answer
+already there: a photograph on disk can have changed, and the button computes
+the residuals again. A version with an overlay is materialised first, on the
+worker, and the residuals keep the version's own point indexes.
+
+**The answer** is kept in the colour residual cache, `AppState::colour_residuals`
+([colour_residuals.rs](../../crates/sfm-explorer/src/colour_residuals.rs)),
+under `(ReconId, document_serial)`, and is not written to the file. What bounds
+its memory is that a node has one answer, that of the run that landed last, as
+it has one track table: about 80 bytes a view, 48 for the view and 16 in each of
+two histograms, which is 1.9 MB for the 23,432 views of `dino_dog_toy` and
+160 MB for 2 million. An edit does not drop it, and closing the node does.
+
+What the section shows under its heading:
+
+| State | Shown |
+|---|---|
+| Nothing computed for the reconstruction | `Not computed` |
+| A run for this version under way | `Computing · 34% · image 12/85`, or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
+| Computed for this version | the counts, the histograms and the ticks |
+| Computed for another version | `Computed for v4; the reconstruction is at v5` |
+| Residuals cannot be computed: the reconstruction stores no keypoints | the reason, with the button greyed |
+
+So after an edit the section names the version its answer is of, and an undo to
+that version shows it again. A bench step keeps the document serial and so
+keeps the answer. A run that lands after the version has moved is kept for the
+version it read, unlike a *Find points*, since it has read every photograph and
+is right for that version. A second request for a version whose run is under way
+starts none.
+
+With no image calibrated there is no section, as there is no other.
+
+### What is drawn
+
+- **The first line** counts the views that have a residual. Its hover text
+  counts those that have none by reason: the image is not calibrated, its
+  photograph cannot be read, the point has no patch, fewer than two of the
+  point's views are of calibrated images, or no texel could be compared. They
+  are in no histogram.
+- **The histograms** are of the level and of the chroma in stops over every view
+  with a residual, drawn as [those of the images](#the-histograms) are, with the
+  same bins, end bins and marks. They stand side by side where each has at least
+  96 px. The chroma's bound two standard deviations below the mean is drawn only
+  where it is not below zero, since no chroma is. The marked bins are those of
+  the selected point's view in the selected image and in the hovered image.
+- **The ticks**, a row under each histogram, are the selected point's views at
+  their values. A value in an end bin has its tick in the middle of that bin.
+  The tick of the selected image is thicker and in the strong text colour, and
+  that of the hovered image is thicker. Each tick takes the pointer over a range
+  of its own, up to 6 px either side of it, and at least 3 px wide where the row
+  has room, so ticks at one place are each reached.
+- **The last line** says how many of the selected point's views have a
+  residual. Its hover text says that **with few views a residual is smaller than
+  the same error gives with many**, since each view is one of those it is
+  compared with
+  ([colour-residual.md](../core/reconstruction/colour-residual.md#the-stated-uncertainty)).
+  A bin's tooltip has the number of views beside each view it lists, and a
+  tick's has it with the level and the chroma and the uncertainty stated for
+  each.
+
 ## Gestures
 
 By the [interaction rules](interaction-rules.md):
@@ -274,6 +364,18 @@ By the [interaction rules](interaction-rules.md):
   clicks step through the bin in order of size.
 - **Hover such a bin**: G6. It sets the hovered point to the one a click would
   select, and clears the hovered image.
+- **Click a bin of the residuals**: G1 for a view of a point, through
+  `AppState::click_view`. It selects the point and the image of the bin's first
+  view by value, so Track View shows that view's row, and further clicks step
+  through the bin. A Ctrl-click on a view already selected clears the point and
+  keeps the image.
+- **Hover such a bin**: G6. It sets the hovered point to that of the view a
+  click would select, and clears the hovered image.
+- **Click a tick**: G1 for an image, that of the view, through
+  `AppState::click_image`. The point stays selected.
+- **Double-click a tick**: G2, camera view through the image.
+- **Hover a tick**: G6. It sets the hovered image, and clears the hovered point.
+- **Compute Residuals** and its run's **Cancel** are controls (G10).
 - **A heading and the dropdown** are controls (G10), and so is **List in Track
   Table**. It sets the Track Table's query to the bin last clicked, or to every
   point with a term while no bin has been clicked, sorted by *Dir. term* with
@@ -301,11 +403,16 @@ model stores them, which are their coefficients and covered ranges, the counts
 of the *Points* section, and the histograms, `edges` and `counts` as the panel
 bins them, of the images for every connected set and of the terms' sizes;
 `get_point` gives a point's own term; `get_colour_records` lists the table's rows
-([mcp-server.md](mcp-server.md#get_colour_model--get_colour_records)). Each row,
-heading, bin and camera title is a widget with a name, `Image #3
+([mcp-server.md](mcp-server.md#get_colour_model--get_colour_records)).
+`get_colour_residuals` gives a page of the views with their residuals, and the
+two histograms, from the cache the section draws from, and starts the run where
+it holds none for the version
+([mcp-server.md](mcp-server.md#get_colour_residuals)). Each row,
+heading, bin, tick and camera title is a widget with a name, `Image #3
 images/IMG_0003.jpg`, `Sort by Exposure`, `exposure offset 0.2 to 0.4 stops: 3
 images`, `Camera #0 · SFMTOOL_FISHEYE`, `view-direction term size 0.5 to 1.0
-stops: 12 points`, `List in Track Table`, so `get_widgets` lists it and `click`
+stops: 12 points`, `List in Track Table`, `residual level 0 to 0.2 stops: 31
+views`, `residual level of images/IMG_0003.jpg: +0.120 stops`, so `get_widgets` lists it and `click`
 presses it.
 
 ## Testing
@@ -333,7 +440,19 @@ the counts, with a term fitted at zero, a deleted point, a point at infinity and
 no term at all; the bins; the section's text; a bin's clicks in order of size and
 the hover before each; the marks; and what *List in Track Table* asks for with
 no bin clicked, after a click on each of two bins, and on another
-reconstruction. The curves' samples and the names' heights are tested in
+reconstruction. Of the residuals, in
+[colour_model_panel/tests/residuals.rs](../../crates/sfm-explorer/src/colour_model_panel/tests/residuals.rs):
+each state of the section and none with no image calibrated; the button, also
+over an answer and greyed; a run's text and its *Cancel*; the counts and both
+histograms; a bin's clicks in order of value, also over two views of one image,
+and the hover before each; and a tick's place, hover, click and double-click.
+The cache, in
+[colour_residuals/tests.rs](../../crates/sfm-explorer/src/colour_residuals/tests.rs):
+the bins of a case worked out by hand and the end bins; the run over the
+calibrated demo scene against core's function, before and after a point is
+deleted; the hit or miss on an edit, an undo, a redo, a second reconstruction
+and a close; a run that lands after an edit; a second request; a cancelled run;
+and the refusals. The curves' samples and the names' heights are tested in
 [cameras/tests.rs](../../crates/sfm-explorer/src/colour_model_panel/cameras/tests.rs).
 The histogram's
 own tests, the end bins and the two marks among them, are in

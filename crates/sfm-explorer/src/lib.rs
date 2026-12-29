@@ -39,6 +39,7 @@ mod close_prompt;
 mod cluster_patches;
 mod colormap;
 mod colour_model_panel;
+mod colour_residuals;
 mod context_menu;
 mod demo_data;
 mod display_thumbnails;

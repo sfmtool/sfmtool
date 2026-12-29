@@ -12,6 +12,7 @@ use sfmtool_core::SfmrReconstruction;
 
 use super::figures::{connected_sets, image_figures};
 use super::*;
+use crate::colour_residuals::{ColourResiduals, RunUnderWay};
 use crate::scene::ImageRef;
 use crate::state::edits::colour_model_tests::{
     calibrated_demo, colour_state_of, with_direction_terms, with_images_not_calibrated,
@@ -21,6 +22,7 @@ use crate::test_support::{
 };
 
 mod points;
+mod residuals;
 
 // -- Fixtures ----------------------------------------------------------------
 
@@ -149,6 +151,10 @@ struct Fixture {
     highlight: Highlight,
     points: Highlight,
     camera: Option<usize>,
+    /// The parts of the [`ResidualsState`] shown.
+    refusal: Option<String>,
+    latest: Option<(VersionSerial, ColourResiduals)>,
+    run: Option<RunUnderWay>,
     menu: Option<ImageMenu>,
     time: f64,
 }
@@ -167,6 +173,9 @@ impl Fixture {
             highlight: Highlight::default(),
             points: Highlight::default(),
             camera: None,
+            refusal: None,
+            latest: None,
+            run: None,
             menu: None,
             time: 0.0,
         };
@@ -193,9 +202,14 @@ impl Fixture {
         let mut output = self.ctx.run_ui(input, |ui| {
             let menu = || self.menu.clone();
             let (node, images, points) = (&self.node, self.highlight, self.points);
+            let residuals = ResidualsState {
+                refusal: self.refusal.clone(),
+                latest: (self.latest.as_ref()).map(|(of, residuals)| (*of, residuals)),
+                run: self.run.clone(),
+            };
             let shown = self
                 .panel
-                .show(ui, node, images, points, self.camera, &menu);
+                .show(ui, node, images, points, self.camera, &residuals, &menu);
             response = Some(shown);
         });
         output.textures_delta.clear();
@@ -263,10 +277,44 @@ impl Fixture {
         last
     }
 
+    /// What is painted once the pointer has rested at `at` for long enough for
+    /// a tooltip.
+    fn hovered(&mut self, at: egui::Pos2) -> Vec<String> {
+        self.frame(vec![egui::Event::PointerMoved(at)]);
+        self.time += 5.0;
+        self.frame(Vec::new());
+        self.texts()
+    }
+
     fn click_heading(&mut self, title: &str) {
         let at = self.text_at(title);
         self.click(at, egui::Modifiers::default(), 1);
     }
+}
+
+/// The accessible names of the widgets drawn, with their rectangles.
+fn named_widgets(fixture: &mut Fixture) -> Vec<(String, egui::accesskit::Rect)> {
+    fixture.ctx.enable_accesskit();
+    let (output, _) = fixture.output(Vec::new());
+    let update = output.platform_output.accesskit_update.as_ref();
+    let nodes = &update.expect("AccessKit is on").nodes;
+    (nodes.iter())
+        .filter_map(|(_, node)| Some((node.label()?.to_string(), node.bounds()?)))
+        .collect()
+}
+
+fn widget_names(fixture: &mut Fixture) -> Vec<String> {
+    let widgets = named_widgets(fixture).into_iter();
+    widgets.map(|(name, _)| name).collect()
+}
+
+/// The middle of the widget whose name begins with `named`.
+fn widget_at(fixture: &mut Fixture, named: &str) -> egui::Pos2 {
+    let widgets = named_widgets(fixture);
+    let (_, b) = (widgets.iter())
+        .find(|(name, _)| name.starts_with(named))
+        .unwrap_or_else(|| panic!("no widget {named}: {widgets:?}"));
+    pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0)
 }
 
 // -- The figures -------------------------------------------------------------

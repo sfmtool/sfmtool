@@ -46,19 +46,6 @@ fn fixture() -> Fixture {
     Fixture::sized(node(termed()), vec2(700.0, 900.0))
 }
 
-/// The middle of the bin of the terms' sizes whose name begins with `named`.
-fn bin_at(fixture: &mut Fixture, named: &str) -> egui::Pos2 {
-    fixture.ctx.enable_accesskit();
-    let (output, _) = fixture.output(Vec::new());
-    let update = output.platform_output.accesskit_update.as_ref();
-    let nodes = &update.expect("AccessKit is on").nodes;
-    let node = (nodes.iter())
-        .find(|(_, node)| node.label().is_some_and(|label| label.starts_with(named)))
-        .unwrap_or_else(|| panic!("no bin {named}"));
-    let b = node.1.bounds().expect("a bin has a rectangle");
-    pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0)
-}
-
 const LOW_BIN: &str = "view-direction term size 0 to 0.5 stops: 4 points";
 const HIGH_BIN: &str = "view-direction term size 1.0 to 1.5 stops: 1 point";
 
@@ -156,7 +143,7 @@ fn the_section_states_the_counts() {
 #[test]
 fn a_bins_clicks_step_through_its_points_in_order_of_size() {
     let mut fixture = fixture();
-    let at = bin_at(&mut fixture, LOW_BIN);
+    let at = widget_at(&mut fixture, LOW_BIN);
     for expected in [2, 3, 7, 5, 2] {
         fixture.frame(vec![egui::Event::PointerMoved(at)]);
         let hovered = fixture.frame(Vec::new()).1;
@@ -173,7 +160,7 @@ fn a_bins_clicks_step_through_its_points_in_order_of_size() {
     assert_eq!(plain_click(&mut fixture, at).select_point, Some(2));
 
     let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
-    let high = bin_at(&mut fixture, HIGH_BIN);
+    let high = widget_at(&mut fixture, HIGH_BIN);
     let toggled = fixture.click(high, ctrl, 1);
     let selected = (toggled.select_point, toggled.click);
     assert_eq!(selected, (Some(9), Click::Toggle));
@@ -220,7 +207,7 @@ fn the_list_is_of_the_bin_last_clicked() {
     assert_eq!(fixture.panel.take_term_list(), None, "taken once");
 
     for (bin, bounds) in [(LOW_BIN, [0.0, 0.5]), (HIGH_BIN, [1.0, 1.5])] {
-        let at = bin_at(&mut fixture, bin);
+        let at = widget_at(&mut fixture, bin);
         let clicked = plain_click(&mut fixture, at);
         assert_eq!(fixture.panel.take_term_list(), None);
         fixture.points.selected = clicked.select_point;

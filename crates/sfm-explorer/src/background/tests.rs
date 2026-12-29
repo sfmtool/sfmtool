@@ -732,6 +732,7 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
         ("Create track at pixel", SlowToBuildIndexFiles, true),
         ("Find nearby tracks", SlowToBuildIndexFiles, true),
         ("Find points", Fast, false),
+        ("Compute colour residuals", Slow, false),
         ("Live evaluation", Fast, false),
         ("Camera model proposal", Fast, false),
         ("Track Table columns", Fast, false),
@@ -1447,6 +1448,20 @@ fn real_task(operation: TaskDescription) -> RealTask {
                     None,
                 )
                 .expect("the fixture is a posed embedded_patches node");
+            RealTask {
+                state,
+                id,
+                job: Some(job),
+                _workspace: None,
+            }
+        }
+        // Every view of the demo scene, whose photographs are in the cache.
+        "Compute colour residuals" => {
+            use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
+            let (state, id) = colour_state_of(calibrated_demo().clone());
+            let job = state
+                .colour_residuals_job(id)
+                .expect("the scene is calibrated");
             RealTask {
                 state,
                 id,
