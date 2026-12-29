@@ -1018,7 +1018,7 @@ The rows that pass the query, in its order, are the **row list**: a `Vec<u32>`
 of point indexes the panel keeps between frames. It is computed with
 `query_points` over the cached table only when what it was computed from
 changes: the node, its document serial, the set of columns the cache holds,
-the parsed bounds it applies, the image the selected-image box keeps and the
+which filling of the colour residuals' column it holds, the parsed bounds it applies, the image the selected-image box keeps and the
 sort. Each frame compares those inputs with the last ones, which costs nothing
 beside a query over a million rows, so a frame with an unchanged query does not
 compute the rows again. A hover, a selection, a scroll or a repaint does not
