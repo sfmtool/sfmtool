@@ -45,6 +45,18 @@ struct VertexShown {
     right: bool,
 }
 
+/// Which edge the vertex rows are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowsOf {
+    /// A stored edge, whose rows select their image alone.
+    Stored,
+    /// The focused edge item, whose rows select their vertex.
+    Item {
+        /// The selected vertex.
+        selected: Option<usize>,
+    },
+}
+
 impl VertexShown {
     /// The row's three lines.
     fn lines(&self, recon: &SfmrReconstruction, index: usize) -> [String; ROW_LINES] {
@@ -62,14 +74,19 @@ impl VertexShown {
 
     /// The row's hover text: what the row shortens or rounds, in full, and
     /// what its gestures do where it has any.
-    fn hover(&self, recon: &SfmrReconstruction, index: usize, held: bool) -> String {
+    fn hover(&self, recon: &SfmrReconstruction, index: usize, held: bool, rows: RowsOf) -> String {
         let [x, y] = self.pixel.map(super::pixel_text);
         let [tx, ty] = self.tangent;
-        let gestures = if held {
-            "Click to select the image and show the pixel in Image Detail, double-click to \
-             look through the image toward it"
-        } else {
-            "The reconstruction has no such image"
+        let gestures = match (held, rows) {
+            (true, RowsOf::Stored) => {
+                "Click to select the image and show the pixel in Image Detail, double-click to \
+                 look through the image toward it"
+            }
+            (true, RowsOf::Item { .. }) => {
+                "Click to select the vertex and its image and show the pixel in Image Detail, \
+                 double-click to look through the image toward it"
+            }
+            (false, _) => "The reconstruction has no such image",
         };
         format!(
             "Vertex {index}: {}\npixel ({x}, {y})\ntangent ({tx}, {ty}), pointing the way the \
@@ -130,7 +147,7 @@ impl AnnotationView {
             .show(ui, |ui| {
                 show_title(ui, &annotation.title(), node);
                 show_own_label(ui, &row.label);
-                self.show_vertices(ui, node, &vertices, response);
+                self.show_vertices(ui, node, &vertices, RowsOf::Stored, response);
             });
     }
 
@@ -188,7 +205,10 @@ impl AnnotationView {
                 ui.separator();
                 show_bench_origin(ui, node, label, from.map(AnnotationRef::title));
                 self.show_label_field(ui, width, state, node, label, &item.label, response);
-                self.show_vertices(ui, node, &vertices, response);
+                let rows = RowsOf::Item {
+                    selected: state.selected_edge_vertex(node.id),
+                };
+                self.show_vertices(ui, node, &vertices, rows, response);
             });
     }
 
@@ -245,13 +265,16 @@ impl AnnotationView {
     /// vertex is read it and count its image for the count line. A row is one
     /// place to click: a click selects the vertex's image and
     /// reveals its pixel, a double-click also looks through it (G1, G2, G5),
-    /// and the pointer over it is a hover of the image. A row whose image the
-    /// reconstruction does not have takes no gesture.
+    /// and the pointer over it is a hover of the image. A click on a row of
+    /// the item selects the vertex as well, and the selected one's row is drawn
+    /// with the selection's fill and outline, as a selected endpoint's block
+    /// is. A row whose image the reconstruction does not have takes no gesture.
     fn show_vertices(
         &mut self,
         ui: &mut egui::Ui,
         node: &SceneNode,
         vertices: &[VertexShown],
+        rows: RowsOf,
         response: &mut AnnotationViewResponse,
     ) {
         ui.label(annotations::count_text(vertices.iter().map(|v| v.image)));
@@ -280,6 +303,16 @@ impl AnnotationView {
                 egui::WidgetInfo::labeled(egui::Role::Button, held, lines.join("  "))
             });
             let painter = ui.painter().with_clip_rect(rect.intersect(clip));
+            if matches!(rows, RowsOf::Item { selected: Some(selected) } if selected == index) {
+                let selection = &ui.visuals().selection;
+                painter.rect(
+                    rect,
+                    2.0,
+                    selection.bg_fill.gamma_multiply(0.35),
+                    selection.stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
             if held && row.hovered() {
                 painter.rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
             }
@@ -306,7 +339,12 @@ impl AnnotationView {
                     response.hovered_image = Some(image);
                 }
                 if row.clicked() {
-                    response.select_vertex = Some((image, pixel));
+                    match rows {
+                        RowsOf::Stored => response.select_vertex = Some((image, pixel)),
+                        RowsOf::Item { .. } => {
+                            response.select_item_vertex = Some((node.id, index));
+                        }
+                    }
                     response.click = Click::now(ui);
                 }
                 // A Ctrl double-click is two Ctrl-clicks, and looks through
@@ -316,7 +354,7 @@ impl AnnotationView {
                 }
             }
             row.on_hover_ui(|ui| {
-                ui.label(vertex.hover(recon, index, held));
+                ui.label(vertex.hover(recon, index, held, rows));
             });
         }
     }

@@ -21,6 +21,7 @@
 //!   `set_image_detail_view` are one computation.
 
 mod bench_track;
+mod edge_sides;
 mod edges;
 mod input;
 mod intrinsics;
@@ -31,6 +32,7 @@ mod photograph_tiles;
 mod tests;
 mod view;
 
+pub(crate) use edge_sides::EdgeSidesControls;
 pub(crate) use intrinsics::{
     show_intrinsics_controls, CameraLayer, ChangeLayer, ImageIntrinsicsKey, LayerModel,
 };
@@ -253,6 +255,10 @@ pub(crate) struct ImageDetail {
     /// is what the opening frame recorded. The bench entries carry it back out
     /// in their own response fields.
     menu_pixel: Option<[f32; 2]>,
+    /// The vertex of the focused edge item whose mark the context menu was
+    /// last opened on, for *Remove Vertex*, kept for the reason `menu_pixel`
+    /// is.
+    menu_vertex: Option<crate::measurement_marks::VertexTarget>,
     /// Offset of image center from panel center, in panel pixels.
     pan: egui::Vec2,
     /// Zoom level. 1.0 = fit image to panel. >1.0 = zoomed in.
@@ -396,6 +402,9 @@ pub(crate) struct ImageDetailResponse {
     /// endpoint of the focused measurement item is set to the image shown and
     /// that pixel. Applied by the dock, since the step raises no panel.
     pub(crate) set_endpoint_here: Option<(crate::measurements::EndpointSide, [f32; 2])>,
+    /// The vertex of the focused edge item the context menu's *Remove Vertex*
+    /// was clicked for, by its index. Applied by the dock.
+    pub(crate) remove_vertex: Option<usize>,
     /// The pixel the context menu's `New Measurement from Here` was clicked
     /// for: a measurement item starts there, on the node's bench, with
     /// endpoint A at that pixel of the image shown.
@@ -443,8 +452,7 @@ pub(crate) struct ImageDetailResponse {
     /// tools make: one version, one Action Log row, one undo.
     pub(crate) bench_edit: Option<crate::bench::PatchEdit>,
     /// What a click, a double-click or a handle drag on a drawn measurement
-    /// or a click or a double-click on a drawn edge asked for, applied
-    /// by the dock. The marks are on top, so a press they take selects no
+    /// or edge asked for, applied by the dock. The marks are on top, so a press they take selects no
     /// feature's point and pans nothing.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,
     /// What the panel ended this frame looking at, or `None` on a frame that
@@ -487,6 +495,7 @@ impl ImageDetail {
             change_layer: None,
             observation_layer: None,
             menu_pixel: None,
+            menu_vertex: None,
             pan: egui::Vec2::ZERO,
             zoom: 1.0,
             zoom_limit: ZOOM_LIMIT_FLOOR,
@@ -1019,6 +1028,7 @@ impl ImageDetail {
             start_bench_cluster: None,
             add_bench_observation: None,
             set_endpoint_here: None,
+            remove_vertex: None,
             new_measurement: None,
             create_track_here: None,
             edit_on_bench: None,
@@ -1292,9 +1302,10 @@ impl ImageDetail {
         // --- The measurements' and the edges' marks and lines, under the handles ---
         //
         // A press on a mark or a line is theirs (G7): it pans nothing and
-        // selects no feature under it. The focused measurement item's marks
-        // are handles, whose drag sets the endpoint's pixel on release; the
-        // focused edge item's are not, so a drag of one does nothing.
+        // selects no feature under it. The focused item's marks are handles,
+        // whose drag sets the endpoint's or the vertex's pixel on release, and
+        // so are the tips of a focused edge item's arrows, whose drag turns
+        // the vertex's tangent.
         let measured = self.update_measurement_press(
             ui,
             &interact_response,
@@ -1398,6 +1409,13 @@ impl ImageDetail {
         };
 
         // --- Feature overlays ---
+        let placed = measurements::Placement {
+            image: image_ref,
+            image_size,
+            image_rect,
+            scale: effective_scale,
+            panel_rect,
+        };
         self.draw_overlays(
             ui,
             &painter,
@@ -1411,6 +1429,7 @@ impl ImageDetail {
             panel_rect,
             effective_scale,
             intrinsics_readout.as_deref(),
+            &placed,
             &mut response,
         );
         // A click a handle took selects no feature's point: the handle is on
@@ -1424,6 +1443,7 @@ impl ImageDetail {
         // same pixel the next frame's would.
         if let Some(pixel) = response.context_menu_pixel {
             self.menu_pixel = Some(pixel);
+            self.menu_vertex = self.menu_vertex_under_pointer();
         }
 
         // The one gesture this panel cannot answer inside a tab body: the
@@ -1490,13 +1510,7 @@ impl ImageDetail {
             ui,
             &painter,
             &interact_response,
-            &measurements::Placement {
-                image: image_ref,
-                image_size,
-                image_rect,
-                scale: effective_scale,
-                panel_rect,
-            },
+            &placed,
             feature_display.show_edge_vertex_annotations,
         );
 

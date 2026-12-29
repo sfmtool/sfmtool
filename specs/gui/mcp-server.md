@@ -737,7 +737,8 @@ addressable. No arguments.
     "point": null,
     "measurement": null,                  // see § "The seven selection tools"
     "measurement_endpoint": null,
-    "annotation": null                    // at most one of measurement and annotation is not null
+    "annotation": null,                   // at most one of measurement and annotation is not null
+    "edge_vertex": null                   // the focused edge item's selected vertex, by index
   },
   "solo": null,                           // a reconstruction label, or null
   "view": {                               // see § "The view block"
@@ -1723,8 +1724,14 @@ request rather than assuming it got what it asked for:
                                   "measurement_kind": "distance",
                                   "measurement_index": 2 },
                  "measurement_endpoint": "a",
-                 "annotation": null } }
+                 "annotation": null,
+                 "edge_vertex": null } }
 ```
+
+`edge_vertex` is the index of the vertex selected on the edge item focused on
+the bench ([bench.md](bench.md#the-selected-vertex)), null where none is. A
+click in the viewer selects it, and no tool does; a tool that steps a vertex
+names it by its own `vertex` argument.
 
 A call carries one target, because `AppState`'s setters are coupled and each
 coupling is what keeps two panels from ever showing two different files'
@@ -2523,7 +2530,7 @@ whichever mode the human last picked; these two tools let the agent pick.
     "tracked_only": true,             // only features with a 3D point behind them
     "show_all_measurements": false,   // every measurement with an endpoint in the image
     "show_all_edges": false,          // every stored edge with a vertex in the image
-    "show_edge_vertex_annotations": true, // the arrows and ticks at a drawn edge's vertices
+    "show_edge_vertex_annotations": true, // the arrows and ticks at a drawn stored edge's vertices
     "intrinsics": {
       "enabled": true,                // the layer at all; on by default
       "axes": true,                   // angular axes through the principal point

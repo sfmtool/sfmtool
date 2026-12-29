@@ -31,10 +31,11 @@ step P2), that panel shows an edge, stored or on the bench (panel step
 P3), and its Auto-Commit and its **Label** field cover an edge on the bench
 (panel step P4). Image Detail draws an edge on the photograph, the drawing half
 of step 5
-([gui/annotation-view.md § "Drawing edges"](../gui/annotation-view.md#drawing-edges)).
+([gui/annotation-view.md § "Drawing edges"](../gui/annotation-view.md#drawing-edges)),
+and there a person moves, turns, flags and removes the vertices of the focused
+edge, the first part of the entering half.
 Nothing else here is built: SfM Explorer
-has no gesture that adds, moves or removes a vertex of an edge on its bench
-or sets its tangent or flags; nothing draws an edge
+has no gesture that starts an edge or adds a vertex; nothing draws an edge
 in the 3D view; and nothing reads a vertex as a 3D position.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
@@ -1330,8 +1331,9 @@ edge's default label is, given that a measurement's is `measurement N`.
   panel that shows a photograph and already draws measurement marks as
   handles there. On the focused item the vertices in the image shown are
   handles: a drag sets a vertex's pixel, and a gesture adds a vertex at the
-  pointer and removes one. Which gestures, by the interaction rules
-  ([gui/interaction-rules.md](../gui/interaction-rules.md)), is open.
+  pointer and removes one. The gestures are decided (step 5 of the step plan,
+  "Decided: the gestures"), and those that change a vertex already there are
+  built.
 - **Entering the tangent** (decided: in Image Detail, by a short handle at
   the vertex). Proposed: on the focused item each vertex in the image shown
   has a short line from its mark along its tangent, ending in an arrowhead,
@@ -1345,7 +1347,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   first vertex of an edge, the vertex is accepted only once a drag has given
   a direction. So the person sees the direction before the vertex is
   accepted, which is the reason the maintainer gives for requiring the
-  tangent (§ 2). The gestures are open with the others.
+  tangent (§ 2). Both are decided (step 5), and the handle on a vertex already
+  there is built.
 - **What Image Detail draws of an edge**, proposed, and built but for the sign
   below (step 5, the drawing half). It follows what the
   panel draws of a measurement, "a mark at that endpoint's pixel, and a line
@@ -1359,9 +1362,11 @@ edge's default label is, given that a measurement's is `measurement N`.
   on, with the other image's name in its hover text and a click that shows
   that image; and a line toward the pixel the neighbour's position projects
   to, where it has one (§ 8), drawn so that it does not read as a segment a
-  person drew. Proposed: the sign. The projected line depends on the
+  person drew. Decided: the sign (step 5), not built. The projected line depends on the
   reconstruction and is not a mark.
-- **Continuing an edge in another photograph**, proposed and open. With a
+- **Continuing an edge in another photograph**, decided (step 5) and not built:
+  the edge is continued by showing the other photograph and placing on, and new
+  vertices go on the end of the edge. With a
   measurement item focused, Image Detail shows a photograph of the item's
   node, and *Set Endpoint B Here* sets the endpoint to "the image shown and
   the pixel the menu was opened at"
@@ -1372,10 +1377,7 @@ edge's default label is, given that a measurement's is `measurement N`.
   image the vertex before it is in. No step of its own changes an edge's
   image, since an edge has none. The first vertex placed in a photograph has
   no neighbour there, so its offered tangent comes from the vertex before it
-  projected into that photograph, or from the person. Open: which place in
-  the edge's order a vertex added in an image takes when the edge has
-  vertices before and after those of that image (the end of the edge, or
-  after the vertex last placed or picked); whether the viewer helps a person
+  projected into that photograph, or from the person. Open: whether the viewer helps a person
   find where to go on in the next photograph, for example by a sign where
   the last vertex's position projects to in it, where it has one; and
   whether it says anything when an edge whose flags mark the end of a
@@ -1390,15 +1392,14 @@ edge's default label is, given that a measurement's is `measurement N`.
   The ticks are on the side they state, so a person checks a flag against
   the photograph directly. Whether the stretch between two vertices that
   flag the same side is hatched on that side is open.
-- **Setting the side flags**, proposed. While an edge is the focused item,
+- **Setting the side flags**, decided for the two toggles and built (step 5). While an edge is the focused item,
   two toggles, *Surface on left* and *Surface on right*, show and set the
   flags of the vertex last placed or picked, and a new vertex takes them as
   "What a new vertex's flags are" above says. Unticking the one toggle
   that is ticked is refused, with the reason, since it would leave the
   vertex with neither flag set (§ 2); a person who wants the other side
   alone ticks it first. A command sets the whole edge's flags to those of
-  that vertex. Where the toggles are (Image Detail's toolbar, a context
-  menu on a vertex, keys) is open with the gestures.
+  that vertex. The toggles are in Image Detail's toolbar.
 - **The 3D view** (decided: it shows the edge). Proposed, on the model of a
   measurement there, which "puts a mark, a ring with a dot at its centre, at
   each endpoint that resolves to a finite position, and a line between the
@@ -2419,7 +2420,7 @@ Of this section, the one selection is built (panel step P1,
 (panel step P2, § "[The panel](#the-panel)"), the edge in the panel (panel
 step P3, in the same section), and Auto-Commit and the **Label** field for an
 edge (panel step P4, in the same section). The controls that change a vertex
-are not.
+are in Image Detail (step 5).
 
 ### The answers to questions 12 to 15
 
@@ -2684,10 +2685,9 @@ and an edge.
   to reveal the pixel, as a click on an endpoint block does (G1, G5), and a
   double-click enters camera view through the image, turned toward the
   pixel (G2, a pixel of an image). Image Detail draws the selected edge, so
-  the photograph has a mark at that pixel (step 5, the drawing half). Whether
-  the viewer also holds a selected vertex, as it holds a selected endpoint, is
-  left to the entering half of step 5,
-  which needs "the vertex last placed or picked" for its toggles.
+  the photograph has a mark at that pixel (step 5, the drawing half). The
+  viewer also holds a selected vertex of the focused edge item, as it holds a
+  selected endpoint, for the toggles of step 5, which built it.
 
 What the body does not have, and the step that brings each:
 
@@ -2722,9 +2722,9 @@ shows:
 - *The vertex rows*, read from the item. The controls that change a vertex
   (its image and pixel, its tangent, its flags, removing it, reversing the
   edge) are added as the viewer has each step to call; the third part of
-  step 4 built those steps with their tools. Which of them are fields in
-  the panel and which are only gestures in Image Detail is open with step
-  5's gestures.
+  step 4 built those steps with their tools. All but the reversal are gestures
+  and controls in Image Detail (step 5). Whether any of them is also a field in
+  the panel is open.
 
 **Auto-Commit for an edge.** Decided: the panel has one Auto-Commit, the
 setting it has today, and it applies to an annotation item as it applies to
@@ -3091,12 +3091,9 @@ proposes none. That is the one part of question 12 still open.
    label; how the viewer works out a tangent to offer (proposed: from
    neighbours in the vertex's image, then from a neighbour projected into
    it), which approximation it offers within a run of vertices, and whether
-   an offer follows the neighbours while the item is on the bench; the
-   gestures in Image Detail, the handle's and the one that places a new
-   vertex with its tangent included; what the first vertex of a new edge
-   has for flags in the viewer, now that both clear is not allowed
-   (proposed: both set, drawn before the press; or given in the gesture
-   that sets the tangent; or no starting value); whether a later vertex's
+   an offer follows the neighbours while the item is on the bench. Decided
+   (step 5): the gestures in Image Detail, and that the first vertex of a new
+   edge has both flags set, drawn before the press. Open: whether a later vertex's
    flags carry into another image; whether an edge can be reversed; where
    the flags are set; how an edge is continued in another photograph (proposed:
    the focused edge takes a vertex in whichever image Image Detail shows);
@@ -3829,8 +3826,8 @@ can carry the edges.
    [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs)
    (`AppState::step_bench_annotation`) and
    [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-   This completes step 4. *Not built:* a gesture for any of these steps and
-   anything drawn (step 5), and a panel. As in the first two parts, each
+   This completes step 4. *Left to later steps:* a gesture for any of these
+   steps and anything drawn (step 5), and a panel. As in the first two parts, each
    point below is this part's choice, taken from this draft's proposal where
    it has one and from the editable measurement in the viewer where it has
    none, and stays the maintainer's to change:
@@ -3925,13 +3922,9 @@ can carry the edges.
    entering: the gesture that places a vertex with its tangent, the
    tangent handle, the two toggles for the flags, and continuing an edge
    in another photograph. Drawing and entering can be two pull requests.
-   After it, a person can draw and edit an edge. The first of the two is
-   built, below. *Waits on:* in question
-   7, the gestures, what the first vertex of a new edge has for flags,
-   where the flags are set, what is drawn at a vertex whose neighbour is
-   in another image, how the tangent and the flags are drawn, how an edge
-   is continued in another photograph, the label, field name and default
-   of *Show all edges*, and whether Image Detail has the second option.
+   After it, a person can draw and edit an edge. The drawing is built, and of
+   the entering its first part, adjusting the vertices an edge has; placing new
+   ones is the second part, not built. All are below.
 
    *Built: the drawing.* Its text is
    [gui/annotation-view.md § "Drawing edges"](../gui/annotation-view.md#drawing-edges),
@@ -3939,9 +3932,7 @@ can carry the edges.
    and the rows of [gui/interaction-rules.md](../gui/interaction-rules.md) that
    name an edge in Image Detail; the code is
    [`image_detail/edges.rs`](../../crates/sfm-explorer/src/image_detail/edges.rs).
-   *Not built:* the entering half, all of it: the gesture that places a vertex,
-   the handles, the toggles, the entry that starts an edge and continuing an
-   edge in another photograph. What the drawing half waited on is taken from
+   What the drawing half waited on is taken from
    the proposals of § 6. Each point below is this part's choice, the
    maintainer's to change:
 
@@ -3959,20 +3950,89 @@ can carry the edges.
      press, the marks of both kinds come before the lines of both, and within
      each a measurement before an edge.
    - *A vertex whose neighbour is in another image.* Nothing is drawn there to
-     say that the edge goes on. The sign § 6 proposes stays open.
+     say that the edge goes on. The sign is decided since, below, and not built.
    - *The stretch between two vertices that flag the same side.* Not hatched.
-   - *The focused item before it has handles.* Its marks and lines own their
-     press (G7) as a stored edge's do. A click on one asks for nothing, since
-     the item is focused already, and a drag from one moves nothing until the
-     entering half makes the marks handles.
+   - *The focused item before it had handles.* Its marks and lines own their
+     press (G7) as a stored edge's do. A click on one asked for nothing, since
+     the item is focused already, and a drag from one moved nothing. The marks
+     are handles since the first part of the entering half; the lines are as
+     they were.
    - *A double-click on an edge's mark.* It enters camera view through the
      vertex's image, turned toward the pixel, as a double-click on the vertex's
      row does (G2, a pixel of an image). On a stored edge's mark it also
      selects the edge, and on the focused item's it leaves the item focused.
-   - *A selected vertex.* None is held, so no mark is drawn larger than the
-     others. It stays with the entering half.
+   - *A selected vertex.* None was held. The first part of the entering half
+     adds it.
    - *A selected edge out of view.* No arrow at the panel's edge points to it,
      as one does to a selected measurement.
+
+   *Decided: the gestures.* The maintainer was asked about four proposals and
+   answered "Yes to all four" (2026-12-29):
+
+   1. A right-click entry *New Edge from Here* starts an edge and turns on an
+      *Add vertices* toggle in Image Detail. While it is on, each press places a
+      vertex and a drag before the release sets its tangent; Escape turns it
+      off. Afterwards a drag on a vertex or on its arrow's tip adjusts it, and a
+      right-click on it removes it.
+   2. A click with no drag takes the tangent the viewer works out from the
+      neighbouring vertices, drawn before the press. The first vertex has no
+      neighbours, so it needs a drag.
+   3. The first vertex starts with both sides flagged, shown as two ticks before
+      the press, with *Surface on left* and *Surface on right* toggles beside
+      *Add vertices*. Later vertices copy the one before.
+   4. An edge is continued in another photograph by showing it and placing on.
+      New vertices go on the end of the edge. A vertex whose neighbour is in
+      another image gets a small sign that can be clicked to go there.
+
+   *Built: the entering, first part, adjusting.* A drag of a vertex's mark or of
+   its arrow's tip on the focused edge, the selected vertex, *Surface on left*,
+   *Surface on right* and *Sides to All Vertices*, and *Remove Vertex* in the
+   photograph's menu. Its text is
+   [gui/annotation-view.md § "Drawing edges"](../gui/annotation-view.md#drawing-edges)
+   and [§ "The side controls"](../gui/annotation-view.md#the-side-controls),
+   [gui/bench.md § "The selected vertex"](../gui/bench.md#the-selected-vertex) and
+   the rows of [gui/interaction-rules.md](../gui/interaction-rules.md) that name
+   a vertex of the focused edge item; the code is
+   [`image_detail/edges.rs`](../../crates/sfm-explorer/src/image_detail/edges.rs),
+   [`image_detail/edge_sides.rs`](../../crates/sfm-explorer/src/image_detail/edge_sides.rs)
+   and
+   [`bench/annotation/selected_vertex.rs`](../../crates/sfm-explorer/src/bench/annotation/selected_vertex.rs).
+   Every gesture makes a step part 3 of step 4 built, and adds none.
+   *Not built, the second part:* *New Edge from Here*, *Add vertices*, the
+   tangent offered before a press, continuing in another photograph, and the
+   sign at a vertex whose neighbour is in another image. What the four answers
+   do not settle is this part's choice, the maintainer's to change:
+
+   - *What a press takes.* A mark, then an arrow's tip, then a line. Where the
+     next vertex's mark lies over a tip, zooming in separates them, since the
+     arrow keeps its length on the screen. Of coincident vertices the selected
+     one is taken, and otherwise the last, which is drawn on top.
+   - *A click on a tip.* It selects its vertex, and a double-click looks through
+     its image, as on the mark. A right-click on a tip does not offer the
+     removal, which is on the mark alone.
+   - *A tip released near its vertex.* Within the mark's 5 points it gives no
+     direction and changes nothing.
+   - *A drag's grab.* The mark goes to the pixel under the pointer, as a
+     measurement's handle does, without keeping the distance from the pointer
+     to the mark's centre. A drag does not select its vertex.
+   - *The ticks of the focused item.* Drawn with its arrows whatever *Edge vertex
+     annotations* says, though only the arrows are handles.
+   - *How the selected vertex is shown.* Its mark is 1.6 times as large, as a
+     selected endpoint's is, and its row in Annotation View has the selection's
+     fill and outline. Selecting it in the photograph does not scroll the row
+     into view.
+   - *What ends a selected vertex.* Its removal, another selected image and
+     another focused item. It follows its vertex through every step and through
+     one undo or redo, and a jump over several versions clears it unless the
+     edge has the same vertices.
+   - *The one flag that is set.* Its toggle is greyed with core's sentence,
+     rather than taking a click that is refused.
+   - *The whole edge's flags.* A button beside the toggles, *Sides to All
+     Vertices*, rather than a menu entry.
+   - *The removal's entry.* *Remove Vertex N*, with the vertex's index, in a group
+     of its own before *Save Patch...*.
+   - *Over MCP.* `get_scene` reports the selected vertex as `edge_vertex`. No tool
+     selects one, since each step tool names its vertex.
 6. **The endpoint rule past a flat square.** The limit as a field of
    `MeasurementEndpointOptions`, `(s, t)` past the border, what a
    candidate and a refusal report, the reworded refusal, the Python
@@ -4250,7 +4310,8 @@ position in its row, and the framing of an edge on a double-click.
     text has. The pixel is written to one decimal and the tangent to three,
     with the whole numbers in the hover text. The rows are of one height, so
     that only the ones in view are laid out.
-  - *A selected vertex.* None is held. § 9 leaves that to step 5. So a
+  - *A selected vertex.* None was held, § 9 leaving that to step 5, whose
+    entering half adds it for the focused edge item. On a stored edge a
     Ctrl-click on a vertex row of the selected image clears the image, which
     is what G1 says of a target that denotes an image.
   - *A vertex row's right-click.* No menu, as a stored measurement's endpoint
@@ -4309,7 +4370,7 @@ position in its row, and the framing of an edge on a double-click.
   [`annotation_view/edge.rs`](../../crates/sfm-explorer/src/annotation_view/edge.rs)
   and
   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-  *Not built:* the controls that change a vertex, below. What the setting does
+  *Left to step 5:* the controls that change a vertex, below. What the setting does
   with an edge is as § 9 proposes. Each point below is this step's choice, and
   stays the maintainer's to change:
 
@@ -4321,8 +4382,9 @@ position in its row, and the framing of an edge on a double-click.
   - *The controls on a vertex row.* None is added. § 9 leaves which of them are
     fields in the panel and which are gestures in Image Detail open with step
     5's gestures, and puts none on the row, so the image and pixel, the
-    tangent, the two flags, the removal and the reversal wait for step 5. Until
-    then a vertex is changed over MCP.
+    tangent, the two flags, the removal and the reversal were left to step 5,
+    which has all of them but the reversal in Image Detail. The reversal is made
+    over MCP.
   - *The line's colour.* The ordinary text colour for an edge that has no
     stored row and one vertex, where that is what refuses the commit. The error
     colour where a camera model proposal refuses it, and for a stored edge cut

@@ -853,6 +853,7 @@ fn starting_a_cluster_needs_only_a_pixel_and_a_node_that_is_not_busy() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         }),
         Err(BUSY.to_string()),
     );
@@ -880,6 +881,7 @@ fn adding_to_the_bench_track_is_greyed_until_a_track_is_on_the_bench() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         }),
         Ok(()),
     );
@@ -891,6 +893,7 @@ fn adding_to_the_bench_track_is_greyed_until_a_track_is_on_the_bench() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         }),
         Err(BUSY.to_string()),
     );
@@ -919,6 +922,7 @@ fn a_view_only_bench_greys_the_entries_that_edit_it() {
         lock: true,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     };
     assert_eq!(
         start_cluster_entry(menu),
@@ -949,6 +953,7 @@ fn the_context_menu_offers_the_two_bench_entries() {
         lock: true,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     });
     for label in [START_CLUSTER_LABEL, ADD_BENCH_OBSERVATION_LABEL] {
         assert!(
@@ -1516,6 +1521,7 @@ fn edit_on_bench_needs_a_feature_with_a_point_behind_it() {
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
             Some(FeatureHit::Point(7)),
         ),
@@ -2065,6 +2071,7 @@ fn the_bench_layer_outlines_the_patch_where_its_corners_project() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         },
     );
     assert!(!paths.is_empty(), "the layer drew nothing");
@@ -2193,6 +2200,7 @@ fn the_bench_layer_draws_the_projection_offset_for_every_verdict() {
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         );
         assert_eq!(
@@ -2243,6 +2251,7 @@ fn the_bench_layer_draws_nothing_without_a_track_and_no_mark_outside_it() {
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         )
         .is_empty(),
@@ -2338,6 +2347,7 @@ fn the_bench_layer_ghosts_the_patch_in_an_image_the_track_does_not_observe() {
         lock: true,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     };
     let ghosts = ghost_shapes(&node, unseen, bench);
     assert_eq!(ghosts.len(), 1, "one ghost outline, got {}", ghosts.len());
@@ -2401,6 +2411,7 @@ fn a_member_image_draws_its_outline_and_no_ghost_whatever_the_verdict() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         };
         for image in judged.observations.iter().map(|o| o.image as usize) {
             assert!(
@@ -2435,6 +2446,7 @@ fn the_cluster_stage_draws_no_ghost() {
         lock: true,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     };
     for image in 1..node.edited().image_count() {
         assert!(
@@ -2461,6 +2473,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
         lock: true,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     };
     assert!(
         !ghost_shapes(&node, unseen, menu(&track)).is_empty(),
@@ -2479,6 +2492,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         )
         .is_empty(),
@@ -2502,6 +2516,7 @@ fn no_ghost_is_drawn_without_a_patch_frame_or_for_a_patch_it_cannot_see() {
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         )
         .is_empty(),
@@ -2593,6 +2608,7 @@ fn the_bench_layer_draws_a_pixel_cluster_at_the_radius_it_was_started_with() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         },
     );
     let outline = paths
@@ -2926,6 +2942,7 @@ fn gesture(
                     lock,
                     create_track: None,
                     set_endpoint: None,
+                    remove_vertex: None,
                 },
                 &[],
                 &crate::platform::ScrollInput::default(),
@@ -4132,6 +4149,7 @@ fn the_locked_ghost_draws_a_centre_mark_at_the_ghost_opacity() {
                 lock,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         )
         .iter()
@@ -4150,6 +4168,7 @@ fn the_locked_ghost_draws_a_centre_mark_at_the_ghost_opacity() {
             lock,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         };
         assert!(
             ghost_shapes(node, unseen, menu)
@@ -4311,6 +4330,7 @@ fn the_normal_is_drawn_in_member_images_and_in_the_locked_ghost() {
         lock,
         create_track: None,
         set_endpoint: None,
+        remove_vertex: None,
     };
     // The segment is the one two-point path the layer draws.
     let segments = |image, lock, color: egui::Color32| -> Vec<Vec<egui::Pos2>> {
@@ -4410,6 +4430,7 @@ fn the_normal_is_hidden_end_on_absent_at_the_cluster_stage_and_not_offered_unloc
                 lock: true,
                 create_track: None,
                 set_endpoint: None,
+                remove_vertex: None,
             },
         );
         paths.into_iter().filter(|path| path.len() == 2).count()
@@ -4848,6 +4869,7 @@ fn drawn_paths(
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         },
     )
 }
@@ -6177,6 +6199,7 @@ fn an_outline_across_a_panorama_s_seam_is_drawn_whole_beside_its_sighting() {
             lock: true,
             create_track: None,
             set_endpoint: None,
+            remove_vertex: None,
         };
         let ghost: Vec<egui::Pos2> = ghost_shapes(&node, unseen_image(&node, &track), menu)
             .into_iter()

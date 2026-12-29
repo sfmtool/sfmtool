@@ -20,7 +20,9 @@ of the scene, each of its **vertices** a pixel in one image. The panel lists
 its vertices, and sets the label of, commits, renames or discards one that is
 on the bench (§ "The edge"). Image Detail draws the selected edge and the one
 being edited on the photograph, with the direction of the edge at each vertex
-and the sides that have a surface (§ "Drawing edges").
+and the sides that have a surface. On the one being edited a person drags a
+vertex or the arrow of its direction, removes a vertex and sets its sides (§
+"Drawing edges", § "The side controls").
 
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
 double-click on its row puts it on the bench as an item and focuses it, the
@@ -287,8 +289,20 @@ pub(crate) enum MeasurementGesture {
     SetEndpoint(EndpointSet),
     // On an edge drawn in Image Detail.
     SelectEdge(AnnotationRef, Click),
+    // A vertex of the focused edge item.
+    SelectVertex(VertexTarget, Click),
     // The stored edge to select, or `None` for the focused edge item.
-    LookThroughVertex(Option<AnnotationRef>, ImageRef, [f64; 2]),
+    LookThroughVertex(Option<AnnotationRef>, VertexTarget),
+    // A released drag of a mark or a tip of the focused edge item.
+    EditEdge { node: ReconId, item: String, step: AnnotationStep },
+}
+/// A drawn vertex of an edge under the pointer, by its mark or, with `tip`,
+/// by the tip of its arrow.
+pub(crate) struct VertexTarget {
+    pub(crate) index: usize,
+    pub(crate) image: ImageRef,
+    pub(crate) pixel: [f64; 2],
+    pub(crate) tip: bool,
 }
 ```
 
@@ -769,18 +783,24 @@ and rows, read from the item, under:
   item it was typed for, and is dropped when another item is focused, also one
   with the same label on another node's bench.
 
-The panel has no control that changes a vertex. The vertices are changed by the
-step tools over MCP
+The panel has no control that changes a vertex. The vertices are changed in Image
+Detail (§ "Drawing edges", "The focused item's handles", and § "The side
+controls") and by the step tools over MCP
 ([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
-there is on the panel's next frame.
+either way is on the panel's next frame.
 
 **A vertex row's gestures** are an endpoint block's (§ "Endpoint gestures"),
 under the same rules. The whole row is the target.
 
 - **Click** (G1, G5): select the vertex's image and reveal its pixel in Image
-  Detail (`AppState::click_image`). The viewer holds no selected vertex, so a
-  Ctrl-click on a row of the selected image clears the image, as one on a
-  Track View row in Viewed mode does.
+  Detail. On a row of the item it also selects the vertex
+  (`AppState::click_item_vertex`), whose row is drawn with the selection's fill
+  and outline, as a selected endpoint's block is, and a Ctrl-click on that row
+  deselects the vertex alone ([bench.md](bench.md) § "The selected vertex"). A
+  stored edge has no selected vertex, so its row's click is the image's
+  (`AppState::click_image`) and a Ctrl-click on a row of the selected image
+  clears the image, as one on a Track View row in Viewed mode does. A vertex
+  selected in Image Detail does not scroll its row into view.
 - **Double-click** (G2): the click, then camera view through the image, turned
   toward the pixel (`Viewer3D::look_through_toward_feature`).
 - **Hover** (G6): the row sets the hovered image and is drawn with the hover
@@ -1590,7 +1610,9 @@ the right in the image has its right below it
 "Annotations"). The arrow is 26 points from the vertex to its tip and a tick
 ends 15 points from it, at any zoom; neither length states a value. The
 checkbox **Edge vertex annotations**, on by default and beside *Show all edges*,
-shows or hides the arrows and the ticks, and leaves the marks and the lines.
+shows or hides the arrows and the ticks of the stored edges, and leaves the marks
+and the lines. The focused item's arrows and ticks are drawn whatever it says,
+since its arrows are handles.
 
 A vertex whose pixel is not finite, which only a value built in memory holds,
 draws no mark and no line, and one whose tangent has no length draws no arrow
@@ -1604,32 +1626,93 @@ selects the edge, a Ctrl-click clears it (G1), and a double-click on a mark
 selects the edge and enters camera view through the vertex's image, turned
 toward its pixel, as a double-click on the vertex's row does (G2).
 
-**The focused item's marks and lines.** A click or a Ctrl-click on one asks for
-nothing, the item being focused already, and a drag from one moves nothing,
-neither the vertex nor the photograph: its marks are not handles, and a vertex
-is changed over MCP ([bench.md](bench.md) § "Annotation items"). A double-click
-on a mark enters camera view through the vertex's image as one on a stored
-edge's mark does, and leaves the item focused and the selection as it was.
+**The focused item's handles.** The marks of the focused edge item and the tips
+of its arrows are handles, on the model of an endpoint's (§ "Drawing
+measurements"):
+
+- **A drag of a mark** moves the vertex to the pixel under the pointer, held
+  inside the photograph, and keeps its tangent and its flags.
+- **A drag of an arrow's tip** turns the vertex's tangent toward the pointer. The
+  arrow keeps its length on the screen, so how far the pointer is from the vertex
+  states nothing. A release inside the vertex's mark, within 5 points of the
+  vertex, gives no direction and changes nothing.
+
+The vertex is drawn as a release would leave it while the button is held, with
+its lines, arrow and ticks, and the release makes one step on the item
+(`AppState::edit_annotation`), so a drag is one version, one Action Log row and
+one undo, committed with the item where Auto-Commit is ticked. Escape abandons
+the drag, a Ctrl drag moves nothing, and a press that travels no more than 3
+points is a click. The step is not made where the item no longer has the vertex
+pressed at that index and pixel, or the panel shows another image. While
+the bench takes no step (a background task holds the node, or the bench is
+view-only) there are no handles and a drag changes nothing.
+
+- **A click** on a mark or a tip selects the vertex and a Ctrl-click on the
+  selected one deselects it (G1; [bench.md](bench.md) § "The selected vertex").
+  The selected vertex's mark is drawn 1.6 times as large as the others, as a
+  selected endpoint's is.
+- **A double-click** on either enters camera view through the vertex's image as
+  one on a stored edge's mark does, and leaves the item focused.
+- **A right-click** on a mark puts *Remove Vertex N* in the photograph's menu
+  ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "Image Detail:
+  the context menu"), whose other entries act on the pixel (G3).
+
+A click, a Ctrl-click or a drag on the item's **line** changes nothing.
 
 **The press.** An edge's marks and lines own their press (G7), the focused
 item's as a stored edge's do: it pans and zooms nothing, and takes no feature's
 point under it. The reaches are the measurements', and the two kinds are tried
-in one order: a measurement's mark, an edge's mark, a measurement's line, an
-edge's line, the topmost first within each. So where the item is drawn over the
+in one order: a measurement's mark, an edge's mark, the tip of an arrow of the
+focused item, a measurement's line, an edge's line, the topmost first within
+each. So where the item is drawn over the
 stored edge it came from, or over another edge, its mark is taken before the
 other's mark and its line before the other's line. Another edge's mark under
 the item's line is taken before the line, as one measurement's mark is before
-another's line. The pointer takes the pointing hand over all of them, and the
-hover text is that of the one a press would take. A right-click
+another's line. The pointer takes the open hand over a handle, the closed hand
+while one is dragged, and the pointing hand over the rest, and the hover text is that of the one a press would take. A right-click
 is not theirs, as it is not a measurement's: it opens the photograph's menu at
 that pixel and selects nothing (G3).
+
+A tip is taken before a line, so an arrow that points along the line to the next
+vertex can be dragged. A mark is taken before a tip, so where the next vertex's
+mark is over the tip, zooming in reaches the tip: the arrow stays 26 points long
+and the mark moves away from it. The tips of a stored edge's arrows take no
+press. Of several vertices of the item whose marks, or whose tips, are at one
+place, the selected one is taken, and with none of them selected the last in the
+edge's order, which is drawn on top. A row in Annotation View selects any of
+them, so each can be dragged off the others.
 
 **The layer is built when it changes.** `EdgeLayerCache` holds the drawn
 vertices grouped by image, and builds them again only when what they are read
 from changes: the reconstruction shown and its document serial, tint and
-visibility, the selected edge, the focused item, and *Show all edges*. A frame
+visibility, the selected edge, the focused item, and *Show all edges*. The selected vertex and whether the item has
+handles are read on every frame, and neither builds the layer again. A frame
 reads the vertices of the image shown in place, so panning, zooming and going
 to another image build nothing, and what lies outside the panel is not painted.
+A drag changes one vertex as it is drawn, and copies nothing else.
+
+## The side controls
+
+While an edge item is focused on the bench of the node Image Detail shows, the
+panel's toolbar has three controls beside *Edge vertex annotations*. They are
+absent otherwise, a selected stored edge included. The code is
+[image_detail/edge_sides.rs](../../crates/sfm-explorer/src/image_detail/edge_sides.rs)
+(`EdgeSidesControls`).
+
+- **Surface on left** and **Surface on right**: checkboxes that show the
+  selected vertex's two flags, a click setting or clearing one and keeping the
+  other. A vertex has at least one flag set, so where one alone is set its
+  checkbox is greyed, with the sentence the step refuses with; to state the
+  other side alone, a person ticks that one first.
+- **Sides to All Vertices**: a button that gives every vertex of the edge, in
+  every image, the selected vertex's two flags, one step.
+
+All three are greyed, with the reason as hover text, while no vertex is selected
+(the checkboxes then unticked), while a background task holds the node and on a
+view-only bench. A click makes the step `set_bench_edge_vertex_sides` or
+`set_bench_edge_sides` makes, through `AppState::edit_annotation`: one version
+with the row `Set the sides of vertex 1 of edge #2 to left` or `Set the sides of
+edge #2 to left`.
 
 ## MCP
 
@@ -1639,7 +1722,8 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   and its `selection` block carries `measurement` (its reconstruction label,
   `measurement_kind` and `measurement_index`) and `measurement_endpoint` (`a`,
   `b` or null). Both are null while an annotation is selected, which the
-  block's `annotation` then names.
+  block's `annotation` then names. `edge_vertex` is the focused edge item's
+  selected vertex, or null.
 - `list_measurements` lists every measurement of a reconstruction with the
   reading its Scene tree row shows and the result's numbers.
 - `get_measurement` gives one measurement whole: each endpoint's resolution
@@ -1776,7 +1860,8 @@ at-infinity case is covered by the Rust tests.
   dropped when another item is focused, and its width;
   *Commit*, *Discard* and *Rename* naming the item, and *Discard* and *Rename*
   greyed while a task holds the node; a vertex row's click,
-  Ctrl-click, double-click, Ctrl double-click, right-click and hover; a vertex
+  Ctrl-click, double-click, Ctrl double-click, right-click and hover; an item's
+  row asking for its vertex, and the selected vertex's row drawn as selected; a vertex
   of an image past the image set taking none of them; an empty, blank, very
   long or two-line label taking one line; an edge of 600 vertices drawing only
   the rows in view, and its last row clicked after a scroll; a row's text
@@ -1797,11 +1882,24 @@ at-infinity case is covered by the Rust tests.
   node draws; a click, a double-click, a Ctrl-click, a drag and the hover on a
   stored edge; a click and a double-click on the focused item's mark over a
   tracked feature, over nothing and over another stored edge, none of which
-  reaches what is under the mark, and a Ctrl-click, a drag, the hover and a
+  reaches what is under the mark, and a Ctrl-click, the hover and a
   right-click there; a click and a double-click on the item's line; a mark
   tried before a line of either kind, and another edge's mark before the item's
   line; the layer built once for each change and not for another image; and
   coincident, non-finite and out-of-view vertices and an item of one vertex.
+- **The edge item's handles** (`image_detail/edges/tests/handles.rs`): a drag of
+  a mark, inside the photograph and past its edge, and of a tip, at zoom 1 and
+  under a zoom and a pan with *Edge vertex annotations* off, each one version
+  that an undo takes back; a tip released on its vertex; what is drawn while a
+  handle is held and after Escape; a mark taken before a tip, a tip before a
+  line, and the tip reached by zooming in; coincident vertices with and without
+  a selected one; a view-only bench; a vertex or an image that changed during
+  the drag; the selected vertex's larger mark; and *Remove Vertex* in the menu,
+  where it is and is not, its click, and its refusal.
+- **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
+  there, their greying and its reasons, and the step each click asks for.
+  `dock/tests.rs` covers the gestures and a click on *Surface on right* reaching
+  the bench.
   `dock/tests.rs` covers the
   gestures' effect, the item staying focused after a double-click on its mark,
   and the two checkboxes in a narrow toolbar, and

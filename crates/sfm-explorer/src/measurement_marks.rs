@@ -549,10 +549,23 @@ pub(crate) enum Target {
     Edge {
         /// The stored edge, or `None` for the focused edge item.
         edge: Option<AnnotationRef>,
-        /// The image and the pixel of the vertex whose mark it is, or `None`
-        /// on a line.
-        vertex: Option<(ImageRef, [f64; 2])>,
+        /// The vertex whose mark or arrow tip it is, or `None` on a line.
+        vertex: Option<VertexTarget>,
     },
+}
+
+/// A vertex of an edge drawn in Image Detail, as a press on it names it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VertexTarget {
+    /// Its index in the edge.
+    pub(crate) index: usize,
+    /// Its image.
+    pub(crate) image: ImageRef,
+    /// Its pixel there.
+    pub(crate) pixel: [f64; 2],
+    /// Whether the press is on the tip of the vertex's arrow, which only the
+    /// focused item's take, rather than on its mark.
+    pub(crate) tip: bool,
 }
 
 /// The off-screen indicator: an arrow on the view's border pointing toward the
@@ -972,15 +985,28 @@ pub(crate) enum MeasurementGesture {
     SetEndpoint(crate::bench::measurement::EndpointSet),
     /// A click on a stored edge's mark or line: select the edge.
     SelectEdge(AnnotationRef, Click),
-    /// A double-click on an edge's mark: select the stored edge, or nothing
-    /// for the focused item (`None`), which stays focused, and do what a
-    /// double-click on the vertex's row in Annotation View does, with its
-    /// image and pixel.
-    LookThroughVertex(Option<AnnotationRef>, ImageRef, [f64; 2]),
+    /// A click on a vertex's mark or arrow tip of the edge item focused on
+    /// this node: select the vertex, as a click on its row in Annotation View
+    /// does.
+    SelectVertex(VertexTarget, Click),
+    /// A double-click on an edge's mark, or on an arrow's tip of the focused
+    /// item: select the stored edge, or the vertex of the focused item
+    /// (`None`), which stays focused, and do what a double-click on the
+    /// vertex's row in Annotation View does, with its image and pixel.
+    LookThroughVertex(Option<AnnotationRef>, VertexTarget),
+    /// A released drag of a vertex's mark or arrow tip of the focused edge
+    /// item: one step on it.
+    EditEdge {
+        node: ReconId,
+        /// The item, by its label on the bench.
+        item: String,
+        step: crate::bench::annotation::AnnotationStep,
+    },
 }
 
-/// What a click on `target` asks for, where it is a mark or a line; nothing
-/// on the focused edge item, which is focused already. A Ctrl
+/// What a click on `target` asks for, where it is a mark, an arrow's tip or a
+/// line; nothing on the focused edge item's line, the item being focused
+/// already. A Ctrl
 /// double-click is two Ctrl-clicks, and looks through nothing (G1).
 pub(crate) fn click_gesture(
     target: &Target,
@@ -997,11 +1023,16 @@ pub(crate) fn click_gesture(
         Target::Line(id) => Some(MeasurementGesture::Select(id.clone(), click)),
         Target::Edge {
             edge,
-            vertex: Some((image, pixel)),
+            vertex: Some(vertex),
         } if double && !click.toggles() => {
-            Some(MeasurementGesture::LookThroughVertex(*edge, *image, *pixel))
+            Some(MeasurementGesture::LookThroughVertex(*edge, *vertex))
         }
-        Target::Edge { edge, .. } => edge.map(|edge| MeasurementGesture::SelectEdge(edge, click)),
+        Target::Edge {
+            edge: Some(edge), ..
+        } => Some(MeasurementGesture::SelectEdge(*edge, click)),
+        Target::Edge { edge: None, vertex } => {
+            vertex.map(|vertex| MeasurementGesture::SelectVertex(vertex, click))
+        }
         Target::Indicator => None,
     }
 }
@@ -1016,8 +1047,9 @@ pub(crate) fn cursor(handle: bool, held: bool) -> egui::CursorIcon {
     }
 }
 
-/// Whether `target` is a handle: a mark of a drawn measurement whose marks
-/// are handles.
+/// Whether `target` is a measurement's handle: a mark of a drawn measurement
+/// whose marks are handles. An edge's are its layer's to say
+/// (`image_detail::edges`).
 pub(crate) fn is_handle(layer: &MeasurementLayer, target: &Target) -> bool {
     match target {
         Target::Mark(id, _) => layer.find(id).is_some_and(|d| d.handles),

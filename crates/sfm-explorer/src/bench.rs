@@ -114,7 +114,6 @@ pub(crate) enum ViewOnlyStep {
     /// An edit of an annotation item: a vertex, a tangent, the side flags, the
     /// order of the vertices or the label. The conversion leaves the item on
     /// the bench as it is, and it takes the edit once the bench is editable.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     AnnotationEdit,
     /// Committing an annotation item, which the conversion leaves on the
     /// bench as it is.
@@ -731,12 +730,14 @@ impl AppState {
     }
 
     /// The one place the focused item changes, so the selected observations
-    /// go with it: they are indexes into the item that was focused. A newly
+    /// and the selected vertex go with it: they are indexes into the item that
+    /// was focused. A newly
     /// focused item moves to the front of [`AppState::recent_items`].
     pub(crate) fn set_focused_item(&mut self, next: Option<FocusedItem>) {
         if self.focused_item != next {
             self.focused_item = next;
             self.bench_rows = None;
+            self.selected_vertex = None;
         }
         if let Some(next) = next {
             self.recent_items.retain(|recent| *recent != next);

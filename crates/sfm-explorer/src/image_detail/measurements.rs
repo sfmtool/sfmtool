@@ -7,7 +7,7 @@
 //!
 //! What is drawn, the hit test and the press are
 //! [`crate::measurement_marks`]'s, which the 3D view shares; what is here is
-//! where a pixel lands in the panel, the handle drag, and what a click on the
+//! where a pixel lands in the panel, the handle drags, and what a click on the
 //! indicator does. See `specs/gui/annotation-view.md` § "Drawing
 //! measurements". The press is followed over the edges [`super::edges`] draws
 //! as well, since a press is one or the other's.
@@ -16,7 +16,7 @@ use eframe::egui::{self, Pos2, Rect, Vec2};
 
 use crate::measurement_marks::{
     self, DrawnId, Indicator, MeasurementGesture, Place, Press, Screen, ScreenMark,
-    ScreenMeasurement, Target,
+    ScreenMeasurement, Target, VertexTarget,
 };
 use crate::scene::{ImageRef, ReconId};
 
@@ -47,7 +47,7 @@ impl Placement {
 
     /// The image pixel under `pos`, held inside the image: a drag past an
     /// edge lands on the edge.
-    fn to_image(self, pos: Pos2) -> [f64; 2] {
+    pub(super) fn to_image(self, pos: Pos2) -> [f64; 2] {
         let local = (pos - self.image_rect.min) / self.scale;
         let inside = |v: f32, extent: f32| f64::from(v.clamp(0.0, (extent - 1e-3).max(0.0)));
         [
@@ -121,15 +121,18 @@ impl ImageDetail {
     /// say whether the pointer is theirs (G7).
     ///
     /// Marks are tried before lines and the measurements, which are drawn on
-    /// top, before the edges: a measurement's mark, an edge's, a
-    /// measurement's line, an edge's.
+    /// top, before the edges: a measurement's mark, an edge's, the tip of an
+    /// arrow of the focused edge item, a measurement's line, an edge's. So a
+    /// tip never covers a mark, and a mark at the tip leaves it as the
+    /// photograph is zoomed in, since an arrow has one length on screen.
     ///
     /// `taken` is a press something else already holds, the bench layer's
     /// handle or Create Track Here's chord. A click on a mark or a line is the
     /// gesture the dock applies; a released drag of the focused item's handle
     /// is the step that sets that endpoint to the pixel under the release, in
-    /// the image shown; a click on the indicator centres the panel on the
-    /// pixel it points to, at the current zoom.
+    /// the image shown, or moves that vertex there or turns its tangent toward
+    /// the release; a click on the indicator centres the panel on the pixel it
+    /// points to, at the current zoom.
     pub(super) fn update_measurement_press(
         &mut self,
         ui: &egui::Ui,
@@ -150,6 +153,7 @@ impl ImageDetail {
                 screen
                     .hit_mark(layer, pos)
                     .or_else(|| edges.mark_target(at, pos))
+                    .or_else(|| edges.tip_target(at, pos))
                     .or_else(|| screen.hit_line(layer, pos))
                     .or_else(|| edges.line_target(at, pos))
             });
@@ -159,11 +163,25 @@ impl ImageDetail {
         let held = self.measurement_press.is_some();
         self.measurement_hover = followed.hovered.clone();
         if let Some(target) = &followed.hovered {
-            let handle = measurement_marks::is_handle(self.measurements.layer(), target);
+            let handle = measurement_marks::is_handle(self.measurements.layer(), target)
+                || self.edges.layer().is_handle(target);
             ui.ctx()
                 .set_cursor_icon(measurement_marks::cursor(handle, held));
         }
         followed.owns
+    }
+
+    /// The vertex of the focused edge item whose mark the pointer is over, as
+    /// the frame's press found it: what a right-click there opens the menu on.
+    /// An arrow's tip is not a mark, and names none.
+    pub(super) fn menu_vertex_under_pointer(&self) -> Option<VertexTarget> {
+        match self.measurement_hover {
+            Some(Target::Edge {
+                edge: None,
+                vertex: Some(vertex),
+            }) if !vertex.tip => Some(vertex),
+            _ => None,
+        }
     }
 
     /// What a press that came up asks for.
@@ -179,6 +197,7 @@ impl ImageDetail {
             return;
         }
         if press.moved {
+            response.measurement_gesture = self.edges.layer().drag_step(press, at);
             // A Ctrl press is a Ctrl-click's, and a Ctrl drag moves no handle.
             if let Target::Mark(DrawnId::Item { node, label }, side) = &press.target {
                 if measurement_marks::is_handle(self.measurements.layer(), &press.target)
@@ -227,7 +246,8 @@ impl ImageDetail {
 
     /// Draw the edges and then the measurements over the photograph, a held
     /// handle at the pixel it would set, and the hovered one's text beside
-    /// the pointer. `vertex_annotations` draws the edges' arrows and ticks.
+    /// the pointer. `vertex_annotations` draws the stored edges' arrows and
+    /// ticks; the focused edge item's are drawn whatever it says.
     pub(super) fn draw_measurements(
         &self,
         ui: &egui::Ui,
@@ -236,7 +256,12 @@ impl ImageDetail {
         at: &Placement,
         vertex_annotations: bool,
     ) {
-        self.edges.layer().draw(painter, at, vertex_annotations);
+        self.edges.layer().draw(
+            painter,
+            at,
+            vertex_annotations,
+            self.measurement_press.as_ref(),
+        );
         let mut screen = self.measurement_screen(painter, at);
         if let Some(press) = self
             .measurement_press

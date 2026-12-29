@@ -20,7 +20,8 @@ use super::*;
 use crate::click::Click;
 use crate::measurement_marks::MeasurementGesture;
 use crate::measurements::MeasurementRef;
-use crate::scene::ImageRef;
+
+mod handles;
 
 fn vertex(image: u32, xy: [f32; 2], tangent_xy: [f32; 2], sides: (bool, bool)) -> EdgeVertex {
     EdgeVertex {
@@ -101,13 +102,23 @@ impl Painted {
 }
 
 fn painted(layer: &EdgeLayer, at: &Placement, vertex_annotations: bool) -> Painted {
+    painted_under(layer, at, vertex_annotations, None)
+}
+
+/// [`painted`] while `press` is held.
+fn painted_under(
+    layer: &EdgeLayer,
+    at: &Placement,
+    vertex_annotations: bool,
+    press: Option<&Press>,
+) -> Painted {
     let ctx = egui::Context::default();
     let input = egui::RawInput {
         screen_rect: Some(at.panel_rect),
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
-        layer.draw(ui.painter(), at, vertex_annotations);
+        layer.draw(ui.painter(), at, vertex_annotations, press);
     });
     output.textures_delta.clear();
     let mut out = Painted::default();
@@ -227,7 +238,7 @@ fn ticks_are_on_a_drivers_side_under_zoom_and_pan() {
     // A slanted tangent with both sides flagged: a tick each way, at right
     // angles to it.
     let slanted = &layer.in_image(&fitted)[0].vertices[2];
-    let shapes = VertexShapes::of(slanted, Pos2::ZERO).unwrap();
+    let shapes = VertexShapes::of(slanted, Pos2::ZERO, MARK_RADIUS).unwrap();
     assert!(shapes.head[0].distance(pos2(15.6, 20.8)) < 1e-3);
     assert!(shapes.right.unwrap()[1].distance(pos2(-12.0, 9.0)) < 1e-3);
     assert!(shapes.left.unwrap()[1].distance(pos2(12.0, -9.0)) < 1e-3);
@@ -340,7 +351,15 @@ fn a_stored_edge_takes_its_press() {
         (
             mark,
             2,
-            MeasurementGesture::LookThroughVertex(Some(edge), at.image, [500.0, 100.0]),
+            MeasurementGesture::LookThroughVertex(
+                Some(edge),
+                VertexTarget {
+                    index: 0,
+                    image: at.image,
+                    pixel: [500.0, 100.0],
+                    tip: false,
+                },
+            ),
         ),
     ] {
         let responses = click(&mut detail, &ctx, &state, &photograph, pos, times);
@@ -434,10 +453,20 @@ struct PointsAsked {
     edit_on_bench: bool,
 }
 
+/// The mark of the item's own vertex at `pixel` of image 0, the vertex on the
+/// feature being the first.
+fn items_mark(state: &AppState, pixel: [f32; 2]) -> VertexTarget {
+    VertexTarget {
+        index: usize::from(pixel == ON_NOTHING),
+        image: ImageRef::new(state.scene[0].id, 0),
+        pixel: pixel.map(f64::from),
+        tip: false,
+    }
+}
+
 /// The look through the item's own vertex at `pixel` of image 0.
 fn look_through_the_item(state: &AppState, pixel: [f32; 2]) -> MeasurementGesture {
-    let image = ImageRef::new(state.scene[0].id, 0);
-    MeasurementGesture::LookThroughVertex(None, image, pixel.map(f64::from))
+    MeasurementGesture::LookThroughVertex(None, items_mark(state, pixel))
 }
 
 /// A double-click on the focused item's mark over a tracked feature looks
@@ -475,8 +504,9 @@ fn a_double_click_on_the_items_mark_does_not_zoom() {
     assert!(clicks_at(&bare, ON_NOTHING, 2).2 > 1.0);
 }
 
-/// A click on the focused item's mark or line asks for nothing: not the other
-/// stored edge under it, nor the feature's point, nor to clear the point. With
+/// A click on the focused item's mark asks to select its vertex and one on its
+/// line for nothing: not the other stored edge under it, nor the feature's
+/// point, nor to clear the point. With
 /// that other edge selected and nothing on the bench, the click is the edge's.
 #[test]
 fn a_click_on_the_item_does_not_select_the_edge_under_it() {
@@ -484,9 +514,10 @@ fn a_click_on_the_item_does_not_select_the_edge_under_it() {
     state.put_annotation_on_bench(edge).unwrap();
     let [a, b] = [on_feature(), ON_NOTHING];
     let on_line = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-    for pixel in [a, b, on_line] {
+    let mark = |pixel| MeasurementGesture::SelectVertex(items_mark(&state, pixel), Click::Select);
+    for (pixel, want) in [(a, vec![mark(a)]), (b, vec![mark(b)]), (on_line, vec![])] {
         let (gestures, asked, _) = clicks_at(&state, pixel, 1);
-        assert_eq!(gestures, vec![], "{pixel:?}");
+        assert_eq!(gestures, want, "{pixel:?}");
         assert_eq!(asked, PointsAsked::default(), "{pixel:?}");
     }
 
@@ -551,11 +582,11 @@ fn a_double_click_on_the_items_mark_does_not_look_through_the_edge_under_it() {
 }
 
 /// The rest of what the focused item's mark does: a Ctrl-click, single or
-/// double, asks for nothing, a drag pans nothing and asks for nothing, a hover
-/// shows the item's text with the pointing hand, and a right-click opens the
-/// photograph's menu at that pixel and selects nothing (G3).
+/// double, asks for the vertex's Ctrl-click, a hover shows the item's text
+/// with the open hand of a handle, and a right-click opens the photograph's
+/// menu at that pixel and selects nothing (G3).
 #[test]
-fn the_items_mark_holds_a_drag_and_leaves_a_right_click_to_the_photograph() {
+fn the_items_mark_is_a_handle_and_leaves_a_right_click_to_the_photograph() {
     let (mut state, edge, _) = state_with_an_edge_under_another();
     state.put_annotation_on_bench(edge).unwrap();
     let photograph = pyramid();
@@ -566,20 +597,19 @@ fn the_items_mark_holds_a_drag_and_leaves_a_right_click_to_the_photograph() {
     for double in [false, true] {
         assert_eq!(
             measurement_marks::click_gesture(&target, double, Click::Toggle),
-            None
+            Some(MeasurementGesture::SelectVertex(
+                items_mark(&state, on_feature()),
+                Click::Toggle
+            ))
         );
     }
-    let by = egui::vec2(42.0, 21.0);
-    let responses = drag(&mut detail, &ctx, &state, &photograph, mark, by);
-    assert_eq!(gestures(responses), vec![]);
-    assert_eq!(detail.pan, egui::Vec2::ZERO, "the photograph panned");
 
     let moved = vec![egui::Event::PointerMoved(mark)];
     frame(&mut detail, &ctx, &state, &photograph, moved);
     let hovered = frame(&mut detail, &ctx, &state, &photograph, Vec::new());
     let text = "edge #0  sill  2 vertices in 1 image".to_string();
     assert!(hovered.texts.contains(&text), "{:?}", hovered.texts);
-    assert_eq!(hovered.cursor, egui::CursorIcon::PointingHand);
+    assert_eq!(hovered.cursor, egui::CursorIcon::Grab);
 
     let secondary = |pressed| egui::Event::PointerButton {
         pos: mark,
@@ -667,6 +697,8 @@ fn the_layer_is_built_only_when_what_it_reads_changes() {
     updated(&state, true, 5, "a step on the item");
     state.commit_bench_annotation(id, "edge #0").unwrap();
     updated(&state, true, 6, "the commit");
+    state.click_item_vertex(id, 1, Click::Select);
+    updated(&state, true, 6, "the selected vertex");
     state.undo(id).unwrap();
     updated(&state, true, 7, "an undo");
     state.redo(id).unwrap();

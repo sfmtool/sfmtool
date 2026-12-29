@@ -1064,6 +1064,18 @@ pub(crate) struct AppState {
     /// does a change of focused item. See [`crate::bench::BenchRows`].
     pub(crate) bench_rows: Option<crate::bench::BenchRows>,
 
+    /// The selected vertex of the focused edge item, when one is: drawn larger
+    /// in Image Detail and marked on its row in Annotation View, and the one
+    /// Image Detail's *Surface on left* and *Surface on right* set. Read
+    /// through [`AppState::selected_edge_vertex`], which checks it against the
+    /// item, and set through [`AppState::click_item_vertex`].
+    ///
+    /// Part of no version. It names the same vertex across the item's steps,
+    /// an undo or a redo and the delete of an image, and is cleared by a
+    /// change of focused item and when the image selection moves to another
+    /// image. See [`crate::bench::annotation::SelectedVertex`].
+    pub(crate) selected_vertex: Option<crate::bench::annotation::SelectedVertex>,
+
     /// What Track View or Annotation View shows while its *Edit* box is
     /// ticked: at most one item, on one node's bench, for the whole viewer.
     ///
@@ -1312,6 +1324,7 @@ impl AppState {
             bench_evaluations: Default::default(),
             proposal_jobs: Default::default(),
             bench_rows: None,
+            selected_vertex: None,
             focused_item: None,
             recent_items: Vec::new(),
             surface_tiling: None,
@@ -1426,6 +1439,7 @@ impl AppState {
         self.hovered_image = None;
         self.hovered_point = None;
         self.bench_rows = None;
+        self.selected_vertex = None;
         self.focused_item = None;
         self.recent_items.clear();
         self.viewed_tracks.clear();
@@ -1463,6 +1477,7 @@ impl AppState {
         self.hovered_image = self.hovered_image.filter(|i| i.recon != id);
         self.hovered_point = self.hovered_point.filter(|p| p.recon != id);
         self.bench_rows = self.bench_rows.take().filter(|rows| rows.recon != id);
+        self.selected_vertex = self.selected_vertex.filter(|v| v.item.node != id);
         self.focused_item = self.focused_item.filter(|focused| focused.node != id);
         self.recent_items.retain(|recent| recent.node != id);
         self.viewed_tracks.forget_node(id);
@@ -1620,7 +1635,9 @@ impl AppState {
         if moved {
             // The endpoint is a pixel of the image it was selected with, so
             // another image leaves it; `select_endpoint` sets it after this.
+            // So is an edge item's vertex, which `select_item_vertex` sets.
             self.selected_endpoint = None;
+            self.selected_vertex = None;
             let text = format!(
                 "Selected image {} in {}",
                 self.image_name(image),
@@ -1751,6 +1768,7 @@ impl AppState {
             && self.selected_camera.is_none()
             && self.selected_point.is_none()
             && self.selected_measurement_or_annotation.is_none()
+            && self.selected_vertex.is_none()
         {
             return;
         }
@@ -1762,6 +1780,7 @@ impl AppState {
         self.selected_point = None;
         self.selected_measurement_or_annotation = None;
         self.selected_endpoint = None;
+        self.selected_vertex = None;
         self.action_log.unmute();
         self.action_log.record(Kind::Selection, "Cleared selection");
     }

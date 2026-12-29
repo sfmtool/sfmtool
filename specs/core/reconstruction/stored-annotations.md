@@ -180,8 +180,8 @@ write_sfmr("scene_with_edge.sfmr", data)
   `list_annotations` and `get_annotation`
   ([gui/scene-graph.md § "Tree rows"](../../gui/scene-graph.md#tree-rows),
   [gui/mcp-server.md](../../gui/mcp-server.md#list_annotations--get_annotation)).
-  It puts a stored edge on its bench, starts a new one, edits an item's
-  vertices, tangents, side flags and label over MCP, commits an annotation
+  It puts a stored edge on its bench, starts a new one over MCP, edits an item's
+  vertices, tangents, side flags and label over MCP and by its gestures, commits an annotation
   item back and deletes a stored edge, each as one undoable version
   ([gui/bench.md § "Annotation items"](../../gui/bench.md#annotation-items)).
 - **`sfm merge`** builds its output from parts and merges its inputs' edges
@@ -238,8 +238,8 @@ with `sfm merge`'s in [`test_merge.py`](../../../tests/test_merge.py) and
 Outside the bench
 ([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
 makes or edits an edge but a caller that builds the columns. SfM Explorer
-builds and edits an edge on its bench over MCP only: it has no gesture that
-places or changes a vertex. It draws an edge in Image Detail and not in the 3D
+starts an edge and adds a vertex to one over MCP only: it has gestures that move,
+turn, flag and remove a vertex, and none that places one. It draws an edge in Image Detail and not in the 3D
 view. No reader
 gives a vertex a 3D position. A vertex in a dropped
 image is not looked for in another image, `sfm merge` joins no two edges

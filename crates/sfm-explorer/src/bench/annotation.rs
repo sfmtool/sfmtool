@@ -28,6 +28,10 @@ use crate::scene::{ReconId, SceneNode};
 use crate::state::edits::version_before;
 use crate::state::AppState;
 
+mod selected_vertex;
+
+pub(crate) use selected_vertex::SelectedVertex;
+
 #[cfg(test)]
 mod tests;
 
@@ -171,6 +175,16 @@ fn same_as_stored(a: &EditableAnnotation, b: &EditableAnnotation) -> bool {
                 && v.tangent == w.tangent
                 && v.sides == w.sides
         })
+}
+
+/// The sentence a refused side flags step on vertex `vertex` of `label` gives.
+fn sides_refused(label: &str, vertex: usize, refusal: &bench::EdgeStepRefusal) -> String {
+    format!("Cannot set the sides of vertex {vertex} of {label}: {refusal}.")
+}
+
+/// The sentence a refused removal of vertex `vertex` of `label` gives.
+fn removal_refused(label: &str, vertex: usize, refusal: &bench::EdgeStepRefusal) -> String {
+    format!("Cannot remove vertex {vertex} of {label}: {refusal}.")
 }
 
 /// A commit refusal in the panel's and the wire's words.
@@ -515,7 +529,8 @@ impl AppState {
     }
 
     /// Make one editing step on the annotation item `label` on `id`'s bench:
-    /// the label field in Annotation View, and the wire's
+    /// a gesture in Image Detail or the label field in Annotation View
+    /// ([`Self::edit_annotation`]), and the wire's
     /// `add_bench_edge_vertex`, `set_bench_edge_vertex`,
     /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
     /// `set_bench_edge_sides`, `reverse_bench_edge`,
@@ -528,7 +543,9 @@ impl AppState {
     /// the reconstruction alone; while it is ticked the item is committed with
     /// the step in that version ([`Self::push_annotation_version`]), and the
     /// row written is selected, as *Commit* selects it. The item keeps its
-    /// bench label and its place, and stays focused where it was.
+    /// bench label and its place, and stays focused where it was, and the
+    /// selected vertex goes where the step puts it, or is deselected where the
+    /// step removes it.
     ///
     /// A vertex added with no tangent takes the one core's
     /// `offer_edge_vertex_tangent` offers for it in its place, and is refused
@@ -677,9 +694,8 @@ impl AppState {
                 (next, text, "it has that tangent already")
             }
             AnnotationStep::SetVertexSides { vertex, sides } => {
-                let next = bench::set_edge_vertex_sides(&item, *vertex, *sides).map_err(|e| {
-                    format!("Cannot set the sides of vertex {vertex} of {label}: {e}.")
-                })?;
+                let next = bench::set_edge_vertex_sides(&item, *vertex, *sides)
+                    .map_err(|e| sides_refused(label, *vertex, &e))?;
                 done.vertex = Some(*vertex);
                 let text = format!(
                     "Set the sides of vertex {vertex} of {label} to {}",
@@ -698,7 +714,7 @@ impl AppState {
             }
             AnnotationStep::RemoveVertex { vertex } => {
                 let next = bench::remove_edge_vertex(&item, *vertex)
-                    .map_err(|e| format!("Cannot remove vertex {vertex} of {label}: {e}."))?;
+                    .map_err(|e| removal_refused(label, *vertex, &e))?;
                 (next, format!("Removed vertex {vertex} of {label}"), "")
             }
             AnnotationStep::SetLabel(to) => {
@@ -716,11 +732,69 @@ impl AppState {
         let next_bench = bench
             .replace(label, BenchItem::Annotation(Arc::new(next)))
             .map_err(|e| format!("Cannot install that step: {e}"))?;
+        // Where the step puts the selected vertex, which is of the focused
+        // item and so may be of another.
+        let selected = self
+            .selected_vertex_item()
+            .filter(|(_, s)| s.item.node == id && bench.id(label) == Some(s.item.item));
         done.commit = self.push_annotation_version(index, next_bench, label, text)?;
+        if let Some((_, selected)) = selected {
+            self.selected_vertex =
+                selected_vertex::after_step(step, item.vertex_count(), selected.vertex)
+                    .map(|vertex| SelectedVertex { vertex, ..selected });
+        }
         if let Some(committed) = done.commit.committed() {
             self.select_annotation(committed.annotation);
         }
         Ok(done)
+    }
+
+    /// Make `step` on the annotation item `label` on `id`'s bench, as a
+    /// gesture asked: a drag of a vertex's mark or arrow, *Remove Vertex* and
+    /// the side toggles in Image Detail, and the label field in Annotation
+    /// View. One [`Self::step_bench_annotation`]; a refusal is one failed
+    /// `Bench` row in the step's words, since a gesture has no caller to hand
+    /// it back to.
+    pub(crate) fn edit_annotation(&mut self, id: ReconId, label: &str, step: &AnnotationStep) {
+        if let Err(why) = self.step_bench_annotation(id, label, step) {
+            self.action_log.fail(Kind::Bench, why);
+        }
+    }
+
+    /// Why removing a vertex of the edge item `label` on `id`'s bench is
+    /// refused, whichever vertex it is, or `None`: what refuses every step on
+    /// it, and then core's refusal of an edge's only vertex. What greys Image
+    /// Detail's *Remove Vertex*, in the step's own sentence.
+    pub(crate) fn remove_vertex_refusal(&self, id: ReconId, label: &str) -> Option<String> {
+        self.bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
+            .or_else(|| {
+                let item = self.bench_annotation(id, label)?;
+                if item.vertex_count() > 1 {
+                    return None;
+                }
+                bench::remove_edge_vertex(item, 0)
+                    .err()
+                    .map(|e| removal_refused(label, 0, &e))
+            })
+    }
+
+    /// Why giving vertex `vertex` of the edge item `label` on `id`'s bench the
+    /// flags `sides` is refused by core, or `None`: what greys the side
+    /// toggle whose click would leave the vertex with neither flag, in the
+    /// step's own sentence.
+    pub(crate) fn vertex_sides_refusal(
+        &self,
+        id: ReconId,
+        label: &str,
+        vertex: usize,
+        sides: EdgeSides,
+    ) -> Option<String> {
+        if sides.any() {
+            return None;
+        }
+        bench::set_edge_vertex_sides(self.bench_annotation(id, label)?, vertex, sides)
+            .err()
+            .map(|e| sides_refused(label, vertex, &e))
     }
 
     /// Why committing the annotation `label` on `id`'s bench is refused, or

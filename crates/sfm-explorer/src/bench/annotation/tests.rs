@@ -585,7 +585,8 @@ fn an_image_delete_discards_an_item_with_no_vertex_left() {
 }
 
 /// Sorting the images gives each vertex of an item its image's new index and
-/// leaves its origin, its focus and the selected annotation where they were.
+/// leaves its origin, its focus, the selected vertex and the selected annotation
+/// where they were.
 #[test]
 fn an_image_sort_renumbers_an_items_vertices_and_keeps_its_origin() {
     let demo = crate::state::edits::tests::embedded_demo(64);
@@ -597,9 +598,11 @@ fn an_image_sort_renumbers_an_items_vertices_and_keeps_its_origin() {
         .put_annotation_on_bench(AnnotationRef::edge(id, 0))
         .unwrap();
     assert_eq!(item_images(&state, id, "edge #0"), [0, 1, 3], "test setup");
+    state.click_item_vertex(id, 1, crate::click::Click::Select);
 
     state.sort_images_by_name(id).expect("the sort runs");
     assert_eq!(item_images(&state, id, "edge #0"), [7, 6, 4]);
+    assert_eq!(state.selected_edge_vertex(id), Some(1));
     assert_eq!(origin_row(&state, id, "edge #0"), Some(0));
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
     assert_eq!(

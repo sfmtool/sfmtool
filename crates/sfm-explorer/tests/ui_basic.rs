@@ -3779,6 +3779,135 @@ fn image_detail_px(view: &Value, size: &Value, pixel: [f64; 2]) -> [f64; 2] {
     ]
 }
 
+/// The focused edge item is adjusted in Image Detail: a drag of a vertex's mark
+/// moves the vertex and one of its arrow's tip turns its tangent, a click on
+/// the mark selects it for *Surface on right*, and *Remove Vertex* in the
+/// mark's menu removes it.
+#[test]
+fn an_edge_on_the_bench_is_adjusted_in_image_detail() {
+    let (_dir, path) = edged_copy();
+    let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
+    let deadline = Instant::now() + CONTENT_TIMEOUT;
+    let label = loop {
+        let scene = viewer.call("get_scene", json!({}));
+        let entry = &scene["structuredContent"]["scene"][0];
+        if entry["annotation_counts"]["edge"].as_u64() == Some(2) {
+            break entry["label"].as_str().expect("a label").to_string();
+        }
+        assert!(Instant::now() < deadline, "no edges appeared: {scene}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    viewer.ok(
+        "put_annotation_on_bench",
+        json!({ "reconstruction_label": label, "annotation_index": 0 }),
+    );
+    let vertex = || {
+        let item = viewer.ok(
+            "get_annotation",
+            json!({ "reconstruction_label": label, "item": "edge #0" }),
+        );
+        item["vertices"][1].clone()
+    };
+    let pair = |value: &Value| [0, 1].map(|i| value[i].as_f64().expect("a number"));
+    let start = pair(&vertex()["pixel"]);
+    viewer.ok(
+        "set_image_detail_view",
+        json!({
+            "reconstruction_label": label,
+            "camera_image": 0,
+            "pixel": start,
+            "zoom": 4.0,
+        }),
+    );
+    let size = viewer.wait_for(
+        json!({ "panel_name": "image_detail" }),
+        "Image Detail never drew photograph 0 with the side controls",
+        |listing| {
+            find_widget(listing, "check_box", "Surface on right")?;
+            let drawn = viewer.ok("get_image_detail_view", json!({}));
+            (drawn["image_detail_view"]["camera_image"] == 0)
+                .then(|| listing["target"]["size_px"].clone())
+        },
+    );
+    let at = |pixel: [f64; 2]| {
+        let view = viewer.ok("get_image_detail_view", json!({}));
+        let scale = size[0].as_f64().expect("a width")
+            / view["image_detail_view"]["panel_size_points"][0]
+                .as_f64()
+                .expect("a width in points");
+        (image_detail_px(&view, &size, pixel), scale)
+    };
+    let drag = |from: [f64; 2], by: [f64; 2]| {
+        let path: Vec<[f64; 2]> = (0..5)
+            .map(|i| f64::from(i) / 4.0)
+            .map(|t| [0, 1].map(|k| (from[k] + t * by[k]).round()))
+            .collect();
+        viewer.ok(
+            "drag",
+            json!({ "panel_name": "image_detail", "path_px": path }),
+        );
+    };
+
+    let (mark, _) = at(start);
+    drag(mark, [40.0, 0.0]);
+    let moved = pair(&vertex()["pixel"]);
+    assert!(
+        moved[0] > start[0] + 1.0 && (moved[1] - start[1]).abs() < 1.0,
+        "from {start:?} to {moved:?}"
+    );
+    assert_eq!(
+        pair(&vertex()["tangent"]).map(|t| (t * 10.0).round()),
+        [6.0, 8.0]
+    );
+
+    // The arrow's tip is 26 points along (0.6, 0.8); it is dragged to the
+    // left of the mark.
+    let (mark, scale) = at(moved);
+    let tip = [mark[0] + 15.6 * scale, mark[1] + 20.8 * scale];
+    drag(tip, [mark[0] - 80.0 - tip[0], mark[1] - tip[1]]);
+    let tangent = pair(&vertex()["tangent"]);
+    assert!(tangent[0] < -0.99 && tangent[1].abs() < 0.1, "{tangent:?}");
+    assert_eq!(pair(&vertex()["pixel"]), moved);
+
+    let at_px = [mark[0].round(), mark[1].round()];
+    viewer.click(json!({ "panel_name": "image_detail", "at_px": at_px }));
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(scene["selection"]["edge_vertex"], 1, "{scene}");
+    let toggle = viewer.wait_for(
+        json!({ "panel_name": "image_detail" }),
+        "Surface on right stayed greyed",
+        |listing| {
+            find_widget(listing, "check_box", "Surface on right")
+                .filter(|check| check["enabled"] == true)
+                .cloned()
+        },
+    );
+    assert_eq!(toggle["toggled"], false, "{toggle}");
+    viewer.click(json!({ "widget": toggle["widget"] }));
+    assert_eq!(vertex()["surface_right"], true);
+
+    let (mark, _) = at(moved);
+    let reply = viewer.click(json!({
+        "panel_name": "image_detail",
+        "at_px": [mark[0].round(), mark[1].round()],
+        "mouse_button": "right",
+    }));
+    let menu = &reply["menus"][0];
+    let entry = menu_item(menu, "Remove Vertex 1").unwrap_or_else(|| panic!("{reply}"));
+    viewer.click(json!({ "widget": entry["widget"] }));
+    let log = viewer.ok("get_action_log", json!({})).to_string();
+    for row in [
+        "Moved vertex 1 of edge #0 to ",
+        "Set the tangent of vertex 1 of edge #0 to ",
+        "Set the sides of vertex 1 of edge #0 to left and right",
+        "Removed vertex 1 of edge #0",
+    ] {
+        assert_eq!(log.matches(row).count(), 1, "{row}: {log}");
+    }
+    let scene = viewer.ok("get_scene", json!({}));
+    assert_eq!(scene["selection"]["edge_vertex"], Value::Null, "{scene}");
+}
+
 /// The focused measurement item's endpoints are handles in Image Detail: a
 /// drag of endpoint A's mark moves it to the pixel under the release, as one
 /// version. Image Detail's *Show all measurements*, *Show all edges* and *Edge
