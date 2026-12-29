@@ -200,6 +200,7 @@ impl PointTiles {
         read_light_gains(
             self.views.len(),
             m,
+            |_| true,
             |v, t| self.is_own(v, t).then(|| lights[v * m + t]),
             |t| usize::from(directions.second_half[t]),
         )
