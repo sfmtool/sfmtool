@@ -714,8 +714,7 @@ fn an_edges_requests_reach_their_steps() {
     assert_eq!(last.kind, crate::action_log::Kind::Bench);
     assert_eq!(
         last.text,
-        "Cannot set the label of edge #1: an annotation needs a label, and this one is empty or \
-         only white space."
+        "Cannot set the label of edge #1: a label must not be empty or only white space."
     );
     assert_eq!(label(&state), "soffit");
 }
