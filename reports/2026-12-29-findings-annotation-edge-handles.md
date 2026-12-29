@@ -39,8 +39,11 @@ What the change that made an edge item's marks and arrow tips handles
   test: with image 0 kept and image 1 selected and loading, a press on the
   outline of the focused track in image 0, a drag and a release return a
   `ResizeToPixel` edit for the dock to apply. A drag begun before the other
-  image was selected is released the same way.
+  image was selected is released the same way. Read in the code and not run: a held
+  drag is also kept over frames that draw no photograph, in which this function is
+  not called, and a release there is taken as one at the pointer when the
+  photograph is drawn again.
 - Proposed fix: take no press where the response senses no click, as
-  `measurement_marks::follow` does, and abandon a held drag there, with a frame
-  test of each.
+  `measurement_marks::follow` does, and abandon a held drag there and where a frame
+  draws no photograph, with a frame test of each.
 - Effort: small. Risk: low.

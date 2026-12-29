@@ -199,8 +199,8 @@ pub(in crate::image_detail) fn gestures(
 /// Press at `from`, move by `by`, and select image 1 with the button down, and
 /// check that nothing comes of the press (G13): with the release in the first
 /// frame that keeps image 0, after a frame that keeps it, after image 1 has
-/// replaced it, and where image 1 is in the cache and replaces it at once. In a frame that keeps image 0, `marks` reads what it read
-/// before the press.
+/// replaced it, and where image 1 is in the cache and replaces it at once. In a
+/// frame that keeps image 0, `marks` reads what it read before the press.
 pub(in crate::image_detail) fn assert_a_new_image_abandons_a_press<
     T: PartialEq + std::fmt::Debug,
 >(

@@ -1154,8 +1154,8 @@ impl TabContext<'_> {
     /// does that, then enters camera view through the image turned toward the
     /// pixel, as a double-click on a Track View row does. An edge's vertex row
     /// does the same with its image and pixel, and one of the focused item selects
-    /// that vertex too. The panel owns both hover fields while it has the pointer, and produces no
-    /// hovered point.
+    /// that vertex too. The panel owns both hover fields while it has the
+    /// pointer, and produces no hovered point.
     fn show_annotation_view(&mut self, ui: &mut egui::Ui) {
         let response = self.annotation_view.show(ui, self.state);
         self.apply_annotation_view_response(ui, response);

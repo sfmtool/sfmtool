@@ -1552,12 +1552,11 @@ inside the image, so a drag past an edge lands on the edge: one version when
 the drag ends, nothing while the button is down, and Escape abandons it. So does
 selecting another image while the button is down, whether the panel keeps the
 previous photograph (G13, `measurement_marks::follow`) or draws the new one at
-once: the mark is drawn where it was, and the release does nothing, also once the
-new photograph is drawn. A
-press that moves less than 3 points is a click. The item's marks are not
-handles where a step on it would be refused, on a view-only bench or while a
-background task holds the node (`AppState::bench_edit_refusal`), and a drag
-there asks for nothing. The 3D view has no handles: an endpoint's 3D position
+once: the mark is drawn where it was, and the release does nothing, also once
+the new photograph is drawn. A press that moves less than 3 points is a click.
+The item's marks are not handles where a step on it would be refused, on a
+view-only bench or while a background task holds the node
+(`AppState::bench_edit_refusal`), and a drag there asks for nothing. The 3D view has no handles: an endpoint's 3D position
 follows from its image and pixel and is never set.
 
 **A selected measurement off screen.** When no part of the selected
@@ -1638,9 +1637,9 @@ measurements"):
   inside the photograph, and keeps its tangent and its flags.
 - **A drag of an arrow's tip** turns the vertex's tangent toward the pointer. The
   arrow keeps its length on the screen, so how far the pointer is from the vertex
-  states nothing. A release inside the vertex's mark as it is drawn, within 5 points of
-  the vertex, or 8 where it is the selected one, gives no direction and changes
-  nothing.
+  states nothing. A release inside the vertex's mark as it is drawn,
+  within 5 points of the vertex, or 8 where it is the selected one, gives no
+  direction and changes nothing.
 
 The vertex is drawn as a release would leave it while the button is held, with
 its lines, arrow and ticks, and the release makes one step on the item
@@ -1904,11 +1903,11 @@ at-infinity case is covered by the Rust tests.
   under a zoom and a pan with *Edge vertex annotations* off, each one version
   that an undo takes back; a tip released on its vertex, selected and not;
   what is drawn while a handle is held and after Escape; a mark drag, a tip drag
-  and a click abandoned by selecting another image; a mark taken before a tip, a tip before a
-  line, and the tip reached by zooming in; coincident vertices with and without
-  a selected one; a view-only bench; a vertex or an image that changed during
-  the drag; the selected vertex's larger mark; and *Remove Vertex* in the menu,
-  where it is and is not, its click, and its refusal.
+  and a click abandoned by selecting another image; a mark taken before a tip, a
+  tip before a line, and the tip reached by zooming in; coincident vertices with
+  and without a selected one; a view-only bench; a vertex or an image that
+  changed during the drag; the selected vertex's larger mark; and *Remove Vertex*
+  in the menu, where it is and is not, its click, and its refusal.
 - **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
   there, their greying and its reasons, and the step each click asks for.
   `dock/tests.rs` covers the gestures and a click on *Surface on right* reaching

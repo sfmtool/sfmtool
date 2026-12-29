@@ -239,8 +239,8 @@ Outside the bench
 ([../bench/editable-annotation.md](../bench/editable-annotation.md)), nothing
 makes or edits an edge but a caller that builds the columns. SfM Explorer
 starts an edge and adds a vertex to one over MCP only: it has gestures that move,
-turn, flag and remove a vertex, and none that places one. It draws an edge in Image Detail and not in the 3D
-view. No reader
+turn, flag and remove a vertex, and none that places one. It draws an edge in
+Image Detail and not in the 3D view. No reader
 gives a vertex a 3D position. A vertex in a dropped
 image is not looked for in another image, `sfm merge` joins no two edges
 that differ in any vertex, and no command maps an edge through a change of
