@@ -341,8 +341,8 @@ fn next_of(output: Replaced<EditedReconstruction>) -> (Arc<EditedReconstruction>
 }
 
 /// A run that adds nothing gives its input with the pending edits merged, and the
-/// statuses go by the indexes there, one per point. No image of a real track agrees with it perfectly, so a bar of 1 admits
-/// none.
+/// statuses go by the indexes there, one per point. No image of a real track
+/// agrees with it perfectly, so a bar of 1 admits none.
 #[test]
 fn an_expansion_that_adds_nothing_gives_its_input_merged() {
     let shortened = Shortened::get();

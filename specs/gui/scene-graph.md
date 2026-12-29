@@ -545,8 +545,8 @@ fixed-height for virtualization.
   the op's. It is greyed for the refit's reasons in the refit's order, in the op's
   sentences; the gate is `state::edits::op_refusal`, which the dialog, the wire's
   `expand_all_track_views` and the start of the run also ask. A run that adds no
-  observation makes a version that holds the same reconstruction, labelled with what
-  the run found.
+  observation makes a version that holds the same reconstruction, with its pending
+  edits merged where it has any, labelled with what the run found.
 - **`Prune Covered Observations...`** retires every observation of the node a
   finer tracked one covers in the same photograph, and drops the points left
   with too few, as the node's next version and on a worker thread
@@ -566,8 +566,8 @@ fixed-height for virtualization.
   `state::edits::op_refusal`, which the dialog, the wire's
   `prune_covered_observations` and the start of the run also ask, so the greyed
   entry and a call that asks anyway give one answer. A prune that finds nothing
-  covered makes a version that holds the same reconstruction, labelled with what
-  the run found.
+  covered makes a version that holds the same reconstruction, with its pending
+  edits merged where it has any, labelled with what the run found.
 - **`Add Images...`** adds photographs of the node's workspace to it as images
   without poses, as the node's next version and on a worker thread
   ([edits/add-images.md](edits/add-images.md)). It acts on the node the menu

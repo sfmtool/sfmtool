@@ -3,9 +3,9 @@
 
 //! Refine All Normals through [`AppState::start_op`]: one version per run of
 //! each step, that of a run that turns nothing holding the reconstruction it
-//! was given with the pending edits merged, Undo back out of it, the overlay folded in with the selection
-//! following it, the phases of a run and that it gives what core gives on
-//! photographs decoded beforehand, the failed entries of a cancel and of an unreadable
+//! was given with the pending edits merged, Undo back out of it, the overlay
+//! folded in with the selection following it, the phases of a run and that it
+//! gives what core gives on photographs decoded beforehand, the failed entries of a cancel and of an unreadable
 //! photograph, and the refusal in the menu's words. The Action Log's sentence
 //! is the op's, and is tested with it
 //! (`crates/sfmtool-ops/tests/run_contract.rs`).
