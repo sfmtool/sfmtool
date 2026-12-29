@@ -3781,8 +3781,8 @@ fn image_detail_px(view: &Value, size: &Value, pixel: [f64; 2]) -> [f64; 2] {
 
 /// The focused measurement item's endpoints are handles in Image Detail: a
 /// drag of endpoint A's mark moves it to the pixel under the release, as one
-/// version. Image Detail's *Show all measurements* check box turns its option
-/// on.
+/// version. Image Detail's *Show all measurements*, *Show all edges* and *Edge
+/// vertex annotations* check boxes each switch their option.
 #[test]
 fn an_endpoint_handle_is_dragged_in_image_detail() {
     let (_dir, path) = measured_copy();
@@ -3853,16 +3853,26 @@ fn an_endpoint_handle_is_dragged_in_image_detail() {
         "one version: {history}"
     );
 
-    let check = viewer.wait_for(
-        json!({ "panel_name": "image_detail" }),
-        "Image Detail never drew its Show all measurements check box",
-        |listing| find_widget(listing, "check_box", "Show all measurements").cloned(),
-    );
-    assert_eq!(check["toggled"], false, "{check}");
-    viewer.click(json!({ "widget": check["widget"] }));
-    let display = viewer.ok("get_image_detail_display", json!({}));
-    assert_eq!(
-        display["image_detail_display"]["show_all_measurements"], true,
-        "{display}"
-    );
+    for (name, field, at_launch) in [
+        ("Show all measurements", "show_all_measurements", false),
+        ("Show all edges", "show_all_edges", false),
+        (
+            "Edge vertex annotations",
+            "show_edge_vertex_annotations",
+            true,
+        ),
+    ] {
+        let check = viewer.wait_for(
+            json!({ "panel_name": "image_detail" }),
+            &format!("Image Detail never drew its {name} check box"),
+            |listing| find_widget(listing, "check_box", name).cloned(),
+        );
+        assert_eq!(check["toggled"], at_launch, "{check}");
+        viewer.click(json!({ "widget": check["widget"] }));
+        let display = viewer.ok("get_image_detail_display", json!({}));
+        assert_eq!(
+            display["image_detail_display"][field], !at_launch,
+            "{display}"
+        );
+    }
 }

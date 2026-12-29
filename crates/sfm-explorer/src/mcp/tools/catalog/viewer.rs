@@ -567,6 +567,23 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                              measurement and the focused measurement item are drawn.",
                         ),
                     ),
+                    (
+                        "show_all_edges",
+                        flag(
+                            "Draw every stored edge with a vertex in the image shown (the \
+                             toolbar's Show all edges). Off, only the selected edge and the \
+                             focused edge item are drawn.",
+                        ),
+                    ),
+                    (
+                        "show_edge_vertex_annotations",
+                        flag(
+                            "Draw, at each vertex of a drawn edge, an arrow along its tangent \
+                             and a tick toward each side with a surface (the toolbar's Edge \
+                             vertex annotations, on at launch). Off, a drawn edge keeps its \
+                             marks and lines.",
+                        ),
+                    ),
                     ("intrinsics", crate::mcp::display::intrinsics_schema()),
                 ],
                 &[],

@@ -26,7 +26,9 @@ use crate::scene::SceneNode;
 
 /// `[▸] Annotations (2)` and, expanded, one row per stored edge.
 ///
-/// Absent on a node that stores none. No eye: no view draws an annotation.
+/// Absent on a node that stores none. No eye: Image Detail draws an edge while
+/// it is selected, or while its *Show all edges* is on, and the node's own eye
+/// hides them all.
 ///
 /// A click on a row selects the edge and nothing else (G1), and the selected
 /// edge's row is drawn selected. A double-click puts the edge on the bench and

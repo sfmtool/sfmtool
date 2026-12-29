@@ -9,7 +9,8 @@
 //! [`crate::measurement_marks`]'s, which the 3D view shares; what is here is
 //! where a pixel lands in the panel, the handle drag, and what a click on the
 //! indicator does. See `specs/gui/annotation-view.md` § "Drawing
-//! measurements".
+//! measurements". The press is followed over the edges [`super::edges`] draws
+//! as well, since a press is one or the other's.
 
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
@@ -22,7 +23,7 @@ use crate::scene::{ImageRef, ReconId};
 use super::{ImageDetail, ImageDetailResponse, Look};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// Where the image shown sits in the panel this frame.
 #[derive(Debug, Clone, Copy)]
@@ -40,7 +41,7 @@ pub(super) struct Placement {
 
 impl Placement {
     /// Where image pixel `pixel` lands in the panel.
-    fn to_panel(self, pixel: [f64; 2]) -> Pos2 {
+    pub(super) fn to_panel(self, pixel: [f64; 2]) -> Pos2 {
         self.image_rect.min + Vec2::new(pixel[0] as f32, pixel[1] as f32) * self.scale
     }
 
@@ -116,8 +117,12 @@ impl ImageDetail {
         screen
     }
 
-    /// Follow a press over the measurements for this frame and say whether
-    /// the pointer is theirs (G7).
+    /// Follow a press over the measurements and the edges for this frame and
+    /// say whether the pointer is theirs (G7).
+    ///
+    /// Marks are tried before lines and the measurements, which are drawn on
+    /// top, before the edges: a measurement's mark, an edge's, a
+    /// measurement's line, an edge's.
     ///
     /// `taken` is a press something else already holds, the bench layer's
     /// handle or Create Track Here's chord. A click on a mark or a line is the
@@ -141,7 +146,12 @@ impl ImageDetail {
         let screen = self.measurement_screen(painter, at);
         let followed =
             measurement_marks::follow(&mut self.measurement_press, ui, interact, |pos| {
-                screen.hit(self.measurements.layer(), pos)
+                let (layer, edges) = (self.measurements.layer(), self.edges.layer());
+                screen
+                    .hit_mark(layer, pos)
+                    .or_else(|| edges.mark_target(at, pos))
+                    .or_else(|| screen.hit_line(layer, pos))
+                    .or_else(|| edges.line_target(at, pos))
             });
         if let Some((press, double)) = &followed.released {
             self.release_measurement_press(press, *double, &screen, at, response);
@@ -215,15 +225,18 @@ impl ImageDetail {
         }
     }
 
-    /// Draw the measurements over the photograph, a held handle at the pixel
-    /// it would set, and the hovered one's text beside the pointer.
+    /// Draw the edges and then the measurements over the photograph, a held
+    /// handle at the pixel it would set, and the hovered one's text beside
+    /// the pointer. `vertex_annotations` draws the edges' arrows and ticks.
     pub(super) fn draw_measurements(
         &self,
         ui: &egui::Ui,
         painter: &egui::Painter,
         interact: &egui::Response,
         at: &Placement,
+        vertex_annotations: bool,
     ) {
+        self.edges.layer().draw(painter, at, vertex_annotations);
         let mut screen = self.measurement_screen(painter, at);
         if let Some(press) = self
             .measurement_press
@@ -242,11 +255,18 @@ impl ImageDetail {
             self.measurements.layer(),
             ui.visuals().warn_fg_color,
         );
-        let text = self
-            .measurement_hover
-            .as_ref()
-            .and_then(|target| measurement_marks::hover_text(self.measurements.layer(), target));
-        if let (Some(text), Some(pos)) = (text, interact.hover_pos()) {
+        let Some(pos) = interact.hover_pos() else {
+            return;
+        };
+        let text = match &self.measurement_hover {
+            Some(Target::Edge { edge, .. }) => self.edges.layer().hover_text(*edge),
+            Some(target) => measurement_marks::hover_text(self.measurements.layer(), target),
+            // The focused edge item takes no press, so its text is shown
+            // where nothing that does is under the pointer, nor held.
+            None if self.bench_drag.is_none() => self.edges.layer().item_hover_text(at, pos),
+            None => None,
+        };
+        if let Some(text) = text {
             measurement_marks::draw_hover_text(painter, pos, text, at.panel_rect);
         }
     }

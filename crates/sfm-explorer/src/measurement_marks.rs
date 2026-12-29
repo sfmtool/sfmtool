@@ -17,16 +17,21 @@
 //! (`viewer_3d::measurements::instances`), and paints only the indicator
 //! ([`Screen::draw_indicator`]).
 //!
+//! The edges Image Detail draws (`image_detail::edges`) use the same mark, line
+//! and press: a stored one is a [`Target`] beside the measurements', so one
+//! press is followed over both.
+//!
 //! See `specs/gui/annotation-view.md` § "Drawing measurements".
 
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
+use crate::annotations::AnnotationRef;
 use crate::bench::ViewOnlyStep;
 use crate::click::Click;
 use crate::measurements::{self, EndpointSide, MeasurementRef};
-use crate::scene::ReconId;
+use crate::scene::{ImageRef, ReconId};
 use crate::state::AppState;
 
 #[cfg(test)]
@@ -530,7 +535,8 @@ impl ScreenMeasurement {
     }
 }
 
-/// What a press over the measurements can land on.
+/// What a press over the measurements, or over Image Detail's edges, can land
+/// on.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Target {
     /// An endpoint's mark.
@@ -539,6 +545,13 @@ pub(crate) enum Target {
     Line(DrawnId),
     /// The off-screen indicator.
     Indicator,
+    /// A stored edge drawn in Image Detail.
+    Edge {
+        edge: AnnotationRef,
+        /// The image and the pixel of the vertex whose mark it is, or `None`
+        /// on a line.
+        vertex: Option<(ImageRef, [f64; 2])>,
+    },
 }
 
 /// The off-screen indicator: an arrow on the view's border pointing toward the
@@ -652,6 +665,12 @@ impl Screen {
     /// before any line because it sits on a line's end and is the smaller
     /// target.
     pub(crate) fn hit(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
+        self.hit_mark(layer, pos)
+            .or_else(|| self.hit_line(layer, pos))
+    }
+
+    /// The part of [`Self::hit`] tried first: the indicator, then the marks.
+    pub(crate) fn hit_mark(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
         if self.indicator.as_ref().is_some_and(|i| i.contains(pos)) {
             return Some(Target::Indicator);
         }
@@ -666,6 +685,11 @@ impl Screen {
                 return Some(Target::Mark(layer.drawn[m.index].id.clone(), side));
             }
         }
+        None
+    }
+
+    /// The part of [`Self::hit`] tried last: the lines.
+    pub(crate) fn hit_line(&self, layer: &MeasurementLayer, pos: Pos2) -> Option<Target> {
         for m in self.measurements.iter().rev() {
             if let Some([a, b]) = m.line {
                 if crate::bench::distance_to_segment(a, b, pos) <= LINE_REACH {
@@ -714,17 +738,13 @@ impl Screen {
             let Some(drawn) = layer.drawn.get(m.index) else {
                 continue;
             };
-            let halo = drawn.width + HALO_EXTRA_WIDTH;
-            if let Some([a, b]) = m.line {
-                painter.line_segment([a, b], Stroke::new(halo, HALO));
-                painter.line_segment([a, b], Stroke::new(drawn.width, drawn.color));
+            if let Some(line) = m.line {
+                paint_line(painter, line, drawn.width, drawn.color);
             }
             for mark in &m.marks {
                 let color = if mark.warning { warning } else { drawn.color };
                 let radius = mark_radius(drawn, mark.side);
-                painter.circle_stroke(mark.pos, radius, Stroke::new(halo, HALO));
-                painter.circle_stroke(mark.pos, radius, Stroke::new(drawn.width, color));
-                painter.circle_filled(mark.pos, MARK_DOT_RADIUS, color);
+                paint_mark(painter, mark.pos, radius, drawn.width, color);
             }
         }
         self.draw_indicator(painter, layer);
@@ -738,6 +758,25 @@ impl Screen {
             indicator.draw(painter, color);
         }
     }
+}
+
+/// Paint a line in `color` over its halo.
+pub(crate) fn paint_line(painter: &egui::Painter, line: [Pos2; 2], width: f32, color: Color32) {
+    painter.line_segment(line, Stroke::new(width + HALO_EXTRA_WIDTH, HALO));
+    painter.line_segment(line, Stroke::new(width, color));
+}
+
+/// Paint a mark in `color`: a ring over its halo, with a dot at its centre.
+pub(crate) fn paint_mark(
+    painter: &egui::Painter,
+    pos: Pos2,
+    radius: f32,
+    width: f32,
+    color: Color32,
+) {
+    painter.circle_stroke(pos, radius, Stroke::new(width + HALO_EXTRA_WIDTH, HALO));
+    painter.circle_stroke(pos, radius, Stroke::new(width, color));
+    painter.circle_filled(pos, MARK_DOT_RADIUS, color);
 }
 
 /// The radius `drawn`'s mark on `side` is drawn at.
@@ -842,6 +881,9 @@ pub(crate) struct Followed {
 /// that its click is a Ctrl-click on the measurement rather than one on what
 /// is drawn under it; a Ctrl drag from one moves nothing.
 ///
+/// A response that senses no click takes no press: Image Detail's while it
+/// keeps the previous photograph (G13), over which the hover still works.
+///
 /// **The press decides the target, not the drag**, as for the bench layers'
 /// handles: the view's own pan or orbit would otherwise start on the motion
 /// before egui calls it a drag, and the target under the press would move.
@@ -865,7 +907,11 @@ pub(crate) fn follow(
     let plain =
         !(modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.shift) && !other_button;
     let click = Click::of(modifiers);
-    if press.is_none() && pressed && (plain || (click.toggles() && !other_button)) {
+    if press.is_none()
+        && pressed
+        && response.sense.senses_click()
+        && (plain || (click.toggles() && !other_button))
+    {
         if let Some(pos) = pointer.filter(|_| response.contains_pointer()) {
             // The indicator is a control, not a measurement (G10), so a Ctrl
             // press on it is left to what is under it.
@@ -906,7 +952,8 @@ pub(crate) fn follow(
     }
 }
 
-/// What a gesture on a drawn measurement asks of the app, applied by the dock.
+/// What a gesture on a drawn measurement, or on an edge in Image Detail, asks
+/// of the app, applied by the dock.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MeasurementGesture {
     /// A click on a line: select the stored measurement. The focused item is
@@ -922,6 +969,11 @@ pub(crate) enum MeasurementGesture {
     /// A released drag of the focused item's handle in Image Detail: the
     /// *Set an endpoint's image and pixel* step.
     SetEndpoint(crate::bench::measurement::EndpointSet),
+    /// A click on a stored edge's mark or line: select the edge.
+    SelectEdge(AnnotationRef, Click),
+    /// A double-click on a stored edge's mark: what a double-click on the
+    /// vertex's row in Annotation View does, with its image and pixel.
+    LookThroughVertex(AnnotationRef, ImageRef, [f64; 2]),
 }
 
 /// What a click on `target` asks for, where it is a mark or a line. A Ctrl
@@ -939,6 +991,13 @@ pub(crate) fn click_gesture(
             Some(MeasurementGesture::SelectEndpoint(id.clone(), *side, click))
         }
         Target::Line(id) => Some(MeasurementGesture::Select(id.clone(), click)),
+        Target::Edge {
+            edge,
+            vertex: Some((image, pixel)),
+        } if double && !click.toggles() => {
+            Some(MeasurementGesture::LookThroughVertex(*edge, *image, *pixel))
+        }
+        Target::Edge { edge, .. } => Some(MeasurementGesture::SelectEdge(*edge, click)),
         Target::Indicator => None,
     }
 }
@@ -962,10 +1021,10 @@ pub(crate) fn is_handle(layer: &MeasurementLayer, target: &Target) -> bool {
     }
 }
 
-/// The hover text for `target`.
+/// The hover text for `target`, where it is a measurement's.
 pub(crate) fn hover_text<'a>(layer: &'a MeasurementLayer, target: &Target) -> Option<&'a str> {
     match target {
         Target::Mark(id, _) | Target::Line(id) => layer.find(id).map(|d| d.hover.as_str()),
-        Target::Indicator => None,
+        Target::Indicator | Target::Edge { .. } => None,
     }
 }

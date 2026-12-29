@@ -162,6 +162,8 @@ fn the_overlay_toolbar_wraps_every_control_into_a_narrow_panel() {
                 Role::CheckBox,
                 crate::viewer_3d::display::SHOW_ALL_MEASUREMENTS_LABEL,
             ),
+            (Role::CheckBox, "Show all edges"),
+            (Role::CheckBox, "Edge vertex annotations"),
             (Role::CheckBox, "Intrinsics"),
             (Role::Button, "⚙ Intrinsics settings"),
         ];
@@ -634,6 +636,44 @@ fn a_vertex_rows_gestures_select_and_look_through_its_image() {
     assert_eq!(end.3, Some(image), "not in camera view on the image");
     assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
     assert!((end.0 - expected.0).norm() < 1e-9, "stands elsewhere");
+}
+
+/// What Image Detail asks for of a drawn stored edge reaches the shared paths:
+/// a click selects the edge and a Ctrl-click clears it (G1), and a
+/// double-click on a vertex's mark selects the edge and enters camera view on
+/// the vertex's image, turned toward its pixel (G2).
+#[test]
+fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
+    use crate::click::Click;
+    use crate::measurement_marks::MeasurementGesture;
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let edge = crate::annotations::AnnotationRef::edge(id, 1);
+    let mut track_view = TrackView::new();
+    let mut apply = |state: &mut AppState, gesture| {
+        let mut end = None;
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            tabs.apply_measurement_gesture(ui, gesture);
+            end = tabs.viewer_3d.transition_end();
+        });
+        end
+    };
+    let select = MeasurementGesture::SelectEdge(edge, Click::Select);
+    assert!(apply(&mut state, select).is_none());
+    assert_eq!(state.selected_annotation(), Some(edge));
+    let toggle = MeasurementGesture::SelectEdge(edge, Click::Toggle);
+    apply(&mut state, toggle);
+    assert_eq!(state.selected_annotation(), None);
+    let image = ImageRef::new(id, 1);
+    let look = MeasurementGesture::LookThroughVertex(edge, image, [111.0, 20.0]);
+    let end = apply(&mut state, look).expect("a transition");
+    assert_eq!(end.3, Some(image), "not in camera view on the image");
+    assert_eq!(state.selected_annotation(), Some(edge));
+    let node = crate::scene::node_by_id(&state.scene, id).unwrap();
+    let mut expected = Viewer3D::new();
+    let mut log = crate::action_log::ActionLog::default();
+    expected.look_through_toward_feature(image, node, [111.0, 20.0], 0.0, &mut log);
+    let expected = expected.transition_end().expect("a transition");
+    assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
 }
 
 /// Annotation View's requests on an edge reach their steps through the dock:

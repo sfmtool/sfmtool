@@ -554,3 +554,39 @@ fn the_two_views_keep_a_layer_each() {
     assert_eq!(viewer.measurements.layer().drawn.len(), 1);
     assert_eq!(detail.measurements.layer().drawn.len(), 5);
 }
+
+/// A response that senses no click, Image Detail's while it keeps the previous
+/// photograph (G13), takes no press and still hovers; one that does takes it.
+#[test]
+fn a_response_that_senses_no_click_takes_no_press() {
+    let pos = Pos2::new(50.0, 50.0);
+    for (sense, taken) in [
+        (egui::Sense::hover(), false),
+        (egui::Sense::click_and_drag(), true),
+    ] {
+        let ctx = egui::Context::default();
+        let mut press = None;
+        let mut hovered = None;
+        for pressed in [false, true] {
+            let mut events = vec![egui::Event::PointerMoved(pos)];
+            if pressed {
+                events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            crate::test_support::run_frame_headless(&ctx, input, |ui| {
+                let (_, response) = ui.allocate_exact_size(egui::vec2(100.0, 100.0), sense);
+                hovered = follow(&mut press, ui, &response, |_| Some(Target::Indicator)).hovered;
+            });
+        }
+        assert_eq!(press.is_some(), taken, "{sense:?}");
+        assert_eq!(hovered, Some(Target::Indicator), "{sense:?}");
+    }
+}

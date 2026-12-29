@@ -843,8 +843,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "What the Image Detail panel draws over its photograph: the feature \
                           overlay mode, the three filters on the features, show_all_measurements \
                           (whether every measurement with an endpoint in the image is drawn, or \
-                          only the selected one and the focused item), and the intrinsics layer \
-                          with its own sub-toggles, as one document. These are scene-level \
+                          only the selected one and the focused item), show_all_edges (the \
+                          same for the stored edges with a vertex in the image), \
+                          show_edge_vertex_annotations (whether a drawn edge has the arrow of \
+                          its tangent and the ticks of its flagged sides at each vertex), and \
+                          the intrinsics layer with its own sub-toggles, as one document. These are scene-level \
                           controls rather than properties of any image, so they decide what a \
                           screenshot of the image_detail panel shows whichever camera image is \
                           selected.",

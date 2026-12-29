@@ -119,6 +119,12 @@ fn apply_feature(feature: &mut FeatureDisplaySettings, change: &ImageDetailDispl
     if let Some(show_all) = change.show_all_measurements {
         feature.show_all_measurements = show_all;
     }
+    if let Some(show_all) = change.show_all_edges {
+        feature.show_all_edges = show_all;
+    }
+    if let Some(show) = change.show_edge_vertex_annotations {
+        feature.show_edge_vertex_annotations = show;
+    }
 }
 
 fn apply_intrinsics(intrinsics: &mut IntrinsicsDisplaySettings, change: &IntrinsicsChange) {
@@ -163,6 +169,8 @@ fn document(state: &AppState) -> Value {
             "feature_size_px": feature_size_px(feature),
             "tracked_only": feature.tracked_only,
             "show_all_measurements": feature.show_all_measurements,
+            "show_all_edges": feature.show_all_edges,
+            "show_edge_vertex_annotations": feature.show_edge_vertex_annotations,
             "intrinsics": {
                 "enabled": intrinsics.enabled,
                 "axes": intrinsics.axes,
@@ -222,6 +230,8 @@ pub(super) fn parse_change(args: &Args) -> Result<ImageDetailDisplayChange, Tool
         feature_size_px: parse_feature_size(args)?,
         tracked_only: args.optional_bool("tracked_only")?,
         show_all_measurements: args.optional_bool("show_all_measurements")?,
+        show_all_edges: args.optional_bool("show_all_edges")?,
+        show_edge_vertex_annotations: args.optional_bool("show_edge_vertex_annotations")?,
         intrinsics: parse_intrinsics(args)?,
     };
     if change == ImageDetailDisplayChange::default() {
