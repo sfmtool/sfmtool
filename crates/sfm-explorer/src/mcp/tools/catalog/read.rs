@@ -628,7 +628,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           kind, focused, annotation_kind, origin (the row its commit would \
                           replace, null where it would append one), label, counts (vertices \
                           and camera_images) and the same vertices, each pixel as the item's \
-                          own float64.",
+                          own float64. A vertex of an item also carries offered_tangent, the \
+                          tangent the viewer works out for it from its neighbours in its own \
+                          image: tangent and from (next_vertex, previous_vertex or bisector) \
+                          with reason null, or tangent and from null and reason the sentence \
+                          that says why none is offered (no neighbour in its image at another \
+                          pixel, or the edge doubles back there). It is an offer, not what the \
+                          vertex holds; set_bench_edge_vertex_tangent takes it.",
             kind: Read,
             category: ToolCategory::Annotations,
             schema: object(

@@ -4,21 +4,25 @@
 //! The annotation tools: `list_annotations` and `get_annotation`, which read
 //! the annotations a reconstruction stores, as the Scene tree's Annotations
 //! rows list them, and an annotation item on the bench; and the ones that
-//! edit, `put_annotation_on_bench`, `create_bench_edge`,
-//! `commit_bench_annotation` and `delete_annotation`, each one `AppState`
-//! call ([`crate::bench::annotation`]).
+//! edit, `put_annotation_on_bench`, `create_bench_edge`, the eight step
+//! tools of an item ([`step_bench_annotation`]), `commit_bench_annotation`
+//! and `delete_annotation`, each one `AppState` call
+//! ([`crate::bench::annotation`]).
 //!
-//! The reads report what the file stores, or what an item holds, and nothing
-//! derived from it: a vertex is its image, its pixel, its tangent and its two
-//! side flags, with no 3D position.
+//! The reads report what the file stores, or what an item holds: a vertex is
+//! its image, its pixel, its tangent and its two side flags, with no 3D
+//! position. One thing is derived, for a vertex of an item only: the tangent
+//! core's `offer_edge_vertex_tangent` offers for it ([`offered_tangent`]).
 
 use serde_json::{json, Value};
-use sfmtool_core::bench::{BenchItem, EdgeSides, EditableAnnotation};
+use sfmtool_core::bench::{
+    offer_edge_vertex_tangent, BenchItem, EdgeSides, EdgeTangentOffer, EditableAnnotation,
+};
 use sfmtool_core::EdgeAnnotationRow;
 
 use super::{edit, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::{self, AnnotationKind, AnnotationRef};
-use crate::bench::annotation::not_an_annotation;
+use crate::bench::annotation::{not_an_annotation, AnnotationStep};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -181,29 +185,15 @@ fn item_image_count(annotation: &EditableAnnotation) -> usize {
 /// `id`'s bench, as it stands there.
 ///
 /// `get_bench`'s entry for it, with the reconstruction's label, and for an
-/// edge its `vertices` in the shape a stored edge's have. A pixel is the
-/// item's own `float64`, which a commit narrows to the file's `float32`.
+/// edge its `vertices` in the shape a stored edge's have, each with the
+/// tangent offered for it ([`item_vertex`]). A pixel is the item's own
+/// `float64`, which a commit narrows to the file's `float32`.
 fn item_detail(state: &AppState, id: ReconId, item: &str) -> JsonReply {
     let node = state.node(id).expect("resolved by the caller");
     let annotation = bench_annotation(state, id, item)?;
     let mut out = bench_entry(state, id, item, annotation);
-    let vertices: Vec<Value> = annotation
-        .as_edge()
-        .map(|edge| edge.vertices.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .map(|(vertex, v)| {
-            vertex_detail(
-                node,
-                vertex,
-                v.image,
-                json!(v.pixel),
-                v.tangent,
-                v.sides.left,
-                v.sides.right,
-            )
-        })
+    let vertices: Vec<Value> = (0..annotation.vertex_count())
+        .filter_map(|vertex| item_vertex(node, annotation, vertex))
         .collect();
     let object = out.as_object_mut().expect("an entry is an object");
     object.insert("reconstruction_label".into(), json!(node.label));
@@ -280,6 +270,138 @@ pub(super) fn create_bench_edge(
     object.insert("surface_left".into(), json!(sides.left));
     object.insert("surface_right".into(), json!(sides.right));
     Ok(reply)
+}
+
+/// Vertex `vertex` of an annotation item as `get_annotation` and the step
+/// tools give it: a stored vertex's fields ([`vertex_detail`]), the pixel the
+/// item's own `float64`, and `offered_tangent` ([`offered_tangent`]). `None`
+/// for an index past the vertices.
+fn item_vertex(node: &SceneNode, annotation: &EditableAnnotation, vertex: usize) -> Option<Value> {
+    let v = annotation.as_edge()?.vertices.get(vertex)?;
+    let mut out = vertex_detail(
+        node,
+        vertex,
+        v.image,
+        json!(v.pixel),
+        v.tangent,
+        v.sides.left,
+        v.sides.right,
+    );
+    out.as_object_mut().expect("a vertex is an object").insert(
+        "offered_tangent".into(),
+        offered_tangent(annotation, vertex),
+    );
+    Some(out)
+}
+
+/// The tangent core's `offer_edge_vertex_tangent` offers for vertex `vertex`
+/// of an item, worked out from its neighbours in its own image: `tangent`,
+/// the unit vector, and `from` (`next_vertex`, `previous_vertex` or
+/// `bisector`), with `reason` null; or `tangent` and `from` null and `reason`
+/// the sentence that says why there is no offer.
+///
+/// It is an offer and no part of what the item holds: the vertex's own
+/// `tangent` is beside it, and a caller that wants the offer passes it to
+/// `set_bench_edge_vertex_tangent`.
+fn offered_tangent(annotation: &EditableAnnotation, vertex: usize) -> Value {
+    match offer_edge_vertex_tangent(annotation, vertex) {
+        Ok(EdgeTangentOffer::Tangent { tangent, from }) => json!({
+            "tangent": tangent,
+            "from": from.name(),
+            "reason": null,
+        }),
+        Ok(offer) => json!({ "tangent": null, "from": null, "reason": offer.reason() }),
+        Err(refusal) => json!({ "tangent": null, "from": null, "reason": refusal.to_string() }),
+    }
+}
+
+/// One step tool of an annotation item
+/// ([`AppState::step_bench_annotation`]), on the item named or the focused
+/// one.
+///
+/// The reply is the edit reply (`changed` false and a `report` where the item
+/// already held what was asked for), with `item`, the annotation's own label
+/// as `annotation_label`, `vertex_count`, and, for a step that adds or
+/// changes one vertex, that vertex as the item holds it after the call
+/// ([`item_vertex`]). A vertex added with no `tangent` given carries
+/// `tangent_from`, which neighbours its tangent was worked out from, and one
+/// added with a tangent carries `tangent_from: "argument"`.
+pub(super) fn step_bench_annotation(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+    step: AnnotationStep,
+) -> JsonReply {
+    let (id, item) = annotation_target(state, reconstruction_label, named)?;
+    let mut done = None;
+    let mut reply = edit::edited(state, id, |state| {
+        state
+            .step_bench_annotation(id, &item, &step)
+            .map(|step| done = Some(step))
+    })?;
+    let done = done.expect("a step that succeeded said what it did");
+    let node = state.node(id).expect("resolved by the target");
+    let annotation = bench_annotation(state, id, &item)?;
+    let object = reply.as_object_mut().expect("an edit reply is an object");
+    object.insert("item".into(), json!(item));
+    object.insert("annotation_label".into(), json!(annotation.label));
+    object.insert("vertex_count".into(), json!(annotation.vertex_count()));
+    if let Some(vertex) = done.vertex.and_then(|v| item_vertex(node, annotation, v)) {
+        object.insert("vertex".into(), vertex);
+    }
+    if matches!(step, AnnotationStep::AddVertex { .. }) {
+        let from = done.tangent_from.map_or("argument", |from| from.name());
+        object.insert("tangent_from".into(), json!(from));
+    }
+    Ok(reply)
+}
+
+/// `add_bench_edge_vertex`: one more vertex on an edge item, at `pixel` of
+/// the camera image named, at the end or at the index `vertex`
+/// ([`AnnotationStep::AddVertex`]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn add_bench_edge_vertex(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+    vertex: Option<usize>,
+    selector: &super::CameraImageSel,
+    pixel: [f64; 2],
+    tangent: Option<[f64; 2]>,
+    sides: Option<EdgeSides>,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let image = super::resolve_camera_image(state, id, selector)?.index() as u32;
+    let step = AnnotationStep::AddVertex {
+        vertex,
+        image,
+        pixel,
+        tangent,
+        sides,
+    };
+    step_bench_annotation(state, reconstruction_label, named, step)
+}
+
+/// `set_bench_edge_vertex`: move vertex `vertex` of an edge item to `pixel`
+/// of the camera image named ([`AnnotationStep::MoveVertex`]).
+pub(super) fn set_bench_edge_vertex(
+    state: &mut AppState,
+    reconstruction_label: &str,
+    named: Option<&str>,
+    vertex: usize,
+    selector: &super::CameraImageSel,
+    pixel: [f64; 2],
+    tangent: Option<[f64; 2]>,
+) -> JsonReply {
+    let id = resolve_reconstruction(state, Some(reconstruction_label))?;
+    let image = super::resolve_camera_image(state, id, selector)?.index() as u32;
+    let step = AnnotationStep::MoveVertex {
+        vertex,
+        image,
+        pixel,
+        tangent,
+    };
+    step_bench_annotation(state, reconstruction_label, named, step)
 }
 
 /// The node an annotation item tool names, and the item: the one named, or

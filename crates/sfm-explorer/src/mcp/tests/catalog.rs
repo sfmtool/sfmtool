@@ -245,6 +245,56 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "reconstruction_label": "alpha" }),
         ),
         (
+            "add_bench_edge_vertex",
+            json!({
+                "reconstruction_label": "alpha",
+                "camera_image": 0,
+                "pixel": [12.5, 40.0],
+            }),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({
+                "reconstruction_label": "alpha",
+                "vertex": 0,
+                "camera_image": 0,
+                "pixel": [12.5, 40.0],
+            }),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "reconstruction_label": "alpha", "vertex": 0, "tangent": [0.0, 1.0] }),
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({
+                "reconstruction_label": "alpha",
+                "vertex": 0,
+                "surface_left": true,
+                "surface_right": true,
+            }),
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({
+                "reconstruction_label": "alpha",
+                "surface_left": true,
+                "surface_right": true,
+            }),
+        ),
+        (
+            "reverse_bench_edge",
+            json!({ "reconstruction_label": "alpha" }),
+        ),
+        (
+            "remove_bench_edge_vertex",
+            json!({ "reconstruction_label": "alpha", "vertex": 0 }),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "reconstruction_label": "alpha", "label": "rim" }),
+        ),
+        (
             "put_measurement_on_bench",
             json!({ "reconstruction_label": "alpha", "measurement_index": 0 }),
         ),
@@ -1694,15 +1744,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Thirty-three JSON reads, the one read that hands back a picture,
-    // ninety-seven writes, six input tools, the two that write a file, the one
+    // one hundred and five writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 141, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 149, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        97
+        105
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

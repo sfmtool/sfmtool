@@ -755,6 +755,7 @@ step (`bench::ViewOnlyStep`):
 | An edit of a measurement item (`MeasurementEdit`) | *then edit the measurement again.* |
 | Committing a measurement item (`MeasurementCommit`) | *then commit the measurement again.* |
 | Starting an edge at a pixel (`NewEdge`) | *then start the edge again.* |
+| An edit of an annotation item (`AnnotationEdit`) | *then edit the annotation again.* |
 | Committing an annotation item (`AnnotationCommit`) | *then commit the annotation again.* |
 
 A track put on the bench from a point is rebuilt with a patch frame when its
@@ -1821,16 +1822,65 @@ allowed on a view-only bench. The selected annotation follows the row map, and
 every item's origin follows it through the version graph; an item whose origin
 was the deleted row stays on the bench with none.
 
-**The editing steps are core's alone.** Adding, moving and removing a vertex,
-setting a tangent or the side flags, reversing an edge and setting its label
-are functions of `sfmtool_core::bench`
-([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md))
-that no viewer gesture and no wire tool calls. An edge put on the bench from a
-stored one is therefore committed back as it was read, and an edge started
-with one vertex cannot be committed, so the viewer builds no edge of two or
-more vertices from nothing
+**The editing steps** (`AppState::step_bench_annotation`) are core's steps on
+an editable edge
+([`../core/bench/editable-annotation.md`](../core/bench/editable-annotation.md)),
+each made as one bench version with one `Bench` row, as a measurement item's
+step is. The caller names the item and one `AnnotationStep`:
+
+| Step | Core's function | The version's label |
+|---|---|---|
+| `AddVertex` | `add_edge_vertex` | `Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)` |
+| `MoveVertex` | `set_edge_vertex` | `Moved vertex 1 of edge #1 to IMG_0042.jpg (412.0, 230.5)` |
+| `SetVertexTangent` | `set_edge_vertex_tangent` | `Set the tangent of vertex 1 of edge #1 to (0.600, 0.800)` |
+| `SetVertexSides` | `set_edge_vertex_sides` | `Set the sides of vertex 1 of edge #1 to left and right` |
+| `SetSides` | `set_edge_sides` | `Set the sides of edge #1 to left` |
+| `Reverse` | `reverse_edge` | `Reversed edge #1` |
+| `RemoveVertex` | `remove_edge_vertex` | `Removed vertex 1 of edge #1` |
+| `SetLabel` | `set_annotation_label` | `Set the label of edge #1 to "rim"` |
+
+The item keeps its bench label, its origin and its place on the bench, so it
+stays focused, and an undo takes the step back and a redo makes it again as
+for any bench step. A step that leaves the item as the file would store it
+(the label it has, the flags it has, a pixel that is the same `float32`)
+pushes no version and writes the no-effect row (`Set the label of edge #1 to
+"rim": no effect, it has that label already`). Adding, removing and reversing
+always change the item.
+
+*A vertex added with no tangent takes the offered one.* `AddVertex` carries an
+optional tangent. Without one, the step places the vertex, asks core's
+`offer_edge_vertex_tangent` for that vertex in its place, and gives it the
+tangent offered, normalised as any tangent is; the version's label then ends
+`, its tangent worked out from the vertex before it` (or `the vertex after
+it`, or `the vertices before and after it`). Where core offers none, because
+no neighbour of the vertex is in its image at another pixel or the edge
+doubles back there, the step is refused with core's reason and what to pass:
+*Cannot add a vertex to edge #1 with no tangent given: … Pass tangent, the
+edge's direction at the vertex as [dx, dy] in its image's pixel axes.* The
+tangent is taken once and does not follow the neighbours afterwards. A vertex
+moved to another image is not given an offered tangent: core's step refuses
+the move without one, and the refusal says to pass it.
+
+*No step commits.* A step leaves the reconstruction alone and the node clean,
+and the item is written only by the commit above, on request, whatever
+Measurement View's Auto-Commit says. Drawing an edge is many steps, and an
+edge of one vertex cannot be committed at all, so a commit with each step
+would be refused for the first step of every new edge and would push a
+version of the reconstruction for every vertex after it.
+
+The steps are refused while a background task holds the node and on a
+view-only bench (`ViewOnlyStep::AnnotationEdit`), for a label that names no
+item or an item of another kind, and with core's refusals in core's sentence
+after what the step was (`Cannot move vertex 1 of edge #1: …`): a vertex past
+the vertices, an image past the image set, a pixel outside its image or not
+finite, a tangent that is zero or not finite, both flags clear, a move to
+another image with no tangent, the only vertex of an edge removed, and an
+empty label. A camera model proposal does not refuse a step, since it writes
+no reconstruction. The wire's eight step tools make them
+([mcp-server.md](mcp-server.md) § "The edge item's step tools"); no viewer
+gesture does
 ([`../drafts/geometric-annotations.md`](../drafts/geometric-annotations.md),
-step 4 of its step plan, holds the tools for these steps).
+step 5 of its step plan, holds the gestures).
 
 ---
 
@@ -1888,7 +1938,7 @@ is drawn under, so every group's rows reach one list.
 
 ## The wire
 
-An agent gets the same bench a human does, through forty-three MCP tools
+An agent gets the same bench a human does, through fifty-one MCP tools
 ([mcp-server.md](mcp-server.md) § "The bench family"), in
 [mcp/bench.rs](../../crates/sfm-explorer/src/mcp/bench.rs) and, for a
 measurement item,
@@ -2592,7 +2642,21 @@ unfocusing a focused annotation item; a view-only bench taking a put and a
 delete and refusing a new edge and a commit; each step's refusal while a
 background task holds the node; a commit and a delete refused while a camera
 model proposal is open; and a double-click on a Bench Annotations row
-focusing the item and raising no panel. `mcp/tests/annotations.rs` covers
+focusing the item and raising no panel; every editing step refused on a
+view-only bench and while a task holds the node, and each taken as one
+version with the item still focused and the stored rows unchanged; a pixel or
+a tangent that is not finite refused by each step that takes one; and a step
+taken while a camera model proposal is open, which refuses the commit.
+`mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
+vertices in two images built from nothing, committed, read back, put on the
+bench again, reversed, with a vertex moved and one removed, and committed
+over its row; each step as one bench version under its label, its second call
+answering `changed: false`, the stored row unchanged with Auto-Commit ticked,
+and an undo and a redo of the last step with the item focused; the offered
+tangent read from `get_annotation` and taken by a vertex added with none, at
+the end and between two vertices, and the add refused where none is offered;
+and the tools' refusals of an argument that is missing, mistyped or out of
+range and of an item of another kind. `mcp/tests/annotations.rs` covers
 `put_annotation_on_bench`, `create_bench_edge`, `commit_bench_annotation`,
 `delete_annotation`, `get_annotation` with `item`, `get_bench` listing an
 annotation item, `discard_bench_item` on one, the tools' refusals of an
@@ -2625,5 +2689,5 @@ measurement tool refusing an annotation item.
   ([`viewer-3d-bench-layer.md`](viewer-3d-bench-layer.md)).
 - **Wire tools for the searches.** The three tools that would drive a descriptor
   search, a view sweep and a pull-in wait on the core steps behind them, and are
-  proposed in the same draft. The forty-three tools for the steps that exist
+  proposed in the same draft. The fifty-one tools for the steps that exist
   are § "The wire".

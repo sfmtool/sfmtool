@@ -552,6 +552,58 @@ pub(crate) fn parse(
             reconstruction_label: args.required_string("reconstruction_label")?,
             item: args.optional_string("item")?,
         },
+        // With no tangent the step takes the offered one, and with no flags
+        // those of the vertex before; one flag alone states neither.
+        "add_bench_edge_vertex" => Command::AddBenchEdgeVertex {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.optional_usize_at_least("vertex", 1)?,
+            camera_image: args.camera_image("camera_image")?,
+            pixel: args.required_pixel_f64("pixel")?,
+            tangent: args.optional_numbers::<2>("tangent")?,
+            sides: args.optional_edge_sides()?,
+        },
+        "set_bench_edge_vertex" => Command::SetBenchEdgeVertex {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.required_usize("vertex")?,
+            camera_image: args.camera_image("camera_image")?,
+            pixel: args.required_pixel_f64("pixel")?,
+            tangent: args.optional_numbers::<2>("tangent")?,
+        },
+        "set_bench_edge_vertex_tangent" => Command::SetBenchEdgeVertexTangent {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.required_usize("vertex")?,
+            tangent: args.required_direction("tangent")?,
+        },
+        "set_bench_edge_vertex_sides" => Command::SetBenchEdgeVertexSides {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.required_usize("vertex")?,
+            surface_left: args.required_bool("surface_left")?,
+            surface_right: args.required_bool("surface_right")?,
+        },
+        "set_bench_edge_sides" => Command::SetBenchEdgeSides {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            surface_left: args.required_bool("surface_left")?,
+            surface_right: args.required_bool("surface_right")?,
+        },
+        "reverse_bench_edge" => Command::ReverseBenchEdge {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+        },
+        "remove_bench_edge_vertex" => Command::RemoveBenchEdgeVertex {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            vertex: args.required_usize("vertex")?,
+        },
+        "set_bench_annotation_label" => Command::SetBenchAnnotationLabel {
+            reconstruction_label: args.required_string("reconstruction_label")?,
+            item: args.optional_string("item")?,
+            label: args.required_string("label")?,
+        },
         "put_measurement_on_bench" => Command::PutMeasurementOnBench {
             reconstruction_label: args.required_string("reconstruction_label")?,
             measurement_kind: args.measurement_kind()?,
@@ -1881,6 +1933,23 @@ impl Args<'_> {
     fn required_direction(&self, key: &str) -> Result<[f64; 2], ToolError> {
         self.optional_numbers::<2>(key)?
             .ok_or_else(|| self.error(format!("needs {key}: a direction [dx, dy].")))
+    }
+
+    /// The two side flags of an edge vertex where the call gives them, or
+    /// `None` where it gives neither. One flag alone is refused: the other
+    /// has no default, since a vertex states both together.
+    fn optional_edge_sides(&self) -> Result<Option<sfmtool_core::bench::EdgeSides>, ToolError> {
+        match (
+            self.optional_bool("surface_left")?,
+            self.optional_bool("surface_right")?,
+        ) {
+            (Some(left), Some(right)) => Ok(Some(sfmtool_core::bench::EdgeSides { left, right })),
+            (None, None) => Ok(None),
+            (Some(_), None) | (None, Some(_)) => Err(self.error(
+                "needs surface_left and surface_right together, or neither, which gives the \
+                 vertex the flags of the vertex before it.",
+            )),
+        }
     }
 
     /// Which edge of a patch's square, by its name on the wire.

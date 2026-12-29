@@ -241,6 +241,17 @@ fn edge_tangent_schema() -> Value {
     })
 }
 
+/// A vertex of an edge item, by its index in the edge.
+fn edge_vertex_schema() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": 0,
+        "description":
+            "Which vertex of the edge, by its index from 0, as get_annotation with item lists \
+             the vertices.",
+    })
+}
+
 /// A stored annotation's row within its kind's rows, as list_annotations lists
 /// it.
 fn annotation_index_schema() -> Value {

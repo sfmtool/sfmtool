@@ -145,6 +145,14 @@ impl Command {
             Command::PutAnnotationOnBench { .. } => "put_annotation_on_bench",
             Command::CreateBenchEdge { .. } => "create_bench_edge",
             Command::CommitBenchAnnotation { .. } => "commit_bench_annotation",
+            Command::AddBenchEdgeVertex { .. } => "add_bench_edge_vertex",
+            Command::SetBenchEdgeVertex { .. } => "set_bench_edge_vertex",
+            Command::SetBenchEdgeVertexTangent { .. } => "set_bench_edge_vertex_tangent",
+            Command::SetBenchEdgeVertexSides { .. } => "set_bench_edge_vertex_sides",
+            Command::SetBenchEdgeSides { .. } => "set_bench_edge_sides",
+            Command::ReverseBenchEdge { .. } => "reverse_bench_edge",
+            Command::RemoveBenchEdgeVertex { .. } => "remove_bench_edge_vertex",
+            Command::SetBenchAnnotationLabel { .. } => "set_bench_annotation_label",
             Command::DeleteAnnotation { .. } => "delete_annotation",
             Command::CreateBenchMeasurement { .. } => "create_bench_measurement",
             Command::GetMeasurementAutoCommit => "get_measurement_auto_commit",
@@ -555,6 +563,14 @@ impl Command {
             | Command::CreateBenchMeasurement { .. }
             | Command::PutAnnotationOnBench { .. }
             | Command::CreateBenchEdge { .. }
+            | Command::AddBenchEdgeVertex { .. }
+            | Command::SetBenchEdgeVertex { .. }
+            | Command::SetBenchEdgeVertexTangent { .. }
+            | Command::SetBenchEdgeVertexSides { .. }
+            | Command::SetBenchEdgeSides { .. }
+            | Command::ReverseBenchEdge { .. }
+            | Command::RemoveBenchEdgeVertex { .. }
+            | Command::SetBenchAnnotationLabel { .. }
             | Command::SetBenchMeasurementLabel { .. }
             | Command::SetBenchMeasurementDistance { .. }
             | Command::SetBenchMeasurementEndpoint { .. }
