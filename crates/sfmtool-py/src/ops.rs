@@ -220,10 +220,11 @@ impl PyOpRun {
 /// ``WorkspaceCache``, ``FileNotFoundError`` for a photograph that does not
 /// exist, ``OSError`` for one that cannot be read, ``RuntimeError`` for a
 /// workspace file with an invalid ``mipmap_options`` and for a photograph that
-/// changed while the op read it (Drop Patch Surfaces fails on no photograph that
-/// does not exist, cannot be read or is not its camera's size: it runs without
-/// photographs and its ``values`` say so), ``InterruptedError`` where ``progress`` was
-/// cancelled, and the exception a signal handler or ``on_event`` raised.
+/// changed while the op read it, ``InterruptedError`` where ``progress`` was
+/// cancelled, and the exception a signal handler or ``on_event`` raised. Drop
+/// Patch Surfaces does not fail where the file of a photograph does not exist,
+/// cannot be read, by an invalid ``mipmap_options`` included, or is not its
+/// camera's size: it runs without photographs, and its ``values`` say so.
 #[pyfunction(name = "run")]
 #[pyo3(signature = (
     op_id, reconstruction, params = None, *, images = None, cache = None, progress = None

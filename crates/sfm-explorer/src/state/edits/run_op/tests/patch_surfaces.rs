@@ -238,9 +238,10 @@ fn a_kept_refusal_names_the_node_as_it_is_called_now() {
     assert_eq!(after, Some(format!("bull {holds_none}")));
 }
 
-/// A start while a camera model proposal is open on the node, as a call over MCP
-/// can make, is refused in the words that grey the menu entry, after the
-/// operation and the node, and starts nothing.
+/// A start while a camera model proposal is open on the node is refused in the
+/// words that grey the menu entry, after the operation and the node, and starts
+/// nothing. No surface makes such a start: the window greys its entries and
+/// dialogs, and a call over MCP ends the proposal first.
 #[test]
 fn an_open_proposal_refuses_the_start_in_the_greyed_entry_s_words() {
     let (mut state, id) = crate::camera_model_proposal::tests::spline_state();
