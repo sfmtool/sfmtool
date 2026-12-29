@@ -1207,15 +1207,16 @@ mode selector:
 The row wraps: in a panel narrower than it, the controls go on as many rows as
 they need, so every control is drawn and reachable at any panel width that
 fits the widest group kept together below. A control moves to the next row
-whole, and a group of controls moves together: a dropdown with the label that names it
-(`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values, the
-three side controls, and the *Intrinsics* checkbox with its gear. The side
+whole, and a group of controls moves together: a dropdown with the label that
+names it (`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values,
+the three side controls, and the *Intrinsics* checkbox with its gear. The side
 controls are the widest group, so in a panel narrower than they are together
 they wrap one by one rather than be cut off (`toolbar_group_within`). egui
-decides whether to wrap from the size an item asks for before it is drawn, so each group asks for the width it
-measured on the previous pass and discards the pass when that width changes
-(`toolbar_group` in [`dock.rs`](../../crates/sfm-explorer/src/dock.rs)). The
-image area starts below the last row.
+decides whether to wrap from the size an item asks for before it is drawn, so
+each group asks for the width it measured on the previous pass and discards the
+pass when that width changes (`toolbar_group` in
+[`dock.rs`](../../crates/sfm-explorer/src/dock.rs)). The image area starts below
+the last row.
 
 - **Max features**: dropdown with common presets (100, 500, 1000, 5000, All). Changing
   this may trigger a re-read of SIFT data if the new value is larger than what was

@@ -1624,10 +1624,10 @@ the right in the image has its right below it
 "Annotations"). The arrow is 26 points from the vertex to its tip, and a tick
 is 10 points long from the ring of the vertex's mark, at any zoom, so the
 selected vertex's larger mark hides none of its tick; neither length states a
-value. The checkbox **Edge vertex annotations**, on by default and beside *Show all edges*,
-shows or hides the arrows and the ticks of the stored edges, and leaves the marks
-and the lines. The focused item's arrows and ticks are drawn whatever it says,
-since its arrows are handles.
+value. The checkbox **Edge vertex annotations**, on by default and beside *Show
+all edges*, shows or hides the arrows and the ticks of the stored edges, and
+leaves the marks and the lines. The focused item's arrows and ticks are drawn
+whatever it says, since its arrows are handles.
 
 A vertex whose pixel is not finite, which only a value built in memory holds,
 draws no mark and no line, and one whose tangent has no length draws no arrow

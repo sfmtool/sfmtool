@@ -1931,8 +1931,8 @@ impl TabContext<'_> {
 /// as many rows as they need, so every one of them is drawn.
 ///
 /// `edge_sides` are the side controls of the edge item focused on the node
-/// shown, drawn after *Edge vertex annotations* as a group of their own; the step a click on one asks
-/// for comes back, for the caller to make.
+/// shown, drawn after *Edge vertex annotations* as a group of their own; the
+/// step a click on one asks for comes back, for the caller to make.
 pub(crate) fn show_overlay_toolbar(
     ui: &mut egui::Ui,
     settings: &mut FeatureDisplaySettings,

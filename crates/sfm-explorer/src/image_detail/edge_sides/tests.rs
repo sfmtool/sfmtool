@@ -130,6 +130,16 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
         "no reason shown: {texts:?}"
     );
 
+    // The left alone: it cannot be cleared, and the right can be set.
+    state.click_item_vertex(id, 0, Click::Select);
+    let controls = EdgeSidesControls::of(&state, id).unwrap();
+    assert_eq!(drawn(&controls), row((true, true), (false, false), false));
+    let (step, texts) = click(&controls, SURFACE_ON_LEFT_LABEL);
+    assert_eq!(step, None);
+    let why = "A vertex needs a surface on at least one side, and vertex 0 has one on the left \
+               alone. To clear it, tick Surface on right first.";
+    assert!(texts.iter().any(|t| t == why), "{texts:?}");
+
     state.click_item_vertex(id, 2, Click::Select);
     let controls = EdgeSidesControls::of(&state, id).unwrap();
     assert_eq!(drawn(&controls), row((true, false), (true, false), false));

@@ -305,8 +305,9 @@ impl ImageDetail {
 
     /// Draw the edges and then the measurements over the photograph, a held
     /// handle at the pixel it would set, and the hovered one's text beside
-    /// the pointer, unless [`ImageDetail::hides_hover_text`]. `vertex_annotations` draws the stored edges' arrows and
-    /// ticks; the focused edge item's are drawn whatever it says.
+    /// the pointer, unless [`ImageDetail::hides_hover_text`].
+    /// `vertex_annotations` draws the stored edges' arrows and ticks; the
+    /// focused edge item's are drawn whatever it says.
     pub(super) fn draw_measurements(
         &self,
         ui: &egui::Ui,
