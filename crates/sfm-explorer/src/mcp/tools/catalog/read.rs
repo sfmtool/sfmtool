@@ -1090,7 +1090,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "get_fill_surface_gaps_report",
             description: "The report of the latest fill_surface_gaps run (or Scene panel Fill \
-                          Surface Gaps) that made the version one reconstruction is at or a \
+                          Surface Gaps...) that made the version one reconstruction is at or a \
                           version it descends from: how to find the points the run added, \
                           which carry no mark in the reconstruction. version is the version \
                           the run made and cursor the one the viewer shows. The counts are \

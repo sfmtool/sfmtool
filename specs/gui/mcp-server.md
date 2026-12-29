@@ -6570,10 +6570,10 @@ none: `keypoint_sigma_px`, `noise_bar_sigmas`, `max_size_ratio`,
 § "Parameters"). The steps that measure a fill-in run at their own defaults,
 so the masked-plane normal's `colour_reading`, which the `sfm xform` step
 also takes, is not taken here and is off.
-The dialog of the menu entry has the same eleven. The advertised schema is that of the op's
-params, with each default, unit and range, and the parse refuses a value of the
-wrong type, one outside its range and one the op does not take, each naming the
-setting, so `sfm explorer-call` refuses it without a viewer:
+The dialog of the menu entry has the same eleven. The advertised schema is that
+of the op's params, with each default, unit and range, and the parse refuses a
+value of the wrong type, one outside its range and one the op does not take,
+each naming the setting, so `sfm explorer-call` refuses it without a viewer:
 
 ```text
 fill_surface_gaps refuses `min_included_share`: 1.5 is outside the range 0.0..=1.0
@@ -6629,13 +6629,12 @@ answers `changed: false`, or, where edits were pending, a version with them merg
 answer usually ends so, each filled
 pair refused as covered by its own fill-in.
 
-It refuses in the words the greyed `Fill
-Surface Gaps` entry in the Scene tree carries, after `Fill surface gaps of seoul_bull
-refused:`: the reasons `refit_all_points`
-refuses for, in its order (no inline keypoint, no patch frame, no posed
-image), and then a reconstruction that holds no patch surfaces, whose sentence
-names `Convert to Patch Surfaces` and `Refine All Normals ▸ Masked Plane`,
-which are `convert_to_patch_surfaces` and `refine_all_normals`. A
+It refuses in the words the greyed `Fill Surface Gaps...` entry in the Scene tree
+carries, after `Fill surface gaps of seoul_bull refused:`: the reasons
+`refit_all_points` refuses for, in its order (no inline keypoint, no patch frame, no
+posed image), and then a reconstruction that holds no patch surfaces, whose sentence
+says to convert it to patch surfaces and refine its normals with the masked-plane
+normal, which `convert_to_patch_surfaces` and `refine_all_normals` do. A
 reconstruction whose patch surfaces are all unmeasured is not refused: the run
 finds no pair.
 

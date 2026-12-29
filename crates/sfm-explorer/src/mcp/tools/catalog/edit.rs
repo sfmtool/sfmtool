@@ -557,8 +557,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Add a measured patch between each pair of neighbouring patch surfaces \
                           of one reconstruction that look like one surface and overlap little, \
                           as the Scene panel's Fill Surface Gaps... does, which asks for \
-                          the settings first. The new patch is a fill-in, the pair its site and the two \
-                          patches its neighbours. A pair is a site when both points are finite \
+                          the settings first. The new patch is a fill-in, the pair its site \
+                          and the two patches its neighbours. A pair is a site when both points are finite \
                           with a measured patch surface, of similar size, 1.5 to 3 half-extents \
                           apart, seen together by enough images, their surfaces extended to the \
                           midpoint meeting within the noise bar with no crease, and no other \

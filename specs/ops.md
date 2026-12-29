@@ -946,8 +946,9 @@ taken. Every surface of the viewer goes through it:
 - **The refusal** is `op_refusal(node, busy, &op)`: the sentence of a busy node or of
   an open camera model proposal, then an op
   this path does not take, by its ports, then the op's own `check` on the value
-  at the cursor, as a sentence. A refusal that says what the reconstruction holds or
-  lacks names the node (`OpError::with_name`), and the one for want of patch frames
+  at the cursor, as a sentence. A refusal of the op layer's own that says what the
+  reconstruction holds or lacks names the node (`OpError::with_name`), and the one of
+  Convert to Patch Surfaces for want of patch frames
   adds that Convert to Embedded Patches makes them. Every other refusal is
   the error's own text, the kernel's where the op passes one on, in words that hold on
   every surface. The menu entry, the dialog, MCP and the start

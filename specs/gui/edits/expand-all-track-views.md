@@ -339,7 +339,7 @@ photographs and never written: the test gives the workspace a cache that builds 
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on an embedded_patches node with frames, drawn directly under `Fill
-  Surface Gaps` and above `Prune Covered Observations...`; it reports the node
+  Surface Gaps...` and above `Prune Covered Observations...`; it reports the node
   the menu was opened on while another is selected, the dialog opens on that
   node, and nothing starts. It is drawn and dead, with the gate's sentence,
   on a `sift_files` node, a node with no frames and a busy node.

@@ -375,8 +375,9 @@ three measured patches on it, two of them a site.
 - **The Scene tree entry**
   ([`scene_graph/tests.rs`](../../../crates/sfm-explorer/src/scene_graph/tests.rs))
   is live on a node that holds patch surfaces, drawn directly under `Refine
-  All Normals` and above `Expand All Track Views...`, and reports the node
-  the menu was opened on while another is selected. It is drawn and dead, with
+  All Normals` and above `Expand All Track Views...`; it reports the node
+  the menu was opened on while another is selected, the dialog opens on that
+  node, and nothing starts. It is drawn and dead, with
   the gate's sentence, on a node with no patch surfaces, a `sift_files` node,
   a node with no frames and a busy node.
 - **The operation is cancellable**, held to its claim by the test that cancels

@@ -8,9 +8,11 @@ operation underneath. Built: the menu entry with its dialog of the run's
 settings, the MCP tools `fill_surface_gaps` and `get_fill_surface_gaps_report`,
 and the run's report kept with the version it made for the session. This draft
 proposes what is not built: a list of the fill-ins in the viewer, a place for
-the report after the session, and a run limited to some points. Decided: the list's order, `FillIn::worst_abs_z` descending as
-`FillSurfaceGapsReport::worst_first` gives it, and that a fill-in stays an ordinary
-point with no mark in the file. Not decided: everything under "Open" below.
+the report after the session, and a run limited to some points. Decided: the
+list's order, `FillIn::worst_abs_z` descending as
+`FillSurfaceGapsReport::worst_first` gives it, and that a fill-in stays an
+ordinary point with no mark in the file. Not decided: everything under "Open"
+below.
 
 ## What the viewer has, and what a review still costs
 
