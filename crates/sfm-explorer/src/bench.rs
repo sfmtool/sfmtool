@@ -54,7 +54,7 @@ use crate::normal_step::NormalStep;
 use crate::progress::Detail;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::edits::{note_region_reads, refusal_sentence, version_before, DECODE_AND_STEP};
-use crate::state::AppState;
+use crate::state::{AppState, MeasurementOrAnnotationRef};
 
 pub(crate) mod annotation;
 pub(crate) mod geometry;
@@ -638,25 +638,26 @@ impl AppState {
         if self.selected_recon != Some(focused.node) {
             self.select_recon(focused.node);
         }
-        // A measurement item selects its origin, the stored measurement, or
-        // none, and leaves the point selection alone. An annotation item does
-        // the same with the stored annotation.
+        // A measurement item or an annotation item selects its origin, the
+        // stored measurement or annotation, or clears the one selection of
+        // the two, whichever kind was selected, and leaves the point
+        // selection alone.
         match self.focused_item_kind() {
-            Some(sfmtool_core::bench::ItemKind::Measurement) => {
-                match self.focused_measurement_origin() {
-                    Some(origin) => self.select_measurement(origin),
-                    None => {
-                        self.selected_measurement = None;
-                        self.selected_endpoint = None;
-                    }
+            Some(
+                sfmtool_core::bench::ItemKind::Measurement
+                | sfmtool_core::bench::ItemKind::Annotation,
+            ) => match self.focused_measurement_or_annotation_origin() {
+                Some(MeasurementOrAnnotationRef::Measurement(origin)) => {
+                    self.select_measurement(origin)
                 }
-            }
-            Some(sfmtool_core::bench::ItemKind::Annotation) => {
-                match self.focused_annotation_origin() {
-                    Some(origin) => self.select_annotation(origin),
-                    None => self.selected_annotation = None,
+                Some(MeasurementOrAnnotationRef::Annotation(origin)) => {
+                    self.select_annotation(origin)
                 }
-            }
+                None => {
+                    self.selected_measurement_or_annotation = None;
+                    self.selected_endpoint = None;
+                }
+            },
             Some(sfmtool_core::bench::ItemKind::Track) | None => match self.focused_origin() {
                 Some(origin) => self.select_point(origin),
                 None => self.selected_point = None,

@@ -50,6 +50,7 @@ impl Command {
             Command::SelectCameraIntrinsics { .. } => "select_camera_intrinsics",
             Command::SelectPoint { .. } => "select_point",
             Command::SelectMeasurement { .. } => "select_measurement",
+            Command::SelectAnnotation { .. } => "select_annotation",
             Command::ClearSelection { .. } => "clear_selection",
             Command::SetReconstructionDisplay { .. } => "set_reconstruction_display",
             Command::SetReconstructionTransform { .. } => "set_reconstruction_transform",
@@ -602,6 +603,7 @@ impl Command {
             | Command::SelectCameraIntrinsics { .. }
             | Command::SelectPoint { .. }
             | Command::SelectMeasurement { .. }
+            | Command::SelectAnnotation { .. }
             | Command::SelectBenchObservations { .. }
             // Not bench steps: the focused item is beside the selection and
             // outside every version.

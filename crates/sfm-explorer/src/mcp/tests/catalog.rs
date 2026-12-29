@@ -142,6 +142,10 @@ fn representative_tool_calls() -> Vec<(&'static str, Value)> {
             json!({ "measurement_index": 0, "endpoint": "a" }),
         ),
         (
+            "select_annotation",
+            json!({ "annotation_kind": "edge", "annotation_index": 0 }),
+        ),
+        (
             "get_measurement_endpoint_views",
             json!({ "reconstruction_label": "alpha", "endpoint": "a" }),
         ),
@@ -1744,15 +1748,15 @@ fn only_the_reads_are_annotated_read_only() {
         ]
     );
     // Thirty-three JSON reads, the one read that hands back a picture,
-    // one hundred and five writes, six input tools, the two that write a file, the one
+    // one hundred and six writes, six input tools, the two that write a file, the one
     // that closes reconstructions and the one that quits.
-    assert_eq!(catalog.len(), 149, "the catalog has grown or shrunk");
+    assert_eq!(catalog.len(), 150, "the catalog has grown or shrunk");
     assert_eq!(
         catalog
             .iter()
             .filter(|spec| spec.kind == ToolKind::Write)
             .count(),
-        105
+        106
     );
     // Two tools can overwrite a file by name, six can press what a person can
     // press, File ▸ Save included, one ends the viewer and one unloads

@@ -224,7 +224,7 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Selection | `image` | User / MCP | `Selected image {name} in {label}` |
 | Selection | `camera intrinsics` | User / MCP | `Selected camera intrinsics #{k} in {label}` |
 | Selection | `point` | User / MCP | `Selected point {pt3d_id}` |
-| Selection | `annotation` | User / MCP | `Selected edge #{n} in {label}`, from a click on an Annotations row of the Scene tree ([scene-graph.md](scene-graph.md#tree-rows)), and from putting that edge on the bench or committing an item onto it where it was not selected ([bench.md](bench.md#annotation-items)) |
+| Selection | `annotation` | User / MCP | `Selected edge #{n} in {label}`, from a click on an Annotations row of the Scene tree ([scene-graph.md](scene-graph.md#tree-rows)), from the `select_annotation` tool, and from putting that edge on the bench or committing an item onto it where it was not selected ([bench.md](bench.md#annotation-items)). An edge selected in place of a selected measurement writes this one row and no `Deselected measurement` row, and a measurement selected in place of a selected edge writes its `Selected distance #{n} in {label}` row and no `Deselected edge` row |
 | Selection | — | User / MCP | `Cleared selection` / `Deselected image` / `Deselected camera intrinsics` / `Deselected point` / `Deselected measurement` / `Deselected endpoint` / `Deselected edge`, the last three from a Ctrl-click alone (G1 of [interaction-rules.md](interaction-rules.md)) |
 | View | — | User / MCP | `Framed the scene` / `Framed {label}` / `Framed camera #{k} of {label}` |
 | View | — | User / MCP | `Looking through {name}` / `Left camera view` |

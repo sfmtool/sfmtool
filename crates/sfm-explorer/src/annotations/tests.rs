@@ -70,7 +70,10 @@ fn selecting_an_edge_selects_nothing_else() {
     state.select_image(Some(ImageRef::new(id, 2)));
     state.select_point(PointRef::new(id, 1));
     state.select_annotation(AnnotationRef::edge(id, 1));
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
     assert_eq!(state.selected_image, Some(ImageRef::new(id, 2)));
     assert_eq!(state.selected_point, Some(PointRef::new(id, 1)));
     assert_eq!(
@@ -83,7 +86,7 @@ fn selecting_an_edge_selects_nothing_else() {
     assert_eq!(state.action_log.entries().count(), rows, "a row was logged");
     state.select_annotation(AnnotationRef::edge(id, 3));
     assert_eq!(
-        state.selected_annotation,
+        state.selected_annotation(),
         Some(AnnotationRef::edge(id, 1)),
         "an edge the version does not hold was selected"
     );
@@ -97,14 +100,18 @@ fn a_ctrl_click_on_the_selected_edge_deselects_it() {
     let edge = AnnotationRef::edge(id, 2);
     state.click_annotation(edge, Click::Toggle);
     assert_eq!(
-        state.selected_annotation,
+        state.selected_annotation(),
         Some(edge),
         "a Ctrl-click selects"
     );
     state.click_annotation(edge, Click::Select);
-    assert_eq!(state.selected_annotation, Some(edge), "a click toggled it");
+    assert_eq!(
+        state.selected_annotation(),
+        Some(edge),
+        "a click toggled it"
+    );
     state.click_annotation(edge, Click::Toggle);
-    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation(), None);
     assert_eq!(last_row(&state).as_deref(), Some("Deselected edge"));
 }
 
@@ -132,12 +139,12 @@ fn the_selected_edge_stays_inside_the_selected_reconstruction() {
         let other = state.append_node(SceneNode::demo(SfmrReconstruction::demo(8)));
         state.select_annotation(AnnotationRef::edge(id, 0));
         assert_eq!(
-            state.selected_annotation,
+            state.selected_annotation(),
             Some(AnnotationRef::edge(id, 0)),
             "test setup"
         );
         select(&mut state, other);
-        if state.selected_annotation.is_none() {
+        if state.selected_annotation().is_none() {
             cleared_by.push(what);
         }
     }
@@ -146,7 +153,7 @@ fn the_selected_edge_stays_inside_the_selected_reconstruction() {
     let (mut state, id) = edged_state();
     state.select_annotation(AnnotationRef::edge(id, 0));
     state.clear_selection();
-    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation(), None);
     assert_eq!(last_row(&state).as_deref(), Some("Cleared selection"));
 }
 
@@ -165,7 +172,7 @@ fn a_deleted_image_moves_the_selection_with_its_edge_or_clears_it() {
             .delete_image(ImageRef::new(id, 1))
             .expect("the delete runs");
         assert_eq!(
-            state.selected_annotation,
+            state.selected_annotation(),
             after.map(|index| AnnotationRef::edge(id, index)),
             "edge {selected}"
         );
@@ -217,9 +224,15 @@ fn undo_and_redo_carry_the_selected_edge_through_each_steps_row_map() {
         .expect("the delete runs");
     state.select_annotation(AnnotationRef::edge(id, 1));
     state.undo(id).expect("an undo");
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
     state.redo(id).expect("a redo");
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
 
     // Image 1's delete drops `sill`, so `eave` is row 1 after it and row 2
     // before it.
@@ -230,9 +243,15 @@ fn undo_and_redo_carry_the_selected_edge_through_each_steps_row_map() {
     assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
     state.undo(id).expect("an undo");
     assert_eq!(stored(&state, id)[2].label, "eave", "test setup");
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 2)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 2))
+    );
     state.redo(id).expect("a redo");
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
 
     // Selected before the redo, `sill` is row 1 of three; the redo drops it,
     // and row 1 of the two left is `eave`, which the prune alone would keep
@@ -242,7 +261,7 @@ fn undo_and_redo_carry_the_selected_edge_through_each_steps_row_map() {
     assert_eq!(stored(&state, id)[1].label, "sill", "test setup");
     state.redo(id).expect("a redo");
     assert_eq!(stored(&state, id)[1].label, "eave", "test setup");
-    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation(), None);
 }
 
 /// A selection on a row the version on screen does not hold is cleared by
@@ -252,10 +271,15 @@ fn the_prune_clears_a_selection_past_the_rows() {
     let (mut state, id) = edged_state();
     state.select_annotation(AnnotationRef::edge(id, 2));
     state.prune_annotation_selection();
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 2)));
-    state.selected_annotation = Some(AnnotationRef::edge(id, 3));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 2))
+    );
+    state.selected_measurement_or_annotation = Some(
+        crate::state::MeasurementOrAnnotationRef::Annotation(AnnotationRef::edge(id, 3)),
+    );
     state.prune_annotation_selection();
-    assert_eq!(state.selected_annotation, None);
+    assert_eq!(state.selected_annotation(), None);
 }
 
 /// Sorting the images by name keeps every edge at its row with each vertex
@@ -318,9 +342,17 @@ fn sorting_the_images_keeps_each_edge_at_its_row_in_its_photographs() {
         })
         .collect();
     assert_eq!(kept, expected);
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 2)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 2))
+    );
 
     state.undo(id).expect("an undo");
     assert_eq!(images(&state), [vec![0, 1, 3], vec![1, 2], vec![0, 0, 2]]);
-    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 2)));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 2))
+    );
 }
+
+mod one_selection;

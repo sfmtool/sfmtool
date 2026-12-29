@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and forty-nine tools. Thirty-four read -- thirty-three that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- one hundred and five
+One hundred and fifty tools. Thirty-four read -- thirty-three that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- one hundred and six
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -180,6 +180,7 @@ spelling").
 | `select_camera_intrinsics` | write | Select an intrinsics record |
 | `select_point` | write | Select a 3D point |
 | `select_measurement` | write | Select a measurement, or one of its endpoints as a click on its block in Measurement View does |
+| `select_annotation` | write | Select a stored annotation, as a click on its Annotations row does |
 | `clear_selection` | write | Drop the selection, wholly or one kind of it |
 | `set_reconstruction_display` | write | One reconstruction's eyes, point style, tint, interactivity |
 | `set_reconstruction_transform` | write | Set one reconstruction's display transform outright, the identity included |
@@ -379,7 +380,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
-`readOnlyHint: true`, the one hundred and five writes `destructiveHint: false` (none of them
+`readOnlyHint: true`, the one hundred and six writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
@@ -736,7 +737,7 @@ addressable. No arguments.
     "point": null,
     "measurement": null,                  // see § "The seven selection tools"
     "measurement_endpoint": null,
-    "annotation": null                    // see § "`list_annotations` / `get_annotation`"
+    "annotation": null                    // at most one of measurement and annotation is not null
   },
   "solo": null,                           // a reconstruction label, or null
   "view": {                               // see § "The view block"
@@ -1701,6 +1702,8 @@ long on purpose for the same reason. It defaults to `false`.
 // select_point              { "point": "pt3d_a1b2c3d4_1207" }  // or bare index
 // select_measurement        { "reconstruction_label": "dino",
 //                             "measurement_index": 2, "endpoint": "a" }
+// select_annotation         { "reconstruction_label": "dino",
+//                             "annotation_kind": "edge", "annotation_index": 0 }
 // clear_selection           { "scope": "all" }
 //   scope: "all" | "camera_image" | "camera_intrinsics" | "point"
 ```
@@ -1729,13 +1732,32 @@ selections:
   those intrinsics.
 - `select_measurement` selects the measurement and its reconstruction and
   nothing else: no image and no point, and the views do not move. It clears
-  the selected endpoint. Naming an `endpoint` (`a` or `b`) does what a click on
+  the selected endpoint, and it deselects a selected annotation, since a
+  stored measurement and a stored annotation share one selection (below).
+  Naming an `endpoint` (`a` or `b`) does what a click on
   its block in Measurement View does: the measurement, then the endpoint's
   camera image with its pixel for Image Detail to reveal, then the endpoint;
   the selected point stays ([measurement-view.md](measurement-view.md)
-  § "The selection"). Every other selection tool keeps the measurement only
-  inside the reconstruction it leaves selected, and a camera image other than
-  the endpoint's clears the endpoint.
+  § "The selection"). Every other selection tool but `select_annotation`
+  keeps the measurement only inside the reconstruction it leaves selected, and
+  a camera image other than the endpoint's clears the endpoint.
+- `select_annotation` selects a stored annotation and its reconstruction and
+  nothing else, as a click on its Annotations row does
+  (`AppState::select_annotation`): no image of a vertex and no point, and the
+  views do not move. It takes `annotation_index`, the row within its kind as
+  `list_annotations` reports it, `annotation_kind`, which defaults to `edge`,
+  and `reconstruction_label`, which defaults to the selected reconstruction.
+  It deselects a selected measurement and its endpoint. An index past the
+  rows is refused with the count, `dino stores 2 edge annotations, so there
+  is no annotation_index 2`, as `select_measurement` refuses one, and a
+  refused call changes nothing. It pushes no version, so it is taken while a
+  background task holds the node, as every selection tool is. Every other
+  selection tool but `select_measurement` keeps the annotation only inside
+  the reconstruction it leaves selected.
+- At most one stored measurement or stored annotation is selected: of the
+  block's `measurement` and `annotation`, at most one is not null, and
+  `measurement_endpoint` is null whenever `measurement` is. `clear_selection`
+  with scope `all` clears whichever is selected.
 - `select_reconstruction` drops finer selections belonging to other
   reconstructions.
 - While a bench item is focused, `select_point` of any point but that item's
@@ -1744,13 +1766,17 @@ selections:
   unfocuses it, each with a `Stopped editing` row and no version. An image or
   intrinsics of the item's own reconstruction, the origin, and
   `clear_selection` keep it focused ([track-view.md](track-view.md)
-  § "Transitions"). An agent that selects points while working on a track names
-  the track on every bench call, which the bench tools allow.
+  § "Transitions"). While a measurement item or an annotation item is
+  focused, `select_measurement` or `select_annotation` of any stored row but
+  the item's origin unfocuses it in the same way, a row of the other kind
+  included ([bench.md](bench.md) § "The focused item"). An agent that selects
+  points while working on a track names the track on every bench call, which
+  the bench tools allow.
 - While a camera is held for Move Camera, `select_reconstruction`,
-  `select_camera_image`, `select_camera_intrinsics`, `select_point` or
-  `select_measurement` naming another reconstruction than the held camera's
-  ends the lock after the drain, as a commit when the camera has been moved and
-  silently otherwise, as the same selection made by hand does
+  `select_camera_image`, `select_camera_intrinsics`, `select_point`,
+  `select_measurement` or `select_annotation` naming another reconstruction
+  than the held camera's ends the lock after the drain, as a commit when the
+  camera has been moved and silently otherwise, as the same selection made by hand does
   ([edits/move-camera.md](edits/move-camera.md)).
 
 The joint states are reached by composing calls. A camera image and a point can
@@ -1934,10 +1960,12 @@ caller takes it by passing it to `set_bench_edge_vertex_tangent`. A stored
 annotation's vertices carry no `offered_tangent`. The read is not refused on
 a view-only bench or while a task holds the node.
 
-The selected annotation, which a click on an Annotations row sets, is the
-`selection` block's `annotation`: its `reconstruction_label`,
-`annotation_kind` and `annotation_index`, or null. `clear_selection` with
-scope `all` clears it.
+The selected annotation, which a click on an Annotations row and
+`select_annotation` set, is the `selection` block's `annotation`: its
+`reconstruction_label`, `annotation_kind` and `annotation_index`, or null. It
+is null whenever a measurement is selected, since the two share one selection
+(§ "The seven selection tools"). `clear_selection` with scope `all` clears
+it.
 
 ### `put_annotation_on_bench` / `create_bench_edge` / `commit_bench_annotation` / `delete_annotation`
 
@@ -8898,7 +8926,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and forty-nine tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and fifty tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

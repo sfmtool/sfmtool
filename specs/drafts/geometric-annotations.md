@@ -39,7 +39,12 @@ its Auto-Commit means for an edge and the selection, and the step plan has
 the pull requests it adds
 (§ "[The panel steps](#the-panel-steps)"). They change choices the built
 parts of step 4 made: two separate selections, no panel for an edge, and an
-edge committed only on request.
+edge committed only on request. The first of those pull requests, panel step
+P1, is built: a stored measurement and a stored annotation share one
+selection, and the tool `select_annotation` selects an edge
+([gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection),
+[gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)).
+The panel is not renamed yet and still shows nothing of an edge.
 The maintainer has since answered the four questions that section asked
 (§ "[The answers to questions 12 to 15](#the-answers-to-questions-12-to-15)"):
 Annotation View is the panel's name and nothing else is renamed, with a
@@ -2387,7 +2392,8 @@ and puts the other, a commit on request or with each step, in the terms of
 the panel's Auto-Commit. It changes choices that the two built parts of
 step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
-Nothing in this section is built.
+Of this section, the one selection is built (panel step P1,
+§ "[The one selection](#the-one-selection)"). Nothing else in it is.
 
 ### The answers to questions 12 to 15
 
@@ -2437,9 +2443,14 @@ not reach is written there as this draft's proposal:
    the maintainer's decision
    (§ "[The panel steps](#the-panel-steps)").
 
-### The panel and the two selections today
+### The panel and the two selections before the panel steps
 
-Read from the code on the branch of the bench part of step 4.
+Read from the code on the branch of the bench part of step 4, before any
+panel step. Panel step P1 has since replaced the two selections with one, so
+the paragraphs "The two selections", "The focused item" and "On the wire"
+below, and the table between them, describe the code as it was then, and
+"What does not change" and P1's entry say what it is now. The other
+paragraphs still hold.
 
 **The panel.** It is the dock tab `Tab::MeasurementView`
 ([`dock.rs`](../../crates/sfm-explorer/src/dock.rs)), titled `Measurement
@@ -2472,21 +2483,21 @@ annotation item), and *New Measurement from Here*
 (`AppState::start_measurement_here`).
 
 **The two selections.** `AppState` in
-[`state.rs`](../../crates/sfm-explorer/src/state.rs) holds
+[`state.rs`](../../crates/sfm-explorer/src/state.rs) held
 `selected_measurement: Option<MeasurementRef>`, with `selected_endpoint`
 for the endpoint of that measurement a click on its block selected, and
 `selected_annotation: Option<AnnotationRef>`. The second field's comment
-says it is "beside the selected measurement and not instead of it".
-Neither `select_measurement` nor `select_annotation` reads the other
-kind's field, and each leaves it as it is inside the reconstruction it
-selects (`select_recon` clears a selection of either kind that is in
+said it was "beside the selected measurement and not instead of it".
+Neither `select_measurement` nor `select_annotation` read the other
+kind's field, and each left it as it was inside the reconstruction it
+selected (`select_recon` cleared a selection of either kind that was in
 another reconstruction), so a measurement and an edge of one reconstruction
-can both be selected.
+could both be selected.
 
 | | The selected measurement | The selected annotation |
 |---|---|---|
 | Set by a click | `click_measurement`: a Measurements row, a link in the panel's empty state, the measurement's line in the 3D view or Image Detail | `click_annotation`: an Annotations row |
-| Set by a tool | `select_measurement` | no tool |
+| Set by a tool | `select_measurement` | no tool then; `select_annotation` since P1 |
 | Set by a step | `put_measurement_on_bench`; a commit, which selects the row written, a commit that Auto-Commit makes included; focusing a measurement item, which selects its origin | `put_annotation_on_bench`; `commit_bench_annotation`, which selects the row written; focusing an annotation item, which selects its origin |
 | Cleared by | a Ctrl-click on the selected one (`deselect_measurement`); `clear_selection` with scope `all`; focusing a measurement item that has no origin; a selection that moves to another reconstruction (`keep_measurement_in`); closing its node or *Close All* | a Ctrl-click on the selected one (`deselect_annotation`); `clear_selection` with scope `all`; focusing an annotation item that has no origin; a selection that moves to another reconstruction (`keep_annotation_in`); closing its node or *Close All* |
 | Across an edit that renumbers rows | `follow_measurement_rows` | `follow_annotation_rows` |
@@ -2495,19 +2506,20 @@ can both be selected.
 
 `clear_selection` has the scopes `all`, `camera_image`, `camera_intrinsics`
 and `point` (`SelectionScope`), so no call clears the measurement or the
-annotation alone.
+annotation alone. That still holds.
 
 **The focused item.** There is at most one focused item in the viewer, of
-any kind (`AppState::focused_item`). While a measurement item is focused,
-the selected measurement is its origin or none: `select_measurement` of any
-other measurement unfocuses the item. While an annotation item is focused,
-the selected annotation is its origin or none, in the same way. Neither
-rule reads the other kind's selection. `select_annotation` leaves a focused
-measurement item focused and `select_measurement` leaves a focused
-annotation item focused, and focusing an item of one kind leaves the other
-kind's selection as it is (`AppState::select_focused_item` in
+any kind (`AppState::focused_item`). Before P1, while a measurement item was
+focused, the selected measurement was its origin or none:
+`select_measurement` of any other measurement unfocused the item. While an
+annotation item was focused, the selected annotation was its origin or none,
+in the same way. Neither rule read the other kind's selection.
+`select_annotation` left a focused measurement item focused and
+`select_measurement` left a focused annotation item focused, and focusing an
+item of one kind left the other kind's selection as it was
+(`AppState::select_focused_item` in
 [`bench.rs`](../../crates/sfm-explorer/src/bench.rs)). An undo or a redo
-keeps each selection on its focused item's origin where it was there before
+kept each selection on its focused item's origin where it was there before
 the move (`move_cursor` in
 [`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs)).
 
@@ -2517,7 +2529,7 @@ selection tool also returns (`render::selection` in
 `measurement` (`reconstruction_label`, `measurement_kind`,
 `measurement_index`, or null), `measurement_endpoint` (`a`, `b` or null) and
 `annotation` (`reconstruction_label`, `annotation_kind`, `annotation_index`,
-or null). `measurement` and `annotation` can both be set.
+or null). Before P1, `measurement` and `annotation` could both be set.
 
 **In the Action Log.** `Selected distance #2 in dino` and `Selected edge #2
 in dino`; `Deselected measurement`, `Deselected endpoint` and `Deselected
@@ -2754,7 +2766,11 @@ where the item has two or more vertices, as a measurement item's does.
 
 ### The one selection
 
-Each paragraph below is a proposal.
+Each paragraph below is a proposal. Panel step P1 built them, but for the
+edge's link and the vertex row, which wait for the panel to show an edge
+(P3); its entry under § "[The panel steps](#the-panel-steps)" says what it
+took for each point left open here. Where a paragraph says "today", it means
+the code before P1.
 
 **The state is one value that holds either kind**:
 
@@ -3649,8 +3665,8 @@ can carry the edges.
      selected measurement, so one of each can be selected at once. Not
      built: a tool that selects an annotation, as `select_measurement`
      selects a measurement; `clear_selection` clears it. The maintainer has
-     since decided on one selection for the two (§ 9); panel step P1 makes
-     it and adds the tool.
+     since decided on one selection for the two (§ 9); panel step P1 made
+     it and added the tool, `select_annotation`.
    - *A double-click and a right-click on a row.* A measurement's row puts
      the measurement on the bench on a double-click and has a menu with
      *Edit on Bench* and *Delete*. Both waited on the bench part, so in the
@@ -3732,10 +3748,11 @@ can carry the edges.
      keeps the selected measurement: focusing an annotation item selects the
      stored annotation its origin names, or clears the selected annotation
      where it names none, and selecting any other stored annotation
-     unfocuses the item. Neither rule reads the selected measurement. Under
-     the one selection as § 9 proposes it (panel step P1), focusing an
-     annotation item also clears a selected measurement, and selecting a
-     stored measurement unfocuses the item.
+     unfocuses the item. Neither rule read the selected measurement when
+     this part was built. Under the one selection, which panel step P1
+     built as § 9 proposes it, focusing an annotation item also clears a
+     selected measurement, and selecting a stored measurement unfocuses the
+     item.
    - *A view-only bench* (a reconstruction whose patches are in `.sift`
      files). As for a measurement: a stored edge is put on the bench and a
      stored edge is deleted, and starting an edge and committing an item are
@@ -3979,6 +3996,85 @@ position in its row, and the framing of an edge on a double-click.
   measurement item alone). *Waits on:* nothing but the direction; the names
   of the type and the field are the draft's proposal and can be changed
   later without a change on the wire.
+
+  *Built: the one selection.* `AppState` holds
+  `selected_measurement_or_annotation`, and a stored measurement and a
+  stored annotation are never both selected. Its text is
+  [gui/measurement-view.md § "The selection"](../gui/measurement-view.md#the-selection),
+  [gui/scene-graph.md § "Tree rows"](../gui/scene-graph.md#tree-rows),
+  [gui/bench.md § "The focused item"](../gui/bench.md#the-focused-item),
+  [gui/mcp-server.md § "The seven selection tools"](../gui/mcp-server.md#the-seven-selection-tools)
+  and G1 of [gui/interaction-rules.md](../gui/interaction-rules.md); the
+  code is [`state.rs`](../../crates/sfm-explorer/src/state.rs),
+  `select_focused_item` in
+  [`bench.rs`](../../crates/sfm-explorer/src/bench.rs), `move_cursor` in
+  [`state/edits.rs`](../../crates/sfm-explorer/src/state/edits.rs) and
+  `select_annotation` in
+  [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
+  *Not built:* any change to the panel, which keeps its name and shows
+  nothing of an edge (P2, P3), and Auto-Commit for an edge (P4). That there
+  is one selection from the union is the maintainer's decision. Each point
+  below is this step's choice, taken from § 9's proposal where it has one,
+  and stays the maintainer's to change:
+
+  - *The state's names.* As § 9 proposes them: the type
+    `MeasurementOrAnnotationRef` and the field
+    `selected_measurement_or_annotation`, read through
+    `AppState::selected_measurement()` and `AppState::selected_annotation()`.
+    `selected_endpoint` stays a field of its own.
+  - *The selected endpoint.* § 9 says only that it is kept "only with a
+    measurement selected". Built: selecting an annotation clears it, and so
+    does focusing an annotation item, with the measurement. It is still set
+    for an endpoint of a focused measurement item that has no stored row, as
+    before, so it is never set while an annotation is selected and can be
+    set while nothing is.
+  - *The Action Log.* As § 9 proposes: a selection that replaces one of the
+    other kind writes its own `Selected …` row and no `Deselected …` row.
+    No text changed.
+  - *The focused item.* As § 9 proposes: focusing a measurement or an
+    annotation item selects its origin or clears the one selection,
+    whichever kind was selected, and selecting a stored row unfocuses a
+    focused measurement or annotation item whose origin it is not, so a row
+    of the other kind always does. Everything that selects a row goes
+    through `select_measurement` or `select_annotation` and so follows this:
+    a click, a tool, a put on the bench, and a commit, which selects the row
+    it wrote. So committing a measurement item that is not the focused one
+    unfocuses a focused annotation item, as it already unfocused a focused
+    measurement item, and the reverse. A focused track is left alone by
+    both.
+  - *Undo and redo with an item focused.* One rule for the two kinds: where
+    a measurement or an annotation item is focused and the one selection was
+    its origin before the move (or both were none), the selection after the
+    move is its origin at the version landed on.
+  - *The row maps.* Two, unchanged. `follow_measurement_rows`,
+    `follow_measurement_step` and `prune_measurement_selection` act only
+    while a measurement is selected, and the three for an annotation only
+    while an annotation is. An image sort moves the selection of neither
+    kind, as before.
+  - *`select_annotation`.* Takes `reconstruction_label` (the selected
+    reconstruction where it names none), `annotation_kind` (default `edge`)
+    and `annotation_index`, as `get_annotation` does, and answers the
+    `selection` block. It is listed in the tool category *Scene and
+    selection*, beside `select_measurement`, and not under *Annotations*,
+    which this draft does not say; the selection tools are documented
+    together. Its refusals are `select_measurement`'s in the same words: an
+    index that is not a whole number zero or more, a missing index, an index
+    past the rows with the count, an unknown kind and an unknown
+    reconstruction. A refused call changes nothing.
+  - *A background task.* The draft does not say. `select_annotation` is
+    taken while a task holds the node, as `select_measurement` and every
+    other selection tool is: a selection pushes no version.
+  - *The wire's `selection` block.* Its three fields unchanged, as § 9
+    proposes; at most one of `measurement` and `annotation` is not null, and
+    `measurement_endpoint` is null whenever `measurement` is.
+  - *The interaction rules.* Of the rows § 9 lists, this step changed G1's
+    opening sentence and the sentence of G1's "A stored annotation" row that
+    said the selected measurement stays. The other rows name the panel, the
+    edge's link or the vertex row, and wait for P2 and P3.
+  - *What a person sees.* As § 9 says: with *Show all measurements* off,
+    selecting an edge stops the views drawing the measurement that was
+    selected, and its Measurements row is drawn unselected; selecting a
+    measurement draws the edge's row unselected.
 - **P2. The rename.** `Tab::AnnotationView`, the title `Annotation View`,
   the wire name `annotation_view`, the module `annotation_view.rs` and its
   tests, the struct, the spec moved to `gui/annotation-view.md` with every

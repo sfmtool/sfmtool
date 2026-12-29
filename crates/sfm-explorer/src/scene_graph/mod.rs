@@ -544,8 +544,8 @@ impl SceneGraphPanel {
         let selected_image = state.selected_image;
         let selected_camera = state.selected_camera;
         let selected_point = state.selected_point;
-        let selected_measurement = state.selected_measurement;
-        let selected_annotation = state.selected_annotation;
+        let selected_measurement = state.selected_measurement();
+        let selected_annotation = state.selected_annotation();
         let hovered_image = state.hovered_image;
         let focused_item = state.focused_item().copied();
         // Auto-scroll fires on a selection change from *another* panel; a click

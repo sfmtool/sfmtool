@@ -176,7 +176,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "select_measurement",
             description: "Select a measurement, and with it the reconstruction that holds it, as \
                           a click on its Scene tree row does: nothing else is selected and the \
-                          views do not move, and the selected endpoint is cleared. Naming an \
+                          views do not move, and the selected endpoint is cleared. A selected \
+                          annotation is deselected, since at most one stored measurement or \
+                          annotation is selected at a time. Naming an \
                           endpoint does what a click on its block in Measurement View does: \
                           it selects the measurement, then the endpoint's camera image, and \
                           Image Detail pans (never zooms) to show the endpoint's pixel when \
@@ -209,6 +211,32 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                     json!({ "reconstruction_label": DINO, "measurement_index": 0, "endpoint": "a" }),
                 ),
             ],
+        },
+        ToolSpec {
+            name: "select_annotation",
+            description: "Select a stored annotation, and with it the reconstruction that holds \
+                          it, as a click on its Scene tree row does: nothing else is selected \
+                          and the views do not move. A selected measurement is deselected, and \
+                          its endpoint with it, since at most one stored measurement or \
+                          annotation is selected at a time. A focused measurement item, or an \
+                          annotation item that did not come from this annotation, is \
+                          unfocused. Answers the selection block of get_scene, in which \
+                          annotation is set and measurement is null. This selects one of the \
+                          reconstruction's stored annotations, not an annotation of a tool in \
+                          tools/list.",
+            kind: Write,
+            category: ToolCategory::SceneAndSelection,
+            schema: object(
+                &[
+                    ("reconstruction_label", reconstruction_label_schema()),
+                    ("annotation_kind", annotation_kind_schema()),
+                ],
+                &[("annotation_index", annotation_index_schema())],
+            ),
+            examples: vec![example(
+                "Select stored edge 0",
+                json!({ "reconstruction_label": DINO, "annotation_index": 0 }),
+            )],
         },
         ToolSpec {
             name: "clear_selection",

@@ -489,6 +489,28 @@ const TIMES: &str = "×";
 /// U+2013 EN DASH, the range separator in `Feature size 2.0–40.0 px`.
 const EN_DASH: &str = "–";
 
+/// A stored measurement or a stored annotation of one loaded reconstruction:
+/// what the one selection of the two holds
+/// (`AppState::selected_measurement_or_annotation`). It names both kinds
+/// because a measurement is not spoken of as an annotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MeasurementOrAnnotationRef {
+    /// A stored measurement.
+    Measurement(MeasurementRef),
+    /// A stored annotation.
+    Annotation(AnnotationRef),
+}
+
+impl MeasurementOrAnnotationRef {
+    /// The node that stores it.
+    pub(crate) fn recon(self) -> ReconId {
+        match self {
+            Self::Measurement(measurement) => measurement.recon,
+            Self::Annotation(annotation) => annotation.recon,
+        }
+    }
+}
+
 /// Global application state shared across all views.
 pub(crate) struct AppState {
     /// The loaded reconstructions, in load order — which is also tree order in
@@ -553,23 +575,24 @@ pub(crate) struct AppState {
     /// Currently selected 3D point.
     pub(crate) selected_point: Option<PointRef>,
 
-    /// The selected measurement: one in the whole viewer, inside the selected
-    /// reconstruction. Set through [`AppState::select_measurement`], which
-    /// selects nothing else, and kept on its row across a version that still
-    /// holds the row ([`AppState::prune_measurement_selection`]).
-    pub(crate) selected_measurement: Option<MeasurementRef>,
+    /// The one selection of a stored measurement or a stored annotation: at
+    /// most one of the two in the whole viewer, inside the selected
+    /// reconstruction. Read through [`AppState::selected_measurement`] and
+    /// [`AppState::selected_annotation`]. Set through
+    /// [`AppState::select_measurement`] and [`AppState::select_annotation`],
+    /// each of which replaces a selection of the other kind and selects
+    /// nothing else, and kept on its row across a version that still holds
+    /// the row ([`AppState::prune_measurement_selection`],
+    /// [`AppState::prune_annotation_selection`]).
+    pub(crate) selected_measurement_or_annotation: Option<MeasurementOrAnnotationRef>,
 
-    /// The selected endpoint of the selected measurement, when one is. Set
-    /// through [`AppState::select_endpoint`]; cleared when another measurement
-    /// is selected and when the image selection moves to another image.
+    /// The selected endpoint of the selected measurement or of the focused
+    /// measurement item, when one is; never set while an annotation is
+    /// selected. Set through [`AppState::select_endpoint`] and
+    /// `select_item_endpoint`; cleared when another measurement or an
+    /// annotation is selected and when the image selection moves to another
+    /// image.
     pub(crate) selected_endpoint: Option<EndpointSide>,
-
-    /// The selected stored annotation: one in the whole viewer, inside the
-    /// selected reconstruction, beside the selected measurement and not
-    /// instead of it. Set through [`AppState::select_annotation`], which
-    /// selects nothing else, and kept on its row across a version that still
-    /// holds the row ([`AppState::prune_annotation_selection`]).
-    pub(crate) selected_annotation: Option<AnnotationRef>,
 
     /// Where the Image Detail panel is being asked to look: the image, and the
     /// request in that image's own source coordinates.
@@ -1173,9 +1196,8 @@ impl AppState {
             selected_image: None,
             selected_camera: None,
             selected_point: None,
-            selected_measurement: None,
+            selected_measurement_or_annotation: None,
             selected_endpoint: None,
-            selected_annotation: None,
             look: None,
             image_detail_view: None,
             image_detail_tiles: None,
@@ -1358,9 +1380,8 @@ impl AppState {
         self.selected_image = None;
         self.selected_camera = None;
         self.selected_point = None;
-        self.selected_measurement = None;
+        self.selected_measurement_or_annotation = None;
         self.selected_endpoint = None;
-        self.selected_annotation = None;
         self.look = None;
         self.image_detail_view = None;
         self.image_detail_view_layout = None;
@@ -1395,8 +1416,7 @@ impl AppState {
         self.selected_image = self.selected_image.filter(|i| i.recon != id);
         self.selected_camera = self.selected_camera.filter(|c| c.recon != id);
         self.selected_point = self.selected_point.filter(|p| p.recon != id);
-        self.keep_measurement_in(|recon| recon != id);
-        self.keep_annotation_in(|recon| recon != id);
+        self.keep_measurement_or_annotation_in(|recon| recon != id);
         self.look = self.look.filter(|(image, _)| image.recon != id);
         self.image_detail_view = self.image_detail_view.filter(|view| view.image.recon != id);
         if self.image_detail_view.is_none() {
@@ -1466,8 +1486,7 @@ impl AppState {
         self.selected_image = self.selected_image.filter(|i| i.recon == id);
         self.selected_camera = self.selected_camera.filter(|c| c.recon == id);
         self.selected_point = self.selected_point.filter(|p| p.recon == id);
-        self.keep_measurement_in(|recon| recon == id);
-        self.keep_annotation_in(|recon| recon == id);
+        self.keep_measurement_or_annotation_in(|recon| recon == id);
         if moved {
             let label = self.label_of(id);
             self.action_log.record_run(
@@ -1559,8 +1578,7 @@ impl AppState {
         self.last_selected_node = Some(image.recon);
         self.selected_camera = self.camera_of(image);
         self.selected_point = self.selected_point.filter(|p| p.recon == image.recon);
-        self.keep_measurement_in(|recon| recon == image.recon);
-        self.keep_annotation_in(|recon| recon == image.recon);
+        self.keep_measurement_or_annotation_in(|recon| recon == image.recon);
         if moved {
             // The endpoint is a pixel of the image it was selected with, so
             // another image leaves it; `select_endpoint` sets it after this.
@@ -1669,8 +1687,7 @@ impl AppState {
             self.selected_image = None;
         }
         self.selected_point = self.selected_point.filter(|p| p.recon == camera.recon);
-        self.keep_measurement_in(|recon| recon == camera.recon);
-        self.keep_annotation_in(|recon| recon == camera.recon);
+        self.keep_measurement_or_annotation_in(|recon| recon == camera.recon);
         if moved {
             let text = format!(
                 "Selected camera intrinsics #{} in {}",
@@ -1695,28 +1712,105 @@ impl AppState {
         if self.selected_image.is_none()
             && self.selected_camera.is_none()
             && self.selected_point.is_none()
-            && self.selected_measurement.is_none()
-            && self.selected_annotation.is_none()
+            && self.selected_measurement_or_annotation.is_none()
         {
             return;
         }
         self.action_log.mute();
         // `select_camera(None)` clears the image with it, so "everything" is
-        // that followed by the point, the measurement and the annotation.
+        // that followed by the point and the selected measurement or
+        // annotation.
         self.select_camera(None);
         self.selected_point = None;
-        self.selected_measurement = None;
+        self.selected_measurement_or_annotation = None;
         self.selected_endpoint = None;
-        self.selected_annotation = None;
         self.action_log.unmute();
         self.action_log.record(Kind::Selection, "Cleared selection");
     }
 
-    /// Keep the selected measurement only where `keep` holds of its node, and
-    /// its endpoint with it: the recon-scoped half of every selection setter.
-    fn keep_measurement_in(&mut self, keep: impl Fn(ReconId) -> bool) {
-        self.selected_measurement = self.selected_measurement.filter(|m| keep(m.recon));
-        if self.selected_measurement.is_none() {
+    /// The selected stored measurement, or `None` where none is selected or
+    /// an annotation is.
+    pub(crate) fn selected_measurement(&self) -> Option<MeasurementRef> {
+        match self.selected_measurement_or_annotation {
+            Some(MeasurementOrAnnotationRef::Measurement(measurement)) => Some(measurement),
+            Some(MeasurementOrAnnotationRef::Annotation(_)) | None => None,
+        }
+    }
+
+    /// The selected stored annotation, or `None` where none is selected or a
+    /// measurement is.
+    pub(crate) fn selected_annotation(&self) -> Option<AnnotationRef> {
+        match self.selected_measurement_or_annotation {
+            Some(MeasurementOrAnnotationRef::Annotation(annotation)) => Some(annotation),
+            Some(MeasurementOrAnnotationRef::Measurement(_)) | None => None,
+        }
+    }
+
+    /// The focused item's origin followed to the cursor where the item is a
+    /// measurement or an annotation, or `None` when no such item is focused,
+    /// it has no origin, or its row is gone.
+    ///
+    /// While a measurement item or an annotation item is focused, the one
+    /// selection is this or none.
+    pub(crate) fn focused_measurement_or_annotation_origin(
+        &self,
+    ) -> Option<MeasurementOrAnnotationRef> {
+        self.focused_measurement_origin()
+            .map(MeasurementOrAnnotationRef::Measurement)
+            .or_else(|| {
+                self.focused_annotation_origin()
+                    .map(MeasurementOrAnnotationRef::Annotation)
+            })
+    }
+
+    /// Whether the focused item is a measurement or an annotation: the two
+    /// kinds of item that keep the one selection on their origin.
+    pub(crate) fn focused_measurement_or_annotation_item(&self) -> bool {
+        matches!(
+            self.focused_item_kind(),
+            Some(
+                sfmtool_core::bench::ItemKind::Measurement
+                    | sfmtool_core::bench::ItemKind::Annotation
+            )
+        )
+    }
+
+    /// Unfocus a focused measurement or annotation item whose origin is not
+    /// `selected`, the stored row about to be selected, with its `Stopped
+    /// editing` row. A focused track stays.
+    fn leave_focused_item_not_from(&mut self, selected: MeasurementOrAnnotationRef) {
+        if self.focused_measurement_or_annotation_item()
+            && self.focused_measurement_or_annotation_origin() != Some(selected)
+        {
+            self.leave_focused_item();
+        }
+    }
+
+    /// Clear the one selection where it is a measurement, and the endpoint
+    /// with it. A selected annotation stays.
+    fn clear_selected_measurement(&mut self) {
+        if self.selected_measurement().is_some() {
+            self.selected_measurement_or_annotation = None;
+            self.selected_endpoint = None;
+        }
+    }
+
+    /// Clear the one selection where it is an annotation. A selected
+    /// measurement stays.
+    fn clear_selected_annotation(&mut self) {
+        if self.selected_annotation().is_some() {
+            self.selected_measurement_or_annotation = None;
+        }
+    }
+
+    /// Keep the selected measurement or annotation only where `keep` holds of
+    /// its node, and the endpoint only with a selected measurement: the
+    /// recon-scoped half of every selection setter.
+    fn keep_measurement_or_annotation_in(&mut self, keep: impl Fn(ReconId) -> bool) {
+        self.selected_measurement_or_annotation = self
+            .selected_measurement_or_annotation
+            .filter(|selected| keep(selected.recon()));
+        if self.selected_measurement().is_none() {
             self.selected_endpoint = None;
         }
     }
@@ -1725,29 +1819,30 @@ impl AppState {
     ///
     /// **Selecting a measurement selects nothing else**: neither endpoint's
     /// image nor its point, so the 3D view and Image Detail stay where they
-    /// are. It clears the selected endpoint. The other selections are kept
-    /// inside the measurement's reconstruction as [`Self::select_recon`]
+    /// are. It clears the selected endpoint, and **replaces a selected
+    /// annotation**, since there is one selection for the two, with the one
+    /// `Selected …` row and no `Deselected …` row. The other selections are
+    /// kept inside the measurement's reconstruction as [`Self::select_recon`]
     /// keeps them. A measurement the version on screen does not hold selects
     /// nothing. Selecting the measurement already selected changes nothing
     /// and writes no row.
     ///
     /// **Selecting any measurement but a focused measurement item's origin
     /// unfocuses the item**, with its `Stopped editing` row before the
-    /// selection's own, as selecting a point does for a focused track.
+    /// selection's own, as selecting a point does for a focused track. A
+    /// focused annotation item is unfocused by any measurement, since none is
+    /// its origin.
     pub(crate) fn select_measurement(&mut self, measurement: MeasurementRef) {
         if self.distance_row(measurement).is_none() {
             return;
         }
-        if self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Measurement)
-            && self.focused_measurement_origin() != Some(measurement)
-        {
-            self.leave_focused_item();
-        }
+        self.leave_focused_item_not_from(MeasurementOrAnnotationRef::Measurement(measurement));
         self.select_recon(measurement.recon);
-        if self.selected_measurement == Some(measurement) {
+        if self.selected_measurement() == Some(measurement) {
             return;
         }
-        self.selected_measurement = Some(measurement);
+        self.selected_measurement_or_annotation =
+            Some(MeasurementOrAnnotationRef::Measurement(measurement));
         self.selected_endpoint = None;
         let text = format!(
             "Selected {} in {}",
@@ -1817,20 +1912,18 @@ impl AppState {
     /// puts it at, an edit's map from each old row to its new one, or clear it
     /// where the edit dropped its row.
     pub(crate) fn follow_measurement_rows(&mut self, id: ReconId, rows: &[Option<u32>]) {
-        let Some(measurement) = self.selected_measurement.filter(|m| m.recon == id) else {
+        let Some(measurement) = self.selected_measurement().filter(|m| m.recon == id) else {
             return;
         };
         match rows.get(measurement.index()).copied().flatten() {
             Some(index) => {
-                self.selected_measurement = Some(MeasurementRef {
-                    index,
-                    ..measurement
-                });
+                self.selected_measurement_or_annotation =
+                    Some(MeasurementOrAnnotationRef::Measurement(MeasurementRef {
+                        index,
+                        ..measurement
+                    }));
             }
-            None => {
-                self.selected_measurement = None;
-                self.selected_endpoint = None;
-            }
+            None => self.clear_selected_measurement(),
         }
     }
 
@@ -1852,7 +1945,7 @@ impl AppState {
         step: crate::document::VersionSerial,
         undo: bool,
     ) {
-        let Some(measurement) = self.selected_measurement.filter(|m| m.recon == id) else {
+        let Some(measurement) = self.selected_measurement().filter(|m| m.recon == id) else {
             return;
         };
         let Some(map) = self
@@ -1868,15 +1961,13 @@ impl AppState {
         };
         match moved {
             Some(index) => {
-                self.selected_measurement = Some(MeasurementRef {
-                    index,
-                    ..measurement
-                });
+                self.selected_measurement_or_annotation =
+                    Some(MeasurementOrAnnotationRef::Measurement(MeasurementRef {
+                        index,
+                        ..measurement
+                    }));
             }
-            None => {
-                self.selected_measurement = None;
-                self.selected_endpoint = None;
-            }
+            None => self.clear_selected_measurement(),
         }
     }
 
@@ -1893,7 +1984,7 @@ impl AppState {
     /// The selection is cleared there, and stays cleared when a later step
     /// brings the row back. Called once a frame, before the panels draw.
     pub(crate) fn prune_measurement_selection(&mut self) {
-        let Some(measurement) = self.selected_measurement else {
+        let Some(measurement) = self.selected_measurement() else {
             return;
         };
         let held = self.node(measurement.recon).is_some_and(|node| {
@@ -1901,15 +1992,8 @@ impl AppState {
                 < crate::measurements::measurement_count(node.edited().measurements())
         });
         if !held {
-            self.selected_measurement = None;
-            self.selected_endpoint = None;
+            self.clear_selected_measurement();
         }
-    }
-
-    /// Keep the selected annotation only where `keep` holds of its node: the
-    /// recon-scoped half of every selection setter.
-    fn keep_annotation_in(&mut self, keep: impl Fn(ReconId) -> bool) {
-        self.selected_annotation = self.selected_annotation.filter(|a| keep(a.recon));
     }
 
     /// Whether the version node `annotation.recon` shows stores the row
@@ -1925,8 +2009,10 @@ impl AppState {
     ///
     /// **Selecting an annotation selects nothing else**: no image of its
     /// vertices and no point, so the 3D view and Image Detail stay where they
-    /// are, and the selected measurement and a focused track or measurement
-    /// item are left as they are. The other selections are kept inside the
+    /// are, and a focused track is left as it is. It **replaces a selected
+    /// measurement**, and clears the selected endpoint with it, since there
+    /// is one selection for the two, with the one `Selected …` row and no
+    /// `Deselected …` row. The other selections are kept inside the
     /// annotation's reconstruction as [`Self::select_recon`] keeps them. An
     /// annotation the version on screen does not hold selects nothing.
     /// Selecting the annotation already selected changes nothing and writes
@@ -1935,21 +2021,20 @@ impl AppState {
     /// **Selecting any annotation but a focused annotation item's origin
     /// unfocuses the item**, with its `Stopped editing` row before the
     /// selection's own, as selecting a measurement does for a focused
-    /// measurement item.
+    /// measurement item. A focused measurement item is unfocused by any
+    /// annotation, since none is its origin.
     pub(crate) fn select_annotation(&mut self, annotation: AnnotationRef) {
         if !self.holds_annotation(annotation) {
             return;
         }
-        if self.focused_item_kind() == Some(sfmtool_core::bench::ItemKind::Annotation)
-            && self.focused_annotation_origin() != Some(annotation)
-        {
-            self.leave_focused_item();
-        }
+        self.leave_focused_item_not_from(MeasurementOrAnnotationRef::Annotation(annotation));
         self.select_recon(annotation.recon);
-        if self.selected_annotation == Some(annotation) {
+        if self.selected_annotation() == Some(annotation) {
             return;
         }
-        self.selected_annotation = Some(annotation);
+        self.selected_measurement_or_annotation =
+            Some(MeasurementOrAnnotationRef::Annotation(annotation));
+        self.selected_endpoint = None;
         let text = format!(
             "Selected {} in {}",
             annotation.lower_title(),
@@ -1961,7 +2046,8 @@ impl AppState {
 
     /// Drop the annotation selection alone.
     pub(crate) fn deselect_annotation(&mut self) {
-        if let Some(annotation) = self.selected_annotation.take() {
+        if let Some(annotation) = self.selected_annotation() {
+            self.selected_measurement_or_annotation = None;
             self.action_log.record(
                 Kind::Selection,
                 format!("Deselected {}", annotation.kind.name()),
@@ -1973,7 +2059,7 @@ impl AppState {
     /// ([`Self::select_annotation`]). A Ctrl-click on the annotation already
     /// selected deselects it ([`Self::deselect_annotation`]).
     pub(crate) fn click_annotation(&mut self, annotation: AnnotationRef, click: Click) {
-        if click.toggles() && self.selected_annotation == Some(annotation) {
+        if click.toggles() && self.selected_annotation() == Some(annotation) {
             self.deselect_annotation();
         } else {
             self.select_annotation(annotation);
@@ -1984,16 +2070,18 @@ impl AppState {
     /// edit's map from each old row to its new one, or clear it where the
     /// edit dropped its row.
     pub(crate) fn follow_annotation_rows(&mut self, id: ReconId, rows: &[Option<u32>]) {
-        let Some(annotation) = self.selected_annotation.filter(|a| a.recon == id) else {
+        let Some(annotation) = self.selected_annotation().filter(|a| a.recon == id) else {
             return;
         };
-        self.selected_annotation = rows
+        self.selected_measurement_or_annotation = rows
             .get(annotation.index())
             .copied()
             .flatten()
-            .map(|index| AnnotationRef {
-                index,
-                ..annotation
+            .map(|index| {
+                MeasurementOrAnnotationRef::Annotation(AnnotationRef {
+                    index,
+                    ..annotation
+                })
             });
     }
 
@@ -2017,7 +2105,7 @@ impl AppState {
         step: crate::document::VersionSerial,
         undo: bool,
     ) {
-        let Some(annotation) = self.selected_annotation.filter(|a| a.recon == id) else {
+        let Some(annotation) = self.selected_annotation().filter(|a| a.recon == id) else {
             return;
         };
         let Some(map) = self
@@ -2031,9 +2119,11 @@ impl AppState {
         } else {
             map.forward(annotation.kind, annotation.index)
         };
-        self.selected_annotation = moved.map(|index| AnnotationRef {
-            index,
-            ..annotation
+        self.selected_measurement_or_annotation = moved.map(|index| {
+            MeasurementOrAnnotationRef::Annotation(AnnotationRef {
+                index,
+                ..annotation
+            })
         });
     }
 
@@ -2042,10 +2132,10 @@ impl AppState {
     /// [`Self::prune_measurement_selection`] is.
     pub(crate) fn prune_annotation_selection(&mut self) {
         if self
-            .selected_annotation
+            .selected_annotation()
             .is_some_and(|annotation| !self.holds_annotation(annotation))
         {
-            self.selected_annotation = None;
+            self.clear_selected_annotation();
         }
     }
 
@@ -2062,7 +2152,8 @@ impl AppState {
     /// measurement is its origin or none, and none is what this leaves.
     pub(crate) fn deselect_measurement(&mut self) {
         self.selected_endpoint = None;
-        if self.selected_measurement.take().is_some() {
+        if self.selected_measurement().is_some() {
+            self.selected_measurement_or_annotation = None;
             self.action_log
                 .record(Kind::Selection, "Deselected measurement");
         }
@@ -2126,7 +2217,7 @@ impl AppState {
     /// ([`Self::select_measurement`]). A Ctrl-click on the measurement already
     /// selected deselects it and its endpoint ([`Self::deselect_measurement`]).
     pub(crate) fn click_measurement(&mut self, measurement: MeasurementRef, click: Click) {
-        if click.toggles() && self.selected_measurement == Some(measurement) {
+        if click.toggles() && self.selected_measurement() == Some(measurement) {
             self.deselect_measurement();
         } else {
             self.select_measurement(measurement);
@@ -2144,7 +2235,7 @@ impl AppState {
         click: Click,
     ) {
         if click.toggles()
-            && self.selected_measurement == Some(measurement)
+            && self.selected_measurement() == Some(measurement)
             && self.selected_endpoint == Some(side)
         {
             self.deselect_endpoint();
@@ -2224,8 +2315,7 @@ impl AppState {
         self.last_selected_node = Some(point.recon);
         self.selected_image = self.selected_image.filter(|i| i.recon == point.recon);
         self.selected_camera = self.selected_camera.filter(|c| c.recon == point.recon);
-        self.keep_measurement_in(|recon| recon == point.recon);
-        self.keep_annotation_in(|recon| recon == point.recon);
+        self.keep_measurement_or_annotation_in(|recon| recon == point.recon);
         if moved {
             let id = self
                 .node(point.recon)
