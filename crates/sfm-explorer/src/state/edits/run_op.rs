@@ -38,8 +38,8 @@ pub(crate) struct RanOp {
     /// unchanged.
     pub(crate) next: Option<(sfmtool_core::SfmrReconstruction, PointMap)>,
     /// The version's label, as the Edit History panel lists it: the op's for a
-    /// run that has a next value, and the whole sentence for one that has none,
-    /// so that the row says the run changed nothing.
+    /// run that changed something, and the whole sentence for one that changed
+    /// nothing, so that the row says so.
     pub(crate) version_label: String,
     /// The Action Log sentence, up to the serials.
     pub(crate) text: String,
@@ -144,6 +144,10 @@ fn sentence_about(error: &OpError, label: &str) -> String {
     }
 }
 
+/// What the sentence of a run that changed nothing ends in where the node had
+/// pending edits, since its version is then another reconstruction.
+const MERGED: &str = "; pending edits merged";
+
 /// What a finished `run` of `op` on the node called `label` gives the frame
 /// that installs it.
 ///
@@ -152,17 +156,25 @@ fn sentence_about(error: &OpError, label: &str) -> String {
 /// [`OpError::UnexpectedOutput`] for a run that gave anything but the next
 /// version of the node's reconstruction, or that it is unchanged.
 fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Result<Finished, OpError> {
-    let version_label = run.text.label.with_name(label);
-    let text = run.text.sentence(label);
-    let (next, version_label) = match replaced_reconstruction(op, run.outputs)? {
+    let mut text = run.text.sentence(label);
+    let output = replaced_reconstruction(op, run.outputs)?;
+    let changed_nothing = output.changed_nothing();
+    let next = match output {
         // The output holds no pending edit, and nothing else holds it, so its
         // base comes out without a copy.
-        Replaced::Next { object, maps } => {
+        Replaced::Next { object, maps, .. } => {
+            if changed_nothing {
+                text.push_str(MERGED);
+            }
             let base = Arc::unwrap_or_clone(object).base;
-            let next = (Arc::unwrap_or_clone(base), maps.points);
-            (Some(next), version_label)
+            Some((Arc::unwrap_or_clone(base), maps.points))
         }
-        Replaced::Unchanged => (None, text.clone()),
+        Replaced::Unchanged => None,
+    };
+    let version_label = if changed_nothing {
+        text.clone()
+    } else {
+        run.text.label.with_name(label)
     };
     Ok(Finished::RanOp(Box::new(RanOp {
         next,
@@ -179,8 +191,9 @@ impl AppState {
     /// outcome's, written by [`AppState::poll_background_tasks`] on the frame
     /// the answer lands, which also moves the selection, the bench's origins
     /// and the point ids through the op's map. Every run that finishes makes a
-    /// version, also one that changed nothing, whose version shares the
-    /// reconstruction of the one before it.
+    /// version, also one that changed nothing. That version is the
+    /// reconstruction with its pending edits merged, or, where there are none,
+    /// shares the reconstruction of the one before it.
     ///
     /// # Errors
     ///

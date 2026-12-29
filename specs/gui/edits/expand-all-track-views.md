@@ -197,7 +197,7 @@ A build has the first three quarters of the bar. What is left, all of it where n
 is built, splits 1 : 9 between the decode and the rest. The job answers with
 `Finished::RanOp`, made from the op's output, a `Replaced<EditedReconstruction>`:
 `Next`, with the value and the fold's map, since the run itself moves no index, or
-`Unchanged`, which the op gives for a run that added no observation. The op's
+`Unchanged`, for a run that added no observation to a value with no pending edits. The op's
 `OpError::Cancelled` is answered with `Finished::Cancelled`.
 
 The cancel flag is read in front of the decode, between the photographs,
@@ -266,12 +266,11 @@ clause left out where no point was skipped. The reasons are those of
 run.
 
 A run that **adds no observation** pushes a version too, so that one Undo takes
-back one run whatever it found. The version shares the reconstruction of the
-version before it, and its label is the whole sentence, which then begins `added 0
+back one run whatever it found. Its label is the whole sentence, which then begins `added 0
 observations to 0 of …`, so the Edit History panel says that nothing was added.
-Pending point edits stay pending, the selection stays, and a node that was clean
-stays clean. Whether a run added none is the op's to say, by an `Unchanged`
-output. A **cancelled** run pushes no version and writes one
+The version shares the reconstruction of the version before it, or holds it with its
+pending edits merged where it has any, as for every op
+([ops.md](../../ops.md#the-surfaces)). A **cancelled** run pushes no version and writes one
 failed entry, `Expand all track views of seoul_bull cancelled`. A
 **refusal**, from the gate or on the worker, pushes no
 version and writes one failed entry beginning `Expand all track views of

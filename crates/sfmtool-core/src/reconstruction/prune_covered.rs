@@ -221,8 +221,8 @@ pub struct PruneCoveredReport {
     pub observations_before: usize,
     /// Observations after it.
     pub observations_after: usize,
-    /// Whether anything was retired. A prune that retires nothing hands the
-    /// value back untouched and the caller pushes no version for it.
+    /// Whether anything was retired. A prune that retires nothing gives back
+    /// the reconstruction it was given, with any pending edits merged.
     pub changed: bool,
     /// Per octave band of the projected radius, coarsest first; empty when no
     /// row projected to a usable radius.
@@ -278,8 +278,10 @@ pub fn prune_covered_preconditions(edited: &EditedReconstruction) -> Result<(), 
 /// The value that comes back is a whole new base with an empty overlay, and the
 /// map is the fold of `edited`'s overlay, where it has one, followed by the
 /// removal of the points dropped ([`RowMap::by_removal`]). A
-/// prune that retires nothing hands `edited` back as it stands, with an empty
-/// map and [`PruneCoveredReport::changed`] false.
+/// prune that retires nothing gives the value of that fold with its map, or
+/// `edited` as it stands with an empty map where it has no overlay, and
+/// [`PruneCoveredReport::changed`] false. So the value that comes back never has
+/// pending edits.
 ///
 /// `progress` names the stages (folding the overlay, measuring the footprints,
 /// the rule, writing the value back) and is how the call is asked to stop. A
@@ -388,7 +390,11 @@ pub fn prune_covered_observations(
     };
     if !report.changed {
         progress_info!(progress, "nothing was covered, so nothing was retired");
-        return Ok((edited.clone(), PointMap::Chain(Vec::new()), report));
+        let (next, map) = match (materialised, mat_map) {
+            (Some(value), Some(map)) => (EditedReconstruction::new(Arc::new(value)), map),
+            _ => (edited.clone(), PointMap::Chain(Vec::new())),
+        };
+        return Ok((next, map, report));
     }
 
     let (next, map) = {

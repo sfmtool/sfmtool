@@ -513,7 +513,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           turn, and values has the same counts by name; get_op_values gives \
                           what became of each point. A run that turns no normal and discards \
                           no measured patch surface makes a version that holds the same \
-                          reconstruction and replies changed: false. \
+                          reconstruction and replies changed: false, or, where edits were \
+                          pending, one with them merged and changed: true. \
                           One version, and it runs on a worker thread, so a refinement \
                           still going after 200 ms replies with running: true and an \
                           operation_id instead of the version; cancel_background_tasks stops \
@@ -765,7 +766,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the points skipped and why, and values has the same counts by name; \
                           get_op_values gives what became of each point. A run that adds no \
                           observation makes a version that holds the same reconstruction and \
-                          replies changed: false. One version, and it runs on a worker \
+                          replies changed: false, or, where edits were pending, one with \
+                          them merged and changed: true. One version, and it runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
                           stops it. Needs inline keypoints, a patch frame per point, at least \

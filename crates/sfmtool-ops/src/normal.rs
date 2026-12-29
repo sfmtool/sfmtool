@@ -88,7 +88,7 @@ impl TrackOutputs {
     /// says that its track is unchanged, which neither normal step does.
     pub fn into_next_track(self, op: &dyn DynOp) -> Result<Arc<EditableTrack>, OpError> {
         match self.track {
-            Replaced::Next { object, maps: () } => Ok(object),
+            Replaced::Next { object, .. } => Ok(object),
             Replaced::Unchanged => Err(OpError::UnexpectedOutput {
                 op: op.id(),
                 port: Self::PORTS[0].name,
@@ -166,6 +166,7 @@ fn load_and_run(
     let track = Replaced::Next {
         object: Arc::new(track),
         maps: (),
+        only_merged: false,
     };
     Ok((TrackOutputs { track }, report))
 }

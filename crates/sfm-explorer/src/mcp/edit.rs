@@ -1113,7 +1113,8 @@ pub(super) fn background_reply(
             // An operation that finished with a report either pushed a
             // version or ended in `Finished::NoChange`, which pushes none and
             // answers with the version the node still stands at. An op's run
-            // that changed nothing pushed a version and has `changed: false`.
+            // that left the reconstruction as it was pushed a version and has
+            // `changed: false`; one that only merged pending edits has `true`.
             // A run that was cancelled or refused is the `Err` arm. So the
             // field is here for the reason it is on every other edit reply --
             // one question, one answer, whichever family the caller is in.

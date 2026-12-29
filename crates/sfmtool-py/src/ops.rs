@@ -96,19 +96,21 @@ fn refuse_unless_runnable(op: &dyn DynOp) -> PyResult<()> {
 /// What :func:`run` gives: the reconstruction, and what the op did.
 ///
 /// - ``reconstruction``: the resulting
-///   :class:`~sfmtool.reconstruction.EditedReconstruction`. Where the run
-///   changed nothing it is the value the run was given, its pending edits
-///   included, as an object of its own.
-/// - ``changed``: whether ``reconstruction`` is a next version.
+///   :class:`~sfmtool.reconstruction.EditedReconstruction`, which never has
+///   pending edits: a run merges those of its input, also where it changes
+///   nothing else. Where not ``changed`` it is the value the run was given, as
+///   an object of its own.
+/// - ``changed``: whether ``reconstruction`` is another one than the run was
+///   given. It is true for every run on an input with pending edits, also where
+///   the run did nothing but merge them; ``outcome`` says what the op did.
 /// - ``map``: the :class:`~sfmtool.reconstruction.PointMap` from an index of
 ///   the input, as it was given, to the index of the point in
-///   ``reconstruction``. Where not ``changed``, the input stands, so it leads
-///   every index to itself, a deleted point's too.
+///   ``reconstruction``, or to ``None`` for a deleted point and one the run
+///   dropped. Where not ``changed`` it leads every index to itself.
 /// - ``values``: what the op measured, a dict. A value with one entry per point,
 ///   such as ``values["points"]`` of ``refine_all_normals``, is a list of dicts,
-///   one per live point of ``reconstruction``, whose ``index`` is the point's
-///   index there, in ascending order. The indexes have gaps where the run
-///   changed nothing and ``reconstruction`` holds pending point edits.
+///   one per point of ``reconstruction``, whose ``index`` is the point's
+///   index there, counted from 0 without gaps.
 /// - ``outcome``: what the run did, a sentence that starts in lower case and
 ///   has no full stop.
 ///

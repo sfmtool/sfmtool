@@ -1313,7 +1313,7 @@ point and inside the point's steps, and turns the op's
 `OpError::Cancelled` into `Finished::Cancelled`. A photograph
 that cannot be read fails it in its `decode images` phase. A run that adds
 no observation lands as `Finished::RanOp`, as one that adds some does, and makes a
-version that shares the reconstruction of the one before it.
+version of the same reconstruction, with its pending edits merged where it has any.
 
 `Fill surface gaps` reports the same `decode images` and `materialise`, then
 the core run's `find sites` (which counts the candidate pairs),
@@ -1698,7 +1698,8 @@ they started, with no cost and no transcript. Each is a `FinishedTask` holding i
 id, operation, label, cost, transcript and outcome, and `changed`, whether it
 pushed a version of its node, and for a run of an op whether that version has
 another reconstruction than the one before it: false for a run that ended in
-`NoChange` and for an op's that left its input unchanged, as well
+`NoChange` and for an op's that left its input unchanged, which a run that merged
+pending edits does not, as well
 as for one that was refused or cancelled, which is how an edit's reply answers
 `changed: false` for a run that succeeded without changing anything. For a run of
 an op it holds `op_values`, the values of the whole run, which the reply gives. It

@@ -65,7 +65,12 @@ impl ObjectValue {
 // What a run did on a port that replaces an input, in an op's typed Outputs.
 pub enum Replaced<T: Object> {
     Unchanged, // the input stands as it was given
-    Next { object: Arc<T>, maps: T::Maps },
+    // only_merged: the run found nothing to change, and the object is the input
+    // with its pending edits merged. ReconstructionInput::nothing_changed sets it.
+    Next { object: Arc<T>, maps: T::Maps, only_merged: bool },
+}
+impl<T: Object> Replaced<T> {
+    pub fn changed_nothing(&self) -> bool; // Unchanged, or only_merged
 }
 pub struct ReconstructionMaps { pub points: PointMap }
 // The maps of a next version of any object type.
@@ -73,9 +78,9 @@ pub struct IndexMaps { /* the points' map, or none */ }
 impl IndexMaps { pub fn points(&self) -> Option<&PointMap>; }
 // What a run did on any output port, type-erased.
 pub enum OutputValue {
-    Unchanged,                                    // on a Replaces port
-    Next { object: ObjectValue, maps: IndexMaps }, // on a Replaces port
-    New(Vec<ObjectValue>),                        // on a New port
+    Unchanged, // on a Replaces port
+    Next { object: ObjectValue, maps: IndexMaps, only_merged: bool }, // on a Replaces port
+    New(Vec<ObjectValue>), // on a New port
 }
 impl<T: Object> From<Replaced<T>> for OutputValue;
 
@@ -245,7 +250,8 @@ pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
 impl Outputs for Replaced<EditedReconstruction>; // Replaces("reconstruction")
 impl Replaced<EditedReconstruction> {
     // From an index of the input to the index of the same point in the
-    // reconstruction the run returned; the identity for Unchanged.
+    // reconstruction the run returned; the identity for Unchanged, whose input
+    // has no pending edits.
     pub fn maps(&self) -> &ReconstructionMaps;
 }
 // Whether an op's ports are those two.
@@ -435,29 +441,36 @@ pub struct SiftIndexViewSourceOptions {
   port for them.
 - **A run's values name points by their indexes in the reconstruction it
   returned.** For a `Next` that is the next version, and for an `Unchanged` the
-  input as it was given. So an index in the values can be looked up in the
+  input, which has no pending edits. So an index in the values can be looked up in the
   reconstruction beside them, whatever the op and whether or not the run changed
   anything. The points' map of `Replaced::maps` leads from an index of the input to
   the index of the same point there, and carries a selection to it.
-- **`Unchanged` has no maps of its own.** It says that the run found nothing to
-  change: there is no next value, and the input stands with its
-  edits pending and its indexes as they were, so an index the caller held before
-  the run names the same point after it, and `maps()` gives the identity. A run
-  that merged the pending edits before it read the points measured them under
-  the merged numbering, and puts its per-point entries back under the input's
-  own indexes. A map to a merged numbering that no returned reconstruction has
-  would be a second rule for every surface to follow, and would tell a caller
-  nothing more. The identity also leads the index of a deleted or replaced point
-  to itself; it names no live point after the run as it named none before. For a
-  `Next`, such an index leads nowhere.
+- **The reconstruction a caller holds after a finished run has no pending
+  edits.** An op that edits one reconstruction merges the pending edits of its
+  input to work on it, so it gives that merged reconstruction back even where it
+  found nothing else to change: a `Next` with the map of the merge, which leads
+  each live point to the same point and a deleted or replaced index nowhere.
+  `Unchanged` is the answer only where the input had no pending edits: nothing is
+  copied, every index names the point it named, and `maps()` gives the identity.
+  An op whose run may change nothing answers with
+  `ReconstructionInput::nothing_changed`, which decides between the two from the
+  merge it is given, so no op holds the rule itself. `DynOp::run` refuses the
+  output of a run that breaks it, as `OpError::UnexpectedOutput`: a `Next` with
+  pending edits, or an `Unchanged` of an input that has them. That check reads
+  whether two values have an overlay and costs nothing that grows with the
+  reconstruction. It covers the runs of every surface, but not `Op::run` on a
+  typed op.
+- **`changed_nothing()` tells a surface that the run found nothing to change**,
+  whichever of the two outputs it gave, so that it can say so of a next version
+  that is the merge alone. It reads `only_merged` of the output, which the shared
+  constructor sets. A flag in the op's text or values would be a second statement,
+  made by each op, that could disagree with the output.
 - **A value per point is a `PerPoint`**
   ([params.md](params.md#a-value-per-point)), the field type by which a surface
   tells it from the values of the whole run. It holds one entry for each live
   point of the returned reconstruction and no other, keyed by the point's index
-  there, in ascending order. The indexes run from 0 without gaps for a `Next`,
-  which has no pending edits; for an `Unchanged` input with pending edits there
-  are gaps at the deleted and replaced points, so an entry is found by its
-  `index` and not by its position. A run limited to some points, by
+  there. That reconstruction has no pending edits, so the indexes run from 0
+  without gaps. A run limited to some points, by
   `point_indexes` of Refine All Normals, still has an entry for every live point,
   and the entry of a point it was not asked about says so (`not_asked`).
 - **A cancel is one error.** Each op's own cancelled error converts to
@@ -581,12 +594,13 @@ pending edits; otherwise a deletion moves the later points down, a replacement
 takes the row of the point it replaced, and an added point follows the base's.
 The output's map of the points leads from the first numbering to the second.
 
-A run that wrote no point says that its input is unchanged, and its report goes
-by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
+A run that wrote no point changed nothing (`Replaced::changed_nothing`).
+`RefineNormalsReport::changed` decides it: a point
 is written where the step turned its normal to another than the stored one, or
 where the step discarded the measured patch surface the point held, which the
-grown-plane normal does to every measured point it answers for. So a run that turned no normal and discarded a surface writes a next
-version, and one whose every turned point came back as stored does not.
+grown-plane normal does to every measured point it answers for. So a run that turned no normal
+and discarded a surface changed the reconstruction, and one whose every turned point
+came back as stored did not.
 
 **Expand All Track Views.** It reads a reconstruction and writes the next
 version of it, in which each point's track also observes the images that see
@@ -614,7 +628,7 @@ the `.sift` files where they are missing and the cache may, and the photographs 
 every image in every run, since the evaluation scores each candidate against
 them whichever source proposed it. A run with that source off looks for no index
 and builds none. An absent index is not a refusal: the run asks the geometry alone
-where that is on, and asks no source and returns its input unchanged where it is not,
+where that is on, and asks no source and changes nothing where it is not,
 and the values' `sift_index_skipped` gives the reason (`not_built`, `no_features` or
 `not_writable`). Core fails a run
 over an index that is not of the reconstruction's images
@@ -623,7 +637,7 @@ over an index that is not of the reconstruction's images
 It then materialises a reconstruction with pending point edits, runs
 `expand_track_views` with a region pool of its own, and writes a reconstruction with
 no edits. A run that
-adds no observation says that its input is unchanged. Its values
+adds no observation changes nothing. Its values
 are core's `ExpandTrackViewsReport`: one status per point, with
 how many candidate images the sources admitted, how many were added and
 in which images, how many of them each source or both proposed and on how
@@ -639,8 +653,7 @@ from the SIFT index and from both with the count of disagreements for two,
 and for an index that is switched on and absent, that it was not asked and
 why; then what the geometry moved and refused at its edge, and what the descriptor
 search moved, where there is any.
-The statuses go by the indexes of the output, or of the input as it was
-given where the run added nothing.
+The statuses go by the indexes of the output.
 
 **Prune Covered Observations.** It reads a reconstruction and writes the next
 version of it, without the observations that a finer observation of another
@@ -649,7 +662,7 @@ point covers in the same image, and without the points left with too few
 Its params are core's `PruneCoveredOptions`, its values core's
 `PruneCoveredReport`, and it reads no photograph. Its two checks are core's
 `PruneCoveredOptions::check` and `prune_covered_preconditions`. A prune that
-retires nothing says that its input is unchanged. Its values name no point. The
+retires nothing changes nothing. Its values name no point. The
 map to a next version leads from the input's points to the kept ones, and from a
 dropped point to nothing.
 
@@ -752,12 +765,14 @@ if done.changed:
 - **The result** is an `OpRun`, read by name: `reconstruction`, `changed`,
   `map` (a `PointMap`), `values` (a dict), `outcome` (the op's sentence) and
   `label(name)`, the label of the version with the name of what the op ran on.
-  Where the run changed nothing, `reconstruction` is the input's value with its
-  edits pending, as an object of its own, since the class can be edited in
-  place, and `map` leads every index to itself. A value per point, such as
+  `reconstruction` has no pending edits. `changed` is whether it is another
+  reconstruction than the input's, so it is true for a run that found nothing to
+  change and merged the input's pending edits; `outcome` says what the run found.
+  Where `changed` is false, `reconstruction` holds the input's value in an object
+  of its own, since the class can be edited in place, and `map` leads every index to
+  itself. A value per point, such as
   `values["points"]` of the two ops that read photographs, is a list of dicts,
-  one per live point of `reconstruction` with the point's `index` there,
-  ascending.
+  one per point of `reconstruction` with the point's `index` there, in order.
 - **What the run reads** follows from the settings: Expand All Track Views
   with `sift_index.enabled` off opens no index file.
 - **The workspace cache** in the run's context is the caller's, given as `cache`, a
@@ -946,12 +961,17 @@ taken. Every surface of the viewer goes through it:
   op's map carrying the selection, the bench's origins and the point ids. The
   version of an `Unchanged` one shares the reconstruction of the version before
   it, as a bench step's version does
-  ([gui/document-model.md](gui/document-model.md)): nothing is copied, the pending
-  point edits stay pending, the selection stays, and a node that was clean stays
-  clean. Like any version it discards the versions that were undone. The Action
-  Log's row is the op's sentence with the node's name (`OpText::sentence`). The version's label is the op's label for a `Next` output, and the
-  whole sentence for an `Unchanged` one, so that the Edit History panel says that
-  the run changed nothing.
+  ([gui/document-model.md](gui/document-model.md)): nothing is copied, the
+  selection stays, and a node that was clean stays clean. A run that changed
+  nothing on a node with pending edits gives a `Next`, the edits merged: a version
+  like any other, whose Undo brings the edits back pending. Like any version it
+  discards the versions that were undone. The Action
+  Log's row is the op's sentence with the node's name (`OpText::sentence`). The
+  version's label is the op's label for a run that changed something, and the whole
+  sentence for one that did not (`Replaced::changed_nothing`), so that the Edit
+  History panel says that the run changed nothing. Where such a run merged pending
+  edits, both end in `; pending edits merged`, which says what the version holds
+  that the one before it does not.
 - **The values are kept with the version** the run made, as an `OpRun`
   ([values.rs](../crates/sfm-explorer/src/state/edits/run_op/values.rs)): the
   values of the whole run, with the count of entries in the place of each value
@@ -986,7 +1006,8 @@ params and the op's doc or a description written for the tool. It parses to
 ([gui/mcp-server.md](gui/mcp-server.md) § "`prune_covered_observations`"). The
 tool of Refine All Normals takes the normal step alone, as the bench's tool does,
 and `point_indexes` is not among its arguments. The reply has the version, whether
-the reconstruction changed, the sentence, and the values of the whole run, with
+the reconstruction changed (`changed`, true where pending edits were merged and
+nothing else changed), the sentence, and the values of the whole run, with
 only the count of entries of a value per point. The tool of Resect Image is
 `resect_camera_image`, which names the image as the other tools of one image do
 (`camera_image`) and takes no setting; its reply is the same. `get_op_values` reads the entries
@@ -1075,9 +1096,9 @@ an input with deleted, replaced
 and added points it refines
 the points at the asked indexes of the input, found again in the output by
 position, and reports them by the output's indexes; that a run asked only about
-points at infinity, on an input with points deleted and replaced, says that its
-input is unchanged, with one entry per live point at the index the point has in
-the input and the two points asked about among them; which counts of a report
+points at infinity, on an input with points deleted and replaced, gives the
+input merged, with one entry per point at its index there and the two points asked
+about among them; which counts of a report
 say that a point was written; that its check and its run
 refuse a deleted, a replaced and an out-of-range index, the run before it asks for a
 photograph; and that the reports'
@@ -1099,9 +1120,9 @@ the output and was not in the input; that at least one of the three points
 gains back the observation taken out of it; that no point loses or moves
 an observation it had; and that an input with a point deletion not yet merged
 is materialised first, the output holding the other points with the same
-tracks and no edit. A run at a bar of 1, which no image reaches, says that
-its input is unchanged, and on an input with points deleted and replaced it has
-one status per live point, at the index the point has in that input. In the temporary
+tracks and no edit. A run at a bar of 1, which no image reaches,
+gives an input with points deleted and replaced merged, with one status per point at
+its index there. In the temporary
 workspace it checks that a run which builds the features and the index, one that finds
 both, one whose cache was given the photographs, and one with the index's source off
 each give the reconstruction and the report of `expand_track_views` called directly on
@@ -1133,8 +1154,8 @@ cancelled at its first stage after a load of its own, are both
 `OpError::Cancelled`; that the map of a
 prune takes every point of an input with pending edits to the point at the same
 position, and the dropped and deleted ones nowhere; that the prune's output,
-map and values are the core step's; that a prune which retires nothing gives
-`Unchanged`, whose map keeps every index; and the labels and sentences of
+map and values are the core step's; that a prune which retires nothing says so in
+its values and sentence; and the labels and sentences of
 each op, which are also the ones the viewer writes; and, for the three ops with no
 settings, that the output, map and values are the core method's on a value with
 pending edits and a point at infinity, that each refuses a value it has nothing to do
@@ -1142,11 +1163,25 @@ on, and that the drop of patch surfaces clears where a photograph cannot be read
 asks for none where the value stores nothing to render.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
+In `tests/run_contract.rs`, `a_finished_run_leaves_no_pending_edits` goes through the
+registry and holds every op that edits one reconstruction to the rule on pending edits, on an input
+with a moved, an added and a deleted point and a replaced one at infinity, at
+settings under which the op changes nothing where it has such settings: the next
+version has no pending edits, the map leads each live point to the same point and a
+deleted or replaced index nowhere, the values per point go by the next version's
+indexes, a run that changed nothing gives the content of the merge alone, and the
+same run on that output gives `Unchanged` with the same values. The test
+fails for an op that it does not name, until the op's settings that change nothing are
+added to it or it is listed as one that changes every input it takes. Resect
+Image reads files that the module does not build, so `tests/resect_ops.rs` makes the
+same assertions, which the two share in
+[`tests/support/pending_edits.rs`](../crates/sfmtool-ops/tests/support/pending_edits.rs).
 [`output/tests.rs`](../crates/sfmtool-ops/src/output/tests.rs) runs an op of its own
 through `DynOp` that replaces a track and a reconstruction and makes new tracks. It
 checks that each port's case arrives in the ports' order with the object itself, its
 maps or the new objects; that `replaced_reconstruction` gives the reconstruction
-without a copy, or "unchanged" with maps that keep every index; and that its error
+without a copy, or "unchanged" with maps that keep every index; that `DynOp::run`
+refuses an op that leaves pending edits, by either output; and that its error
 for any other output, and that of `TrackOutputs::into_next_track` for an unchanged
 track, name the op and the port. The exception Python raises for that error is checked
 through `_kernel_err_cases` ([python-progress.md](python-progress.md#test-support)).
@@ -1174,8 +1209,9 @@ checks `start_op` on Prune Covered Observations: the version holds what core
 gives at settings that are not the defaults; the version of a run that changes
 nothing shares the reconstruction of the one before it, is labelled with the
 sentence, leaves a clean node clean and the selection where it was, and is taken
-back by one Undo; a cancelled run pushes no version; the selection
-follows the op's map from an input with a deleted point; a run that gives a new
+back by one Undo (the version of such a run that merged pending edits is tested with
+Refine All Normals, in `tests/refine_all_normals.rs` beside it); a cancelled run pushes no version; the
+selection follows the op's map from an input with a deleted point; a run that gives a new
 object fails, naming the op and the port, and pushes no version; a refusal is the
 op's reason; and an op that takes a track is refused by what it declares.
 [`tests/context.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/context.rs)
@@ -1206,7 +1242,8 @@ checks what the op's dialog says, runs and refuses, and that `Run` commits a
 camera held in hand before the op starts; and
 [`mcp/tests/edit.rs`](../crates/sfm-explorer/src/mcp/tests/edit.rs) that the
 tool's version holds what core gives, that it answers `changed: false` for a run
-that changes nothing, that the reply has the values of the run with a count for a
+that changes nothing and `changed: true` for one that only merged pending edits, that the
+reply has the values of the run with a count for a
 value per point, that a refused setting is named by its path, and that the
 tool too commits a held camera first.
 [`mcp/tests/op_values.rs`](../crates/sfm-explorer/src/mcp/tests/op_values.rs)

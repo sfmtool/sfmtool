@@ -1026,8 +1026,8 @@ pub(crate) enum Finished {
     FilledSurfaceGaps(Box<FilledSurfaceGaps>),
     /// A run of an op started by `AppState::start_op`: the next value, or that
     /// the run left its input unchanged, and what it reported. It makes a
-    /// version either way, one that changed nothing sharing the reconstruction
-    /// of the version before it.
+    /// version either way, one of an unchanged input sharing the
+    /// reconstruction of the version before it.
     RanOp(Box<crate::state::edits::RanOp>),
     /// One bench item's next value, and everything the GUI thread needs to
     /// install it.
@@ -2302,9 +2302,10 @@ impl AppState {
                     Ok(version_step_text(&text, parent, serial))
                 }
             },
-            // Every finished run of an op is a version. One that changed
-            // nothing has the reconstruction of the version before it, so the
-            // selection and what the panels cached describe it as they stand.
+            // Every finished run of an op is a version. One that left its
+            // input unchanged has the reconstruction of the version before it,
+            // so the selection and what the panels cached describe it as they
+            // stand.
             Finished::RanOp(ran) => match self.scene.iter().position(|n| Some(n.id) == locked) {
                 None => Err(format!(
                     "{} of {label} finished, but it is no longer loaded.",
