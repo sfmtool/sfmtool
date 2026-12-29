@@ -388,8 +388,7 @@ impl AppState {
 
     /// Land a *Compute colour residuals* run on the node at `index`: keep its
     /// answer, fill the track table's column with it, and give the row's
-    /// sentence, which names the version where the
-    /// cursor has left it.
+    /// sentence, which names the version where the cursor has left it.
     pub(crate) fn land_colour_residuals(
         &mut self,
         index: usize,

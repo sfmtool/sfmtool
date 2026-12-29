@@ -937,10 +937,11 @@ sideways.
 The panel reads the **track table cache** that `find_points` reads: one core
 `TrackTable` per node, for the version at its cursor, keyed by
 `(ReconId, document_serial)` (`AppState::track_tables`;
-[mcp-server.md](mcp-server.md) § "`find_points`"). The columns but the colour residuals'
-(§ "The colour residual column") are computed by the **table job**, a quiet, read-only task on the fast queue, *Track Table
-columns* (`Operation::TRACK_TABLE_COLUMNS`;
-[background-tasks.md](background-tasks.md) § "Quiet tasks").
+[mcp-server.md](mcp-server.md) § "`find_points`"). Every column but the colour
+residuals' (§ "The colour residual column") is computed by the **table job**, a
+quiet, read-only task on the fast queue, *Track Table columns*
+(`Operation::TRACK_TABLE_COLUMNS`; [background-tasks.md](background-tasks.md)
+§ "Quiet tasks").
 
 - **It starts when the panel is drawn.** Each frame the panel draws, it names
   the node it shows and the computed columns its query needs
@@ -1017,8 +1018,8 @@ The rows that pass the query, in its order, are the **row list**: a `Vec<u32>`
 of point indexes the panel keeps between frames. It is computed with
 `query_points` over the cached table only when what it was computed from
 changes: the node, its document serial, the set of columns the cache holds,
-which filling of the colour residuals' column it holds, the parsed bounds it applies, the image the selected-image box keeps and the
-sort. Each frame compares those inputs with the last ones, which costs nothing
+which filling of the colour residuals' column it holds, the parsed bounds it
+applies, the image the selected-image box keeps and the sort. Each frame compares those inputs with the last ones, which costs nothing
 beside a query over a million rows, so a frame with an unchanged query does not
 compute the rows again. A hover, a selection, a scroll or a repaint does not
 move the inputs; selecting an image moves them only while the selected-image

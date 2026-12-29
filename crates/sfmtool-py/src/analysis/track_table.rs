@@ -78,8 +78,9 @@ fn column_names(keep: impl Fn(TrackTableColumn) -> bool) -> String {
 ///     ValueError: where a name is not a column, names
 ///         ``max_colour_residual_level_stops``, the one column of the viewer's
 ///         table that is read from the photographs and not computed here, or
-///         names a column the reconstruction cannot supply (``normal_confidence`` without that
-///         column, ``min_zncc`` without observation confidences,
+///         names a column the reconstruction cannot supply
+///         (``normal_confidence`` without that column, ``min_zncc`` without
+///         observation confidences,
 ///         ``min_blur_matched_bitmap_zncc`` and
 ///         ``max_zncc_self_similarity_radius`` without observation
 ///         readings, the two ``reference_zncc_self_similarity_`` columns
