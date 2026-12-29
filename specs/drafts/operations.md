@@ -745,18 +745,34 @@ The port says which version the indexes name:
 
 - a **`Replaces`** port: the object the run returned on it, which is the next
   version, or the input as it was given where the output is unchanged. This is
-  the rule `PerPoint` follows today;
+  the rule `PerPoint` follows today. A field that declares the input names the
+  input instead, as described below;
 - a **`New`** port: the new object as the run returned it, which is the first
   version of its history;
 - an **input** port that no output replaces: the input as it was given. An op
   with values only, such as Find Points, has no other port to name, and an op
   that makes a mesh can report on the images it read.
 
-A value cannot name an input that an output replaces, since its indexes would
-name another version than those of the other values. What became of an element
-that the run removed is therefore in the map and in the counts, not in a value
-keyed to it ([Open questions](#open-questions)). As for `PerPoint`, each entry
-carries its element's index, and there is one entry for each live element.
+A value can also name an input that an output replaces, for what the run found
+of the elements it removed. This is decided by the maintainer and not built. The
+field declares that its indexes name the input as it was given, pending edits
+included, and without that declaration they name the object the run returned:
+
+- **The schema says which version the indexes name**, for every keyed value, and
+  not only for one that names the input. A caller reads it on every surface: in
+  `Schema::to_json` and in the doc of an entry's `index`, which Python reads, in
+  the reply of `get_op_values`, and in the viewer. A caller that has only a
+  record's index cannot tell an input's index from a result's, since both are
+  whole numbers from 0.
+- **The viewer keeps the records with the version the run made**, as it keeps
+  those that name the result. It selects no point in the result by them, since
+  the index there is another point's, or no point's. A caller finds a surviving
+  element of the result through the map of the output.
+- **A value has one version**: a run that reports on the result and on the input
+  holds two values.
+
+As for `PerPoint`, each entry carries its element's index, and there is one entry
+for each live element of the object the indexes name.
 
 What each surface does with a keyed value:
 
@@ -1879,11 +1895,6 @@ does not change.
 - **Observations as elements.** Whether an observation of a reconstruction is an
   element type, named by its point and its place in the track, or a value per
   observation stays inside a value per point.
-- **Values about removed elements.** Whether a value may be keyed to an input
-  that an output replaces, for what a run found of the elements it removed.
-  Clear Inconsistent Colour's report has one entry per point of its input today
-  ([The colour steps' values](#the-colour-steps-values)), and under the rule for
-  `Replaces` ports the points it dropped would have none.
 - **Links between the objects of a run.** Whether a value may hold references to
   elements of an input, with the version the run read, and how the viewer learns
   which input a new object shares its frame with
@@ -2036,7 +2047,7 @@ left out `min_observations`, and the viewer's one entry ran the defaults only.
 
 ### Settled choices
 
-Part 1 of step 4 built these, and [ops.md](../ops.md#why-it-is-shaped-this-way)
+Part 1 of step 4 built these, except where an entry says otherwise, and [ops.md](../ops.md#why-it-is-shaped-this-way)
 gives the reasons:
 
 - **Where the index map lives, and how a run says it changed nothing**: both in
@@ -2061,6 +2072,19 @@ gives the reasons:
   indexes name the points of the reconstruction the run returned, which for a run
   that says "unchanged" is the input itself. Built in step 5
   ([params.md](../params.md#a-value-per-point)).
+- **How an op reports on elements that it removed**, decided by the maintainer:
+  the records are kept. A value keyed to elements can declare that its indexes name
+  the input as it was given, instead of the version the run returned. The viewer
+  keeps those records with the version, and does not use them to select points in
+  the result. Reporting only counts for removed elements was the alternative, and
+  was turned down. Not built; the first op that needs it is Clear Inconsistent
+  Colour ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+- **Every `sfm xform` option whose edit is an op is to run through `OpTransform`**,
+  decided by the maintainer: `sfm xform` converts fully to the ops over time. Changed
+  output lines, and changed descriptions in the output's record, are accepted as the
+  cost of it. So the transforms of their own that `--to-patch-surfaces`,
+  `--drop-patch-surfaces`, `--drop-colour-model` and `--fill-surface-gaps` have are to
+  go, one step at a time. Not built for these four.
 - **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
   does, on every surface, where the run wrote no point.
   A run that turned no normal but discarded a measured patch surface wrote those
@@ -2282,23 +2306,25 @@ One op at a time, each step leaving every surface working:
    The first three constants converted after that are Convert to Patch Surfaces, Drop
    Patch Surfaces and Drop Colour Model ([ops.md](../ops.md#the-ops)), which have no
    settings. Each refuses a reconstruction on which it has nothing to do, as the edit
-   did, so none says "unchanged". Their `sfm xform` options keep transforms of their
-   own, since `OpTransform` would change what the options print and what they do where
-   there is nothing to drop or a photograph is missing.
+   did, so none says "unchanged". Their `sfm xform` options still have transforms of
+   their own, which are to go ([Settled choices](#settled-choices)). With `OpTransform`
+   the options print other lines, refuse where there is nothing to drop, and
+   `--drop-patch-surfaces` goes on where a photograph is missing.
 
    The fourth is Fill Surface Gaps. Its report lists the sites, each between two
    points, so the list is keyed to no element: it is a plain list marked `advanced`, of
    which a reply gives the count ([ops.md](../ops.md#the-surfaces)). Its
-   `sfm xform` option keeps a transform of its own, for the settings and the file it
-   takes beside the op's.
+   `sfm xform` option still has a transform of its own, which is to go too. What
+   `OpTransform` lacks for it is a place for the option's `report`, a file, and
+   `colour_reading`, which is no setting of the op.
 
    Clear Inconsistent Colour stays a constant, since its report needs what the op layer
    does not have. It has values per image (`images`), which are a `PerElement`, and
    values keyed to the points and observations of the input (`points`, `observations`,
-   `reference_changes`), which holds elements that the run removed, and an op's values
-   are keyed to the reconstruction it returns ([Values](#values)). What becomes of
-   values about removed elements is an [open question](#open-questions). Until it is an
-   op, a run of it that changes nothing pushes no version and leaves the pending edits
+   `reference_changes`), which holds elements that the run removed. The declaration that a value's
+   indexes name the input is decided and not built
+   ([Values keyed to an object's elements](#values-keyed-to-an-objects-elements)).
+   Until it is an op, a run of it that changes nothing pushes no version and leaves the pending edits
    of its node pending.
 
    Left of this step: the other 26 constants, converted one at a time, each with
