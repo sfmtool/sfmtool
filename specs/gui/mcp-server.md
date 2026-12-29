@@ -6099,6 +6099,10 @@ surfaces: 280 points unmeasured, 24x24 texels"* and *"Dropped the patch
 surfaces of 280 points of seoul_bull, discarding 31 measured surfaces; those
 points' bitmaps and readings were rendered again on the flat square"*, whose
 last clause says when they were cleared instead ([scene-graph.md](scene-graph.md)).
+Both are ops of `sfmtool-ops`, run as `prune_covered_observations` is, so the reply
+also has the run's `values`: the counts of the sentence, and `bitmaps_and_readings`
+of the drop, `nothing_else`, `rendered_again` or `cleared`
+([../ops.md](../ops.md#the-ops)).
 Every point keeps its index unless a point edit was pending, whose deleted
 slots close up first (§ "The editing family").
 `convert_to_patch_surfaces` is refused on a node with no patch frames, naming
@@ -6153,7 +6157,9 @@ calibrated: judged against the held-out leftover 0.090 common and 0.048
 chromatic stops, 16 images calibrated already"*, with the images left not calibrated and
 their reasons where there are any, and *"Dropped the colour model of
 seoul_bull: 17 of 17 images were calibrated, 1 of 1 camera had a vignetting
-curve and 0 had a calibrated response"*. A calibration that leaves the model
+curve and 0 had a calibrated response"*. `drop_colour_model` is an op of
+`sfmtool-ops`, so its reply also has those counts as the run's `values`
+([../ops.md](../ops.md#the-ops)). A calibration that leaves the model
 as it was pushes no version and replies `"changed": false`. `get_scene`'s `colour_model` and
 `get_camera_image`'s `colour_calibrated` read what each left.
 

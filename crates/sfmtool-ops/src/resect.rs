@@ -187,6 +187,7 @@ impl Op for ResectImage {
         OpText {
             label: VersionLabel::then_name_in_parentheses(format!("Resected {basename}")),
             outcome: outcome(report),
+            sentence: None,
         }
     }
 }

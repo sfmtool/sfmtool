@@ -8,9 +8,11 @@
 //! that belongs to a family is listed both in [`OPS`] and in its family's
 //! list.
 
+use crate::colour_model::DropColourModel;
 use crate::dyn_op::DynOp;
 use crate::expand::ExpandAllTrackViews;
 use crate::normal::{GrownPlaneNormal, MaskedPlaneNormal, TrackNormalMember};
+use crate::patch_surfaces::{ConvertToPatchSurfaces, DropPatchSurfaces};
 use crate::prune_covered::PruneCoveredObservations;
 use crate::refine::RefineAllNormals;
 use crate::resect::ResectImage;
@@ -23,6 +25,9 @@ pub static OPS: &[&dyn DynOp] = &[
     &ExpandAllTrackViews,
     &PruneCoveredObservations,
     &ResectImage,
+    &ConvertToPatchSurfaces,
+    &DropPatchSurfaces,
+    &DropColourModel,
 ];
 
 /// The members of the [`TrackNormal`](crate::TrackNormal) family, the

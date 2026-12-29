@@ -125,6 +125,7 @@ impl Op for ExpandAllTrackViews {
         OpText {
             label: VersionLabel::around("Expanded the track views of", ""),
             outcome: outcome(params, report),
+            sentence: None,
         }
     }
 }

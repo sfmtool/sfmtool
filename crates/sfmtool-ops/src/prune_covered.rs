@@ -87,6 +87,7 @@ impl Op for PruneCoveredObservations {
         OpText {
             label: VersionLabel::around("Pruned covered observations in", ""),
             outcome: outcome(report),
+            sentence: None,
         }
     }
 }

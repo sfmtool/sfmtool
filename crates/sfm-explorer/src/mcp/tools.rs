@@ -767,19 +767,10 @@ pub(crate) fn parse(
         "convert_to_embedded_patches" => Command::ConvertToEmbeddedPatches {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
-        "convert_to_patch_surfaces" => Command::ConvertToPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_patch_surfaces" => Command::DropPatchSurfaces {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
         "calibrate_colour_model" => Command::CalibrateColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "calibrate_uncalibrated_images" => Command::CalibrateUncalibratedImages {
-            reconstruction_label: args.required_string("reconstruction_label")?,
-        },
-        "drop_colour_model" => Command::DropColourModel {
             reconstruction_label: args.required_string("reconstruction_label")?,
         },
         "clear_inconsistent_colour" => Command::ClearInconsistentColour {

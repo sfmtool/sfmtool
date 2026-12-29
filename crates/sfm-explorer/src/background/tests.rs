@@ -706,11 +706,8 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
     let table = [
         ("Bundle adjust", Slow, true),
         ("Convert to embedded patches", Slow, true),
-        ("Convert to patch surfaces", Slow, true),
-        ("Drop patch surfaces", Slow, true),
         ("Calibrate colour model", Slow, true),
         ("Calibrate images not calibrated", Slow, true),
-        ("Drop colour model", Slow, true),
         ("Clear inconsistent colour", Slow, true),
         ("Retriangulate all points", Slow, true),
         (
@@ -759,7 +756,7 @@ fn each_operation_declares_the_spec_s_queue_rule_and_lock() {
 }
 
 /// What a task of each registered op is, from the op's declaration, written out:
-/// for the six ops that had an [`Operation`] constant, what the constant said. A
+/// for the nine ops that had an [`Operation`] constant, what the constant said. A
 /// new op fails here until its row is added, here and in the spec's table.
 #[test]
 fn a_task_of_an_op_is_what_its_constant_said() {
@@ -796,6 +793,19 @@ fn a_task_of_an_op_is_what_its_constant_said() {
             Kind::Edit,
             SlowToBuildClusterPatches,
         ),
+        (
+            "convert_to_patch_surfaces",
+            "Convert to patch surfaces",
+            Kind::Edit,
+            Slow,
+        ),
+        (
+            "drop_patch_surfaces",
+            "Drop patch surfaces",
+            Kind::Edit,
+            Slow,
+        ),
+        ("drop_colour_model", "Drop colour model", Kind::Edit, Slow),
     ]
     .map(|(id, name, kind, queue)| {
         let description = TaskDescription {
@@ -1035,6 +1045,7 @@ struct RealTask {
 /// until somebody says how to start it, which is what keeps the walk over
 /// [`registry::OPS`] and [`Operation::ALL`] honest.
 fn real_task(operation: TaskDescription) -> RealTask {
+    use crate::state::edits::ConfiguredOp;
     match operation.name {
         // The open, over a saved file with photographs and patch frames: its
         // job is the one File > Open starts, reading, building thumbnails and
@@ -1112,8 +1123,9 @@ fn real_task(operation: TaskDescription) -> RealTask {
             let mut state = AppState::new();
             state.append_node(crate::scene_graph::tests::prunable_node("/runs/run_a.sfmr"));
             let id = state.scene[0].id;
-            let job = state
-                .convert_to_patch_surfaces_job(id)
+            let op = ConfiguredOp::at_defaults(&sfmtool_ops::ConvertToPatchSurfaces);
+            let (_, job) = state
+                .op_job(id, &op)
                 .expect("the fixture has patch frames and no patch surface");
             RealTask {
                 state,
@@ -1127,8 +1139,9 @@ fn real_task(operation: TaskDescription) -> RealTask {
         "Drop patch surfaces" => {
             let state = crate::state::edits::tests::surfaced_state();
             let id = state.scene[0].id;
-            let job = state
-                .drop_patch_surfaces_job(id)
+            let op = ConfiguredOp::at_defaults(&sfmtool_ops::DropPatchSurfaces);
+            let (_, job) = state
+                .op_job(id, &op)
                 .expect("the fixture holds patch surfaces");
             RealTask {
                 state,
@@ -1160,7 +1173,12 @@ fn real_task(operation: TaskDescription) -> RealTask {
                 "Calibrate images not calibrated" => {
                     state.calibrate_colour_model_job(id, ColourCalibrationKind::ImagesNotCalibrated)
                 }
-                _ => state.drop_colour_model_job(id),
+                _ => state
+                    .op_job(
+                        id,
+                        &ConfiguredOp::at_defaults(&sfmtool_ops::DropColourModel),
+                    )
+                    .map(|(_, job)| job),
             }
             .expect("the fixture can be calibrated and dropped");
             RealTask {

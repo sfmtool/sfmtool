@@ -217,6 +217,9 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
             "expand_all_track_views",
             "prune_covered_observations",
             "resect_image",
+            "convert_to_patch_surfaces",
+            "drop_patch_surfaces",
+            "drop_colour_model",
         ]
     );
     for id in &ids {

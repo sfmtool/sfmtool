@@ -28,7 +28,7 @@ mod tests;
 
 /// How [`SfmrReconstruction::drop_patch_surfaces`] left the bitmaps and the
 /// readings of the points whose measured surfaces it discarded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sfmtool_params::Values)]
 pub enum DroppedSurfaces {
     /// Nothing but the patch surfaces changed: no point was measured, or the
     /// value stores neither patch bitmaps nor observation readings to make

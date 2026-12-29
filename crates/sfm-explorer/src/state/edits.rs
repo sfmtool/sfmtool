@@ -752,7 +752,6 @@ mod bundle_adjust_passes;
 mod colour_model;
 mod fill_surface_gaps;
 mod inconsistent_colour;
-mod patch_surfaces;
 mod refit_all_points;
 mod retriangulate_fit;
 mod run_op;
@@ -764,7 +763,7 @@ pub(crate) use bundle_adjust_passes::AdjustedPasses;
 pub(crate) use colour_model::tests as colour_model_tests;
 pub(crate) use colour_model::{
     calibrate_colour_model_refusal, calibrate_images_not_calibrated_refusal, colour_model_state,
-    drop_colour_model_refusal, stops, ColourCalibrationKind,
+    stops, ColourCalibrationKind,
 };
 #[cfg(test)]
 pub(crate) use fill_surface_gaps::tests::{filled_state, gap_state, mixed_report};
@@ -775,7 +774,6 @@ pub(crate) use inconsistent_colour::{
     clear_inconsistent_colour_refusal, CLEAR_INCONSISTENT_COLOUR,
     CLEAR_INCONSISTENT_COLOUR_OPERATION,
 };
-pub(crate) use patch_surfaces::{drop_patch_surfaces_refusal, to_patch_surfaces_refusal};
 pub(crate) use refit_all_points::refit_refusal;
 pub(crate) use retriangulate_fit::{
     ConsensusFound, RetriangulateFit, ALL_OBSERVATIONS_LABEL, CONSENSUS_LABEL,

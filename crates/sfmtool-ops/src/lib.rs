@@ -13,12 +13,14 @@
 //! The ops so far are the bench's two normal steps, members of the
 //! [`TrackNormal`] family, Refine All Normals, whose params choose one of
 //! them by an [`OpChoice`](sfmtool_params::OpChoice), Expand All Track
-//! Views, Prune Covered Observations and Resect Image. `sfmtool.ops.run` in
-//! Python takes each of the last four through code that names no op, and the
-//! options of `sfm xform` that run an op take all of these but Resect Image. In
-//! the viewer `AppState::start_op` does so, for the menu entries, the settings
-//! dialogs and the MCP tools of the four, and the normal steps, which turn one
-//! track, have code of their own.
+//! Views, Prune Covered Observations, Resect Image, Convert to Patch Surfaces,
+//! Drop Patch Surfaces and Drop Colour Model. `sfmtool.ops.run` in Python takes
+//! each op that edits a reconstruction, all but the normal steps, through code
+//! that names no op, and options of `sfm xform` run three of those: Refine All
+//! Normals, Expand All Track Views and Prune Covered Observations. In the viewer
+//! `AppState::start_op` takes them, for the menu entries, the settings dialogs
+//! and the MCP tools, and the normal steps, which turn one track, have code of
+//! their own.
 //!
 //! What a run reads besides its ports comes through an [`OpContext`], which holds
 //! the workspace's cache ([`OpContext::cache`]). Each op's run receives it, and
@@ -50,6 +52,7 @@
 //! # }
 //! ```
 
+mod colour_model;
 mod context;
 mod dyn_op;
 mod error;
@@ -58,6 +61,7 @@ mod normal;
 mod object;
 mod op;
 mod output;
+mod patch_surfaces;
 mod photographs;
 mod port;
 mod prune_covered;
@@ -67,6 +71,7 @@ pub mod registry;
 mod resect;
 mod text;
 
+pub use colour_model::{DropColourModel, DropColourModelOptions, DropColourModelReport};
 pub use context::{OpContext, PhotographScope};
 pub use dyn_op::{DynOp, DynRun};
 pub use error::OpError;
@@ -78,6 +83,10 @@ pub use normal::{
 pub use object::{Object, ObjectType, ObjectValue};
 pub use op::{CostClass, Op, OpMeta};
 pub use output::{IndexMaps, OutputValue, Replaced};
+pub use patch_surfaces::{
+    ConvertToPatchSurfaces, ConvertToPatchSurfacesOptions, ConvertToPatchSurfacesReport,
+    DropPatchSurfaces, DropPatchSurfacesOptions, DropPatchSurfacesReport,
+};
 pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;
 pub use reconstruction::{

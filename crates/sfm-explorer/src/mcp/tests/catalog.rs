@@ -1349,7 +1349,7 @@ fn the_normal_step_tools_list_every_op_and_the_settings_are_a_call_away() {
 
 /// Every registered op has a tool, or is the choice of one: the tool of an op
 /// `AppState::start_op` takes is named by its id and gives the op's doc and its
-/// settings. Resect Image's is `resect_camera_image`. Two tools have a description
+/// settings. Resect Image's is `resect_camera_image`. Five tools have a description
 /// written for them, and
 /// `refine_all_normals` takes a normal step in place of its op's settings
 /// (`specs/ops.md` § "The surfaces").
@@ -1360,7 +1360,13 @@ fn every_op_has_a_tool() {
         let spec = tools::catalog().iter().find(|spec| spec.name == name);
         spec.unwrap_or_else(|| panic!("there is no tool {name}"))
     };
-    let own_description = ["refine_all_normals", "expand_all_track_views"];
+    let own_description = [
+        "refine_all_normals",
+        "expand_all_track_views",
+        "convert_to_patch_surfaces",
+        "drop_patch_surfaces",
+        "drop_colour_model",
+    ];
     for op in registry::OPS {
         let id = op.id();
         if registry::track_normal_member(id).is_some() {

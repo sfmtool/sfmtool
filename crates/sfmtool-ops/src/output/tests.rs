@@ -139,6 +139,7 @@ impl Op for CopyTrack {
         OpText {
             label: VersionLabel::around("Copied", ""),
             outcome: format!("{} copies", report.copies),
+            sentence: None,
         }
     }
 }

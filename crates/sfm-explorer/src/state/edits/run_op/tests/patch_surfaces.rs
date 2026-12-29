@@ -1,16 +1,22 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `Convert to Patch Surfaces` and `Drop Patch Surfaces` as edits: the
-//! versions they push, their Action Log sentences, undo and redo, what the
-//! drop does to the measured points' bitmaps with and without photographs,
-//! and their refusals.
+//! Convert to Patch Surfaces and Drop Patch Surfaces through
+//! [`AppState::start_op`]: the versions they push, their Action Log sentences,
+//! undo and redo, what the drop does to the measured points' bitmaps with and
+//! without photographs, the phases a run reports, and their refusals, which name
+//! the node and also come while a camera model proposal is open on it.
 
 use std::sync::Arc;
 
+use super::{newest, op_refusal, ConfiguredOp};
+use crate::background::Finished;
+use crate::progress::Collector;
+use crate::scene::PointRef;
 use crate::scene_graph::tests::{prunable_node, resectable_node};
 use crate::state::edits::tests::surfaced_state;
 use crate::state::AppState;
+use crate::test_support::phase_rows;
 
 /// A state holding [`prunable_node`], whose 120 points carry a patch frame and
 /// no patch surface.
@@ -22,9 +28,24 @@ fn framed() -> (AppState, crate::scene::ReconId) {
 }
 
 /// The newest Action Log entry's text and whether it failed.
-fn newest(state: &AppState) -> (String, bool) {
-    let entry = state.action_log.entries().next_back().expect("an entry");
+fn said(state: &AppState) -> (String, bool) {
+    let entry = newest(state);
     (entry.text.clone(), entry.failed)
+}
+
+/// The conversion.
+fn conversion() -> ConfiguredOp {
+    ConfiguredOp::at_defaults(&sfmtool_ops::ConvertToPatchSurfaces)
+}
+
+/// The drop.
+fn the_drop() -> ConfiguredOp {
+    ConfiguredOp::at_defaults(&sfmtool_ops::DropPatchSurfaces)
+}
+
+/// Why `op` cannot run on the one node, as its greyed entry says.
+fn refusal(state: &AppState, op: &ConfiguredOp) -> Option<String> {
+    op_refusal(&state.scene[0], None, op)
 }
 
 /// Whether the node at the cursor holds patch surfaces.
@@ -34,12 +55,8 @@ fn holds(state: &AppState) -> bool {
 
 /// Start the conversion or the drop on `id` and drive it to its end.
 fn run(state: &mut AppState, id: crate::scene::ReconId, drop: bool) {
-    if drop {
-        state.start_drop_patch_surfaces(id)
-    } else {
-        state.start_convert_to_patch_surfaces(id)
-    }
-    .expect("not refused");
+    let op = if drop { the_drop() } else { conversion() };
+    state.start_op(id, &op).expect("not refused");
     state.finish_background_tasks();
 }
 
@@ -56,7 +73,7 @@ fn the_conversion_and_the_drop_are_undoable_versions() {
     assert!(holds(&state));
     let versions = state.scene[0].history.versions();
     assert_eq!(versions.len(), 2);
-    let (text, failed) = newest(&state);
+    let (text, failed) = said(&state);
     assert!(!failed);
     assert_eq!(
         text,
@@ -81,7 +98,7 @@ fn the_conversion_and_the_drop_are_undoable_versions() {
     run(&mut state, id, true);
     assert!(!holds(&state));
     assert_eq!(state.scene[0].history.versions().len(), 3);
-    let (text, failed) = newest(&state);
+    let (text, failed) = said(&state);
     assert!(!failed);
     assert!(
         text.starts_with(
@@ -112,7 +129,7 @@ fn the_drop_renders_the_measured_points_again_and_its_undo_restores_them() {
     };
 
     run(&mut state, id, true);
-    let (text, failed) = newest(&state);
+    let (text, failed) = said(&state);
     assert!(!failed, "{text}");
     assert!(
         text.starts_with(
@@ -154,7 +171,7 @@ fn the_drop_without_photographs_drops_the_bitmaps() {
         sfmtool_core::camera::PhotographCacheOptions::default(),
     ));
     run(&mut state, id, true);
-    let (text, failed) = newest(&state);
+    let (text, failed) = said(&state);
     assert!(!failed, "{text}");
     assert!(
         text.contains(
@@ -177,34 +194,97 @@ fn each_edit_is_refused_outside_the_mode_it_leaves() {
     let mut state = AppState::new();
     state.append_node(resectable_node("/runs/run_a.sfmr"));
     let id = state.scene[0].id;
-    let why = state
-        .convert_to_patch_surfaces_refusal(id)
-        .expect("no patch frames");
-    assert!(why.starts_with("run_a has no patch frames"), "{why}");
-    assert!(why.contains("Convert to Embedded Patches"), "{why}");
-    let refused = state
-        .start_convert_to_patch_surfaces(id)
-        .expect_err("refused");
+    let why = refusal(&state, &conversion()).expect("no patch frames");
+    assert_eq!(
+        why,
+        "run_a has no patch frames for a patch surface to be stated against. Convert it with \
+         Convert to Embedded Patches first."
+    );
+    let refused = state.start_op(id, &conversion()).expect_err("refused");
     assert_eq!(
         refused,
         format!("Convert to patch surfaces of run_a refused: {why}")
     );
-    assert!(newest(&state).1, "the refusal is logged as a failure");
+    assert!(said(&state).1, "the refusal is logged as a failure");
     assert_eq!(
-        state.drop_patch_surfaces_refusal(id).as_deref(),
+        refusal(&state, &the_drop()).as_deref(),
         Some("run_a holds no patch surfaces.")
     );
-    assert!(state.start_drop_patch_surfaces(id).is_err());
+    assert!(state.start_op(id, &the_drop()).is_err());
     assert_eq!(state.scene[0].history.versions().len(), 1);
 
     let (mut state, id) = framed();
-    assert_eq!(state.convert_to_patch_surfaces_refusal(id), None);
+    assert_eq!(refusal(&state, &conversion()), None);
     run(&mut state, id, false);
     assert_eq!(
-        state.convert_to_patch_surfaces_refusal(id).as_deref(),
+        refusal(&state, &conversion()).as_deref(),
         Some("run_a already holds patch surfaces.")
     );
-    assert_eq!(state.drop_patch_surfaces_refusal(id), None);
-    assert!(state.start_convert_to_patch_surfaces(id).is_err());
+    assert_eq!(refusal(&state, &the_drop()), None);
+    assert!(state.start_op(id, &conversion()).is_err());
     assert_eq!(state.scene[0].history.versions().len(), 2);
+}
+
+/// The answer kept for a reconstruction is said with the node's label as it is
+/// when it is asked.
+#[test]
+fn a_kept_refusal_names_the_node_as_it_is_called_now() {
+    let (mut state, _) = framed();
+    let holds_none = "holds no patch surfaces.";
+    let before = refusal(&state, &the_drop());
+    assert_eq!(before, Some(format!("run_a {holds_none}")));
+    state.scene[0].label = "bull".to_string();
+    let after = refusal(&state, &the_drop());
+    assert_eq!(after, Some(format!("bull {holds_none}")));
+}
+
+/// A start while a camera model proposal is open on the node, as a call over MCP
+/// can make, is refused in the words that grey the menu entry, after the
+/// operation and the node, and starts nothing.
+#[test]
+fn an_open_proposal_refuses_the_start_in_the_greyed_entry_s_words() {
+    let (mut state, id) = crate::camera_model_proposal::tests::spline_state();
+    state
+        .open_camera_model_proposal(crate::scene::CameraRef::new(id, 1), None)
+        .expect("opens");
+    let hint = crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
+    let refused = state.start_op(id, &conversion()).expect_err("refused");
+    let label = &state.scene[0].label;
+    assert_eq!(
+        refused,
+        format!("Convert to patch surfaces of {label} refused: {hint}")
+    );
+    assert!(state.running_tasks().next().is_none());
+}
+
+/// The phases of each run, in order, on a node with a pending edit: a conversion
+/// merges it and makes the rows, and a drop decodes the photographs first and
+/// says how its reads went last.
+#[test]
+fn a_run_reports_the_phases_of_its_stages() {
+    for (mut state, op, expected) in [
+        (
+            framed().0,
+            conversion(),
+            &["materialise", "patch frames", "rows"][..],
+        ),
+        (
+            surfaced_state(),
+            the_drop(),
+            &["decode images", "materialise", "read regions"],
+        ),
+    ] {
+        let id = state.scene[0].id;
+        state.delete_point(PointRef::new(id, 0)).expect("a point");
+        let (_, job) = state.op_job(id, &op).expect("not refused");
+        let collector = Collector::new(false);
+        let finished = job(&collector.progress());
+        assert!(matches!(finished, Finished::RanOp(_)));
+        let detail = collector.take();
+        let phases: Vec<&str> = (phase_rows(&detail).iter())
+            .filter(|(_, depth, _)| *depth == 0)
+            .map(|(name, _, _)| *name)
+            .collect();
+        assert_eq!(phases, expected);
+    }
 }
