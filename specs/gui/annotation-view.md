@@ -1613,12 +1613,14 @@ edge's mark does, and leaves the item focused and the selection as it was.
 
 **The press.** An edge's marks and lines own their press (G7), the focused
 item's as a stored edge's do: it pans and zooms nothing, and takes no feature's
-point and no other edge under it. The reaches are the measurements', and the
-two kinds are tried in one order: a measurement's mark, an edge's mark, a
-measurement's line, an edge's line, the topmost first within each. So where
-the item is drawn over the stored edge it came from, or over another edge, the
-item's mark is the one taken. The pointer takes the pointing hand over all of
-them, and the hover text is that of the one a press would take. A right-click
+point under it. The reaches are the measurements', and the two kinds are tried
+in one order: a measurement's mark, an edge's mark, a measurement's line, an
+edge's line, the topmost first within each. So where the item is drawn over the
+stored edge it came from, or over another edge, its mark is taken before the
+other's mark and its line before the other's line. Another edge's mark under
+the item's line is taken before the line, as one measurement's mark is before
+another's line. The pointer takes the pointing hand over all of them, and the
+hover text is that of the one a press would take. A right-click
 is not theirs, as it is not a measurement's: it opens the photograph's menu at
 that pixel and selects nothing (G3).
 
@@ -1796,9 +1798,11 @@ at-infinity case is covered by the Rust tests.
   stored edge; a click and a double-click on the focused item's mark over a
   tracked feature, over nothing and over another stored edge, none of which
   reaches what is under the mark, and a Ctrl-click, a drag, the hover and a
-  right-click there; a mark tried before a line of either kind; the layer built once for each
-  change and not for another image; and coincident, non-finite and
-  out-of-view vertices and an item of one vertex. `dock/tests.rs` covers the
+  right-click there; a click and a double-click on the item's line; a mark
+  tried before a line of either kind, and another edge's mark before the item's
+  line; the layer built once for each change and not for another image; and
+  coincident, non-finite and out-of-view vertices and an item of one vertex.
+  `dock/tests.rs` covers the
   gestures' effect, the item staying focused after a double-click on its mark,
   and the two checkboxes in a narrow toolbar, and
   `mcp/tests/display.rs` the two fields and their Action Log rows.

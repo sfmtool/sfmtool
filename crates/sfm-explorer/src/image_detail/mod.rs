@@ -313,9 +313,8 @@ pub(crate) struct ImageDetail {
     /// are built from changes ([`mod@edges`]).
     pub(crate) edges: edges::EdgeLayerCache,
     /// A press a measurement's mark or line, an edge's or the off-screen
-    /// indicator holds,
-    /// from the press until the button comes up, for the reason
-    /// [`ImageDetail::bench_drag`] is held.
+    /// indicator holds, from the press until the button comes up, for the
+    /// reason [`ImageDetail::bench_drag`] is held.
     measurement_press: Option<crate::measurement_marks::Press>,
     /// What the pointer is over among the measurements and the edges, for
     /// the hover text.
@@ -444,7 +443,7 @@ pub(crate) struct ImageDetailResponse {
     /// tools make: one version, one Action Log row, one undo.
     pub(crate) bench_edit: Option<crate::bench::PatchEdit>,
     /// What a click, a double-click or a handle drag on a drawn measurement
-    /// or a click or a double-click on a drawn stored edge asked for, applied
+    /// or a click or a double-click on a drawn edge asked for, applied
     /// by the dock. The marks are on top, so a press they take selects no
     /// feature's point and pans nothing.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,

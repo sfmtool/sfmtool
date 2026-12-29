@@ -458,7 +458,7 @@ fn a_double_click_on_the_items_mark_does_not_edit_the_feature_under_it() {
 
 /// A double-click on the focused item's mark over nothing looks through the
 /// item's vertex and does not zoom the photograph, which the same double-click
-/// does with no edge drawn.
+/// does with no edge drawn. One on the item's line asks for nothing.
 #[test]
 fn a_double_click_on_the_items_mark_does_not_zoom() {
     let (mut state, edge, _) = state_with_an_edge_under_another();
@@ -466,6 +466,10 @@ fn a_double_click_on_the_items_mark_does_not_zoom() {
     let (gestures, _, zoom) = clicks_at(&state, ON_NOTHING, 2);
     assert_eq!(gestures, vec![look_through_the_item(&state, ON_NOTHING)]);
     assert_eq!(zoom, 1.0);
+    let [a, b] = [on_feature(), ON_NOTHING];
+    let on_line = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let line = clicks_at(&state, on_line, 2);
+    assert_eq!(line, (vec![], PointsAsked::default(), 1.0));
 
     let (bare, _) = state_storing(&[]);
     assert!(clicks_at(&bare, ON_NOTHING, 2).2 > 1.0);
@@ -494,6 +498,35 @@ fn a_click_on_the_item_does_not_select_the_edge_under_it() {
             vec![MeasurementGesture::SelectEdge(under, Click::Select)]
         );
     }
+}
+
+/// Another stored edge's mark under the focused item's line is taken before the
+/// line, as a mark is before any line; beside the mark the line is taken.
+#[test]
+fn another_edges_mark_is_taken_before_the_items_line() {
+    let row = |vertices: &[[f32; 2]]| EdgeAnnotationRow {
+        vertices: vertices
+            .iter()
+            .map(|&xy| vertex(0, xy, [1.0, 0.0], (true, false)))
+            .collect(),
+        label: String::new(),
+    };
+    let (mut state, id) = state_storing(&[
+        row(&[[100.0, 30.0], [500.0, 30.0]]),
+        row(&[[300.0, 30.0], [300.0, 200.0]]),
+    ]);
+    state.feature_display.show_all_edges = true;
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    assert_eq!(
+        clicks_at(&state, [300.0, 30.0], 1).0,
+        vec![MeasurementGesture::SelectEdge(
+            AnnotationRef::edge(id, 1),
+            Click::Select
+        )]
+    );
+    assert_eq!(clicks_at(&state, [250.0, 30.0], 1).0, vec![]);
 }
 
 /// A double-click on the focused item's mark over another stored edge's mark

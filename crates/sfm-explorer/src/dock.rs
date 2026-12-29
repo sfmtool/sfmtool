@@ -1042,7 +1042,7 @@ impl TabContext<'_> {
                 }
             }
             // A click, a double-click or a handle drag on a drawn measurement,
-            // or a click or a double-click on a drawn stored edge.
+            // or a click or a double-click on a drawn edge.
             if let Some(gesture) = detail_response.measurement_gesture {
                 self.apply_measurement_gesture(ui, gesture);
             }

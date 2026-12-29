@@ -1113,8 +1113,8 @@ mark or a line shows the edge's row text, a click on a stored edge selects it,
 and a double-click on an edge's mark looks through the vertex's image. A press
 on a mark or a line is the edge's (G7), the focused item's as well: a click on
 the item changes nothing, since it is focused already, and its marks are not
-handles, so a drag from one moves nothing. See [annotation-view.md](annotation-view.md) § "Drawing edges";
-the code is
+handles, so a drag from one moves nothing. See
+[annotation-view.md](annotation-view.md) § "Drawing edges"; the code is
 [image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
 
 #### Feature Filtering
