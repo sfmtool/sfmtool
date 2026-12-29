@@ -143,7 +143,7 @@ fn a_focused_measurement_keeps_the_point_selection_and_leaves_with_another_row()
     );
 }
 
-/// Track View's box is the track's and Measurement View's the measurement's:
+/// Track View's box is the track's and Annotation View's the measurement's:
 /// focusing one kind leaves the other's label empty.
 #[test]
 fn each_panel_s_label_is_its_own_kind_s() {
@@ -160,7 +160,7 @@ fn each_panel_s_label_is_its_own_kind_s() {
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
     // A tick of Track View's box with no point selected goes back to the
-    // track, and Measurement View's with no measurement selected to the
+    // track, and Annotation View's with no measurement selected to the
     // measurement.
     assert_eq!(
         state.most_recent_item_of(ItemKind::Track),
@@ -496,7 +496,7 @@ fn a_bench_row_s_double_click_never_covers_the_scene_tree() {
         .put_point_on_bench(PointRef::new(id, 0), None)
         .unwrap();
     state.unfocus_bench_item();
-    for (position, tab) in [(0, Tab::MeasurementView), (1, Tab::TrackView)] {
+    for (position, tab) in [(0, Tab::AnnotationView), (1, Tab::TrackView)] {
         docked_behind_the_scene_tree(&mut state, tab);
         state.edit_bench_item_at(id, position);
         assert!(state.panel_is_in_front(Tab::SceneGraph), "{tab:?}");
@@ -504,11 +504,11 @@ fn a_bench_row_s_double_click_never_covers_the_scene_tree() {
         assert!(state.focused_item().is_some());
     }
     // From a tree with nothing else in its node, it is a raise.
-    state.hide_panel(Tab::MeasurementView);
-    state.show_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
+    state.show_panel(Tab::AnnotationView);
     state.unfocus_bench_item();
     state.edit_bench_item_at(id, 0);
-    assert!(state.panel_is_in_front(Tab::MeasurementView));
+    assert!(state.panel_is_in_front(Tab::AnnotationView));
 }
 
 /// While a measurement item is focused, an undo or a redo that brings its
@@ -1309,7 +1309,7 @@ fn docked_behind(state: &mut AppState, tab: crate::dock::Tab, from: crate::dock:
 /// *New Measurement from Here* in Image Detail puts one item on the bench in
 /// one version labelled by where it starts, with endpoint A at the pixel and
 /// nothing else, focuses it, clears the selected measurement, leaves the node
-/// clean and raises Measurement View; a second at the same rounded pixel,
+/// clean and raises Annotation View; a second at the same rounded pixel,
 /// chosen with a track focused, takes the collision suffix; an undo takes the
 /// item off and unfocuses it.
 #[test]
@@ -1319,7 +1319,7 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
     // Auto-Commit cleared: each step stays on the bench until a commit.
     state.measurement_auto_commit = false;
     state.select_measurement(MeasurementRef::distance(id, 1));
-    state.hide_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.start_measurement_here(ImageRef::new(id, 1), [141.6, 198.4], Tab::ImageDetail);
 
@@ -1355,7 +1355,7 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
         [Some((1, [141.6, 198.4])), None]
     );
     assert!(!state.node(id).unwrap().history.is_dirty());
-    assert!(state.panel_is_in_front(Tab::MeasurementView));
+    assert!(state.panel_is_in_front(Tab::AnnotationView));
 
     // Offered whatever is focused: with a track focused it starts another.
     state
@@ -1376,7 +1376,7 @@ fn new_measurement_from_image_detail_puts_a_one_endpoint_item_on_and_focuses_it(
 }
 
 /// The raise is beside the panel the gesture was made in (G9): with
-/// Measurement View docked behind Image Detail or the 3D view, that panel
+/// Annotation View docked behind Image Detail or the 3D view, that panel
 /// stays in front.
 #[test]
 fn new_measurement_never_covers_the_panel_it_was_chosen_in() {
@@ -1384,7 +1384,7 @@ fn new_measurement_never_covers_the_panel_it_was_chosen_in() {
     use crate::state::edits::PointGesture;
     for from in [Tab::ImageDetail, Tab::Viewer3D] {
         let (mut state, id) = crate::measurements::fixture::referenced_state(Some("m"));
-        docked_behind(&mut state, Tab::MeasurementView, from);
+        docked_behind(&mut state, Tab::AnnotationView, from);
         match from {
             Tab::ImageDetail => {
                 state.start_measurement_here(ImageRef::new(id, 0), [10.0, 10.0], from)
@@ -1398,12 +1398,12 @@ fn new_measurement_never_covers_the_panel_it_was_chosen_in() {
         }
         assert!(state.focused_measurement_label(id).is_some(), "{from:?}");
         assert!(state.panel_is_in_front(from), "{from:?}");
-        assert!(!state.panel_is_in_front(Tab::MeasurementView), "{from:?}");
+        assert!(!state.panel_is_in_front(Tab::AnnotationView), "{from:?}");
     }
 }
 
 /// *New Measurement from Here* in the 3D view's point menu selects the point
-/// and starts the measurement at its reference pixel, raising Measurement
+/// and starts the measurement at its reference pixel, raising Annotation
 /// View; a point with no reference pixel is one failed row in the entry's
 /// sentence, with no version and nothing raised.
 #[test]
@@ -1412,7 +1412,7 @@ fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
     use crate::measurements::fixture::referenced_state;
     use crate::state::edits::PointGesture;
     let (mut state, id) = referenced_state(Some("m"));
-    state.hide_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.apply_point_gesture(
         PointGesture::NewMeasurementHere(crate::measurements::PointSpot::centre(PointRef::new(
@@ -1433,9 +1433,9 @@ fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
     let held = endpoints_of(&state, id, &label);
     assert_eq!(held[0].map(|e| (e.image, e.pixel)), Some((1, pixel)));
     assert_eq!(held[1], None);
-    assert!(state.panel_is_in_front(Tab::MeasurementView));
+    assert!(state.panel_is_in_front(Tab::AnnotationView));
 
-    state.hide_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
     let before = version_count(&state, id);
     state.apply_point_gesture(
         PointGesture::NewMeasurementHere(crate::measurements::PointSpot::centre(PointRef::new(
@@ -1451,7 +1451,7 @@ fn new_measurement_from_a_point_starts_at_its_reference_pixel() {
             true
         )
     );
-    assert!(!state.is_panel_open(Tab::MeasurementView));
+    assert!(!state.is_panel_open(Tab::AnnotationView));
 }
 
 /// Refused while a task holds the node and on a view-only bench, where the
@@ -1489,10 +1489,10 @@ fn new_measurement_is_refused_while_busy_on_a_view_only_bench_and_outside_the_im
         )
         .expect("nothing else is running");
     let busy = state.busy_refusal(id).expect("the task holds the node");
-    state.hide_panel(Tab::MeasurementView);
+    state.hide_panel(Tab::AnnotationView);
     state.start_measurement_here(ImageRef::new(id, 0), [10.0, 10.0], Tab::ImageDetail);
     assert_eq!(last_row(&state), (busy.clone(), true));
-    assert!(!state.is_panel_open(Tab::MeasurementView));
+    assert!(!state.is_panel_open(Tab::AnnotationView));
     // The node's refusal comes before the point's own.
     assert_eq!(
         state.measurement_start().at_point(

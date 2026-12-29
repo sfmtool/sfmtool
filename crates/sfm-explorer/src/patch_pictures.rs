@@ -92,7 +92,7 @@ pub(crate) const NO_STORED_PATCH_HOVER: &str = "The point has no stored patch";
 /// [`BUILDING_MIPMAP_LABEL`] under it, wrapped to the cell's width, when the
 /// two fit in the cell, and the spinner alone when they do not, which the
 /// caller's hover then says. What Track View's tiles and crops, the Track
-/// Table's crops and Measurement View's endpoint crops draw in place of
+/// Table's crops and Annotation View's endpoint crops draw in place of
 /// their pictures meanwhile.
 ///
 /// Painted shapes, which take no pointer, so the cell's own hover and

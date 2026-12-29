@@ -1651,12 +1651,18 @@ fn the_retired_wire_names_are_refused() {
         tools::parse(name, Some(map)).expect("angle_deg is the argument");
     }
 
-    // The renamed panel's old wire name is an unknown panel, and the refusal
+    // A renamed panel's old wire name is an unknown panel, and the refusal
     // lists the new one.
-    let arguments = json!({ "panel_name": "background_task" });
-    let error = tools::parse("show_panel", arguments.as_object()).expect_err("an unknown panel");
-    assert!(error.0.contains("\"background_task\""), "{error}");
-    assert!(error.0.contains("background_tasks"), "{error}");
+    for (retired, current) in [
+        ("background_task", "background_tasks"),
+        ("measurement_view", "annotation_view"),
+    ] {
+        let arguments = json!({ "panel_name": retired });
+        let error =
+            tools::parse("show_panel", arguments.as_object()).expect_err("an unknown panel");
+        assert!(error.0.contains(&format!("\"{retired}\"")), "{error}");
+        assert!(error.0.contains(current), "{error}");
+    }
 }
 
 /// The tool that hands back a picture advertises what it can photograph.

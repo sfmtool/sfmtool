@@ -450,7 +450,7 @@ measured by the harness in
 `endpoint_views` runs the mapping of § "From the pixel to a texel" backwards,
 so that an endpoint can move to another photograph without moving on the
 surface. SfM Explorer's *Switch image…* popup lists what it returns
-([../../gui/measurement-view.md](../../gui/measurement-view.md) § "Switching
+([../../gui/annotation-view.md](../../gui/annotation-view.md) § "Switching
 an endpoint's image").
 
 **Which observations are offered.** The resolver's candidates at `(image,
@@ -502,7 +502,7 @@ square holds. SfM Explorer's 3D view maps the texel under the pointer on a
 point's drawn patch, or its drawn measured surface, into its reference image
 with it, so an endpoint taken
 there resolves to the spot clicked
-([../../gui/measurement-view.md](../../gui/measurement-view.md) § "The spot
+([../../gui/annotation-view.md](../../gui/annotation-view.md) § "The spot
 under the pointer"). `endpoint_views` builds each view through the same
 private function, so the two cannot disagree.
 

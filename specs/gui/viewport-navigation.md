@@ -125,7 +125,7 @@ Two entries, in this order:
 After a separator comes `New Measurement from Here`, offered whether or not
 an item is focused: a new measurement item on the point's node's bench with
 endpoint A at the pixel that shows the **spot right-clicked**, focused, with
-Measurement View raised beside the 3D view, never over it (G9), in one version
+Annotation View raised beside the 3D view, never over it (G9), in one version
 (`Put distance from IMG_0042@142,198 on the bench`). On the frame the
 right-click lands, the viewport keeps its pick ray, through the click's place
 with that frame's camera. When the pick names the point, the menu meets that
@@ -142,19 +142,19 @@ the square, the ray sees the square's back or meets its plane at under 5°, or
 the texel's place is outside the reference image or on a square facing away
 from its camera -- the entry takes the point's **reference pixel**, the image
 and keypoint of its reference observation, texel `(0, 0)`
-([measurement-view.md](measurement-view.md) § "The spot under the pointer").
+([annotation-view.md](annotation-view.md) § "The spot under the pointer").
 It is greyed with the reason as hover text while a background task holds the
 node, on a view-only bench, and where the point has no reference pixel (`MeasurementStart::at_point`, which the dock
 hands the viewport each frame as `Viewer3D::measurement_start`), and reports
 `PointGesture::NewMeasurementHere`, which `AppState::start_measurement_at_point`
 carries out after the point is selected
-([measurement-view.md](measurement-view.md) § "Creating a measurement").
+([annotation-view.md](annotation-view.md) § "Creating a measurement").
 
 With a measurement item focused, two more follow it:
 `Set Endpoint A Here` and `Set Endpoint B Here`, which set that endpoint of the
 focused item to the same pixel, the one that shows the spot right-clicked or
 the reference pixel, as one bench step
-([measurement-view.md](measurement-view.md) § "Setting an endpoint by hand"
+([annotation-view.md](annotation-view.md) § "Setting an endpoint by hand"
 and § "The spot under the pointer"). Opening the menu leaves the item focused
 (G3), so the menu keeps the two entries while it stands open. They are greyed
 with the reason as hover text while a step on the item would be refused, on a
@@ -296,7 +296,7 @@ at the view's edge points toward the projection of its midpoint, reflected
 through the centre for a point behind the eye, labelled `Distance #2`; a click
 on it frames the measurement without turning
 (`Viewer3D::frame_keeping_orientation`). See
-[measurement-view.md](measurement-view.md) § "Drawing measurements"; the code
+[annotation-view.md](annotation-view.md) § "Drawing measurements"; the code
 is [viewer_3d/measurements.rs](../../crates/sfm-explorer/src/viewer_3d/measurements.rs).
 
 ### Trackpad Controls

@@ -4,10 +4,10 @@
 //! Measurements on the bench: putting a stored measurement on, starting a
 //! new one from a pixel, following its origin, the steps that set an item's
 //! label, its stated distance and an endpoint, the commit that writes it back,
-//! Measurement View's Auto-Commit that makes that commit with each step, and
+//! Annotation View's Auto-Commit that makes that commit with each step, and
 //! the direct delete of a stored one.
 //!
-//! See `specs/gui/bench.md` and `specs/gui/measurement-view.md`. The item and
+//! See `specs/gui/bench.md` and `specs/gui/annotation-view.md`. The item and
 //! its pure steps are core's (`sfmtool_core::bench::measurement`,
 //! `specs/core/bench/editable-measurement.md`); what this module adds is what
 //! the rest of [`crate::bench`] adds for a track: the version each step is
@@ -86,8 +86,8 @@ pub(crate) struct MeasurementStarted {
     pub(crate) commit: AutoCommit,
 }
 
-/// What became of the commit Measurement View's **Auto-Commit** makes with a
-/// step on a measurement item (`specs/gui/measurement-view.md` § "The
+/// What became of the commit Annotation View's **Auto-Commit** makes with a
+/// step on a measurement item (`specs/gui/annotation-view.md` § "The
 /// commit").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AutoCommit {
@@ -288,7 +288,7 @@ impl AppState {
     }
 
     /// The label the focused item carries on `id`'s bench when it is a
-    /// measurement, or `None`: what Measurement View's edited mode shows.
+    /// measurement, or `None`: what Annotation View's edited mode shows.
     pub(crate) fn focused_measurement_label(&self, id: ReconId) -> Option<&str> {
         let label = self.focused_item_label(id)?;
         self.bench(id)?.measurement(label).map(|_| label)
@@ -389,7 +389,7 @@ impl AppState {
     }
 
     /// Select endpoint `side` of the focused measurement item on `id`'s
-    /// bench, as a click on its block in Measurement View's edited mode does:
+    /// bench, as a click on its block in Annotation View's edited mode does:
     /// the endpoint's image, with its pixel for Image Detail to reveal, then
     /// the endpoint, as [`Self::select_endpoint`] does for a stored row. An
     /// endpoint whose image is past the image set selects the endpoint alone,
@@ -441,7 +441,7 @@ impl AppState {
 
     /// Put the stored measurement `measurement` on its node's bench and focus
     /// it: a double-click on its Measurements row, *Edit on Bench* in the
-    /// row's menu, ticking Measurement View's *Edit* box, and the wire's
+    /// row's menu, ticking Annotation View's *Edit* box, and the wire's
     /// `put_measurement_on_bench`.
     ///
     /// The measurement is selected first. Where an item on the bench already
@@ -546,7 +546,7 @@ impl AppState {
     }
 
     /// *New Measurement from Here* in Image Detail's menu, at `pixel` of
-    /// `image`: [`Self::start_measurement`], then Measurement View raised
+    /// `image`: [`Self::start_measurement`], then Annotation View raised
     /// beside `from`, the panel the gesture was made in (G9). A refusal is one
     /// failed `Bench` row, and nothing is raised.
     ///
@@ -559,7 +559,7 @@ impl AppState {
         from: crate::dock::Tab,
     ) {
         match self.start_measurement(image, pixel) {
-            Ok(_) => self.show_panel_beside(crate::dock::Tab::MeasurementView, from),
+            Ok(_) => self.show_panel_beside(crate::dock::Tab::AnnotationView, from),
             Err(why) => self.action_log.fail(Kind::Bench, why),
         }
     }
@@ -733,7 +733,7 @@ impl AppState {
     /// Whether the measurement item `label` on `id`'s bench holds something
     /// its row does not: its origin names no row at the cursor, the row
     /// differs from it as the file would store it, or it could not be stored
-    /// at all. What shows Measurement View's *Commit* while Auto-Commit is
+    /// at all. What shows Annotation View's *Commit* while Auto-Commit is
     /// ticked.
     pub(crate) fn measurement_uncommitted(&self, id: ReconId, label: &str) -> bool {
         let Some(node) = self.node(id) else {
@@ -746,7 +746,7 @@ impl AppState {
         bench::commit_measurement(node.edited(), item, origin).map_or(true, |commit| commit.wrote)
     }
 
-    /// Tick (`true`) or clear Measurement View's **Auto-Commit**: the checkbox,
+    /// Tick (`true`) or clear Annotation View's **Auto-Commit**: the checkbox,
     /// and the wire's `set_measurement_auto_commit`.
     ///
     /// A change writes one `Display` row (`Auto-Commit on`, `Auto-Commit
@@ -786,7 +786,7 @@ impl AppState {
     }
 
     /// Set the measurement's own label of the item `label` on `id`'s bench
-    /// to `to`: the label field in Measurement View's edited mode, and the
+    /// to `to`: the label field in Annotation View's edited mode, and the
     /// wire's `set_bench_measurement_label`.
     ///
     /// One bench step (`Set the label of distance #2 to "paw width"`), which
@@ -824,7 +824,7 @@ impl AppState {
     }
 
     /// Set the stated distance of the item `label` on `id`'s bench to what
-    /// `text` says: the stated distance field in Measurement View's edited
+    /// `text` says: the stated distance field in Annotation View's edited
     /// mode, and the wire's `set_bench_measurement_distance`.
     ///
     /// `text` is a number with an optional unit suffix, read by core's
@@ -884,7 +884,7 @@ impl AppState {
     }
 
     /// Move endpoint `side` of the item `label` on `id`'s bench to pixel
-    /// `pixel` of image `image`: a row of Measurement View's *Switch image…*
+    /// `pixel` of image `image`: a row of Annotation View's *Switch image…*
     /// popup (`EndpointMove::Switch`), and the wire's
     /// `set_bench_measurement_endpoint` (`EndpointMove::Set`).
     ///
@@ -1017,7 +1017,7 @@ impl AppState {
         }
     }
 
-    /// Tick (`true`) or clear Measurement View's *Edit* box on `id`.
+    /// Tick (`true`) or clear Annotation View's *Edit* box on `id`.
     ///
     /// Ticked, the selected measurement of `id` is put on the bench and
     /// focused ([`Self::put_measurement_on_bench`]); with none selected, the
@@ -1046,7 +1046,7 @@ impl AppState {
     /// view-only bench, and then core's refusal of the item it would commit
     /// (`commit_measurement_preconditions`).
     ///
-    /// What greys Measurement View's *Commit*, so the button and the step give
+    /// What greys Annotation View's *Commit*, so the button and the step give
     /// one sentence.
     pub(crate) fn measurement_commit_refusal(&self, id: ReconId, label: &str) -> Option<String> {
         if let Some(why) = self
@@ -1066,7 +1066,7 @@ impl AppState {
     }
 
     /// Write the measurement called `label` into the node's reconstruction:
-    /// *Commit* in Measurement View's toolbar, and the wire's
+    /// *Commit* in Annotation View's toolbar, and the wire's
     /// `commit_bench_measurement`.
     ///
     /// The item's origin is followed to the cursor first: where it names a
@@ -1192,7 +1192,7 @@ impl AppState {
     }
 }
 
-/// The label of Measurement View's checkbox that commits each step on a
+/// The label of Annotation View's checkbox that commits each step on a
 /// measurement item with it, and of its Action Log rows.
 pub(crate) const AUTO_COMMIT_LABEL: &str = "Auto-Commit";
 
@@ -1211,7 +1211,7 @@ fn commit_refused(label: &str, refusal: &bench::MeasurementCommitRefusal) -> Str
     format!("Cannot commit {label}: {refusal}.")
 }
 
-/// Measurement View's ticked box refused with no measurement selected and no
+/// Annotation View's ticked box refused with no measurement selected and no
 /// measurement item to go back to: the ways in.
 pub(crate) fn nothing_to_edit() -> String {
     "Nothing to edit: select a measurement, double-click a row in the Scene tree's \

@@ -17,8 +17,8 @@ The bench and its other kind of item, the editable track, are
 stores is [`../../formats/sfmr-file-format.md`](../../formats/sfmr-file-format.md)
 § 10 "Measurements", and how an endpoint's pixel becomes a 3D position is
 [`../reconstruction/measurement-endpoint.md`](../reconstruction/measurement-endpoint.md).
-The viewer's half (the versions, Measurement View's edited mode and the wire)
-is [`../../gui/measurement-view.md`](../../gui/measurement-view.md) and
+The viewer's half (the versions, Annotation View's edited mode and the wire)
+is [`../../gui/annotation-view.md`](../../gui/annotation-view.md) and
 [`../../gui/bench.md`](../../gui/bench.md). Three steps edit an item: setting
 its label and setting its stated distance (§ "The label and the stated
 distance"), and setting an endpoint's image and pixel (§ "Setting an
@@ -326,7 +326,7 @@ optional unit suffix, `12in`, `30.48cm` or `30.48 cm`: an optional sign, digits
 with an optional decimal point, and an optional exponent, then optionally a
 space and one of the format's unit names (`mm`, `cm`, `m`, `in`, `ft`).
 Surrounding space is ignored. A bare number is in `bare_unit`, which the caller
-chooses: Measurement View's stated distance field, and the wire's
+chooses: Annotation View's stated distance field, and the wire's
 `set_bench_measurement_distance` with it, pass the reconstruction's
 `world_space_unit`, or metres where it has none. Text that is not
 such a number (`inf` and `nan` among it), a suffix that names no unit, and a

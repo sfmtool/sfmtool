@@ -17,7 +17,7 @@
 //! (`viewer_3d::measurements::instances`), and paints only the indicator
 //! ([`Screen::draw_indicator`]).
 //!
-//! See `specs/gui/measurement-view.md` § "Drawing measurements".
+//! See `specs/gui/annotation-view.md` § "Drawing measurements".
 
 use std::sync::Arc;
 
@@ -325,7 +325,7 @@ impl AppState {
     /// and the focused measurement item, which the bench layers draw whatever
     /// the node's eye says. A stored measurement's endpoints are read from the
     /// node's cached readings ([`measurements::readings`]) and an item's live
-    /// ([`crate::scene::SceneNode::item_reading`], shared with Measurement
+    /// ([`crate::scene::SceneNode::item_reading`], shared with Annotation
     /// View), each finite position put through the
     /// node's display transform.
     pub(crate) fn measurement_layer(&self, show_all: bool) -> MeasurementLayer {

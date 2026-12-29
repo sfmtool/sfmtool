@@ -62,7 +62,7 @@ is what Image Detail does too: the bench holds several and both panels show the
 one being worked on. A focused measurement item is drawn by the measurements'
 own marks and line, in the same violet, as pieces of this pass drawn before the
 figure (§ "Depth against the scene"), and has no handle in this view
-([`measurement-view.md`](measurement-view.md) § "Drawing measurements").
+([`annotation-view.md`](annotation-view.md) § "Drawing measurements").
 
 **While a handle is held, what is drawn is the preview.** The figure is rebuilt
 from the track the release would push, through the same call the release goes
@@ -224,7 +224,7 @@ pipeline of its own. Both are written only when the figure changes (§ "The
 overlay ribbon store").
 
 **The same shader draws the 3D view's measurements**, in the same call
-([`measurement-view.md`](measurement-view.md) § "Drawing measurements"). Their
+([`annotation-view.md`](annotation-view.md) § "Drawing measurements"). Their
 lines are segments, and their marks' rings and dots the store's rings and
 discs, built only when what they are drawn from changes
 (`viewer_3d::measurements::instances`) and written into their own region of
@@ -347,7 +347,7 @@ nothing:
 - **Insets.** A segment can be cut short on screen at either end by its
   `inset` there, in points (`OverlayInstance::inset`), which a measurement's
   line is so that it stops at the outer edge of each end's ring
-  ([`measurement-view.md`](measurement-view.md) § "Drawing measurements"). The
+  ([`annotation-view.md`](annotation-view.md) § "Drawing measurements"). The
   shader moves each cut end, after the near-plane clip and the projection, to
   the place on the segment that projects that many points along it, so the cut
   end keeps the segment's depth there. An end clipped at the near plane is not
@@ -385,7 +385,7 @@ nothing:
 - **The pull toward the eye.** A piece flagged `PULL_TOWARD_EYE` is moved toward
   the eye in the vertex shader, along its own line of sight, by the block's
   `pull_fraction`, which the 3D view computes once a frame as the measurements'
-  `toward_eye_fraction` ([`measurement-view.md`](measurement-view.md) §
+  `toward_eye_fraction` ([`annotation-view.md`](annotation-view.md) §
   "Drawing measurements"). A piece moved along its line of sight projects where
   it did, so what the CPU hit test projects is where the piece is drawn.
 
@@ -424,7 +424,7 @@ changes, which is what it keys its instances on:
 
 The measurements' key and the track rays' cover everything their instances are
 built from, so orbiting, zooming and resizing the panel build nothing and write
-nothing for either ([`measurement-view.md`](measurement-view.md) § "Drawing
+nothing for either ([`annotation-view.md`](annotation-view.md) § "Drawing
 measurements"). The bench figure is built every frame, since the handles read
 it ([`viewer_3d/mod.rs`](../../crates/sfm-explorer/src/viewer_3d/mod.rs)), from
 the focused item, the preview a held handle draws, the node's edited

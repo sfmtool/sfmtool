@@ -31,7 +31,7 @@
 //!   kept, so a camera-view step back to an image just shown finds its
 //!   level at once, and [`prefetch_level`] starts the same read for the
 //!   images before and after the one camera view shows.
-//! - Track View, the Track Table's crops and Measurement View's endpoint
+//! - Track View, the Track Table's crops and Annotation View's endpoint
 //!   crops render their pictures from photograph tiles. [`read_peeked`]
 //!   runs a render on a photograph made of exactly the tiles it needs
 //!   ([`TiledPhotograph::from_tiles`]), held for the render, once
@@ -183,7 +183,7 @@ const MAX_ANSWERED_PHOTOGRAPHS: usize = 4;
 /// upload cap) and every ask of its drops the kept tiles it does not ask for,
 /// so its own answers, the kept and the new, are at most 32. The pictures
 /// [`read_peeked`] renders (Track View's, the Track Table's crops and
-/// Measurement View's endpoint crops) ask for the tiles of one render
+/// Annotation View's endpoint crops) ask for the tiles of one render
 /// together ([`display_tile_set`]) and drop no other ask's, since several
 /// pictures read one photograph, so their answers for the photograph build
 /// up until the renders take them; this bounds them.

@@ -902,7 +902,7 @@ node with patch data the line `Style [Dots|Squares|Patches]`
 Points group and the Bench groups, drawn only on a node whose version on screen
 stores measurements. The count is of every kind. It expands, open by default,
 to one row per measurement, directly under the group while distance is the one
-kind ([measurement-view.md](measurement-view.md) § "The Scene tree's
+kind ([annotation-view.md](annotation-view.md) § "The Scene tree's
 Measurements group"):
 
 ```
@@ -917,9 +917,9 @@ readings (`crate::measurements::readings`). A **click** (G1) selects the
 measurement and its reconstruction, and nothing more.
 A **double-click** (G2, a stored measurement) puts it on the bench and focuses
 it, or focuses its item where it is on the bench already, which selects it;
-raises Measurement View beside the tree through `show_panel_beside` (G9); and
+raises Annotation View beside the tree through `show_panel_beside` (G9); and
 frames the measurement's finite endpoints in the 3D view, keeping its
-orientation ([measurement-view.md](measurement-view.md) § "The Edit box"). The
+orientation ([annotation-view.md](annotation-view.md) § "The Edit box"). The
 selected measurement's row is drawn selected, and selecting a measurement
 deselects a selected annotation, whose row is then drawn unselected (the
 Annotations group, below). A secondary click (G3) opens
@@ -959,7 +959,7 @@ one of them is selected in the whole viewer. It is
 `MeasurementRef` or an `AnnotationRef`, the latter naming its node, its kind
 and its row within that kind's rows; `AppState::selected_annotation()` reads
 it as the selected annotation, or none where a measurement is selected
-([measurement-view.md](measurement-view.md) § "The selection"). A **click**
+([annotation-view.md](annotation-view.md) § "The selection"). A **click**
 on a row (G1) selects the annotation and its reconstruction, and nothing
 more: no image of a vertex and no point. It deselects a selected measurement
 and its endpoint, so that measurement's row is drawn unselected and, with
@@ -1052,7 +1052,7 @@ double-click to act), so a pass of clicks down the tree pushes no versions. A
 since that is the row drawn selected, and on any other row is a click. A
 **double-click** focuses the item, which is not a step of the node's history and
 pushes no version, selects the node, and raises the panel that edits it on it,
-Track View for a track and Measurement View for a measurement, and none for
+Track View for a track and Annotation View for a measurement, and none for
 an annotation item, which no panel edits; on the item
 that is focused already it writes no row. On a track-stage item it also moves
 the 3D viewport onto the item's point (below). A secondary click
@@ -1826,7 +1826,7 @@ when more than one is contributing:
 | **Image Browser** | Bound to the **selected** reconstruction; a small header names it, shown only once more than one file is loaded (with a single one it would be chrome in an already-short panel). Thumbnail cache guarded by the owning `ReconId` (fixing the count-only invalidation bug; index keys stay local since the strip only ever shows one reconstruction, so a recon switch drops the old textures instead of accumulating them). Animation and the color barcode are per-selected-recon. A thumbnail's right click opens the image menu for that image of the selected reconstruction. |
 | **Image Detail** | Selection-driven — works via `ImageRef` naturally. Its photograph tiles and overlay state are keyed by `ImageRef`. |
 | **Colour Model** | Follows the selected reconstruction ([colour-model-panel.md](colour-model-panel.md)). |
-| **Measurement View** | Follows the selected reconstruction and `AppState::selected_measurement()`, a `MeasurementRef` that names its node ([measurement-view.md](measurement-view.md)). |
+| **Annotation View** | Follows the selected reconstruction and `AppState::selected_measurement()`, a `MeasurementRef` that names its node ([annotation-view.md](annotation-view.md)). |
 | **Track View** | Selection-driven via `PointRef` in Viewed mode, and through the focused item, which names its node, in Edited mode. Its `pt3d_<hash>_<index>` IDs already embed the per-recon content hash, so displayed IDs are already unambiguous across files. Texture maps re-keyed by `ImageRef`. |
 
 Cross-panel selection semantics are otherwise untouched: clicking a frustum in

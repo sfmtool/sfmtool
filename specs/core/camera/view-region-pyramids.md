@@ -298,13 +298,13 @@ let next = render_source_tile(&mut view, &mut moved_map, Sampler::Anisotropic, p
 - The entry points read photographs made in memory, and the photographs the
   photograph cache's `get` and `get_many` answer, which read their tiles
   through the cache and decode a photograph again for a tile it evicted.
-- Track View, the Track Table's crops and Measurement View's endpoint crops
+- Track View, the Track Table's crops and Annotation View's endpoint crops
   read a photograph made of the photograph tiles they peeked in the
   photograph cache, through `TiledPhotograph::from_tiles`, and draw every
   tile, crop and hover view through the entry points
   ([gui/track-view.md](../../gui/track-view.md),
   [gui/track-table.md](../../gui/track-table.md),
-  [gui/measurement-view.md](../../gui/measurement-view.md)).
+  [gui/annotation-view.md](../../gui/annotation-view.md)).
 - Every patch kernel reads a `TiledPhotograph` through its `ProjectedImage`.
 - The bench's own reads go through the entry points: the cluster stage's member
   grids, the masked-plane crops and the grown plane's value and Sobel reads,

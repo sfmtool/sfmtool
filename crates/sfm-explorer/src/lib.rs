@@ -25,6 +25,7 @@ mod action_log;
 mod add_image_to_tracks;
 mod add_images;
 mod align;
+mod annotation_view;
 mod annotations;
 mod app;
 mod app_icon;
@@ -62,7 +63,6 @@ mod layout;
 mod mcp;
 mod measurement_marks;
 mod measurement_scale_prompt;
-mod measurement_view;
 mod measurements;
 mod metrics;
 mod motion;
@@ -392,7 +392,7 @@ pub fn run_with_args(args: impl IntoIterator<Item = String>) -> Result<(), RunEr
         image_detail: ImageDetail::new(),
         track_view: TrackView::new(),
         track_table: crate::track_table_panel::TrackTablePanel::new(),
-        measurement_view: crate::measurement_view::MeasurementView::new(),
+        annotation_view: crate::annotation_view::AnnotationView::new(),
         intrinsics_detail: IntrinsicsDetail::new(),
         colour_model: crate::colour_model_panel::ColourModelPanel::new(),
         scene_renderer: SceneRenderer::new(),
@@ -547,7 +547,7 @@ pub(crate) struct App {
     pub(crate) image_detail: ImageDetail,
     pub(crate) track_view: TrackView,
     pub(crate) track_table: crate::track_table_panel::TrackTablePanel,
-    pub(crate) measurement_view: crate::measurement_view::MeasurementView,
+    pub(crate) annotation_view: crate::annotation_view::AnnotationView,
     pub(crate) intrinsics_detail: IntrinsicsDetail,
     pub(crate) colour_model: crate::colour_model_panel::ColourModelPanel,
     pub(crate) scene_renderer: SceneRenderer,

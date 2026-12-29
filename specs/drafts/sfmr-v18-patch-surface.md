@@ -115,7 +115,7 @@ render each view of a measured point with
 ([cli/reconstruction/inspect-command.md § Tiles](../cli/reconstruction/inspect-command.md#tiles)).
 A measurement endpoint on a measured point is the place where its pixel's ray
 meets the surface, and its views in other photographs show that place, so
-the measurement bindings, SfM Explorer's Measurement View and the wire's
+the measurement bindings, SfM Explorer's Annotation View and the wire's
 measurement tools measure between places on the surface
 ([core/reconstruction/measurement-endpoint.md § On a measured patch surface](../core/reconstruction/measurement-endpoint.md#on-a-measured-patch-surface)).
 What remains:

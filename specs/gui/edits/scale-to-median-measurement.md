@@ -13,7 +13,7 @@ touched, so the scene is drawn larger or smaller from where the camera stands.
 
 Related specs: [../../core/reconstruction/measurement-scale.md](../../core/reconstruction/measurement-scale.md)
 (the factor and the statistics, `distance_measurement_scale`),
-[../measurement-view.md](../measurement-view.md) (the measurements, their
+[../annotation-view.md](../annotation-view.md) (the measurements, their
 readings and the per-measurement median line), [bake-transform.md](bake-transform.md)
 (the closest edit, whose mechanism this shares), [bundle-adjust.md](bundle-adjust.md)
 (the closest dialog), [../scene-graph.md](../scene-graph.md) § "The transform"
@@ -242,7 +242,7 @@ are the same points `s` times as far apart.
 Everything that caches what the scale changes is keyed on what the version
 changes. The node's measurement readings and a measurement item's live readings
 are keyed by the document serial, so they are resolved again for the new
-version and found again for the old one after an undo. Measurement View, the
+version and found again for the old one after an undo. Annotation View, the
 Scene tree's Measurements rows and the wire read those. The 3D view's and Image
 Detail's measurement layers are keyed by the document serial and the display
 transform, so they are built again. The GPU bundle sees a new base by pointer
@@ -385,7 +385,7 @@ enabled on the demo scene, which stores a distance measurement.
 
 - **Choosing which measurements count.** The median is what keeps one bad
   measurement from moving the scale; the table and the warning show which one
-  it is, and Measurement View is where it is corrected or deleted before the
+  it is, and Annotation View is where it is corrected or deleted before the
   scale is applied again.
 - **A scale other than the median.** The mean is shown beside it for the
   spread, as core reports it, and is not offered: one misplaced endpoint moves

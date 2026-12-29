@@ -3,7 +3,7 @@
 
 //! The measurements a reconstruction stores, as the viewer reads them: the
 //! selection that names one, the readings every panel shares, and the text
-//! the Scene tree's rows, Measurement View and the wire print.
+//! the Scene tree's rows, Annotation View and the wire print.
 //!
 //! A measurement is named by a [`MeasurementRef`]: its node, its kind and its
 //! row within that kind's section of the file. The one kind is distance
@@ -17,7 +17,7 @@
 //! A reading is always taken in the file's own coordinates. The node's display
 //! transform is view state and never scales one.
 //!
-//! See `specs/gui/measurement-view.md`.
+//! See `specs/gui/annotation-view.md`.
 
 use std::sync::Arc;
 
@@ -236,7 +236,7 @@ pub(crate) fn readings(node: &SceneNode) -> Arc<MeasurementReadings> {
 }
 
 /// What the reconstruction makes of one distance measurement: the result
-/// block of Measurement View, and the reading its Scene tree row prints.
+/// block of Annotation View, and the reading its Scene tree row prints.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum DistanceResult {
     /// Both endpoints finite and no stated distance: the reconstructed distance

@@ -730,8 +730,8 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_no_panel() {
     // Another edge is selected, so the focus is what selects the item's row.
     state.select_annotation(AnnotationRef::edge(id, 0));
     assert_eq!(state.focused_item_label(id), None, "test setup");
-    state.show_panel(Tab::MeasurementView);
-    assert!(state.panel_is_in_front(Tab::MeasurementView), "test setup");
+    state.show_panel(Tab::AnnotationView);
+    assert!(state.panel_is_in_front(Tab::AnnotationView), "test setup");
     assert!(!state.panel_is_in_front(Tab::TrackView), "test setup");
     let in_front = |state: &AppState| -> Vec<Tab> {
         Tab::ALL

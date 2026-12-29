@@ -426,7 +426,7 @@ pub(crate) struct SceneNode {
     measurement_readings: MeasurementReadingsCache,
     /// The live readings of the last measurement item they were asked for,
     /// keyed by the item value and the version's document serial
-    /// ([`SceneNode::item_reading`]), which Measurement View and the drawing of
+    /// ([`SceneNode::item_reading`]), which Annotation View and the drawing of
     /// the focused item share.
     item_reading: ItemReadingCache,
     /// Why each op asked about cannot run on the version this node shows
@@ -493,7 +493,7 @@ impl SceneNode {
     /// The measurement readings of the version this node shows: every stored
     /// measurement's endpoints resolved against it, computed the first time a
     /// version is asked for and kept after that, so the Scene tree's rows,
-    /// Measurement View and the wire share one resolution per version.
+    /// Annotation View and the wire share one resolution per version.
     pub(crate) fn measurement_readings(&self) -> Arc<crate::measurements::MeasurementReadings> {
         let serial = self.history.current_version().document_serial;
         let mut cache = self
@@ -513,7 +513,7 @@ impl SceneNode {
     /// The live readings of measurement item `item` against the version this
     /// node shows ([`crate::measurements::item_reading`]), resolved when the
     /// item value or the version's document serial differs from the last ones
-    /// asked for and kept after that, so Measurement View's edited mode and
+    /// asked for and kept after that, so Annotation View's edited mode and
     /// every view drawing the focused item share one resolution. A step on the
     /// item replaces its `Arc`, and an edit of the reconstruction moves the
     /// serial, so either reads it again.

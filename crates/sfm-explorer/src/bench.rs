@@ -681,7 +681,7 @@ impl AppState {
     /// The most recently focused item of `kind` that is on its node's bench
     /// at the cursor, as its node and its label there: what ticking Track
     /// View's *Edit* box with no point selected focuses (a track), and
-    /// Measurement View's with no measurement selected (a measurement).
+    /// Annotation View's with no measurement selected (a measurement).
     ///
     /// The first entry of [`AppState::recent_items`] of that kind that
     /// resolves, so an item discarded since it was focused is passed over for
@@ -2138,7 +2138,7 @@ impl AppState {
 
     /// Focus the item at `position` on `id`'s bench, which selects the node it
     /// is on, and raise the panel that edits it on it, Track View for a track
-    /// and Measurement View for a measurement: a Scene tree double-click on a
+    /// and Annotation View for a measurement: a Scene tree double-click on a
     /// Bench row. No panel edits an annotation, so an annotation item is
     /// focused and nothing is raised.
     ///
@@ -2157,7 +2157,7 @@ impl AppState {
         }
         // Beside the Scene tree, never over it (G2, G9).
         let tab = match self.focused_item_kind() {
-            Some(sfmtool_core::bench::ItemKind::Measurement) => crate::dock::Tab::MeasurementView,
+            Some(sfmtool_core::bench::ItemKind::Measurement) => crate::dock::Tab::AnnotationView,
             Some(sfmtool_core::bench::ItemKind::Annotation) => return,
             Some(sfmtool_core::bench::ItemKind::Track) | None => crate::dock::Tab::TrackView,
         };

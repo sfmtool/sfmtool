@@ -1,7 +1,7 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Headless tests of Measurement View's endpoint crops: they are cut from
+//! Headless tests of Annotation View's endpoint crops: they are cut from
 //! the photograph tiles they need, read off the GUI thread, and equal the
 //! crops the whole pyramid gives.
 
@@ -31,7 +31,7 @@ const B_PIXEL: [f32; 2] = [440.0, 240.0];
 /// One frame of the panel, adding every whole picture it uploaded to
 /// `uploaded`.
 fn uploading_frame(
-    panel: &mut MeasurementView,
+    panel: &mut AnnotationView,
     ctx: &egui::Context,
     state: &AppState,
     uploaded: &mut Uploaded,
@@ -110,7 +110,7 @@ fn endpoint_crops_drawn_from_photograph_tiles_equal_the_whole_pyramid_crops() {
     for (budget, reads) in [(1u64 << 30, 2), (0, 3)] {
         let dir = tempfile::tempdir().unwrap();
         let (state, id, queue) = on_disk(dir.path(), budget);
-        let mut panel = MeasurementView::new();
+        let mut panel = AnnotationView::new();
         let ctx = egui::Context::default();
         let mut uploaded = Uploaded::new();
         let mut rounds = 0;
@@ -192,7 +192,7 @@ fn an_endpoint_whose_photograph_cannot_be_read_says_so() {
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
     state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
-    let mut panel = MeasurementView::new();
+    let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     let texts = painted(&mut panel, &ctx, &state);
     assert_eq!(texts.iter().filter(|t| *t == "loading\u{2026}").count(), 2);
@@ -223,7 +223,7 @@ fn an_unreadable_crop_is_drawn_once_its_photograph_arrives() {
     let (requests, queue) = PhotographRequests::queued();
     state.photograph_requests = requests;
     state.select_measurement(MeasurementRef::distance(id, TWO_PHOTOGRAPHS));
-    let mut panel = MeasurementView::new();
+    let mut panel = AnnotationView::new();
     let ctx = egui::Context::default();
     painted(&mut panel, &ctx, &state);
     assert_eq!(queue.run_off_this_thread(), 2, "a header read a photograph");
@@ -309,9 +309,9 @@ fn endpoint_crops_whose_photographs_wait_for_their_mipmaps_draw_a_spinner() {
     for budget in [1_000_000, 0] {
         let dir = tempfile::tempdir().unwrap();
         let (state, queue, mut paths) = out_of_core_on_disk(dir.path(), budget);
-        let mut panel = MeasurementView::new();
+        let mut panel = AnnotationView::new();
         let ctx = egui::Context::default();
-        let run = |panel: &mut MeasurementView| {
+        let run = |panel: &mut AnnotationView| {
             let mut output = ctx.run_ui(input(Vec::new()), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     panel.show(ui, &state);

@@ -298,7 +298,7 @@ pub(crate) struct ImageDetail {
     cluster_start: Option<(ImageRef, [f32; 2])>,
     /// *New Measurement from Here*, at the image and pixel the menu was opened
     /// on, drained by `app.rs` after the frame for the same reason: it raises
-    /// Measurement View on the new item. See
+    /// Annotation View on the new item. See
     /// [`ImageDetail::take_measurement_start`].
     measurement_start: Option<(ImageRef, [f32; 2])>,
     /// The measurements this panel draws, brought up to date by the dock each
@@ -393,7 +393,7 @@ pub(crate) struct ImageDetailResponse {
     /// endpoint A at that pixel of the image shown.
     ///
     /// Read by the panel itself, like `start_bench_cluster`: the gesture
-    /// raises Measurement View, so `show` keeps it for
+    /// raises Annotation View, so `show` keeps it for
     /// [`ImageDetail::take_measurement_start`].
     pub(crate) new_measurement: Option<[f32; 2]>,
     /// The pixel *Create Track Here* was asked for at, in source-image
@@ -1431,7 +1431,7 @@ impl ImageDetail {
         if let (Some(pixel), Some(image)) = (response.start_bench_cluster, selected_image) {
             self.cluster_start = Some((ImageRef::new(recon_id, image), pixel));
         }
-        // And a measurement started here raises Measurement View on it.
+        // And a measurement started here raises Annotation View on it.
         if let (Some(pixel), Some(image)) = (response.new_measurement, selected_image) {
             self.measurement_start = Some((ImageRef::new(recon_id, image), pixel));
         }

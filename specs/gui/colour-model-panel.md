@@ -31,7 +31,7 @@ It takes the name of what it shows, as *Camera Intrinsics* does, because the two
 panels named *View* each show one focused item, and this one shows a part of the
 whole reconstruction. It shows the selected reconstruction, at the version at
 the cursor, and with none loaded reads `No reconstruction loaded`. Its home is
-the group of Track View, Measurement View and Camera Intrinsics, behind them
+the group of Track View, Annotation View and Camera Intrinsics, behind them
 ([panel-layout.md](panel-layout.md#home-positions)).
 
 Everything it shows is stored in the reconstruction

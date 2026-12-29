@@ -12,7 +12,7 @@
 //! pass draws a piece in front of the scene at full strength and a piece
 //! behind it at `BEHIND_OPACITY`; the hit test reads the projection alone, so
 //! a measurement behind the scene is hovered and clicked as one in front is.
-//! See `specs/gui/measurement-view.md` § "Drawing measurements".
+//! See `specs/gui/annotation-view.md` § "Drawing measurements".
 
 use eframe::egui::{self, Color32, Rect, Vec2};
 use nalgebra::Point3;
@@ -29,7 +29,7 @@ mod tests;
 
 /// How far toward the eye a measurement's pieces are drawn, in panel points
 /// at each piece's own depth: the selected ring's radius and its halo. Why,
-/// and why that length: `specs/gui/measurement-view.md` § "Drawing
+/// and why that length: `specs/gui/annotation-view.md` § "Drawing
 /// measurements", "The pull toward the eye".
 pub(crate) const PULL_POINTS: f64 = (measurement_marks::MARK_RADIUS
     * measurement_marks::SELECTED_MARK_SCALE

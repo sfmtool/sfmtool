@@ -286,7 +286,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "unfocus_bench_item",
             description: "Stop editing: every item stays on its bench and none is focused, which \
-                          is Track View's or Measurement View's Edit box cleared. For a track it \
+                          is Track View's or Annotation View's Edit box cleared. For a track it \
                           selects the item's origin point, or clears the point selection when \
                           the item has none, so the panel shows that point's committed track; a \
                           measurement leaves the selection as it is. It names no reconstruction, since there is \
@@ -1635,7 +1635,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "create_bench_measurement",
             description: "Start a new distance measurement on the bench and focus it, as New \
                           Measurement from Here in Image Detail's context menu does, without \
-                          raising Measurement View: one version labelled like \"Put distance \
+                          raising Annotation View: one version labelled like \"Put distance \
                           from IMG_0042@142,198 on the bench\", the item holding endpoint A at \
                           the pixel of the camera image named and nothing else, and labelled \
                           distance from <image stem>@<rounded pixel> (with a suffix where \
@@ -1681,7 +1681,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_measurement_auto_commit",
-            description: "Whether Measurement View's Auto-Commit checkbox is ticked: whether \
+            description: "Whether Annotation View's Auto-Commit checkbox is ticked: whether \
                           each set_bench_measurement_* step and create_bench_measurement \
                           commit the measurement item into the reconstruction in the same \
                           version as the step. On by default, and it lives only as long as the \
@@ -1690,12 +1690,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             category: ToolCategory::Measurements,
             schema: object(&[], &[]),
             examples: vec![
-                example("Read whether Measurement View's Auto-Commit is ticked", json!({})),
+                example("Read whether Annotation View's Auto-Commit is ticked", json!({})),
             ],
         },
         ToolSpec {
             name: "set_measurement_auto_commit",
-            description: "Tick or clear Measurement View's Auto-Commit checkbox, which writes \
+            description: "Tick or clear Annotation View's Auto-Commit checkbox, which writes \
                           the same Action Log entry the checkbox does (\"Auto-Commit on\", \
                           \"Auto-Commit off\"). Ticked, each set_bench_measurement_* step and \
                           create_bench_measurement also commit the item in the same version; \
@@ -1724,7 +1724,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "commit_bench_measurement",
             description: "Write a measurement item into the reconstruction as one version, as \
-                          Measurement View's Commit does: the row its origin names at the \
+                          Annotation View's Commit does: the row its origin names at the \
                           cursor is replaced, and where it names none (the item's row was \
                           deleted) a row is appended. Only the measurements change: no point \
                           index moves. An endpoint not placed and no stated distance are \
@@ -1757,7 +1757,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "set_bench_measurement_label",
             description: "Set a measurement item's own label, the text the file stores for \
-                          the measurement, as Measurement View's label field does: one bench \
+                          the measurement, as Annotation View's label field does: one bench \
                           version labelled like \"Set the label of distance #2 to \\\"paw \
                           width\\\"\". With Auto-Commit ticked (get_measurement_auto_commit; on by default) the item is \
                           also committed in the same version, as commit_bench_measurement \
@@ -1798,7 +1798,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_bench_measurement_distance",
-            description: "Set a measurement item's stated distance, as Measurement View's \
+            description: "Set a measurement item's stated distance, as Annotation View's \
                           stated distance field does: one bench version labelled like \"Set the \
                           stated distance of distance #2 to 4.2 cm\". With Auto-Commit ticked (get_measurement_auto_commit; on by default) the item is \
                           also committed in the same version, as commit_bench_measurement \

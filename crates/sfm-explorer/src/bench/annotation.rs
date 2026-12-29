@@ -354,7 +354,7 @@ impl AppState {
     /// Log (`Added vertex 2 of edge #1 at image_002.jpg (14.0, 20.0)`), so an
     /// undo takes it back and a redo makes it again. It leaves the
     /// reconstruction alone: an annotation item is written only by
-    /// [`Self::commit_bench_annotation`], whatever Measurement View's
+    /// [`Self::commit_bench_annotation`], whatever Annotation View's
     /// Auto-Commit says. The item keeps its bench label, its origin and its
     /// place, and stays focused where it was.
     ///

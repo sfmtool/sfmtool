@@ -50,8 +50,8 @@ root, and everything below describes the arrangement to its right.
   selected reconstruction as a sortable, filterable row
   ([track-table.md](track-table.md)); the middle is the area with the height
   for its rows.
-- **Track View**: top-right, ~1/3 width, sharing a tab group with Measurement
-  View ([measurement-view.md](measurement-view.md)), Camera
+- **Track View**: top-right, ~1/3 width, sharing a tab group with Annotation
+  View ([annotation-view.md](annotation-view.md)), Camera
   Intrinsics and Colour Model ([colour-model-panel.md](colour-model-panel.md)),
   and the active member of it. The column beside the
   pictures is where the tables about the selection go.
@@ -282,7 +282,7 @@ pub(crate) enum Tab {
     ImageBrowser,
     ImageDetail,
     TrackView,
-    MeasurementView,
+    AnnotationView,
     IntrinsicsDetail,
     ActionLog,
     EditHistory,
@@ -298,12 +298,12 @@ specified on its own:
 | `SceneGraph` | Scene | [scene-graph.md](scene-graph.md) |
 | `BackgroundTasks` | Background Tasks | [background-tasks.md](background-tasks.md) |
 | `TrackView` | Track View | [track-view.md](track-view.md) |
-| `MeasurementView` | Measurement View | [measurement-view.md](measurement-view.md) |
+| `AnnotationView` | Annotation View | [annotation-view.md](annotation-view.md) |
 | `IntrinsicsDetail` | Camera Intrinsics | [camera-intrinsics.md](camera-intrinsics.md) |
 | `ActionLog` | Action Log | [action-log.md](action-log.md) |
 | `EditHistory` | Edit History | [edit-history.md](edit-history.md) |
 
-`MeasurementView` and `IntrinsicsDetail` share Track View's tab group as its
+`AnnotationView` and `IntrinsicsDetail` share Track View's tab group as its
 second and third, non-active,
 members; `ActionLog` and `EditHistory` share the Image Browser's as its second
 and third.
@@ -341,7 +341,7 @@ Split { split: LeftRight, fraction: 0.18,
     second: Split { split: TopBottom, fraction: 0.8,
         first:  Split { split: LeftRight, fraction: 0.67,
             first:  Leaf { tabs: [Viewer3D, ImageDetail] },
-            second: Leaf { tabs: [TrackView, MeasurementView, IntrinsicsDetail] } },
+            second: Leaf { tabs: [TrackView, AnnotationView, IntrinsicsDetail] } },
         second: Leaf { tabs: [ImageBrowser, ActionLog, EditHistory] } } }
 ```
 
@@ -1097,7 +1097,7 @@ a line is theirs (G7): it pans nothing and selects no feature's point under
 it. When the selected measurement has an endpoint in the image but no part of
 it is inside the panel, an arrow at the panel's edge points to that pixel,
 labelled `Distance #2`, and a click on it centres the panel on the pixel at the
-current zoom. See [measurement-view.md](measurement-view.md) § "Drawing
+current zoom. See [annotation-view.md](annotation-view.md) § "Drawing
 measurements"; the code is
 [image_detail/measurements.rs](../../crates/sfm-explorer/src/image_detail/measurements.rs).
 
@@ -1454,7 +1454,7 @@ in this order:
 After a separator come the measurement entries. `New Measurement from Here` is
 always offered: it puts a new measurement item on the node's bench with
 endpoint A at the image shown and the pixel the menu was opened at and nothing
-else, focuses it, and raises Measurement View beside Image Detail, never over
+else, focuses it, and raises Annotation View beside Image Detail, never over
 it (G9), in one version (`Put distance from IMG_0042@142,198 on the bench`).
 It is greyed with the reason as hover text while a background task holds the
 node and on a view-only bench, there in the sentence that ends *then start the
@@ -1462,7 +1462,7 @@ measurement again.* (`overlay::new_measurement_entry`), and the
 panel keeps the pixel for `app.rs`, which applies it once the dock is back in
 the state (`ImageDetail::take_measurement_start`,
 `AppState::start_measurement_here`), since the raise is a layout operation
-([measurement-view.md](measurement-view.md) § "Creating a measurement").
+([annotation-view.md](annotation-view.md) § "Creating a measurement").
 With a measurement item focused, two more follow it:
 `Set Endpoint A Here` and `Set Endpoint B Here`, which set that endpoint of the
 focused item to the image shown and the pixel the menu was opened at, one bench
@@ -1475,7 +1475,7 @@ background task holding the node, or a view-only bench) and on a node other
 than the item's (`EndpointTarget::refusal_on`). The panel reports the endpoint
 and the pixel in its response (`set_endpoint_here`), and the dock makes the
 step through `AppState::set_endpoint`, a refusal being one failed row
-([measurement-view.md](measurement-view.md) § "Setting an endpoint by hand").
+([annotation-view.md](annotation-view.md) § "Setting an endpoint by hand").
 
 After another separator comes `Save Patch...`, the 3D viewport's point menu's
 last entry too: it writes the point `Edit on Bench` would stage, the one the
@@ -1495,7 +1495,7 @@ Tracks` are the two that commit by themselves, and what they commit stays on
 the bench afterwards, seated on the points it wrote, for Track View to work on
 if it needs it. Every entry but `Edit on Bench` and `Save Patch...`, which name a point,
 names a pixel, and this menu
-is the viewer's way to name one by pointing at it (Measurement View's endpoint
+is the viewer's way to name one by pointing at it (Annotation View's endpoint
 fields take one typed), so this is where every gesture that needs one pointed
 at lives.
 

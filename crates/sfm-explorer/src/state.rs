@@ -747,7 +747,7 @@ pub(crate) struct AppState {
     pub(crate) show_all_measurements: bool,
 
     /// Whether each step on a measurement item is committed with it, as one
-    /// version: Measurement View's **Auto-Commit** checkbox, and the wire's
+    /// version: Annotation View's **Auto-Commit** checkbox, and the wire's
     /// `set_measurement_auto_commit`. On at launch, and kept for the session
     /// only, as the other panels' checkboxes are. Changed through
     /// [`AppState::set_measurement_auto_commit`], which writes its row and
@@ -846,7 +846,7 @@ pub(crate) struct AppState {
     /// and the tiles and the level those reads answered. The panels read
     /// through [`display_layout`] with [`display_tiles`] (Image Detail) or
     /// [`display_level`] (the 3D view's camera-view background), or through
-    /// [`read_peeked`] (Track View, the Track Table's crops and Measurement
+    /// [`read_peeked`] (Track View, the Track Table's crops and Annotation
     /// View's endpoint crops), none of which decodes on the GUI thread.
     pub(crate) photograph_requests: PhotographRequests,
 
@@ -1045,7 +1045,7 @@ pub(crate) struct AppState {
 
     /// Every item focused this session, most recently focused first, each
     /// once, tracks and measurements alike: what ticking Track View's *Edit*
-    /// box with no point selected, or Measurement View's with no measurement
+    /// box with no point selected, or Annotation View's with no measurement
     /// selected, focuses the first of its kind from
     /// ([`AppState::most_recent_item_of`]).
     ///
@@ -1854,7 +1854,7 @@ impl AppState {
     }
 
     /// Select an endpoint of a distance measurement, as a click on its block
-    /// in Measurement View does: the measurement, then the endpoint's image,
+    /// in Annotation View does: the measurement, then the endpoint's image,
     /// with the endpoint's pixel for Image Detail to reveal
     /// ([`Self::reveal_in_image`]), then the endpoint. The selected point is
     /// left alone, as a Track View row click leaves the track's point alone.

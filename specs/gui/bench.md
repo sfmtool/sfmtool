@@ -25,7 +25,7 @@ and pure functions with no window in them.
 Related specs: [`track-view.md`](track-view.md) (the panel that edits the focused
 item with its *Edit* box ticked), [`multi-panel-image-browser.md`](multi-panel-image-browser.md) (the Image
 Detail panel, which carries the three steps that name a pixel and draws the focused
-item as its bench layer), [`measurement-view.md`](measurement-view.md) (the
+item as its bench layer), [`annotation-view.md`](annotation-view.md) (the
 panel that edits a focused measurement), [`edits/commit-track.md`](edits/commit-track.md) (the step that writes
 a track into the reconstruction), [`document-model.md`](document-model.md) (the version the
 bench is a half of), [`edit-history.md`](edit-history.md) (the cursor that walks
@@ -296,7 +296,7 @@ impl AppState {
     /// Track View and every track gesture act on.
     pub(crate) fn focused_track_label(&self, id: ReconId) -> Option<&str>;
     /// The focused item's label on `id`'s bench when it is a measurement:
-    /// what Measurement View's edited mode shows.
+    /// what Annotation View's edited mode shows.
     pub(crate) fn focused_measurement_label(&self, id: ReconId) -> Option<&str>;
 }
 
@@ -319,13 +319,13 @@ impl AppState {
     /// Auto-Commit makes with it, come back.
     pub(crate) fn start_measurement(&mut self, image: ImageRef, pixel: [f64; 2])
         -> Result<MeasurementStarted, String>;
-    /// Measurement View's Edit box.
+    /// Annotation View's Edit box.
     pub(crate) fn set_measurement_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
-    /// What greys Measurement View's Commit.
+    /// What greys Annotation View's Commit.
     /// Bench steps on one measurement item: its own label, and its stated
     /// distance from text such as `4.2 cm`. Each, and the endpoint step and
-    /// the start, is committed with it while Measurement View's Auto-Commit is
+    /// the start, is committed with it while Annotation View's Auto-Commit is
     /// ticked, and says what became of that commit.
     pub(crate) fn set_bench_measurement_label(&mut self, id: ReconId, label: &str, to: &str)
         -> Result<MeasurementStep, String>;
@@ -339,7 +339,7 @@ impl AppState {
                                                  side: EndpointSide, image: u32,
                                                  pixel: [f64; 2], how: EndpointMove)
         -> Result<MeasurementStep, String>;
-    /// Measurement View's Auto-Commit box: a tick commits what the focused
+    /// Annotation View's Auto-Commit box: a tick commits what the focused
     /// item holds uncommitted, and that commit comes back.
     pub(crate) fn set_measurement_auto_commit(&mut self, on: bool)
         -> Option<Result<MeasurementCommitted, String>>;
@@ -792,7 +792,7 @@ and moving an endpoint, on the wire `set_bench_measurement_label`,
 `set_bench_measurement_distance` and `set_bench_measurement_endpoint`) are
 refused with the sentence, ending in *then commit the measurement again.* for
 the commit and *then edit the measurement again.* for the rest. It greys
-Measurement View's *Commit* where it is shown, its header fields, its endpoint
+Annotation View's *Commit* where it is shown, its header fields, its endpoint
 fields and its *Switch image…*, and *Set Endpoint A Here* and *Set Endpoint B
 Here* in Image Detail's menu and the 3D view's point menu. Starting a new
 measurement (*New Measurement from Here* in both menus, and
@@ -844,7 +844,7 @@ view-only again.
 
 ## The focused item
 
-The item Track View or Measurement View edits while its *Edit* box is ticked,
+The item Track View or Annotation View edits while its *Edit* box is ticked,
 and the item a bench panel's gesture or a wire call means when it names none,
 is the **focused item**: `AppState::focused_item`, a `FocusedItem` naming a node
 and an item on that node's bench by its `ItemId`. There is **at most one for
@@ -853,7 +853,7 @@ measurement unfocuses a track, and the reverse. A track, a cluster, a
 measurement and an annotation are focused alike, and an item with no point in the reconstruction
 is focused like any other, since a `FocusedItem` names an item and never a
 point. Track View's *Edit* box is ticked only for a track
-(`focused_track_label`), and Measurement View's only for a measurement
+(`focused_track_label`), and Annotation View's only for a measurement
 (`focused_measurement_label`).
 
 **It is not part of any version.** It is held beside the selection, and
@@ -876,7 +876,7 @@ rename leaves the item focused under its new label.
 is its node. While a track is focused, the selected point is its origin followed
 to the cursor (`AppState::focused_origin`), or no point. A stored measurement
 and a stored annotation share one selection
-([`measurement-view.md`](measurement-view.md) § "The selection"), and a
+([`annotation-view.md`](annotation-view.md) § "The selection"), and a
 focused measurement or annotation keeps it: while a measurement is focused,
 that selection is the item's origin followed to the cursor, a stored
 measurement (`AppState::focused_measurement_origin`), or none; while an
@@ -960,8 +960,8 @@ by `most_recent_item_of` rather than dropped, so an undo of a discard brings it
 back. It is session state, outside every version, and it holds measurement
 items beside tracks. Ticking Track View's *Edit* with no point selected focuses
 its first resolving track ([`track-view.md`](track-view.md) § "Transitions"),
-and ticking Measurement View's with no measurement selected its first resolving
-measurement ([`measurement-view.md`](measurement-view.md) § "The Edit box").
+and ticking Annotation View's with no measurement selected its first resolving
+measurement ([`annotation-view.md`](annotation-view.md) § "The Edit box").
 Track View's recent items strip draws the first eight resolving entries other
 than the focused item, of either kind ([`track-view.md`](track-view.md) § "The
 recent items strip").
@@ -1673,9 +1673,9 @@ A stored measurement goes on the bench as an `EditableMeasurement`
 which holds the row's endpoints, stated distance, unit and label and nothing
 derived from them. `AppState::put_measurement_on_bench` is the one call behind
 every way in: a double-click on a Measurements row, *Edit on Bench* in its
-menu, ticking Measurement View's *Edit* box with the measurement selected, and
+menu, ticking Annotation View's *Edit* box with the measurement selected, and
 the wire's `put_measurement_on_bench`
-([`measurement-view.md`](measurement-view.md)). It selects the measurement,
+([`annotation-view.md`](annotation-view.md)). It selects the measurement,
 then puts it on in one version (`Put distance #2 on the bench`), labelled by its
 kind and row, and focuses it. **Putting a measurement on the bench twice focuses
 the item it already made**, with no version: the test is the item's origin
@@ -1702,7 +1702,7 @@ and writes the no-effect row. It is refused while a background task or a
 camera model proposal holds the node, on a view-only bench, and with core's
 refusals (an empty label, a placed endpoint's image past the image set or its
 pixel outside its image), each in one sentence
-(`measurement_commit_refusal`, which greys Measurement View's *Commit*). An
+(`measurement_commit_refusal`, which greys Annotation View's *Commit*). An
 endpoint not placed and no stated distance are written as absent, not
 refused.
 
@@ -1719,18 +1719,18 @@ the bench with none.
 replaces the item's `Arc` under the same `ItemId` in one version through
 `History::push_bench` (`Set the label of distance #2 to "paw width"`, `Set the
 stated distance of distance #2 to 4.2 cm`), with one `Bench` row, and leaves
-the reconstruction alone while Measurement View's **Auto-Commit** is clear.
+the reconstruction alone while Annotation View's **Auto-Commit** is clear.
 A value the item holds already pushes no version and writes the no-effect
 row. Both are refused while a background task holds the
 node and on a view-only bench, and the label where it is empty or only white
-space ([`measurement-view.md`](measurement-view.md) § "The label and the
+space ([`annotation-view.md`](annotation-view.md) § "The label and the
 stated distance").
 
 **Moving an endpoint** (`AppState::set_bench_measurement_endpoint`) is a bench
 step of the same shape, made by core's `set_measurement_endpoint`: it sets one
 endpoint's image and pixel and nothing else, since the point, texel and
 position it lands on follow from them through the resolver. A row of
-Measurement View's *Switch image…* popup is a switch, labelled by the two
+Annotation View's *Switch image…* popup is a switch, labelled by the two
 images (`Moved endpoint A of distance #2 from IMG_0004.jpg to
 IMG_0011.jpg`); the wire's `set_bench_measurement_endpoint` gives the pixel
 outright and is labelled by it (`Moved endpoint A of distance #2 to
@@ -1740,25 +1740,25 @@ would store the pixel, pushes no version and writes the no-effect row. It is
 refused while a background task holds the node, on a view-only bench, for a
 switch of an endpoint not placed, and for an image past the image set or a
 pixel outside its image, in the commit's sentence
-([`measurement-view.md`](measurement-view.md) § "Switching an endpoint's
+([`annotation-view.md`](annotation-view.md) § "Switching an endpoint's
 image").
 
 **Auto-Commit.** These steps, and starting a measurement below, change the
-reconstruction only on a commit while Measurement View's **Auto-Commit** is
+reconstruction only on a commit while Annotation View's **Auto-Commit** is
 clear. While it is ticked, as it is at launch, each is committed with the item
 in the same version, which states the value and the bench as *Commit*'s does
 (`Set the label of distance #2 to "paw width" and committed distance #2 in
 dino`): one `Edit` row, the node dirty, one undo for both. A commit refused
 while the step is allowed, by a camera model proposal open on the node, leaves
 the step on the bench alone and the panel saying why
-([`measurement-view.md`](measurement-view.md) § "Auto-Commit"). Track items
+([`annotation-view.md`](annotation-view.md) § "Auto-Commit"). Track items
 are committed only by *Commit*.
 
-The same step with the pixel given outright is what Measurement View's endpoint
+The same step with the pixel given outright is what Annotation View's endpoint
 fields, and *Set Endpoint A Here* and *Set Endpoint B Here* in Image Detail's
 menu and the 3D view's point menu, make (`AppState::set_endpoint`,
 `AppState::set_endpoint_at_point`), on the focused item
-([`measurement-view.md`](measurement-view.md) § "Setting an endpoint by
+([`annotation-view.md`](annotation-view.md) § "Setting an endpoint by
 hand").
 
 **Starting a measurement** (`AppState::start_measurement`) puts a new
@@ -1770,14 +1770,14 @@ minted from where it starts, the image stem and the rounded pixel after
 ([`../core/bench/bench.md`](../core/bench/bench.md) § "Labels"). It has no
 origin, so focusing it clears the selected measurement and its commit appends
 a row. *New Measurement from Here* in Image Detail's menu and the 3D view's
-point menu makes it and raises Measurement View beside the panel the gesture
+point menu makes it and raises Annotation View beside the panel the gesture
 was made in, and the wire's `create_bench_measurement` makes it without the
 raise. With Auto-Commit ticked the same version appends the new row (`Put
 distance from IMG_0042@142,198 on the bench and added distance #5 in dino`),
 which the item's origin then names. It is refused while a background task holds the node and on a
 view-only bench, where the item could take no further step and never be
 committed, and for a pixel outside its image, in the commit's sentence
-([`measurement-view.md`](measurement-view.md) § "Creating a measurement").
+([`annotation-view.md`](annotation-view.md) § "Creating a measurement").
 
 **The focused measurement item is drawn as the bench's layer** in the 3D view
 and Image Detail, in the bench's `in` violet and the layers' 2.5-point stroke,
@@ -1785,7 +1785,7 @@ over the stored measurement it came from: a mark at each placed endpoint and a
 line between the two. In Image Detail its marks are handles, and a drag of one
 is the step that sets that endpoint's pixel, one version on release; a
 view-only or busy bench draws them and offers no handle
-([`measurement-view.md`](measurement-view.md) § "Drawing measurements").
+([`annotation-view.md`](annotation-view.md) § "Drawing measurements").
 
 ---
 
@@ -1846,7 +1846,7 @@ no-effect row. It is refused while a background task or a camera model
 proposal holds the node, on a view-only bench, and with core's refusals (an
 edge with fewer than two vertices, an empty label, a vertex's image past the
 image set or its pixel outside its image). **An annotation item is committed
-only by this call**: Measurement View's Auto-Commit is that panel's setting
+only by this call**: Annotation View's Auto-Commit is that panel's setting
 for measurement items and does not apply to it.
 
 **Deleting a stored annotation** (`AppState::delete_annotation`) is a direct
@@ -1898,7 +1898,7 @@ the move without one, and the refusal says to pass it.
 
 *No step commits.* A step leaves the reconstruction alone and the node clean,
 and the item is written only by the commit above, on request, whatever
-Measurement View's Auto-Commit says. Drawing an edge is many steps, and an
+Annotation View's Auto-Commit says. Drawing an edge is many steps, and an
 edge of one vertex cannot be committed at all, so a commit with each step
 would be refused for the first step of every new edge and would push a
 version of the reconstruction for every vertex after it.
@@ -1947,7 +1947,7 @@ does nothing to the bench, as a click on the node's own row selects it, so a
 pass of clicks down the tree pushes no versions. A Ctrl-click on the focused item's
 row unfocuses it, as clearing *Edit* does, and on any other row is a click
 (`AppState::click_bench_item`). A **double-click** focuses the item, selects the node and
-raises the panel that edits it on it, Track View for a track and Measurement
+raises the panel that edits it on it, Track View for a track and Annotation
 View for a measurement, and no panel for an annotation, which none edits
 (`AppState::edit_bench_item_at`), with no version and
 the one `Selection` row a focus writes; on the item that is focused already it
@@ -2110,7 +2110,7 @@ when the focused item was already what the call asked for.
 The measurement tools are in [mcp-server.md](mcp-server.md) § "The bench
 family", and each is the `AppState` call of § "Measurement items" its panel
 gesture makes; `get_measurement_endpoint_views` reads the offers of
-Measurement View's *Switch image…* popup, and passing one of them to
+Annotation View's *Switch image…* popup, and passing one of them to
 `set_bench_measurement_endpoint` is the popup's step.
 
 **The two reads have no panel gesture behind them**, because a panel shows what
@@ -2625,7 +2625,7 @@ refused in the call with no task.
 
 [bench/measurement/tests.rs](../../crates/sfm-explorer/src/bench/measurement/tests.rs),
 headless, over the measurement fixture of
-[measurement-view.md](measurement-view.md) § "Artificial measurements", covers
+[annotation-view.md](annotation-view.md) § "Artificial measurements", covers
 measurement items: a put and a second put of the same row, the selection a
 focused measurement keeps and the one that unfocuses it, each panel's label
 naming its own kind, the origin following a measurement delete and an image
@@ -2642,12 +2642,12 @@ set outright and of an endpoint placed, and the refusals of a switch of an
 endpoint not placed, of a pixel outside its image, while busy and on a
 view-only bench; and starting a measurement: one version labelled by where it
 starts, endpoint A alone, focused, the selected measurement cleared, the node
-clean, the collision suffix, its undo, Measurement View raised and never over
+clean, the collision suffix, its undo, Annotation View raised and never over
 the panel the gesture was made in, the 3D view's start at a point's reference
 pixel and a point with none, the refusals while busy, on a view-only bench and
 of a pixel outside its image, and its commit appending a row with or without
 endpoint B and the stated distance. Those steps run with
-Measurement View's Auto-Commit cleared; with it ticked, the same file covers
+Annotation View's Auto-Commit cleared; with it ticked, the same file covers
 each step and its commit as one version with its undo and redo, the start
 appending its row, a tick committing what the item holds, a commit refused by
 an open camera model proposal, and a deleted row added back by the next step.

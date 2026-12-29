@@ -1,4 +1,4 @@
-# Measurement View
+# Annotation View
 
 A measurement in an `.sfmr` file is a real-world quantity tied to places in the
 photographs. A distance measurement is a length, such as one taken with a tape
@@ -7,7 +7,7 @@ shows these measurements so a person can see whether the reconstruction agrees
 with them. If the reconstruction has a physical unit, the question is how far
 off its distance is. If it has none, the question is what scale the
 measurement would give it. The Scene tree lists a reconstruction's
-measurements, one row each, and the **Measurement View** panel shows one of
+measurements, one row each, and the **Annotation View** panel shows one of
 them: where each endpoint sits in its photograph, which point of the
 reconstruction it lands on and how that was decided, and what the
 reconstruction makes of the length between them. The 3D position of an
@@ -50,7 +50,7 @@ the reconstruction row's menu), [mcp-server.md](mcp-server.md) (the tools), and
 The code is in
 [measurements.rs](../../crates/sfm-explorer/src/measurements.rs) (the
 reference, the readings and their text, and an item's live readings),
-[measurement_view.rs](../../crates/sfm-explorer/src/measurement_view.rs) (the
+[annotation_view.rs](../../crates/sfm-explorer/src/annotation_view.rs) (the
 panel),
 [bench/measurement.rs](../../crates/sfm-explorer/src/bench/measurement.rs)
 (putting a measurement on the bench, the commit and the delete),
@@ -112,7 +112,7 @@ impl AppState {
     /// Auto-Commit makes with it, come back.
     pub(crate) fn start_measurement(&mut self, image: ImageRef, pixel: [f64; 2])
         -> Result<MeasurementStarted, String>;
-    /// Image Detail's New Measurement from Here: the start, then Measurement
+    /// Image Detail's New Measurement from Here: the start, then Annotation
     /// View raised beside `from`; a refusal one failed row.
     pub(crate) fn start_measurement_here(&mut self, image: ImageRef, pixel: [f64; 2],
                                          from: Tab);
@@ -199,7 +199,7 @@ pub(crate) fn texel_under_ray(patch_frame: &OrientedPatch,
                               surfel_scale: f64)
     -> Option<[f64; 2]>;
 
-// on AppState: Measurement View's Auto-Commit, ticked at launch
+// on AppState: Annotation View's Auto-Commit, ticked at launch
 pub(crate) measurement_auto_commit: bool,
 
 // bench/measurement.rs
@@ -485,7 +485,7 @@ The row gestures follow the interaction rules of
   more (§ "The selection").
 - **Double-click** (G2, a stored measurement): put it on the bench and focus
   it, or focus its item where it is on the bench already, which selects it
-  (`AppState::put_measurement_on_bench`, § "The Edit box"); raise Measurement
+  (`AppState::put_measurement_on_bench`, § "The Edit box"); raise Annotation
   View beside the tree through `show_panel_beside` (G9); and frame the
   measurement in the 3D view: the view keeps its orientation and moves so that
   its finite endpoints are inside the middle half of the viewport, the orbit
@@ -506,12 +506,12 @@ The selected measurement's row is drawn selected.
 
 ## Placement
 
-A dock tab, `Tab::MeasurementView`, titled **Measurement View** and named
-`measurement_view` in the layout file and on the wire. Its home is the
-top-right group with Track View, after it: `[TrackView, MeasurementView,
+A dock tab, `Tab::AnnotationView`, titled **Annotation View** and named
+`annotation_view` in the layout file and on the wire. Its home is the
+top-right group with Track View, after it: `[TrackView, AnnotationView,
 IntrinsicsDetail]`, which is also the default layout's leaf, with Track View in
 front. A measurement is read beside the picture, as a track is. The layout
-file's list of panel names includes `measurement_view`; the name is a value a
+file's list of panel names includes `annotation_view`; the name is a value a
 leaf holds, so `LAYOUT_VERSION` does not change and a layout written before the
 panel existed loads with it closed ([panel-layout.md](panel-layout.md)
 § "Validation").
@@ -657,7 +657,7 @@ These hold in both modes, for a stored measurement and for the focused item.
 An endpoint that is not placed has no crop, patch or resolution: its block
 says `Endpoint B is not placed.` and, in the read-only mode, "Tick Edit to put
 the measurement on the bench, where the endpoint can be placed."
-(`measurement_view::PLACE_ON_BENCH`); the edited mode's block is below
+(`annotation_view::PLACE_ON_BENCH`); the edited mode's block is below
 (§ "The edited mode").
 
 ### Endpoint gestures
@@ -690,7 +690,7 @@ double-click enters camera view toward it, as for a stored row.
 
 Track View's **Edit** box, with the same meaning: it is ticked exactly when the
 focused item is a measurement on the selected node's bench
-(`AppState::focused_measurement_label`). Track View and Measurement View each
+(`AppState::focused_measurement_label`). Track View and Annotation View each
 tick their box only for their own kind of item, so with a measurement focused
 Track View's box is clear, and the reverse.
 
@@ -752,7 +752,7 @@ With the box ticked the panel shows the focused item:
   deleting the image an endpoint was in leaves, is a block saying `Endpoint B
   is not placed.` and how to place it, "Right-click a pixel in Image Detail, or
   a point in the 3D view, and choose Set Endpoint B Here."
-  (`measurement_view::place_instruction`), with its *Switch image…* greyed.
+  (`annotation_view::place_instruction`), with its *Switch image…* greyed.
 - **The result block**, from the live readings, as for a stored measurement:
   the reconstructed distance alone where no stated distance is given, and
   `No distance: endpoint B is not placed.` where an endpoint is missing.
@@ -829,7 +829,7 @@ show the texel, or another part of the surface hides it.
 *Switch image…*, and a right-click on the block (G3)
 opens a menu with *Switch Image…*; both open the popup, anchored on the
 button. Both are greyed, with the refusal as their hover text
-(`measurement_view::switch_refusal`), while a step on the item would be
+(`annotation_view::switch_refusal`), while a step on the item would be
 refused (a background task holding the node, or a view-only bench, in
 `AppState::bench_edit_refusal`'s sentence), where the endpoint is not placed
 (*Endpoint B is not placed, so it has no image to switch from.*), and where
@@ -908,7 +908,7 @@ is commits nothing. Each field is wide enough for that text: for eleven
 characters of digits and a decimal point, which hold any such coordinate from
 0.1 up to 100,000 pixels (`117.847664`, `0.123456789`), or for the text it
 holds where that is wider, as a smaller coordinate's leading zeros can make it
-(`measurement_view::pixel_field_width`).
+(`annotation_view::pixel_field_width`).
 
 - **Picking another image** in the drop-down is one step that sets that image
   and the pixel the endpoint holds; picking the image it holds asks for
@@ -1186,8 +1186,8 @@ and before *Set Endpoint A Here* and *Set Endpoint B Here*.
 Either one, in one version (`Put distance from IMG_0042@142,198 on the
 bench`), puts a new measurement item on the node's bench with endpoint A at
 that pixel and nothing else (`AppState::start_measurement`, which calls core's
-`start_measurement`), focuses it, and raises Measurement View beside the panel
-the gesture was made in, through `show_panel_beside` (G9): where Measurement
+`start_measurement`), focuses it, and raises Annotation View beside the panel
+the gesture was made in, through `show_panel_beside` (G9): where Annotation
 View is a tab behind that panel, it stays behind. With Auto-Commit ticked, the
 same version appends the item as a new row, with endpoint B and the stated
 distance absent (`Put distance from IMG_0042@142,198 on the bench and added
@@ -1466,7 +1466,7 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
   items beside tracks. `focus_bench_item`, `unfocus_bench_item`,
   `rename_bench_item` and `discard_bench_item` work on a measurement item as on
   a track.
-- `screenshot` accepts `measurement_view` as a `panel_name`.
+- `screenshot` accepts `annotation_view` as a `panel_name`.
 - `get_viewer_3d_display` and `set_viewer_3d_display` carry the 3D view's
   *Show all measurements* as `show_all_measurements`, and
   `get_image_detail_display` and `set_image_detail_display` carry Image
@@ -1549,7 +1549,7 @@ at-infinity case is covered by the Rust tests.
   every point inside the middle fraction, one on its edge, the orientation
   kept; and nothing moves while a camera is held for Move Camera
   (`camera_lock/tests.rs`).
-- **The panel** (`measurement_view/tests.rs`, whole headless egui frames): the
+- **The panel** (`annotation_view/tests.rs`, whole headless egui frames): the
   empty state and its links; the header, both blocks and the result's numbers;
   the result block's scene-unit, at-infinity and refused cases; a stored
   measurement with no stated distance, whose header says *No stated
@@ -1559,7 +1559,7 @@ at-infinity case is covered by the Rust tests.
   double-click, hover and right-click.
   (`dock/tests.rs`): a double-click's camera view is the one
   `look_through_toward_feature` gives the endpoint's pixel.
-- **The crops** (`measurement_view/tests/crops.rs`): the two endpoints' crops
+- **The crops** (`annotation_view/tests/crops.rs`): the two endpoints' crops
   and hover views, read from photographs on disk with a cache budget and
   with one that keeps nothing, equal the crops the whole pyramid gives; until
   they are drawn each says *loading…*, each photograph is asked for once
@@ -1586,7 +1586,7 @@ at-infinity case is covered by the Rust tests.
   focuses the item, selecting its row and leaving the point selection; a
   second put focuses the same item with no version; a point selection keeps a
   focused measurement and another measurement's unfocuses it; Track View's and
-  Measurement View's labels each name their own kind; the *Edit* box's put,
+  Annotation View's labels each name their own kind; the *Edit* box's put,
   focus, unfocus and refusal; the origin following a measurement delete, its
   undo and redo, and a deleted origin's commit appending; the origin and the
   endpoints following an image delete; a commit replacing the row with the
@@ -1595,7 +1595,7 @@ at-infinity case is covered by the Rust tests.
   taking a measurement, renaming and discarding it, and refusing its commit;
   an item endpoint's click; a Bench row's double-click raising the item's
   panel beside the Scene tree, never over it.
-- **The edited mode** (`measurement_view/tests.rs`): ticking the box asks for
+- **The edited mode** (`annotation_view/tests.rs`): ticking the box asks for
   the put; the toolbar, the header and the live readings, which follow a step
   on the item while the stored row's do not; an unplaced endpoint's block and
   the result's line, *Commit* left enabled for it, the reconstructed distance
@@ -1607,10 +1607,10 @@ at-infinity case is covered by the Rust tests.
   and committing it on Enter while the window lacks the operating system's
   focus. (`dock/tests.rs`): a committed field reaching its step, and a
   refused one writing a failed row.
-- **The layout** (`measurement_view/tests.rs`): at the width the panel has in
+- **The layout** (`annotation_view/tests.rs`): at the width the panel has in
   the default layout of a 1280 x 720 window the blocks are one above the
   other, inside the panel and not overlapping, in both modes, and side by side
-  where the panel is wide. (`measurement_view/tests/layout.rs`): drawn in a
+  where the panel is wide. (`annotation_view/tests/layout.rs`): drawn in a
   scroll area that scrolls both ways, with the tab body's margin, as
   egui_dock draws a tab body, at 200, 272, 428, 500 and 900 points, with long
   image names and a long node label, no widget reaches past the panel's right
@@ -1621,7 +1621,7 @@ at-infinity case is covered by the Rust tests.
   placed, and a new item with endpoint B not placed. The same holds on the
   first frame at each width after frames at 900 points (or 200, for a width
   where the blocks sit side by side), read only and edited.
-- **Switching an endpoint's image** (`measurement_view/tests.rs`): no button
+- **Switching an endpoint's image** (`annotation_view/tests.rs`): no button
   on a stored measurement; the button enabled for an endpoint that resolves
   and greyed with its sentence for one refused, one not placed, and while a
   task holds the node; a right-click selecting nothing and opening the menu,
@@ -1651,7 +1651,7 @@ at-infinity case is covered by the Rust tests.
   moving the endpoint to one, onto the same point, with their refusals;
   `get_point_reference_pixel` by index and by id, the endpoint set there
   resolving to the point, and its two refusals.
-- **Setting an endpoint by hand** (`measurement_view/tests.rs`): a pixel field
+- **Setting an endpoint by hand** (`annotation_view/tests.rs`): a pixel field
   committing on Enter as one step that sets the image and the pixel, and once;
   a field committing when it loses focus; Escape putting it back; moving from
   `x` to `y` committing the `x` once; text that is not a number refused; the
@@ -1676,7 +1676,7 @@ at-infinity case is covered by the Rust tests.
 - **Creating a measurement** (`bench/measurement/tests.rs`): *New Measurement
   from Here* in Image Detail as one version labelled by where it starts,
   endpoint A alone, the item focused with no origin, the selected measurement
-  cleared, the node clean, Measurement View raised, a second at the same
+  cleared, the node clean, Annotation View raised, a second at the same
   rounded pixel taking the collision suffix with a track focused, and its
   undo; the raise never over Image Detail or the 3D view where the panel is a
   tab behind it; the 3D view's start at a point's reference pixel, and a point
@@ -1697,7 +1697,7 @@ at-infinity case is covered by the Rust tests.
   at the click's pixel came back; the point's
   centre taken past the square's edge, in the Dots style and at zero patch
   opacity, and the texel read at the patch size drawn.
-  (`measurement_view/tests.rs`): the new item's unplaced block with its
+  (`annotation_view/tests.rs`): the new item's unplaced block with its
   instructions, the empty header fields, the result's line and *Commit*'s
   refusal following B and the distance; and a pixel field wide enough for
   `117.847664`. (`mcp/tests/measurements.rs`):
@@ -1729,7 +1729,7 @@ at-infinity case is covered by the Rust tests.
   leaving the step on the bench alone, a step that brings the item back to its
   row then pushed alone and naming the row, and the next step committing once
   the proposal is cancelled; and a step adding a deleted row back, then a discard
-  leaving it. (`measurement_view/tests.rs`): the toolbar with the box ticked
+  leaving it. (`annotation_view/tests.rs`): the toolbar with the box ticked
   and no *Commit* while the row holds the item, a click on the box asking to
   clear it, *Commit* back with it cleared, and a refused commit's greyed
   *Commit* and line. (`mcp/tests/measurements.rs`):
@@ -1738,7 +1738,7 @@ at-infinity case is covered by the Rust tests.
   committing what the item holds on a tick, `create_bench_measurement`'s
   appended row, and `commit_refused` under an open proposal.
 - **`ui_basic`**: the panel opens from the Panels menu; a double-click on a
-  Measurements row puts the measurement on the bench and raises Measurement
+  Measurements row puts the measurement on the bench and raises Annotation
   View on the item, with *Auto-Commit* ticked, no *Commit*, and its image
   drop-down and pixel fields, and after its row is deleted *Commit* is offered
   and a click on it adds it back as a new row, on a measured copy of the seoul
@@ -1747,7 +1747,7 @@ at-infinity case is covered by the Rust tests.
   *Set Endpoint B Here* chosen from a right-click on the photograph in Image
   Detail, moving endpoint B of the item and its row to that photograph at the
   pixel clicked; and a measurement made from Image Detail's menu, *New
-  Measurement from Here* adding a third row and raising Measurement View on an
+  Measurement from Here* adding a third row and raising Annotation View on an
   item whose block for B says how to place it, *Set Endpoint B Here* on
   another photograph, and a distance typed into its field and Enter, each
   written into that row.
@@ -1808,7 +1808,7 @@ at-infinity case is covered by the Rust tests.
   no handle on a view-only bench; the indicator pointing to the endpoints
   outside the view and a click centring them at the same zoom.
   (`mcp/tests/display.rs`): each view's `show_all_measurements` over its own
-  tool, recording its own row. (`measurement_view/tests.rs`): the panel and the
+  tool, recording its own row. (`annotation_view/tests.rs`): the panel and the
   drawing reading one cached resolution of the focused item, and a step on it
   one more.
 - **`ui_basic`, drawing**: on the measured copy, endpoint A of the focused item

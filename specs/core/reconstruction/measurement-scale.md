@@ -101,7 +101,7 @@ pub enum DistanceMeasurementScaleError {
 reconstruction. Resolving the endpoints is the expensive part, and SfM Explorer
 already resolves every stored measurement once per version and keeps the
 result on the scene node (`SceneNode::measurement_readings`,
-[gui/measurement-view.md](../../gui/measurement-view.md) § "The readings"),
+[gui/annotation-view.md](../../gui/annotation-view.md) § "The readings"),
 where its Scale to Median Measurement dialog reads them afresh every frame;
 taking `&[ResolvedDistanceMeasurement]` lets a caller holding them reuse them,
 and one that does not makes them with one call to
@@ -115,11 +115,11 @@ paired up short.
 
 **Why it reads no `world_space_unit`.** A scene distance is in the file's own
 coordinates whether or not the file declares a unit, as every reading in
-Measurement View is. A factor `f` with `stated` in the target unit and
+Annotation View is. A factor `f` with `stated` in the target unit and
 `scene_distance` in file coordinates makes `f ×` coordinates come out in the
 target unit, whatever unit they were in before; the unit the file declared
 before is replaced, not composed with. For a file that declares a unit, this
-factor is Measurement View's `implied_scale` (`stated / reconstructed`, both in
+factor is Annotation View's `implied_scale` (`stated / reconstructed`, both in
 the measurement's unit) times the number of target units in one of the file's
 units, and for a file with no unit it is that view's `unit_per_scene_unit`
 converted to the target unit.
@@ -137,7 +137,7 @@ measurement stored with no stated distance to read lengths with, is left out
 for stating none whatever its endpoints read; a not-placed endpoint, which the
 resolver gives as `EndpointRefusal::NotPlaced`, has its own reason rather than
 a refusal's. Among the endpoint reasons `A` comes before `B`, and a refusal
-comes before a point at infinity, as Measurement View reports them, since the
+comes before a point at infinity, as Annotation View reports them, since the
 refusal is the one a person can act on. Only when nothing is usable is the
 call an error, and that error still carries every exclusion.
 

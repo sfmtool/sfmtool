@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The measurement tools: `list_measurements` and `get_measurement`, which
-//! read what the Scene tree's Measurements rows and Measurement View show;
+//! read what the Scene tree's Measurements rows and Annotation View show;
 //! `select_measurement`, which selects a measurement, or one of its
 //! endpoints, as a click on its row or its block does; and the ones that
 //! edit, `put_measurement_on_bench`, `create_bench_measurement`,
@@ -17,7 +17,7 @@
 //! A stored measurement's reading is the node's cached one
 //! ([`crate::measurements::readings`]), so the wire, the tree and the panel
 //! report the same numbers; an item's is its live reading
-//! ([`crate::measurements::item_reading`]), as Measurement View's edited mode
+//! ([`crate::measurements::item_reading`]), as Annotation View's edited mode
 //! reads it.
 
 use serde_json::{json, Value};
@@ -183,7 +183,7 @@ pub(super) fn get_measurement_scale(
 /// the header's comparison line.
 ///
 /// Naming an `item` instead gives a measurement item on the bench with its
-/// live readings, as Measurement View's edited mode shows it
+/// live readings, as Annotation View's edited mode shows it
 /// ([`item_detail`]).
 pub(super) fn get_measurement(
     state: &AppState,
@@ -244,7 +244,7 @@ pub(super) fn get_measurement(
 
 /// `select_measurement`: select a measurement as a click on its Scene tree row
 /// does, or, naming an endpoint, that endpoint as a click on its block in
-/// Measurement View does, including the reveal of its pixel in Image Detail.
+/// Annotation View does, including the reveal of its pixel in Image Detail.
 pub(super) fn select_measurement(
     state: &mut AppState,
     reconstruction_label: Option<&str>,
@@ -414,7 +414,7 @@ pub(super) fn create_bench_measurement(
     Ok(reply)
 }
 
-/// `commit_bench_measurement`: Measurement View's *Commit*
+/// `commit_bench_measurement`: Annotation View's *Commit*
 /// ([`AppState::commit_bench_measurement`]) on the item named, or on the
 /// focused item when none is.
 pub(super) fn commit_bench_measurement(
@@ -488,7 +488,7 @@ fn measurement_target(
     Ok((id, item))
 }
 
-/// `set_bench_measurement_label`: the label field of Measurement View's
+/// `set_bench_measurement_label`: the label field of Annotation View's
 /// edited mode ([`AppState::set_bench_measurement_label`]), on the item
 /// named or the focused one. The reply names the item, carries the
 /// measurement's label as it stands after the call, and says what became of
@@ -515,7 +515,7 @@ pub(super) fn set_bench_measurement_label(
     Ok(reply)
 }
 
-/// `set_bench_measurement_distance`: the stated distance field of Measurement
+/// `set_bench_measurement_distance`: the stated distance field of Annotation
 /// View's edited mode ([`AppState::set_bench_measurement_distance`]), on the
 /// item named or the focused one. The reply names the item, carries the
 /// stated distance and its unit as they stand after the call, and says what
@@ -544,7 +544,7 @@ pub(super) fn set_bench_measurement_distance(
     Ok(reply)
 }
 
-/// `get_measurement_endpoint_views`: the offers of Measurement View's *Switch
+/// `get_measurement_endpoint_views`: the offers of Annotation View's *Switch
 /// image…* popup for endpoint `side` of the item named, or of the focused one
 /// (core's `endpoint_views`), in the popup's order: the chosen candidate's
 /// point first.
@@ -581,7 +581,7 @@ pub(super) fn get_measurement_endpoint_views(
     };
     let refused = |resolution: Option<&Result<EndpointResolution, EndpointRefusal>>| {
         ToolError::new(
-            crate::measurement_view::switch_refusal(None, side, resolution)
+            crate::annotation_view::switch_refusal(None, side, resolution)
                 .unwrap_or_else(|| "The endpoint has no views.".to_string()),
         )
     };
@@ -707,13 +707,13 @@ pub(super) fn set_bench_measurement_endpoint(
     Ok(reply)
 }
 
-/// `get_measurement_auto_commit`: whether Measurement View's Auto-Commit is
+/// `get_measurement_auto_commit`: whether Annotation View's Auto-Commit is
 /// ticked, no arguments.
 pub(super) fn get_measurement_auto_commit(state: &AppState) -> JsonReply {
     Ok(auto_commit(state))
 }
 
-/// `set_measurement_auto_commit`: tick or clear Measurement View's
+/// `set_measurement_auto_commit`: tick or clear Annotation View's
 /// Auto-Commit, through the call the checkbox makes
 /// ([`AppState::set_measurement_auto_commit`]), so it writes the checkbox's
 /// row and a tick commits what the focused item holds uncommitted. The reply

@@ -904,7 +904,7 @@ fn a_chip_draws_the_items_patch_or_an_empty_frame() {
 
 /// With a measurement item focused, Track View's empty state counts the
 /// bench's tracks only and points only at their groups: the measurement is
-/// edited in Measurement View, so it is neither counted nor offered here, and
+/// edited in Annotation View, so it is neither counted nor offered here, and
 /// the greyed box names no group a measurement item is in.
 #[test]
 fn a_focused_measurement_is_neither_counted_nor_offered() {

@@ -2869,7 +2869,7 @@ fn list_in_track_table_brings_the_track_table_to_the_front() {
     );
 }
 
-// --- Measurement View ---
+// --- Annotation View ---
 
 /// A copy of the seoul bull ground truth with two artificial distance
 /// measurements, in a temporary directory that is removed when the guard is
@@ -2943,34 +2943,34 @@ fn wait_for_measurements(viewer: &McpViewer, count: u64) -> String {
     }
 }
 
-/// Measurement View opens from the Panels menu, in the stock layout's place
+/// Annotation View opens from the Panels menu, in the stock layout's place
 /// for it, showing its empty state with the reconstruction's measurements
 /// listed.
 #[test]
-fn measurement_view_opens_from_the_panels_menu() {
+fn annotation_view_opens_from_the_panels_menu() {
     let (_dir, path) = measured_copy();
     let viewer = McpViewer::launched(ui_test_lock(), None, &["--no-default-layout", &path]);
     wait_for_measurements(&viewer, 2);
-    viewer.ok("hide_panel", json!({ "panel_name": "measurement_view" }));
+    viewer.ok("hide_panel", json!({ "panel_name": "annotation_view" }));
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"]["open"], false,
+        layout["panels"]["annotation_view"]["open"], false,
         "{layout}"
     );
 
     let menu = viewer.open_menu("Panels");
-    let item = menu_item(&menu, "Measurement View")
-        .unwrap_or_else(|| panic!("no Measurement View in {menu}"));
+    let item = menu_item(&menu, "Annotation View")
+        .unwrap_or_else(|| panic!("no Annotation View in {menu}"));
     viewer.click(json!({ "widget": item["widget"] }));
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"],
+        layout["panels"]["annotation_view"],
         json!({ "open": true, "active": true }),
         "{layout}"
     );
     viewer.wait_for(
-        json!({ "panel_name": "measurement_view" }),
-        "Measurement View never drew its empty state",
+        json!({ "panel_name": "annotation_view" }),
+        "Annotation View never drew its empty state",
         |listing| {
             (find_widget(listing, "label", "No measurement selected").is_some()
                 && entries(listing).iter().any(|widget| {
@@ -2984,7 +2984,7 @@ fn measurement_view_opens_from_the_panels_menu() {
 }
 
 /// A double-click on a Measurements row in the Scene tree puts the
-/// measurement on the bench, selects it and raises Measurement View on the
+/// measurement on the bench, selects it and raises Annotation View on the
 /// item, which draws its toolbar, with *Auto-Commit* ticked and no *Commit*
 /// while the row holds the item, its header and its two endpoint blocks. Its
 /// stored row is then deleted, *Commit* is offered, and a click on it adds the
@@ -2996,8 +2996,8 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     let label = wait_for_measurements(&viewer, 2);
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"]["active"], false,
-        "Measurement View starts behind Track View: {layout}"
+        layout["panels"]["annotation_view"]["active"], false,
+        "Annotation View starts behind Track View: {layout}"
     );
     let row = viewer.wait_for(
         json!({ "panel_name": "scene" }),
@@ -3027,7 +3027,7 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     );
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"],
+        layout["panels"]["annotation_view"],
         json!({ "open": true, "active": true }),
         "{layout}"
     );
@@ -3035,8 +3035,8 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     assert_eq!(bench["focused_item"], "distance #0", "{bench}");
     assert_eq!(bench["items"][0]["kind"], "measurement", "{bench}");
     viewer.wait_for(
-        json!({ "panel_name": "measurement_view" }),
-        "Measurement View never drew the item",
+        json!({ "panel_name": "annotation_view" }),
+        "Annotation View never drew the item",
         |listing| {
             (find_widget(listing, "label", "distance #0").is_some()
                 && find_widget(listing, "text_input", "measurement label")
@@ -3057,8 +3057,8 @@ fn a_double_click_puts_a_measurement_on_the_bench_and_commit_writes_it() {
     );
     wait_for_measurements(&viewer, 1);
     let commit = viewer.wait_for(
-        json!({ "panel_name": "measurement_view" }),
-        "Measurement View never offered Commit for an item with no row",
+        json!({ "panel_name": "annotation_view" }),
+        "Annotation View never offered Commit for an item with no row",
         |listing| {
             find_widget(
                 listing,
@@ -3243,8 +3243,8 @@ fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
     );
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"]["active"], false,
-        "Measurement View starts behind Track View: {layout}"
+        layout["panels"]["annotation_view"]["active"], false,
+        "Annotation View starts behind Track View: {layout}"
     );
 
     viewer.click(json!({ "widget": row["widget"], "count": 2 }));
@@ -3279,7 +3279,7 @@ fn a_double_click_puts_an_edge_on_the_bench_and_its_menu_deletes_it() {
     // No panel edits an annotation item, so none was raised.
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"]["active"], false,
+        layout["panels"]["annotation_view"]["active"], false,
         "{layout}"
     );
     let log = viewer.ok("get_action_log", json!({}));
@@ -3348,7 +3348,7 @@ fn listed_image_name(viewer: &McpViewer, label: &str, index: u64) -> String {
         .to_string()
 }
 
-/// In Measurement View's edited mode, *Switch image…* on endpoint A opens
+/// In Annotation View's edited mode, *Switch image…* on endpoint A opens
 /// the popup of other photographs that show its place; a click on one of its
 /// rows moves the endpoint there and, with *Auto-Commit* ticked, writes the
 /// moved endpoint into the stored row in the same version.
@@ -3361,7 +3361,7 @@ fn an_endpoint_switched_through_the_popup_is_committed() {
         "put_measurement_on_bench",
         json!({ "reconstruction_label": label, "measurement_index": 0 }),
     );
-    viewer.ok("show_panel", json!({ "panel_name": "measurement_view" }));
+    viewer.ok("show_panel", json!({ "panel_name": "annotation_view" }));
     let before = viewer.ok(
         "get_measurement",
         json!({ "reconstruction_label": label, "item": "distance #0" }),
@@ -3371,8 +3371,8 @@ fn an_endpoint_switched_through_the_popup_is_committed() {
         .expect("endpoint A's image")
         .to_string();
     let switch = viewer.wait_for(
-        json!({ "panel_name": "measurement_view" }),
-        "Measurement View never drew an enabled Switch image… for endpoint A",
+        json!({ "panel_name": "annotation_view" }),
+        "Annotation View never drew an enabled Switch image… for endpoint A",
         |listing| {
             find_widget(listing, "button", "Switch image\u{2026}")
                 .filter(|button| button["enabled"] == true)
@@ -3516,7 +3516,7 @@ fn an_endpoint_is_set_from_image_detail_s_menu() {
     );
 }
 
-/// Which way [`wait_for_in_measurement_view`] scrolls Measurement View.
+/// Which way [`wait_for_in_annotation_view`] scrolls Annotation View.
 #[derive(Clone, Copy)]
 enum Toward {
     /// Toward the top: the toolbar, the header and endpoint A.
@@ -3525,7 +3525,7 @@ enum Toward {
     End,
 }
 
-/// Poll Measurement View's widgets until `found` returns something, and
+/// Poll Annotation View's widgets until `found` returns something, and
 /// return that, scrolling its content `toward` one end between polls.
 ///
 /// A listing holds only what is drawn in the visible part of the panel, and
@@ -3536,13 +3536,13 @@ enum Toward {
 /// points) up or down, and every part of the content's height is drawn on the
 /// way. A scroll past an end stops there, and the polling goes on until
 /// [`CONTENT_TIMEOUT`].
-fn wait_for_in_measurement_view<T>(
+fn wait_for_in_annotation_view<T>(
     viewer: &McpViewer,
     what: &str,
     toward: Toward,
     mut found: impl FnMut(&Value) -> Option<T>,
 ) -> T {
-    let panel = json!({ "panel_name": "measurement_view" });
+    let panel = json!({ "panel_name": "annotation_view" });
     let lines = match toward {
         Toward::Start => [0.0, 2.0],
         Toward::End => [0.0, -2.0],
@@ -3562,7 +3562,7 @@ fn wait_for_in_measurement_view<T>(
             viewer.ok(
                 "scroll",
                 json!({
-                    "panel_name": "measurement_view",
+                    "panel_name": "annotation_view",
                     "at_px": [n(0) / 2, n(1) / 2],
                     "delta_lines": lines,
                 }),
@@ -3627,7 +3627,7 @@ fn choose_in_image_detail(
 
 /// A measurement made from Image Detail's menu: *New Measurement from Here*
 /// puts a measurement item with endpoint A on the bench, adds it as a new
-/// row, as *Auto-Commit* is ticked, and raises Measurement View on it, whose
+/// row, as *Auto-Commit* is ticked, and raises Annotation View on it, whose
 /// block for B says how to place it; *Set Endpoint B Here* on another
 /// photograph places B; and a distance typed into the header's field is set,
 /// each written into the new row.
@@ -3638,8 +3638,8 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
     let label = wait_for_measurements(&viewer, 2);
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"]["active"], false,
-        "Measurement View starts behind Track View: {layout}"
+        layout["panels"]["annotation_view"]["active"], false,
+        "Annotation View starts behind Track View: {layout}"
     );
 
     let a_at = [135.0, 240.0];
@@ -3658,7 +3658,7 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
     );
     let layout = viewer.ok("get_window_layout", json!({}));
     assert_eq!(
-        layout["panels"]["measurement_view"],
+        layout["panels"]["annotation_view"],
         json!({ "open": true, "active": true }),
         "{layout}"
     );
@@ -3674,9 +3674,9 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
         "{history}"
     );
     wait_for_measurements(&viewer, 3);
-    wait_for_in_measurement_view(
+    wait_for_in_annotation_view(
         &viewer,
-        "Measurement View never drew the new item's unplaced endpoint B",
+        "Annotation View never drew the new item's unplaced endpoint B",
         Toward::End,
         |listing| {
             find_widget(
@@ -3714,9 +3714,9 @@ fn a_measurement_is_made_from_image_detail_s_menu_and_auto_committed() {
         "{history}"
     );
 
-    let field = wait_for_in_measurement_view(
+    let field = wait_for_in_annotation_view(
         &viewer,
-        "Measurement View never drew the stated distance field",
+        "Annotation View never drew the stated distance field",
         Toward::Start,
         |listing| find_widget(listing, "text_input", "measurement stated distance").cloned(),
     );

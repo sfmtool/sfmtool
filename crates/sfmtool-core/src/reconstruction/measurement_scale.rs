@@ -360,7 +360,7 @@ pub fn distance_measurement_scale(
 ///
 /// What the row lacks is reported before what its reading gives: no stated
 /// distance first, then an endpoint not placed, then an endpoint refused,
-/// then an endpoint at infinity, `A` before `B` each time, as Measurement View
+/// then an endpoint at infinity, `A` before `B` each time, as Annotation View
 /// reports them. A ruler that states no distance is left out for that,
 /// whatever its endpoints read.
 fn usable(

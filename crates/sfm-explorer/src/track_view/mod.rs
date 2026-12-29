@@ -263,7 +263,7 @@ pub(crate) fn nothing_to_edit() -> String {
 
 /// The Scene tree's groups that hold the bench's tracks, by their row text. A
 /// measurement item is in the third, Bench Measurements, and is edited in
-/// Measurement View.
+/// Annotation View.
 const BENCH_TRACK_GROUPS: &str = "Bench Points and Bench Clusters groups";
 
 /// The box's hover text with no point selected, naming the item a tick
@@ -278,7 +278,7 @@ pub(crate) fn again_hint(label: &str) -> String {
 /// otherwise the way to start a track from a pixel.
 ///
 /// `tracks` counts the track items only: a measurement item is edited in
-/// Measurement View, not here, so it is neither counted nor pointed at.
+/// Annotation View, not here, so it is neither counted nor pointed at.
 fn bench_note(tracks: usize, recent: Option<&str>) -> String {
     if let Some(label) = recent {
         return format!(

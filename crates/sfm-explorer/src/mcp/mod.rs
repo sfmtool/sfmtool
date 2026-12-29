@@ -202,7 +202,7 @@ pub(crate) enum Command {
         reconstruction_label: Option<String>,
         unit: Option<sfmtool_core::LengthUnit>,
     },
-    /// The offers of Measurement View's *Switch image…* popup for one
+    /// The offers of Annotation View's *Switch image…* popup for one
     /// endpoint of a measurement item. `None` is the focused item.
     GetMeasurementEndpointViews {
         reconstruction_label: String,
@@ -533,9 +533,9 @@ pub(crate) enum Command {
         camera_image: CameraImageSel,
         pixel: [f64; 2],
     },
-    /// Whether Measurement View's Auto-Commit is ticked.
+    /// Whether Annotation View's Auto-Commit is ticked.
     GetMeasurementAutoCommit,
-    /// Tick or clear Measurement View's Auto-Commit, through the call the
+    /// Tick or clear Annotation View's Auto-Commit, through the call the
     /// checkbox makes, so a tick commits what the focused item holds
     /// uncommitted.
     SetMeasurementAutoCommit {

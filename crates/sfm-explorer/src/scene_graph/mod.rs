@@ -351,7 +351,7 @@ pub(crate) struct SceneGraphResponse {
     /// else.
     pub(crate) select_measurement: Option<MeasurementRef>,
     /// A Measurements row was double-clicked, or *Edit on Bench* chosen in its
-    /// menu: put the measurement on the bench and focus it, raise Measurement
+    /// menu: put the measurement on the bench and focus it, raise Annotation
     /// View and frame the measurement in the 3D view
     /// (`app::apply_measurement_open`). The raise is a layout operation, so
     /// the panel also keeps the request for
@@ -441,7 +441,7 @@ impl SceneGraphPanel {
     /// any.
     ///
     /// Drained by `app.rs` once the dock is back in the state, for the reason
-    /// [`Self::take_bench_edit`] is: the gesture raises Measurement View.
+    /// [`Self::take_bench_edit`] is: the gesture raises Annotation View.
     pub(crate) fn take_measurement_open(&mut self) -> Option<MeasurementRef> {
         self.measurement_open.take()
     }
@@ -1358,7 +1358,7 @@ fn bench_row_text(node: &SceneNode, entry: &BenchEntry) -> (String, String) {
 /// A click on a row selects the node it is under and does nothing to the
 /// bench, the way a click on the node's own row selects it; a double-click
 /// focuses the item and raises the panel that edits it on it, Track View for a
-/// track and Measurement View for a measurement (no panel edits an annotation,
+/// track and Annotation View for a measurement (no panel edits an annotation,
 /// so its double-click focuses it and raises nothing), and a secondary click offers
 /// *Discard*. A secondary click on the group's own header offers *Clear the
 /// Bench*, which takes off every item of every group, since they are one

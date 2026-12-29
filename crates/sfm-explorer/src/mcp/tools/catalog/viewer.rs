@@ -179,7 +179,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           views do not move, and the selected endpoint is cleared. A selected \
                           annotation is deselected, since at most one stored measurement or \
                           annotation is selected at a time. Naming an \
-                          endpoint does what a click on its block in Measurement View does: \
+                          endpoint does what a click on its block in Annotation View does: \
                           it selects the measurement, then the endpoint's camera image, and \
                           Image Detail pans (never zooms) to show the endpoint's pixel when \
                           its view does not; the selected point is left alone.",

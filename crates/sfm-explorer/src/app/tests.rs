@@ -803,20 +803,20 @@ fn a_double_click_on_a_cluster_row_leaves_the_view_alone() {
 }
 
 /// A Scene tree double-click on a Measurements row selects the measurement,
-/// raises Measurement View, and frames the measurement's finite endpoints
+/// raises Annotation View, and frames the measurement's finite endpoints
 /// keeping the view's orientation, both projecting inside the view; a
 /// measurement with no finite endpoint leaves the view where it is.
 #[test]
 fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
     use crate::measurements::MeasurementRef;
     let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
-    state.hide_panel(crate::dock::Tab::MeasurementView);
+    state.hide_panel(crate::dock::Tab::AnnotationView);
     let mut viewer = crate::viewer_3d::Viewer3D::new();
     let orientation = viewer.camera.camera.orientation;
     let measurement = MeasurementRef::distance(id, 0);
     super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
     assert_eq!(state.selected_measurement(), Some(measurement));
-    assert!(state.is_panel_open(crate::dock::Tab::MeasurementView));
+    assert!(state.is_panel_open(crate::dock::Tab::AnnotationView));
     let (position, end_orientation, _, camera_view) =
         viewer.transition_end().expect("the view moves");
     assert!(

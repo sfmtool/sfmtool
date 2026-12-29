@@ -1276,7 +1276,7 @@ reconstruction's photographs goes through it except the ones under
   cache ([camera-views.md](../../gui/camera-views.md) § "Photograph
   background").
 - **Track View's pictures**, its patch tiles, crops and their hover views,
-  **the Track Table's crops** and their hover views, and **Measurement
+  **the Track Table's crops** and their hover views, and **Annotation
   View's endpoint crops** and their hover views, never read or decode on the
   GUI thread either, at any budget, and no panel reads a whole pyramid. Each is
   rendered through `read_peeked` in the same file, which calls
@@ -1298,9 +1298,9 @@ reconstruction's photographs goes through it except the ones under
   scroll its crops read through `read_peeked_without_asking`, which runs the
   same render on what the cache and the kept answers already hold and starts
   no read ([track-table.md](../../gui/track-table.md) § "Requests wait for
-  the scroll to stop"). Measurement View cuts an endpoint's crop and its
+  the scroll to stop"). Annotation View cuts an endpoint's crop and its
   hover view in one render, so the tiles both need are asked for together
-  ([measurement-view.md](../../gui/measurement-view.md)).
+  ([annotation-view.md](../../gui/annotation-view.md)).
 - **An out-of-core photograph whose mipmap is not current** is `Building`
   to `layout`, and `display_layout` answers it so to every one of these
   panels, which ask for none of its tiles meanwhile. Each frame that asks
@@ -1319,7 +1319,7 @@ reconstruction's photographs goes through it except the ones under
   the previous image's photograph on its own mesh until it lands, as while
   a level loads; and a render through `read_peeked` or
   `read_peeked_without_asking` is `PeekedRead::Building`, whose picture
-  (Track View's tiles and crops, the Track Table's crops, Measurement
+  (Track View's tiles and crops, the Track Table's crops, Annotation
   View's endpoint crops) draws a spinner with *Building mipmap…* in its
   cell, painted by `patch_pictures::paint_building_mipmap`, the label under
   the spinner where the cell has room for it and on the cell's hover. Only
@@ -1542,7 +1542,7 @@ budget and with a budget of 0.
   [image_detail/photograph_tiles/tests.rs](../../../crates/sfm-explorer/src/image_detail/photograph_tiles/tests.rs),
   [scene_renderer/upload/tests.rs](../../../crates/sfm-explorer/src/scene_renderer/upload/tests.rs),
   [track_table_panel/tests/crop.rs](../../../crates/sfm-explorer/src/track_table_panel/tests/crop.rs),
-  [measurement_view/tests/crops.rs](../../../crates/sfm-explorer/src/measurement_view/tests/crops.rs)
+  [annotation_view/tests/crops.rs](../../../crates/sfm-explorer/src/annotation_view/tests/crops.rs)
   and [track_view/body/tests/region_reads.rs](../../../crates/sfm-explorer/src/track_view/body/tests/region_reads.rs)
   (each panel draws what has landed, decodes nothing as it draws, and shows
   *Building mipmap…*, the published coarsest level or a workspace file error

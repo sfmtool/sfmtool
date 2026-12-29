@@ -871,7 +871,7 @@ starts (`distance from IMG_0042@142,198`). Endpoint B, the label and the
 stated distance are later steps on that item
 ([gui/bench.md](../gui/bench.md) § "Measurement items").
 
-- With Measurement View's Auto-Commit clear, the measurement is only a bench
+- With Annotation View's Auto-Commit clear, the measurement is only a bench
   item until its commit. Every step before the commit names the item by its
   label, and the commit of an item with no origin appends a row. No step
   refers to a stored row, so no measurement reference is needed.
@@ -909,7 +909,7 @@ keeps its own account of which row each bench item came from.
   minted to differ from every stored and bench measurement's
   (`default_measurement_label`), but `set_measurement_label` accepts any text
   that is not empty, and
-  [gui/measurement-view.md](../gui/measurement-view.md) § "Auto-Commit" says
+  [gui/annotation-view.md](../gui/annotation-view.md) § "Auto-Commit" says
   of *Duplicate* that "the copy has no origin, so its commit would store the
   same measurement twice". The bench's rule that item labels are unique on a
   bench is about the bench label, not the stored one. So such rows can exist,

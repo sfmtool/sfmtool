@@ -835,7 +835,7 @@ pub(crate) enum PointGesture {
     ),
     /// `New Measurement from Here` was chosen: start a measurement item with
     /// endpoint A at the pixel that shows this spot on the point, and show
-    /// Measurement View.
+    /// Annotation View.
     NewMeasurementHere(crate::measurements::PointSpot),
     /// `Save Patch...` was chosen: ask for a path and write the point as a
     /// patch file ([`crate::save_patch`]).
@@ -924,7 +924,7 @@ impl AppState {
     /// rules).
     ///
     /// `from` is the panel the gesture was made in. *Edit on Bench* shows
-    /// Track View, and *New Measurement from Here* Measurement View, beside it
+    /// Track View, and *New Measurement from Here* Annotation View, beside it
     /// rather than over it
     /// ([`AppState::show_panel_beside`]): a double-click on a feature in Image
     /// Detail that brought a Track View tab sharing its node to the front
@@ -957,7 +957,7 @@ impl AppState {
             // focused, and one on another node has unfocused it, so the step
             // then refuses, since no measurement is being edited.
             PointGesture::SetEndpointHere(spot, side) => self.set_endpoint_at_point(spot, side),
-            // Measurement View beside the panel, as Edit on Bench raises
+            // Annotation View beside the panel, as Edit on Bench raises
             // Track View.
             PointGesture::NewMeasurementHere(spot) => self.start_measurement_at_point(spot, from),
             // The dialog is the app's to put up, once the dock has laid out

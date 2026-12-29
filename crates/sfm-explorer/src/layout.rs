@@ -184,7 +184,7 @@ const GROUPS: [&[Tab]; 4] = [
     &[Tab::Viewer3D, Tab::ImageDetail, Tab::TrackTable],
     &[
         Tab::TrackView,
-        Tab::MeasurementView,
+        Tab::AnnotationView,
         Tab::IntrinsicsDetail,
         Tab::ColourModel,
     ],
@@ -193,7 +193,7 @@ const GROUPS: [&[Tab]; 4] = [
 
 impl Tab {
     /// Every panel, in the Panels menu's order: the default layout's order for
-    /// the first ten, Measurement View after Track View, then the Track Table
+    /// the first ten, Annotation View after Track View, then the Track Table
     /// and the Colour Model, the eleventh panel and the twelfth.
     pub(crate) const ALL: [Tab; 12] = [
         Tab::SceneGraph,
@@ -202,7 +202,7 @@ impl Tab {
         Tab::ImageBrowser,
         Tab::ImageDetail,
         Tab::TrackView,
-        Tab::MeasurementView,
+        Tab::AnnotationView,
         Tab::IntrinsicsDetail,
         Tab::ActionLog,
         Tab::EditHistory,
@@ -223,7 +223,7 @@ impl Tab {
             Tab::ImageBrowser => "image_browser",
             Tab::ImageDetail => "image_detail",
             Tab::TrackView => "track_view",
-            Tab::MeasurementView => "measurement_view",
+            Tab::AnnotationView => "annotation_view",
             Tab::IntrinsicsDetail => "camera_intrinsics",
             Tab::ActionLog => "action_log",
             Tab::EditHistory => "edit_history",
@@ -266,7 +266,7 @@ impl Tab {
             },
             Tab::ImageDetail
             | Tab::TrackView
-            | Tab::MeasurementView
+            | Tab::AnnotationView
             | Tab::IntrinsicsDetail
             | Tab::ColourModel => Home::Edge {
                 edge: Split::Right,
@@ -315,7 +315,7 @@ impl Default for Layout {
     /// node opens on the Image Browser with the Action Log and the Edit History
     /// behind it, the middle node on the 3D Viewer with Image Detail and the
     /// Track Table behind it, and the right-hand node on Track View with
-    /// Measurement View, Camera Intrinsics and the Colour Model behind it.
+    /// Annotation View, Camera Intrinsics and the Colour Model behind it.
     ///
     /// The viewport and Image Detail share a node because they are the two
     /// large pictures of the same selection and each wants the width: flipping
@@ -350,7 +350,7 @@ impl Default for Layout {
                         ])),
                         second: Box::new(LayoutNode::leaf(&[
                             Tab::TrackView,
-                            Tab::MeasurementView,
+                            Tab::AnnotationView,
                             Tab::IntrinsicsDetail,
                             Tab::ColourModel,
                         ])),
