@@ -442,8 +442,9 @@ fn a_vertex_of_an_image_the_reconstruction_lacks_takes_no_gesture() {
 }
 
 /// An open *Rename* field belongs to the item it was opened on: it stays
-/// while that item is focused, and is closed once another is, a measurement
-/// or an edge, on this bench or on another node's with the same label.
+/// while that item is focused under the same name, and is closed once another
+/// is focused, a measurement or an edge, on this bench or on another node's
+/// with the same label.
 #[test]
 fn a_rename_field_closes_when_another_item_is_focused() {
     let (mut state, id) = measured_and_edged_state();
@@ -451,9 +452,11 @@ fn a_rename_field_closes_when_another_item_is_focused() {
         std::path::Path::new("other.sfmr"),
         crate::annotations::fixture::editable_edged_reconstruction(),
     ));
-    state
-        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
-        .unwrap();
+    for index in [0, 1] {
+        state
+            .put_measurement_on_bench(MeasurementRef::distance(id, index))
+            .unwrap();
+    }
     for annotation in [edge(id, 0), edge(id, 1), edge(other, 0)] {
         state.put_annotation_on_bench(annotation).unwrap();
     }
@@ -464,6 +467,7 @@ fn a_rename_field_closes_when_another_item_is_focused() {
             .sum::<usize>()
     };
     for ((from_node, from), (to_node, to)) in [
+        ((id, "distance #0"), (id, "distance #1")),
         ((id, "distance #0"), (id, "edge #0")),
         ((id, "edge #0"), (id, "distance #0")),
         ((id, "edge #0"), (id, "edge #1")),
@@ -483,6 +487,26 @@ fn a_rename_field_closes_when_another_item_is_focused() {
         driver.frame(&state, Vec::new());
         assert_eq!(open(&driver), 0, "{from} kept its field over {to}");
     }
+
+    // A step on the item and its commit leave the field open; a new name for
+    // the item, given elsewhere, closes it.
+    state.focus_bench_item(other, "edge #0").unwrap();
+    let mut driver = Driver::new(&state, SIZE);
+    driver.press_button(&state, "Rename");
+    let step = AnnotationStep::SetLabel("lintel".into());
+    state
+        .step_bench_annotation(other, "edge #0", &step)
+        .unwrap();
+    driver.frame(&state, Vec::new());
+    assert!(driver.paints("Label: lintel"));
+    assert_eq!(open(&driver), 1, "a step closed the field");
+    let committed = state.commit_bench_annotation(other, "edge #0").unwrap();
+    assert!(committed.changed);
+    driver.frame(&state, Vec::new());
+    assert_eq!(open(&driver), 1, "the commit closed the field");
+    state.rename_bench_item(other, "edge #0", "eave").unwrap();
+    driver.frame(&state, Vec::new());
+    assert_eq!(open(&driver), 0, "the field outlived the item's name");
 }
 
 /// A vertex row's text is shortened to the row where the panel is narrow, and

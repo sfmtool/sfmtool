@@ -160,14 +160,14 @@ fn each_panel_s_label_is_its_own_kind_s() {
     assert_eq!(state.focused_track_label(id), None);
     assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
     // A tick of Track View's box with no point selected goes back to the
-    // track, and Annotation View's with no measurement selected to the
-    // measurement.
+    // track, and Annotation View's with no measurement or annotation selected
+    // to the measurement.
     assert_eq!(
         state.most_recent_item_of(ItemKind::Track),
         Some((id, track))
     );
     assert_eq!(
-        state.most_recent_item_of(ItemKind::Measurement),
+        state.most_recent_measurement_or_annotation_item(),
         Some((id, "distance #0".to_string()))
     );
 }

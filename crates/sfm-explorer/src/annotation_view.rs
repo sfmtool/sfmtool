@@ -458,8 +458,10 @@ pub(crate) struct AnnotationView {
     /// The focused item's live readings, as the node's cache gave them on the
     /// last frame ([`SceneNode::item_reading`]).
     reading: Option<Arc<ItemReading>>,
-    /// A rename in progress: the node and the item, and the text typed so
-    /// far. It ends when that item is not the one the panel shows for editing.
+    /// A rename in progress: the node, the item's label when it was opened,
+    /// and the text typed so far. It ends when no item with that label is the
+    /// one the panel shows for editing: another item or none is focused, or
+    /// the item was renamed elsewhere, as over MCP.
     renaming: Option<((ReconId, String), String)>,
     /// Each header field's typing in progress, indexed by
     /// [`HeaderField::index`]. One per field, so moving the focus straight from

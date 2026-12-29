@@ -738,8 +738,9 @@ and rows, read from the item, under:
   *Rename* are greyed only while a background task holds the node. An edge is
   committed on request alone, so the toolbar has no Auto-Commit box, and
   *Commit* is always shown. An open *Rename* field, an edge's or a
-  measurement's, belongs to the item it was opened on and closes when that item
-  is no longer the focused one.
+  measurement's, belongs to the item it was opened on: it closes when that item
+  is no longer the focused one, or is renamed elsewhere, as over MCP, and a step
+  on the item or its commit leaves it open.
 - **The header**: the item's label on the bench and its node; `From Edge #2:
   Commit replaces it`, or `From no stored row: Commit adds it as a new row`
   where its origin resolves to none; and the edge's own label.
@@ -1654,9 +1655,9 @@ at-infinity case is covered by the Rust tests.
   their steps, and `bench/annotation/tests.rs` the box's steps and *Commit*'s
   refusals.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
-  opens the panel, and frames the finite endpoints without turning, both inside
-  the middle half; one finite endpoint keeps the orbit distance; a row past
-  the rows moves nothing. The framing itself (`viewer_3d/framing/tests.rs`):
+  opens the panel, never over the Scene tree, and frames the finite endpoints
+  without turning, both inside the middle half; one finite endpoint keeps the
+  orbit distance; a row past the rows moves nothing. The framing itself (`viewer_3d/framing/tests.rs`):
   every point inside the middle fraction, one on its edge, the orientation
   kept; and nothing moves while a camera is held for Move Camera
   (`camera_lock/tests.rs`).

@@ -97,7 +97,7 @@ fn settled(state: &AppState) -> (AnnotationView, egui::Context) {
     (panel, ctx)
 }
 
-/// With no measurement selected the panel says so and lists the
+/// With no measurement or annotation selected the panel says so and lists the
 /// reconstruction's measurements as the Scene tree does, and a click on one
 /// selects it.
 #[test]

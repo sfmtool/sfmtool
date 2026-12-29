@@ -4187,8 +4187,11 @@ position in its row, and the framing of an edge on a double-click.
     panel's only way to write the item. A commit of an item its row already
     holds writes the no-effect row, as a measurement's does with Auto-Commit
     clear. *Rename* renames the item on the bench, as a measurement item's
-    does, and leaves the edge's own label. No Auto-Commit box is drawn, since
-    the setting does not govern an annotation item before P4.
+    does, and leaves the edge's own label. An open *Rename* field closes when
+    another item is focused. This holds for a measurement item too, whose field
+    came back before this step when the focus went to another measurement item
+    and returned. No Auto-Commit box is drawn, since the setting does not
+    govern an annotation item before P4.
   - *The edge's own label.* In the header of both states, read-only. § 9
     gives an item's label a field, which is P4's.
   - *The empty state.* Its line covers both kinds, `No measurement or

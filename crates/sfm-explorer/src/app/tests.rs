@@ -853,6 +853,23 @@ fn opening_a_measurement_raises_its_panel_and_frames_its_finite_endpoints() {
     );
 }
 
+/// A double-click on a Measurements row raises Annotation View beside the
+/// Scene tree, never over it (G2, G9): docked behind the tree, the panel stays
+/// there while the measurement goes on the bench.
+#[test]
+fn opening_a_measurement_never_covers_the_scene_tree() {
+    use crate::dock::Tab;
+    let (mut state, id) = crate::measurements::fixture::measured_state(Some("m"));
+    crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
+    assert_eq!(state.focused_item(), None);
+    let mut viewer = crate::viewer_3d::Viewer3D::new();
+    let measurement = crate::measurements::MeasurementRef::distance(id, 0);
+    super::apply_measurement_open(&mut state, &mut viewer, measurement, 0.0);
+    assert_eq!(state.focused_measurement_label(id), Some("distance #0"));
+    assert!(state.panel_is_in_front(Tab::SceneGraph));
+    assert!(!state.panel_is_in_front(Tab::AnnotationView));
+}
+
 /// A Scene tree double-click on an Annotations row puts the edge on the bench,
 /// focuses it, selects it and raises Annotation View; a put refused while a
 /// task holds the node is one failed row and raises nothing.
