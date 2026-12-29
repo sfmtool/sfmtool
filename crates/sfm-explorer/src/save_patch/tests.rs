@@ -181,7 +181,11 @@ fn a_refused_or_failed_save_writes_nothing_and_records_nothing() {
     let why = state
         .save_point_patch(PointRef::new(id, 5), &nowhere)
         .unwrap_err();
-    assert!(why.starts_with("Cannot save point 5 of bull to "), "{why}");
+    assert!(
+        why.starts_with("Cannot save point 5 of bull: Failed to write file '"),
+        "{why}"
+    );
+    assert_eq!(why.matches(&nowhere.display().to_string()).count(), 1);
     assert!(!nowhere.exists());
 
     assert_eq!(state.action_log.len(), entries);
@@ -318,6 +322,18 @@ fn a_viewed_point_and_its_bench_track_write_the_same_file() {
     );
     assert_eq!(state.node(id).unwrap().history.versions().len(), versions);
     assert!(state.bench_track(id, &label).is_some(), "it was committed");
+
+    // A write that fails names the file once.
+    let nowhere = dir.path().join("missing").join("p.sfmr-patch.json");
+    let why = state
+        .save_bench_track_patch(id, &label, &nowhere)
+        .unwrap_err();
+    assert!(why.contains(" of bull: Failed to write file '"), "{why}");
+    assert_eq!(
+        why.matches(&nowhere.display().to_string()).count(),
+        1,
+        "{why}"
+    );
 }
 
 /// Saving an edited bench track writes the edits it holds now, not the
@@ -473,6 +489,17 @@ fn load_warnings_and_refusals_are_surfaced_and_change_nothing_on_failure() {
     let entry = refused.action_log.entries().next_back().unwrap();
     assert_eq!((entry.kind, entry.failed), (Kind::Bench, true));
     assert!(entry.text.contains("Cannot load patch"), "{}", entry.text);
+    assert_eq!(error.matches(&path.display().to_string()).count(), 1);
+
+    // A file that does not read is named once too.
+    std::fs::write(&path, "{bad").unwrap();
+    let error = refused.load_patch_on_bench(refused_id, &path).unwrap_err();
+    assert_eq!(
+        error.matches(&path.display().to_string()).count(),
+        1,
+        "{error}"
+    );
+    assert!(error.contains("JSON error"), "{error}");
 }
 
 /// *Load Patch...* is greyed, with a reason, when there is no target

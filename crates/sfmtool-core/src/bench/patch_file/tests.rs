@@ -468,16 +468,43 @@ fn what_cannot_be_saved_or_loaded_is_refused() {
         ),
         Err(PatchFileError::Format(SfmrPatchError::InvalidFormat(_)))
     ));
+    // An error of reading the file names it, and a refusal of what a file
+    // holds does not.
     let dir = tempfile::tempdir().unwrap();
-    assert!(matches!(
+    let load = |edited: &EditedReconstruction, path: &Path| {
         load_patch(
-            &edited(&recon),
-            &dir.path().join("missing.sfmr-patch.json"),
+            edited,
+            path,
             &LoadPatchOptions::default(),
-            &Progress::none()
-        ),
-        Err(PatchFileError::Format(SfmrPatchError::IoPath { .. }))
+            &Progress::none(),
+        )
+        .unwrap_err()
+    };
+    let missing = load(&edited(&recon), &dir.path().join("missing.sfmr-patch.json"));
+    assert!(matches!(
+        missing,
+        PatchFileError::Format(SfmrPatchError::IoPath { .. })
     ));
+    let path = dir.path().join("damaged.sfmr-patch.json");
+    std::fs::write(&path, "{bad").unwrap();
+    let damaged = load(&edited(&recon), &path);
+    assert!(matches!(
+        damaged,
+        PatchFileError::Format(SfmrPatchError::InFile { .. })
+    ));
+    save_point_patch(&edited(&recon), 3, &path).unwrap();
+    let refused = load(&edited(&sift), &path);
+    assert!(matches!(refused, PatchFileError::SiftFilesTarget));
+    for (error, names) in [(missing, true), (damaged, true), (refused, false)] {
+        assert_eq!(error.names_file(), names, "{error}");
+        assert_eq!(
+            error
+                .to_string()
+                .contains(&dir.path().display().to_string()),
+            names,
+            "{error}"
+        );
+    }
 }
 
 #[test]

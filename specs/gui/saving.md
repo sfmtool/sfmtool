@@ -476,7 +476,12 @@ row names both: *"Saved point 312 of seoul_bull at v9 as a patch file, as point
 A refusal or a failed write is a failed row carrying the reason, *"Cannot
 save point 2 of seoul_bull: Point 2 has no patch: its patch frame is zero."*,
 *"Cannot save pt3d_a1b2c3d4_2 of seoul_bull: The track has no patch frame, so
-it has no patch to save."*, or the format's own error for a write to a path.
+it has no patch to save."*, or the format's own error for a write to a path,
+*"Cannot save point 5 of seoul_bull: Failed to write file
+'C:\work\p.sfmr-patch.json': …"*. A refusal made before the save is tried, as
+the first two are, names no file. A row for an error of the save itself names
+the file once: its lead names it, as *"… of seoul_bull to PATH: "*, only where
+the error does not (`path_unless_named`).
 Nothing in the save panics on what the file system or the reconstruction
 gives it. The `save_point_patch` MCP tool makes the point save with a path of
 its own ([mcp-server.md](mcp-server.md) § "`save_point_patch`").
@@ -512,9 +517,12 @@ Loaded patch patch_275 from C:\work\seoul_bull-point275.sfmr-patch.json (2 warni
 
 A load that cannot begin is one failed row of kind `Bench` and no version:
 the file cannot be read, fewer than two of its images are in the target, it
-is not a patch file, or it has another format error. The entry is greyed,
-with the reason as hover text, where there is no reconstruction, a task holds
-the node, or the target identifies observations by `.sift` features
+is not a patch file, or it has another format error. The row names the file
+once, in the format's error where that names it, *"Cannot load patch into
+seoul_bull: Failed to read 'C:\work\p.sfmr-patch.json': JSON error: …"*, and
+otherwise in its lead, *"Cannot load patch from PATH into seoul_bull: …"*. The
+entry is greyed, with the reason as hover text, where there is no
+reconstruction, a task holds the node, or the target identifies observations by `.sift` features
 (`load_patch_refusal`), since a patch file names pixels and such a target
 would need features. The remedy named is *Convert to Embedded Patches*.
 

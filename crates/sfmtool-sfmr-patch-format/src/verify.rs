@@ -5,6 +5,9 @@
 
 use std::path::Path;
 
+use sfmtool_archive_io::with_file;
+
+use crate::read::read_text;
 use crate::types::*;
 
 /// Verify a `.sfmr-patch.json` file: that it is JSON of the file's shape, of
@@ -14,17 +17,14 @@ use crate::types::*;
 /// with its refusal reported rather than returned.
 ///
 /// Returns `Ok((true, []))` where the file passes, and `Ok((false, errors))`
-/// with the reason where its text or its data breaks the format.
+/// with the reason, which does not name the file, where its text or its data
+/// breaks the format.
 ///
 /// # Errors
 ///
-/// [`SfmrPatchError::IoPath`] where the file cannot be read.
+/// [`SfmrPatchError::IoPath`], which names the file, where it cannot be read.
 pub fn verify_sfmr_patch(path: &Path) -> Result<(bool, Vec<String>), SfmrPatchError> {
-    let text = std::fs::read_to_string(path).map_err(|source| SfmrPatchError::IoPath {
-        operation: "reading",
-        path: path.to_path_buf(),
-        source,
-    })?;
+    let text = with_file(path, read_text)?;
     match crate::parse_sfmr_patch(&text) {
         Ok(_) => Ok((true, Vec::new())),
         Err(e @ (SfmrPatchError::Json(_) | SfmrPatchError::InvalidFormat(_))) => {

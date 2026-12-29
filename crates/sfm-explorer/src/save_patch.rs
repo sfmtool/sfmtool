@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use sfmtool_core::bench::{
-    save_patch as save_track_patch_file, save_point_patch as save_patch_file, EditableTrack, Stage,
+    save_patch as save_track_patch_file, save_point_patch as save_patch_file, EditableTrack,
+    PatchFileError, Stage,
 };
 use sfmtool_core::EditedReconstruction;
 
@@ -62,6 +63,16 @@ pub(crate) fn load_patch_view_only_reason(label: &str) -> String {
          identifies them by .sift features. Convert it with Convert to Embedded Patches, then \
          load the patch again."
     )
+}
+
+/// `lead` and the path of the patch file, for a message that ends with `e`;
+/// empty where `e` names the file, so that the message names it once.
+pub(crate) fn path_unless_named(lead: &str, path: &Path, e: &PatchFileError) -> String {
+    if e.names_file() {
+        String::new()
+    } else {
+        format!("{lead}{}", path.display())
+    }
 }
 
 /// The end of a patch file's name.
@@ -348,8 +359,8 @@ impl AppState {
         // row and the materialised value's for a point an edit made.
         let report = save_patch_file(edited, index, path).map_err(|e| {
             format!(
-                "Cannot save point {index} of {label} to {}: {e}",
-                path.display()
+                "Cannot save point {index} of {label}{}: {e}",
+                path_unless_named(" to ", path, &e)
             )
         })?;
         let in_file = u32::try_from(report.point_index).unwrap_or(index);
@@ -406,8 +417,8 @@ impl AppState {
             }
             save_track_patch_file(edited, track, path).map_err(|e| {
                 format!(
-                    "Cannot save {label} of {node_label} to {}: {e}",
-                    path.display()
+                    "Cannot save {label} of {node_label}{}: {e}",
+                    path_unless_named(" to ", path, &e)
                 )
             })?;
             format!(

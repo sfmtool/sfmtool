@@ -344,6 +344,15 @@ and `verify_sfmr_patch` in `sfmtool.fileio`
 Saving a point or a bench track to a file and loading one as an editable
 track are in [core/bench/patch-file.md](../core/bench/patch-file.md).
 
+Every error of a reader names the file once. A failed filesystem call, or a
+file whose bytes are not UTF-8, is `SfmrPatchError::IoPath`, and any other
+error, such as a text that is not JSON or a broken rule, is the `source` of a
+`SfmrPatchError::InFile` with the path
+([archive-io-crate.md § Naming the file in an error](archive-io-crate.md#naming-the-file-in-an-error)).
+`verify_sfmr_patch` returns that `IoPath` too, and returns `false` with the
+reason, which does not name the file, where the text breaks the format. A
+failed write is an `IoPath` that names the file.
+
 ## Version History
 
 One line per version, newest first. This build writes and reads version 1

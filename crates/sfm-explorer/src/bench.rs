@@ -1012,8 +1012,8 @@ impl AppState {
             )
             .map_err(|e| {
                 format!(
-                    "Cannot load patch from {} into {}: {e}",
-                    path.display(),
+                    "Cannot load patch{} into {}: {e}",
+                    crate::save_patch::path_unless_named(" from ", path, &e),
                     node.label
                 )
             })?;

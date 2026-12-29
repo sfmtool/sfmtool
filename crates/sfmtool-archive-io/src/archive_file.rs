@@ -1,8 +1,9 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reading an archive from a path so that every error names the file:
+//! Reading a file from a path so that every error names the file:
 //! [`with_archive`], [`with_file`] and the [`ArchiveFileError`] they raise.
+//! [`with_file`] serves a format that is not an archive too.
 
 use std::fs::File;
 use std::path::Path;
@@ -14,7 +15,7 @@ use crate::ArchiveIoError;
 /// A format crate's error type, able to name the file an error is about.
 ///
 /// Implement it with [`impl_archive_file_error!`](crate::impl_archive_file_error).
-pub trait ArchiveFileError: From<ArchiveIoError> {
+pub trait ArchiveFileError: Sized {
     /// The error for a failure of the filesystem call `operation`, a phrase
     /// such as `"Failed to open file"`, on `path`.
     fn from_file_io(operation: &'static str, path: &Path, source: std::io::Error) -> Self;
@@ -41,14 +42,15 @@ pub fn with_file<T, E: ArchiveFileError>(
 ///
 /// ```no_run
 /// # use std::path::Path;
-/// # fn read<E: sfmtool_archive_io::ArchiveFileError>(path: &Path) -> Result<(), E> {
+/// # use sfmtool_archive_io::{ArchiveFileError, ArchiveIoError};
+/// # fn read<E: ArchiveFileError + From<ArchiveIoError>>(path: &Path) -> Result<(), E> {
 /// let metadata: serde_json::Value = sfmtool_archive_io::with_archive(path, |archive| {
 ///     Ok::<_, E>(sfmtool_archive_io::read_json_entry(archive, "metadata.json.zst")?)
 /// })?;
 /// # Ok(())
 /// # }
 /// ```
-pub fn with_archive<T, E: ArchiveFileError>(
+pub fn with_archive<T, E: ArchiveFileError + From<ArchiveIoError>>(
     path: &Path,
     read: impl FnOnce(&mut ZipArchive<File>) -> Result<T, E>,
 ) -> Result<T, E> {
