@@ -422,12 +422,13 @@ workspace has mipmaps, which every workspace has.
 A missing quality, an unknown key, a quality that is not a JSON integer
 (`95.0`, `"95"`, `true`) or is out of range, or any other `gamma` (`"srgb"`,
 `"2.2"`, `0.45`, `null`) is a `WorkspaceConfigError` from `read_mipmap_options`
-that names the file, the key and the value. The one other key it may hold is
-the retired `out_of_core_long_side`, the threshold that development builds
-wrote into the object; it is read without error and with no effect, whatever
-its value, and nothing writes it. A workspace whose file has no object has the
-settings `NEW_WORKSPACE_MIPMAP_OPTIONS` holds, those above. A photograph in no
-workspace is averaged through sRGB. The photograph cache reads the object once
+that names the file, the key and the value, and whose `reason` gives the same
+without the file, for a report that lists the file beside it. The one other key
+it may hold is the retired `out_of_core_long_side`, the threshold that
+development builds wrote into the object; it is read without error and with no
+effect, whatever its value, and nothing writes it. A workspace whose file has no
+object has the settings `NEW_WORKSPACE_MIPMAP_OPTIONS` holds, those above. A
+photograph in no workspace is averaged through sRGB. The photograph cache reads the object once
 per workspace root and again when the file changes, and refuses every
 photograph of a workspace whose object is invalid until the file is fixed
 ([photograph-cache.md § "A changed file and remembered

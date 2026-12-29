@@ -341,10 +341,10 @@ its file already, or one that is not about the file, such as a cancel. So the
 message names the file once however many callers pass the error on through
 `in_file`, and a caller prints a reader's error without adding the path.
 
-A report that lists the path beside each reason, as
-[`sfm ws clean`](../cli/workspace/ws-clean-command.md)'s does, takes the reason from
-`SfmrError::reason` or `SiftError::reason`: what is wrong with the file, without its
-path.
+`SfmrError::reason` and `SiftError::reason` give the message without the path: what is
+wrong with the file, for a report that lists the path beside each reason.
+[`sfm ws clean`](../cli/workspace/ws-clean-command.md)'s report takes its reasons from
+them.
 
 `.kdf` opens a `KdfFile` that reads its blocks later, so the handle keeps the
 path and names the file in the errors of those reads itself. A verifier's list
