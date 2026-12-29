@@ -413,9 +413,9 @@ fn offer_edge_vertex_tangent(
 /// not written.
 ///
 /// Refused with a ``ValueError`` naming what is wrong: a label that
-/// :func:`set_annotation_label` refuses, an edge of fewer than two vertices, an image past the
-/// image set, a pixel outside its image, a tangent that is not a unit vector,
-/// a vertex with neither side flag set, or a row past the rows.
+/// :func:`set_annotation_label` refuses, an edge of fewer than two vertices, an
+/// image past the image set, a pixel outside its image, a tangent that is not a
+/// unit vector, a vertex with neither side flag set, or a row past the rows.
 ///
 /// Returns ``(EditedReconstruction, report)``. The report carries ``index``,
 /// the row written (or the row that already holds it); ``replaced``, whether

@@ -215,8 +215,8 @@ The draft builds on these, each checked against the code:
   kind's entries and is folded into `content_xxh128`. The unit of a row is a
   `uint8` code into a legend the kind's metadata holds (`unit_names`); a
   writer writes the canonical legend and a reader accepts any legend of
-  defined names. The labels are a JSON array, one string per row, under the format's rule for
-  [labels](../formats/sfmr-file-format.md#labels).
+  defined names. The labels are a JSON array, one string per row, under the
+  format's rule for [labels](../formats/sfmr-file-format.md#labels).
   An endpoint is an index into `images/` as `uint32` and an `(x, y)` pixel
   as `float32`, inside `[0, width) × [0, height)` of that image's camera; an
   absent endpoint is `0xFFFFFFFF` and `NaN`. The images are

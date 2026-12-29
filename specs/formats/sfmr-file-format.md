@@ -4973,7 +4973,7 @@ columns. Version 21 defines one kind, edges, under `annotations/edge/`.
   ([format-versions.md](format-versions.md#when-a-formats-version-changes)).
   A new kind is a new optional entry and so changes the version.
 
-A row's label is under the rule a measurement's label is. A **vertex**, the
+A row's label follows the rule for [labels](#labels). A **vertex**, the
 place a kind marks in a photograph, is an index into `images/` and an
 `(x, y)` pixel of that image, in the form and under the validity rule of a
 distance measurement's present endpoint.

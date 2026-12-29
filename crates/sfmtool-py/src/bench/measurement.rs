@@ -215,8 +215,9 @@ fn default_measurement_label(bench: &PyBench, edited: &PyEditedReconstruction) -
 ///
 /// An endpoint not placed and no stated distance are written as absent.
 /// Refused with a ``ValueError`` naming what is wrong: a label that
-/// :func:`set_measurement_label` refuses, a distance that is not finite and positive, an image
-/// past the image set, a pixel outside its image, or a row past the rows.
+/// :func:`set_measurement_label` refuses, a distance that is not finite and
+/// positive, an image past the image set, a pixel outside its image, or a row
+/// past the rows.
 ///
 /// Returns ``(EditedReconstruction, report)``. The report carries ``index``,
 /// the row written (or the row that already holds it); ``replaced``, whether

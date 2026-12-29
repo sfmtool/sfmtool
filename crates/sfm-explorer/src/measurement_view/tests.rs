@@ -631,14 +631,16 @@ fn the_label_field_commits_on_enter() {
     assert_eq!(after.set_label, None, "the commit was reported twice");
 }
 
-/// A pasted line break becomes a space in the field, where the person sees it
-/// before committing, and nothing else pasted is changed: a tab and a text
-/// past the longest label reach the label step whole, for it to refuse.
+/// A pasted newline becomes a space in the field, where the person sees it
+/// before committing, and nothing else pasted is changed: a tab, a line
+/// separator and a text past the longest label reach the label step whole, for
+/// it to refuse.
 #[test]
 fn the_label_field_takes_a_paste_on_one_line_and_whole() {
     for (pasted, committed) in [
         ("paw\nwidth", "paw width".to_string()),
         ("paw\twidth", "paw\twidth".to_string()),
+        ("paw\u{2028}width", "paw\u{2028}width".to_string()),
         (&"é".repeat(600), "é".repeat(600)),
     ] {
         let (mut state, id) = measured_state(Some("m"));

@@ -761,10 +761,10 @@ is committed in the same version (§ "Auto-Commit").
   control character or a line break is refused with core's sentence, in a
   failed row of the Action Log, and the item keeps the label it had: *Cannot
   set the label of distance #2: a label has at most 512 characters, and this
-  one has 600.* A line break in pasted text becomes a space as it enters the
-  field, so the person sees it before committing; nothing else pasted is
-  changed or cut. The label is kept as typed and is not the item's name on the
-  bench, which *Rename* sets.
+  one has 600.* A newline or a carriage return in pasted text becomes a space
+  as it enters the field, so the person sees it before committing; nothing else
+  pasted is changed or cut. The label is kept as typed and is not the item's
+  name on the bench, which *Rename* sets.
 - **The stated distance** is read by core's `parse_stated_distance`: a number
   with an optional unit suffix, `12in`, `30.48cm` or `30.48 cm`. A bare number is in
   the reconstruction's `world_space_unit`, or in metres where it has none, and
