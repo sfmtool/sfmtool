@@ -69,5 +69,6 @@ its params, its ports and their object types, and its values; the
 type-erased `DynOp` a surface calls; the registry of ops and of op
 families; and the ops built so far, the two bench normal steps, Refine
 All Normals, which chooses one of them, Expand All Track Views, Prune
-Covered Observations and Resect Image. It is a built part of
+Covered Observations, Resect Image, Convert to Patch Surfaces, Drop Patch
+Surfaces and Drop Colour Model. It is a built part of
 [drafts/operations.md](drafts/operations.md).

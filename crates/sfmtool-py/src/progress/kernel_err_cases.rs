@@ -70,8 +70,9 @@ fn not_found() -> PhotographReadError {
 /// listed here: `type` names the error type, `error` is the Rust expression
 /// that built the value, `expected` is `"cancelled"`, `"photograph"` or
 /// `"input"` for the way the value reports its failure, and `exception` is the
-/// exception [`kernel_err`] makes of it. The last is an [`OpError`] whose
-/// `expected` is `"op_fault"` and whose exception is the one [`op_err`] makes.
+/// exception [`kernel_err`] makes of it. The last two, an
+/// [`OpError::Photograph`] and one whose `expected` is `"op_fault"`, hold the
+/// exception [`op_err`] makes.
 ///
 /// The values are listed by hand from the core error enums, not from the table
 /// `kernel_err`'s mapping is declared in, so a cancel that table leaves out is
@@ -534,6 +535,12 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         OpError,
         "input",
         OpError::PruneCovered(PruneCoveredError::NoPatchFrames)
+    );
+    case!(
+        OpError,
+        "photograph",
+        OpError::Photograph("changed".to_string()),
+        op_err
     );
     case!(
         OpError,

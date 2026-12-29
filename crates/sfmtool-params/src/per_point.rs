@@ -11,11 +11,10 @@ use crate::schema::{Field, FieldType, Schema};
 /// A value with one entry per point of the reconstruction a run returns, each
 /// under the point's index there: what a report holds per point.
 ///
-/// The indexes are those of the reconstruction the run returns, which for a
-/// run that changed nothing is its input as it was given. They ascend, and
-/// they have gaps where that reconstruction has pending point edits, whose
-/// deleted and replaced points keep an index that names no point. So the
-/// entries carry their indexes and are not read by position.
+/// That reconstruction has no pending point edits, so its points are numbered
+/// from 0 without gaps, and there is an entry for each. An input with pending
+/// edits can number the same points otherwise, so on the wire an entry says
+/// which index is its point's.
 ///
 /// It is the field type [`FieldType::PerPoint`], by which a surface tells it
 /// from the values that describe the whole run. On the wire it is a list with
@@ -59,8 +58,8 @@ use crate::schema::{Field, FieldType, Schema};
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PerPoint<T> {
-    /// Ascending by index, no index twice.
-    entries: Vec<(u32, T)>,
+    /// `entries[i]` is the entry of point `i`.
+    entries: Vec<T>,
 }
 
 impl<T> Default for PerPoint<T> {
@@ -72,36 +71,20 @@ impl<T> Default for PerPoint<T> {
 }
 
 impl<T> PerPoint<T> {
-    /// The value of a reconstruction with no pending point edit, whose points
-    /// are numbered without gaps: `entries[i]` is the entry of point `i`.
+    /// The value whose entry of point `i` is `entries[i]`.
     pub fn of_every_point(entries: Vec<T>) -> Self {
-        let indexed = entries.into_iter().enumerate();
-        Self {
-            entries: indexed.map(|(i, entry)| (i as u32, entry)).collect(),
-        }
-    }
-
-    /// The same entries under the indexes `new_index` gives their points, in
-    /// the order of those. An entry whose point has no index there is left
-    /// out, and of two points given one index only the first is kept.
-    pub fn renumbered(self, new_index: impl Fn(u32) -> Option<u32>) -> Self {
-        let mut entries: Vec<(u32, T)> = (self.entries.into_iter())
-            .filter_map(|(index, entry)| Some((new_index(index)?, entry)))
-            .collect();
-        entries.sort_by_key(|(index, _)| *index);
-        entries.dedup_by_key(|(index, _)| *index);
         Self { entries }
     }
 
-    /// The entry of the point at `index`, or `None` where no point is.
+    /// The entry of the point at `index`, or `None` past the last point.
     pub fn get(&self, index: u32) -> Option<&T> {
-        let at = self.entries.binary_search_by_key(&index, |(i, _)| *i);
-        at.ok().map(|k| &self.entries[k].1)
+        self.entries.get(index as usize)
     }
 
     /// Each point's index with its entry, ascending.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (u32, &T)> {
-        self.entries.iter().map(|(index, entry)| (*index, entry))
+        let entries = self.entries.iter().enumerate();
+        entries.map(|(index, entry)| (index as u32, entry))
     }
 
     /// How many points have an entry.
@@ -133,9 +116,9 @@ impl<T: ValueField> ValueField for PerPoint<T> {
 
     fn to_field_value(&self) -> Value {
         let () = Self::ENTRY_HAS_NO_INDEX;
-        let entries = self.entries.iter().map(|(index, entry)| {
+        let entries = self.iter().map(|(index, entry)| {
             let mut map = serde_json::Map::new();
-            map.insert("index".to_owned(), Value::from(*index));
+            map.insert("index".to_owned(), Value::from(index));
             match entry.to_field_value() {
                 Value::Object(fields) if T::IS_STRUCT => map.extend(fields),
                 other => {

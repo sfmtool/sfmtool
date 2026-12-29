@@ -19,6 +19,7 @@ use crate::reconstruction::{
 };
 
 mod observation_quality;
+mod supplied;
 mod view_direction_terms;
 
 /// The demo reconstruction of `n` points, each seen by two adjacent cameras

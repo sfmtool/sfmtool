@@ -163,6 +163,15 @@ def test_unknown_column_is_refused(recon):
         track_table(recon, ["zncc"])
 
 
+def test_the_colour_residuals_column_is_refused(recon):
+    """It is read from the photographs, which this function does not open."""
+    with pytest.raises(ValueError, match="SfmrReconstruction.colour_residuals reads"):
+        track_table(recon, ["max_colour_residual_level_stops"])
+    with pytest.raises(ValueError) as refused:
+        track_table(recon, ["zncc"])
+    assert "max_colour_residual_level_stops" not in str(refused.value)
+
+
 def test_absent_column_is_refused_when_named_and_skipped_otherwise(recon):
     bare = recon.clone_with_changes(normal_confidence=None)
     assert "normal_confidence" not in track_table(bare)

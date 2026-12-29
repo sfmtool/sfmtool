@@ -513,7 +513,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           turn, and values has the same counts by name; get_op_values gives \
                           what became of each point. A run that turns no normal and discards \
                           no measured patch surface makes a version that holds the same \
-                          reconstruction and replies changed: false. \
+                          reconstruction and replies changed: false, or, where edits were \
+                          pending, one with them merged and changed: true. \
                           One version, and it runs on a worker thread, so a refinement \
                           still going after 200 ms replies with running: true and an \
                           operation_id instead of the version; cancel_background_tasks stops \
@@ -765,7 +766,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           the points skipped and why, and values has the same counts by name; \
                           get_op_values gives what became of each point. A run that adds no \
                           observation makes a version that holds the same reconstruction and \
-                          replies changed: false. One version, and it runs on a worker \
+                          replies changed: false, or, where edits were pending, one with \
+                          them merged and changed: true. One version, and it runs on a worker \
                           thread, so a run still going after 200 ms replies with running: true \
                           and an operation_id instead of the version; cancel_background_tasks \
                           stops it. Needs inline keypoints, a patch frame per point, at least \
@@ -1667,8 +1669,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           which case the deleted slots close up first, as delete_point \
                           describes. Reads no file. One version, and it runs on a worker \
                           thread, so a conversion still going after 200 ms replies with \
-                          running: true and an operation_id instead of the version. Refused on \
-                          a reconstruction with no patch frames (convert_to_embedded_patches \
+                          running: true and an operation_id instead of the version. The \
+                          version's reply carries values, the counts of the report by name. \
+                          Refused on a reconstruction with no patch frames (convert_to_embedded_patches \
                           gives it them) and on one that already holds patch surfaces; \
                           get_scene's patch_surfaces says which.",
             kind: Write,
@@ -1689,7 +1692,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           point's patch bitmap, colour and observation readings are rendered \
                           and read again on its flat square from the photographs; where a \
                           photograph cannot be read, the patch bitmaps are dropped and those \
-                          points' readings cleared, and the report says which. Every point \
+                          points' readings cleared, and the report and values say which. Every point \
                           keeps its index unless a point edit is pending, as for \
                           convert_to_patch_surfaces. One version, on a worker thread, replying \
                           as convert_to_patch_surfaces does; undo puts the surfaces, bitmaps \
@@ -1773,7 +1776,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           record, as sfm xform --drop-colour-model does. Reads no file. On a \
                           worker thread, replying as convert_to_patch_surfaces does, with a \
                           report naming how many images were calibrated, how many cameras had \
-                          a curve and how many had a calibrated response; undo \
+                          a curve and how many had a calibrated response, and values with \
+                          the same counts by name; undo \
                           puts the model back. Refused on a reconstruction that holds the \
                           identity model.",
             kind: Write,

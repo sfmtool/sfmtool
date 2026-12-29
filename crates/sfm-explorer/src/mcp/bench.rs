@@ -39,7 +39,7 @@ use sfmtool_core::patch::self_similarity::{
     PatchEllipse, SelfSimilarityEllipse, SelfSimilarityEllipseUnits,
 };
 
-use super::find_points::shortest;
+use super::colour_model::residual_json;
 use super::{
     edit, resolve_camera_image, resolve_point_in, resolve_reconstruction, CameraImageSel,
     JsonReply, Outcome, PinRows, ResizeTarget, ThresholdChange, ToolError, TranslateTarget,
@@ -2004,16 +2004,7 @@ fn colour_residual(track: &EditableTrack, observation: &Observation) -> Value {
     let residual = (observation.track.as_ref())
         .filter(|_| track.stage_kind() == StageKind::Track)
         .and_then(|measured| measured.colour_residual?.ok());
-    let Some(residual) = residual else {
-        return Value::Null;
-    };
-    json!({
-        "level_stops": shortest(residual.level_stops),
-        "level_uncertainty_stops": shortest(residual.level_uncertainty_stops),
-        "chroma_stops": shortest(residual.chroma_stops),
-        "chroma_uncertainty_stops": shortest(residual.chroma_uncertainty_stops),
-        "stops_rgb": residual.stops_rgb.map(shortest),
-    })
+    residual.as_ref().map_or(Value::Null, residual_json)
 }
 
 /// What the reference-view rule decided about an `in` row, as the wire

@@ -870,7 +870,8 @@ fn the_mapped_tiles_follow_the_box_and_the_colour_model() {
     }
 
     // A drop: no image calibrated, every tile as rendered.
-    state.start_drop_colour_model(id).expect("not refused");
+    let drop = crate::state::edits::ConfiguredOp::at_defaults(&sfmtool_ops::DropColourModel);
+    state.start_op(id, &drop).expect("not refused");
     state.finish_background_tasks();
     assert!(same_track(&state));
     frames(&mut panel, &ctx, &state, &mut uploaded);

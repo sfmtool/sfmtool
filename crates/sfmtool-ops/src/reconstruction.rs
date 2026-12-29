@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
-use sfmtool_params::PerPoint;
 use sfmtool_progress::Progress;
 
 use crate::dyn_op::DynOp;
@@ -52,13 +51,60 @@ impl ReconstructionInput {
         let (merged, rows) = self.reconstruction.materialize();
         (Arc::new(merged), PointMap::Rows(rows))
     }
+
+    /// What a run that found nothing to change gives, from what
+    /// [`Self::merged`] gave it: the merged value as the next version where the
+    /// input has pending edits, and otherwise that the input is unchanged. So
+    /// the reconstruction a caller holds after the run has no pending edits,
+    /// and the points of the run's values are that reconstruction's either way.
+    pub(crate) fn nothing_changed(
+        &self,
+        merged: Arc<SfmrReconstruction>,
+        points: PointMap,
+    ) -> Replaced<EditedReconstruction> {
+        if !self.reconstruction.has_edits() {
+            return Replaced::Unchanged;
+        }
+        Replaced::Next {
+            object: Arc::new(EditedReconstruction::new(merged)),
+            maps: ReconstructionMaps { points },
+            only_merged: true,
+        }
+    }
 }
 
-/// `values`, which a run that changed nothing measured on its input with the
-/// pending point edits merged, under the indexes of the input as it was given.
-/// `map` is the one [`ReconstructionInput::merged`] gave.
-pub(crate) fn of_the_input<T>(values: PerPoint<T>, map: &PointMap) -> PerPoint<T> {
-    values.renumbered(|merged| map.inverse(merged))
+/// Refuses the `outputs` of a run of `op` where one of them leaves the caller
+/// with a reconstruction that has pending edits: a next version that has some, or
+/// "unchanged" of an input that has some. `outputs` has one per port of
+/// [`DynOp::outputs`], and `inputs` one per port of [`DynOp::inputs`].
+///
+/// # Errors
+///
+/// [`OpError::UnexpectedOutput`], a fault of the op.
+pub(crate) fn refuse_pending_edits(
+    op: &dyn DynOp,
+    inputs: &[ObjectValue],
+    outputs: &[OutputValue],
+) -> Result<(), OpError> {
+    for (port, output) in op.outputs().iter().zip(outputs) {
+        let left = match (output, port.role) {
+            (OutputValue::Next { object, .. }, _) => Some(object),
+            (OutputValue::Unchanged, Some(PortRole::Replaces(name))) => {
+                let at = op.inputs().iter().position(|input| input.name == name);
+                at.and_then(|at| inputs.get(at))
+            }
+            _ => None,
+        };
+        let left = left.and_then(|object| object.get::<EditedReconstruction>());
+        if left.is_some_and(EditedReconstruction::has_edits) {
+            return Err(OpError::UnexpectedOutput {
+                op: op.id(),
+                port: port.name,
+                got: "a reconstruction with pending edits".to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Whether `op` reads one reconstruction and writes its next version, which is
@@ -97,12 +143,23 @@ pub fn replaced_reconstruction(
         (Some(OutputValue::Unchanged), None) if edits => return Ok(Replaced::Unchanged),
         (Some(OutputValue::Unchanged), None) => "\"unchanged\"".to_string(),
         (Some(OutputValue::New(objects)), None) => format!("{} new object(s)", objects.len()),
-        (Some(OutputValue::Next { object, maps }), None) => {
+        (
+            Some(OutputValue::Next {
+                object,
+                maps,
+                only_merged,
+            }),
+            None,
+        ) => {
             let object_type = object.object_type();
             match (object.get_arc(), maps.into_points()) {
                 (Some(object), Some(points)) if edits => {
                     let maps = ReconstructionMaps { points };
-                    return Ok(Replaced::Next { object, maps });
+                    return Ok(Replaced::Next {
+                        object,
+                        maps,
+                        only_merged,
+                    });
                 }
                 (Some(_), None) => format!("a next {object_type} without the map of its points"),
                 _ => format!("a next {object_type}"),
@@ -136,9 +193,8 @@ impl Replaced<EditedReconstruction> {
     /// From an index of the input as it was given to the index of the same
     /// element in the reconstruction the run returned, which is also the index
     /// by which the run's values name it. The maps lead every index to itself
-    /// where the run changed nothing, since the input stands, its pending point
-    /// edits still pending; that of a deleted point too, which names no point
-    /// there as before.
+    /// for [`Replaced::Unchanged`], since the input stands and has no pending
+    /// edits.
     pub fn maps(&self) -> &ReconstructionMaps {
         static IDENTITY: ReconstructionMaps = ReconstructionMaps {
             points: PointMap::Chain(Vec::new()),
@@ -151,10 +207,11 @@ impl Replaced<EditedReconstruction> {
 
     /// `next`, which has no pending point edits, reached from the input's
     /// points by `points`.
-    pub(crate) fn next(next: SfmrReconstruction, points: PointMap) -> Self {
+    pub(crate) fn next(next: impl Into<Arc<SfmrReconstruction>>, points: PointMap) -> Self {
         Replaced::Next {
-            object: Arc::new(EditedReconstruction::new(Arc::new(next))),
+            object: Arc::new(EditedReconstruction::new(next.into())),
             maps: ReconstructionMaps { points },
+            only_merged: false,
         }
     }
 }
@@ -164,7 +221,9 @@ impl Replaced<EditedReconstruction> {
 const OUTPUT: Port = Port {
     name: "reconstruction",
     object_type: ObjectType::Reconstruction,
-    doc: "The next version of the reconstruction, unless the run changed nothing.",
+    doc: "The next version of the reconstruction, with no pending edits. A run that changes \
+          nothing gives the input with its pending edits merged, or says that the input is \
+          unchanged where it has none.",
     role: Some(PortRole::Replaces("reconstruction")),
 };
 

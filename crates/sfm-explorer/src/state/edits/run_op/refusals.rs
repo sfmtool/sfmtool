@@ -10,7 +10,9 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use super::{input_of, sentence, ConfiguredOp};
+use sfmtool_ops::OpError;
+
+use super::{input_of, sentence_about, ConfiguredOp};
 use crate::document::VersionSerial;
 use crate::scene::SceneNode;
 
@@ -36,8 +38,9 @@ pub(crate) struct OpRefusals(Mutex<Kept>);
 struct Kept {
     /// The document serial the answers are of, `None` before the first.
     document: Option<VersionSerial>,
-    /// Each op asked, with its settings, and the refusal, oldest first.
-    answers: Vec<(ConfiguredOp, Option<String>)>,
+    /// Each op asked, with its settings, and the refusal, oldest first. The
+    /// error is kept and not its sentence, which can hold the node's label.
+    answers: Vec<(ConfiguredOp, Option<OpError>)>,
     /// How many times an op was checked.
     #[cfg(test)]
     checks: usize,
@@ -49,26 +52,30 @@ impl OpRefusals {
     /// `self`.
     pub(super) fn ask(&self, node: &SceneNode, op: &ConfiguredOp) -> Option<String> {
         let document = Some(node.history.current_version().document_serial);
+        let said = |refusal: &Option<OpError>| {
+            let error = refusal.as_ref()?;
+            Some(sentence_about(error, &node.label))
+        };
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if kept.document != document {
             kept.answers.clear();
             kept.document = document;
         }
         if let Some((_, refusal)) = kept.answers.iter().find(|(asked, _)| asked == op) {
-            return refusal.clone();
+            return said(refusal);
         }
         #[cfg(test)]
         {
             kept.checks += 1;
         }
-        let checked = op.op.check(&[input_of(node)], &op.params);
-        let refusal = checked.err().map(|error| sentence(&error));
-        let of_op = |(asked, _): &(ConfiguredOp, Option<String>)| asked.op == op.op;
+        let refusal = op.op.check(&[input_of(node)], &op.params).err();
+        let of_op = |(asked, _): &(ConfiguredOp, Option<OpError>)| asked.op == op.op;
         if kept.answers.iter().filter(|kept| of_op(kept)).count() >= SETTINGS_KEPT_PER_OP {
             let oldest = kept.answers.iter().position(of_op);
             oldest.map(|at| kept.answers.remove(at));
         }
-        kept.answers.push((op.clone(), refusal.clone()));
-        refusal
+        let sentence = said(&refusal);
+        kept.answers.push((op.clone(), refusal));
+        sentence
     }
 }

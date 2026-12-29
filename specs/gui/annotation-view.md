@@ -905,11 +905,16 @@ is committed in the same version (§ "Auto-Commit").
 | Set the measurement's label (`AppState::set_bench_measurement_label`) | `Set the label of distance #2 to "paw width"` |
 | Set the stated distance (`AppState::set_bench_measurement_distance`) | `Set the stated distance of distance #2 to 4.2 cm` |
 
-- **The label** is any text but an empty one or one of only white space, which
-  is refused with core's sentence: *Cannot set the label of distance #2: a
-  measurement needs a label, and this one is empty or only white space.* It is
-  kept as typed and is not the item's name on the bench, which *Rename*
-  sets.
+- **The label** follows the file's rule
+  ([sfmr-file-format.md § Labels](../formats/sfmr-file-format.md#labels)). One
+  that is empty or only white space, has more than 512 characters, or holds a
+  control character or a line break is refused with core's sentence, in a
+  failed row of the Action Log, and the item keeps the label it had: *Cannot
+  set the label of distance #2: a label has at most 512 characters, and this
+  one has 600.* A newline or a carriage return in pasted text becomes a space
+  as it enters the field, so the person sees it before committing; nothing else
+  pasted is changed or cut. The label is kept as typed and is not the item's
+  name on the bench, which *Rename* sets.
 - **The stated distance** is read by core's `parse_stated_distance`: a number
   with an optional unit suffix, `12in`, `30.48cm` or `30.48 cm`. A bare number is in
   the reconstruction's `world_space_unit`, or in metres where it has none, and
@@ -1189,10 +1194,10 @@ no-effect row, and still selects the row.
 The button is greyed with the refusal as its hover text, asked of the item it
 would commit (`AppState::measurement_commit_refusal`), so the button and the
 step cannot disagree: a background task or a camera model proposal holding the
-node, a view-only bench, and core's refusals, an empty label, a placed
-endpoint's image past the image set or its pixel outside its image
-([core/bench/editable-measurement.md](../core/bench/editable-measurement.md)
-§ "The commit"). An endpoint not placed and no stated distance do not stop a
+node, a view-only bench, and core's refusals, a label the file does not store,
+a placed endpoint's image past the image set or its pixel outside its image
+([core/bench/editable-measurement.md](../core/bench/editable-measurement.md) §
+"The commit"). An endpoint not placed and no stated distance do not stop a
 commit, since the file stores them as absent, and an endpoint the resolver
 refuses does not either, since the pixel is what the file stores.
 
@@ -1263,14 +1268,14 @@ since the commit would write nothing.
 **A refused commit leaves the step on the bench.** Busy and view-only nodes
 refuse the step itself, and core's refusals do not follow an allowed step on
 a measurement item put on from a stored row or started in the viewer: the label
-step refuses an empty label, the endpoint steps and the start refuse an image past
-the image set and a pixel outside the image, and a row read from a file holds
-neither, since the format refuses both. What is left is a camera model
-proposal open on the node, which refuses a commit but no bench step. Then the
-step is pushed alone, a bench version with its `Bench` row, and the panel
-shows *Commit* greyed with the refusal and the line under the toolbar, `Not
-committed: Apply or cancel the camera model proposal first.` Once the
-proposal is applied or cancelled the line goes and *Commit* is enabled; a
+step refuses a label the file does not store, the endpoint steps and the start
+refuse an image past the image set and a pixel outside the image, and a row
+read from a file holds neither, since the format refuses both. What is left is
+a camera model proposal open on the node, which refuses a commit but no bench
+step. Then the step is pushed alone, a bench version with its `Bench` row, and
+the panel shows *Commit* greyed with the refusal and the line under the
+toolbar, `Not committed: Apply or cancel the camera model proposal first.` Once
+the proposal is applied or cancelled the line goes and *Commit* is enabled; a
 click on it, or the next step, commits the item.
 
 **An edge of one vertex** is the other refusal, since a stored edge has at
@@ -1865,7 +1870,8 @@ at-infinity case is covered by the Rust tests.
   the result's line, *Commit* left enabled for it, the reconstructed distance
   alone for an item with no stated distance, and *Commit* greyed with the
   refusal for an empty label; the label field
-  committing on Enter, the stated distance field when it loses focus, Escape
+  committing on Enter and taking a paste on one line and whole, the stated
+  distance field when it loses focus, Escape
   putting a field back, a field left unchanged asking for nothing, and the
   fields greyed while a task holds the node; and an empty field taking typing
   and committing it on Enter while the window lacks the operating system's
@@ -1901,7 +1907,7 @@ at-infinity case is covered by the Rust tests.
   alone, the item's ID kept, undo and redo; a bare number in the file's unit,
   in feet, and in metres with no unit; the no-effect row; text that does not
   read, an unknown unit and a value that is not positive refused in core's
-  sentence; an empty or white-space label refused in core's sentence; both
+  sentence; a label the file does not store refused in core's sentence; both
   refused while busy, on a view-only bench, and for a track.
 - **The bench tools** (`mcp/tests/measurements.rs`): `put_measurement_on_bench`
   once and twice, the second's `report` naming the item, `get_bench` listing

@@ -19,7 +19,12 @@ from sfmtool import bench, ops
 from sfmtool.cli import main
 from sfmtool.fileio import write_image_rgb
 from sfmtool.reconstruction import EditedReconstruction, SfmrReconstruction
-from sfmtool.xform import OpTransform
+from sfmtool.xform import (
+    DropColourModelTransform,
+    DropPatchSurfacesTransform,
+    OpTransform,
+    ToPatchSurfacesTransform,
+)
 from sfmtool.xform._arg_parser import parse_transform_args
 
 from .conftest import (
@@ -46,10 +51,22 @@ ONE_TRACK = (
     "it turns one track on the bench, which `sfm xform` does not have; "
     "--refine-normals runs it on every point"
 )
+# The ops whose option has a transform of its own, on the method of
+# `SfmrReconstruction` that the op calls in core too.
+OWN_TRANSFORMS = {
+    "convert_to_patch_surfaces": ("--to-patch-surfaces", ToPatchSurfacesTransform),
+    "drop_patch_surfaces": ("--drop-patch-surfaces", DropPatchSurfacesTransform),
+    "drop_colour_model": ("--drop-colour-model", DropColourModelTransform),
+}
+OWN_TRANSFORM = (
+    "its option prints another line, and where the op refuses or goes on without a "
+    "photograph it does something else"
+)
 NOT_IN_XFORM = {
     "grown_plane_normal": ONE_TRACK,
     "masked_plane_normal": ONE_TRACK,
     "resect_image": "it takes one image, and no `sfm xform` option edits one image",
+    **{op_id: OWN_TRANSFORM for op_id in OWN_TRANSFORMS},
 }
 
 
@@ -84,6 +101,9 @@ def test_every_op_runs_from_xform_or_says_why_not():
             continue
         (step,) = parse_transform_args(["--refine-normals", op_id])
         assert step.params["normal"]["op"] == op_id
+    for option, transform in OWN_TRANSFORMS.values():
+        (step,) = parse_transform_args([option])
+        assert type(step) is transform
 
 
 @pytest.mark.parametrize("op_id", XFORM_OPTIONS)

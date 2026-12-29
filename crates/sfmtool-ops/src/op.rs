@@ -11,11 +11,19 @@ use crate::error::OpError;
 use crate::port::{Inputs, Outputs};
 use crate::text::OpText;
 
-/// What a surface shows of an op.
+/// What a surface shows of an op, and what it has to know to run it beside
+/// other work.
+///
+/// What a run writes is not here: the roles of the op's output
+/// [ports](crate::Port) say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpMeta {
-    /// The op's title, as a menu, a button and the Action Log name it.
+    /// The op's title, as a menu and a button name it: "Refine All Normals".
     pub title: &'static str,
+    /// The title in sentence case, "Refine all normals", which names a run of
+    /// the op where runs are listed and in a sentence about one: in the viewer
+    /// the Background Tasks panel, the refusals, the Action Log and the wire.
+    pub task_name: &'static str,
     /// What the op does, in a sentence or two.
     pub doc: &'static str,
     /// What the op is best at, when it does poorly or leaves its input as it
@@ -23,6 +31,31 @@ pub struct OpMeta {
     /// reader choosing between them. Empty for an op that is in no family,
     /// which is no alternative to another.
     pub good_for: &'static str,
+    /// Whether a run stops when its [`Progress`] is cancelled.
+    ///
+    /// A declaration, since nothing can infer it: a run that never polls the
+    /// flag cannot be told from one that has not reached a poll yet. A test of
+    /// the viewer cancels a run of each op that says `true`.
+    pub cancellable: bool,
+    /// How long a run takes, for a surface that runs more than one at a time.
+    pub cost: CostClass,
+}
+
+/// How long a run of an op takes, as the choice between the work it may wait
+/// behind. Declared, and never estimated from the size of the input, so a run
+/// of one op waits behind the same work whatever it runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostClass {
+    /// Long: the cost grows with the whole reconstruction, and the run uses
+    /// every core.
+    Slow,
+    /// Short enough for a person to wait for.
+    Fast,
+    /// [`CostClass::Slow`] for a run that would first build the cluster patches
+    /// of the reconstruction's images, or the features or the SIFT index they
+    /// are made from, and [`CostClass::Fast`] for one that finds them in the
+    /// workspace.
+    SlowToBuildClusterPatches,
 }
 
 impl OpMeta {
@@ -51,7 +84,7 @@ pub trait Op: Send + Sync + 'static {
     /// What its run measured.
     type Values: Values;
 
-    /// Its title and doc.
+    /// Its title and doc, and the facts a surface runs it by.
     fn meta() -> OpMeta;
 
     /// Whether the op takes the settings `params`, whatever it runs on: the
@@ -87,6 +120,13 @@ pub trait Op: Send + Sync + 'static {
 
     /// Runs the op on `inputs`, with the caller's context `ctx`, which holds
     /// the workspace's cache.
+    ///
+    /// The reconstruction a caller holds after a run that replaces it has no
+    /// pending edits, whether or not the run changed anything: a run on an
+    /// input with pending edits merges them and gives a next version, and only
+    /// an input with none is answered as unchanged
+    /// ([`Replaced`](crate::Replaced)). [`DynOp::run`](crate::DynOp::run)
+    /// refuses the outputs of an op that breaks this.
     ///
     /// # Errors
     ///

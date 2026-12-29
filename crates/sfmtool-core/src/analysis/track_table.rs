@@ -9,15 +9,18 @@
 //! (its track length, its stored reprojection error, the widest angle between
 //! its viewing rays, ...).
 //! [`TrackTable::compute`] fills the columns a caller asks for, for every
-//! live point of an [`EditedReconstruction`], and [`query_points`] returns the
-//! indexes of the points that pass a set of bounds, in a chosen order. The
-//! columns are defined here and nowhere else, so every surface that shows one
-//! shows the same number. See `specs/core/analysis/track-table.md`.
+//! live point of an [`EditedReconstruction`], [`TrackTable::supply`] takes the
+//! values of the one column that needs the photographs from a caller that has
+//! read them, and [`query_points`] returns the indexes of the points that pass
+//! a set of bounds, in a chosen order. The columns are defined here and nowhere
+//! else, so every surface that shows one shows the same number. See
+//! `specs/core/analysis/track-table.md`.
 
 use rayon::prelude::*;
 use std::borrow::Cow;
 
 use crate::progress::{Cancelled, Progress};
+use crate::reconstruction::inconsistent_colour::can_read_colour_residuals;
 use crate::reconstruction::{
     view_direction_term_range_stops, view_direction_term_size_stops, view_direction_term_values,
     EditedReconstruction, PointView,
@@ -120,6 +123,13 @@ pub enum TrackTableColumn {
     /// calibrated images, in stops ([`view_direction_term_range_stops`]); no
     /// value for a point with no term or no such view, absent without terms.
     ViewDirectionTermRangeStops,
+    /// The largest magnitude of the level of the colour residual
+    /// ([`ColourResidual::level_stops`](crate::reconstruction::inconsistent_colour::ColourResidual::level_stops))
+    /// over the point's views that have one, in stops; no value for a point
+    /// none of whose views has one, absent where no residual can be read. A
+    /// caller that has read the residuals supplies it
+    /// ([`TrackTable::supply`]).
+    MaxColourResidualLevelStops,
 }
 
 /// Where a column's work runs: what it costs per point.
@@ -132,10 +142,14 @@ pub enum ColumnCost {
     /// projection of every observation or a self-similarity reading, per
     /// point.
     Computed,
+    /// Read from the photographs, which [`TrackTable::compute`] does not
+    /// open: it skips the column, and a caller that has the values hands them
+    /// over with [`TrackTable::supply`].
+    Supplied,
 }
 
 /// The number of columns, the length of [`TrackTableColumn::ALL`].
-const COLUMN_COUNT: usize = 21;
+const COLUMN_COUNT: usize = 22;
 
 impl TrackTableColumn {
     /// Every column, in the order the spec's catalogue lists them.
@@ -161,6 +175,7 @@ impl TrackTableColumn {
         TrackTableColumn::InverseDepthZ,
         TrackTableColumn::ViewDirectionTermSizeStops,
         TrackTableColumn::ViewDirectionTermRangeStops,
+        TrackTableColumn::MaxColourResidualLevelStops,
     ];
 
     /// The column's stable name on the wire and in the Python bindings.
@@ -191,6 +206,7 @@ impl TrackTableColumn {
             TrackTableColumn::InverseDepthZ => "inverse_depth_z",
             TrackTableColumn::ViewDirectionTermSizeStops => "view_direction_term_size_stops",
             TrackTableColumn::ViewDirectionTermRangeStops => "view_direction_term_range_stops",
+            TrackTableColumn::MaxColourResidualLevelStops => "max_colour_residual_level_stops",
         }
     }
 
@@ -199,7 +215,8 @@ impl TrackTableColumn {
         Self::ALL.into_iter().find(|c| c.wire_name() == name)
     }
 
-    /// Whether the column is read from stored data or computed per point.
+    /// Whether the column is read from stored data, computed per point or
+    /// supplied by the caller.
     pub fn cost(self) -> ColumnCost {
         match self {
             TrackTableColumn::BackFacingObservations
@@ -211,6 +228,7 @@ impl TrackTableColumn {
             | TrackTableColumn::ConditionNumber
             | TrackTableColumn::InverseDepthZ
             | TrackTableColumn::ViewDirectionTermRangeStops => ColumnCost::Computed,
+            TrackTableColumn::MaxColourResidualLevelStops => ColumnCost::Supplied,
             _ => ColumnCost::Stored,
         }
     }
@@ -227,7 +245,9 @@ impl TrackTableColumn {
 
     /// Whether `recon` can supply this column at all. A column it cannot
     /// supply is **absent** for the whole reconstruction, which is different
-    /// from a single point having no value (a NaN).
+    /// from a single point having no value (a NaN). A [`ColumnCost::Supplied`]
+    /// column is available where its values can be read, though
+    /// [`TrackTable::compute`] does not read them.
     pub fn is_available(self, recon: &EditedReconstruction) -> bool {
         match self {
             TrackTableColumn::CentroidDistance => recon
@@ -252,6 +272,9 @@ impl TrackTableColumn {
             }
             TrackTableColumn::ViewDirectionTermSizeStops
             | TrackTableColumn::ViewDirectionTermRangeStops => recon.has_view_direction_terms(),
+            TrackTableColumn::MaxColourResidualLevelStops => {
+                can_read_colour_residuals(&recon.base, None).is_ok()
+            }
             TrackTableColumn::TrackLength
             | TrackTableColumn::RepeatObservations
             | TrackTableColumn::RmsErrorPx
@@ -323,6 +346,38 @@ impl std::fmt::Display for TrackTableMergeError {
 
 impl std::error::Error for TrackTableMergeError {}
 
+/// Why [`TrackTable::supply`] refused a column's values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrackTableSupplyError {
+    /// The column is one [`TrackTable::compute`] fills, not a
+    /// [`ColumnCost::Supplied`] one.
+    NotSupplied(TrackTableColumn),
+    /// There is not one value per row.
+    RowCount {
+        /// The number of rows of the table.
+        rows: usize,
+        /// The number of values given.
+        values: usize,
+    },
+}
+
+impl std::fmt::Display for TrackTableSupplyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TrackTableSupplyError::NotSupplied(column) => write!(
+                f,
+                "the column {} is computed from the reconstruction, not supplied",
+                column.wire_name()
+            ),
+            TrackTableSupplyError::RowCount { rows, values } => {
+                write!(f, "the track table has {rows} rows, not {values}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for TrackTableSupplyError {}
+
 /// Points per block between cancellation polls and progress counts.
 const BLOCK: usize = 8192;
 
@@ -338,7 +393,8 @@ impl TrackTable {
     /// Compute `columns` for every live point of `recon`.
     ///
     /// Columns the reconstruction cannot supply ([`TrackTableColumn::is_available`])
-    /// are skipped, not an error, and [`Self::has`] says which were filled; a
+    /// are skipped, not an error, as are the [`ColumnCost::Supplied`] ones,
+    /// which [`Self::supply`] fills, and [`Self::has`] says which were filled; a
     /// column named twice is computed once. The stored columns are filled
     /// first and the computed ones after them, each pass reporting its count
     /// of points within its own share of `progress`.
@@ -534,6 +590,35 @@ impl TrackTable {
         Ok(())
     }
 
+    /// Take `values` as those of `column`, one per row in the order of
+    /// [`Self::point_indexes`] and NaN for no value, in place of any it held.
+    ///
+    /// Only a [`ColumnCost::Supplied`] column is taken, since
+    /// [`Self::compute`] defines the values of every other.
+    ///
+    /// # Errors
+    ///
+    /// [`TrackTableSupplyError`] when `column` is not such a column or there is
+    /// not one value per row. The table is then unchanged.
+    pub fn supply(
+        &mut self,
+        column: TrackTableColumn,
+        values: Vec<f32>,
+    ) -> Result<(), TrackTableSupplyError> {
+        if column.cost() != ColumnCost::Supplied {
+            return Err(TrackTableSupplyError::NotSupplied(column));
+        }
+        let rows = self.point_indexes.len();
+        if values.len() != rows {
+            return Err(TrackTableSupplyError::RowCount {
+                rows,
+                values: values.len(),
+            });
+        }
+        self.values_f32[column.ordinal()] = Some(values);
+        Ok(())
+    }
+
     /// The value of `column` at `row` as `f64`, NaN for no value. The column
     /// must have been filled.
     pub(crate) fn value(&self, column: TrackTableColumn, row: usize) -> f64 {
@@ -662,6 +747,8 @@ fn point_values(
                     .and_then(|values| view_direction_term_range_stops(&values))
                     .map_or(f64::NAN, f64::from)
             }
+            // `compute` asks for no supplied column.
+            TrackTableColumn::MaxColourResidualLevelStops => f64::NAN,
         };
         row.values[column.ordinal()] = value;
         row.is_at_least[column.ordinal()] = is_at_least && !value.is_nan();

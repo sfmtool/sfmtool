@@ -83,17 +83,33 @@ def test_the_map_leads_from_the_input_as_it_was_given(edited):
     assert led == done.reconstruction.point_count
 
 
-def test_an_unchanged_run_gives_the_inputs_value_with_its_pending_edits(edited):
-    edited.delete_point(3)
+def test_an_unchanged_run_gives_the_inputs_value(edited):
     done = ops.run(PRUNE, edited, {"ratio": 1e9})
     assert done.changed is False
     assert done.outcome == "no effect, no observation is covered by a finer one"
-    assert done.reconstruction.is_deleted(3)
-    assert done.reconstruction.base_point_count == edited.base_point_count
+    assert done.reconstruction.point_count == edited.point_count
     assert done.map.forward(5) == 5
     # An object of its own, so an edit of it does not reach the input.
     done.reconstruction.delete_point(4)
     assert not edited.is_deleted(4)
+
+
+def test_a_run_that_changes_nothing_merges_pending_edits(edited):
+    """The result is another reconstruction, so ``changed`` is true, and the
+    outcome says that the run itself found nothing to do."""
+    edited.delete_point(3)
+    done = ops.run(PRUNE, edited, {"ratio": 1e9})
+    assert done.changed is True
+    assert done.values["changed"] is False
+    assert done.outcome == "no effect, no observation is covered by a finer one"
+    out = done.reconstruction
+    assert out.base_point_count == out.point_count == edited.point_count
+    assert [done.map.forward(i) for i in (2, 3, 5)] == [2, None, 4]
+    np.testing.assert_array_equal(
+        out.materialize()[0].positions_xyzw, edited.materialize()[0].positions_xyzw
+    )
+    # The input keeps its edit pending.
+    assert edited.is_deleted(3)
 
 
 def test_a_run_from_inside_an_edit_of_the_reconstruction_is_an_error(edited):

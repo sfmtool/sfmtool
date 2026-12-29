@@ -234,7 +234,9 @@ bindings `SfmrReconstruction.to_patch_surfaces(progress=None)` and
 SfM Explorer's `Convert to Patch Surfaces` and `Drop Patch Surfaces`
 ([../../gui/scene-graph.md](../../gui/scene-graph.md)) and the wire's
 `convert_to_patch_surfaces` and `drop_patch_surfaces`
-([../../gui/mcp-server.md](../../gui/mcp-server.md)) call them.
+([../../gui/mcp-server.md](../../gui/mcp-server.md)) call them, the last two and
+`sfmtool.ops.run` through the ops `convert_to_patch_surfaces` and
+`drop_patch_surfaces` ([../../ops.md](../../ops.md#the-ops)).
 
 ## The rule
 

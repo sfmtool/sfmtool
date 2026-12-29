@@ -13,6 +13,7 @@ use egui_dock::TabViewer;
 use sfmtool_core::progress::Progress;
 
 use crate::action_log::Kind;
+use crate::background::Operation;
 use crate::colour_model_panel::{ColourModelPanel, ColourModelResponse};
 use crate::document::VersionSerial;
 use crate::image_browser::ImageBrowser;
@@ -1474,7 +1475,8 @@ impl TabContext<'_> {
     /// The Colour Model tab: the images, the cameras and the points of the
     /// selected reconstruction's colour model, and the selection, hover, camera
     /// view, framing and image menu its rows, histograms and camera titles
-    /// report back. The click on *List in Track Table* is `app.rs`'s to apply
+    /// report back, with the start and the stop of the residuals' run. The
+    /// click on *List in Track Table* is `app.rs`'s to apply
     /// ([`ColourModelPanel::take_term_list`]).
     fn show_colour_model(&mut self, ui: &mut egui::Ui) {
         let node = selected_node(&self.state.scene, self.state.selected_recon);
@@ -1490,9 +1492,10 @@ impl TabContext<'_> {
         let selected_camera = state.selected_camera.and_then(|c| c.index_in(id));
         let (images, points) = (state.highlighted_images(id), state.highlighted_points(id));
         let menu = || state.image_menu(id);
-        let response = self
-            .colour_model
-            .show(ui, node, images, points, selected_camera, &menu);
+        let residuals = state.residuals_state(id);
+        let response =
+            self.colour_model
+                .show(ui, node, images, points, selected_camera, &residuals, &menu);
         self.apply_colour_model_response(ui, id, response);
     }
 
@@ -1515,12 +1518,25 @@ impl TabContext<'_> {
             let point = PointRef::new(id, index);
             self.state.click_point(point, response.click);
         }
+        if let Some((point, index)) = response.select_view {
+            let point = PointRef::new(id, point);
+            self.state.click_view(point, image(index), response.click);
+        }
         if let Some(index) = response.select_camera {
             let camera = CameraRef::new(id, index);
             self.state.click_camera(camera, response.click);
         }
         if let Some(index) = response.select_image {
             self.state.click_image(image(index), None, response.click);
+        }
+        if response.compute_residuals {
+            if let Err(why) = self.state.start_colour_residuals(id) {
+                let kind = Operation::COMPUTE_COLOUR_RESIDUALS.kind;
+                self.state.action_log.fail(kind, why);
+            }
+        }
+        if let Some(task) = response.cancel_residuals {
+            self.state.cancel_background_task(task);
         }
         if let Some(index) = response.zoom_to_camera {
             self.zoom_to_camera(ui, CameraRef::new(id, index));
@@ -1681,19 +1697,9 @@ impl TabContext<'_> {
         if let Some(id) = response.convert_to_embedded_patches {
             let _ = self.state.start_convert_to_embedded_patches(id);
         }
-        // Two more bulk edits on a worker, landing as the conversion's does.
-        if let Some(id) = response.convert_to_patch_surfaces {
-            let _ = self.state.start_convert_to_patch_surfaces(id);
-        }
-        if let Some(id) = response.drop_patch_surfaces {
-            let _ = self.state.start_drop_patch_surfaces(id);
-        }
-        // The colour model's three, landing as the conversion's does.
+        // The colour model's two calibrations, landing as the conversion's does.
         if let Some((id, kind)) = response.calibrate_colour_model {
             let _ = self.state.start_calibrate_colour_model(id, kind);
-        }
-        if let Some(id) = response.drop_colour_model {
-            let _ = self.state.start_drop_colour_model(id);
         }
         if let Some(id) = response.clear_inconsistent_colour {
             let _ = self.state.start_clear_inconsistent_colour(id);

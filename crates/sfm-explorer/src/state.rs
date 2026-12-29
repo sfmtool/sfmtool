@@ -1123,6 +1123,11 @@ pub(crate) struct AppState {
     /// read, and *Find points* and the panel's table job fill. Session state,
     /// not part of any version. See [`crate::track_table`].
     pub(crate) track_tables: crate::track_table::TrackTableCache,
+    /// The colour residuals last computed for each node, with the version
+    /// they are of, which the Colour Model panel and `get_colour_residuals`
+    /// read and *Compute colour residuals* fills. Session state, never part of
+    /// a version: a close drops the node's. See [`crate::colour_residuals`].
+    pub(crate) colour_residuals: crate::colour_residuals::ColourResidualCache,
 
     /// The Track Table panel's table job: the node the panel asked for this
     /// frame and the job queued for it, if any. See
@@ -1318,6 +1323,7 @@ impl AppState {
             masked_plane_states: Default::default(),
             viewed_tracks: Default::default(),
             track_tables: Default::default(),
+            colour_residuals: Default::default(),
             track_table_jobs: Default::default(),
             build_mipmaps: Default::default(),
             thumbnail_fills: Default::default(),
@@ -1430,6 +1436,7 @@ impl AppState {
         self.recent_items.clear();
         self.viewed_tracks.clear();
         self.track_tables.clear();
+        self.colour_residuals.clear();
         self.masked_plane_states.clear();
         self.sift_cache.clear();
         self.sift_indexes.clear();
@@ -1467,6 +1474,7 @@ impl AppState {
         self.recent_items.retain(|recent| recent.node != id);
         self.viewed_tracks.forget_node(id);
         self.track_tables.forget_node(id);
+        self.colour_residuals.forget_node(id);
         self.masked_plane_states.forget_node(id);
     }
 
@@ -2247,6 +2255,21 @@ impl AppState {
         if click.toggles() && self.selected_point == Some(point) {
             self.deselect_point();
         } else {
+            self.select_point(point);
+        }
+    }
+
+    /// A click on one view of a point, which the point and an image name (G1):
+    /// a click selects both. A Ctrl-click on the view already selected
+    /// deselects the point ([`Self::deselect_point`]), and the image stays.
+    pub(crate) fn click_view(&mut self, point: PointRef, image: ImageRef, click: Click) {
+        if click.toggles()
+            && self.selected_point == Some(point)
+            && self.selected_image == Some(image)
+        {
+            self.deselect_point();
+        } else {
+            self.select_image(Some(image));
             self.select_point(point);
         }
     }
