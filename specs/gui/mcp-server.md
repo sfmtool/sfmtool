@@ -1493,8 +1493,8 @@ cache and the operation it starts are in
   ([track-table.md](track-table.md) § "Computing the columns"), so a column
   either computed serves both, and the panel and a call with the same bounds see
   the same points. A call does not start the panel's job; a running one is asked
-  to stop when *Find points* is queued, and is queued again behind it. A bench step keeps the
-  document serial and so keeps the table; an edit, an undo or a redo moves it,
+  to stop when *Find points* is queued, and is queued again behind it. A bench step, and a run of an op that
+  leaves the reconstruction unchanged, keep the document serial and so keep the table; an edit, an undo or a redo moves it,
   and the cached table is then for another version and is not read. A node
   holds at most one entry: a table computed for another serial replaces it,
   and closing the node drops it.

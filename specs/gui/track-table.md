@@ -354,8 +354,9 @@ until it is chosen there.
 - **An edit empties it**, since the residuals are of the version before. The old
   rows stay on show until the new version's table lands (§ "After an edit"), and
   the cells of the new rows read `…`. An undo to the version the residuals are of
-  fills the column again once its table is computed. A bench step moves no
-  document serial and keeps it.
+  fills the column again once its table is computed. A bench step, and a
+  run of an op that leaves the reconstruction unchanged, move no document serial
+  and keep it.
 - **Residuals computed again for one version replace it**, since a photograph
   can have changed on disk, and the rows are filtered and sorted anew.
 

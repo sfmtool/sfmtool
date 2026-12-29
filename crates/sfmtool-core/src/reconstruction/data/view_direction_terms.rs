@@ -436,8 +436,9 @@ impl SfmrReconstruction {
 
     /// Whether a `.sfmr` file stores the same colour model and view-direction
     /// terms for this reconstruction as for `other`: whether their
-    /// [`Self::colour_model_columns`] are equal, and their terms are in the form
-    /// a write stores ([`ViewDirectionTermColumns::canonicalize`]).
+    /// [`Self::colour_model_columns`] are equal, and so are their terms once
+    /// both are brought to the form a write stores
+    /// ([`ViewDirectionTermColumns::canonicalize`]).
     ///
     /// The coefficients are held as `f32` and stored as `float16`, so a fresh
     /// fit differs from the same fit read back from a file, and the two store
