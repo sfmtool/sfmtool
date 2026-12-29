@@ -68,7 +68,8 @@ pub(crate) fn state_with_photographs(dir: &Path) -> (AppState, ReconId) {
 /// Whether every image of `id` has a `.sift` file where the node looks for it.
 fn every_sift_file_is_there(state: &AppState, id: ReconId) -> bool {
     let recon = state.node(id).expect("loaded").recon();
-    (0..recon.image_set.images.len()).all(|image| recon.sift_path_for_image(image).is_file())
+    (0..recon.image_set.images.len())
+        .all(|image| recon.sift_path_for_image(image).unwrap().is_file())
 }
 
 /// Start a step on `id` that reads the SIFT index and run it to its end: what
@@ -239,7 +240,7 @@ fn a_run_that_reads_the_index_builds_what_is_missing_and_keeps_an_older_sift_fil
     assert_eq!(state.sift_index_state(id), IndexFileState::Current);
     assert_eq!(installed, [id]);
     let recon = state.node(id).unwrap().recon();
-    let sift = recon.sift_path_for_image(0);
+    let sift = recon.sift_path_for_image(0).unwrap();
     assert!(sift.starts_with(dir.path().join(OWN_PREFIX)));
 
     let photograph = dir.path().join(&recon.image_set.images[0].name);

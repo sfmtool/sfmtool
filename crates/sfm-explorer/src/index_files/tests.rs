@@ -107,7 +107,7 @@ fn a_request_after_the_features_changed_makes_both() {
     {
         let recon = state.node(id).expect("loaded").recon();
         crate::sift_index::tests::write_sift(
-            &recon.sift_path_for_image(2),
+            &recon.sift_path_for_image(2).unwrap(),
             &recon.image_set.images[2].name,
             &vec![vec![5u8; 128]; 30],
             &(0..30)
@@ -246,7 +246,7 @@ fn the_cluster_patches_read_their_photographs_through_the_cache() {
     let (indexed, left_out): (Vec<usize>, Vec<usize>) = {
         let recon = state.node(id).expect("loaded").recon();
         (0..recon.image_set.images.len())
-            .partition(|&image| recon.sift_path_for_image(image).is_file())
+            .partition(|&image| recon.sift_path_for_image(image).unwrap().is_file())
     };
     let path_of = |image: usize| {
         let recon = state.node(id).expect("loaded").recon();

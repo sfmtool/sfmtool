@@ -92,7 +92,7 @@ fn project(image_set: &ImageSet, i: usize, world: Point3<f64>) -> [f32; 2] {
 
 /// The world-from-camera pose image `i` of `recon` stands at.
 fn pose(recon: &SfmrReconstruction, i: usize) -> Se3Transform {
-    super::pose_of(recon, i)
+    super::pose_of(&recon.image_set.images[i])
 }
 
 /// A world-from-camera pose from a rotation and a centre.

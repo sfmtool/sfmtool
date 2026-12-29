@@ -125,7 +125,7 @@ impl SfmrReconstruction {
             if progress.check_cancel().is_err() {
                 return Err(SiftKeypointFill::Cancelled);
             }
-            let path = self.sift_path_for_image(image);
+            let path = self.sift_path_for_image_name(&self.image_set.images[image].name);
             let unavailable = |reason: String| SiftKeypointFill::Unavailable {
                 image,
                 reason: format!("{}: {reason}", path.display()),

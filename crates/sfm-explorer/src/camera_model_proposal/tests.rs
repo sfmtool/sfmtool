@@ -1032,10 +1032,14 @@ fn the_pass_leaves_out_a_sift_file_of_another_extraction() {
     let base = &state.scene[0].history.current().base;
     let read = || observations::read_camera_keypoints(base, base, 0);
     let right = read();
-    std::fs::copy(base.sift_path_for_image(1), base.sift_path_for_image(0)).unwrap();
+    std::fs::copy(
+        base.sift_path_for_image(1).unwrap(),
+        base.sift_path_for_image(0).unwrap(),
+    )
+    .unwrap();
     let other = read();
     assert!(other.1.len() < right.1.len());
-    std::fs::remove_file(base.sift_path_for_image(0)).unwrap();
+    std::fs::remove_file(base.sift_path_for_image(0).unwrap()).unwrap();
     assert_eq!(other, read());
 }
 

@@ -64,20 +64,24 @@ impl SfmrReconstruction {
         let recorded = self.sift_content_hashes();
         let reading = progress.phase("read image file hashes");
         let mut hashes = Vec::with_capacity(n);
-        for i in 0..n {
+        for (i, image) in self.image_set.images.iter().enumerate() {
             reading.check_cancel()?;
             let expected = recorded.and_then(|r| r.get(i).copied());
-            hashes.push(self.sift_image_file_hash(i, expected));
+            hashes.push(self.sift_image_file_hash(&image.name, expected));
             reading.count(i as u64 + 1, Some(n as u64), "image");
         }
         Ok(hashes)
     }
 
-    /// The `image_file_xxh128` image `index`'s `.sift` file records, when the
-    /// file can be read, is the extraction `expected` names (when given) and
-    /// records a well-formed hash.
-    fn sift_image_file_hash(&self, index: usize, expected: Option<[u8; 16]>) -> Option<[u8; 16]> {
-        let path = self.sift_path_for_image(index);
+    /// The `image_file_xxh128` the `.sift` file of the image named
+    /// `image_name` records, when the file can be read, is the extraction
+    /// `expected` names (when given) and records a well-formed hash.
+    fn sift_image_file_hash(
+        &self,
+        image_name: &str,
+        expected: Option<[u8; 16]>,
+    ) -> Option<[u8; 16]> {
+        let path = self.sift_path_for_image_name(image_name);
         let (_, metadata, content_hash) = sfmtool_sift_format::read_sift_metadata(&path).ok()?;
         if let Some(expected) = expected {
             if parse_hash_bytes(&content_hash.content_xxh128).ok() != Some(expected) {

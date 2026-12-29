@@ -91,7 +91,9 @@ fn align(state: &mut AppState) {
 
 /// The node's stored pose for [`IMAGE`], in its own frame.
 fn stored_pose(state: &AppState) -> Se3Transform {
-    sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), IMAGE)
+    sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[IMAGE],
+    )
 }
 
 /// The Action Log's texts, oldest first.
@@ -944,16 +946,18 @@ fn a_held_camera_follows_its_photograph_across_an_undo_that_renumbers_it() {
         degrees < 1e-9 && distance < 1e-9,
         "the held camera was snapped: {degrees} deg, {distance}"
     );
-    let neighbour =
-        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), IMAGE - 1);
+    let neighbour = sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[IMAGE - 1],
+    );
     commit(&mut viewer, &mut state).expect("a movable camera");
     let (degrees, distance) = apart(&stored_pose(&state), &pending);
     assert!(
         degrees < 1e-6 && distance < 1e-6,
         "the commit did not move the photograph taken in hand"
     );
-    let after =
-        sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), IMAGE - 1);
+    let after = sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[IMAGE - 1],
+    );
     let (degrees, distance) = apart(&after, &neighbour);
     assert!(
         degrees < 1e-9 && distance < 1e-9,

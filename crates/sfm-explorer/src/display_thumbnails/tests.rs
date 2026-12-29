@@ -61,7 +61,7 @@ pub(crate) fn write_sift_thumbnails(
     verified: &[usize],
 ) {
     for &image in images {
-        let path = recon.sift_path_for_image(image);
+        let path = recon.sift_path_for_image(image).unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let data = sfmtool_sift_format::SiftData {
             feature_tool_metadata: sfmtool_sift_format::FeatureToolMetadata {

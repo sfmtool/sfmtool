@@ -1892,7 +1892,8 @@ fn moving_a_camera_pushes_a_new_base_and_leaves_the_image_set_where_it_was() {
     // Back to the pose image 1's own keypoints were computed at, which is what
     // `adjustable_state` moved it off.
     let truth = crate::scene_graph::tests::resectable_node("/runs/truth.sfmr");
-    let pose = sfmtool_core::reconstruction::move_camera::pose_of(truth.recon(), 1);
+    let pose =
+        sfmtool_core::reconstruction::move_camera::pose_of(&truth.recon().image_set.images[1]);
 
     state
         .move_camera(ImageRef::new(id, 1), &pose)
@@ -1919,7 +1920,9 @@ fn moving_a_camera_pushes_a_new_base_and_leaves_the_image_set_where_it_was() {
 #[test]
 fn a_move_of_an_image_that_is_not_there_pushes_no_version_and_logs_a_failure() {
     let (mut state, id) = adjustable_state();
-    let pose = sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), 0);
+    let pose = sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[0],
+    );
 
     let why = state
         .move_camera(ImageRef::new(id, 99), &pose)
@@ -1938,7 +1941,8 @@ fn an_undo_of_a_move_puts_the_pose_back() {
     let (mut state, id) = adjustable_state();
     let before = state.scene[0].recon().image_set.images[1].camera_center();
     let truth = crate::scene_graph::tests::resectable_node("/runs/truth.sfmr");
-    let pose = sfmtool_core::reconstruction::move_camera::pose_of(truth.recon(), 1);
+    let pose =
+        sfmtool_core::reconstruction::move_camera::pose_of(&truth.recon().image_set.images[1]);
 
     state
         .move_camera(ImageRef::new(id, 1), &pose)
@@ -2094,7 +2098,7 @@ pub(crate) fn convertible_state(dir: &std::path::Path) -> (AppState, ReconId) {
         let positions: Vec<[f64; 2]> = (0..count)
             .map(|feature| [100.0 + feature as f64, 200.0 + image as f64])
             .collect();
-        let path = recon.sift_path_for_image(image);
+        let path = recon.sift_path_for_image(image).unwrap();
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();
         crate::sift_index::tests::write_sift(
             &path,

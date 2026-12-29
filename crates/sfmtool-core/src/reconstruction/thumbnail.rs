@@ -251,10 +251,11 @@ fn reduce_like_inter_area(
 /// # }
 /// ```
 pub fn verified_sift_thumbnail(recon: &SfmrReconstruction, index: usize) -> Option<Array3<u8>> {
-    if index >= recon.image_set.images.len() || recon.workspace_dir.as_os_str().is_empty() {
+    let image = recon.image_set.images.get(index)?;
+    if recon.workspace_dir.as_os_str().is_empty() {
         return None;
     }
-    let path = recon.sift_path_for_image(index);
+    let path = recon.sift_path_for_image_name(&image.name);
     if !path.is_file() {
         return None;
     }

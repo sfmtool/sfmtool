@@ -200,7 +200,7 @@ pub(crate) fn give_workspace(state: &mut AppState, id: ReconId, features: u8) {
     }
     let recon = node.recon();
     let sift: Vec<PathBuf> = (0..recon.image_set.images.len())
-        .map(|image| recon.sift_path_for_image(image))
+        .map(|image| recon.sift_path_for_image(image).unwrap())
         .collect();
     if !sift.iter().any(|path| path.is_file()) {
         for (image, path) in recon.image_set.images.iter().zip(&sift) {

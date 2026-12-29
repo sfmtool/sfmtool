@@ -731,17 +731,40 @@ impl SfmrReconstruction {
         self.point_set.track_image_indices(point_idx)
     }
 
-    /// Return the expected `.sift` file path for a given image index.
+    /// The path image `image_idx`'s `.sift` file has in the workspace, whether
+    /// or not there is a file: [`Self::sift_path_for_image_name`] of the
+    /// image's name. A caller that holds the image takes the path from that
+    /// method, which has no index to refuse.
+    ///
+    /// # Errors
+    ///
+    /// [`ReconstructionError::ImageIndexOutOfRange`] for an index past the
+    /// images.
+    pub fn sift_path_for_image(&self, image_idx: usize) -> Result<PathBuf, ReconstructionError> {
+        self.check_image_index(image_idx)?;
+        Ok(self.sift_path_for_image_name(&self.image_set.images[image_idx].name))
+    }
+
+    /// The path the `.sift` file of the image named `image_name` has in the
+    /// workspace, whether or not there is a file or an image of that name.
     ///
     /// The path follows the convention:
     /// `{workspace_dir}/{image_parent}/{feature_prefix_dir}/{image_basename}.sift`
     ///
     /// where `feature_prefix_dir` (e.g., `"features/sift-colmap-{hash}"`) is
     /// stored in `metadata.workspace.feature_prefix_dir`.
-    pub fn sift_path_for_image(&self, image_idx: usize) -> PathBuf {
+    ///
+    /// ```no_run
+    /// # fn run(recon: &sfmtool_core::SfmrReconstruction) {
+    /// for image in &recon.image_set.images {
+    ///     let path = recon.sift_path_for_image_name(&image.name);
+    ///     println!("{}: {}", image.name, path.display());
+    /// }
+    /// # }
+    /// ```
+    pub fn sift_path_for_image_name(&self, image_name: &str) -> PathBuf {
         let prefix = &self.metadata.workspace.contents.feature_prefix_dir;
-        let image = &self.image_set.images[image_idx];
-        let image_rel = Path::new(&image.name);
+        let image_rel = Path::new(image_name);
         let image_parent = image_rel.parent().unwrap_or(Path::new(""));
         let image_basename = image_rel.file_name().unwrap_or_default();
         let sift_filename = format!("{}.sift", image_basename.to_string_lossy());
@@ -778,8 +801,7 @@ impl SfmrReconstruction {
     /// # }
     /// ```
     pub fn checked_sift_path(&self, image_idx: usize) -> Result<PathBuf, ReconstructionError> {
-        self.check_image_index(image_idx)?;
-        let path = self.sift_path_for_image(image_idx);
+        let path = self.sift_path_for_image(image_idx)?;
         match sfmtool_sift_format::read_sift_metadata(&path) {
             Ok((_, _, content_hash)) => self.check_sift_content(image_idx, &content_hash)?,
             Err(e) => return Err(ReconstructionError::sift_read(path, e)),
@@ -815,7 +837,7 @@ impl SfmrReconstruction {
             return Ok(());
         }
         Err(ReconstructionError::sift_read(
-            self.sift_path_for_image(image_idx),
+            self.sift_path_for_image(image_idx)?,
             SiftError::OtherExtraction,
         ))
     }

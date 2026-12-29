@@ -240,7 +240,7 @@ fn a_sift_file_of_another_extraction_gives_no_features() {
     let (state, id) = edits::tests::convertible_state(dir.path());
     let recon = state.scene[0].recon();
     let image = ImageRef::new(id, 0);
-    let path = recon.sift_path_for_image(0);
+    let path = recon.sift_path_for_image(0).unwrap();
     let right = std::fs::read(&path).unwrap();
     let ask = |cache: &mut HashMap<ImageRef, CachedSiftFeatures>| {
         let collector = crate::progress::Collector::new(false);
@@ -255,7 +255,7 @@ fn a_sift_file_of_another_extraction_gives_no_features() {
     let expected = ask(&mut cache).expect("the file the value was built from");
 
     // Another image's file, whose features are at other pixels.
-    std::fs::copy(recon.sift_path_for_image(1), &path).unwrap();
+    std::fs::copy(recon.sift_path_for_image(1).unwrap(), &path).unwrap();
     cache.clear();
     assert_eq!(ask(&mut cache), None);
 
@@ -285,11 +285,15 @@ fn a_step_without_features_says_whether_the_file_is_another_extraction() {
     let (mut state, id) = edits::tests::convertible_state(dir.path());
     let image = ImageRef::new(id, 0);
     let name = state.image_name(image);
-    let path = state.scene[0].recon().sift_path_for_image(0);
+    let path = state.scene[0].recon().sift_path_for_image(0).unwrap();
     let ask = |state: &mut AppState| state.sift_feature(image, 0).err();
     assert_eq!(ask(&mut state), None);
 
-    std::fs::copy(state.scene[0].recon().sift_path_for_image(1), &path).unwrap();
+    std::fs::copy(
+        state.scene[0].recon().sift_path_for_image(1).unwrap(),
+        &path,
+    )
+    .unwrap();
     state.sift_cache.clear();
     let other =
         format!("The .sift file of {name} is not the one the reconstruction was built from.");
@@ -310,7 +314,7 @@ fn a_feature_past_the_cached_prefix_of_a_deleted_sift_file_could_not_be_read() {
     let image = ImageRef::new(id, 0);
     let name = state.image_name(image);
     state.sift_feature(image, 0).expect("the file is there");
-    std::fs::remove_file(state.scene[0].recon().sift_path_for_image(0)).unwrap();
+    std::fs::remove_file(state.scene[0].recon().sift_path_for_image(0).unwrap()).unwrap();
 
     // Points 0 and 8 are features 0 and 8 of images 0 and 1.
     let mut ask = |index: u32| {

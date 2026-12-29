@@ -251,8 +251,8 @@ impl AppState {
             .ok_or_else(|| crate::state::NOT_LOADED.to_string())?;
         let recon = node.recon();
         let every: Vec<usize> = (0..recon.image_count()).collect();
-        let sift_files: Vec<PathBuf> = (every.iter())
-            .map(|&i| recon.sift_path_for_image(i))
+        let sift_files: Vec<PathBuf> = (recon.image_set.images.iter())
+            .map(|row| recon.sift_path_for_image_name(&row.name))
             .collect();
         let edited = node.edited().clone();
         let views = self.view_sources_for(id, &every)?;

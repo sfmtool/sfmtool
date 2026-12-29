@@ -4062,7 +4062,9 @@ fn the_editing_defaults_are_what_the_schemas_say() {
 /// in the node's own frame -- which is the frame the tool takes and every read
 /// on this surface reports.
 fn moved_pose(state: &AppState, index: usize) -> (Vec<f64>, Vec<f64>) {
-    let stored = sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), index);
+    let stored = sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[index],
+    );
     let turn = nalgebra::UnitQuaternion::from_axis_angle(&nalgebra::Vector3::y_axis(), 0.2_f64);
     let rotation = turn * stored.rotation.as_nalgebra();
     let quaternion = rotation.as_ref();
@@ -4336,7 +4338,9 @@ fn hold_the_camera(state: &mut AppState, viewer: &mut Viewer3D, index: usize) {
 
 /// `run_a`'s stored pose for image `index`, in its own frame.
 fn stored_pose(state: &AppState, index: usize) -> sfmtool_core::Se3Transform {
-    sfmtool_core::reconstruction::move_camera::pose_of(state.scene[0].recon(), index)
+    sfmtool_core::reconstruction::move_camera::pose_of(
+        &state.scene[0].recon().image_set.images[index],
+    )
 }
 
 /// Assert the viewport is standing at `expected`, in `run_a`'s own frame.

@@ -103,8 +103,8 @@ impl SiftIndexKey {
         recon: &SfmrReconstruction,
         progress: &Progress<'_>,
     ) -> Result<Result<Self, SiftIndexAbsent>, KdfError> {
-        let images = recon.image_set.images.len();
-        if !(0..images).any(|image| recon.sift_path_for_image(image).is_file()) {
+        let has_file = |name: &str| recon.sift_path_for_image_name(name).is_file();
+        if !(recon.image_set.images.iter()).any(|image| has_file(&image.name)) {
             return Ok(Err(SiftIndexAbsent::NoFeatures));
         }
         if !recon.workspace_dir.join(SIFT_INDEX_DIR_NAME).is_dir() {
@@ -214,8 +214,10 @@ pub(super) fn sift_sources(recon: &SfmrReconstruction) -> Vec<(&str, PathBuf)> {
     let images = &recon.image_set.images;
     let mut sources: Vec<(&str, PathBuf)> = images
         .iter()
-        .enumerate()
-        .map(|(index, image)| (image.name.as_str(), recon.sift_path_for_image(index)))
+        .map(|image| {
+            let path = recon.sift_path_for_image_name(&image.name);
+            (image.name.as_str(), path)
+        })
         .filter(|(_, path)| path.is_file())
         .collect();
     sources.sort_by(|(a, _), (b, _)| compare_image_names(a, b));

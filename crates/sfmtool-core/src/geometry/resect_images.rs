@@ -972,7 +972,7 @@ fn observation_pixels(
                         .map(|p| [p[0] as f64, p[1] as f64])
                         .ok_or_else(|| {
                             ReconstructionError::sift_read(
-                                recon.sift_path_for_image(image),
+                                recon.sift_path_for_image_name(&recon.image_set.images[image].name),
                                 sfmtool_sift_format::SiftError::InvalidFormat(format!(
                                     "observation {row} references feature {feature}, beyond \
                                      the file"
