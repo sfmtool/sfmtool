@@ -1426,7 +1426,8 @@ cache and the operation it starts are in
   `reference_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_elongation`, `max_ray_angle_deg`,
   `max_viewing_angle_deg`, `condition_number`, `inverse_depth_z`,
-  `view_direction_term_size_stops` and `view_direction_term_range_stops`, each
+  `view_direction_term_size_stops`, `view_direction_term_range_stops` and
+  `max_colour_residual_level_stops`, each
   defined in [core/analysis/track-table.md](../core/analysis/track-table.md)
   § "The columns". The tool's description names them all, with a sentence on
   each column a reader could take for another: `back_facing_observations` is a
@@ -1439,6 +1440,15 @@ cache and the operation it starts are in
   `max_zncc_self_similarity_radius` are also `apply_bench_track_thresholds`
   arguments), and the two `reference_` columns are the reference view's
   self-similarity. Any of them can be bounded, sorted by and returned.
+- **`max_colour_residual_level_stops` is read from the colour residual cache**,
+  the one `get_colour_residuals` and the Colour Model panel fill
+  ([track-table.md](track-table.md#the-colour-residual-column)). *Find points*
+  opens no photograph, so a call that names the column, in `bounds`, `order_by`
+  or `columns`, is refused while the residuals of the version at the cursor are
+  not computed: *"find_points reads the column max_colour_residual_level_stops
+  from the colour residuals of {label}, which are not computed for the version
+  at the cursor: call get_colour_residuals, which computes them, then call
+  find_points again."*. A call that does not name it is unaffected.
 - **A lower bound carries a flag.** Each returned value of
   `max_zncc_self_similarity_radius`, `reference_zncc_self_similarity_radius`
   and `reference_zncc_self_similarity_elongation` is followed in its point by
@@ -1465,7 +1475,8 @@ cache and the operation it starts are in
   them, a track no observation of which was measured has `null` for
   `min_zncc`, a point with no patch frame has `null` for
   `max_viewing_angle_deg` and `back_facing_observations`, and a point with no
-  view-direction term has `null` for its size and its range. JSON has no
+  view-direction term has `null` for its size and its range, and a point none of
+  whose views has a colour residual `null` for its largest. JSON has no
   infinity either, so the `+∞` a point at infinity has for `centroid_distance`
   is sent as the string `"inf"`, which is a value, not "no value". A count and
   a byte (`track_length`, `repeat_observations`, `back_facing_observations`,
@@ -8534,6 +8545,10 @@ where a test hands no host over.
   rows, with and without a residual, are those of the cache; the pages are
   slices of one order; bad arguments, no calibrated image and an unknown label
   are refused; and so is a call whose version moved or whose run was cancelled.
+  There too, `find_points` refuses its column of the residuals as a bound, a sort
+  and a returned value until they are computed and after an edit, answers a call
+  that does not name it, and then returns the largest magnitude of each point's
+  views in order, with a track table cached and without.
 - **`get_track_table_query` / `set_track_table_query`**, in
   `mcp::tests::track_table_query`: the get answers with the default query and
   the selected reconstruction's label, under a `Query` row; a set changes the

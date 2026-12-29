@@ -48,13 +48,14 @@ pub enum TrackTableColumn {
     ReferenceZnccSelfSimilarityRadius, ReferenceZnccSelfSimilarityElongation,
     MaxRayAngleDeg, MaxViewingAngleDeg, ConditionNumber, InverseDepthZ,
     ViewDirectionTermSizeStops, ViewDirectionTermRangeStops,
+    MaxColourResidualLevelStops,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum ColumnCost { Stored, Computed }
+pub enum ColumnCost { Stored, Computed, Supplied }
 
 impl TrackTableColumn {
-    pub const ALL: [TrackTableColumn; 21];
+    pub const ALL: [TrackTableColumn; 22];
     pub fn wire_name(self) -> &'static str;
     pub fn from_wire_name(name: &str) -> Option<Self>;
     pub fn cost(self) -> ColumnCost;
@@ -85,12 +86,26 @@ impl TrackTable {
     /// Per row of a column with `has_lower_bounds`, whether the true value
     /// may be larger than the one held.
     pub fn is_at_least(&self, column: TrackTableColumn) -> Option<&[bool]>;
+    /// Take the values of a `Supplied` column, one per row and NaN for no
+    /// value, in place of any it held.
+    pub fn supply(
+        &mut self,
+        column: TrackTableColumn,
+        values: Vec<f32>,
+    ) -> Result<(), TrackTableSupplyError>;
     /// Move `other`'s columns into the ones this table does not hold.
     pub fn merge(&mut self, other: TrackTable) -> Result<(), TrackTableMergeError>;
 }
 
 /// `merge` refused a table whose point indexes are not this table's.
 pub struct TrackTableMergeError { pub rows: usize, pub other_rows: usize }
+
+/// `supply` refused a column that `compute` fills, or a count of values that
+/// is not the count of rows.
+pub enum TrackTableSupplyError {
+    NotSupplied(TrackTableColumn),
+    RowCount { rows: usize, values: usize },
+}
 
 pub struct ColumnBounds {
     pub column: TrackTableColumn,
@@ -173,6 +188,14 @@ widest-pair angle, so there is one pairwise loop in the tree.
   resolves only about 6 cm (§ "Determinism and precision"); every other column
   is `f32`. `values` returns `None` for a position column and `values_f64` for
   any other, so a caller cannot read a position at the wrong precision.
+- **One column is supplied rather than computed.**
+  `max_colour_residual_level_stops` needs every calibrated photograph, which
+  takes seconds and a photograph cache that `compute` is not given. So `compute`
+  skips it, and a caller that has read the residuals for a purpose of its own
+  hands the values over with `supply`. The query, the accessors and `merge` then
+  treat it as any other column. `supply` replaces values already held, since
+  the residuals read again can differ where a photograph has changed; the caller
+  answers for the values being of the table's version, as for `merge`.
 
 Example:
 
@@ -221,12 +244,14 @@ not computed again. The viewer's track table cache does this
 
 ## The columns
 
-A column belongs to one of two **cost classes**. A **stored** column is read
+A column belongs to one of three **cost classes**. A **stored** column is read
 from data the reconstruction already holds, in O(1) or O(track length) per
 point. A **computed** column costs a triangulation, a pass over every pair of
 observations, a projection, a viewing angle or a view-direction term's value of
-every observation, or a self-similarity reading of a patch bitmap, per point.
-The class decides only where a caller runs the work; it makes no difference to
+every observation, or a self-similarity reading of a patch bitmap, per point. A
+**supplied** column is read from the photographs by the caller
+(`TrackTable::supply`).
+Between the first two the class decides only where a caller runs the work; it makes no difference to
 what a column means.
 The class is the column's, not the reconstruction's: the two reference
 columns are computed though most of their values may come from a stored
@@ -254,10 +279,12 @@ work the table does.
 | `inverse_depth_z` | computed | inverse-depth z-score from the same triangulation, with per-ray angular noise `max(rms_error_px, 1) / f` | no value | never |
 | `view_direction_term_size_stops` | stored | the size of the point's view-direction term, the length of its three coefficients, in stops (`view_direction_term_size_stops`, [colour-model.md](../reconstruction/colour-model.md#the-view-direction-terms)). A term fitted at zero is `0` | no value | no point of the reconstruction has a term; no value for a point without one |
 | `view_direction_term_range_stops` | computed | the largest less the smallest value of that term over the point's views of calibrated images, in stops (`view_direction_term_range_stops`) | no value | as `view_direction_term_size_stops`; no value also for a point with no posed view of a calibrated image |
+| `max_colour_residual_level_stops` | supplied | the largest magnitude of the level of the colour residual (`ColourResidual::level_stops`, [colour-residual.md](../reconstruction/colour-residual.md)) over the point's views that have one, in stops | defined | no residual can be read (`can_read_colour_residuals`): no image is calibrated or there are no inline keypoints; no value for a point none of whose views has a residual |
 
 A column that is **absent** for a whole reconstruction is reported by
 `TrackTableColumn::is_available`, and `compute` skips it rather than failing, so
-`has` is false for it. **No value** for a single point is a NaN in its
+`has` is false for it. A supplied column is available where its values can be
+read, and `has` is false for it until they are supplied. **No value** for a single point is a NaN in its
 column.
 
 **Lower bounds.** A self-similarity ellipse flags each axis whose true
@@ -399,8 +426,8 @@ indexes:
   ahead of the rows with no value. `-0` and `0` compare equal. Without `order_by`
   the rows keep `live_indexes()` order, which is ascending point index.
 - A bound or a sort on a column the `TrackTable` does not hold is refused with
-  `ColumnNotComputed`, which covers both a column the caller did not ask for
-  and one the reconstruction could not supply. A `seen_in_image` past the
+  `ColumnNotComputed`, which covers a column the caller did not ask for, one the
+  reconstruction could not supply and a supplied column not yet supplied. A `seen_in_image` past the
   image set is refused with `ImageOutOfRange`.
 
 The `TrackTable` must have been computed from the same version the query is
@@ -465,7 +492,10 @@ reconstruction can supply. A point at infinity's `centroid_distance` is
 `inf` in its array. A list of names computes those; a name that is not
 a column, or names a column the reconstruction cannot supply, raises
 `ValueError` saying which columns there are, rather than leaving the key out
-silently.
+silently. The function opens no photograph, so it never returns
+`max_colour_residual_level_stops`, and a call that names it raises a
+`ValueError` that names `SfmrReconstruction.colour_residuals`, which reads the
+residuals.
 
 ```python
 import numpy as np
@@ -510,7 +540,11 @@ row's flag, and `merge` moving the flags with their column; and a sort and a bou
 `back_facing_observations` putting the frameless points last. The two columns of
 the view-direction term are checked against a size and a range worked out by
 hand for cameras placed by hand, with a term fitted at zero, a point with no
-term and one with no calibrated view. The tests check the query's inclusive
+term and one with no calibrated view. In
+[track_table/tests/supplied.rs](../../../crates/sfmtool-core/src/analysis/track_table/tests/supplied.rs),
+the supplied column is skipped by `compute`, sorted and bounded once supplied,
+replaced by a second supply, refused for another column or count of rows, and
+absent without a calibrated image or keypoints. The tests check the query's inclusive
 bounds, NaN against a bound, a bound with neither end, `+∞` against a `min` and
 a finite `max`, `seen_in_image`, ties in both sort orders, `+∞` sorting as the
 largest value ahead of the no-value rows, no-value rows last in both orders

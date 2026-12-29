@@ -44,8 +44,8 @@ so showing them opens no file. Their figures are computed once for a version and
 kept until the panel shows another (`(ReconId, document_serial)`). How far each
 view is from what the model predicts is not stored: the
 [*Residuals*](#residuals) section shows it once a person has asked for it to be
-computed. A Track Table column of it is proposed in
-[drafts/colour-model-view.md](../drafts/colour-model-view.md).
+computed, and the Track Table then has each point's largest in a column
+([track-table.md](track-table.md#the-colour-residual-column)).
 
 ## The Scene tree's row
 
@@ -297,7 +297,9 @@ under `(ReconId, document_serial)`, and is not written to the file. What bounds
 its memory is that a node has one answer, that of the run that landed last, as
 it has one track table: about 80 bytes a view, 48 for the view and 16 in each of
 two histograms, which is 1.9 MB for the 23,432 views of `dino_dog_toy` and
-160 MB for 2 million. An edit does not drop it, and closing the node does.
+160 MB for 2 million. The largest level of each point, which the Track Table's
+column shows, takes 8 bytes a point more. An edit does not drop it, and closing
+the node does.
 
 What the section shows under its heading:
 
