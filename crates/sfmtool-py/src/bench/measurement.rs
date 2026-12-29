@@ -64,8 +64,8 @@ impl PyEditableMeasurement {
     }
 
     /// The measurement's own label, written into the file on commit. A commit
-    /// needs it not empty and not only white space, and it is not the item's
-    /// label on the bench.
+    /// needs it to be a label :func:`set_measurement_label` takes, and it is
+    /// not the item's label on the bench.
     #[getter]
     fn label(&self) -> String {
         self.inner.label.clone()
@@ -214,8 +214,8 @@ fn default_measurement_label(bench: &PyBench, edited: &PyEditedReconstruction) -
 /// stores it, is not written.
 ///
 /// An endpoint not placed and no stated distance are written as absent.
-/// Refused with a ``ValueError`` naming what is wrong: a label that is empty
-/// or only white space, a distance that is not finite and positive, an image
+/// Refused with a ``ValueError`` naming what is wrong: a label that
+/// :func:`set_measurement_label` refuses, a distance that is not finite and positive, an image
 /// past the image set, a pixel outside its image, or a row past the rows.
 ///
 /// Returns ``(EditedReconstruction, report)``. The report carries ``index``,
@@ -258,8 +258,9 @@ fn unit_named(name: &str) -> PyResult<LengthUnit> {
 
 /// `measurement` with its own label set to `label`, and nothing else changed.
 ///
-/// Any text is a label, kept as given, except one that is empty or only white
-/// space, which is a ``ValueError``. Returns the new
+/// The label is kept as given. One the file does not store is a
+/// ``ValueError``: one that is empty or only white space, has more than 512
+/// characters, or holds a control character or a line break. Returns the new
 /// :class:`EditableMeasurement` and leaves `measurement` as it was.
 #[pyfunction]
 fn set_measurement_label(

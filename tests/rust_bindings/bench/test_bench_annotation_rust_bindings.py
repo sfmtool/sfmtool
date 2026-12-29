@@ -207,9 +207,19 @@ def test_removing_a_vertex_and_setting_the_label(ridge):
     renamed = set_annotation_label(ridge, "roof ridge")
     assert renamed.label == "roof ridge"
     assert renamed.vertices == ridge.vertices
-    for empty in ["", "  "]:
-        with pytest.raises(ValueError, match="needs a label"):
-            set_annotation_label(ridge, empty)
+    for label in ["façade 正面 🏠", "é" * 512]:
+        assert set_annotation_label(ridge, label).label == label
+    for label, message in [
+        ("", "must not be empty or only white space"),
+        ("  ", "must not be empty or only white space"),
+        ("é" * 513, "at most 512 characters, and this one has 513"),
+        ("a\0b", "control character, and this one holds U.0000 at index 1"),
+        ("a\nb", "control character, and this one holds U.000A at index 1"),
+        ("a\u2028b", "one line of text, and this one holds .* U.2028 at index 1"),
+        ("a\ud800b", "surrogates not allowed"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            set_annotation_label(ridge, label)
 
 
 def test_a_tangent_is_offered_from_neighbours_in_the_same_image(edited, ridge):

@@ -23,8 +23,8 @@ use sfmtool_sfmr_format::{validate_annotations, SfmrCamera};
 
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::{
-    is_valid_measurement_label, AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData,
-    EdgeVertex, EDGE_MIN_VERTEX_COUNT, EDGE_TANGENT_LENGTH_TOLERANCE,
+    validate_stored_label, AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex,
+    StoredLabelError, EDGE_MIN_VERTEX_COUNT, EDGE_TANGENT_LENGTH_TOLERANCE,
 };
 
 use super::steps::ClusterSeed;
@@ -191,8 +191,8 @@ pub struct EditableAnnotation {
     /// appends a row where it resolves to none.
     pub origin: Option<AnnotationOrigin>,
     /// The annotation's own label, written into the file on commit. A commit
-    /// needs it not empty and not only white space, but it need not be
-    /// unique, so it is not the item's bench label.
+    /// needs it to be one the file stores ([`validate_stored_label`]), but it
+    /// need not be unique, so it is not the item's bench label.
     pub label: String,
     /// What it marks.
     pub body: EditableAnnotationBody,
@@ -501,46 +501,19 @@ pub fn default_edge_label(bench: &Bench, edited: &EditedReconstruction) -> Strin
 ///
 /// # Errors
 ///
-/// [`AnnotationLabelRefusal::Empty`] for a label that is empty or only white
-/// space, which the file refuses, in the commit's sentence.
+/// The part of the file's rule for a label ([`validate_stored_label`]) that
+/// `label` breaks: it is empty or only white space, has more than
+/// [`STORED_LABEL_MAX_CHARACTERS`](crate::STORED_LABEL_MAX_CHARACTERS)
+/// characters, or holds a control character or a line break.
 pub fn set_annotation_label(
     item: &EditableAnnotation,
     label: &str,
-) -> Result<EditableAnnotation, AnnotationLabelRefusal> {
-    if !is_valid_measurement_label(label) {
-        return Err(AnnotationLabelRefusal::Empty);
-    }
+) -> Result<EditableAnnotation, StoredLabelError> {
+    validate_stored_label(label)?;
     Ok(EditableAnnotation {
         label: label.to_string(),
         ..item.clone()
     })
-}
-
-/// Why a label cannot be given to an annotation ([`set_annotation_label`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AnnotationLabelRefusal {
-    /// The label is empty or only white space.
-    Empty,
-}
-
-impl std::fmt::Display for AnnotationLabelRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            AnnotationLabelRefusal::Empty => empty_label_sentence(f),
-        }
-    }
-}
-
-impl std::error::Error for AnnotationLabelRefusal {}
-
-/// The sentence for a label that is empty or only white space, shared by
-/// [`AnnotationLabelRefusal::Empty`] and
-/// [`AnnotationCommitRefusal::EmptyLabel`].
-fn empty_label_sentence(f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(
-        f,
-        "an annotation needs a label, and this one is empty or only white space"
-    )
 }
 
 /// `direction` as the `float32` unit vector the file holds, or `None` where
@@ -1146,8 +1119,8 @@ pub fn offer_edge_vertex_tangent(
 /// naming a vertex by its index in the edge.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnnotationCommitRefusal {
-    /// The label is empty or only white space.
-    EmptyLabel,
+    /// The label is not one the file stores ([`validate_stored_label`]).
+    Label(StoredLabelError),
     /// The edge has fewer vertices than a stored edge has
     /// ([`EDGE_MIN_VERTEX_COUNT`]).
     TooFewVertices {
@@ -1202,7 +1175,7 @@ pub enum AnnotationCommitRefusal {
 impl std::fmt::Display for AnnotationCommitRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AnnotationCommitRefusal::EmptyLabel => empty_label_sentence(f),
+            AnnotationCommitRefusal::Label(error) => write!(f, "{error}"),
             AnnotationCommitRefusal::TooFewVertices { vertex_count } => write!(
                 f,
                 "a stored edge has at least {EDGE_MIN_VERTEX_COUNT} vertices, and this one has \
@@ -1305,9 +1278,7 @@ fn checked_edge(
     item: &EditableAnnotation,
 ) -> Result<EdgeAnnotationRow, AnnotationCommitRefusal> {
     let EditableAnnotationBody::Edge(edge) = &item.body;
-    if !is_valid_measurement_label(&item.label) {
-        return Err(AnnotationCommitRefusal::EmptyLabel);
-    }
+    validate_stored_label(&item.label).map_err(AnnotationCommitRefusal::Label)?;
     if edge.vertices.len() < EDGE_MIN_VERTEX_COUNT {
         return Err(AnnotationCommitRefusal::TooFewVertices {
             vertex_count: edge.vertices.len(),
@@ -1422,8 +1393,8 @@ pub fn commit_annotation_preconditions(
 ///
 /// # Errors
 ///
-/// Every refusal [`commit_annotation_preconditions`] makes: a label that is
-/// empty or only white space, fewer than [`EDGE_MIN_VERTEX_COUNT`] vertices,
+/// Every refusal [`commit_annotation_preconditions`] makes: a label that
+/// is not one the file stores, fewer than [`EDGE_MIN_VERTEX_COUNT`] vertices,
 /// a vertex in an image past the image set or at a pixel outside its image,
 /// a tangent that is not a unit vector, a vertex with neither side flag set,
 /// a row past the rows, and annotations the format's check refuses. A tangent

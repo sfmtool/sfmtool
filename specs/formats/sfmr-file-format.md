@@ -93,9 +93,11 @@ with no new version.
 The distance kind changed in place the same way: a row's stated distance and
 each of its endpoints became optional, stored as `NaN` and as `0xFFFFFFFF`
 with `NaN` coordinates, and its label became required, neither empty nor only
-white space. A version 17 file written before the change that has an empty
-label is refused; the one checked-in file that stores measurements,
-`seattle_backyard_ground_truth_v01.sfmr`, labels every distance.
+white space. The rest of the rule for a label ([Labels](#labels)) came later,
+with no new version either. A version 17 file written before a change that has
+a label the rule refuses is refused; the one checked-in file that stores
+measurements, `seattle_backyard_ground_truth_v01.sfmr`, labels every distance,
+and its labels follow the rule.
 
 ### Version 17 → Version 18
 
@@ -509,6 +511,70 @@ homography matrices stored in `.matches` files and COLMAP databases relate
 that *derives* `E`/`F` from stored poses plus `K` must first map the poses
 back to the OpenCV optical frame — equivalently, conjugate by `S`, since
 `E' = S · E · S` (`S` is a rotation, so `[S·t]× = S·[t]×·S`).
+
+## Labels
+
+A **label** is text that a person gives a row of the file, or that a program
+gives it in the same place, for people to read: `ruler edge` for a distance
+measurement, `roof ridge` for an edge. One rule holds for every label the file
+stores, now those of
+[`measurements/distance/labels.json.zst`](#measurementsdistancelabelsjsonzst)
+and [`annotations/edge/labels.json.zst`](#annotationsedgelabelsjsonzst), and
+for the labels of any kind of row the format gains later. A label:
+
+- is Unicode text, stored as a JSON string in UTF-8. A string that spells a
+  surrogate with no partner (`"\ud800"`) is not Unicode text;
+- is not empty and not only white space (characters with the Unicode property
+  `White_Space`);
+- has at most **512 characters**, counted as Unicode code points, not bytes;
+- holds no control character (Unicode category `Cc`: U+0000 to U+001F and
+  U+007F to U+009F), which includes NUL, tab, carriage return, newline and
+  U+0085;
+- holds no U+2028 (line separator) and no U+2029 (paragraph separator).
+
+Any other text is a label, in any script. A label is **stored as given**: a
+writer and a reader do not trim, normalise or shorten it, so white space at
+its ends stays, and two spellings of one text, such as `é` as one code point
+and as `e` with a combining accent, are different labels. Labels need not be
+unique, so a label does not identify a row.
+
+Each part has a reason. A blank label reads as a missing one. The limit lets a
+reader show a label in a list, a message or a log without one label filling
+it; 512 characters is far more than a name or a short description needs, and
+longer text does not belong in a label. Characters are counted rather than
+bytes so that the limit is the same in every script. A label is drawn on one
+line, and a newline, U+0085, U+2028 or U+2029 would break it into several. A
+NUL ends a string early in some programs, and the other control characters
+have no agreed appearance, so a person could not see what the label holds.
+
+The writer refuses a value, and the reader and the verifier a file, that holds
+a label which breaks the rule. The error names the entry and the row, quotes
+no more than the start of the label, with the characters that do not print
+escaped, and says which part is broken, with the length or with the
+character's code point and place:
+
+```
+measurements/distance/labels row 1 is "ear\nto ear", and a label must not hold
+a control character, and this one holds U+000A at index 3, counting characters
+from 0
+```
+
+A string that is not Unicode text is refused as an entry that does not parse.
+
+The rule does not cover the other strings of the file. An image name names a
+file, and has [a rule of its own](#imagesnamesjsonzst). The names of rigs and
+sensors, the names in a legend and the values of the metadata follow what
+their own entries say.
+
+The rule took no version change. Versions 17, which added the measurements,
+and 21, which added the annotations, are ones no release wrote: sfmtool 0.4.1,
+the last release, writes version 16. Such a version changes in place where no
+file under `test-data/` holds what the change affects
+([format-versions.md § When a format's version changes](format-versions.md#when-a-formats-version-changes)).
+The one file there that holds labels, `seattle_backyard_ground_truth_v01.sfmr`,
+follows the rule and reads as before. So only a file that a development build
+wrote can hold a refused label. To keep such a file, give the row another
+label with a build from before the rule, or make the file again.
 
 ## File Structure
 
@@ -3908,9 +3974,8 @@ Human-readable label or description for each measurement:
 ```
 
 - **Format**: JSON array of `N` UTF-8 strings (`N = distance_measurement_count`),
-  mirroring `images/names.json.zst`. Every measurement has a label: an empty
-  string, and a string of only white space, are invalid. A label is stored as
-  given, without trimming.
+  mirroring `images/names.json.zst`. Every measurement has a label, and each
+  follows the rule for [labels](#labels).
 
 #### Presence and validity
 
@@ -3943,7 +4008,7 @@ reader and verifier all enforce them:
   `[0, width) × [0, height)` of the camera assigned to
   `images[image_indexes[i, k]]`;
 - `labels.json.zst` is a JSON array of exactly `distance_measurement_count`
-  strings, none of them empty or only white space.
+  strings, each a valid [label](#labels).
 
 ### 11. Colour model (version 19+)
 
@@ -5037,10 +5102,8 @@ Human-readable label for each edge:
 ```
 
 - **Format**: JSON array of `N` UTF-8 strings (`N = annotation_edge_count`),
-  under the rule of
-  [`measurements/distance/labels.json.zst`](#measurementsdistancelabelsjsonzst):
-  every edge has a label, an empty string and a string of only white space
-  are invalid, and a label is stored as given, without trimming.
+  mirroring `images/names.json.zst`. Every edge has a label, and each follows
+  the rule for [labels](#labels).
 
 #### Presence and validity of the annotations
 
@@ -5071,7 +5134,7 @@ and right must be 1`:
 - every `vertex_sides_left_right` value is `0` or `1`, and no row is
   `(0, 0)`;
 - `labels.json.zst` is a JSON array of exactly `annotation_edge_count`
-  strings, none of them empty or only white space.
+  strings, each a valid [label](#labels).
 
 ### Observation source
 
@@ -5461,6 +5524,15 @@ describes. Other parts of this spec are implemented by:
   `SfmrReconstruction::from_sfmr_data` and `ImageSet::check_unique_image_names`
   apply it to a value the reader did not check, and `add_images` refuses a
   name the reconstruction already holds.
+- The rule for [labels](#labels):
+  [`sfmtool_sfmr_format::validate_stored_label`](../../crates/sfmtool-sfmr-format/src/label.rs),
+  with the limit as `STORED_LABEL_MAX_CHARACTERS` and the broken part as
+  `StoredLabelError`. `validate_distance_measurements` and
+  `validate_edge_annotations` ask it of every row, and the steps that set a
+  label in `sfmtool-core`, `set_measurement_label` and `set_annotation_label`,
+  and the two commits ask it too, so a label is refused where it is given
+  rather than on save. In Python each refusal is a `ValueError`, also for a
+  `str` that holds a surrogate.
 - The image readings' coherence: `ImageReadings::coherence`, which
   `sfm pick-images` reports beside the sharpness.
 - Minimal files: `sfm xform --minimal` writes one.
@@ -5878,7 +5950,7 @@ describes. Other parts of this spec are implemented by:
   whose absent stated distance and endpoints (`DistanceMeasurementEndpoint`)
   are `None`, and `from_rows` writes the sentinels back
   (`ABSENT_ENDPOINT_IMAGE`, `NaN`), so a Rust reader outside the crate tests no
-  sentinel; `is_valid_measurement_label` is the label rule. Read, write and
+  sentinel. Read, write and
   verify in `sfmtool-sfmr-format` all
   route through `validate_distance_measurements`, and every writer of the top-level
   counts sets them from the data through
@@ -6325,8 +6397,8 @@ reads versions 1 to 15; this build reads versions 16 to 21
   `units`), top-level optional `distance_measurement_count`, and optional
   `measurements_xxh128` folded into `content_xxh128` after `tracks_xxh128`.
   A distance measurement's stated distance (`NaN`) and each endpoint
-  (`0xFFFFFFFF` with `NaN` coordinates) may be absent, and its label is
-  required. A `sift_files` file must carry `tracks/keypoints_xy`, optional in
+  (`0xFFFFFFFF` with `NaN` coordinates) may be absent, and its
+  [label](#labels) is required. A `sift_files` file must carry `tracks/keypoints_xy`, optional in
   it before.
 - **Version 16**: the sharpness and five of the
   observation-reading columns are stored as `float16`, and the two bitmap

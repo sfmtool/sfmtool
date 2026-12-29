@@ -1182,6 +1182,25 @@ fn schema_driven_unknown_argument_errors_remain_compatible() {
     );
 }
 
+/// Both tools that set a stored label state the format's rule: the schema has
+/// its longest length, and the description, which spells the number out, the
+/// same one.
+#[test]
+fn the_label_tools_state_the_format_s_limit() {
+    let limit = sfmtool_core::STORED_LABEL_MAX_CHARACTERS;
+    for tool in ["set_bench_annotation_label", "set_bench_measurement_label"] {
+        let spec = tools::catalog()
+            .iter()
+            .find(|spec| spec.name == tool)
+            .expect("a tool in the catalog");
+        let label = &spec.schema["properties"]["label"];
+        assert_eq!(label["maxLength"], json!(limit), "{tool}");
+        assert_eq!(label["minLength"], json!(1), "{tool}");
+        let stated = format!("more than {limit} characters");
+        assert!(spec.description.contains(&stated), "{tool}");
+    }
+}
+
 /// A whole number below its schema's `"minimum"` is refused at the parse, and
 /// the minimum itself is taken.
 #[test]

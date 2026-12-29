@@ -84,8 +84,8 @@ impl PyEditableAnnotation {
     }
 
     /// The annotation's own label, written into the file on commit. A commit
-    /// needs it not empty and not only white space, and it is not the item's
-    /// label on the bench.
+    /// needs it to be a label :func:`set_annotation_label` takes, and it is
+    /// not the item's label on the bench.
     #[getter]
     fn label(&self) -> String {
         self.inner.label.clone()
@@ -222,8 +222,9 @@ fn default_edge_label(bench: &PyBench, edited: &PyEditedReconstruction) -> Strin
 
 /// `annotation` with its own label set to `label`, and nothing else changed.
 ///
-/// Any text is a label, kept as given, except one that is empty or only white
-/// space, which is a ``ValueError``. Returns the new
+/// The label is kept as given. One the file does not store is a
+/// ``ValueError``: one that is empty or only white space, has more than 512
+/// characters, or holds a control character or a line break. Returns the new
 /// :class:`EditableAnnotation` and leaves `annotation` as it was.
 #[pyfunction]
 fn set_annotation_label(
@@ -411,8 +412,8 @@ fn offer_edge_vertex_tangent(
 /// already holds exactly what the annotation holds, as the file stores it, is
 /// not written.
 ///
-/// Refused with a ``ValueError`` naming what is wrong: a label that is empty
-/// or only white space, an edge of fewer than two vertices, an image past the
+/// Refused with a ``ValueError`` naming what is wrong: a label that
+/// :func:`set_annotation_label` refuses, an edge of fewer than two vertices, an image past the
 /// image set, a pixel outside its image, a tangent that is not a unit vector,
 /// a vertex with neither side flag set, or a row past the rows.
 ///

@@ -1675,11 +1675,18 @@ class TestMeasurementsIo:
         with pytest.raises(ValueError, match="an absent endpoint, but image_indexes"):
             write_sfmr(out, dict(base, measurements={"distance": m}))
 
-        # An empty or white-space label.
-        for empty in ("", " \t"):
+        # A label that breaks the format's rule, or is not Unicode text.
+        for label, message in [
+            ("", "labels row 0 is .* a label must not be empty"),
+            (" \t", "labels row 0 is .* a label must not be empty"),
+            ("é" * 513, "labels row 0 is .* at most 512 characters"),
+            ("a\0b", "labels row 0 is .* holds U.0000 at index 1"),
+            ("a\u2028b", "labels row 0 is .* U.2028 at index 1"),
+            ("a\ud800b", r"\['labels'\]\[0\] holds a surrogate"),
+        ]:
             m = _sample_measurements_dict()
-            m["labels"] = [empty] + m["labels"][1:]
-            with pytest.raises(ValueError, match="a label must not be empty"):
+            m["labels"] = [label] + m["labels"][1:]
+            with pytest.raises(ValueError, match=message):
                 write_sfmr(out, dict(base, measurements={"distance": m}))
 
         # Mismatched labels length.

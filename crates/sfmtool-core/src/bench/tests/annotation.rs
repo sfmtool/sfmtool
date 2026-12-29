@@ -10,6 +10,7 @@ use std::sync::Arc;
 use sfmtool_sfmr_format::{validate_annotations, SfmrCamera};
 
 use super::super::*;
+use super::refused_labels;
 use crate::reconstruction::edited::EditedReconstruction;
 use crate::{
     AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, SfmrReconstruction,
@@ -566,19 +567,18 @@ fn a_vertex_is_removed_but_never_the_only_one() {
 }
 
 #[test]
-fn a_label_is_kept_as_given_unless_it_is_empty() {
+fn a_label_is_kept_as_given_unless_the_file_does_not_store_it() {
     let item = rim(&annotated());
-    let renamed = set_annotation_label(&item, " table rim ").unwrap();
-    assert_eq!(renamed.label, " table rim ");
-    assert_eq!(renamed.body, item.body);
-    assert_eq!(renamed.origin, item.origin);
-    for empty in ["", " \t"] {
-        let refused = set_annotation_label(&item, empty).unwrap_err();
-        assert_eq!(refused, AnnotationLabelRefusal::Empty);
-        assert_eq!(
-            refused.to_string(),
-            "an annotation needs a label, and this one is empty or only white space"
-        );
+    for label in [" table rim ", "façade 正面 🏠", &"é".repeat(512)] {
+        let renamed = set_annotation_label(&item, label).unwrap();
+        assert_eq!(renamed.label, label);
+        assert_eq!(renamed.body, item.body);
+        assert_eq!(renamed.origin, item.origin);
+    }
+    for (label, error, sentence) in refused_labels() {
+        let refused = set_annotation_label(&item, &label).unwrap_err();
+        assert_eq!(refused, error);
+        assert_eq!(refused.to_string(), sentence);
     }
 }
 
@@ -989,7 +989,18 @@ fn each_commit_refusal_is_the_preconditions_refusal() {
         (
             with(&|i| i.label = " ".into()),
             Some(0),
-            "an annotation needs a label, and this one is empty or only white space",
+            "a label must not be empty or only white space",
+        ),
+        (
+            with(&|i| i.label = "é".repeat(513)),
+            Some(0),
+            "a label has at most 512 characters, and this one has 513",
+        ),
+        (
+            with(&|i| i.label = "rim\0".into()),
+            Some(0),
+            "a label must not hold a control character, and this one holds U+0000 at index 3, \
+             counting characters from 0",
         ),
         (
             with(&|i| edge(i).truncate(1)),
