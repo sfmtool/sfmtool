@@ -916,6 +916,29 @@ fn the_track_rays_are_written_only_when_their_key_changes() {
     assert_eq!(renderer.track_ray_count(), rays);
 }
 
+/// The track rays of a reconstruction without inline keypoints read the
+/// `.sift` files they need themselves, with nothing in the cache before.
+#[test]
+fn the_track_rays_read_the_sift_files_they_need() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, id) = crate::state::edits::tests::convertible_state(dir.path());
+    // Point 8 is seen in images 0 and 1.
+    state.select_point(PointRef::new(id, 8));
+    assert!(state.sift_cache.is_empty());
+
+    let (device, queue) = noop_device();
+    let mut renderer = crate::scene_renderer::SceneRenderer::new();
+    sync_track_rays(
+        &mut state,
+        &mut renderer,
+        &mut None,
+        false,
+        (&device, &queue),
+        &sfmtool_core::progress::Progress::none(),
+    );
+    assert_eq!(renderer.track_ray_count(), 2);
+}
+
 // ── A camera-view step lands with its photograph ────────────────────────
 
 /// A frame's camera view as `prepare_uploads` draws it: the step settled,

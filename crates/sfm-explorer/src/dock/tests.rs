@@ -821,6 +821,41 @@ fn track_view_edited_mode_owns_both_hover_fields() {
     assert_eq!(state.hovered_image, None, "kept with no owner");
 }
 
+// ── Which panels read the `.sift` files ─────────────────────────────────
+
+/// Track View draws the viewed track of a `sift_files` reconstruction from its
+/// inline keypoints and reads no `.sift` file. Image Detail, drawn after it,
+/// reads the file of the image it shows.
+#[test]
+fn track_view_reads_no_sift_file_and_image_detail_reads_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, _) = crate::state::edits::tests::convertible_state(dir.path());
+    let mut recon = source.scene[0].recon().clone();
+    recon.fill_keypoints_from_sift(&Progress::none());
+    assert!(recon.keypoints_xy().is_some());
+    let mut state = AppState::new();
+    state.append_node(SceneNode::from_path(&dir.path().join("run_a.sfmr"), recon));
+    let id = state.scene[0].id;
+    // Point 8 is seen in images 0 and 1.
+    state.select_point(PointRef::new(id, 8));
+    let image = ImageRef::new(id, 0);
+    state.select_image(Some(image));
+
+    let mut track_view = TrackView::new();
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.show_track_view(ui)
+    });
+    let viewed = state.viewed_track().expect("the viewed track is built");
+    assert_eq!(viewed.point, 8);
+    let read = |state: &AppState| state.sift_cache.keys().copied().collect::<Vec<_>>();
+    assert_eq!(read(&state), []);
+
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.show_image_detail(ui)
+    });
+    assert_eq!(read(&state), [image]);
+}
+
 // ── The image menu's Delete Image, as the dock applies it ───────────────
 
 /// The image menu's `Delete Image` moves camera view down an index with its
