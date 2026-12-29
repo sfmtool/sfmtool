@@ -307,9 +307,10 @@ pub struct SiftIndexViewSourceOptions {
   op makes a `New` object or leaves a track unchanged, but the types allow both. The
   surfaces that run any op that edits one reconstruction read its outputs with
   `replaced_reconstruction`, and a caller of a normal step reads the turned track
-  with `TrackOutputs::into_next_track`. For an output of another case or object
-  type, or another count of outputs, both give `OpError::UnexpectedOutput`, which
-  names the op and the port.
+  with `TrackOutputs::into_next_track`. The first gives `OpError::UnexpectedOutput`,
+  which names the op and the port, for an output of another case or object type and
+  for another count of outputs, and the second for an unchanged track. Python raises
+  it as a `RuntimeError`.
 - **`ObjectType` is closed.** Every object type lives in this workspace, so
   a surface matches on it exhaustively and a new type shows every place that
   has to handle it. An `ObjectValue` holds its object behind an `Arc<dyn Any>`
@@ -1052,8 +1053,10 @@ them.
 through `DynOp` that replaces a track and a reconstruction and makes new tracks. It
 checks that each port's case arrives in the ports' order with the object itself, its
 maps or the new objects; that `replaced_reconstruction` gives the reconstruction
-without a copy, or "unchanged" with maps that keep every index; and that it and
-`TrackOutputs::into_next_track` refuse each other output by the op and the port.
+without a copy, or "unchanged" with maps that keep every index; and that its error
+for any other output, and that of `TrackOutputs::into_next_track` for an unchanged
+track, name the op and the port. The exception Python raises for that error is checked
+through `_kernel_err_cases` ([python-progress.md](python-progress.md#test-support)).
 [`tests/resect_ops.rs`](../crates/sfmtool-ops/tests/resect_ops.rs) runs Resect Image in a
 workspace of its own ([gui/edits/resect-image.md](gui/edits/resect-image.md#testing)).
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the

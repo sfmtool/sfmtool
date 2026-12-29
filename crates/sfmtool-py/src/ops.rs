@@ -49,7 +49,7 @@ create_exception!(
 /// it; what a resection could not read is an `OSError`, as from `resect_images`;
 /// an output that [`run_op`] cannot return, a fault of the op, is a `RuntimeError`;
 /// and any other error is raised as [`kernel_err`] raises a kernel's.
-fn op_err(e: OpError) -> PyErr {
+pub(crate) fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
         OpError::WorkspaceCache(e) => workspace_cache_err(e),

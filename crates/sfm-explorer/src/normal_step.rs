@@ -132,9 +132,10 @@ impl NormalStep {
         self.op == MaskedPlaneNormal::ID
     }
 
-    /// Runs the step's op on one track and gives the turned track, starting from `warm_start` where it is
+    /// Runs the step's op on one track, starting from `warm_start` where it is
     /// given, which only Masked Plane Normal takes
-    /// ([`Self::takes_masked_plane_state`]). Masked Plane Normal also reports
+    /// ([`Self::takes_masked_plane_state`]), and gives the turned track with
+    /// the step's report. Masked Plane Normal also reports
     /// its cells' positions in the photographs, which Track View draws
     /// (`report_cell_positions`, which changes nothing else the step does or
     /// reports). The op reads the photographs through the cache of `ctx`, so
