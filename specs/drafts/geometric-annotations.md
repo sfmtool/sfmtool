@@ -2689,7 +2689,7 @@ shows:
 - *The vertex rows*, read from the item. The controls that change a vertex
   (its image and pixel, its tangent, its flags, removing it, reversing the
   edge) are added as the viewer has each step to call; the third part of
-  step 4 builds those steps with their tools. Which of them are fields in
+  step 4 built those steps with their tools. Which of them are fields in
   the panel and which are only gestures in Image Detail is open with step
   5's gestures.
 
@@ -3176,7 +3176,7 @@ proposes none. That is the one part of question 12 still open.
     from there being one setting. So an agent building an edge step by step
     over MCP writes the edge into the reconstruction from its second vertex
     on unless it clears the box first. This changes what the bench part of
-    step 4 built and what its third part is building. Proposed still: a
+    step 4 built and what its third part built. Proposed still: a
     step that leaves an edge of one vertex stays on the bench alone.
 15. The order of the panel steps against the rest (§ "[The panel steps](#the-panel-steps)").
     The maintainer left the order to whoever builds the steps. Chosen, by
@@ -3959,8 +3959,9 @@ left it to whoever builds the steps ("Choose the order, whichever seems
 best"), so it is this draft's choice and not the maintainer's decision. It
 is the order the draft proposed before the answer, kept because the
 dependencies below hold: P3 needs P1 and P2, and P4 needs the third part of
-step 4. P1 and P2 depend on neither each other nor that part, so either
-can come first, and P1 is put first, as the draft had it. The rename lands
+step 4, which is built. P1 and P2 depend on neither each other nor that
+part, so either can come first, and P1 is put first, as the draft had it.
+The rename lands
 before the panel shows an edge, in a pull request of its own.
 
 **Where they sit.** P1, P2 and P3 need only what is built through the bench
@@ -4124,7 +4125,8 @@ position in its row, and the framing of an edge on a double-click.
   `create_bench_edge`; the same choice in the third part of step 4; and the
   sentence of [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items)
   that an annotation item is committed only by `commit_bench_annotation`.
-  *Waits on:* the third part of step 4. That one setting covers both kinds
+  *Waits on:* nothing; the third part of step 4, which it needs, is built
+  (pull request 1985). That one setting covers both kinds
   is decided (question 14); the case of an edge of one vertex and the
   fields of the replies are § 9's proposal.
 
