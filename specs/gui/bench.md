@@ -2589,8 +2589,10 @@ redo, and the commit that adds a deleted edge back; an image delete removing
 an item's vertices, moving the later ones, following each origin and
 discarding an item left with none; an image sort; selecting another edge
 unfocusing a focused annotation item; a view-only bench taking a put and a
-delete and refusing a new edge and a commit; and each step's refusal while a
-background task holds the node. `mcp/tests/annotations.rs` covers
+delete and refusing a new edge and a commit; each step's refusal while a
+background task holds the node; a commit and a delete refused while a camera
+model proposal is open; and a double-click on a Bench Annotations row
+focusing the item and raising no panel. `mcp/tests/annotations.rs` covers
 `put_annotation_on_bench`, `create_bench_edge`, `commit_bench_annotation`,
 `delete_annotation`, `get_annotation` with `item`, `get_bench` listing an
 annotation item, `discard_bench_item` on one, the tools' refusals of an

@@ -671,3 +671,68 @@ fn the_steps_are_refused_while_a_task_holds_the_node() {
     assert!(!put.made);
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
 }
+
+/// A double-click on a Bench Annotations row focuses the item and raises no
+/// panel (G2): no panel edits an annotation item, so the panel in front of
+/// Track View stays in front.
+#[test]
+fn a_bench_annotation_rows_double_click_focuses_it_and_raises_no_panel() {
+    use crate::dock::Tab;
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    state.unfocus_bench_item();
+    state.show_panel(Tab::MeasurementView);
+    assert!(state.panel_is_in_front(Tab::MeasurementView), "test setup");
+    assert!(!state.panel_is_in_front(Tab::TrackView), "test setup");
+    let in_front = |state: &AppState| -> Vec<Tab> {
+        Tab::ALL
+            .into_iter()
+            .filter(|tab| state.panel_is_in_front(*tab))
+            .collect()
+    };
+    let before = in_front(&state);
+
+    state.edit_bench_item_at(id, 0);
+    assert_eq!(state.focused_item_label(id), Some("edge #1"));
+    assert_eq!(state.selected_annotation, Some(AnnotationRef::edge(id, 1)));
+    assert_eq!(in_front(&state), before);
+    assert!(!state.panel_is_in_front(Tab::TrackView));
+}
+
+/// While a camera model proposal is open on the node, a commit and a delete
+/// are refused with the proposal's sentence and push no version, and a put,
+/// which is a bench step, is allowed.
+#[test]
+fn a_commit_and_a_delete_are_refused_while_a_proposal_is_open() {
+    use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
+    use crate::scene::CameraRef;
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    add_vertex(&mut state, id, "edge #1", 4, 15.0);
+    state
+        .open_camera_model_proposal(CameraRef::new(id, 0), None)
+        .expect("opens");
+    // The proposal's job holds the node while it runs; once it has answered,
+    // the proposal stays open and only it refuses.
+    state.settle_camera_model_proposal_job();
+    assert_eq!(state.busy_refusal(id), None, "test setup");
+    let before = version_count(&state, id);
+    assert_eq!(
+        state.commit_bench_annotation(id, "edge #1").map(|_| ()),
+        Err(PROPOSAL_OPEN_HINT.to_string())
+    );
+    assert_eq!(
+        state.delete_annotation(AnnotationRef::edge(id, 0)),
+        Err(PROPOSAL_OPEN_HINT.to_string())
+    );
+    assert_eq!(version_count(&state, id), before);
+    assert_eq!(stored(&state, id), edges());
+    let put = state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    assert!(put.made);
+}
