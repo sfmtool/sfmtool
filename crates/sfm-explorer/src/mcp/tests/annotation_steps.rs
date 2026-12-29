@@ -1,0 +1,884 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The step tools of an annotation item on the fixture in
+//! `crate::annotations::fixture`: an edge built from nothing, committed, read
+//! back, edited and committed again; each step as one bench version that an
+//! undo takes back; the offered tangent, read and taken by a vertex added
+//! with none; and the refusals.
+
+use super::*;
+use crate::annotations::fixture::SLANTED;
+
+/// The fixture's edges on a reconstruction with embedded patches, whose bench
+/// takes every step, labelled `edged`. Its images are 1920 x 1080.
+fn editable() -> (AppState, crate::scene::ReconId, Viewer3D) {
+    let (state, id) = crate::annotations::fixture::editable_edged_state();
+    (state, id, Viewer3D::new())
+}
+
+fn version_count(state: &AppState, id: crate::scene::ReconId) -> usize {
+    state.node(id).unwrap().history.versions().len()
+}
+
+/// `tool` called on the reconstruction `edged` with `arguments`.
+fn step(state: &mut AppState, viewer: &mut Viewer3D, tool: &str, arguments: Value) -> Value {
+    call(state, viewer, tool, on_edged(arguments))
+}
+
+fn refused_step(
+    state: &mut AppState,
+    viewer: &mut Viewer3D,
+    tool: &str,
+    arguments: Value,
+) -> String {
+    refused_call(state, viewer, tool, on_edged(arguments)).0
+}
+
+fn on_edged(mut arguments: Value) -> Value {
+    arguments["reconstruction_label"] = json!("edged");
+    arguments
+}
+
+/// What `get_annotation` gives of each vertex that a commit stores: its
+/// image, pixel, tangent and two flags.
+fn stored_fields(read: &Value) -> Vec<Value> {
+    read["vertices"]
+        .as_array()
+        .expect("an array of vertices")
+        .iter()
+        .map(|v| {
+            json!([
+                v["camera_image"],
+                v["pixel"],
+                v["tangent"],
+                v["surface_left"],
+                v["surface_right"],
+            ])
+        })
+        .collect()
+}
+
+/// An edge of three vertices in two images is built over MCP from nothing,
+/// committed as a new row and read back as it was built; put on the bench
+/// again, reversed, with one vertex moved and one removed, its commit
+/// replaces the row with what the steps left.
+#[test]
+fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
+    let (mut state, _, mut viewer) = editable();
+    let made = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_edge",
+        json!({
+            "camera_image": "image_002.jpg",
+            "pixel": [100.0, 200.0],
+            "tangent": [4.0, 3.0],
+            "surface_left": true,
+            "surface_right": false,
+        }),
+    );
+    let item = made["item"].as_str().expect("the item").to_string();
+    assert_eq!(item, "edge from image_002@100,200");
+
+    // The second vertex, in the same image, takes the offered tangent (the
+    // direction from the first, 30 right and 40 down) and the first's flags.
+    let second = step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "camera_image": 2, "pixel": [130.0, 240.0] }),
+    );
+    assert_eq!(second["changed"], true);
+    assert_eq!(second["item"], item);
+    assert_eq!(second["vertex_count"], 2);
+    assert_eq!(second["tangent_from"], "previous_vertex");
+    assert_eq!(second["vertex"]["vertex"], 1);
+    assert_eq!(second["vertex"]["tangent"], json!([0.6f32, 0.8f32]));
+    assert_eq!(second["vertex"]["surface_left"], true);
+    assert_eq!(second["vertex"]["surface_right"], false);
+    assert_eq!(
+        second["label"],
+        "Added vertex 1 of edge from image_002@100,200 at image_002.jpg (130.0, 240.0), its \
+         tangent worked out from the vertex before it"
+    );
+
+    // The third, in another image, with its tangent and its flags given.
+    let third = step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({
+            "camera_image": "image_005.jpg",
+            "pixel": [300.0, 400.0],
+            "tangent": [-6.0, 8.0],
+            "surface_left": false,
+            "surface_right": true,
+        }),
+    );
+    assert_eq!(third["vertex_count"], 3);
+    assert_eq!(third["tangent_from"], "argument");
+    assert_eq!(third["vertex"]["camera_image"], 5);
+    assert_eq!(third["vertex"]["tangent"], json!([-0.6f32, 0.8f32]));
+    let labelled = step(
+        &mut state,
+        &mut viewer,
+        "set_bench_annotation_label",
+        json!({ "label": "rim" }),
+    );
+    assert_eq!(labelled["annotation_label"], "rim");
+    // No step wrote the reconstruction.
+    assert_eq!(labelled["dirty"], false);
+
+    let committed = step(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({}),
+    );
+    assert_eq!(committed["label"], "Added edge #3 in edged");
+    assert_eq!(
+        committed["annotation"],
+        json!({ "annotation_kind": "edge", "annotation_index": 3, "replaced": false })
+    );
+    let read = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "annotation_index": 3 }),
+    );
+    assert_eq!(read["label"], "rim");
+    assert_eq!(read["row_text"], "Edge #3  rim  3 vertices in 2 images");
+    assert_eq!(
+        stored_fields(&read),
+        [
+            json!([2, [100.0, 200.0], [0.8f32, 0.6f32], true, false]),
+            json!([2, [130.0, 240.0], [0.6f32, 0.8f32], true, false]),
+            json!([5, [300.0, 400.0], [-0.6f32, 0.8f32], false, true]),
+        ]
+    );
+
+    // On the bench again, from the stored row.
+    step(
+        &mut state,
+        &mut viewer,
+        "discard_bench_item",
+        json!({ "item": item }),
+    );
+    let put = step(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "annotation_index": 3 }),
+    );
+    assert_eq!(put["item"], "edge #3");
+    assert_eq!(put["changed"], true);
+
+    let reversed = step(&mut state, &mut viewer, "reverse_bench_edge", json!({}));
+    assert_eq!(reversed["label"], "Reversed edge #3");
+    assert_eq!(reversed["vertex_count"], 3);
+    // The first vertex is now the last: it moves within its image and keeps
+    // the tangent the reversal gave it.
+    let moved = step(
+        &mut state,
+        &mut viewer,
+        "set_bench_edge_vertex",
+        json!({ "vertex": 2, "camera_image": 2, "pixel": [90.0, 210.0] }),
+    );
+    assert_eq!(
+        moved["label"],
+        "Moved vertex 2 of edge #3 to image_002.jpg (90.0, 210.0)"
+    );
+    assert_eq!(moved["vertex"]["pixel"], json!([90.0, 210.0]));
+    assert_eq!(moved["vertex"]["tangent"], json!([-0.8f32, -0.6f32]));
+    let removed = step(
+        &mut state,
+        &mut viewer,
+        "remove_bench_edge_vertex",
+        json!({ "vertex": 1 }),
+    );
+    assert_eq!(removed["label"], "Removed vertex 1 of edge #3");
+    assert_eq!(removed["vertex_count"], 2);
+    assert!(removed.get("vertex").is_none(), "{removed}");
+
+    let replaced = step(
+        &mut state,
+        &mut viewer,
+        "commit_bench_annotation",
+        json!({ "item": "edge #3" }),
+    );
+    assert_eq!(replaced["label"], "Committed edge #3 in edged");
+    assert_eq!(
+        replaced["annotation"],
+        json!({ "annotation_kind": "edge", "annotation_index": 3, "replaced": true })
+    );
+    let read = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "annotation_index": 3 }),
+    );
+    assert_eq!(read["row_text"], "Edge #3  rim  2 vertices in 2 images");
+    // Reversed: each tangent negated and each pair of flags exchanged.
+    assert_eq!(
+        stored_fields(&read),
+        [
+            json!([5, [300.0, 400.0], [0.6f32, -0.8f32], true, false]),
+            json!([2, [90.0, 210.0], [-0.8f32, -0.6f32], false, true]),
+        ]
+    );
+    let listed = step(&mut state, &mut viewer, "list_annotations", json!({}));
+    assert_eq!(listed["annotation_counts"], json!({ "edge": 4 }));
+}
+
+/// Each step on an item is one bench version labelled for what it did, a
+/// step that leaves the item as it is pushes none and says so, and no step
+/// writes the stored row, also with Measurement View's Auto-Commit ticked.
+/// An undo takes the last step back and a redo makes it again, the item
+/// focused throughout.
+#[test]
+fn each_step_is_a_bench_version_that_an_undo_takes_back() {
+    let (mut state, id, mut viewer) = editable();
+    assert!(
+        state.measurement_auto_commit,
+        "test setup: ticked at launch"
+    );
+    step(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "annotation_index": 1 }),
+    );
+
+    // Each call twice: the first pushes a version under the label given, the
+    // second finds the item as asked for.
+    for (tool, arguments, label, already) in [
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 0, "tangent": [0.0, -5.0] }),
+            "Set the tangent of vertex 0 of edge #1 to (0.000, -1.000)",
+            "it has that tangent already",
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 1, "surface_left": true, "surface_right": true }),
+            "Set the sides of vertex 1 of edge #1 to left and right",
+            "it has those sides already",
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({ "surface_left": true, "surface_right": false }),
+            "Set the sides of edge #1 to left",
+            "every vertex has those sides already",
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": "rim" }),
+            "Set the label of edge #1 to \"rim\"",
+            "it has that label already",
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 1, "camera_image": 3, "pixel": [40.5, 30.0], "tangent": [1, 0] }),
+            "Moved vertex 1 of edge #1 to image_003.jpg (40.5, 30.0)",
+            "the vertex is there already",
+        ),
+    ] {
+        let before = version_count(&state, id);
+        let first = step(&mut state, &mut viewer, tool, arguments.clone());
+        assert_eq!(first["changed"], true, "{tool}");
+        assert_eq!(first["label"], label, "{tool}");
+        assert_eq!(first["item"], "edge #1", "{tool}");
+        assert_eq!(first["dirty"], false, "{tool}");
+        assert_eq!(version_count(&state, id), before + 1, "{tool}");
+        let report = first["report"].as_str().expect("the step's row");
+        assert!(report.starts_with(label), "{tool}: {report}");
+
+        let second = step(&mut state, &mut viewer, tool, arguments);
+        assert_eq!(second["changed"], false, "{tool}");
+        assert_eq!(second["serial"], first["serial"], "{tool}");
+        assert_eq!(
+            second["report"],
+            format!("{label}: no effect, {already}"),
+            "{tool}"
+        );
+        assert_eq!(version_count(&state, id), before + 1, "{tool}");
+    }
+
+    let held = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "item": "edge #1" }),
+    );
+    assert_eq!(held["label"], "rim");
+    assert_eq!(
+        stored_fields(&held),
+        [
+            json!([1, [13.0, 20.0], [0.0f32, -1.0f32], true, false]),
+            json!([3, [40.5, 30.0], [1.0f32, 0.0f32], true, false]),
+        ]
+    );
+    // The stored row is as the file had it.
+    let row = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "annotation_index": 1 }),
+    );
+    assert_eq!(row["label"], "sill");
+    assert_eq!(
+        stored_fields(&row),
+        [
+            json!([1, [13.0, 20.0], SLANTED, false, true]),
+            json!([2, [14.0, 20.0], SLANTED, false, true]),
+        ]
+    );
+
+    let last_image = |state: &mut AppState, viewer: &mut Viewer3D| {
+        let held = step(
+            state,
+            viewer,
+            "get_annotation",
+            json!({ "item": "edge #1" }),
+        );
+        assert_eq!(held["focused"], true, "{held}");
+        held["vertices"][1]["camera_image"].clone()
+    };
+    step(&mut state, &mut viewer, "undo", json!({}));
+    assert_eq!(last_image(&mut state, &mut viewer), 2);
+    step(&mut state, &mut viewer, "redo", json!({}));
+    assert_eq!(last_image(&mut state, &mut viewer), 3);
+}
+
+/// `get_annotation` with `item` gives each vertex the tangent offered for it
+/// or the reason there is none, and a vertex added with no `tangent` takes
+/// the offer for its place: from the vertex before it at the end, the
+/// bisector between two vertices. Where nothing is offered the add is
+/// refused, saying to pass `tangent`.
+#[test]
+fn a_vertex_added_with_no_tangent_takes_the_offer_or_is_refused() {
+    let (mut state, id, mut viewer) = editable();
+    let made = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_edge",
+        json!({
+            "camera_image": 0,
+            "pixel": [100.0, 100.0],
+            "tangent": [1.0, 0.0],
+            "surface_left": true,
+            "surface_right": true,
+        }),
+    );
+    let item = made["item"].as_str().expect("the item").to_string();
+    let no_neighbour = "no neighbouring vertex is in this vertex's image at another pixel, so \
+                        nothing gives a direction there";
+    let offers = |state: &mut AppState, viewer: &mut Viewer3D| -> Vec<Value> {
+        let read = step(state, viewer, "get_annotation", json!({ "item": item }));
+        read["vertices"]
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|v| v["offered_tangent"].clone())
+            .collect()
+    };
+    assert_eq!(
+        offers(&mut state, &mut viewer),
+        [json!({ "tangent": null, "from": null, "reason": no_neighbour })]
+    );
+
+    // In another image no neighbour gives a direction.
+    let before = version_count(&state, id);
+    let refused = refused_step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "camera_image": 1, "pixel": [50.0, 50.0] }),
+    );
+    assert_eq!(
+        refused,
+        format!(
+            "Cannot add a vertex to {item} with no tangent given: {no_neighbour}. Pass tangent, \
+             the edge's direction at the vertex as [dx, dy] in its image's pixel axes."
+        )
+    );
+    assert_eq!(version_count(&state, id), before);
+
+    // Straight down from the first vertex, then to the right.
+    let down = step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "camera_image": 0, "pixel": [100.0, 150.0] }),
+    );
+    assert_eq!(down["tangent_from"], "previous_vertex");
+    assert_eq!(down["vertex"]["tangent"], json!([0.0f32, 1.0f32]));
+    let right = step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "camera_image": 0, "pixel": [150.0, 150.0] }),
+    );
+    assert_eq!(right["vertex"]["vertex"], 2);
+    assert_eq!(right["vertex"]["tangent"], json!([1.0f32, 0.0f32]));
+    // The middle vertex is now offered the bisector of its two segments, and
+    // keeps the tangent it has.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert_eq!(
+        right["vertex"]["offered_tangent"],
+        json!({ "tangent": [1.0f32, 0.0f32], "from": "previous_vertex", "reason": null })
+    );
+    let read = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "item": item }),
+    );
+    assert_eq!(
+        read["vertices"][1]["offered_tangent"],
+        json!({ "tangent": [half, half], "from": "bisector", "reason": null })
+    );
+    assert_eq!(read["vertices"][1]["tangent"], json!([0.0f32, 1.0f32]));
+    assert_eq!(
+        read["vertices"][0]["offered_tangent"]["from"],
+        "next_vertex"
+    );
+
+    // Between vertices 0 and 1, on their segment: the bisector is its
+    // direction.
+    let between = step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "vertex": 1, "camera_image": 0, "pixel": [100.0, 125.0] }),
+    );
+    assert_eq!(between["tangent_from"], "bisector");
+    assert_eq!(between["vertex_count"], 4);
+    assert_eq!(between["vertex"]["vertex"], 1);
+    assert_eq!(between["vertex"]["tangent"], json!([0.0f32, 1.0f32]));
+    assert_eq!(
+        between["label"],
+        format!(
+            "Added vertex 1 of {item} at image_000.jpg (100.0, 125.0), its tangent worked out \
+             from the vertices before and after it"
+        )
+    );
+    let read = step(
+        &mut state,
+        &mut viewer,
+        "get_annotation",
+        json!({ "item": item }),
+    );
+    let ys: Vec<&Value> = read["vertices"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|v| &v["pixel"][1])
+        .collect();
+    assert_eq!(ys, [100.0, 125.0, 150.0, 150.0]);
+
+    // Past the last vertex's neighbour and back: the edge doubles back at
+    // the new vertex, so nothing is offered for it.
+    let before = version_count(&state, id);
+    let refused = refused_step(
+        &mut state,
+        &mut viewer,
+        "add_bench_edge_vertex",
+        json!({ "vertex": 3, "camera_image": 0, "pixel": [300.0, 150.0] }),
+    );
+    assert_eq!(
+        refused,
+        format!(
+            "Cannot add a vertex to {item} with no tangent given: the edge doubles back at this \
+             vertex, turning by 180 degrees, more than 150, so the bisector of its two segments \
+             is not stable. Pass tangent, the edge's direction at the vertex as [dx, dy] in its \
+             image's pixel axes."
+        )
+    );
+    assert_eq!(version_count(&state, id), before);
+}
+
+/// A call a step tool cannot make is refused with a sentence, never a panic,
+/// and pushes no version: a vertex index that is negative, fractional, of
+/// the wrong type, missing or past the vertices; a pixel or a tangent that
+/// is null, of the wrong shape or outside what the step takes; both flags
+/// false or one flag alone; a label that is empty; the only vertex removed;
+/// and an item that is missing or of another kind.
+#[test]
+fn the_step_tools_refuse_what_they_cannot_do() {
+    let (mut state, id, mut viewer) = editable();
+    let none_focused = refused_step(&mut state, &mut viewer, "reverse_bench_edge", json!({}));
+    assert!(
+        none_focused.starts_with("No item on edged's bench is focused."),
+        "{none_focused}"
+    );
+    // `ridge`: three vertices, in images 0, 1 and 3.
+    step(
+        &mut state,
+        &mut viewer,
+        "put_annotation_on_bench",
+        json!({ "annotation_index": 0 }),
+    );
+    let versions = version_count(&state, id);
+
+    // The argument every tool that names a vertex reads it from.
+    for (tool, rest) in [
+        (
+            "set_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, 20.0] }),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "tangent": [1, 0] }),
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "surface_left": true, "surface_right": true }),
+        ),
+        ("remove_bench_edge_vertex", json!({})),
+    ] {
+        for (vertex, expected) in [
+            (json!(-1), "wants vertex to be a whole number, zero or more"),
+            (
+                json!(0.5),
+                "wants vertex to be a whole number, zero or more",
+            ),
+            (
+                json!("1"),
+                "wants vertex to be a whole number, zero or more",
+            ),
+            (
+                json!([1]),
+                "wants vertex to be a whole number, zero or more",
+            ),
+            (Value::Null, "needs vertex."),
+            (
+                json!(3),
+                "the edge has 3 vertices, 0 to 2, so there is no vertex 3.",
+            ),
+            (
+                json!(u64::MAX),
+                "the edge has 3 vertices, 0 to 2, so there is no vertex 18446744073709551615.",
+            ),
+        ] {
+            let mut arguments = rest.clone();
+            arguments["vertex"] = vertex;
+            let error = refused_step(&mut state, &mut viewer, tool, arguments.clone());
+            assert!(error.contains(expected), "{tool} {arguments}: {error}");
+        }
+    }
+
+    let outside = "pixel (1920, 20) is outside image 0, which is [0, 1920) x [0, 1080).";
+    let no_direction = "tangent (0, 0) is not a direction: it must be finite and not zero.";
+    let no_side = "has neither side flag set: a vertex states a surface to the left of the \
+                   edge, to the right, or both.";
+    for (tool, arguments, expected) in [
+        // Adding a vertex.
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [1920.0, 20.0], "tangent": [1, 0] }),
+            format!("Cannot add a vertex to edge #0: vertex 3's {outside}"),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [-0.5, 20.0] }),
+            "Cannot add a vertex to edge #0: vertex 3's pixel (-0.5, 20) is outside image 0"
+                .to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [0, 0] }),
+            format!("Cannot add a vertex to edge #0: vertex 3's {no_direction}"),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({
+                "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0],
+                "surface_left": false, "surface_right": false,
+            }),
+            format!("Cannot add a vertex to edge #0: vertex 3 {no_side}"),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({
+                "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0],
+                "surface_left": true,
+            }),
+            "add_bench_edge_vertex needs surface_left and surface_right together, or neither"
+                .to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0] }),
+            "wants vertex to be 1 or more".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "vertex": 9, "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0] }),
+            "Cannot add a vertex to edge #0: a vertex is added between two vertices or at the \
+             end, at an index from 1 to 3, so not at index 9."
+                .to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "vertex": 1.5, "camera_image": 0, "pixel": [10.0, 20.0] }),
+            "wants vertex to be a whole number".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 99, "pixel": [10.0, 20.0], "tangent": [1, 0] }),
+            "99".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": null, "tangent": [1, 0] }),
+            "needs pixel".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0], "tangent": [1, 0] }),
+            "wants pixel to be an array of 2 numbers".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, null], "tangent": [1, 0] }),
+            "pixel".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, 20.0], "tangent": "along" }),
+            "wants tangent to be an array of 2 numbers".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0, 0] }),
+            "wants tangent to be an array of 2 numbers".to_string(),
+        ),
+        (
+            "add_bench_edge_vertex",
+            json!({ "pixel": [10.0, 20.0], "tangent": [1, 0] }),
+            "needs camera_image".to_string(),
+        ),
+        // Moving one.
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0, "pixel": [1920.0, 20.0] }),
+            format!("Cannot move vertex 0 of edge #0: vertex 0's {outside}"),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 2, "pixel": [10.0, 20.0] }),
+            "Cannot move vertex 0 of edge #0: vertex 0 moves from image 0 to image 2, and its \
+             tangent is a direction in image 0: give its tangent in image 2. Pass tangent, as \
+             [dx, dy] in that image's pixel axes."
+                .to_string(),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [0, 0] }),
+            format!("Cannot move vertex 0 of edge #0: vertex 0's {no_direction}"),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0, "pixel": "here" }),
+            "wants pixel to be an array of 2 numbers".to_string(),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0.5, "pixel": [10.0, 20.0] }),
+            "camera_image".to_string(),
+        ),
+        // A tangent.
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 1, "tangent": [0.0, 0.0] }),
+            format!("Cannot set the tangent of vertex 1 of edge #0: vertex 1's {no_direction}"),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 1 }),
+            "needs tangent: a direction [dx, dy].".to_string(),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 1, "tangent": null }),
+            "needs tangent: a direction [dx, dy].".to_string(),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 1, "tangent": [1.0, "0"] }),
+            "tangent".to_string(),
+        ),
+        // The flags.
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 2, "surface_left": false, "surface_right": false }),
+            format!("Cannot set the sides of vertex 2 of edge #0: vertex 2 {no_side}"),
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 2, "surface_left": true }),
+            "needs surface_right.".to_string(),
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 2, "surface_left": 1, "surface_right": true }),
+            "wants surface_left to be true or false".to_string(),
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({ "surface_left": false, "surface_right": false }),
+            format!("Cannot set the sides of edge #0: vertex 0 {no_side}"),
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({ "surface_right": true }),
+            "needs surface_left.".to_string(),
+        ),
+        // The label.
+        (
+            "set_bench_annotation_label",
+            json!({ "label": "" }),
+            "Cannot set the label of edge #0: an annotation needs a label, and this one is \
+             empty or only white space."
+                .to_string(),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": " \t" }),
+            "an annotation needs a label".to_string(),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": 5 }),
+            "wants label to be a string".to_string(),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({}),
+            "needs label.".to_string(),
+        ),
+        // The item.
+        (
+            "reverse_bench_edge",
+            json!({ "item": "nope" }),
+            "Nothing on the bench is called nope.".to_string(),
+        ),
+        (
+            "reverse_bench_edge",
+            json!({ "item": 7 }),
+            "wants item to be a string".to_string(),
+        ),
+        (
+            "reverse_bench_edge",
+            json!({ "vertex": 0 }),
+            "has no argument \"vertex\"".to_string(),
+        ),
+    ] {
+        let error = refused_step(&mut state, &mut viewer, tool, arguments.clone());
+        assert!(error.contains(&expected), "{tool} {arguments}: {error}");
+    }
+    // Each tool with the least it takes: without the reconstruction's label,
+    // and with one that names none.
+    for (tool, arguments) in [
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 0, "pixel": [10.0, 20.0] }),
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 0, "pixel": [10.0, 20.0] }),
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 0, "tangent": [1, 0] }),
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 0, "surface_left": true, "surface_right": true }),
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({ "surface_left": true, "surface_right": true }),
+        ),
+        ("reverse_bench_edge", json!({})),
+        ("remove_bench_edge_vertex", json!({ "vertex": 0 })),
+        ("set_bench_annotation_label", json!({ "label": "rim" })),
+    ] {
+        let error = refused_call(&mut state, &mut viewer, tool, arguments.clone()).0;
+        assert!(
+            error.contains("needs reconstruction_label."),
+            "{tool}: {error}"
+        );
+        let mut elsewhere = arguments;
+        elsewhere["reconstruction_label"] = json!("nowhere");
+        let error = refused_call(&mut state, &mut viewer, tool, elsewhere).0;
+        assert!(error.contains("nowhere"), "{tool}: {error}");
+    }
+    assert_eq!(version_count(&state, id), versions);
+
+    // An item of another kind, and the only vertex of an edge.
+    let measurement = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_measurement",
+        json!({ "camera_image": 0, "pixel": [10.0, 20.0] }),
+    );
+    let measurement = measurement["item"].as_str().unwrap().to_string();
+    let track = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_track",
+        json!({ "point": 0 }),
+    );
+    let track = track["item"].as_str().unwrap().to_string();
+    for (other, kind) in [(measurement, "measurement"), (track, "track")] {
+        for (tool, arguments) in [
+            ("reverse_bench_edge", json!({})),
+            ("remove_bench_edge_vertex", json!({ "vertex": 0 })),
+            ("set_bench_annotation_label", json!({ "label": "rim" })),
+            (
+                "add_bench_edge_vertex",
+                json!({ "camera_image": 0, "pixel": [10.0, 20.0], "tangent": [1, 0] }),
+            ),
+        ] {
+            let mut arguments = arguments;
+            arguments["item"] = json!(other);
+            let error = refused_step(&mut state, &mut viewer, tool, arguments);
+            assert_eq!(
+                error,
+                format!("{other} is a {kind}, not an annotation."),
+                "{tool}"
+            );
+        }
+    }
+    let made = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_edge",
+        json!({
+            "camera_image": 0,
+            "pixel": [100.0, 100.0],
+            "tangent": [1.0, 0.0],
+            "surface_left": true,
+            "surface_right": true,
+        }),
+    );
+    let item = made["item"].as_str().unwrap();
+    let before = version_count(&state, id);
+    let only = refused_step(
+        &mut state,
+        &mut viewer,
+        "remove_bench_edge_vertex",
+        json!({ "vertex": 0 }),
+    );
+    assert_eq!(
+        only,
+        format!(
+            "Cannot remove vertex 0 of {item}: this is the edge's only vertex, and an edge on \
+             the bench keeps at least one."
+        )
+    );
+    assert_eq!(version_count(&state, id), before);
+}

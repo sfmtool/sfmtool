@@ -110,6 +110,11 @@ pub(crate) enum ViewOnlyStep {
     /// Starting an edge at a pixel, which put nothing on the bench.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     NewEdge,
+    /// An edit of an annotation item: a vertex, a tangent, the side flags, the
+    /// order of the vertices or the label. The conversion leaves the item on
+    /// the bench as it is, and it takes the edit once the bench is editable.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    AnnotationEdit,
     /// Committing an annotation item, which the conversion leaves on the
     /// bench as it is.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
@@ -126,6 +131,7 @@ impl ViewOnlyStep {
             Self::MeasurementEdit => "edit the measurement again",
             Self::MeasurementCommit => "commit the measurement again",
             Self::NewEdge => "start the edge again",
+            Self::AnnotationEdit => "edit the annotation again",
             Self::AnnotationCommit => "commit the annotation again",
         }
     }

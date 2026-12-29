@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Annotations on the bench: putting a stored edge on, starting a new one
-//! from its first vertex, following an item's origin, the commit that writes
-//! the item back, and the direct delete of a stored one.
+//! from its first vertex, the steps that edit an item
+//! ([`AppState::step_bench_annotation`]), following an item's origin, the
+//! commit that writes the item back, and the direct delete of a stored one.
 //!
 //! See `specs/gui/bench.md` § "Annotation items". The item and its pure steps
 //! are core's (`sfmtool_core::bench::annotation`,
@@ -14,7 +15,9 @@
 
 use std::sync::Arc;
 
-use sfmtool_core::bench::{self, BenchItem, EdgeSides, EditableAnnotation};
+use sfmtool_core::bench::{
+    self, BenchItem, EdgeSides, EdgeTangentOffer, EdgeTangentSource, EditableAnnotation,
+};
 
 use crate::action_log::{version_step_text, Kind};
 use crate::annotations::AnnotationRef;
@@ -49,6 +52,111 @@ pub(crate) struct AnnotationCommitted {
     pub(crate) replaced: bool,
     /// Whether a version was pushed.
     pub(crate) changed: bool,
+}
+
+/// One editing step on an annotation item
+/// ([`AppState::step_bench_annotation`]): one of core's steps on an editable
+/// edge, with what the caller gave for it.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AnnotationStep {
+    /// One more vertex (core's `add_edge_vertex`).
+    AddVertex {
+        /// The index the vertex takes: `None` for the end of the edge, and
+        /// `k` from 1 for a place between vertices `k - 1` and `k`.
+        vertex: Option<usize>,
+        /// The vertex's image.
+        image: u32,
+        /// Its pixel in that image.
+        pixel: [f64; 2],
+        /// Its tangent, or `None` for the one core's
+        /// `offer_edge_vertex_tangent` offers for the vertex in its place.
+        tangent: Option<[f64; 2]>,
+        /// Its side flags, or `None` for those of the vertex before it.
+        sides: Option<EdgeSides>,
+    },
+    /// A vertex moved to a pixel of an image (core's `set_edge_vertex`).
+    MoveVertex {
+        /// The vertex.
+        vertex: usize,
+        /// The image it moves to.
+        image: u32,
+        /// The pixel it moves to.
+        pixel: [f64; 2],
+        /// Its tangent there, which a move to another image needs.
+        tangent: Option<[f64; 2]>,
+    },
+    /// A vertex's tangent (core's `set_edge_vertex_tangent`).
+    SetVertexTangent {
+        /// The vertex.
+        vertex: usize,
+        /// The direction, of any length but zero.
+        tangent: [f64; 2],
+    },
+    /// A vertex's two side flags (core's `set_edge_vertex_sides`).
+    SetVertexSides {
+        /// The vertex.
+        vertex: usize,
+        /// The flags.
+        sides: EdgeSides,
+    },
+    /// The side flags of every vertex (core's `set_edge_sides`).
+    SetSides(EdgeSides),
+    /// The vertices in the opposite order (core's `reverse_edge`).
+    Reverse,
+    /// One vertex taken out (core's `remove_edge_vertex`).
+    RemoveVertex {
+        /// The vertex.
+        vertex: usize,
+    },
+    /// The annotation's own label (core's `set_annotation_label`).
+    SetLabel(String),
+}
+
+/// What a step on an annotation item did ([`AppState::step_bench_annotation`]).
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AnnotationStepDone {
+    /// Whether a version was pushed, rather than the item already holding
+    /// what the step asked for.
+    pub(crate) changed: bool,
+    /// The vertex the step added or changed, by its index after the step.
+    /// `None` for a step on the whole item and for a removed vertex.
+    pub(crate) vertex: Option<usize>,
+    /// For a vertex added with no tangent given, which neighbours its tangent
+    /// was worked out from.
+    pub(crate) tangent_from: Option<EdgeTangentSource>,
+}
+
+/// The side flags as an Action Log row names them: `left`, `right` or `left
+/// and right`.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+fn sides_text(sides: EdgeSides) -> &'static str {
+    match (sides.left, sides.right) {
+        (true, true) => "left and right",
+        (true, false) => "left",
+        (false, true) => "right",
+        (false, false) => "neither side",
+    }
+}
+
+/// Whether two annotation items would be stored as the same row: the same
+/// label and the same vertices, each pixel compared as the `float32` the file
+/// holds.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+fn same_as_stored(a: &EditableAnnotation, b: &EditableAnnotation) -> bool {
+    let (Some(a_edge), Some(b_edge)) = (a.as_edge(), b.as_edge()) else {
+        return false;
+    };
+    let stored = |p: [f64; 2]| [p[0] as f32, p[1] as f32];
+    a.label == b.label
+        && a_edge.vertices.len() == b_edge.vertices.len()
+        && a_edge.vertices.iter().zip(&b_edge.vertices).all(|(v, w)| {
+            v.image == w.image
+                && stored(v.pixel) == stored(w.pixel)
+                && v.tangent == w.tangent
+                && v.sides == w.sides
+        })
 }
 
 /// The sentence a step asked for an annotation names a track or a measurement
@@ -233,6 +341,210 @@ impl AppState {
         self.push_bench_step(index, next, format!("Put {label} on the bench"));
         self.focus_put_item(id, &label);
         Ok(label)
+    }
+
+    /// Make one editing step on the annotation item `label` on `id`'s bench:
+    /// the wire's `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+    /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
+    /// `set_bench_edge_sides`, `reverse_bench_edge`,
+    /// `remove_bench_edge_vertex` and `set_bench_annotation_label`.
+    ///
+    /// The step is core's, from the item to the next with nothing else
+    /// changed, and is one bench version with one `Bench` row in the Action
+    /// Log (`Added vertex 2 of edge #1 at image_002.jpg (14.0, 20.0)`), so an
+    /// undo takes it back and a redo makes it again. It leaves the
+    /// reconstruction alone: an annotation item is written only by
+    /// [`Self::commit_bench_annotation`], whatever Measurement View's
+    /// Auto-Commit says. The item keeps its bench label, its origin and its
+    /// place, and stays focused where it was.
+    ///
+    /// A vertex added with no tangent takes the one core's
+    /// `offer_edge_vertex_tangent` offers for it in its place, and is refused
+    /// with the offer's reason where there is none. A step that leaves the
+    /// item as the file would store it pushes no version and writes the
+    /// no-effect row.
+    ///
+    /// Refused while a background task holds the node, on a view-only bench,
+    /// for a label that names no item or an item of another kind, and, in
+    /// core's sentence, for what the step refuses. A camera model proposal
+    /// does not refuse it, since the step writes no reconstruction.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub(crate) fn step_bench_annotation(
+        &mut self,
+        id: ReconId,
+        label: &str,
+        step: &AnnotationStep,
+    ) -> Result<AnnotationStepDone, String> {
+        if let Some(why) = self.bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit) {
+            return Err(why);
+        }
+        let index = self.node_index(id)?;
+        let node = &self.scene[index];
+        let bench = Arc::clone(node.history.current_bench());
+        let item = match bench.get(label) {
+            Some(BenchItem::Annotation(item)) => Arc::clone(item),
+            Some(BenchItem::Track(_)) => return Err(not_an_annotation(label, "track")),
+            Some(BenchItem::Measurement(_)) => return Err(not_an_annotation(label, "measurement")),
+            None => return Err(format!("Nothing on the bench is called {label}.")),
+        };
+        let edited = node.edited();
+        let place = |image: u32, pixel: [f64; 2]| {
+            format!(
+                "{} ({:.1}, {:.1})",
+                crate::measurements::image_name(node.recon(), image),
+                pixel[0],
+                pixel[1]
+            )
+        };
+        let mut done = AnnotationStepDone {
+            changed: true,
+            vertex: None,
+            tangent_from: None,
+        };
+        // The item after the step, the step's row, and what the no-effect row
+        // says where the step leaves the item as it is (empty for a step that
+        // always changes it).
+        let (next, text, already) = match step {
+            AnnotationStep::AddVertex {
+                vertex,
+                image,
+                pixel,
+                tangent,
+                sides,
+            } => {
+                let at = vertex.unwrap_or(item.vertex_count());
+                let refused =
+                    |e: bench::EdgeStepRefusal| format!("Cannot add a vertex to {label}: {e}.");
+                let mut text = format!("Added vertex {at} of {label} at {}", place(*image, *pixel));
+                let next = match tangent {
+                    Some(tangent) => {
+                        bench::add_edge_vertex(edited, &item, at, *image, *pixel, *tangent, *sides)
+                            .map_err(refused)?
+                    }
+                    None => {
+                        // The offer is worked out for a vertex of an item, so
+                        // the vertex is placed first, with a tangent that is
+                        // replaced before anything holds the item.
+                        let placed = bench::add_edge_vertex(
+                            edited,
+                            &item,
+                            at,
+                            *image,
+                            *pixel,
+                            [1.0, 0.0],
+                            *sides,
+                        )
+                        .map_err(refused)?;
+                        let offer =
+                            bench::offer_edge_vertex_tangent(&placed, at).map_err(refused)?;
+                        let EdgeTangentOffer::Tangent { tangent, from } = offer else {
+                            return Err(format!(
+                                "Cannot add a vertex to {label} with no tangent given: {}. Pass \
+                                 tangent, the edge's direction at the vertex as [dx, dy] in its \
+                                 image's pixel axes.",
+                                offer.reason().unwrap_or_default()
+                            ));
+                        };
+                        done.tangent_from = Some(from);
+                        text.push_str(match from {
+                            EdgeTangentSource::NextVertex => {
+                                ", its tangent worked out from the vertex after it"
+                            }
+                            EdgeTangentSource::PreviousVertex => {
+                                ", its tangent worked out from the vertex before it"
+                            }
+                            EdgeTangentSource::Bisector => {
+                                ", its tangent worked out from the vertices before and after it"
+                            }
+                        });
+                        bench::set_edge_vertex_tangent(&placed, at, tangent.map(f64::from))
+                            .map_err(refused)?
+                    }
+                };
+                done.vertex = Some(at);
+                (next, text, "")
+            }
+            AnnotationStep::MoveVertex {
+                vertex,
+                image,
+                pixel,
+                tangent,
+            } => {
+                let next = bench::set_edge_vertex(edited, &item, *vertex, *image, *pixel, *tangent)
+                    .map_err(|e| {
+                        let hint = match e {
+                            bench::EdgeStepRefusal::TangentNeeded { .. } => {
+                                " Pass tangent, as [dx, dy] in that image's pixel axes."
+                            }
+                            _ => "",
+                        };
+                        format!("Cannot move vertex {vertex} of {label}: {e}.{hint}")
+                    })?;
+                done.vertex = Some(*vertex);
+                let text = format!(
+                    "Moved vertex {vertex} of {label} to {}",
+                    place(*image, *pixel)
+                );
+                (next, text, "the vertex is there already")
+            }
+            AnnotationStep::SetVertexTangent { vertex, tangent } => {
+                let next =
+                    bench::set_edge_vertex_tangent(&item, *vertex, *tangent).map_err(|e| {
+                        format!("Cannot set the tangent of vertex {vertex} of {label}: {e}.")
+                    })?;
+                done.vertex = Some(*vertex);
+                let held = next
+                    .as_edge()
+                    .and_then(|edge| edge.vertices.get(*vertex))
+                    .map_or([0.0; 2], |v| v.tangent);
+                let text = format!(
+                    "Set the tangent of vertex {vertex} of {label} to ({:.3}, {:.3})",
+                    held[0], held[1]
+                );
+                (next, text, "it has that tangent already")
+            }
+            AnnotationStep::SetVertexSides { vertex, sides } => {
+                let next = bench::set_edge_vertex_sides(&item, *vertex, *sides).map_err(|e| {
+                    format!("Cannot set the sides of vertex {vertex} of {label}: {e}.")
+                })?;
+                done.vertex = Some(*vertex);
+                let text = format!(
+                    "Set the sides of vertex {vertex} of {label} to {}",
+                    sides_text(*sides)
+                );
+                (next, text, "it has those sides already")
+            }
+            AnnotationStep::SetSides(sides) => {
+                let next = bench::set_edge_sides(&item, *sides)
+                    .map_err(|e| format!("Cannot set the sides of {label}: {e}."))?;
+                let text = format!("Set the sides of {label} to {}", sides_text(*sides));
+                (next, text, "every vertex has those sides already")
+            }
+            AnnotationStep::Reverse => {
+                (bench::reverse_edge(&item), format!("Reversed {label}"), "")
+            }
+            AnnotationStep::RemoveVertex { vertex } => {
+                let next = bench::remove_edge_vertex(&item, *vertex)
+                    .map_err(|e| format!("Cannot remove vertex {vertex} of {label}: {e}."))?;
+                (next, format!("Removed vertex {vertex} of {label}"), "")
+            }
+            AnnotationStep::SetLabel(to) => {
+                let next = bench::set_annotation_label(&item, to)
+                    .map_err(|e| format!("Cannot set the label of {label}: {e}."))?;
+                let text = format!("Set the label of {label} to \"{to}\"");
+                (next, text, "it has that label already")
+            }
+        };
+        if !already.is_empty() && same_as_stored(&item, &next) {
+            self.no_effect(format!("{text}: no effect, {already}"));
+            done.changed = false;
+            return Ok(done);
+        }
+        let next_bench = bench
+            .replace(label, BenchItem::Annotation(Arc::new(next)))
+            .map_err(|e| format!("Cannot install that step: {e}"))?;
+        self.push_bench_step(index, next_bench, text);
+        Ok(done)
     }
 
     /// Write the annotation called `label` into the node's reconstruction:

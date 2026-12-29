@@ -124,8 +124,8 @@ told to check only the tool name.
 
 ## The tool surface
 
-One hundred and forty-one tools. Thirty-four read -- thirty-three that answer with JSON, and
-`screenshot`, which closes the loop by handing back a picture -- ninety-seven
+One hundred and forty-nine tools. Thirty-four read -- thirty-three that answer with JSON, and
+`screenshot`, which closes the loop by handing back a picture -- one hundred and five
 write, six send input, two write a file each, one closes reconstructions, and
 one quits the viewer. `get_widgets`
 and the six input tools, `click`, `hover`, `drag`, `scroll`, `press_key` and
@@ -241,6 +241,14 @@ spelling").
 | `get_annotation` | read | One stored annotation whole, as the file stores it, or one annotation item on the bench: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
 | `put_annotation_on_bench` | write | Put a stored annotation on the bench and focus it, or focus its item where it is on the bench already |
 | `create_bench_edge` | write | Start a new edge on the bench with one vertex, at a pixel of a camera image with its tangent and two side flags, and focus it |
+| `add_bench_edge_vertex` | write | Add a vertex to an edge item, at the end or between two vertices, with its tangent given or worked out from its neighbours |
+| `set_bench_edge_vertex` | write | Move one vertex of an edge item to a pixel of a camera image |
+| `set_bench_edge_vertex_tangent` | write | Set the tangent of one vertex of an edge item |
+| `set_bench_edge_vertex_sides` | write | Set the two side flags of one vertex of an edge item |
+| `set_bench_edge_sides` | write | Set the two side flags of every vertex of an edge item |
+| `reverse_bench_edge` | write | Put the vertices of an edge item in the opposite order, each tangent negated and its flags exchanged |
+| `remove_bench_edge_vertex` | write | Take one vertex out of an edge item |
+| `set_bench_annotation_label` | write | Set an annotation item's own label, the one the file stores |
 | `commit_bench_annotation` | write | Write an annotation item into the reconstruction: its origin's row replaced, or a row appended |
 | `delete_annotation` | write | Delete one stored annotation from the reconstruction |
 
@@ -371,7 +379,7 @@ spelling").
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
 Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
-`readOnlyHint: true`, the ninety-seven writes `destructiveHint: false` (none of them
+`readOnlyHint: true`, the one hundred and five writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the
 menu saves; an **edit** makes a new version of a loaded value, which the human can
@@ -1894,7 +1902,14 @@ item holds it, with the steps on it that no commit has written:
                                         // or null where it would append one
   "label": "ridge",
   "counts": { "vertices": 3, "camera_images": 2 },
-  "vertices": [ /* as above */ ] }
+  "vertices": [
+    { "vertex": 0, /* a stored vertex's fields */
+      "offered_tangent": { "tangent": [0.0, 1.0], "from": "next_vertex",
+                           "reason": null } },
+    { "vertex": 2, /* … */
+      "offered_tangent": { "tangent": null, "from": null,
+        "reason": "no neighbouring vertex is in this vertex's image at another pixel, so nothing gives a direction there" } }
+  ] }
 ```
 
 Its first seven fields are the item's entry in `get_bench`. A vertex has the
@@ -1902,6 +1917,22 @@ fields a stored edge's has; its `pixel` is the item's own `float64`, which a
 commit narrows to the file's `float32`. A label that names no item on the
 bench, a track or a measurement is refused saying which (*"distance #3 is a
 measurement, not an annotation."*).
+
+**The offered tangent.** Each vertex of an item also carries
+`offered_tangent`, what core's `offer_edge_vertex_tangent` answers for it
+([editable-annotation.md](../core/bench/editable-annotation.md)): a tangent
+worked out from the vertex's neighbours in its own image, by their pixels.
+`tangent` is the unit vector and `from` says which neighbours it is from:
+`next_vertex` (the direction to the next vertex), `previous_vertex` (the
+direction from the one before) or `bisector` (both). Where nothing is offered,
+`tangent` and `from` are null and `reason` is the sentence that says why: no
+neighbour is in the vertex's image at another pixel, or the edge doubles back
+at the vertex. It is an offer and not what the vertex holds, which is its
+`tangent`: reading it changes nothing, and it is worked out again on every
+read, so it follows the neighbours as they are added, moved and removed. A
+caller takes it by passing it to `set_bench_edge_vertex_tangent`. A stored
+annotation's vertices carry no `offered_tangent`. The read is not refused on
+a view-only bench or while a task holds the node.
 
 The selected annotation, which a click on an Annotations row sets, is the
 `selection` block's `annotation`: its `reconstruction_label`,
@@ -1931,13 +1962,10 @@ as an edit does: the version at the cursor with its `label`, `changed`
 `focus_bench_item`, `unfocus_bench_item`, `rename_bench_item` and
 `clear_bench` treat it as any other item (§ "The bench family").
 
-**No tool changes an annotation item's vertices or its label.** An item put on
-the bench from a stored edge is committed back as it was read, and an edge
-started with `create_bench_edge` has one vertex, which a commit refuses, since
-a stored edge has at least two. So an edge of two or more vertices is not built
-over this surface from nothing
-([geometric-annotations.md](../drafts/geometric-annotations.md), step 4 of its
-step plan, holds the tools for the editing steps).
+An item's vertices and its label are changed by the eight step tools of
+§ "The edge item's step tools". An edge started with `create_bench_edge` has
+one vertex, which a commit refuses, since a stored edge has at least two;
+`add_bench_edge_vertex` adds the second.
 
 `put_annotation_on_bench` is an Annotations row's double-click
 (`AppState::put_annotation_on_bench`): the annotation selected, put on the
@@ -2014,6 +2042,131 @@ annotation and every annotation item's origin follow; an item whose origin
 was the deleted row stays on the bench, and its commit appends the annotation
 again. It is allowed on a view-only bench and refused while a background task
 or a camera model proposal holds the node.
+
+### The edge item's step tools
+
+```jsonc
+// add_bench_edge_vertex          { "reconstruction_label": "seoul_bull", "item": "edge #0",
+//                                  "camera_image": "IMG_0004.jpg", "pixel": [150.5, 290.25],
+//                                  "vertex": 1,              // optional: at the end without it
+//                                  "tangent": [3, 4],        // optional: the offered one without it
+//                                  "surface_left": true, "surface_right": false }  // both or neither
+// set_bench_edge_vertex          { "reconstruction_label": "seoul_bull", "vertex": 1,
+//                                  "camera_image": "IMG_0004.jpg", "pixel": [152.0, 291.0],
+//                                  "tangent": [3, 4] }       // needed for a move to another image
+// set_bench_edge_vertex_tangent  { "reconstruction_label": "seoul_bull", "vertex": 1, "tangent": [1, 1] }
+// set_bench_edge_vertex_sides    { "reconstruction_label": "seoul_bull", "vertex": 1,
+//                                  "surface_left": true, "surface_right": true }
+// set_bench_edge_sides           { "reconstruction_label": "seoul_bull",
+//                                  "surface_left": false, "surface_right": true }
+// reverse_bench_edge             { "reconstruction_label": "seoul_bull" }
+// remove_bench_edge_vertex       { "reconstruction_label": "seoul_bull", "vertex": 1 }
+// set_bench_annotation_label     { "reconstruction_label": "seoul_bull", "label": "left rim" }
+```
+
+The eight tools that edit an annotation item on the bench, each one of core's
+steps on an editable edge
+([editable-annotation.md](../core/bench/editable-annotation.md)) made through
+`AppState::step_bench_annotation` ([bench.md](bench.md) § "Annotation
+items"). With `create_bench_edge` and `commit_bench_annotation` they build an
+edge of two or more vertices from nothing and write it, and with
+`put_annotation_on_bench` they edit a stored one.
+
+Each takes `reconstruction_label` and `item`, the focused item where it names
+none. A vertex is named by `vertex`, its index in the edge from 0, as
+`get_annotation` with `item` lists the vertices. Each step is **one bench
+version**, with one `Bench` row in the Action Log, so `undo` takes it back
+and `redo` makes it again, and the item stays focused. **No step writes the
+reconstruction**: the node is not marked dirty, and the stored row changes
+only when `commit_bench_annotation` is called, whatever Measurement View's
+Auto-Commit says. A step that leaves the item as the file would store it
+pushes no version and answers `changed: false`, its `report` the row with
+*no effect* and why.
+
+The reply is the edit reply with `item`, `annotation_label` (the annotation's
+own label after the call; `label` is the version's), `vertex_count`, and, for
+the four tools that add or change one vertex, `vertex`: that vertex as the
+item holds it after the call, in the shape `get_annotation` with `item` gives
+a vertex, its `offered_tangent` included.
+
+```jsonc
+{ "reconstruction_label": "seoul_bull", "cursor": "v5", "serial": "v5",
+  "label": "Added vertex 1 of edge from IMG_0004@121,250 at IMG_0004.jpg (150.5, 290.2), its tangent worked out from the vertex before it",
+  "dirty": false, "report": "… (v4 → v5)", "changed": true,
+  "item": "edge from IMG_0004@121,250", "annotation_label": "edge 1",
+  "vertex_count": 2,
+  "vertex": { "vertex": 1, "camera_image": 1, "camera_image_name": "IMG_0004.jpg",
+              "pixel": [150.5, 290.25],
+              "tangent": [0.6000000238418579, 0.800000011920929],
+              "surface_left": true, "surface_right": false,
+              "offered_tangent": { "tangent": [0.6000000238418579, 0.800000011920929],
+                                   "from": "previous_vertex", "reason": null } },
+  "tangent_from": "previous_vertex" }
+```
+
+| Tool | The step | Its version's label |
+|---|---|---|
+| `add_bench_edge_vertex` | One more vertex at `pixel` of `camera_image`, which may be any image of the reconstruction. It goes at the end, or takes the index `vertex`, from 1 to the number of vertices, the vertices from there on each moving up by one. No vertex is added before vertex 0, since core's `add_edge_vertex` places a vertex after another one: an edge is extended at its start by `reverse_bench_edge`, an add at the end, and `reverse_bench_edge` again. | `Added vertex 2 of edge #0 at IMG_0004.jpg (150.5, 290.2)`, with `, its tangent worked out from the vertex before it` (or `the vertex after it`, or `the vertices before and after it`) where no `tangent` was given |
+| `set_bench_edge_vertex` | The vertex moved to `pixel` of `camera_image`. It keeps its flags. Within its image it keeps its tangent unless `tangent` is given; a move to another image needs `tangent`, since the one held is a direction in the other image's axes. | `Moved vertex 1 of edge #0 to IMG_0004.jpg (152.0, 291.0)` |
+| `set_bench_edge_vertex_tangent` | The vertex's tangent, any finite direction that is not zero, held as a unit vector. It is not compared with the neighbouring vertices. | `Set the tangent of vertex 1 of edge #0 to (0.707, 0.707)` |
+| `set_bench_edge_vertex_sides` | The vertex's two flags, both required, at least one true. | `Set the sides of vertex 1 of edge #0 to left and right` (or `left`, or `right`) |
+| `set_bench_edge_sides` | The two flags of every vertex. | `Set the sides of edge #0 to right` |
+| `reverse_bench_edge` | The vertices in the opposite order, each tangent negated and each vertex's two flags exchanged, so every tangent still points the way the vertex index increases and every flag still states the same side of the edge in the photograph. | `Reversed edge #0` |
+| `remove_bench_edge_vertex` | The vertex taken out; the others keep their order, tangents and flags. | `Removed vertex 1 of edge #0` |
+| `set_bench_annotation_label` | The annotation's own label, kept as given. It is not the item's bench label, which `rename_bench_item` changes. | `Set the label of edge #0 to "left rim"` |
+
+**A vertex added with no `tangent` takes the offered one.** The stored edge
+requires a tangent at every vertex, and the viewer either takes the one the
+caller enters or works one out
+([geometric-annotations.md](../drafts/geometric-annotations.md) § 6). So
+`add_bench_edge_vertex` without `tangent` gives the new vertex the tangent
+`offer_edge_vertex_tangent` offers for it in its place, the value
+`get_annotation` would show as its `offered_tangent`, and the reply's
+`tangent_from` says which neighbours it came from (`previous_vertex`,
+`next_vertex` or `bisector`); with `tangent` given, `tangent_from` is
+`argument`. Where nothing is offered, because no neighbour is in the vertex's
+image at another pixel or because the edge would double back at it, the call
+is refused with the reason and what to pass: *Cannot add a vertex to edge #0
+with no tangent given: no neighbouring vertex is in this vertex's image at
+another pixel, so nothing gives a direction there. Pass tangent, the edge's
+direction at the vertex as [dx, dy] in its image's pixel axes.* The tangent is
+taken once: it does not follow the neighbours afterwards, and
+`offered_tangent` shows what the offer has become.
+
+**The flags of an added vertex.** `surface_left` and `surface_right` are given
+together or not at all. With neither, the vertex takes the flags of the
+vertex before it, also where that vertex is in another image. One flag alone
+is refused.
+
+**Refusals.** Every one of the eight is refused while a background task holds
+the node and on a view-only bench (in the sentence that ends *then edit the
+annotation again.*), for a label that names no item (*Nothing on the bench is
+called nope.*) and for a track or a measurement item (*"distance #3 is a
+measurement, not an annotation."*). A camera model proposal does not refuse a
+step, since the step writes no reconstruction; it refuses the commit. A
+`camera_image` that names no image is refused as every tool that takes one
+refuses it, and an argument that is missing or of the wrong type by the
+argument parser, which also refuses a `vertex` that is negative or
+fractional, a `vertex` of 0 for `add_bench_edge_vertex`, and one side flag
+given without the other. Core's refusals come in core's sentence after what
+the step was, such as *Cannot move vertex 1 of edge #0:*:
+
+- a `vertex` past the vertices (*the edge has 3 vertices, 0 to 2, so there is
+  no vertex 3*), and for `add_bench_edge_vertex` an index past the number of
+  vertices;
+- a pixel outside `[0, width) x [0, height)` of its image;
+- a tangent that is zero (*vertex 1's tangent (0, 0) is not a direction: it
+  must be finite and not zero*);
+- both flags false (*vertex 1 has neither side flag set: a vertex states a
+  surface to the left of the edge, to the right, or both*);
+- a move to another image with no `tangent`, with *Pass tangent, as [dx, dy]
+  in that image's pixel axes.* after core's sentence;
+- removing the only vertex of an edge (*this is the edge's only vertex, and an
+  edge on the bench keeps at least one*); `discard_bench_item` takes the item
+  off the bench;
+- a label that is empty or only white space.
+
+A refused call pushes no version.
 
 ### `get_measurement_endpoint_views`
 
@@ -6663,7 +6816,7 @@ op. The run's values are kept with the version it made
 
 ### The bench family
 
-Forty-three tools that read and work the **bench** beside a node
+Fifty-one tools that read and work the **bench** beside a node
 ([bench.md](bench.md)): the place where a track, a measurement or an annotation is held and
 judged before it is written into the reconstruction. Every one of them is one `AppState` call from
 `crate::bench` -- the same call a Track View gesture or the Image
@@ -6690,10 +6843,14 @@ measurement item is refused saying so (*"distance #3 is a measurement, not a
 track."*), as is one given an annotation item (*"edge #0 is an annotation, not
 a track."*).
 
-**Three tools are an annotation item's**: `put_annotation_on_bench`,
+**Eleven tools are an annotation item's**: `put_annotation_on_bench`,
 `create_bench_edge` and `commit_bench_annotation`
 (§ "`put_annotation_on_bench` / `create_bench_edge` /
-`commit_bench_annotation` / `delete_annotation`"). `get_bench` lists an
+`commit_bench_annotation` / `delete_annotation`"), and the eight that edit an
+item, `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+`set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
+`set_bench_edge_sides`, `reverse_bench_edge`, `remove_bench_edge_vertex` and
+`set_bench_annotation_label` (§ "The edge item's step tools"). `get_bench` lists an
 annotation item with `kind: "annotation"`, its `annotation_kind`, its
 `origin` (`{ "annotation_index": n }` or null), its `label` and `counts`, its
 `vertices` and the `camera_images` they are in, and `get_annotation` with
@@ -7416,7 +7573,7 @@ walk is accepted with `sight_bench_observation`**, passing `walked_to` as the
 the observation and drops the measurements read at the seed. No tool of its own
 carries it, because what it writes is exactly what that tool writes.
 
-**Eight of the forty-three are the patch a track is**, and they are the
+**Eight of the fifty-one are the patch a track is**, and they are the
 wire's half of the handles the two panels offer
 ([multi-panel-image-browser.md](multi-panel-image-browser.md) § "The bench
 layer"). **Each is named for the part it acts on** -- the patch, one sighting,
@@ -7528,7 +7685,7 @@ creates one, which is what it must do; otherwise the second commit would delete
 what the first wrote. The copy is the focused item and the reply names it, as a
 split's does.
 
-**One of the forty-three reports the index files**, the node's SIFT index and
+**One of the fifty-one reports the index files**, the node's SIFT index and
 its cluster patches, which are the node's rather than any track's: `get_bench`, under
 `index_files`. No tool builds, opens or closes either
 file: every step and reply that needs one finds it in the workspace
@@ -8741,7 +8898,7 @@ where a test hands no host over.
   and the panel list in the prose above are asserted against `catalog()` and
   `Tab::ALL`, because a number written out in words is the first thing to go
   stale.
-- **The catalog is one hundred and forty-one tools**, thirty-four of them reads, six of the
+- **The catalog is one hundred and forty-nine tools**, thirty-four of them reads, six of the
   `Input` kind, two of the `Save` kind, one of the `Quit` kind and one of the
   `Close` kind, those ten carrying `destructiveHint: true`;
   `set_window_layout`'s schema advertises `sfm_explorer_layout`, `window` and

@@ -1169,8 +1169,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           and no version is pushed (changed: false). Allowed on a sift_files \
                           reconstruction, whose bench is view-only. The reply names the item; \
                           get_annotation with item reads it, commit_bench_annotation writes it \
-                          back and discard_bench_item takes it off the bench. No tool changes \
-                          an item's vertices or label yet.",
+                          back and discard_bench_item takes it off the bench. The step tools \
+                          edit it: add_bench_edge_vertex, set_bench_edge_vertex, \
+                          set_bench_edge_vertex_tangent, set_bench_edge_vertex_sides, \
+                          set_bench_edge_sides, reverse_bench_edge, remove_bench_edge_vertex \
+                          and set_bench_annotation_label.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1203,8 +1206,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           a driver's left and right when driving along the tangent on the \
                           image; both are required and at least one is true. The item has no \
                           stored row behind it, so its commit appends one, and a stored edge \
-                          has at least two vertices: no tool adds a second vertex yet, so an \
-                          edge started here cannot be committed yet. Refused, in the step's \
+                          has at least two vertices: add_bench_edge_vertex adds the second, \
+                          and commit_bench_annotation then writes the edge. Refused, in the step's \
                           words, for a pixel outside [0, width) x [0, height) of the image, a \
                           tangent that is zero, both flags false, on a sift_files \
                           reconstruction (view-only bench) and while a background task holds \
@@ -1272,6 +1275,331 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                 example(
                     "Write the item `edge #0` into the reconstruction",
                     json!({ "reconstruction_label": DINO, "item": "edge #0" }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "add_bench_edge_vertex",
+            description: "Add a vertex to an edge item on the bench: one bench version \
+                          labelled like \"Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, \
+                          230.5)\", which leaves the reconstruction alone until \
+                          commit_bench_annotation. The vertex is at the pixel of the camera \
+                          image named, which may be any image of the reconstruction, whichever \
+                          images the other vertices are in. It goes at the end of the edge, or \
+                          takes the index vertex, from 1 to the number of vertices, the \
+                          vertices from there on each moving up by one; none is added before \
+                          vertex 0 (reverse_bench_edge, add at the end, and reverse again \
+                          does that). tangent is the edge's direction at the vertex in its \
+                          image's pixel axes, pointing the way the vertex index increases, \
+                          held as a unit vector. With no tangent the vertex takes the offered \
+                          one, worked out from its neighbours in its own image (the direction \
+                          from the vertex before it, to the vertex after it, or the bisector \
+                          of the two), and the call is refused, saying to pass tangent, where \
+                          there is none to offer: no neighbour is in its image at another \
+                          pixel, or the edge doubles back there. surface_left and \
+                          surface_right are given together or not at all; with neither the \
+                          vertex takes the flags of the vertex before it. Refused, in the \
+                          step's words, for a pixel outside the image, a tangent that is \
+                          zero, both flags false, a vertex index that is 0 or past the number \
+                          of vertices, on a sift_files reconstruction (view-only bench) and \
+                          while a background task holds the node. The reply names the item \
+                          and carries annotation_label, vertex_count, the vertex as the item \
+                          holds it (get_annotation's shape) and tangent_from: argument, \
+                          previous_vertex, next_vertex or bisector. Naming no item acts on the \
+                          focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[
+                    ("item", bench_item_schema()),
+                    (
+                        "vertex",
+                        json!({
+                            "type": "integer",
+                            "minimum": 1,
+                            "description":
+                                "The index the new vertex takes, from 1 to the number of \
+                                 vertices. Omitted, the vertex goes at the end.",
+                        }),
+                    ),
+                    ("tangent", edge_tangent_schema()),
+                    (
+                        "surface_left",
+                        flag("Whether there is a surface to the left of the edge at the vertex. \
+                              Given with surface_right or not at all."),
+                    ),
+                    (
+                        "surface_right",
+                        flag("Whether there is a surface to the right of the edge at the vertex. \
+                              Given with surface_left or not at all."),
+                    ),
+                ],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("camera_image", camera_image_schema()),
+                    ("pixel", pixel_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Add a vertex at the end of the focused edge, with its tangent and the flags of the vertex before it",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1100.0, 760.5],
+                        "tangent": [1.0, 0.3],
+                    }),
+                ),
+                example(
+                    "Add a vertex between vertices 0 and 1 of `edge #0`, taking the offered tangent",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "item": "edge #0",
+                        "vertex": 1,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1050.0, 745.0],
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "set_bench_edge_vertex",
+            description: "Move one vertex of an edge item to a pixel of a camera image: one \
+                          bench version labelled like \"Moved vertex 1 of edge #1 to \
+                          IMG_0042.jpg (412.0, 230.5)\". The vertex keeps its side flags. A \
+                          move within its image keeps its tangent unless tangent is given; a \
+                          move to another image needs tangent, the edge's direction in that \
+                          image's pixel axes, and is refused without it. A vertex already at \
+                          that image and pixel, as the file would store the pixel, with the \
+                          tangent it has, pushes no version (changed: false). Refused, in the \
+                          step's words, for a vertex past the vertices, a pixel outside the \
+                          image, a tangent that is zero, on a sift_files reconstruction and \
+                          while a background task holds the node. The reply names the item \
+                          and carries annotation_label, vertex_count and the vertex as the \
+                          item holds it. Naming no item acts on the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[
+                    ("item", bench_item_schema()),
+                    ("tangent", edge_tangent_schema()),
+                ],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("vertex", edge_vertex_schema()),
+                    ("camera_image", camera_image_schema()),
+                    ("pixel", pixel_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Move vertex 1 of the focused edge within its image",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "vertex": 1,
+                        "camera_image": "images/dino_dog_toy_03.jpg",
+                        "pixel": [1104.5, 758.0],
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "set_bench_edge_vertex_tangent",
+            description: "Set the tangent of one vertex of an edge item: one bench version \
+                          labelled like \"Set the tangent of vertex 1 of edge #1 to (0.600, \
+                          0.800)\". Any finite direction that is not zero is taken and held as \
+                          a unit vector; it is not compared with the neighbouring vertices. \
+                          To take the offered tangent, read offered_tangent from get_annotation \
+                          with item and pass it here. The tangent the vertex has already \
+                          pushes no version (changed: false). Refused, in the step's words, \
+                          for a vertex past the vertices and a tangent that is zero, on a \
+                          sift_files reconstruction and while a background task holds the \
+                          node. The reply is set_bench_edge_vertex's. Naming no item acts on \
+                          the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("vertex", edge_vertex_schema()),
+                    ("tangent", edge_tangent_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Point the tangent of vertex 0 of the focused edge down and to the right",
+                    json!({ "reconstruction_label": DINO, "vertex": 0, "tangent": [1.0, 1.0] }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "set_bench_edge_vertex_sides",
+            description: "Set the two side flags of one vertex of an edge item: one bench \
+                          version labelled like \"Set the sides of vertex 1 of edge #1 to left \
+                          and right\". surface_left and surface_right say whether there is a \
+                          surface to the left and to the right of the edge there, a driver's \
+                          left and right when driving along the vertex's tangent on its \
+                          image; both are required and at least one is true. The flags the \
+                          vertex has already push no version (changed: false). Refused, in \
+                          the step's words, for a vertex past the vertices and both flags \
+                          false, on a sift_files reconstruction and while a background task \
+                          holds the node. The reply is set_bench_edge_vertex's. Naming no \
+                          item acts on the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("vertex", edge_vertex_schema()),
+                    (
+                        "surface_left",
+                        flag("Whether there is a surface to the left of the edge at the vertex."),
+                    ),
+                    (
+                        "surface_right",
+                        flag("Whether there is a surface to the right of the edge at the vertex."),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "State a surface on both sides of the edge at vertex 2 of the focused edge",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "vertex": 2,
+                        "surface_left": true,
+                        "surface_right": true,
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "set_bench_edge_sides",
+            description: "Set the two side flags of every vertex of an edge item at once: one \
+                          bench version labelled like \"Set the sides of edge #1 to right\". \
+                          Each vertex's left and right are its own, along its own tangent on \
+                          its own image. Both flags are required and at least one is true. \
+                          Where every vertex has those flags already no version is pushed \
+                          (changed: false). Refused, in the step's words, for both flags \
+                          false, on a sift_files reconstruction and while a background task \
+                          holds the node. The reply names the item and carries \
+                          annotation_label and vertex_count. Naming no item acts on the \
+                          focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    (
+                        "surface_left",
+                        flag("Whether there is a surface to the left of the edge at every vertex."),
+                    ),
+                    (
+                        "surface_right",
+                        flag("Whether there is a surface to the right of the edge at every vertex."),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "State a surface on the right of `edge #0` along its whole length",
+                    json!({
+                        "reconstruction_label": DINO,
+                        "item": "edge #0",
+                        "surface_left": false,
+                        "surface_right": true,
+                    }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "reverse_bench_edge",
+            description: "Put the vertices of an edge item in the opposite order: one bench \
+                          version labelled like \"Reversed edge #1\". Each vertex's tangent is \
+                          negated, so it still points the way the vertex index increases, and \
+                          its two side flags are exchanged, so each flag still states the \
+                          same side of the edge in the photograph. Reversing twice gives the \
+                          item back. Refused on a sift_files reconstruction and while a \
+                          background task holds the node. The reply names the item and \
+                          carries annotation_label and vertex_count; get_annotation with item \
+                          reads the vertices. Naming no item acts on the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[("reconstruction_label", edited_label_schema())],
+            ),
+            examples: vec![
+                example(
+                    "Reverse the focused edge",
+                    json!({ "reconstruction_label": DINO }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "remove_bench_edge_vertex",
+            description: "Take one vertex out of an edge item: one bench version labelled \
+                          like \"Removed vertex 1 of edge #1\". The other vertices keep their \
+                          order, their tangents and their flags, and each one after it takes \
+                          the index one lower. Refused, in the step's words, for a vertex \
+                          past the vertices and for the only vertex of an edge (an edge on \
+                          the bench keeps at least one; discard_bench_item takes the item \
+                          off), on a sift_files reconstruction and while a background task \
+                          holds the node. An edge left with one vertex stays on the bench and \
+                          cannot be committed until it has two. The reply names the item and \
+                          carries annotation_label and vertex_count. Naming no item acts on \
+                          the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    ("vertex", edge_vertex_schema()),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Remove vertex 1 of the focused edge",
+                    json!({ "reconstruction_label": DINO, "vertex": 1 }),
+                ),
+            ],
+        },
+        ToolSpec {
+            name: "set_bench_annotation_label",
+            description: "Set an annotation item's own label, the one the file stores and \
+                          the Scene tree's Annotations row shows, as one bench version \
+                          labelled like \"Set the label of edge #1 to \"rim\"\". It is not the \
+                          item's bench label, which rename_bench_item changes. Labels need \
+                          not be unique, and the text is kept as given. The label the item \
+                          has already pushes no version (changed: false). Refused for a label \
+                          that is empty or only white space, on a sift_files reconstruction \
+                          and while a background task holds the node. The reply names the \
+                          item and carries annotation_label and vertex_count. Naming no item \
+                          acts on the focused one.",
+            kind: Write,
+            category: ToolCategory::Annotations,
+            schema: object(
+                &[("item", bench_item_schema())],
+                &[
+                    ("reconstruction_label", edited_label_schema()),
+                    (
+                        "label",
+                        json!({
+                            "type": "string",
+                            "description":
+                                "The annotation's label. Not empty and not only white space.",
+                        }),
+                    ),
+                ],
+            ),
+            examples: vec![
+                example(
+                    "Label the focused edge `left rim`",
+                    json!({ "reconstruction_label": DINO, "label": "left rim" }),
                 ),
             ],
         },

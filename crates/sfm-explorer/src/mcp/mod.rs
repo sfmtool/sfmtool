@@ -42,6 +42,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+use crate::bench::annotation::AnnotationStep;
 use crate::scene::{CameraRef, ImageRef, PointRef, ReconId};
 use crate::state::AppState;
 use crate::viewer_3d::Viewer3D;
@@ -448,6 +449,69 @@ pub(crate) enum Command {
     CommitBenchAnnotation {
         reconstruction_label: String,
         item: Option<String>,
+    },
+    /// Add a vertex to an edge item, at the end or at the index `vertex`.
+    /// With no `tangent` the vertex takes the offered one; with no flags,
+    /// those of the vertex before it. `item` `None` is the focused item, here
+    /// and in the seven step commands below.
+    AddBenchEdgeVertex {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: Option<usize>,
+        camera_image: CameraImageSel,
+        pixel: [f64; 2],
+        tangent: Option<[f64; 2]>,
+        sides: Option<sfmtool_core::bench::EdgeSides>,
+    },
+    /// Move a vertex of an edge item to a pixel of a camera image, with its
+    /// tangent there where the image is another one.
+    SetBenchEdgeVertex {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: usize,
+        camera_image: CameraImageSel,
+        pixel: [f64; 2],
+        tangent: Option<[f64; 2]>,
+    },
+    /// Set the tangent of one vertex of an edge item.
+    SetBenchEdgeVertexTangent {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: usize,
+        tangent: [f64; 2],
+    },
+    /// Set the two side flags of one vertex of an edge item.
+    SetBenchEdgeVertexSides {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: usize,
+        surface_left: bool,
+        surface_right: bool,
+    },
+    /// Set the two side flags of every vertex of an edge item.
+    SetBenchEdgeSides {
+        reconstruction_label: String,
+        item: Option<String>,
+        surface_left: bool,
+        surface_right: bool,
+    },
+    /// Put the vertices of an edge item in the opposite order, each tangent
+    /// negated and each pair of flags exchanged.
+    ReverseBenchEdge {
+        reconstruction_label: String,
+        item: Option<String>,
+    },
+    /// Take one vertex out of an edge item.
+    RemoveBenchEdgeVertex {
+        reconstruction_label: String,
+        item: Option<String>,
+        vertex: usize,
+    },
+    /// Set an annotation item's own label, the one the file stores.
+    SetBenchAnnotationLabel {
+        reconstruction_label: String,
+        item: Option<String>,
+        label: String,
     },
     /// Put a stored measurement on the bench and focus it, or focus its item
     /// where it is on the bench already.
@@ -2002,6 +2066,112 @@ pub(crate) fn apply_with_window(
             state,
             &reconstruction_label,
             item.as_deref(),
+        )),
+        Command::AddBenchEdgeVertex {
+            reconstruction_label,
+            item,
+            vertex,
+            camera_image,
+            pixel,
+            tangent,
+            sides,
+        } => done(annotations::add_bench_edge_vertex(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            vertex,
+            &camera_image,
+            pixel,
+            tangent,
+            sides,
+        )),
+        Command::SetBenchEdgeVertex {
+            reconstruction_label,
+            item,
+            vertex,
+            camera_image,
+            pixel,
+            tangent,
+        } => done(annotations::set_bench_edge_vertex(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            vertex,
+            &camera_image,
+            pixel,
+            tangent,
+        )),
+        Command::SetBenchEdgeVertexTangent {
+            reconstruction_label,
+            item,
+            vertex,
+            tangent,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::SetVertexTangent { vertex, tangent },
+        )),
+        Command::SetBenchEdgeVertexSides {
+            reconstruction_label,
+            item,
+            vertex,
+            surface_left,
+            surface_right,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::SetVertexSides {
+                vertex,
+                sides: sfmtool_core::bench::EdgeSides {
+                    left: surface_left,
+                    right: surface_right,
+                },
+            },
+        )),
+        Command::SetBenchEdgeSides {
+            reconstruction_label,
+            item,
+            surface_left,
+            surface_right,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::SetSides(sfmtool_core::bench::EdgeSides {
+                left: surface_left,
+                right: surface_right,
+            }),
+        )),
+        Command::ReverseBenchEdge {
+            reconstruction_label,
+            item,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::Reverse,
+        )),
+        Command::RemoveBenchEdgeVertex {
+            reconstruction_label,
+            item,
+            vertex,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::RemoveVertex { vertex },
+        )),
+        Command::SetBenchAnnotationLabel {
+            reconstruction_label,
+            item,
+            label,
+        } => done(annotations::step_bench_annotation(
+            state,
+            &reconstruction_label,
+            item.as_deref(),
+            AnnotationStep::SetLabel(label),
         )),
         Command::PutMeasurementOnBench {
             reconstruction_label,

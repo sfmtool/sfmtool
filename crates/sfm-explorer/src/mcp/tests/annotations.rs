@@ -10,6 +10,10 @@ use super::*;
 use crate::annotations::fixture::{ALONG_X, SLANTED};
 use crate::annotations::AnnotationRef;
 
+/// Why no tangent is offered for a vertex with no neighbour in its image.
+const NO_NEIGHBOUR: &str = "no neighbouring vertex is in this vertex's image at another pixel, so \
+                            nothing gives a direction there";
+
 fn edged() -> (AppState, crate::scene::ReconId, Viewer3D) {
     let (state, id) = crate::annotations::fixture::edged_state();
     (state, id, Viewer3D::new())
@@ -444,6 +448,8 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
     assert_eq!(read["reconstruction_label"], "edged");
     assert_eq!(read["origin"], json!({ "annotation_index": 1 }));
     assert_eq!(read["counts"], json!({ "vertices": 2, "camera_images": 2 }));
+    // Each vertex is alone in its image, so no tangent is offered for it.
+    let no_offer = json!({ "tangent": null, "from": null, "reason": NO_NEIGHBOUR });
     assert_eq!(
         read["vertices"],
         json!([
@@ -455,6 +461,7 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "offered_tangent": no_offer,
             },
             {
                 "vertex": 1,
@@ -464,6 +471,7 @@ fn a_stored_edge_goes_on_the_bench_and_is_read_there() {
                 "tangent": SLANTED,
                 "surface_left": false,
                 "surface_right": true,
+                "offered_tangent": no_offer,
             },
         ])
     );
@@ -548,6 +556,7 @@ fn a_new_edge_is_started_listed_and_not_yet_committable() {
             "tangent": [0.6f32, 0.8f32],
             "surface_left": false,
             "surface_right": true,
+            "offered_tangent": { "tangent": null, "from": null, "reason": NO_NEIGHBOUR },
         }])
     );
     // Naming no item commits the focused one.

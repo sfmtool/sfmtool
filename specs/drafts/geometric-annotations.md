@@ -1,7 +1,6 @@
 # Geometric annotations: edges drawn in the photographs
 
-**Status:** Draft. Steps 1 to 3 of the [step plan](#step-plan) and the
-first two parts of step 4 are built:
+**Status:** Draft. Steps 1 to 4 of the [step plan](#step-plan) are built:
 the `.sfmr` file has the `annotations/edge/` section, a reconstruction in
 memory holds it, and every command that changes the images or rewrites a
 reconstruction keeps the stored edges valid or says what it dropped
@@ -12,7 +11,10 @@ Python (step 3); and SfM Explorer lists a reconstruction's stored edges in
 its Scene tree, where one can be selected, and reads them over MCP (the
 listing and reading part of step 4), and puts a stored edge on its bench,
 starts an edge of one vertex, commits an item and deletes a stored edge,
-from the Scene tree's rows and over MCP (the bench part of step 4). Their
+from the Scene tree's rows and over MCP (the bench part of step 4), and
+makes every editing step on an edge on its bench over MCP, so that an edge
+of two or more vertices is built, edited and committed there from nothing
+(the step tools part of step 4). Their
 text is in
 [formats/sfmr-file-format.md § "Annotations"](../formats/sfmr-file-format.md#12-annotations-optional-version-21),
 [core/reconstruction/stored-annotations.md](../core/reconstruction/stored-annotations.md),
@@ -23,9 +25,8 @@ text is in
 [gui/mcp-server.md § "`list_annotations` / `get_annotation`"](../gui/mcp-server.md#list_annotations--get_annotation);
 each step's entry under § "[The steps](#the-steps)" lists what it took for
 each point this draft left open. Nothing else here is built: SfM Explorer
-has no gesture and no tool that adds, moves or removes a vertex of an edge
-on its bench or sets its tangent, flags or label, so no edge of two or more
-vertices is made in it from nothing; no panel shows an edge; nothing draws
+has no gesture that adds, moves or removes a vertex of an edge on its bench
+or sets its tangent, flags or label; no panel shows an edge; nothing draws
 an edge; and nothing reads a vertex as a 3D position.
 Decided by the maintainer since those parts were built, as a direction
 under the words "I suspect": the Measurement View panel becomes the
@@ -2725,8 +2726,8 @@ not placed.
 The parts of step 4 already built chose otherwise and change. The
 bench part (pull request 1981) commits an edge item only by
 `commit_bench_annotation`, and its `create_bench_edge` does not read the
-setting. The third part of step 4, the tools for the other steps, is being
-built on the same choice. With the one setting those step tools follow it
+setting. The third part of step 4, the tools for the other steps (pull
+request 1985), is built on the same choice. With the one setting those step tools follow it
 as the `set_bench_measurement_*` tools do. Proposed: each reply carries
 `auto_commit`, `committed` and, where the commit was refused,
 `commit_refused`. The box is ticked at launch, so a caller that wants to
@@ -3682,16 +3683,12 @@ can carry the edges.
    [`scene_graph/annotations.rs`](../../crates/sfm-explorer/src/scene_graph/annotations.rs)
    and
    [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
-   *Not built:* the tools for the other steps on an item, which are the
-   third part of this step: adding, moving and removing a vertex, setting a
-   vertex's tangent and flags and the whole edge's flags, reversing the
-   edge, setting its label, and the offered tangent. Until they exist an
-   item put on the bench from a stored edge is committed back as it was
-   read, an edge started with `create_bench_edge` has one vertex and cannot
-   be committed, and so no edge of two or more vertices is made over MCP
-   from nothing. Also not built: a panel, which is the panel steps' below,
-   and anything drawn. As in the first part, each point below is this
-   part's choice, taken from this
+   *Not built by that part:* the tools for the other steps on an item,
+   which the step tools part below built: adding, moving and removing a
+   vertex, setting a vertex's tangent and flags and the whole edge's flags,
+   reversing the edge, setting its label, and the offered tangent. Also not
+   built: a panel, which is the panel steps' below, and anything drawn. As
+   in the first part, each point below is this part's choice, taken from this
    draft's proposal where it has one and from the editable measurement in
    the viewer where it has none, and stays the maintainer's to change:
 
@@ -3723,8 +3720,8 @@ can carry the edges.
      part does not apply it to annotation items. Neither of this part's two
      steps could be committed with itself: after a put the row already
      holds the item, and a new edge has one vertex, which a commit refuses.
-     The third part, whose steps can be committed, is being built on the
-     same choice. The maintainer has since decided that the panel's one
+     The third part, whose steps can be committed, is built on the same
+     choice. The maintainer has since decided that the panel's one
      Auto-Commit covers an edge too (§ 9, question 14); panel step P4
      changes both parts.
    - *The group of annotation items and its rows.* `Bench Annotations (N)`,
@@ -3759,6 +3756,105 @@ can carry the edges.
      annotation item has a chip there, whose hover text says it is an edge
      annotation and how many vertices it has. A click on the chip focuses
      the item, as it does for a measurement item.
+
+   *Built: the step tools part.* The MCP tools for every other step on an
+   annotation item: `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+   `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
+   `set_bench_edge_sides`, `reverse_bench_edge`, `remove_bench_edge_vertex`
+   and `set_bench_annotation_label`, each one bench version that an undo
+   takes back, and the offered tangent read with `get_annotation`. With
+   `create_bench_edge` and `commit_bench_annotation` an edge of two or more
+   vertices, in one image or several, is built, edited and committed over
+   MCP from nothing. Their text is
+   [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items) and
+   [gui/mcp-server.md § "The edge item's step tools"](../gui/mcp-server.md#the-edge-items-step-tools);
+   the code is
+   [`bench/annotation.rs`](../../crates/sfm-explorer/src/bench/annotation.rs)
+   (`AppState::step_bench_annotation`) and
+   [`mcp/annotations.rs`](../../crates/sfm-explorer/src/mcp/annotations.rs).
+   This completes step 4. *Not built:* a gesture for any of these steps and
+   anything drawn (step 5), and a panel. As in the first two parts, each
+   point below is this part's choice, taken from this draft's proposal where
+   it has one and from the editable measurement in the viewer where it has
+   none, and stays the maintainer's to change:
+
+   - *The tools and their names* (question 7). Named after the measurement
+     item's step tools (`set_bench_measurement_label`,
+     `set_bench_measurement_endpoint`) and after core's steps: the eight
+     names above, each taking `item`, the focused item where it names none.
+     The steps of an edge carry `edge` in their names, as
+     `create_bench_edge` does, and the label's, which every kind of
+     annotation has, carries `annotation`. A vertex is named by `vertex`,
+     its index in the edge, the name `get_annotation` gives it. The tool
+     that moves a vertex is `set_bench_edge_vertex`, after core's
+     `set_edge_vertex` and the measurement's
+     `set_bench_measurement_endpoint`.
+   - *Adding a vertex with no tangent.* § 6 says that the tool that adds a
+     vertex "takes a tangent or asks for the worked-out one and returns
+     it", and does not say how a call asks. Built: `tangent` is optional,
+     and a call without it takes the offered tangent for the vertex in its
+     place and answers it with `tangent_from`, which neighbours it is from.
+     Where core's function offers none, the call is refused with the
+     function's reason and a sentence saying to pass `tangent`. This reads
+     the two decisions, that the tangent is required in the stored edge and
+     that the person enters it or the viewer works it out, as: no vertex is
+     ever held without a tangent, and a caller that enters none gets the
+     worked-out one or a refusal, never a placeholder. The other reading,
+     refusing every add without `tangent`, would leave a caller to read the
+     offer and pass it back for each vertex. A tangent taken this way is
+     taken once; it does not follow the neighbours (the choice of step 3).
+     A vertex moved to another image is not given an offered tangent: with
+     the offer of step 3, which reads only neighbours in the vertex's own
+     image, a vertex that has just arrived in an image has a neighbour
+     there only where the edge already has vertices in it, and core's step
+     refuses the move without a tangent in its own sentence.
+   - *Where a vertex is added.* At the end, or at an index from 1 to the
+     number of vertices, as core's `add_edge_vertex` takes it. No tool adds
+     a vertex before vertex 0; reversing the edge, adding at the end and
+     reversing again does it in three steps.
+   - *An added vertex's flags over MCP.* `surface_left` and `surface_right`
+     together, or neither, which gives the vertex the flags of the vertex
+     before it (the draft's proposal in § 6, built in step 3). One flag
+     alone is refused.
+   - *The tool that gives the offered tangent* (§ 6: "A tool gives the
+     tangent the viewer would offer for a vertex"). Built as a field and
+     not a tool of its own: `get_annotation` with `item` gives every vertex
+     an `offered_tangent`, with the tangent and which neighbours it is
+     from, or the reason there is none. One read then shows the offer
+     beside the tangent held for every vertex of the item, and the catalog
+     gains no ninth tool. A caller takes an offer by passing it to
+     `set_bench_edge_vertex_tangent`.
+   - *Whether a reversal is offered* (§ 6, open). Built as a tool,
+     `reverse_bench_edge`, core's step unchanged.
+   - *Commit on request or with each step* (question 7). On request, as the
+     bench part chose: an item is written only by
+     `commit_bench_annotation`, and no step commits, whatever Measurement
+     View's Auto-Commit says. No setting was added. The draft's own note in
+     § 6 gives the cost of the other choice, "one version per vertex makes a
+     long undo list; a commit only on request loses nothing while the item
+     is on the bench"; and a new edge's first steps could not be committed
+     with themselves, since an edge of one vertex is refused. The cost of
+     this choice is that a caller who forgets the commit leaves the edge on
+     the bench, which a save does not write. This is the maintainer's to
+     change.
+   - *What a step that changes nothing does.* As the measurement's steps:
+     no version, a no-effect row in the Action Log, and `changed: false`.
+     A pixel is compared as the `float32` the file would store.
+   - *A view-only bench, a busy node and a camera model proposal.* The
+     steps are refused on a view-only bench, where the start of an edge
+     is, in the bench's sentence ending *then edit the annotation again*,
+     and while a background task holds the node. A camera model proposal
+     refuses the commit and not a step, as it refuses a measurement's
+     commit and not its steps: a step writes no reconstruction.
+   - *The Action Log.* One `Bench` row per step in the step's words:
+     `Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)`, `Moved
+     vertex 1 of edge #1 to …`, `Set the tangent of vertex 1 of edge #1 to
+     (0.600, 0.800)`, `Set the sides of vertex 1 of edge #1 to left and
+     right`, `Set the sides of edge #1 to left`, `Reversed edge #1`,
+     `Removed vertex 1 of edge #1`, `Set the label of edge #1 to "rim"`.
+   - *What the tools answer.* The edit reply with `item`,
+     `annotation_label`, `vertex_count` and, for a step on one vertex, that
+     `vertex` as the item holds it.
 5. **Edges in Image Detail.** Drawing first: the marks, the segments
    between consecutive vertices in the image shown, the tangent arrows and
    the ticks of the flagged sides, *Show all edges* and the option for the
@@ -3850,8 +3946,8 @@ before the panel shows an edge, in a pull request of its own.
 
 **Where they sit.** P1, P2 and P3 need only what is built through the bench
 part of step 4 (pull request 1981). The third part of step 4, the MCP tools
-for the remaining editing steps, is being built now and depends on none of
-them, so they can be reviewed beside it. P4 needs the third part, because
+for the remaining editing steps (pull request 1985), depends on none of
+them. P4 needs the third part, because
 Auto-Commit for an edge needs steps that can be committed. All four come
 before step 5, so that step 5's gestures in Image Detail are
 written once, against the one selection, raise the panel that exists, and

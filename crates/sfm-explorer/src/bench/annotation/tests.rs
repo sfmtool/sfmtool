@@ -16,6 +16,7 @@ use crate::annotations::fixture::{
     edged_reconstruction, edges, editable_edged_state as edged_state, with_edges, SLANTED,
 };
 use crate::annotations::{edge_rows, AnnotationRef};
+use crate::bench::annotation::AnnotationStep;
 use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
@@ -60,7 +61,8 @@ fn log_texts(state: &AppState) -> Vec<String> {
 }
 
 /// Add a vertex at the end of the item `label`, at `x` of image `image`, as
-/// one bench step: what the step tools of a later change will do.
+/// one bench version pushed by hand, with no Action Log row:
+/// `AppState::step_bench_annotation` is the step the viewer makes.
 fn add_vertex(state: &mut AppState, id: ReconId, label: &str, image: u32, x: f64) {
     let held = item(state, id, label);
     let index = state.node_index(id).unwrap();
@@ -738,4 +740,215 @@ fn a_commit_and_a_delete_are_refused_while_a_proposal_is_open() {
         .put_annotation_on_bench(AnnotationRef::edge(id, 0))
         .unwrap();
     assert!(put.made);
+}
+
+/// One step of each kind that the fixture's `ridge`, three vertices in
+/// images 0, 1 and 3, takes on an editable bench.
+fn every_step() -> Vec<AnnotationStep> {
+    vec![
+        AnnotationStep::AddVertex {
+            vertex: None,
+            image: 3,
+            pixel: [40.0, 20.0],
+            tangent: None,
+            sides: None,
+        },
+        AnnotationStep::MoveVertex {
+            vertex: 0,
+            image: 0,
+            pixel: [30.0, 25.0],
+            tangent: None,
+        },
+        AnnotationStep::SetVertexTangent {
+            vertex: 0,
+            tangent: [0.0, 1.0],
+        },
+        AnnotationStep::SetVertexSides {
+            vertex: 0,
+            sides: EdgeSides::BOTH,
+        },
+        AnnotationStep::SetSides(EdgeSides::BOTH),
+        AnnotationStep::Reverse,
+        AnnotationStep::RemoveVertex { vertex: 1 },
+        AnnotationStep::SetLabel("rim".to_string()),
+    ]
+}
+
+/// Every edit step is refused on a view-only bench, in the bench's sentence
+/// naming what to do again, and while a background task holds the node, in
+/// the busy sentence; neither pushes a version. With the bench editable and
+/// no task, the same steps are each taken.
+#[test]
+fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_node() {
+    use crate::background::{Finished, Operation};
+    // The demo reconstruction keeps its patches in `.sift` files.
+    let mut state = AppState::new();
+    let id = state.append_node(SceneNode::from_path(
+        std::path::Path::new("edged.sfmr"),
+        edged_reconstruction(),
+    ));
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    let view_only = state
+        .bench_view_only_refusal(id, ViewOnlyStep::AnnotationEdit)
+        .expect("view-only");
+    assert!(
+        view_only.ends_with(", then edit the annotation again."),
+        "{view_only}"
+    );
+    let before = version_count(&state, id);
+    for step in every_step() {
+        assert_eq!(
+            state.step_bench_annotation(id, "edge #0", &step),
+            Err(view_only.clone()),
+            "{step:?}"
+        );
+    }
+    assert_eq!(version_count(&state, id), before);
+
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    let busy = state.busy_refusal(id).expect("the task holds the node");
+    let before = version_count(&state, id);
+    for step in every_step() {
+        assert_eq!(
+            state.step_bench_annotation(id, "edge #0", &step),
+            Err(busy.clone()),
+            "{step:?}"
+        );
+    }
+    assert_eq!(version_count(&state, id), before);
+
+    // The same steps with nothing in the way, each one version.
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    for step in every_step() {
+        let before = version_count(&state, id);
+        let done = state
+            .step_bench_annotation(id, "edge #0", &step)
+            .unwrap_or_else(|why| panic!("{step:?}: {why}"));
+        assert!(done.changed, "{step:?}");
+        assert_eq!(version_count(&state, id), before + 1, "{step:?}");
+        assert_eq!(state.focused_item_label(id), Some("edge #0"), "{step:?}");
+    }
+    assert_eq!(item(&state, id, "edge #0").label, "rim");
+    assert_eq!(item_images(&state, id, "edge #0"), [3, 1, 0]);
+    // The stored rows are as they were: no step commits.
+    assert_eq!(stored(&state, id), edges());
+}
+
+/// A pixel or a tangent that is not finite is refused in core's sentence by
+/// the step it is given to, and pushes no version.
+#[test]
+fn a_pixel_or_a_tangent_that_is_not_finite_is_refused() {
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    let before = version_count(&state, id);
+    let held = item(&state, id, "edge #0");
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (step, expected) in [
+            (
+                AnnotationStep::AddVertex {
+                    vertex: None,
+                    image: 0,
+                    pixel: [bad, 20.0],
+                    tangent: Some([1.0, 0.0]),
+                    sides: None,
+                },
+                "is outside image 0",
+            ),
+            (
+                AnnotationStep::AddVertex {
+                    vertex: None,
+                    image: 0,
+                    pixel: [10.0, bad],
+                    tangent: None,
+                    sides: None,
+                },
+                "is outside image 0",
+            ),
+            (
+                AnnotationStep::AddVertex {
+                    vertex: None,
+                    image: 0,
+                    pixel: [10.0, 20.0],
+                    tangent: Some([bad, 0.0]),
+                    sides: None,
+                },
+                "is not a direction: it must be finite and not zero",
+            ),
+            (
+                AnnotationStep::MoveVertex {
+                    vertex: 0,
+                    image: 0,
+                    pixel: [bad, bad],
+                    tangent: None,
+                },
+                "is outside image 0",
+            ),
+            (
+                AnnotationStep::MoveVertex {
+                    vertex: 0,
+                    image: 0,
+                    pixel: [10.0, 20.0],
+                    tangent: Some([0.0, bad]),
+                },
+                "is not a direction: it must be finite and not zero",
+            ),
+            (
+                AnnotationStep::SetVertexTangent {
+                    vertex: 2,
+                    tangent: [bad, bad],
+                },
+                "is not a direction: it must be finite and not zero",
+            ),
+        ] {
+            let refused = state
+                .step_bench_annotation(id, "edge #0", &step)
+                .expect_err("not finite");
+            assert!(refused.contains(expected), "{step:?}: {refused}");
+        }
+    }
+    assert_eq!(version_count(&state, id), before);
+    assert_eq!(item(&state, id, "edge #0"), held);
+}
+
+/// A camera model proposal open on the node refuses a commit and not an edit
+/// step, which writes no reconstruction.
+#[test]
+fn an_edit_step_is_taken_while_a_proposal_is_open() {
+    use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
+    use crate::scene::CameraRef;
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    state
+        .open_camera_model_proposal(CameraRef::new(id, 0), None)
+        .expect("opens");
+    state.settle_camera_model_proposal_job();
+    assert_eq!(state.busy_refusal(id), None, "test setup");
+    let done = state
+        .step_bench_annotation(id, "edge #1", &AnnotationStep::Reverse)
+        .expect("a bench step");
+    assert!(done.changed);
+    assert_eq!(item_images(&state, id, "edge #1"), [2, 1]);
+    assert_eq!(
+        state.commit_bench_annotation(id, "edge #1").map(|_| ()),
+        Err(PROPOSAL_OPEN_HINT.to_string())
+    );
 }
