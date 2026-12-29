@@ -121,8 +121,8 @@ edges to show (§ 9), which changes
 [gui/panel-layout.md](../gui/panel-layout.md),
 [gui/interaction-rules.md](../gui/interaction-rules.md),
 [gui/scene-graph.md](../gui/scene-graph.md) and
-[gui/mcp-server.md](../gui/mcp-server.md). It would also change the rule that reads a measurement
-endpoint as a 3D position
+[gui/mcp-server.md](../gui/mcp-server.md). It would also change the rule
+that reads a measurement endpoint as a 3D position
 ([core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md)).
 
 ## Purpose
@@ -1493,7 +1493,7 @@ edge's default label is, given that a measurement's is `measurement N`.
   [STANDARDS.md § "Viewer items are no more visible than their users need"](../STANDARDS.md#viewer-items-are-no-more-visible-than-their-users-need),
   which is about the visibility of Rust items and not about what is drawn.
 - **The panel** (decided, as a direction: Measurement View becomes
-  Annotation View and shows an edge as it shows a measurement). The draft
+  Annotation View and shows the edges with the measurements). The draft
   had left open whether an edge needs a panel, and the bench part of step 4
   was built with none. § "[Annotation View and the one selection](#9-annotation-view-and-the-one-selection)"
   quotes the maintainer and proposes what the panel shows for an edge. An
@@ -2405,7 +2405,8 @@ annotation: with an edge selected or an annotation item focused it shows
 what it would show without them.
 
 **What raises it.** A double-click on a Measurements row of the Scene tree
-(`app::apply_measurement_open`), a double-click on a Bench Measurements row
+and *Edit on Bench* in its menu (`app::apply_measurement_open`), a
+double-click on a Bench Measurements row
 (`AppState::edit_bench_item_at`, which returns without a raise for an
 annotation item), and *New Measurement from Here*
 (`AppState::start_measurement_here`).
@@ -2416,9 +2417,11 @@ annotation item), and *New Measurement from Here*
 for the endpoint of that measurement a click on its block selected, and
 `selected_annotation: Option<AnnotationRef>`. The second field's comment
 says it is "beside the selected measurement and not instead of it".
-`select_measurement` does not read or write `selected_annotation`, and
-`select_annotation` does not read or write `selected_measurement`, so a
-measurement and an edge of one reconstruction can both be selected.
+Neither `select_measurement` nor `select_annotation` reads the other
+kind's field, and each leaves it as it is inside the reconstruction it
+selects (`select_recon` clears a selection of either kind that is in
+another reconstruction), so a measurement and an edge of one reconstruction
+can both be selected.
 
 | | The selected measurement | The selected annotation |
 |---|---|---|
@@ -2526,11 +2529,12 @@ the viewer's source, tests included: the variant is written as
 appears 105 times in 16 files; and the title `Measurement View` appears 95
 times in 34 files, 13 of those lines in the MCP tool catalog's
 descriptions. The `ui_basic` tests name the panel 18 times by its title and
-16 by its wire name. 75 links in 30 files point at `measurement-view.md`,
-8 of those files Rust sources whose comments cite the spec. The module is
-2,704 lines and nearly all of it is the distance measurement's body. Proposed: the
-rename moves the files and changes the names and nothing else, and the step
-that adds the edge's body puts it in a submodule, `annotation_view/edge.rs`.
+16 by its wire name. 79 links in 30 files point at `measurement-view.md`,
+this draft's own included, 8 of those files Rust sources whose comments
+cite the spec. The module is 2,704 lines and nearly all of it is the
+distance measurement's body. Proposed: the rename moves the files and
+changes the names and nothing else, and the step that adds the edge's body
+puts it in a submodule, `annotation_view/edge.rs`.
 Whether the distance body then moves to a submodule of its own is left to
 that step.
 
@@ -2634,9 +2638,10 @@ refuses fewer, so:
 - *Ticking the box* commits what the focused item holds uncommitted, of
   either kind, where it can be committed.
 
-This settles, in the panel's terms, the point § 6 and question 7 left open
-as "commit on request or with each step": each step is committed while the
-box is ticked, and committed on request while it is clear. § 6 used to give
+This proposal answers, in the panel's terms, the point § 6 and question 7
+left open as "commit on request or with each step": each step is committed
+while the box is ticked, and committed on request while it is clear. It
+stays open as question 14. § 6 used to give
 the length of the undo list as a reason against committing each step. That
 reason does not hold: a step on a bench item is one version whether it is
 committed with it or not, so the Edit History has one entry per vertex
@@ -2733,8 +2738,9 @@ rows they renumber: an image delete renumbers both kinds, and the selection
 follows the one map that is its own. The viewer's image sort moves the
 selection of neither kind today, and that stays. An undo or a redo carries
 the selection through the step's map for its kind, and the frame's prune
-clears it where the version on screen holds no such row. These are today's `follow_*_rows`, `follow_*_step` and
-`prune_*_selection`, each acting only on a selection of its kind.
+clears it where the version on screen holds no such row. These are today's
+`follow_*_rows`, `follow_*_step` and `prune_*_selection`, each acting only
+on a selection of its kind.
 
 **The focused item keeps the selection with it, for both kinds at once.**
 While a measurement item or an annotation item is focused, the selection is
@@ -2784,7 +2790,8 @@ of its own. It changes what these rows of
   stored annotation.
 - *G1's table, "A stored annotation"*: a Ctrl-click still clears the
   annotation. The sentence after it, that the selected measurement stays as
-  it is, goes, since none can be selected with it.
+  it is, goes, since none can be selected with it. Its targets gain the
+  edge's link in Annotation View's empty state.
 - *G1's table, "A stored measurement"* is unchanged, and so is the
   sentence that both clicks of a kind go through one `AppState::click_*`
   method.
@@ -3482,12 +3489,13 @@ can carry the edges.
    and delete. After it, an edge can be made and edited over MCP and is
    listed in the viewer, which draws nothing of it yet. *Waits on:* in
    question 7, the tools and their names; a panel or none and commit on
-   request or with each step, which the parts below settled for themselves
-   and § 9 has since answered otherwise
-   ("[The panel steps](#the-panel-steps)" below); and the word *annotation* beside the tool
-   catalog's annotations (§ 1, question 1). This step can be divided as the
-   measurements' was, the listing and reading first and each group of
-   steps after.
+   request or with each step, which the parts below settled for themselves,
+   and of which the maintainer has since decided the first otherwise and
+   § 9 proposes otherwise for the second
+   ("[The panel steps](#the-panel-steps)" below); and the word *annotation*
+   beside the tool catalog's annotations (§ 1, question 1). This step can
+   be divided as the measurements' was, the listing and reading first and
+   each group of steps after.
 
    *Built: the listing and reading part.* The Scene tree's Annotations group
    with a row per stored edge, the selected annotation, the tools
@@ -3591,8 +3599,8 @@ can carry the edges.
    read, an edge started with `create_bench_edge` has one vertex and cannot
    be committed, and so no edge of two or more vertices is made over MCP
    from nothing. Also not built: a panel, which is the panel steps' below,
-   and anything drawn. As in the
-   first part, each point below is this part's choice, taken from this
+   and anything drawn. As in the first part, each point below is this
+   part's choice, taken from this
    draft's proposal where it has one and from the editable measurement in
    the viewer where it has none, and stays the maintainer's to change:
 
@@ -3610,8 +3618,8 @@ can carry the edges.
      of the draft's three proposals ("no starting value"). What the viewer's
      own gesture starts with is step 5's.
    - *A panel or none* (question 7). None, the option § 6 described when
-     this part was built. A
-     double-click on a stored edge's row, and *Edit on Bench*, put the edge
+     this part was built. A double-click on a stored edge's row, and *Edit
+     on Bench*, put the edge
      on the bench and focus it; they raise no panel and move no view, where
      a measurement's raise Measurement View and frame its endpoints. A
      double-click on a Bench Annotations row focuses the item and raises
@@ -3636,9 +3644,9 @@ can carry the edges.
      stored annotation its origin names, or clears the selected annotation
      where it names none, and selecting any other stored annotation
      unfocuses the item. Neither rule reads the selected measurement. Under
-     the one selection (§ 9, panel step P1) focusing an annotation item
-     also clears a selected measurement, and selecting a stored measurement
-     unfocuses the item.
+     the one selection as § 9 proposes it (panel step P1), focusing an
+     annotation item also clears a selected measurement, and selecting a
+     stored measurement unfocuses the item.
    - *A view-only bench* (a reconstruction whose patches are in `.sift`
      files). As for a measurement: a stored edge is put on the bench and a
      stored edge is deleted, and starting an edge and committing an item are
@@ -3755,8 +3763,10 @@ position in its row, and the framing of an edge on a double-click.
   of the selection's kind; and the tool `select_annotation`. `get_scene`'s
   `selection` keeps its fields. No panel changes and nothing is renamed.
   What a person sees: selecting an edge deselects the selected measurement,
-  whose row is no longer drawn selected and whose marks are no longer drawn
-  in the views, and the reverse; so the pull request carries screenshots of
+  whose row is no longer drawn selected and whose marks, with *Show all
+  measurements* off, are no longer drawn in the views; and selecting a
+  measurement deselects the selected edge; so the pull request carries
+  screenshots of
   the Scene tree and a view. It makes true the selection sections of
   [gui/measurement-view.md](../gui/measurement-view.md),
   [gui/scene-graph.md](../gui/scene-graph.md),
