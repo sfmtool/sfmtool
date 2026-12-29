@@ -2085,8 +2085,9 @@ gives the reasons:
   decided by the maintainer: `sfm xform` converts fully to the ops over time. Changed
   output lines, and changed descriptions in the output's record, are accepted as the
   cost of it. So the transforms of their own that `--to-patch-surfaces`,
-  `--drop-patch-surfaces`, `--drop-colour-model` and `--fill-surface-gaps` have are to
-  go, one step at a time. Not built for these four.
+  `--drop-patch-surfaces`, `--drop-colour-model`, `--fill-surface-gaps` and
+  `--calibrate-colour-model` have are to go, one step at a time. Not built for these
+  five.
 - **Whether Refine All Normals says "unchanged"**, decided by the maintainer: it
   does, on every surface, where the run wrote no point.
   A run that turned no normal but discarded a measured patch surface wrote those

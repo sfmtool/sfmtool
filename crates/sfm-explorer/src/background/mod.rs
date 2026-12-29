@@ -1182,8 +1182,8 @@ pub(crate) struct FinishedTask {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) consensus_found: Option<Box<crate::state::edits::ConsensusFound>>,
     /// What a run of an op reported, with the count of entries in the place of
-    /// each value per point, which the tool that ran it answers with once it
-    /// lands. The records per point are with the version the run made. `None`
+    /// each value per element, which the tool that ran it answers with once it
+    /// lands. The records per element are with the version the run made. `None`
     /// for every other operation, and for a run that was refused or cancelled.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) op_values: Option<sfmtool_params::serde_json::Value>,

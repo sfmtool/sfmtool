@@ -246,9 +246,8 @@ not kept, which `get_op_values` reads over MCP.
 reconstruction's images and the held-out leftover per channel, as the draft
 proposed, so the Edit History panel says what each calibration measured. Where
 no image was calibrated it reads `Calibrated the colour model of seoul_bull:
-no image calibrated`,
-but where the node held the identity model already, which is a run that leaves the model
-as it was. The label stays in stops, the figure the records are
+no image calibrated`, unless the node held the identity model already: that run leaves
+the model as it was, and its label is its whole sentence. The label stays in stops, the figure the records are
 judged by. The entry adds the held-out leftover in stored levels, the figure
 that compares across files, then what it was fitted from, then the points
 with a view-direction term, then each
