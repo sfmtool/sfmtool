@@ -576,8 +576,8 @@ and a human who has just read a serial off the panel can paste it into a call.
 `serial` is the field on a version and the argument that names one;
 `disk_serial` is the same attribute in the role of "the version the file holds",
 and `cursor` the same attribute in the role of "the version being shown", by the
-`<entity>_<attribute>` rule above. `label` on a version is the sentence the edit
-that made it recorded, which is what the panel draws and what
+`<entity>_<attribute>` rule above. `label` on a version is the text the edit that
+made it gave it, which is what the Edit History panel draws and what
 `get_reconstruction_history` carries.
 
 #### An edit names its reconstruction
@@ -5001,8 +5001,10 @@ resection's inlier count and rotation, the adjustment's residual before and
 after. Those numbers exist in exactly one place, the Action Log entry the
 `AppState` method wrote, in the words the human is reading off the panel, and
 the reply carries that text rather than a second rendering of the same report
-that could come to disagree with it. `label` is the version's own label, which
-is that sentence without the `(v6 → v7)` the entry appends.
+that could come to disagree with it. `label` is the version's own label. For many
+edits it is that sentence without the `(v6 → v7)` the entry appends; for the others,
+the runs of ops among them, it can be shorter
+([../ops.md](../ops.md#the-surfaces)).
 
 **A refusal pushes no version**, answers as a domain error in the state's own
 words, and leaves the Action Log one failed row. Which of the two writes that
@@ -6215,10 +6217,11 @@ already"*, with the images left not calibrated and their reasons where there are
 had a vignetting curve and 0 had a calibrated response"*. `drop_colour_model` is an op
 too, so its reply also has those counts as the run's `values`. A joint calibration that
 finds the model the node holds makes a version that holds the same reconstruction and
-replies `"changed": false`, as every op's tool does (§ "The editing family"), its report
-ending in *"; the colour model is unchanged"*. A calibration of the images not calibrated
-that calibrates none pushes no version and replies `"changed": false`. `get_scene`'s
-`colour_model` and `get_camera_image`'s `colour_calibrated` read what each left.
+replies `"changed": false`, as every op's tool does (§ "The editing family"), its label
+and its report both saying *"; the colour model is unchanged"*. A calibration of the
+images not calibrated that calibrates none pushes no version and replies
+`"changed": false`. `get_scene`'s `colour_model` and `get_camera_image`'s
+`colour_calibrated` read what each left.
 
 Each is refused at once, in the sentence its greyed entry in the Scene tree
 carries: the two calibrations for the reasons `refit_all_points` refuses for,

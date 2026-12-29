@@ -2095,8 +2095,9 @@ gives the reasons:
 - **Whether a run that changes nothing makes a version in the viewer**, decided by
   the maintainer: it does, for every op, so that applying an op and undoing it is
   predictable. The version shares the reconstruction of the one before it, or has its
-  pending edits merged, and is labelled with the run's sentence; a cancelled, failed
-  or refused run makes none
+  pending edits merged, and its label says that nothing changed: it is the run's
+  sentence, or, for Calibrate Colour Model, whose sentence is too long for a label, the
+  short label and a clause; a cancelled, failed or refused run makes none
   ([ops.md](../ops.md#the-surfaces)). The viewer's older edits, which do not go
   through `start_op`, push no version where they change nothing until step 7 makes
   them ops.
