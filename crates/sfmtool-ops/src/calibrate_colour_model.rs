@@ -124,7 +124,8 @@ impl Op for CalibrateColourModel {
     }
 
     /// The text of the calibration, and that the model is as it was, which the
-    /// calibration's figures do not say.
+    /// calibration's figures do not say. The label stays the short one, since the
+    /// sentence is hundreds of characters long.
     fn unchanged_text(
         params: &ColourCalibrationOptions,
         calibration: &ColourCalibration,

@@ -144,11 +144,13 @@ pub trait Op: Send + Sync + 'static {
 
     /// [`Op::text`] of a run that changed nothing: one whose outputs that
     /// replace an input all say so
-    /// ([`Replaced::changed_nothing`](crate::Replaced::changed_nothing)). An op
-    /// whose values do not show it, as the figures of a calibration do not,
-    /// writes a text of its own here. [`DynOp::run`](crate::DynOp::run) asks for
+    /// ([`Replaced::changed_nothing`](crate::Replaced::changed_nothing)). Its
+    /// label has to say that nothing changed, since a history lists the label
+    /// alone, so it is the whole sentence. An op whose values do not show it, as
+    /// the figures of a calibration do not, or whose sentence is too long for a
+    /// label, writes a text of its own here. [`DynOp::run`](crate::DynOp::run) asks for
     /// this one by the outputs, so the text agrees with them.
     fn unchanged_text(params: &Self::Params, values: &Self::Values) -> OpText {
-        Self::text(params, values)
+        Self::text(params, values).labelled_with_sentence()
     }
 }

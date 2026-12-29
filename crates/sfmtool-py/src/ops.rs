@@ -137,7 +137,8 @@ impl PyOpRun {
     }
 
     /// The label of the version the run made, with ``name``, the name of what
-    /// it ran on, in its place: ``"Pruned covered observations in bull"``.
+    /// it ran on, in its place: ``"Pruned covered observations in bull"``. That of
+    /// a run that changed nothing says so.
     fn label(&self, name: &str) -> String {
         self.text.label.with_name(name)
     }

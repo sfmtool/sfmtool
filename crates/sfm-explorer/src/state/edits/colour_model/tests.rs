@@ -240,7 +240,7 @@ fn the_joint_calibration_is_an_undoable_version_with_its_leftover_in_the_label()
     assert!(!failed, "{text}");
     let versions = state.scene[0].history.versions();
     assert_eq!(versions.len(), 2);
-    let label = &state.scene[0].history.current_version().label;
+    let label = state.scene[0].history.current_version().label.clone();
     assert!(
         label.starts_with(
             "Calibrated the colour model of demo: 5 of 5 images, held-out leftover R 0."
@@ -285,6 +285,12 @@ fn the_joint_calibration_is_an_undoable_version_with_its_leftover_in_the_label()
     assert!(text.contains("; the colour model is unchanged"), "{text}");
     assert_eq!(state.scene[0].history.versions().len(), 3);
     assert_eq!(model(&state), after);
+    // The Edit History panel shows the short label, not the sentence, and it says
+    // that nothing changed.
+    assert_eq!(
+        state.scene[0].history.current_version().label,
+        format!("{label}; the colour model is unchanged")
+    );
 }
 
 /// Calibrating the images not calibrated, two of them reset on the

@@ -148,7 +148,7 @@ pub trait Op: Send + Sync + 'static {
     fn run(inputs: Self::Inputs, params: &Self::Params, ctx: &OpContext<'_>,
         progress: &Progress<'_>) -> Result<(Self::Outputs, Self::Values), OpError>;
     fn text(params: &Self::Params, values: &Self::Values) -> OpText;
-    fn unchanged_text(params: &Self::Params, values: &Self::Values) -> OpText; // provided: `text`
+    fn unchanged_text(params: &Self::Params, values: &Self::Values) -> OpText; // provided: `text`, its sentence as its label
 }
 
 pub trait DynOp: Send + Sync { // implemented for every Op
@@ -498,7 +498,11 @@ pub struct SiftIndexViewSourceOptions {
   normal". `OpText::sentence` puts the two together with a colon; Drop Patch
   Surfaces writes a sentence of its own instead, which has its count before the
   name: "Dropped the patch surfaces of 280 points of bull, discarding 31 measured
-  surfaces". Values cannot be read back from JSON, so `DynOp` has no such
+  surfaces". `Op::unchanged_text` is the text of a run that changed nothing, whose
+  label has to say so, since a history lists the label alone. By default it is
+  `Op::text` with its sentence as its label too. Calibrate Colour Model, whose sentence
+  is hundreds of characters long, adds a clause to its short label instead. Values
+  cannot be read back from JSON, so `DynOp` has no such
   function, and a `DynRun` carries the text of its run.
 - **An op declares the facts of a run that nothing else says, and no others.**
   `OpMeta::cancellable` says whether a run stops when its `Progress` is
@@ -760,8 +764,8 @@ A run whose model and view-direction terms are those that the merged input holds
 nothing. The two are compared as a file stores them, with the terms' coefficients rounded to
 `float16`, by core's `SfmrReconstruction::stores_same_colour_model`, so that a run on a
 reopened file finds the model it was saved with. The figures of a calibration do not say
-so, and the op's `unchanged_text` adds `; the colour model is unchanged` to its outcome and
-its sentence.
+so, and the op's `unchanged_text` adds `; the colour model is unchanged` to its label, its
+outcome and its sentence.
 
 Its values are core's `ColourCalibration` without the model and the points' terms, which
 are state of the reconstruction. Eleven of them have an entry per image or per camera
@@ -825,7 +829,8 @@ if done.changed:
   run and not copied, and which is not changed.
 - **The result** is an `OpRun`, read by name: `reconstruction`, `changed`,
   `map` (a `PointMap`), `values` (a dict), `outcome` (the op's sentence) and
-  `label(name)`, the label of the version with the name of what the op ran on.
+  `label(name)`, the label of the version with the name of what the op ran on,
+  which for a run that changed nothing says so.
   `reconstruction` has no pending edits. `changed` is whether it is another
   reconstruction than the input's, so it is true for a run that found nothing to
   change and merged the input's pending edits; `outcome` says what the run found.
@@ -1049,9 +1054,9 @@ taken. Every surface of the viewer goes through it:
   like any other, whose Undo brings the edits back pending. Like any version it
   discards the versions that were undone. The Action
   Log's row is the op's sentence with the node's name (`OpText::sentence`). The
-  version's label is the op's label for a run that changed something, and the whole
-  sentence for one that did not (`Replaced::changed_nothing`), so that the Edit
-  History panel says that the run changed nothing. Where such a run merged pending
+  version's label is the label of the same text (`OpText::label`), which for a run that
+  changed nothing says so (`Op::unchanged_text`), and so does the Edit History
+  panel. Where such a run merged pending
   edits, both end in `; pending edits merged`, which says what the version holds
   that the one before it does not.
 - **The values are kept with the version** the run made, as an `OpRun`

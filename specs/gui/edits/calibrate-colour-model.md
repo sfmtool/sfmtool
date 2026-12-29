@@ -219,8 +219,11 @@ surface pair.
 the same photographs finds the same model, also after a save and a reopening of the file:
 the model and the view-direction terms are compared as a file stores them, the terms'
 coefficients as `float16`. It pushes a version that holds the same
-reconstruction, as every finished run of an op does, and its label is its whole sentence,
-which ends in *"; the colour model is unchanged"*, and after that *"; pending edits
+reconstruction, as every finished run of an op does, and its label and its
+entry both say so: the label is the short one and then *"; the colour model is
+unchanged"*, as in `Calibrated the colour model of seoul_bull: 17 of 17 images,
+held-out leftover R 0.089, G 0.078, B 0.116 stops; the colour model is unchanged`, and
+the entry's sentence ends in the same clause. After it both have *"; pending edits
 merged"* where the node had some. A calibration of the images not calibrated that
 calibrated none of them answers with `Finished::NoChange`: it pushes no version, and its
 entry says so.
@@ -248,8 +251,8 @@ not kept, which `get_op_values` reads over MCP.
 reconstruction's images and the held-out leftover per channel, as the draft
 proposed, so the Edit History panel says what each calibration measured. Where
 no image was calibrated it reads `Calibrated the colour model of seoul_bull:
-no image calibrated`, unless the node held the identity model already: that run leaves
-the model as it was, and its label is its whole sentence. The label stays in stops, the figure the records are
+no image calibrated`, with `; the colour model is unchanged` after it where the node held
+the identity model already. The label stays in stops, the figure the records are
 judged by. The entry adds the held-out leftover in stored levels, the figure
 that compares across files, then what it was fitted from, then the points
 with a view-direction term, then each
@@ -403,7 +406,8 @@ its own exposure, so a calibration has something to find. The op itself is teste
   response clause and the serials, and whose model makes the
   brightest photograph brighter than the darkest; no point moves; undo gives
   back the identity model and redo the calibrated one, bit for bit; a second
-  run pushes a version that holds the same model and says that it is unchanged.
+  run pushes a version that holds the same model, whose short label and whose entry
+  say that it is unchanged.
 - **The calibration of the images not calibrated**, with two images reset on
   a calibrated value, pushes one version labelled `Calibrated 2 images of demo
   that were not calibrated` that calibrates both and keeps every other record,

@@ -213,7 +213,7 @@ fn the_values_name_images_and_cameras() {
 fn a_second_run_changes_nothing_and_says_so() {
     let first = calibrated();
     let again = run(&first);
-    let output = replaced_reconstruction(CALIBRATE, again.outputs).unwrap();
+    let output = replaced_reconstruction(CALIBRATE, again.outputs.clone()).unwrap();
     assert!(matches!(output, Replaced::Unchanged), "{output:?}");
     assert_eq!(again.values, FIRST.values);
     let sentence = |run: &DynRun| run.text.sentence("bull");
@@ -225,7 +225,13 @@ fn a_second_run_changes_nothing_and_says_so() {
         again.text.outcome,
         format!("{}; the colour model is unchanged", FIRST.text.outcome)
     );
-    assert_eq!(again.text.label, FIRST.text.label);
+    // The label is the short one, which a history shows whole.
+    let label = |run: &DynRun| run.text.label.with_name("bull");
+    assert_eq!(
+        label(&again),
+        format!("{}; the colour model is unchanged", label(&FIRST))
+    );
+    assert!(label(&again).len() < 160, "{}", label(&again));
 
     // An edit that a calibration does not see: a point's record given again.
     let mut pending = EditedReconstruction::clone(&first);

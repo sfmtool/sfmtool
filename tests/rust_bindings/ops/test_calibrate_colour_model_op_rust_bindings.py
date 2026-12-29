@@ -76,6 +76,9 @@ def test_the_values_per_element_and_a_second_run(recon, images):
     again = ops.calibrate_colour_model(done.reconstruction, images=images)
     assert not again.changed
     assert again.outcome.endswith("; the colour model is unchanged")
+    assert again.label("demo") == (
+        done.label("demo") + "; the colour model is unchanged"
+    )
 
 
 def test_what_the_op_refuses(recon):

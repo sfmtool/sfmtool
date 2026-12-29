@@ -5,11 +5,14 @@
 
 /// What a finished run did, in words: the label of the version it made, and
 /// the outcome sentence. [`Op::text`](crate::Op::text) writes it from the
-/// run's settings and values.
+/// run's settings and values, and
+/// [`Op::unchanged_text`](crate::Op::unchanged_text) that of a run that changed
+/// nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpText {
     /// The label of the version the run made, which needs the name of what
-    /// it ran on.
+    /// it ran on. That of a run that changed nothing says so
+    /// ([`Op::unchanged_text`](crate::Op::unchanged_text)).
     pub label: VersionLabel,
     /// What the run did, starting in lower case and with no full stop, as it
     /// follows the label and a colon.
@@ -32,14 +35,31 @@ impl OpText {
 }
 
 impl OpText {
-    /// This text with `clause` after its outcome, set off by a semicolon, and
-    /// the same label.
+    /// The sentence without the name.
+    fn sentence_around_name(&self) -> VersionLabel {
+        self.sentence.clone().unwrap_or_else(|| VersionLabel {
+            before: self.label.before.clone(),
+            after: format!("{}: {}", self.label.after, self.outcome),
+        })
+    }
+
+    /// This text with its sentence as its label too.
+    pub(crate) fn labelled_with_sentence(mut self) -> Self {
+        let sentence = self.sentence_around_name();
+        self.label = sentence.clone();
+        self.sentence = Some(sentence);
+        self
+    }
+
+    /// This text with `clause` after its label, its outcome and its sentence,
+    /// set off by a semicolon.
     pub(crate) fn and_then(mut self, clause: &str) -> Self {
         let clause = format!("; {clause}");
+        let mut sentence = self.sentence_around_name();
+        sentence.after.push_str(&clause);
+        self.sentence = Some(sentence);
+        self.label.after.push_str(&clause);
         self.outcome.push_str(&clause);
-        if let Some(sentence) = &mut self.sentence {
-            sentence.after.push_str(&clause);
-        }
         self
     }
 }
