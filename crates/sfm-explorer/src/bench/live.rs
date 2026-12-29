@@ -659,6 +659,25 @@ impl AppState {
         }
     }
 
+    /// Take the evaluation of `item`'s inputs as having ended with `outcome`,
+    /// the measurements it carries as what it read, for a test that puts
+    /// readings of its own on the rows. The track stays the same value.
+    #[cfg(test)]
+    pub(crate) fn mark_bench_evaluated(
+        &mut self,
+        id: ReconId,
+        item: &str,
+        outcome: Result<(), String>,
+    ) {
+        let item = self.bench(id).and_then(|b| b.id(item)).expect("an item");
+        let inputs = self
+            .evaluation_inputs(Subject::Item { node: id, item })
+            .expect("a track");
+        self.bench_evaluations
+            .settled
+            .insert((id, item), (inputs, outcome));
+    }
+
     /// Block until the queued evaluation has answered, driving the fast queue
     /// meanwhile, and act on the answer.
     #[cfg(test)]

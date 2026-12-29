@@ -5920,3 +5920,112 @@ fn get_bench_track_reports_the_masked_plane_cells_track_view_draws() {
     let turned = read(&mut state, &mut viewer);
     assert!(turned["masked_plane_cells"].is_null(), "{turned}");
 }
+
+/// Each observation of `get_bench_track` carries its colour residual under
+/// the names core gives its values, and null for a view with none.
+#[test]
+fn get_bench_track_carries_each_observations_colour_residual() {
+    use crate::state::edits::colour_model_tests::{
+        calibrated_demo, colour_state_of, with_images_not_calibrated,
+    };
+    let point = (0..calibrated_demo().point_count())
+        .find(|&p| {
+            calibrated_demo()
+                .point_set
+                .track_image_indices(p)
+                .unwrap()
+                .len()
+                >= 4
+        })
+        .expect("a point seen four times");
+    let left_out = calibrated_demo()
+        .point_set
+        .track_image_indices(point)
+        .unwrap()[0];
+    let recon = with_images_not_calibrated(calibrated_demo(), &[left_out]);
+    let (mut state, id) = colour_state_of(recon);
+    let mut viewer = Viewer3D::new();
+    let name = state.node(id).expect("loaded").label.clone();
+    let item = state
+        .put_point_on_bench(crate::scene::PointRef::new(id, point), None)
+        .expect("a live point");
+    let get = |state: &mut AppState, viewer: &mut Viewer3D| {
+        let named = json!({ "reconstruction_label": name });
+        call(state, viewer, "get_bench_track", named)
+    };
+    // Null until the evaluation has read it.
+    let track = get(&mut state, &mut viewer);
+    for row in track["observations"].as_array().unwrap() {
+        assert_eq!(row.get("colour_residual"), Some(&Value::Null), "{track}");
+    }
+
+    state.settle_bench_evaluation();
+    let measured = state.bench_track(id, &item).expect("on the bench").clone();
+    let track = get(&mut state, &mut viewer);
+    let rows = track["observations"].as_array().unwrap();
+    let mut read = 0;
+    for (row, observation) in rows.iter().zip(&measured.observations) {
+        let wire = &row["colour_residual"];
+        if observation.image as usize == left_out {
+            assert!(wire.is_null(), "{track}");
+            continue;
+        }
+        let residual = (observation.track.as_ref().unwrap())
+            .colour_residual
+            .expect("read")
+            .expect("a residual");
+        read += 1;
+        let mut names: Vec<_> = wire.as_object().expect("a residual").keys().collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "chroma_stops",
+                "chroma_uncertainty_stops",
+                "level_stops",
+                "level_uncertainty_stops",
+                "stops_rgb"
+            ]
+        );
+        let near = |wire: &Value, value: f32| {
+            let got = wire.as_f64().expect("a number");
+            assert!((got - f64::from(value)).abs() < 1e-6, "{got}, not {value}");
+        };
+        near(&wire["level_stops"], residual.level_stops);
+        near(
+            &wire["level_uncertainty_stops"],
+            residual.level_uncertainty_stops,
+        );
+        near(&wire["chroma_stops"], residual.chroma_stops);
+        near(
+            &wire["chroma_uncertainty_stops"],
+            residual.chroma_uncertainty_stops,
+        );
+        for (c, stops) in residual.stops_rgb.into_iter().enumerate() {
+            near(&wire["stops_rgb"][c], stops);
+        }
+    }
+    assert!(read >= 3, "{track}");
+
+    // A step leaves the previous evaluation's numbers on the rows until the
+    // next lands, the residual among them, and `state` says so.
+    state
+        .set_bench_verdict(id, &item, 1, sfmtool_core::bench::Verdict::Out)
+        .expect("not refused");
+    let stepped = get(&mut state, &mut viewer);
+    assert_eq!(track["evaluation"]["state"], "current");
+    assert_eq!(stepped["evaluation"]["state"], "evaluating");
+    for (o, row) in rows.iter().enumerate() {
+        let after = &stepped["observations"][o];
+        assert_eq!(after["colour_residual"], row["colour_residual"], "row {o}");
+        assert!(row["track"]["blur_matched_zncc"].is_number(), "row {o}");
+        assert_eq!(
+            after["track"]["blur_matched_zncc"], row["track"]["blur_matched_zncc"],
+            "row {o}"
+        );
+    }
+    state.settle_bench_evaluation();
+    let landed = get(&mut state, &mut viewer);
+    let of = |track: &Value| track["observations"][2]["colour_residual"].clone();
+    assert_ne!(of(&landed), of(&track));
+}

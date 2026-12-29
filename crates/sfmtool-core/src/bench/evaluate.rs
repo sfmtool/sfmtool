@@ -1856,6 +1856,7 @@ fn evaluate_track(
             measurement.bitmap_blur_sigma = None;
             measurement.sharper_than_bitmap = None;
             measurement.reference_view = None;
+            measurement.colour_residual = None;
             if let Some(pixel) = seed_of(observation) {
                 // The offset is measured from the **patch's** projection,
                 // because that is the anchor the localizer renders its tile

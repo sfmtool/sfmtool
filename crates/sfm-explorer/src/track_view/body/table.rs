@@ -8,8 +8,9 @@
 //! the photograph around the patch's outline, the rendered patch tile, in
 //! Edited mode the masked-plane cells under *Heights*, and the verdict cell.
 //! After them come the stage's own photometric numbers, the ZNCC
-//! and then the self-similarity, whose column opens with its surface plot;
-//! then the reprojection error, the shift, the zoom the tile gives the
+//! and then the self-similarity, whose column opens with its surface plot,
+//! and the colour residual; then the reprojection error, the shift, the zoom
+//! the tile gives the
 //! photograph at its centre, what the reference-view rule decided about the
 //! row, the kernel's status, in Edited mode where the observation came from,
 //! and last the image's name.
@@ -30,8 +31,9 @@
 //!
 //! The rows are in increasing order of *Img* until a heading is clicked. A
 //! click on a heading orders them by that column, worst first where a bar
-//! judges the column and increasing where none does, and a second click on
-//! the same heading reverses the order; the heading the rows
+//! judges the column and increasing where none does, but for *Colour*, whose
+//! largest residuals come first; a second click on the same heading reverses
+//! the order; the heading the rows
 //! are ordered by carries a triangle pointing up for increasing and down for
 //! decreasing. A row with no reading in the column sorts after every row with
 //! one, either way, and rows that tie stay in increasing order of image.
@@ -55,6 +57,9 @@ use sfmtool_core::camera::warp_map::singular_values_2x2;
 use sfmtool_core::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
 use sfmtool_core::SfmrReconstruction;
 
+use super::colour_residual::{
+    colour_cell, level_over_uncertainty, shows_readings, ColourCell, COLOUR_HEADING, COLOUR_TIP,
+};
 use super::patch::PatchJacobian;
 use super::reference::{
     reference_cell, reference_rank, ReferenceCell, ReferenceMark, ReferenceRows, REFERENCE_TIP,
@@ -87,6 +92,8 @@ pub(crate) const ROW_HEIGHT: f32 = TILE_SIZE + 6.0;
 const KEEP_WIDTH: f32 = 64.0;
 /// Width of the *Zoom* column: room for `0.21/0.45×` with its sort triangle.
 const ZOOM_WIDTH: f32 = 76.0;
+/// Width of the *Colour* column: room for `+0.12 ± 0.07 chroma`.
+const COLOUR_WIDTH: f32 = 138.0;
 /// The *Reference* column's width: room for `×12.34 ninth differs` over
 /// `65°, 83%`.
 const REFERENCE_WIDTH: f32 = 124.0;
@@ -187,6 +194,8 @@ pub(crate) struct RowSummary {
     pub(crate) crop: bool,
     /// Whether the row drew the self-similarity surface plot.
     pub(crate) self_similarity_plot: bool,
+    /// The *Colour* cell as printed, with its hover text.
+    pub(crate) colour: ColourCell,
     /// The *Reference* cell as drawn, with its hover text and whether the
     /// rule picks the row.
     pub(crate) reference: ReferenceCell,
@@ -213,6 +222,7 @@ pub(super) struct ColumnLayout {
     self_similarity_plot: f32,
     self_similarity: f32,
     self_similarity_grid: f32,
+    colour: f32,
     offset: f32,
     shift: f32,
     zoom: f32,
@@ -237,7 +247,8 @@ impl ColumnLayout {
         // Room for `2.3 px whole`, then the self-similarity grid.
         let self_similarity = self_similarity_plot + PLOT_SIDE + 8.0;
         let self_similarity_grid = self_similarity + 88.0;
-        let offset = self_similarity_grid + GRID_SIDE + 10.0;
+        let colour = self_similarity_grid + GRID_SIDE + 10.0;
+        let offset = colour + COLOUR_WIDTH;
         // Room for the error in px over the same residual in degrees,
         // `12.65 px` over `0.08°`, and for the bar's box and its `px` in the
         // threshold row.
@@ -262,6 +273,7 @@ impl ColumnLayout {
             self_similarity_plot,
             self_similarity,
             self_similarity_grid,
+            colour,
             offset,
             shift,
             zoom,
@@ -348,6 +360,7 @@ impl ColumnLayout {
                 "Self-similarity",
                 SELF_SIMILARITY_TIP,
             ),
+            (self.colour, COLOUR_HEADING, COLOUR_TIP),
             (self.offset, "Proj. err", PROJECTION_ERROR_TIP),
             (self.shift, "Shift", SHIFT_TIP),
             (self.zoom, "Zoom", ZOOM_TIP.as_str()),
@@ -376,6 +389,8 @@ pub(crate) enum SortColumn {
     Zncc,
     /// The whole tile's self-similarity radius.
     SelfSimilarity,
+    /// The size of the colour residual's level over its uncertainty.
+    Colour,
     /// The reprojection error in px.
     ProjectionError,
     /// The shift in px.
@@ -404,6 +419,7 @@ impl SortColumn {
             "Keep" | "Verdict" => SortColumn::Verdict,
             "ZNCC" => SortColumn::Zncc,
             "Self-similarity" => SortColumn::SelfSimilarity,
+            COLOUR_HEADING => SortColumn::Colour,
             "Proj. err" => SortColumn::ProjectionError,
             "Shift" => SortColumn::Shift,
             "Zoom" => SortColumn::Zoom,
@@ -418,12 +434,14 @@ impl SortColumn {
     /// orders them decreasing. A column a bar judges starts at its worst
     /// rows: the most bars failed, the lowest ZNCC, the largest
     /// self-similarity radius, projection error and shift. A column no bar
-    /// judges starts increasing. *Zoom* is one of those: no bar says one zoom
-    /// is worse than another.
+    /// judges starts increasing, as *Zoom* does: no bar says one zoom is worse
+    /// than another. *Colour* has no bar either and starts at its largest
+    /// residuals, the views least like what the colour model predicts.
     pub(super) fn worst_first_descending(self) -> bool {
         match self {
             SortColumn::Verdict
             | SortColumn::SelfSimilarity
+            | SortColumn::Colour
             | SortColumn::ProjectionError
             | SortColumn::Shift => true,
             SortColumn::Image
@@ -1344,11 +1362,7 @@ impl TrackBody {
         stage: StageKind,
         mode: BodyMode,
     ) -> Vec<usize> {
-        use crate::bench::live::Evaluation;
-        let printed = !matches!(
-            self.evaluation,
-            Evaluation::Refused(_) | Evaluation::Failed(_)
-        );
+        let printed = shows_readings(&self.evaluation);
         let judged_shown = mode == BodyMode::Edited || printed;
         let reference_rows = ReferenceRows::of(track);
         let keys: Vec<Option<SortKey>> = track
@@ -1384,6 +1398,7 @@ impl TrackBody {
                         |m| m.zncc_self_similarity_radius,
                         |m| m.zncc_self_similarity_radius,
                     )),
+                    SortColumn::Colour => number_key(readings(|_| None, level_over_uncertainty)),
                     SortColumn::ProjectionError => number_key(readings(
                         |_| None,
                         |m| m.reprojection_error.or(m.projection_offset_px),
@@ -2133,6 +2148,22 @@ impl TrackBody {
                 }
             });
         }
+        // The colour residual, which no bar judges: the channels and the
+        // number of views, or why there is none, on hover.
+        let colour_residual = colour_cell(row, stage, &self.evaluation);
+        lines(cols.colour, &colour_residual.text, [number_color; 2]);
+        if let Some(hover) = &colour_residual.hover {
+            let cell = egui::Rect::from_min_max(
+                egui::pos2(x0 + cols.colour, rect.min.y),
+                egui::pos2(x0 + cols.offset - 4.0, rect.max.y),
+            );
+            ui.interact(
+                cell,
+                ui.scope_id().with(("track_view_colour", observation)),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(hover);
+        }
         // The status cell is a sentence rather than a number at the track
         // stage, so it is elided to its column the way the image name is.
         let status = crate::elide::middle(&cells[4], cols.from - cols.status - 8.0, |value| {
@@ -2312,6 +2343,7 @@ impl TrackBody {
             tile_colour: colour,
             crop: cropped,
             self_similarity_plot: plotted,
+            colour: colour_residual,
             reference,
             zncc_hover,
         });

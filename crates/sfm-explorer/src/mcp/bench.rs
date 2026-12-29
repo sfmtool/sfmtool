@@ -39,6 +39,7 @@ use sfmtool_core::patch::self_similarity::{
     PatchEllipse, SelfSimilarityEllipse, SelfSimilarityEllipseUnits,
 };
 
+use super::find_points::shortest;
 use super::{
     edit, resolve_camera_image, resolve_point_in, resolve_reconstruction, CameraImageSel,
     JsonReply, Outcome, PinRows, ResizeTarget, ThresholdChange, ToolError, TranslateTarget,
@@ -269,6 +270,7 @@ pub(super) fn observation_rows(state: &AppState, id: ReconId, track: &EditableTr
                 "pixel": observation_pixel(observation),
                 "cluster": cluster_measurement(observation),
                 "track": track_measurement(observation, world_space_unit),
+                "colour_residual": colour_residual(track, observation),
                 "patch_jacobian": jacobian.map(|jacobian| jacobian.0),
                 "patch_zoom": jacobian.and_then(|jacobian| jacobian.zoom_range()),
                 // The sampler the view's tile is rendered with, chosen by the
@@ -1990,6 +1992,26 @@ fn track_measurement(observation: &Observation, world_space_unit: Option<&str>) 
         // track's measured surface held at its reach.
         "clamped_at_reach": measured.clamped_at_reach,
         "reason": measured.reason.map(|reason| reason.to_string()),
+    })
+}
+
+/// The colour residual of `observation`, a row of `track`, as Track View's
+/// *Colour* column prints it: what its view shows less what the colour model
+/// predicts for it, in stops. Null for a view with no residual, before an
+/// evaluation has read it, and at the cluster stage.
+fn colour_residual(track: &EditableTrack, observation: &Observation) -> Value {
+    let residual = (observation.track.as_ref())
+        .filter(|_| track.stage_kind() == StageKind::Track)
+        .and_then(|measured| measured.colour_residual?.ok());
+    let Some(residual) = residual else {
+        return Value::Null;
+    };
+    json!({
+        "level_stops": shortest(residual.level_stops),
+        "level_uncertainty_stops": shortest(residual.level_uncertainty_stops),
+        "chroma_stops": shortest(residual.chroma_stops),
+        "chroma_uncertainty_stops": shortest(residual.chroma_uncertainty_stops),
+        "stops_rgb": residual.stops_rgb.map(shortest),
     })
 }
 

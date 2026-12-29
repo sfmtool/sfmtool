@@ -1229,7 +1229,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           threshold 1.5 with the larger singular value at least sqrt 2, and \
                           bilinear_mip otherwise; both are read from patch_jacobian and are null \
                           where it is, and sampler_minor_axis_loss is null as well where it is \
-                          not finite. A track-stage \
+                          not finite. Each observation also carries colour_residual, \
+                          what its view shows of the patch less what the reconstruction's \
+                          colour model predicts for it, in stops (a factor of two in light), \
+                          positive where it is brighter: level_stops, the mean over the three \
+                          colour channels; chroma_stops, how far the channels depart from it; \
+                          level_uncertainty_stops and chroma_uncertainty_stops, the size \
+                          expected of each in a view the model describes; and stops_rgb, the \
+                          value per channel. It is taken against the in observations, so it is \
+                          smaller at a track of few of them; no bar judges it. It is null for a \
+                          view with none (its image is not calibrated, as get_colour_records \
+                          says, fewer than two in observations are of calibrated images, or no \
+                          texel of the patch could be compared), at the cluster stage, and \
+                          until an evaluation has read it. A track-stage \
                           observation the last \
                           fit kept at its seed carries walked_px (how far the fit wanted to move \
                           it), walked_to (the pixel it would have reached), walked_blur_matched_zncc \

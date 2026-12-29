@@ -36,6 +36,7 @@ use super::colour_correction::{
     click_at, colours, drawn_tile, encoded, frames, image_of, on_the_bench, other_than_reference,
     reference_of, reference_reading, rendered_and_common, track,
 };
+use super::colour_residual::{residual, with_residuals};
 use super::masked_plane_cells::{a_state, hover_bullets};
 use super::region_reads::Uploaded;
 use super::{input, menu_entry_pos, row_y};
@@ -50,10 +51,10 @@ use crate::test_support::FormDriver;
 
 /// The term the tests give their point: exact as `float16`, and large enough
 /// that two views differ by many levels.
-const TERM: [f32; 3] = [1.5, -0.75, 0.5];
+pub(super) const TERM: [f32; 3] = [1.5, -0.75, 0.5];
 
 /// The point [`on_the_bench`] takes: the demo's first seen in three images.
-fn point() -> usize {
+pub(super) fn point() -> usize {
     let recon = calibrated_demo();
     (0..recon.point_count())
         .find(|&p| recon.point_set.track_image_indices(p).unwrap().len() >= 3)
@@ -61,12 +62,12 @@ fn point() -> usize {
 }
 
 /// The calibrated demo with [`TERM`] on [`point`].
-fn termed() -> SfmrReconstruction {
+pub(super) fn termed() -> SfmrReconstruction {
     with_direction_terms(calibrated_demo(), &[(point(), TERM)])
 }
 
 /// `recon` in a state that views `point`, as a click on it does.
-fn viewing(recon: SfmrReconstruction, point: usize) -> (AppState, ReconId) {
+pub(super) fn viewing(recon: SfmrReconstruction, point: usize) -> (AppState, ReconId) {
     let (mut state, id) = colour_state_of(recon);
     state.select_point(PointRef::new(id, point));
     state.refresh_viewed_track();
@@ -103,7 +104,7 @@ fn values(recon: &SfmrReconstruction, point: usize) -> Vec<Option<ViewDirectionT
 }
 
 /// Put `track` in place of the bench's `label`, as a step does.
-fn install(state: &mut AppState, label: &str, track: EditableTrack) {
+pub(super) fn install(state: &mut AppState, label: &str, track: EditableTrack) {
     let history = &mut state.scene[0].history;
     let bench = history.current_bench();
     let bench = bench.replace(label, BenchItem::Track(Arc::new(track)));
@@ -125,20 +126,20 @@ fn with_patch(
 
 /// A panel driven through a [`FormDriver`], whose widgets are found by name,
 /// with the response of its last frame.
-struct Driven {
-    panel: TrackBody,
-    driver: FormDriver,
+pub(super) struct Driven {
+    pub(super) panel: TrackBody,
+    pub(super) driver: FormDriver,
     response: TrackBodyResponse,
 }
 
 impl Driven {
     /// The panel over `state` after two frames, with the picture open.
-    fn open(state: &AppState) -> Self {
+    pub(super) fn open(state: &AppState) -> Self {
         Self::open_at(state, 1400.0)
     }
 
     /// [`Self::open`], `width` points wide.
-    fn open_at(state: &AppState, width: f32) -> Self {
+    pub(super) fn open_at(state: &AppState, width: f32) -> Self {
         let mut driven = Self {
             panel: TrackBody::new(),
             driver: FormDriver::new(egui::vec2(width, 900.0)),
@@ -150,7 +151,7 @@ impl Driven {
         driven
     }
 
-    fn frame(&mut self, state: &AppState, events: Vec<egui::Event>) {
+    pub(super) fn frame(&mut self, state: &AppState, events: Vec<egui::Event>) {
         let (panel, response) = (&mut self.panel, &mut self.response);
         self.driver.frame(events, &mut |ui| {
             *response = panel.show(ui, state);
@@ -159,7 +160,7 @@ impl Driven {
 
     /// Where the mark of `image` answers the pointer.
     #[track_caller]
-    fn mark(&self, image: usize) -> egui::Pos2 {
+    pub(super) fn mark(&self, image: usize) -> egui::Pos2 {
         let start = format!("View direction of image {image} ");
         let mut found = (self.driver.widgets.iter())
             .filter(|w| w.role == Role::Button && w.name.starts_with(&start));
@@ -199,7 +200,7 @@ impl Driven {
     /// filled triangles and empty triangles, at a mark's size, how many
     /// marks are drawn at the size of the hovered one, and how many filled
     /// circles are faint.
-    fn drawn_marks(&mut self, state: &AppState) -> [usize; 6] {
+    pub(super) fn drawn_marks(&mut self, state: &AppState) -> [usize; 6] {
         let mut output = self.driver.ctx.run_ui(input(Vec::new()), |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.panel.show(ui, state);
@@ -931,7 +932,7 @@ fn the_box_brings_each_tile_to_the_references_direction() {
 /// tile's, in the light the tile is drawn in, and says so.
 #[test]
 fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
-    let (state, id, label) = on_the_bench(termed());
+    let (mut state, id, label) = on_the_bench(termed());
     let track = track(&state, id, &label);
     let row = other_than_reference(&track);
     let keypoint = track.observations[row].site().expect("a keypoint");
@@ -949,7 +950,7 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
             positions,
         }],
     };
-    (state.masked_plane_states).keep(id, &label, &track, Some(cells));
+    (state.masked_plane_states).keep(id, &label, &track, Some(cells.clone()));
 
     let mut panel = TrackBody::new();
     let ctx = egui::Context::default();
@@ -962,20 +963,21 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
     let x = ColumnLayout::new(BodyMode::Edited).heights_x().unwrap();
     let cell = egui::pos2(x + TILE_SIZE / 2.0 + 8.0, y + 20.0);
     // The discs drawn in the row's *Heights* cell.
-    let discs = |panel: &mut TrackBody| -> Vec<(egui::Pos2, f32, egui::Color32)> {
-        let mut output = ctx.run_ui(input(Vec::new()), |ui| {
-            panel.show(ui, &state);
-        });
-        output.textures_delta.clear();
-        (output.shapes.iter())
-            .filter(|s| s.clip_rect.contains(cell) && s.clip_rect.width() < TILE_SIZE + 1.0)
-            .filter_map(|s| match &s.shape {
-                egui::Shape::Circle(c) => Some((c.center, c.radius, c.fill)),
-                _ => None,
-            })
-            .collect()
-    };
-    let before = discs(&mut panel);
+    let discs =
+        |panel: &mut TrackBody, state: &AppState| -> Vec<(egui::Pos2, f32, egui::Color32)> {
+            let mut output = ctx.run_ui(input(Vec::new()), |ui| {
+                panel.show(ui, state);
+            });
+            output.textures_delta.clear();
+            (output.shapes.iter())
+                .filter(|s| s.clip_rect.contains(cell) && s.clip_rect.width() < TILE_SIZE + 1.0)
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Circle(c) => Some((c.center, c.radius, c.fill)),
+                    _ => None,
+                })
+                .collect()
+        };
+    let before = discs(&mut panel, &state);
     assert_eq!(before.len(), 2, "a disc per matched cell: {before:?}");
     assert_ne!(before[0].2, before[1].2, "red above the plane, blue below");
 
@@ -986,7 +988,7 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
         colours(&panel)[row],
         TileColour::CorrectedToReferenceDirection
     );
-    assert_eq!(discs(&mut panel), before);
+    assert_eq!(discs(&mut panel, &state), before);
 
     let bullets = hover_bullets(&mut panel, &ctx, &state, cell);
     let of_cells = panel.cell_marks(row).expect("the row's marks").caption();
@@ -999,4 +1001,14 @@ fn the_heights_marks_keep_their_colours_and_their_hover_view_is_the_tiles() {
         Some(Some(_))
     ));
     assert!(panel.contexts.is_empty(), "the hover view as rendered");
+
+    // A colour residual fills the row's mark in the picture and not these.
+    let residual = with_residuals(&track, &[residual(0.9, 0.07); 3]);
+    install(&mut state, &label, residual);
+    let track = self::track(&state, id, &label);
+    (state.masked_plane_states).keep(id, &label, &track, Some(cells));
+    frames(&mut panel, &ctx, &state, &mut Uploaded::new());
+    let of_row = panel.rows().iter().find(|r| r.observation == row).unwrap();
+    assert!(of_row.colour.text.starts_with("+0.90"));
+    assert_eq!(discs(&mut panel, &state), before);
 }
