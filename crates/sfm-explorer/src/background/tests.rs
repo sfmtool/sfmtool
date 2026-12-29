@@ -902,7 +902,7 @@ fn every_operation_that_says_it_is_cancellable_really_is() {
     let operations: Vec<_> = ops.chain(constants).collect();
     // An operation that becomes an op leaves one list and joins the other, and
     // each says that it can be cancelled, so the walk skips none.
-    assert_eq!(operations.len(), 35);
+    assert_eq!(operations.len(), 36);
     assert!(operations.iter().all(|operation| operation.cancellable));
     for operation in operations {
         // A quiet task writes no row, so its claim is held on its answer.
