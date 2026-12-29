@@ -290,6 +290,10 @@ impl AppState {
     /// The first entry of `AppState::recent_items` of `kind` on its node's
     /// bench at the cursor, as its node and label.
     pub(crate) fn most_recent_item_of(&self, kind: ItemKind) -> Option<(ReconId, String)>;
+    /// The first that is a measurement or an annotation: what Annotation
+    /// View's Edit box focuses with neither selected.
+    pub(crate) fn most_recent_measurement_or_annotation_item(&self)
+        -> Option<(ReconId, String)>;
     /// The kind of the focused item at its node's cursor.
     pub(crate) fn focused_item_kind(&self) -> Option<ItemKind>;
     /// The focused item's label on `id`'s bench when it is a track: what
@@ -356,6 +360,9 @@ impl AppState {
 // [bench/annotation.rs](../../crates/sfm-explorer/src/bench/annotation.rs)
 // (§ "Annotation items").
 impl AppState {
+    /// The focused item's label on `id`'s bench when it is an annotation: what
+    /// Annotation View shows with its toolbar.
+    pub(crate) fn focused_annotation_label(&self, id: ReconId) -> Option<&str>;
     /// The row an annotation item's origin names at the cursor.
     pub(crate) fn resolved_annotation_origin(&self, node: &SceneNode,
                                              item: &EditableAnnotation) -> Option<u32>;
@@ -368,6 +375,9 @@ impl AppState {
     pub(crate) fn start_edge(&mut self, image: ImageRef, pixel: [f64; 2],
                              tangent: [f64; 2], sides: EdgeSides)
         -> Result<String, String>;
+    /// What greys Annotation View's Commit for an annotation item.
+    pub(crate) fn annotation_commit_refusal(&self, id: ReconId, label: &str)
+        -> Option<String>;
     pub(crate) fn commit_bench_annotation(&mut self, id: ReconId, label: &str)
         -> Result<AnnotationCommitted, String>;
     /// A direct edit of the reconstruction, not a bench step.
@@ -854,7 +864,7 @@ measurement and an annotation are focused alike, and an item with no point in th
 is focused like any other, since a `FocusedItem` names an item and never a
 point. Track View's *Edit* box is ticked only for a track
 (`focused_track_label`), and Annotation View's only for a measurement
-(`focused_measurement_label`).
+(`focused_measurement_label`) or an annotation (`focused_annotation_label`).
 
 **It is not part of any version.** It is held beside the selection, and
 focusing and unfocusing are not bench steps: they push no version and write one
@@ -958,12 +968,12 @@ An entry is dropped when its node is closed and the list emptied by *Close
 All*; an entry whose item is not on its node's bench at the cursor is skipped
 by `most_recent_item_of` rather than dropped, so an undo of a discard brings it
 back. It is session state, outside every version, and it holds measurement
-items beside tracks. Ticking Track View's *Edit* with no point selected focuses
+and annotation items beside tracks. Ticking Track View's *Edit* with no point selected focuses
 its first resolving track ([`track-view.md`](track-view.md) § "Transitions"),
-and ticking Annotation View's with no measurement selected its first resolving
-measurement ([`annotation-view.md`](annotation-view.md) § "The Edit box").
+and ticking Annotation View's with no measurement or annotation selected its
+first resolving item of either of those kinds ([`annotation-view.md`](annotation-view.md) § "The Edit box").
 Track View's recent items strip draws the first eight resolving entries other
-than the focused item, of either kind ([`track-view.md`](track-view.md) § "The
+than the focused item, of every kind ([`track-view.md`](track-view.md) § "The
 recent items strip").
 
 ---
@@ -1852,9 +1862,12 @@ commit of what the row already holds pushes no version and writes the
 no-effect row. It is refused while a background task or a camera model
 proposal holds the node, on a view-only bench, and with core's refusals (an
 edge with fewer than two vertices, an empty label, a vertex's image past the
-image set or its pixel outside its image). **An annotation item is committed
-only by this call**: Annotation View's Auto-Commit is that panel's setting
-for measurement items and does not apply to it.
+image set or its pixel outside its image), each in one sentence
+(`annotation_commit_refusal`, which greys Annotation View's *Commit*). **An
+annotation item is committed only by this call**, which *Commit* in Annotation
+View and the wire's `commit_bench_annotation` make: Annotation View's
+Auto-Commit is that panel's setting for measurement items and does not apply
+to it.
 
 **Deleting a stored annotation** (`AppState::delete_annotation`) is a direct
 edit of the reconstruction, not a bench step: one version (`Deleted edge #2 in

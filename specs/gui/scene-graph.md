@@ -1930,8 +1930,8 @@ bundle from `retain_nodes` on the next frame.
   checks that a click on a row selects that edge, that a Ctrl-click deselects
   it, and what `list_annotations` and `get_annotation` answer; a second test
   double-clicks a row and finds its item under Bench Annotations, focused,
-  with Annotation View raised on it, then deletes the stored edge from the row's menu and
-  commits the item back.
+  with Annotation View raised on it, then deletes the stored edge from the
+  row's menu and commits the item back.
 - **The point style**: a node made from a file with patch frames and bitmaps
   starts in Patches, and one with neither or with frames alone in Dots; the
   Dots/Squares/Patches selector is drawn under the Points row on a node with

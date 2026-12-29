@@ -2000,8 +2000,8 @@ one vertex, which a commit refuses, since a stored edge has at least two;
 `add_bench_edge_vertex` adds the second.
 
 `put_annotation_on_bench` is an Annotations row's double-click without the
-raise of Annotation View (`AppState::put_annotation_on_bench`): the annotation selected, put on the
-bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
+raise of Annotation View (`AppState::put_annotation_on_bench`): the annotation
+selected, put on the bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
 or its item focused with no version where it is on the bench already. The
 reply adds `item`, the item's label, and where the item was there already
 (`changed: false`) its `report` says so: *Put edge #0 on the bench: no effect,
