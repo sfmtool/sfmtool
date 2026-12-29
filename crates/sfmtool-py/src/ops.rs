@@ -18,8 +18,8 @@ use pyo3::types::{PyDict, PyTuple};
 
 use sfmtool_core::EditedReconstruction;
 use sfmtool_ops::{
-    edits_one_reconstruction, registry, DynOp, ObjectValue, OpContext, OpError, OpText,
-    OutputValue, ReconstructionOutput,
+    edits_one_reconstruction, registry, replaced_reconstruction, DynOp, ObjectValue, OpContext,
+    OpError, OpText, Replaced,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, OpChoiceType, ParamPath};
@@ -47,12 +47,14 @@ create_exception!(
 /// [`OpRefusedError`], a param's without [`OpError`]'s "bad params:"; what the
 /// workspace's cache could not answer is raised as [`workspace_cache_err`] raises
 /// it; what a resection could not read is an `OSError`, as from `resect_images`;
+/// an output that [`run_op`] cannot return, a fault of the op, is a `RuntimeError`;
 /// and any other error is raised as [`kernel_err`] raises a kernel's.
-fn op_err(e: OpError) -> PyErr {
+pub(crate) fn op_err(e: OpError) -> PyErr {
     match e {
         OpError::Params(e) => OpRefusedError::new_err(e.to_string()),
         OpError::WorkspaceCache(e) => workspace_cache_err(e),
         e @ OpError::ResectionFailed { .. } => os_err(e),
+        e @ OpError::UnexpectedOutput { .. } => PyRuntimeError::new_err(e.to_string()),
         e if e.is_refusal() => OpRefusedError::new_err(e.to_string()),
         e => kernel_err(e),
     }
@@ -282,16 +284,11 @@ fn run_checked<'py>(
         op.run(&inputs, params, &OpContext::new(&cache), progress)
             .map_err(op_failed)
     })??;
-    let Some(OutputValue::Reconstruction(output)) = done.outputs.into_iter().next() else {
-        return Err(PyRuntimeError::new_err(format!(
-            "the op {} wrote no reconstruction, which its ports declare",
-            op.id()
-        )));
-    };
-    let map = output.map().clone();
+    let output = replaced_reconstruction(op, done.outputs).map_err(op_failed)?;
+    let map = output.maps().points.clone();
     let (next, changed): (Arc<EditedReconstruction>, _) = match output {
-        ReconstructionOutput::Unchanged => (input, false),
-        ReconstructionOutput::Next { reconstruction, .. } => (reconstruction, true),
+        Replaced::Unchanged => (input, false),
+        Replaced::Next { object, .. } => (object, true),
     };
     Ok(PyOpRun {
         reconstruction: Py::new(

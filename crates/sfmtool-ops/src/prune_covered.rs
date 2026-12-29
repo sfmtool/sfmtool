@@ -10,12 +10,14 @@ use sfmtool_core::reconstruction::prune_covered::{
     prune_covered_observations, prune_covered_preconditions, PruneCoveredOptions,
     PruneCoveredReport,
 };
+use sfmtool_core::EditedReconstruction;
 use sfmtool_progress::Progress;
 
 use crate::context::OpContext;
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
-use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::output::Replaced;
+use crate::reconstruction::{ReconstructionInput, ReconstructionMaps};
 use crate::text::{OpText, VersionLabel};
 
 /// Prune Covered Observations: [`prune_covered_observations`] on a
@@ -27,7 +29,7 @@ impl Op for PruneCoveredObservations {
     const ID: &'static str = "prune_covered_observations";
     type Params = PruneCoveredOptions;
     type Inputs = ReconstructionInput;
-    type Outputs = ReconstructionOutput;
+    type Outputs = Replaced<EditedReconstruction>;
     type Values = PruneCoveredReport;
 
     fn meta() -> OpMeta {
@@ -63,16 +65,16 @@ impl Op for PruneCoveredObservations {
         params: &PruneCoveredOptions,
         _ctx: &OpContext<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(ReconstructionOutput, PruneCoveredReport), OpError> {
+    ) -> Result<(Replaced<EditedReconstruction>, PruneCoveredReport), OpError> {
         let (next, map, report) =
             prune_covered_observations(&inputs.reconstruction, params, progress)?;
         let output = if report.changed {
-            ReconstructionOutput::Next {
-                reconstruction: Arc::new(next),
-                map,
+            Replaced::Next {
+                object: Arc::new(next),
+                maps: ReconstructionMaps { points: map },
             }
         } else {
-            ReconstructionOutput::Unchanged
+            Replaced::Unchanged
         };
         Ok((output, report))
     }

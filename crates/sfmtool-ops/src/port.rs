@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use crate::error::OpError;
-use crate::object::{Object, ObjectType, ObjectValue, OutputValue};
+use crate::object::{Object, ObjectType, ObjectValue};
+use crate::output::OutputValue;
 
 /// One object an op reads or writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

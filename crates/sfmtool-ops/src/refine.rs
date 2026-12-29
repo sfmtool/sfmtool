@@ -15,9 +15,10 @@ use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
 use crate::op::{Op, OpMeta};
+use crate::output::Replaced;
 use crate::photographs::{note_region_reads, read_views};
 use crate::port::Inputs;
-use crate::reconstruction::{of_the_input, ReconstructionInput, ReconstructionOutput};
+use crate::reconstruction::{of_the_input, ReconstructionInput};
 use crate::text::{OpText, VersionLabel};
 
 mod outcome;
@@ -48,7 +49,7 @@ pub struct RefineAllNormalsOptions {
 /// They are the same for an input with no pending edits.
 ///
 /// A run that wrote no point leaves the input unchanged
-/// ([`ReconstructionOutput::Unchanged`]), and its report goes by the indexes of
+/// ([`Replaced::Unchanged`]), and its report goes by the indexes of
 /// the input as it was given. A point is written where its normal turned away
 /// from the stored one, and also where the step discarded the measured patch
 /// surface the point held, so a run that turned no normal and discarded a
@@ -66,7 +67,7 @@ impl Op for RefineAllNormals {
     const ID: &'static str = "refine_all_normals";
     type Params = RefineAllNormalsOptions;
     type Inputs = ReconstructionInput;
-    type Outputs = ReconstructionOutput;
+    type Outputs = Replaced<EditedReconstruction>;
     type Values = RefineNormalsReport;
 
     fn meta() -> OpMeta {
@@ -98,7 +99,7 @@ impl Op for RefineAllNormals {
         params: &RefineAllNormalsOptions,
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(ReconstructionOutput, RefineNormalsReport), OpError> {
+    ) -> Result<(Replaced<EditedReconstruction>, RefineNormalsReport), OpError> {
         <Self as Op>::check(&inputs, params)?;
         let step = TrackNormalFamily::build(&params.normal)?;
         progress.check_cancel()?;
@@ -130,10 +131,10 @@ impl Op for RefineAllNormals {
         // A run that wrote no point has no version to make: a normal that a
         // step turned back to what the point stores counts as none.
         let output = if report.changed() {
-            ReconstructionOutput::next(next, map)
+            Replaced::next(next, map)
         } else {
             report.points = of_the_input(report.points, &map);
-            ReconstructionOutput::Unchanged
+            Replaced::Unchanged
         };
         Ok((output, report))
     }

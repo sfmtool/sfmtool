@@ -11,8 +11,9 @@ use sfmtool_progress::Progress;
 
 use crate::context::OpContext;
 use crate::error::OpError;
-use crate::object::{ObjectValue, OutputValue};
+use crate::object::ObjectValue;
 use crate::op::{Op, OpMeta};
+use crate::output::OutputValue;
 use crate::port::{Inputs, Outputs, Port};
 use crate::text::OpText;
 
@@ -21,8 +22,9 @@ use crate::text::OpText;
 /// words.
 #[derive(Debug, Clone)]
 pub struct DynRun {
-    /// One output per output port: the input's next version, or that the
-    /// input stands unchanged.
+    /// One output per output port: for a port that replaces an input, the
+    /// input's next version or that the input stands unchanged, and for a port
+    /// of new objects, those objects.
     pub outputs: Vec<OutputValue>,
     /// The run's values.
     pub values: Value,
