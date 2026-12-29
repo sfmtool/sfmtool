@@ -312,13 +312,13 @@ pub(crate) struct ImageDetail {
     /// with the toolbar's *Show all edges* and built again only when what they
     /// are built from changes ([`mod@edges`]).
     pub(crate) edges: edges::EdgeLayerCache,
-    /// A press a measurement's mark or line, a stored edge's or the off-screen
+    /// A press a measurement's mark or line, an edge's or the off-screen
     /// indicator holds,
     /// from the press until the button comes up, for the reason
     /// [`ImageDetail::bench_drag`] is held.
     measurement_press: Option<crate::measurement_marks::Press>,
-    /// What the pointer is over among the measurements and the stored edges,
-    /// for the hover text.
+    /// What the pointer is over among the measurements and the edges, for
+    /// the hover text.
     measurement_hover: Option<crate::measurement_marks::Target>,
 }
 
@@ -1295,7 +1295,7 @@ impl ImageDetail {
         // A press on a mark or a line is theirs (G7): it pans nothing and
         // selects no feature under it. The focused measurement item's marks
         // are handles, whose drag sets the endpoint's pixel on release; the
-        // focused edge item's are not, and take no press.
+        // focused edge item's are not, so a drag of one does nothing.
         let measured = self.update_measurement_press(
             ui,
             &interact_response,

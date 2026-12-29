@@ -209,95 +209,45 @@ impl EdgeLayer {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// The vertex whose mark `pos` is on, the nearest of the topmost edge
-    /// `takes` accepts, with its edge.
-    fn vertex_at(
-        &self,
-        at: &Placement,
-        pos: Pos2,
-        takes: impl Fn(&DrawnEdge) -> bool,
-    ) -> Option<(&DrawnEdge, &DrawnVertex)> {
+    /// The edge a press at `pos` takes by a vertex's mark: the topmost edge
+    /// with a mark there, by the nearest of its marks. The focused item, drawn
+    /// over every other edge, takes its press as a stored edge does (G7).
+    pub(super) fn mark_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
         self.in_image(at).iter().rev().find_map(|edge| {
-            let drawn = &self.drawn[edge.drawn];
-            if !takes(drawn) {
-                return None;
-            }
             edge.vertices
                 .iter()
                 .map(|v| (v, at.to_panel(v.pixel).distance(pos)))
                 .filter(|(_, distance)| *distance <= MARK_REACH)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(vertex, _)| (drawn, vertex))
+                .map(|(vertex, _)| Target::Edge {
+                    edge: self.drawn[edge.drawn].stored,
+                    vertex: Some((at.image, vertex.pixel)),
+                })
         })
     }
 
-    /// The topmost edge `takes` accepts with a line `pos` is on.
-    fn line_at(
-        &self,
-        at: &Placement,
-        pos: Pos2,
-        takes: impl Fn(&DrawnEdge) -> bool,
-    ) -> Option<&DrawnEdge> {
+    /// The topmost edge a press at `pos` takes by a line.
+    pub(super) fn line_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
         self.in_image(at).iter().rev().find_map(|edge| {
-            let drawn = &self.drawn[edge.drawn];
-            let on = takes(drawn)
-                && edge.lines().any(|[a, b]| {
+            edge.lines()
+                .any(|[a, b]| {
                     let (a, b) = (at.to_panel(a.pixel), at.to_panel(b.pixel));
                     crate::bench::distance_to_segment(a, b, pos) <= LINE_REACH
-                });
-            on.then_some(drawn)
+                })
+                .then(|| Target::Edge {
+                    edge: self.drawn[edge.drawn].stored,
+                    vertex: None,
+                })
         })
     }
 
-    /// The focused item where `pos` is on one of its marks or lines.
-    fn item_at(&self, at: &Placement, pos: Pos2) -> Option<&DrawnEdge> {
-        let item = |d: &DrawnEdge| d.role == Role::Item;
-        self.vertex_at(at, pos, item)
-            .map(|(drawn, _)| drawn)
-            .or_else(|| self.line_at(at, pos, item))
-    }
-
-    /// Which edges a press at `pos` can take: the stored ones.
-    ///
-    /// The focused item takes none, since it has no handle and a click on it
-    /// would change nothing, so the press goes to what is under it. The
-    /// stored edge it came from is usually drawn right under it and is the
-    /// selected one, so where the item is at `pos` that edge takes none
-    /// either, or the item's marks would still hold the photograph.
-    fn takes_press(&self, at: &Placement, pos: Pos2) -> impl Fn(&DrawnEdge) -> bool {
-        let on_item = self.item_at(at, pos).is_some();
-        move |d| d.stored.is_some() && !(on_item && d.role == Role::Selected)
-    }
-
-    /// The stored edge a press at `pos` takes by a vertex's mark.
-    pub(super) fn mark_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
-        let (drawn, vertex) = self.vertex_at(at, pos, self.takes_press(at, pos))?;
-        Some(Target::Edge {
-            edge: drawn.stored?,
-            vertex: Some((at.image, vertex.pixel)),
-        })
-    }
-
-    /// The stored edge a press at `pos` takes by a line.
-    pub(super) fn line_target(&self, at: &Placement, pos: Pos2) -> Option<Target> {
-        let drawn = self.line_at(at, pos, self.takes_press(at, pos))?;
-        Some(Target::Edge {
-            edge: drawn.stored?,
-            vertex: None,
-        })
-    }
-
-    /// The hover text of stored edge `edge`.
-    pub(super) fn hover_text(&self, edge: AnnotationRef) -> Option<&str> {
+    /// The hover text of stored edge `edge`, or of the focused item for
+    /// `None`.
+    pub(super) fn hover_text(&self, edge: Option<AnnotationRef>) -> Option<&str> {
         self.drawn
             .iter()
-            .find(|d| d.stored == Some(edge))
+            .find(|d| d.stored == edge)
             .map(|d| d.hover.as_str())
-    }
-
-    /// The focused item's hover text where `pos` is on it.
-    pub(super) fn item_hover_text(&self, at: &Placement, pos: Pos2) -> Option<&str> {
-        self.item_at(at, pos).map(|d| d.hover.as_str())
     }
 
     /// Draw the edges in the image at `at`: each edge's lines, then, with

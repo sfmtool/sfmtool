@@ -1320,7 +1320,8 @@ impl TabContext<'_> {
     /// A click on a stored edge selects it (`AppState::click_annotation`), as
     /// one on its Scene tree row does, and a double-click on its vertex's mark
     /// selects it and enters camera view as one on the vertex's row in
-    /// Annotation View does (G2).
+    /// Annotation View does (G2). A double-click on the focused edge item's
+    /// mark enters camera view and leaves the item focused.
     pub(crate) fn apply_measurement_gesture(
         &mut self,
         ui: &egui::Ui,
@@ -1344,7 +1345,9 @@ impl TabContext<'_> {
                 self.state.click_annotation(edge, click);
             }
             MeasurementGesture::LookThroughVertex(edge, image, pixel) => {
-                self.state.select_annotation(edge);
+                if let Some(edge) = edge {
+                    self.state.select_annotation(edge);
+                }
                 self.look_through_toward(ui, image, Some(pixel.map(|v| v as f32)));
             }
         }

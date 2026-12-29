@@ -261,9 +261,6 @@ impl ImageDetail {
         let text = match &self.measurement_hover {
             Some(Target::Edge { edge, .. }) => self.edges.layer().hover_text(*edge),
             Some(target) => measurement_marks::hover_text(self.measurements.layer(), target),
-            // The focused edge item takes no press, so its text is shown
-            // where nothing that does is under the pointer, nor held.
-            None if self.bench_drag.is_none() => self.edges.layer().item_hover_text(at, pos),
             None => None,
         };
         if let Some(text) = text {

@@ -3961,15 +3961,14 @@ can carry the edges.
    - *A vertex whose neighbour is in another image.* Nothing is drawn there to
      say that the edge goes on. The sign § 6 proposes stays open.
    - *The stretch between two vertices that flag the same side.* Not hatched.
-   - *The focused item takes no press.* Its marks are not handles before the
-     entering half makes them so, and a click on it would select what is
-     focused already. So a press on it pans, selects or opens a menu as if it
-     were not there, and the stored edge it came from, drawn at the same place,
-     takes none where the item is either. A measurement item's marks own their
-     press (G7), which is what an edge item's would do as handles.
-   - *A double-click on a stored edge's mark.* It selects the edge and enters
-     camera view through the vertex's image, turned toward the pixel, as a
-     double-click on the vertex's row does (G2, a pixel of an image).
+   - *The focused item before it has handles.* Its marks and lines own their
+     press (G7) as a stored edge's do. A click on one asks for nothing, since
+     the item is focused already, and a drag from one moves nothing until the
+     entering half makes the marks handles.
+   - *A double-click on an edge's mark.* It enters camera view through the
+     vertex's image, turned toward the pixel, as a double-click on the vertex's
+     row does (G2, a pixel of an image). On a stored edge's mark it also
+     selects the edge, and on the focused item's it leaves the item focused.
    - *A selected vertex.* None is held, so no mark is drawn larger than the
      others. It stays with the entering half.
    - *A selected edge out of view.* No arrow at the panel's edge points to it,

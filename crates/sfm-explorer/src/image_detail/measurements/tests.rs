@@ -27,7 +27,7 @@ const IMAGE: egui::Vec2 = egui::vec2(640.0, 480.0);
 
 /// What one frame left behind.
 pub(in crate::image_detail) struct Frame {
-    response: ImageDetailResponse,
+    pub(in crate::image_detail) response: ImageDetailResponse,
     pub(in crate::image_detail) texts: Vec<String>,
     pub(in crate::image_detail) cursor: egui::CursorIcon,
     pub(in crate::image_detail) shapes: Vec<egui::Shape>,
@@ -115,7 +115,7 @@ pub(in crate::image_detail) fn placement(state: &AppState, detail: &ImageDetail)
 }
 
 /// Where `side`'s pixel of stored measurement `index` lands in the panel.
-pub(in crate::image_detail) fn at_pixel(
+fn at_pixel(
     state: &AppState,
     detail: &ImageDetail,
     index: usize,

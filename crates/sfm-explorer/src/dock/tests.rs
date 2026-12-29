@@ -664,7 +664,7 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     apply(&mut state, toggle);
     assert_eq!(state.selected_annotation(), None);
     let image = ImageRef::new(id, 1);
-    let look = MeasurementGesture::LookThroughVertex(edge, image, [111.0, 20.0]);
+    let look = MeasurementGesture::LookThroughVertex(Some(edge), image, [111.0, 20.0]);
     let end = apply(&mut state, look).expect("a transition");
     assert_eq!(end.3, Some(image), "not in camera view on the image");
     assert_eq!(state.selected_annotation(), Some(edge));
@@ -674,6 +674,35 @@ fn a_drawn_edges_gestures_select_it_and_look_through_its_vertex() {
     expected.look_through_toward_feature(image, node, [111.0, 20.0], 0.0, &mut log);
     let expected = expected.transition_end().expect("a transition");
     assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
+}
+
+/// A double-click on the focused edge item's mark enters camera view on the
+/// vertex's image and leaves the item focused and the selection as it was,
+/// where the same gesture on another stored edge unfocuses the item.
+#[test]
+fn a_double_click_on_the_focused_edge_items_mark_keeps_it_focused() {
+    use crate::measurement_marks::MeasurementGesture;
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let origin = crate::annotations::AnnotationRef::edge(id, 1);
+    let other = crate::annotations::AnnotationRef::edge(id, 0);
+    state.put_annotation_on_bench(origin).unwrap();
+    let image = ImageRef::new(id, 1);
+    let mut track_view = TrackView::new();
+    let mut look = |state: &mut AppState, edge| {
+        let mut end = None;
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            let look = MeasurementGesture::LookThroughVertex(edge, image, [111.0, 20.0]);
+            tabs.apply_measurement_gesture(ui, look);
+            end = tabs.viewer_3d.transition_end();
+        });
+        end
+    };
+    let end = look(&mut state, None).expect("a transition");
+    assert_eq!(end.3, Some(image), "not in camera view on the image");
+    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    assert_eq!(state.selected_annotation(), Some(origin));
+    look(&mut state, Some(other));
+    assert_eq!(state.focused_annotation_label(id), None);
 }
 
 /// Annotation View's requests on an edge reach their steps through the dock:

@@ -285,9 +285,10 @@ pub(crate) enum MeasurementGesture {
     SelectEndpoint(DrawnId, EndpointSide, Click),
     LookThrough(DrawnId, EndpointSide),
     SetEndpoint(EndpointSet),
-    // On a stored edge drawn in Image Detail.
+    // On an edge drawn in Image Detail.
     SelectEdge(AnnotationRef, Click),
-    LookThroughVertex(AnnotationRef, ImageRef, [f64; 2]),
+    // The stored edge to select, or `None` for the focused edge item.
+    LookThroughVertex(Option<AnnotationRef>, ImageRef, [f64; 2]),
 }
 ```
 
@@ -1601,16 +1602,25 @@ Scene tree row's for a stored edge and, for the item, its label on the bench
 with its own label and its counts. A click on a stored edge's mark or line
 selects the edge, a Ctrl-click clears it (G1), and a double-click on a mark
 selects the edge and enters camera view through the vertex's image, turned
-toward its pixel, as a double-click on the vertex's row does (G2). A stored
-edge's marks and lines own their press (G7), with the reaches of the
-measurements' and in one order with them: a measurement's mark, an edge's mark,
-a measurement's line, an edge's line, the topmost first within each.
+toward its pixel, as a double-click on the vertex's row does (G2).
 
-**The focused item takes no press.** It has no handle, and a click on it would
-select what is focused already, so a press on it goes to what is under it: a
-drag pans the photograph, a click selects the feature there or another stored
-edge. The selected edge under the item, which is the one it came from, takes
-none there either, since the two are usually drawn at the same place.
+**The focused item's marks and lines.** A click or a Ctrl-click on one asks for
+nothing, the item being focused already, and a drag from one moves nothing,
+neither the vertex nor the photograph: its marks are not handles, and a vertex
+is changed over MCP ([bench.md](bench.md) § "Annotation items"). A double-click
+on a mark enters camera view through the vertex's image as one on a stored
+edge's mark does, and leaves the item focused and the selection as it was.
+
+**The press.** An edge's marks and lines own their press (G7), the focused
+item's as a stored edge's do: it pans and zooms nothing, and takes no feature's
+point and no other edge under it. The reaches are the measurements', and the
+two kinds are tried in one order: a measurement's mark, an edge's mark, a
+measurement's line, an edge's line, the topmost first within each. So where
+the item is drawn over the stored edge it came from, or over another edge, the
+item's mark is the one taken. The pointer takes the pointing hand over all of
+them, and the hover text is that of the one a press would take. A right-click
+is not theirs, as it is not a measurement's: it opens the photograph's menu at
+that pixel and selects nothing (G3).
 
 **The layer is built when it changes.** `EdgeLayerCache` holds the drawn
 vertices grouped by image, and builds them again only when what they are read
@@ -1783,11 +1793,14 @@ at-infinity case is covered by the Rust tests.
   and a pan; *Edge vertex annotations* off hiding the arrows and ticks alone;
   what *Show all edges* draws, in which order and width, and what a hidden
   node draws; a click, a double-click, a Ctrl-click, a drag and the hover on a
-  stored edge; the focused item leaving a click and a drag to what is under
-  it; a mark tried before a line of either kind; the layer built once for each
+  stored edge; a click and a double-click on the focused item's mark over a
+  tracked feature, over nothing and over another stored edge, none of which
+  reaches what is under the mark, and a Ctrl-click, a drag, the hover and a
+  right-click there; a mark tried before a line of either kind; the layer built once for each
   change and not for another image; and coincident, non-finite and
   out-of-view vertices and an item of one vertex. `dock/tests.rs` covers the
-  gestures' effect and the two checkboxes in a narrow toolbar, and
+  gestures' effect, the item staying focused after a double-click on its mark,
+  and the two checkboxes in a narrow toolbar, and
   `mcp/tests/display.rs` the two fields and their Action Log rows.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, never over the Scene tree, and frames the finite endpoints

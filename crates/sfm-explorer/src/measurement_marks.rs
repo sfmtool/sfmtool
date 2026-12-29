@@ -18,7 +18,7 @@
 //! ([`Screen::draw_indicator`]).
 //!
 //! The edges Image Detail draws (`image_detail::edges`) use the same mark, line
-//! and press: a stored one is a [`Target`] beside the measurements', so one
+//! and press: each is a [`Target`] beside the measurements', so one
 //! press is followed over both.
 //!
 //! See `specs/gui/annotation-view.md` § "Drawing measurements".
@@ -545,9 +545,10 @@ pub(crate) enum Target {
     Line(DrawnId),
     /// The off-screen indicator.
     Indicator,
-    /// A stored edge drawn in Image Detail.
+    /// An edge drawn in Image Detail.
     Edge {
-        edge: AnnotationRef,
+        /// The stored edge, or `None` for the focused edge item.
+        edge: Option<AnnotationRef>,
         /// The image and the pixel of the vertex whose mark it is, or `None`
         /// on a line.
         vertex: Option<(ImageRef, [f64; 2])>,
@@ -971,12 +972,15 @@ pub(crate) enum MeasurementGesture {
     SetEndpoint(crate::bench::measurement::EndpointSet),
     /// A click on a stored edge's mark or line: select the edge.
     SelectEdge(AnnotationRef, Click),
-    /// A double-click on a stored edge's mark: what a double-click on the
-    /// vertex's row in Annotation View does, with its image and pixel.
-    LookThroughVertex(AnnotationRef, ImageRef, [f64; 2]),
+    /// A double-click on an edge's mark: select the stored edge, or nothing
+    /// for the focused item (`None`), which stays focused, and do what a
+    /// double-click on the vertex's row in Annotation View does, with its
+    /// image and pixel.
+    LookThroughVertex(Option<AnnotationRef>, ImageRef, [f64; 2]),
 }
 
-/// What a click on `target` asks for, where it is a mark or a line. A Ctrl
+/// What a click on `target` asks for, where it is a mark or a line; nothing
+/// on the focused edge item, which is focused already. A Ctrl
 /// double-click is two Ctrl-clicks, and looks through nothing (G1).
 pub(crate) fn click_gesture(
     target: &Target,
@@ -997,7 +1001,7 @@ pub(crate) fn click_gesture(
         } if double && !click.toggles() => {
             Some(MeasurementGesture::LookThroughVertex(*edge, *image, *pixel))
         }
-        Target::Edge { edge, .. } => Some(MeasurementGesture::SelectEdge(*edge, click)),
+        Target::Edge { edge, .. } => edge.map(|edge| MeasurementGesture::SelectEdge(edge, click)),
         Target::Indicator => None,
     }
 }
