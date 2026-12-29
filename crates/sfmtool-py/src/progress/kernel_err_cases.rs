@@ -4,7 +4,9 @@
 //! `_kernel_err_cases`: the exception [`kernel_err`] raises for each way each
 //! error type it takes reports a cancel, a failed photograph read or a refusal
 //! of the caller's input, so that tests can check the mapping without
-//! cancelling a kernel part-way through a run.
+//! cancelling a kernel part-way through a run; and the one [`op_err`] raises
+//! for an op's output that `sfmtool.ops.run` cannot return, which no registered
+//! op gives.
 //!
 //! Internal (its name has a leading `_`), beside `_replay` because it exists to
 //! check that a cancelled `Progress` surfaces as `InterruptedError`: a binding
@@ -46,6 +48,7 @@ use sfmtool_core::spherical::photometric_ransac::RansacPhotometricError;
 use sfmtool_ops::OpError;
 
 use crate::helpers::kernel_err;
+use crate::ops::op_err;
 
 /// A photograph read that failed for a reason other than a cancel.
 /// An image index past the views, the input error the patch kernels refuse.
@@ -67,7 +70,8 @@ fn not_found() -> PhotographReadError {
 /// listed here: `type` names the error type, `error` is the Rust expression
 /// that built the value, `expected` is `"cancelled"`, `"photograph"` or
 /// `"input"` for the way the value reports its failure, and `exception` is the
-/// exception [`kernel_err`] makes of it.
+/// exception [`kernel_err`] makes of it. The last is an [`OpError`] whose
+/// `expected` is `"op_fault"` and whose exception is the one [`op_err`] makes.
 ///
 /// The values are listed by hand from the core error enums, not from the table
 /// `kernel_err`'s mapping is declared in, so a cancel that table leaves out is
@@ -78,7 +82,10 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
 
     let mut cases = Vec::new();
     macro_rules! case {
-        ($ty:ident, $expected:literal, $e:expr) => {{
+        ($ty:ident, $expected:literal, $e:expr) => {
+            case!($ty, $expected, $e, kernel_err)
+        };
+        ($ty:ident, $expected:literal, $e:expr, $raise:path) => {{
             let e: $ty = $e;
             cases.push(PyTuple::new(
                 py,
@@ -86,7 +93,7 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
                     stringify!($ty).into_pyobject(py)?.into_any(),
                     stringify!($e).into_pyobject(py)?.into_any(),
                     $expected.into_pyobject(py)?.into_any(),
-                    kernel_err(e).into_value(py).into_bound(py).into_any(),
+                    $raise(e).into_value(py).into_bound(py).into_any(),
                 ],
             )?);
         }};
@@ -527,6 +534,16 @@ pub(super) fn kernel_err_cases(py: Python<'_>) -> PyResult<Vec<Bound<'_, PyTuple
         OpError,
         "input",
         OpError::PruneCovered(PruneCoveredError::NoPatchFrames)
+    );
+    case!(
+        OpError,
+        "op_fault",
+        OpError::UnexpectedOutput {
+            op: "op",
+            port: "mesh",
+            got: "nothing".to_string(),
+        },
+        op_err
     );
 
     Ok(cases)

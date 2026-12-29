@@ -579,6 +579,9 @@ a cancel in an error it wraps), a failed photograph read and a refusal of the
 input, with the exception the bindings raise for it: `InterruptedError`,
 `RuntimeError` and `ValueError`
 ([kernel_err_cases.rs](../crates/sfmtool-py/src/progress/kernel_err_cases.rs)).
+It also returns the `RuntimeError` that `sfmtool.ops.run` raises, through `op_err`
+([ops.rs](../crates/sfmtool-py/src/ops.rs)), for an op's output it cannot return,
+which no registered op gives.
 It is internal, and exists because no binding call reaches its kernel's cancel
 deterministically: one given a cancelled `Progress` refuses before the kernel
 runs, and a cancel during a run races the kernel's own end.

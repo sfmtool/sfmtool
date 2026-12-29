@@ -15,7 +15,8 @@ use sfmtool_core::reconstruction::prune_covered::{
 };
 use sfmtool_core::reconstruction::PointMap;
 use sfmtool_core::EditedReconstruction;
-use sfmtool_ops::{registry, PruneCoveredObservations};
+use sfmtool_ops::{registry, OpMeta, OutputValue, Port, PruneCoveredObservations};
+use sfmtool_params::Schema;
 
 mod context;
 mod expand_all_track_views;
@@ -200,6 +201,66 @@ fn a_refused_run_says_why_in_the_op_s_words() {
 
     let busy = op_refusal(&state.scene[0], Some("run_a is busy"), &op);
     assert_eq!(busy.as_deref(), Some("run_a is busy"));
+}
+
+/// The prune, declared as it is, whose run gives a new object in place of its
+/// next version.
+struct GivesNewObject;
+
+impl DynOp for GivesNewObject {
+    fn id(&self) -> &'static str {
+        PRUNE.id()
+    }
+    fn meta(&self) -> OpMeta {
+        PRUNE.meta()
+    }
+    fn params_schema(&self) -> Schema {
+        PRUNE.params_schema()
+    }
+    fn values_schema(&self) -> Schema {
+        PRUNE.values_schema()
+    }
+    fn inputs(&self) -> &'static [Port] {
+        PRUNE.inputs()
+    }
+    fn outputs(&self) -> &'static [Port] {
+        PRUNE.outputs()
+    }
+    fn check_params(&self, params: &Value) -> Result<(), OpError> {
+        PRUNE.check_params(params)
+    }
+    fn check(&self, inputs: &[ObjectValue], params: &Value) -> Result<(), OpError> {
+        PRUNE.check(inputs, params)
+    }
+    fn run(
+        &self,
+        inputs: &[ObjectValue],
+        params: &Value,
+        ctx: &OpContext<'_>,
+        progress: &Progress<'_>,
+    ) -> Result<DynRun, OpError> {
+        let run = PRUNE.run(inputs, params, ctx, progress)?;
+        let outputs = vec![OutputValue::New(inputs.to_vec())];
+        Ok(DynRun { outputs, ..run })
+    }
+}
+
+/// A run that gives a new object, which this path has no place for, fails with
+/// a sentence that names the op and the port, and pushes no version.
+#[test]
+fn a_run_that_gives_a_new_object_fails_and_pushes_no_version() {
+    let (mut state, id) = prunable_state();
+    state
+        .start_op(id, &ConfiguredOp::at_defaults(&GivesNewObject))
+        .expect("the fixture carries frames, pixels and poses");
+    state.finish_background_tasks();
+    assert_eq!(versions(&state), 1);
+    let entry = newest(&state);
+    assert!(entry.failed, "{}", entry.text);
+    let why =
+        "Prune covered observations of run_a refused: The op prune_covered_observations gave \
+               1 new object(s) on its output port `reconstruction`";
+    assert!(entry.text.contains(why), "{}", entry.text);
 }
 
 /// An op this path does not take is refused by the ports it declares, before

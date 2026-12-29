@@ -57,6 +57,17 @@ pub enum SfmrPatchError {
         source: std::io::Error,
     },
 
+    /// What is wrong with the file at `path`, as `source` says. The readers
+    /// return an error whose own message does not name the file inside this
+    /// one.
+    #[error("Failed to read '{path}': {source}")]
+    InFile {
+        /// The file.
+        path: PathBuf,
+        /// The error, never itself an `InFile`.
+        source: Box<SfmrPatchError>,
+    },
+
     /// The text is not JSON, or its JSON does not have the file's shape: a
     /// key missing or of the wrong type, or a key the format does not define.
     #[error("JSON error: {0}")]
@@ -66,6 +77,8 @@ pub enum SfmrPatchError {
     #[error("Invalid format: {0}")]
     InvalidFormat(String),
 }
+
+sfmtool_archive_io::impl_archive_file_error!(SfmrPatchError);
 
 /// Where a file's patch came from.
 #[derive(Debug, Clone, PartialEq, Eq)]

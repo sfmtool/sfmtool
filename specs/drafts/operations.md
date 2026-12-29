@@ -30,6 +30,8 @@ that names no op: `sfmtool.ops.run`, which runs an op by its id, `sfm xform`'s
 `OpTransform`, the viewer's
 `AppState::start_op`, and MCP's one command for an op, with a tool that reads what
 a run reported of each point; and
+the general shape of what a run returns on each output port, `Replaced<T>` and
+`OutputValue`; and
 what one run path needs of any op: checks that
 refuse all that a run refuses without reading a file, the workspace's cache that a
 run reads files through, the point map and "unchanged" in the output, one
@@ -437,20 +439,13 @@ An op's outputs are named ports, as its inputs are, and an op can declare any
 number of them, of different object types. One run could return a mesh and a
 reconstruction. An input that no output replaces is only read, and stands as it
 was after the run. At most one output replaces a given input, and an output has
-the name of an input only where it replaces that input. A registration test
-would check both.
+the name of an input only where it replaces that input.
 
-As built, an op's declaration already allows this: `Outputs::PORTS` is a list,
-and `DynRun::outputs` has one entry per port, in the ports' order. What a run
-can say on a port is narrower
-([`object.rs`](../../crates/sfmtool-ops/src/object.rs)). `OutputValue` has one
-variant per object type, each for an output that replaces an input:
-`Reconstruction(ReconstructionOutput)`, which is `Unchanged` or a `Next` with
-its `PointMap`, and `Track`, which is always a next track and has neither a map
-nor a way to say "unchanged". Nothing can state a `New` object, and every op so
-far has one output.
+As built, `Outputs::PORTS` is a list, `DynRun::outputs` has one entry per port, in
+the ports' order, and a test over the registry checks both rules. Every op so far
+has one output, and none makes a new object.
 
-In general, what a run did on an output port is one of these:
+What a run did on an output port is one of these:
 
 - on a `Replaces` port, **unchanged**: the input stands as it was given;
 - on a `Replaces` port, a **next** object, with an index map for each of its
@@ -459,12 +454,15 @@ In general, what a run did on an output port is one of these:
   with no map, since it has no earlier version.
 
 Each port has its own answer, so one run can leave a reconstruction unchanged
-and make a mesh. The Rust shape would be generic over the object type:
+and make a mesh. The Rust shape is generic over the object type. Built, in
+[`output.rs`](../../crates/sfmtool-ops/src/output.rs) and
+[`object.rs`](../../crates/sfmtool-ops/src/object.rs)
+([ops.md](../ops.md#rust-api)):
 
 ```rust
 pub trait Object: Any + Send + Sync {
     const TYPE: ObjectType;
-    type Maps: Into<IndexMaps>; // one field per element type; () for none
+    type Maps: Into<IndexMaps>; // one field per element type with a map; () for none
 }
 
 /// What a run did on a `Replaces` port, in an op's typed `Outputs`.
@@ -474,7 +472,7 @@ pub enum Replaced<T: Object> {
 }
 
 /// The maps of a reconstruction, its `Object::Maps`.
-pub struct ReconstructionMaps { pub points: PointMap, /* images, cameras, … */ }
+pub struct ReconstructionMaps { pub points: PointMap }
 
 /// What a run did on any output port, as `DynOp` returns it.
 pub enum OutputValue {
@@ -483,21 +481,26 @@ pub enum OutputValue {
     New(Vec<ObjectValue>), // as many as the port's arity allows
 }
 
-impl IndexMaps { pub fn get(&self, element: ElementType) -> Option<&IndexMap>; }
+impl IndexMaps { pub fn points(&self) -> Option<&PointMap>; }
 ```
 
-A typed `Outputs` struct has a `Replaced<T>` field for each `Replaces` port, and
-for each `New` port an `Arc<T>`, an `Option<Arc<T>>` or a `Vec<Arc<T>>` by its
-arity. `ReconstructionOutput` becomes `Replaced<EditedReconstruction>`.
+A typed `Outputs` struct has a `Replaced<T>` field for each `Replaces` port. An op
+whose one output is a reconstruction has `Replaced<EditedReconstruction>` itself as
+its `Outputs`. Still proposed, for the first op that needs them:
 
-The generic form is proposed rather than an enum like `ReconstructionOutput`
-written for each object type, because the cases do not depend on the object
-type and only the maps do. An enum per type would repeat the cases, and could
-leave one out, as `Track` leaves out "unchanged" today. A surface that has to
+- for each `New` port a field `Arc<T>`, `Option<Arc<T>>` or `Vec<Arc<T>>`, by the
+  port's arity, which a `Port` does not state yet;
+- the maps of a reconstruction's images and cameras as further fields of
+  `ReconstructionMaps`, and one of a track's observations, whose `Maps` is `()`;
+- `IndexMaps::get(ElementType) -> Option<&IndexMap>` in place of
+  `IndexMaps::points`, with the enum `ElementType` of [Index maps](#index-maps).
+
+The form is generic, rather than an enum written for each object type, because the
+cases do not depend on the object type and only the maps do. An enum per type
+would repeat the cases, and could leave one out. A surface that has to
 treat each object type apart still matches exhaustively, on the closed
 `ObjectType` of the `ObjectValue`. `Maps` is a struct per object type, so an op
-that leaves out the map of an element type does not compile. The names in the
-sketch are not decided.
+that leaves out a map does not compile. The maintainer has not decided the names.
 
 ### Params that name an element
 
@@ -1348,7 +1351,7 @@ not files of the workspace.
 This section is the proposal. The trait as built, in `sfmtool-ops`, is in
 [ops.md](../ops.md#rust-api), and differs: `check` has a part for the settings
 alone, a run's context holds the workspace's cache and nothing else, the output
-has the point map and can say "unchanged", and the op
+has index maps and can say "unchanged", and the op
 writes its texts. `OpMeta`'s category, cost class and facts are not built.
 
 A new crate, `sfmtool-ops`, sits above core and defines:
@@ -2207,15 +2210,16 @@ One op at a time, each step leaving every surface working:
 6. Move the viewer's background queues onto `DynOp`
    ([The viewer's background operations become ops](#the-viewers-background-operations-become-ops)).
 
-   Its first part is the general output shape, `Replaced<T>` and the
-   `OutputValue` of [What a run returns](#what-a-run-returns), in place of
-   `ReconstructionOutput`. This is recommended here rather than with the first
-   op on another object type, because constants of this step already need it:
+   Its first part is built: the general output shape, `Replaced<T>` and the
+   `OutputValue` of [What a run returns](#what-a-run-returns)
+   ([ops.md](../ops.md#why-it-is-shaped-this-way)). It comes before the queues
+   because constants of this step need it:
    Open and Load Demo Data make `New` reconstructions, and Find Nearby Tracks
-   makes `New` tracks and replaces a reconstruction in one run. It is also
-   cheapest while few places read the output: outside `sfmtool-ops`, the
-   viewer's `start_op` and the Python binding. A reconstruction's maps hold the
-   points alone in this part. Python's `OpRun` does not change.
+   makes `New` tracks and replaces a reconstruction in one run. A
+   reconstruction's maps hold the points alone in this part, and Python's `OpRun`
+   did not change. `start_op` and `sfmtool.ops.run` answer an output that is not
+   the next version of their reconstruction, or "unchanged", with an error that
+   names the op and the port.
 
    The rest comes with the first op that needs it: the image and camera maps
    with the first op that renumbers images, `PerElement` with the first op that

@@ -131,6 +131,9 @@ and then the commit replaces that point.
 observation of an image with no pose, which has no camera centre),
 `SiftFilesTarget`, `TooFewObservations`, `SourcePointIndex`, `Label`, and
 `Format` (the file cannot be read or written or breaks a rule of the format).
+An error of reading or writing the file names it and no other refusal does;
+`PatchFileError::names_file` says which an error is, so that a caller that
+names the file itself, as the viewer does, names it once.
 The binding raises `IndexError` for `NoSuchPoint`, the format bindings'
 exception for `Format`, and `ValueError` for the rest.
 

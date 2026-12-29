@@ -17,7 +17,7 @@ the `.sift` reads of `bench.NearbyTrackSources`, and through the patch file's
 readers, verifier and writer and `bench.save_point_patch` and
 `bench.load_patch`. The `.kdf` cases are in
 `spatial/test_kdf_rust_bindings.py`, but for the test that every error about a
-damaged file names it, which covers all five archive formats here.
+damaged file names it, which covers all six formats here.
 """
 
 import json
@@ -265,12 +265,20 @@ _DAMAGE = {
     "metadata that does not decompress": lambda path: _zip_of(
         path, {"metadata.json.zst": b"not zstd"}
     ),
+    "an empty JSON object": lambda path: path.write_bytes(b"{}"),
 }
 _NAMING_READERS = {
     **_READERS,
     "sfmr": [*_READERS["sfmr"], SfmrReconstruction.load],
     "camrig": [*_READERS["camrig"], SphericalTileRig.read_camrig],
     "kdf": [read_kdf, read_kdf_metadata, LazyKdForest],
+    "sfmr-patch.json": [
+        read_sfmr_patch,
+        read_sfmr_patch_metadata,
+        lambda path: bench.load_patch(
+            EditedReconstruction(SfmrReconstruction.load(str(_SFMR))), path
+        ),
+    ],
 }
 
 
@@ -280,8 +288,12 @@ def test_an_error_about_a_damaged_file_names_it_once(fmt, damage, tmp_path):
     path = tmp_path / f"damaged.{fmt}"
     _DAMAGE[damage](path)
     calls = [*_NAMING_READERS[fmt]]
+    if fmt == "sfmr-patch.json":
+        # Its verifier reports a text that breaks the format in its result.
+        if damage == "absent":
+            calls.append(verify_sfmr_patch)
     # The `.kdf` verifier reports a missing entry in its result.
-    if (fmt, damage) != ("kdf", "no metadata"):
+    elif (fmt, damage) != ("kdf", "no metadata"):
         calls.append({**_VERIFIERS, "kdf": verify_kdf}[fmt])
     for call in calls:
         with pytest.raises(OSError) as info:
@@ -522,9 +534,11 @@ def test_a_patch_file_error_goes_through_the_table(tmp_path):
 
     parent = tmp_path / "a_file"
     parent.write_bytes(b"")
-    with pytest.raises(_NO_DIRECTORY):
-        write_sfmr_patch(
-            str(parent / "out.sfmr-patch.json"), read_sfmr_patch(str(good))
-        )
-    with pytest.raises(_NO_DIRECTORY):
-        bench.save_point_patch(edited, 0, str(parent / "out.sfmr-patch.json"))
+    out = str(parent / "out.sfmr-patch.json")
+    for write in [
+        lambda: write_sfmr_patch(out, read_sfmr_patch(str(good))),
+        lambda: bench.save_point_patch(edited, 0, out),
+    ]:
+        with pytest.raises(_NO_DIRECTORY) as info:
+            write()
+        assert str(info.value).count(out) == 1, str(info.value)

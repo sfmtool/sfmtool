@@ -13,7 +13,8 @@ use sfmtool_progress::Progress;
 
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
-use crate::object::{ObjectType, ObjectValue, OutputValue};
+use crate::object::{ObjectType, ObjectValue};
+use crate::output::{IndexMaps, OutputValue, Replaced};
 use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
 
 /// The one reconstruction an op reads.
@@ -74,57 +75,103 @@ pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool {
     )
 }
 
-/// What an op did to the one reconstruction it replaces.
-#[derive(Debug, Clone)]
-pub enum ReconstructionOutput {
-    /// The run changed nothing, and the input stands as it was given, its
-    /// pending point edits still pending. There is no next version to keep,
-    /// and nothing is renumbered: an index the caller holds, and an index in
-    /// the run's values, both name the points of the input.
-    Unchanged,
-    /// The next version of the input.
-    Next {
-        /// The reconstruction, with no pending point edits.
-        reconstruction: Arc<EditedReconstruction>,
-        /// Where each point of the input is in it: an index of the input as
-        /// it was given, pending point edits included, to an index of
-        /// `reconstruction`.
-        map: PointMap,
-    },
+/// What a run of `op`, an op that [`edits_one_reconstruction`], did to its
+/// reconstruction, from the `outputs` of its [`DynRun`](crate::DynRun). The
+/// object is not copied, and the answer holds the one handle to it that
+/// `outputs` held.
+///
+/// # Errors
+///
+/// [`OpError::UnexpectedOutput`] naming the op and the port for anything but
+/// one output that is a next reconstruction with the map of its points, or
+/// unchanged; and for an op that does not edit one reconstruction.
+pub fn replaced_reconstruction(
+    op: &dyn DynOp,
+    outputs: Vec<OutputValue>,
+) -> Result<Replaced<EditedReconstruction>, OpError> {
+    let edits = edits_one_reconstruction(op);
+    let mut outputs = outputs.into_iter();
+    let got = match (outputs.next(), outputs.next()) {
+        (None, _) => "nothing".to_string(),
+        (Some(_), Some(_)) => "more than one output".to_string(),
+        (Some(OutputValue::Unchanged), None) if edits => return Ok(Replaced::Unchanged),
+        (Some(OutputValue::Unchanged), None) => "\"unchanged\"".to_string(),
+        (Some(OutputValue::New(objects)), None) => format!("{} new object(s)", objects.len()),
+        (Some(OutputValue::Next { object, maps }), None) => {
+            let object_type = object.object_type();
+            match (object.get_arc(), maps.into_points()) {
+                (Some(object), Some(points)) if edits => {
+                    let maps = ReconstructionMaps { points };
+                    return Ok(Replaced::Next { object, maps });
+                }
+                (Some(_), None) => format!("a next {object_type} without the map of its points"),
+                _ => format!("a next {object_type}"),
+            }
+        }
+    };
+    Err(OpError::UnexpectedOutput {
+        op: op.id(),
+        port: (op.outputs().first()).map_or(OUTPUT.name, |port| port.name),
+        got,
+    })
 }
 
-impl ReconstructionOutput {
+/// Where the elements of a reconstruction are in its next version. The points
+/// are the one sort of element that has a map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReconstructionMaps {
+    /// Where each point of the input is: an index of the input as it was
+    /// given, pending point edits included, to an index of the next version.
+    pub points: PointMap,
+}
+
+impl From<ReconstructionMaps> for IndexMaps {
+    fn from(maps: ReconstructionMaps) -> Self {
+        let ReconstructionMaps { points } = maps;
+        IndexMaps::of_points(points)
+    }
+}
+
+impl Replaced<EditedReconstruction> {
     /// From an index of the input as it was given to the index of the same
-    /// point in the reconstruction the run returned, which is also the index
-    /// by which the run's values name it. It leads every index to itself where
-    /// the run changed nothing, since the input stands; that of a deleted point
-    /// too, which names no point there as before.
-    pub fn map(&self) -> &PointMap {
-        static IDENTITY: PointMap = PointMap::Chain(Vec::new());
+    /// element in the reconstruction the run returned, which is also the index
+    /// by which the run's values name it. The maps lead every index to itself
+    /// where the run changed nothing, since the input stands, its pending point
+    /// edits still pending; that of a deleted point too, which names no point
+    /// there as before.
+    pub fn maps(&self) -> &ReconstructionMaps {
+        static IDENTITY: ReconstructionMaps = ReconstructionMaps {
+            points: PointMap::Chain(Vec::new()),
+        };
         match self {
-            ReconstructionOutput::Unchanged => &IDENTITY,
-            ReconstructionOutput::Next { map, .. } => map,
+            Replaced::Unchanged => &IDENTITY,
+            Replaced::Next { maps, .. } => maps,
         }
     }
 
-    /// `next`, reached from the input's points by `map`.
-    pub(crate) fn next(next: SfmrReconstruction, map: PointMap) -> Self {
-        ReconstructionOutput::Next {
-            reconstruction: Arc::new(EditedReconstruction::new(Arc::new(next))),
-            map,
+    /// `next`, which has no pending point edits, reached from the input's
+    /// points by `points`.
+    pub(crate) fn next(next: SfmrReconstruction, points: PointMap) -> Self {
+        Replaced::Next {
+            object: Arc::new(EditedReconstruction::new(Arc::new(next))),
+            maps: ReconstructionMaps { points },
         }
     }
 }
 
-impl Outputs for ReconstructionOutput {
-    const PORTS: &'static [Port] = &[Port {
-        name: "reconstruction",
-        object_type: ObjectType::Reconstruction,
-        doc: "The next version of the reconstruction, unless the run changed nothing.",
-        role: Some(PortRole::Replaces("reconstruction")),
-    }];
+/// The output port of an op that writes the next version of its one
+/// reconstruction.
+const OUTPUT: Port = Port {
+    name: "reconstruction",
+    object_type: ObjectType::Reconstruction,
+    doc: "The next version of the reconstruction, unless the run changed nothing.",
+    role: Some(PortRole::Replaces("reconstruction")),
+};
+
+impl Outputs for Replaced<EditedReconstruction> {
+    const PORTS: &'static [Port] = &[OUTPUT];
 
     fn into_values(self) -> Vec<OutputValue> {
-        vec![OutputValue::Reconstruction(self)]
+        vec![self.into()]
     }
 }

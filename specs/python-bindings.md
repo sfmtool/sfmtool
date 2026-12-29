@@ -961,7 +961,7 @@ the variants one format adds, such as `.sift`'s `InvalidMetadata` and
 `OtherExtraction` and the `VersionNoLongerRead` of `.sfmr`, `.matches`, `.sift` and `.camrig`; the
 `.kdf` bindings map the variants only `.kdf` has in
 [`fileio/kdf.rs`](../crates/sfmtool-py/src/fileio/kdf.rs) and hand the
-shared ones to the same table. The `InFile` of the five archive formats, which
+shared ones to the same table. The `InFile` of the six formats, which
 adds the path of the file to another error, is classified as that error is, so
 every message about a file of those formats that does not read names it
 ([archive-io-crate.md § Naming the file in an error](formats/archive-io-crate.md#naming-the-file-in-an-error)). The split is by
@@ -1228,7 +1228,7 @@ or of `patches`, whose names are the patch kernels'.
 |--------|---------|------|
 | [progress.rs](../crates/sfmtool-py/src/progress.rs), [progress/event.rs](../crates/sfmtool-py/src/progress/event.rs), [progress/collected.rs](../crates/sfmtool-py/src/progress/collected.rs), [progress/run.rs](../crates/sfmtool-py/src/progress/run.rs) | `Progress(on_event=None, *, detailed=False)`, the binding of the whole Rust `Progress`: its reporting methods (`phase`, `detail_phase`, `message`, `set_status_message`, `count`, `set_fraction`, `value`, `wants`), its children (`split`, `split_evenly`, `silenced`, `tapped`, `forward`, `detailed`), its cancel flag (`cancel`, `is_cancelled`, `check_cancel`) and `collected()`; `Phase`, a phase as a context manager and a subclass of `Progress`, with `note`, `abandon` and `is_recording`; `Event`, a complex enum with a class per variant of Rust's `Event`; `Collected`, one reading of what the operation's collector kept, with `count()`, `counts()`, `fraction()`, `status()`, `values()` and `phases()`, and the `Count`, `StageCount` and `LoggedPhase` they return. `run` in `run.rs` is how a binding runs its core call under one; § "Signal handlers during a run" lists the bindings that take one | [python-progress.md](python-progress.md) |
 | [progress/replay.rs](../crates/sfmtool-py/src/progress/replay.rs) | `_replay(scripts, progress=None, *, on_pool=False, watch="events", noop_sink=False)`, internal test support: reports each script through `run`, as a binding's core call would | [python-progress.md](python-progress.md#test-support) |
-| [progress/kernel_err_cases.rs](../crates/sfmtool-py/src/progress/kernel_err_cases.rs) | `_kernel_err_cases()`, internal test support: the exception `kernel_err` makes of each way each core error type it takes reports a cancel, a failed photograph read or a refusal of the input | [python-progress.md](python-progress.md#test-support) |
+| [progress/kernel_err_cases.rs](../crates/sfmtool-py/src/progress/kernel_err_cases.rs) | `_kernel_err_cases()`, internal test support: the exception `kernel_err` makes of each way each core error type it takes reports a cancel, a failed photograph read or a refusal of the input, and the one `op_err` makes of an op's output that `sfmtool.ops.run` cannot return | [python-progress.md](python-progress.md#test-support) |
 
 ## Keeping the index current
 

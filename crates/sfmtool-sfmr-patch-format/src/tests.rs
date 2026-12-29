@@ -412,6 +412,71 @@ fn verify_reports_a_broken_file_and_errors_on_a_missing_one() {
 }
 
 #[test]
+fn an_error_about_a_file_names_it_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.sfmr-patch.json");
+    let named = path.display().to_string();
+    let errors_of_readers = || {
+        [
+            read_sfmr_patch(&path).unwrap_err(),
+            read_sfmr_patch_metadata(&path).unwrap_err(),
+        ]
+    };
+
+    // What is wrong with the text is the `source` of an error with the path,
+    // and is what the text alone gives, which names no file.
+    let rule = edited_text(&sample(), |v| v["reference_observation"] = 99.into());
+    for text in ["{bad", "{}", rule.as_str()] {
+        std::fs::write(&path, text).unwrap();
+        let alone = parse_sfmr_patch(text).unwrap_err().to_string();
+        assert!(!alone.contains(&named), "{alone}");
+        for error in errors_of_readers() {
+            assert_eq!(
+                error.to_string(),
+                format!("Failed to read '{named}': {alone}")
+            );
+            assert!(
+                matches!(&error, SfmrPatchError::InFile { path: p, .. } if *p == path),
+                "{error:?}"
+            );
+        }
+        // The verifier's reasons are about the path the caller gave.
+        assert_eq!(verify_sfmr_patch(&path).unwrap(), (false, vec![alone]));
+    }
+
+    // Bytes that are not UTF-8 cannot be read as a text at all, and a file
+    // that is not there cannot be opened.
+    std::fs::write(&path, [0xff, 0xfe]).unwrap();
+    let not_text = errors_of_readers();
+    let not_text = not_text
+        .into_iter()
+        .chain([verify_sfmr_patch(&path).unwrap_err()])
+        .map(|e| (e, "Failed to read file", std::io::ErrorKind::InvalidData))
+        .collect::<Vec<_>>();
+    std::fs::remove_file(&path).unwrap();
+    let missing = errors_of_readers()
+        .into_iter()
+        .chain([verify_sfmr_patch(&path).unwrap_err()])
+        .map(|e| (e, "Failed to open file", std::io::ErrorKind::NotFound));
+    // A write into a directory that does not exist.
+    let nowhere = path.join("p.sfmr-patch.json");
+    let unwritten = (
+        write_sfmr_patch(&nowhere, &sample()).unwrap_err(),
+        "Failed to write file",
+        std::io::ErrorKind::NotFound,
+    );
+    for (error, says, expected) in not_text.into_iter().chain(missing).chain([unwritten]) {
+        let message = error.to_string();
+        assert_eq!(message.matches(&named).count(), 1, "{message}");
+        assert!(
+            matches!(&error, SfmrPatchError::IoPath { operation, source, .. }
+                if *operation == says && source.kind() == expected),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn a_resolution_past_the_bound_is_refused_before_any_grid_is_sized() {
     // A few megabytes of text that names a grid of 10¹² texels: a million
     // empty bitmap rows beside a resolution of a million. Refused, rather

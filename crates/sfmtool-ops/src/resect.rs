@@ -9,15 +9,16 @@ use sfmtool_core::geometry::{
     ResectImageReport, ResectInPlaceError, ResectOptions, ResectSource,
 };
 use sfmtool_core::reconstruction::{PointMap, RowMap};
-use sfmtool_core::SfmrReconstruction;
+use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_params::{ParamPath, Params};
 use sfmtool_progress::Progress;
 
 use crate::context::OpContext;
 use crate::error::OpError;
 use crate::op::{Op, OpMeta};
+use crate::output::Replaced;
 use crate::port::Inputs;
-use crate::reconstruction::{ReconstructionInput, ReconstructionOutput};
+use crate::reconstruction::ReconstructionInput;
 use crate::text::{OpText, VersionLabel};
 
 /// The params of Resect Image.
@@ -103,7 +104,7 @@ impl Op for ResectImage {
     const ID: &'static str = "resect_image";
     type Params = ResectOneImageOptions;
     type Inputs = ReconstructionInput;
-    type Outputs = ReconstructionOutput;
+    type Outputs = Replaced<EditedReconstruction>;
     type Values = ResectImageReport;
 
     fn meta() -> OpMeta {
@@ -134,7 +135,7 @@ impl Op for ResectImage {
         params: &ResectOneImageOptions,
         ctx: &OpContext<'_>,
         progress: &Progress<'_>,
-    ) -> Result<(ReconstructionOutput, ResectImageReport), OpError> {
+    ) -> Result<(Replaced<EditedReconstruction>, ResectImageReport), OpError> {
         <Self as Op>::check(&inputs, params)?;
         let base = &inputs.reconstruction.base;
         let image = target(base, params)?;
@@ -171,7 +172,7 @@ impl Op for ResectImage {
         };
         progress.set_fraction(1.0);
         let map = PointMap::Chain(vec![map, PointMap::Rows(rows)]);
-        Ok((ReconstructionOutput::next(next, map), report))
+        Ok((Replaced::next(next, map), report))
     }
 
     fn text(_params: &ResectOneImageOptions, report: &ResectImageReport) -> OpText {

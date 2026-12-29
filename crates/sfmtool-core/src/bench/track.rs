@@ -18,6 +18,7 @@ use crate::patch::cluster_refine::{ClusterRefineParams, MemberStatus};
 use crate::patch::reference_view::ReferenceStanding;
 use crate::patch::self_similarity::{SelfSimilarityEllipse, SelfSimilarityEllipseUnits};
 use crate::patch::view_selection::ViewSelectParams;
+use crate::reconstruction::inconsistent_colour::{ColourResidual, NoColourResidualReason};
 use crate::reconstruction::StoredPatchFrame;
 
 use super::patch_surface::TrackPatchSurface;
@@ -587,6 +588,12 @@ pub struct TrackMeasurement {
     ///
     /// Only a fit sets and clears it, as [`Self::walked_px`].
     pub clamped_at_reach: bool,
+    /// The colour residual of the row's view, what it shows less what the
+    /// stored colour model predicts for it, or why it has none
+    /// ([`read_colour_residuals`](super::colour_residuals::read_colour_residuals)).
+    /// `None` where nothing has read it since the last evaluation, which
+    /// clears it. No bar judges it, and a commit does not write it.
+    pub colour_residual: Option<Result<ColourResidual, NoColourResidualReason>>,
     /// Why a reading is missing, when an evaluation has read the row: where
     /// the localizer could not read the observation ([`Self::seed_shift_px`]
     /// is `None`), which of its refusals it was, whether or not the row has a

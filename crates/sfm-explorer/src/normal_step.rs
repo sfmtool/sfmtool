@@ -7,7 +7,11 @@
 //! give one, and it supplies the names the Action Log, the version labels and
 //! the background task use for the step.
 
-use sfmtool_core::bench::{MaskedPlaneNormalOptions, MaskedPlaneState, NormalReport, TrackNormal};
+use std::sync::Arc;
+
+use sfmtool_core::bench::{
+    EditableTrack, MaskedPlaneNormalOptions, MaskedPlaneState, NormalReport, TrackNormal,
+};
 use sfmtool_core::progress::Progress;
 use sfmtool_ops::{
     registry, GrownPlaneNormal, MaskedPlaneNormal, Op, OpContext, OpError, RefineAllNormals,
@@ -130,12 +134,25 @@ impl NormalStep {
 
     /// Runs the step's op on one track, starting from `warm_start` where it is
     /// given, which only Masked Plane Normal takes
-    /// ([`Self::takes_masked_plane_state`]). Masked Plane Normal also reports
+    /// ([`Self::takes_masked_plane_state`]), and gives the turned track with
+    /// the step's report. Masked Plane Normal also reports
     /// its cells' positions in the photographs, which Track View draws
     /// (`report_cell_positions`, which changes nothing else the step does or
     /// reports). The op reads the photographs through the cache of `ctx`, so
     /// this is for a worker.
     pub(crate) fn run(
+        &self,
+        inputs: TrackInputs,
+        warm_start: Option<MaskedPlaneState>,
+        ctx: &OpContext<'_>,
+        progress: &Progress<'_>,
+    ) -> Result<(Arc<EditableTrack>, NormalReport), OpError> {
+        let (outputs, report) = self.outputs(inputs, warm_start, ctx, progress)?;
+        Ok((outputs.into_next_track(self.member().op)?, report))
+    }
+
+    /// The outputs of [`Self::run`].
+    fn outputs(
         &self,
         inputs: TrackInputs,
         warm_start: Option<MaskedPlaneState>,

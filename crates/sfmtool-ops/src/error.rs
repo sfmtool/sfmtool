@@ -116,6 +116,17 @@ pub enum OpError {
     /// Prune Covered Observations refused the reconstruction or its
     /// settings.
     PruneCovered(PruneCoveredError),
+    /// A run finished and gave something on an output port that the caller does
+    /// not take, such as a new object where it takes the next version of a
+    /// reconstruction: a fault of the op or of the caller, not of the request.
+    UnexpectedOutput {
+        /// The op's id.
+        op: &'static str,
+        /// The output port's name.
+        port: &'static str,
+        /// What the run gave there, in words.
+        got: String,
+    },
 }
 
 impl OpError {
@@ -169,6 +180,7 @@ impl OpError {
             OpError::WorkspaceCache(_)
             | OpError::NoClusterPatches(_)
             | OpError::ResectionFailed { .. }
+            | OpError::UnexpectedOutput { .. }
             | OpError::Cancelled => false,
             OpError::Normal(e) => match e {
                 NormalError::ClusterStage
@@ -330,6 +342,10 @@ impl fmt::Display for OpError {
             ),
             OpError::ExpandTrackViews(e) => e.fmt(f),
             OpError::PruneCovered(e) => e.fmt(f),
+            OpError::UnexpectedOutput { op, port, got } => write!(
+                f,
+                "the op {op} gave {got} on its output port `{port}`, which cannot be used here"
+            ),
         }
     }
 }
@@ -502,6 +518,11 @@ mod tests {
                 expected: 2,
             }),
             OpError::Normal(NormalError::Photograph(photograph())),
+            OpError::UnexpectedOutput {
+                op: "op",
+                port: "mesh",
+                got: "nothing".into(),
+            },
             OpError::PruneCovered(PruneCoveredError::Rule(
                 CoveredByFinerError::OwnerOutOfRange {
                     row: 0,

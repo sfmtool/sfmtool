@@ -19,7 +19,7 @@ use sfmtool_core::geometry::{
 use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, WorkspaceCacheOptions};
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
-    registry, DynRun, ObjectValue, Op, OpContext, OpError, OutputValue, ReconstructionOutput,
+    registry, replaced_reconstruction, DynRun, ObjectValue, Op, OpContext, OpError, Replaced,
     ResectImage, ResectOneImageOptions, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
@@ -151,14 +151,13 @@ fn a_run_builds_what_the_workspace_is_missing_and_resects_from_it() {
     assert!(report.cluster_correspondences > 0 && report.translation.unwrap() > 0.1);
     assert_eq!(first.values, report.to_value());
     let next = |run: &DynRun| {
-        let [OutputValue::Reconstruction(ReconstructionOutput::Next {
-            reconstruction,
-            map,
-        })] = &run.outputs[..]
-        else {
-            panic!("a next version, not {:?}", run.outputs);
+        let output =
+            replaced_reconstruction(registry::op("resect_image").unwrap(), run.outputs.clone())
+                .unwrap();
+        let Replaced::Next { object, maps } = output else {
+            panic!("a next version, not {output:?}");
         };
-        (Arc::clone(reconstruction), map.clone())
+        (object, maps.points)
     };
     let (resected, map) = next(&first);
     let pose = |recon: &SfmrReconstruction| {

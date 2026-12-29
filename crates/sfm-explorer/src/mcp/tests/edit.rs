@@ -5485,7 +5485,14 @@ fn save_point_patch_refusals_write_nothing() {
         }),
     );
     assert!(
-        error.0.starts_with("Cannot save point 5 of bull to "),
+        error
+            .0
+            .starts_with("Cannot save point 5 of bull: Failed to write file '"),
+        "{error}"
+    );
+    assert_eq!(
+        error.0.matches(&nowhere.display().to_string()).count(),
+        1,
         "{error}"
     );
     assert!(!nowhere.exists());

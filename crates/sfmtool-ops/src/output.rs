@@ -1,0 +1,96 @@
+// Copyright The SfM Tool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a run did on an op's output ports, typed and type-erased.
+
+use std::sync::Arc;
+
+use sfmtool_core::reconstruction::PointMap;
+
+use crate::object::{Object, ObjectValue};
+
+/// What a run did on an output port that replaces an input, a `T`, in an op's
+/// typed [`Outputs`](crate::Outputs).
+#[derive(Debug, Clone)]
+pub enum Replaced<T: Object> {
+    /// The run changed nothing, and the input stands as it was given. There is
+    /// no next version to keep, and nothing is renumbered: an index the caller
+    /// holds, and an index in the run's values, both name the elements of the
+    /// input.
+    Unchanged,
+    /// The next version of the input.
+    Next {
+        /// The next version.
+        object: Arc<T>,
+        /// Where each element of the input is in it.
+        maps: T::Maps,
+    },
+}
+
+/// The index maps of a next version, of any object type: for each sort of
+/// element that has a map, where each element of the input is in the next
+/// version. Made from the [`Object::Maps`] of its object type.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct IndexMaps {
+    points: Option<PointMap>,
+}
+
+impl IndexMaps {
+    /// The map of a reconstruction's points, which the next version of a
+    /// reconstruction has and that of a track does not.
+    pub fn points(&self) -> Option<&PointMap> {
+        self.points.as_ref()
+    }
+
+    /// The map of the points alone.
+    pub(crate) fn of_points(points: PointMap) -> Self {
+        Self {
+            points: Some(points),
+        }
+    }
+
+    /// [`IndexMaps::points`], without a copy.
+    pub(crate) fn into_points(self) -> Option<PointMap> {
+        self.points
+    }
+}
+
+/// The maps of an object type that states none.
+impl From<()> for IndexMaps {
+    fn from((): ()) -> Self {
+        Self::default()
+    }
+}
+
+/// What a run did on one output port, of any role and object type: what a
+/// [`DynOp`](crate::DynOp) returns for each.
+#[derive(Debug, Clone)]
+pub enum OutputValue {
+    /// On a port that replaces an input: the input stands as it was given.
+    Unchanged,
+    /// On a port that replaces an input: its next version.
+    Next {
+        /// The next version.
+        object: ObjectValue,
+        /// Where each element of the input is in it.
+        maps: IndexMaps,
+    },
+    /// On a [`PortRole::New`](crate::PortRole::New) port: the objects the run
+    /// made, in order. They have no earlier version, and so no maps.
+    New(Vec<ObjectValue>),
+}
+
+impl<T: Object> From<Replaced<T>> for OutputValue {
+    fn from(output: Replaced<T>) -> Self {
+        match output {
+            Replaced::Unchanged => OutputValue::Unchanged,
+            Replaced::Next { object, maps } => OutputValue::Next {
+                object: ObjectValue::from_arc(object),
+                maps: maps.into(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

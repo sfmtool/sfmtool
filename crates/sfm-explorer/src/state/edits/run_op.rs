@@ -12,8 +12,8 @@
 use std::sync::Arc;
 
 use sfmtool_ops::{
-    edits_one_reconstruction, DynOp, DynRun, ObjectValue, OpContext, OpError, OutputValue,
-    ReconstructionOutput,
+    edits_one_reconstruction, replaced_reconstruction, DynOp, DynRun, ObjectValue, OpContext,
+    OpError, Replaced,
 };
 use sfmtool_params::serde_json::{json, Value};
 
@@ -129,27 +129,30 @@ pub(crate) fn sentence(error: &impl std::fmt::Display) -> String {
 
 /// What a finished `run` of `op` on the node called `label` gives the frame
 /// that installs it.
-fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Finished {
+///
+/// # Errors
+///
+/// [`OpError::UnexpectedOutput`] for a run that gave anything but the next
+/// version of the node's reconstruction, or that it is unchanged.
+fn landed(op: &'static dyn DynOp, run: DynRun, label: &str) -> Result<Finished, OpError> {
     let version_label = run.text.label.with_name(label);
     let text = format!("{version_label}: {}", run.text.outcome);
-    let (next, version_label) = match run.outputs.into_iter().next() {
+    let (next, version_label) = match replaced_reconstruction(op, run.outputs)? {
         // The output holds no pending edit, and nothing else holds it, so its
         // base comes out without a copy.
-        Some(OutputValue::Reconstruction(ReconstructionOutput::Next {
-            reconstruction,
-            map,
-        })) => {
-            let base = Arc::unwrap_or_clone(reconstruction).base;
-            (Some((Arc::unwrap_or_clone(base), map)), version_label)
+        Replaced::Next { object, maps } => {
+            let base = Arc::unwrap_or_clone(object).base;
+            let next = (Arc::unwrap_or_clone(base), maps.points);
+            (Some(next), version_label)
         }
-        _ => (None, text.clone()),
+        Replaced::Unchanged => (None, text.clone()),
     };
-    Finished::RanOp(Box::new(RanOp {
+    Ok(Finished::RanOp(Box::new(RanOp {
         next,
         version_label,
         text,
         run: OpRun::new(op, run.values),
-    }))
+    })))
 }
 
 impl AppState {
@@ -201,8 +204,9 @@ impl AppState {
         let op = op.clone();
         let job: Job = Box::new(move |progress| {
             let context = OpContext::new(&cache);
-            match op.op.run(&[input], &op.params, &context, progress) {
-                Ok(run) => landed(op.op, run, &label),
+            let run = op.op.run(&[input], &op.params, &context, progress);
+            match run.and_then(|run| landed(op.op, run, &label)) {
+                Ok(finished) => finished,
                 Err(OpError::Cancelled) => Finished::Cancelled,
                 // In the sentence a photograph that an edit's own job reads gets.
                 Err(OpError::WorkspaceCache(error)) => {

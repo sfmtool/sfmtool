@@ -422,7 +422,7 @@ fn track_view_lists_the_view_direction_term_and_its_box() {
         let start = format!("View direction of image {image} {name}: ");
         assert!(text.starts_with(&start), "{text}");
         assert!(
-            text.contains("\u{b0}, ") && text.ends_with(" stops"),
+            text.contains("\u{b0}, ") && text.ends_with(" stops, residual being evaluated"),
             "{text}"
         );
     }

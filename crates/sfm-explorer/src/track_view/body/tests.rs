@@ -27,7 +27,8 @@ use crate::state::AppState;
 /// and 2, at their exact projections.
 const POINT: u32 = 2;
 
-const VIEWPORT: egui::Vec2 = egui::vec2(1400.0, 900.0);
+/// Wide enough for the whole table, so every column answers the pointer.
+const VIEWPORT: egui::Vec2 = egui::vec2(1700.0, 900.0);
 
 /// The tiled photograph of the image a pyramid made in the test is built
 /// from, which holds every tile of that pyramid.
@@ -5615,6 +5616,7 @@ fn a_heading_click_starts_worst_first_and_a_second_reverses() {
         (SortColumn::Verdict, true),
         (SortColumn::Zncc, false),
         (SortColumn::SelfSimilarity, true),
+        (SortColumn::Colour, true),
         (SortColumn::ProjectionError, true),
         (SortColumn::Shift, true),
         (SortColumn::Zoom, false),
@@ -6535,6 +6537,7 @@ fn the_hover_bitmap_is_none_at_the_cluster_stage() {
 // ── Viewed mode ─────────────────────────────────────────────────────────────
 
 mod colour_correction;
+mod colour_residual;
 mod masked_plane_cells;
 mod patch_surface;
 mod region_reads;

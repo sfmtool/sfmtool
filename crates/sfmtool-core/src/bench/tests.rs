@@ -13,6 +13,7 @@
 
 mod annotation;
 mod bulk_budget;
+mod colour_residuals;
 mod delete_image;
 mod descriptor_search_placement;
 mod expand_track_views;
