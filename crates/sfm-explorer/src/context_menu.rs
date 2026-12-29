@@ -73,6 +73,11 @@ pub(crate) fn on_secondary_click_where(
         .at_pointer_fixed()
 }
 
+/// Whether the context menu of `response` is open.
+pub(crate) fn is_open(response: &egui::Response) -> bool {
+    egui::Popup::is_id_open(&response.ctx, egui::Popup::default_response_id(response))
+}
+
 /// [`on_secondary_click`] for a menu whose target is decided after the click
 /// lands: the 3D view's, whose point is the GPU pick at the click's pixel,
 /// read back a frame or more later.

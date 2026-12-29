@@ -8,7 +8,7 @@
 
 use super::super::super::measurements::tests::{
     assert_a_gap_abandons_a_press, assert_a_new_image_abandons_a_press, circle_centres,
-    drags_carried_on, Frame,
+    drags_carried_on, press, Frame,
 };
 use super::*;
 use crate::image_detail::{BenchMenu, ImageDetail};
@@ -446,8 +446,9 @@ fn a_release_moves_only_the_vertex_that_was_pressed() {
     assert_eq!(layer.drag_step(&press, &at), None);
 }
 
-/// The selected vertex's mark is drawn 1.6 times as large as the others, and
-/// its ticks start at its ring.
+/// The selected vertex's mark is drawn 1.6 times as large as the others, its
+/// tick is as long outside the ring as theirs, and its arrow's tip stays 26
+/// points from it, where a press takes it.
 #[test]
 fn the_selected_vertexs_mark_is_larger() {
     let (mut state, id) = state_with_the_sill();
@@ -469,12 +470,82 @@ fn the_selected_vertexs_mark_is_larger() {
     assert_eq!(radius([100.0, 100.0]), Some(5.0));
     assert_eq!(radius([200.0, 100.0]), Some(8.0));
     let (layer, _) = built(&state, false);
-    let second = at.to_panel([200.0, 100.0]);
+    let [first, second] = [[100.0, 100.0], [200.0, 100.0]].map(|p| at.to_panel(p));
     let drawn = painted(&layer, &at, true);
-    assert!(drawn.has_line(
-        second + egui::vec2(8.0, 0.0),
-        second + egui::vec2(15.0, 0.0)
-    ));
+    let ticks = [
+        (first + egui::vec2(0.0, 5.0), first + egui::vec2(0.0, 15.0)),
+        (
+            second + egui::vec2(8.0, 0.0),
+            second + egui::vec2(18.0, 0.0),
+        ),
+    ];
+    for (ring, end) in ticks {
+        assert!(drawn.has_line(ring, end), "{ring:?}: {:?}", drawn.lines);
+    }
+    let tip = second + egui::vec2(0.0, 26.0);
+    assert!(drawn.heads.iter().any(|head| head[0].distance(tip) < 1e-2));
+    assert_eq!(index_of(layer.tip_target(&at, tip)), Some((1, true)));
+}
+
+/// While a mark or a tip is held no text is painted beside the pointer, moved
+/// or not, neither the edge's nor the panel's tooltip over a feature; and it
+/// is back once the button comes up.
+#[test]
+fn no_hover_text_covers_the_photograph_while_a_handle_is_held() {
+    let (state, _) = state_with_the_sill();
+    let photograph = pyramid();
+    let mark = placement(&state, &ImageDetail::new()).to_panel([100.0, 100.0]);
+    let feature = placement(&state, &ImageDetail::new()).to_panel(on_feature().map(f64::from));
+    for from in [mark, mark + egui::vec2(26.0, 0.0)] {
+        let (mut detail, ctx) = settled(&state, &photograph);
+        // The panel's own texts, the intrinsics grid's among them.
+        let idle = frame(&mut detail, &ctx, &state, &photograph, Vec::new()).texts;
+        let mut texts = |event| frame(&mut detail, &ctx, &state, &photograph, vec![event]).texts;
+        let moved = egui::Event::PointerMoved;
+        texts(moved(from));
+        let hovered = texts(moved(from));
+        assert!(
+            hovered.iter().any(|t| t.contains("edge #0")),
+            "test setup: {hovered:?}"
+        );
+        for event in [press(from, true), moved(feature), moved(feature)] {
+            assert_eq!(texts(event), idle);
+        }
+        let released = texts(press(feature, false));
+        assert!(
+            released.iter().any(|t| t.starts_with("Point3D #")),
+            "{released:?}"
+        );
+    }
+}
+
+/// With the photograph's menu open, neither the mark's hover text nor the
+/// tooltip of a feature under the pointer is painted behind it.
+#[test]
+fn no_hover_text_is_painted_behind_the_open_menu() {
+    let (state, _) = state_with_the_sill();
+    let photograph = pyramid();
+    let at = placement(&state, &ImageDetail::new());
+    let shown = |texts: &[String]| {
+        texts
+            .iter()
+            .any(|t| t.contains("edge #0") || t.starts_with("Point3D #"))
+    };
+    for pixel in [[100.0, 100.0], on_feature().map(f64::from)] {
+        let (mut detail, ctx) = settled(&state, &photograph);
+        let pos = at.to_panel(pixel);
+        let moved = || vec![egui::Event::PointerMoved(pos)];
+        frame(&mut detail, &ctx, &state, &photograph, moved());
+        let hovered = frame(&mut detail, &ctx, &state, &photograph, moved());
+        assert!(shown(&hovered.texts), "test setup: {:?}", hovered.texts);
+        open_menu(&mut detail, &ctx, &state, &photograph, pos);
+        for to in [pos, pos - egui::vec2(3.0, 3.0)] {
+            let to = vec![egui::Event::PointerMoved(to)];
+            let texts = frame(&mut detail, &ctx, &state, &photograph, to).texts;
+            assert!(texts.iter().any(|t| t == "Create Track Here"), "{texts:?}");
+            assert!(!shown(&texts), "{texts:?}");
+        }
+    }
 }
 
 /// Right-click at `pos`, then a frame for the menu to be laid out in.

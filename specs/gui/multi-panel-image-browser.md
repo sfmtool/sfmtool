@@ -763,7 +763,10 @@ rendered interactively via egui rather than baked into an output image.
 > is over the panel (beside the panel's existing `Z`). It also contributes text
 > to **this panel's one hover tooltip**, appended below a painted rule to
 > whatever the feature layer produced; with the layer off that tooltip is
-> unchanged. See [camera-intrinsics.md](camera-intrinsics.md) § "Image
+> unchanged. It is not painted while a press on a measurement's or an edge's
+> mark or an arrow's tip is held, nor while the panel's context menu is open
+> ([annotation-view.md](annotation-view.md) § "Drawing measurements"). See
+> [camera-intrinsics.md](camera-intrinsics.md) § "Image
 > Detail: the Intrinsics overlay layer"._
 
 #### The bench layer
@@ -1198,16 +1201,18 @@ requires reading affine shapes to check, but since features are sorted, only
 mode selector:
 
 ```
-[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  [☑ Surface on left]  [☐ Surface on right]  [Sides to All Vertices]  [☐ Intrinsics] [⚙]
+[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  |  [☑ Surface on left]  [☐ Surface on right]  [Sides to All Vertices]  [☐ Intrinsics] [⚙]
 ```
 
 The row wraps: in a panel narrower than it, the controls go on as many rows as
 they need, so every control is drawn and reachable at any panel width that
-fits the widest group below. A control moves to the next row whole, and a
-group of controls moves together: a dropdown with the label that names it
-(`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values, and the
-*Intrinsics* checkbox with its gear. egui decides whether to wrap from the size
-an item asks for before it is drawn, so each group asks for the width it
+fits the widest group kept together below. A control moves to the next row
+whole, and a group of controls moves together: a dropdown with the label that names it
+(`Overlay:`, `Max:`), the *Min/max size* checkbox with its two values, the
+three side controls, and the *Intrinsics* checkbox with its gear. The side
+controls are the widest group, so in a panel narrower than they are together
+they wrap one by one rather than be cut off (`toolbar_group_within`). egui
+decides whether to wrap from the size an item asks for before it is drawn, so each group asks for the width it
 measured on the previous pass and discards the pass when that width changes
 (`toolbar_group` in [`dock.rs`](../../crates/sfm-explorer/src/dock.rs)). The
 image area starts below the last row.

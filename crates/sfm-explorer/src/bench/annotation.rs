@@ -778,25 +778,6 @@ impl AppState {
             })
     }
 
-    /// Why giving vertex `vertex` of the edge item `label` on `id`'s bench the
-    /// flags `sides` is refused by core, or `None`: what greys the side
-    /// toggle whose click would leave the vertex with neither flag, in the
-    /// step's own sentence.
-    pub(crate) fn vertex_sides_refusal(
-        &self,
-        id: ReconId,
-        label: &str,
-        vertex: usize,
-        sides: EdgeSides,
-    ) -> Option<String> {
-        if sides.any() {
-            return None;
-        }
-        bench::set_edge_vertex_sides(self.bench_annotation(id, label)?, vertex, sides)
-            .err()
-            .map(|e| sides_refused(label, vertex, &e))
-    }
-
     /// Why committing the annotation `label` on `id`'s bench is refused, or
     /// `None`: the node busy or a camera model proposal open on it, a
     /// view-only bench, and then core's refusal of the item it would commit

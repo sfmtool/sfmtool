@@ -1559,6 +1559,11 @@ one drawn before it and its frame number, and `measurement_marks::follow`
 abandons a press while the previous photograph is kept. A second pass of a
 frame, a resize of the panel, or the photograph read again at another resolution
 leaves the press held. A press that moves less than 3 points is a click.
+While a press on a mark or an arrow's tip is held, a measurement's or an edge's,
+Image Detail paints no text beside the pointer, neither the mark's hover text
+nor the panel's hover tooltip, so that nothing covers the photograph where the
+handle is dragged to; and it paints none while its context menu is open
+(`ImageDetail::hides_hover_text`).
 The item's marks are not handles where a step on it would be refused, on a
 view-only bench or while a background task holds the node
 (`AppState::bench_edit_refusal`), and a drag there asks for nothing. The
@@ -1616,9 +1621,10 @@ the edge in the direction of increasing vertex index: with the tangent
 `(tx, ty)` in image pixels, `y` down, the right is `(-ty, tx)`, so a tangent to
 the right in the image has its right below it
 ([formats/sfmr-file-format.md](../formats/sfmr-file-format.md) § 12
-"Annotations"). The arrow is 26 points from the vertex to its tip and a tick
-ends 15 points from it, at any zoom; neither length states a value. The
-checkbox **Edge vertex annotations**, on by default and beside *Show all edges*,
+"Annotations"). The arrow is 26 points from the vertex to its tip, and a tick
+is 10 points long from the ring of the vertex's mark, at any zoom, so the
+selected vertex's larger mark hides none of its tick; neither length states a
+value. The checkbox **Edge vertex annotations**, on by default and beside *Show all edges*,
 shows or hides the arrows and the ticks of the stored edges, and leaves the marks
 and the lines. The focused item's arrows and ticks are drawn whatever it says,
 since its arrows are handles.
@@ -1683,7 +1689,8 @@ other's mark and its line before the other's line. Another edge's mark under
 the item's line is taken before the line, as one measurement's mark is before
 another's line. The pointer takes the open hand over a handle, the closed hand
 while one is dragged, and the pointing hand over the rest, and the hover text
-is that of the one a press would take. A right-click is not theirs, as it is
+is that of the one a press would take, with none while a press on a mark or a
+tip is held (§ "Drawing measurements"). A right-click is not theirs, as it is
 not a measurement's: it opens the photograph's menu at that pixel and selects
 nothing (G3).
 
@@ -1717,8 +1724,11 @@ absent otherwise, a selected stored edge included. The code is
 - **Surface on left** and **Surface on right**: checkboxes that show the
   selected vertex's two flags, a click setting or clearing one and keeping the
   other. A vertex has at least one flag set, so where one alone is set its
-  checkbox is greyed, with the sentence the step refuses with; to state the
-  other side alone, a person ticks that one first.
+  checkbox is greyed, and its hover text says so in words of its own: *A vertex
+  needs a surface on at least one side, and vertex 3 has one on the right alone.
+  To clear it, tick Surface on left first.* The step's own refusal is about the
+  vertex the click would leave, with neither flag set, and stays the step's and
+  the MCP tool's.
 - **Sides to All Vertices**: a button that gives every vertex of the edge, in
   every image, the selected vertex's two flags, one step.
 
@@ -1915,12 +1925,15 @@ at-infinity case is covered by the Rust tests.
   photograph read again; a mark taken before a tip, a
   tip before a line, and the tip reached by zooming in; coincident vertices with
   and without a selected one; a view-only bench; a vertex or an image that
-  changed during the drag; the selected vertex's larger mark; and *Remove Vertex*
-  in the menu, where it is and is not, its click, and its refusal.
+  changed during the drag; the selected vertex's larger mark and its tick's
+  length; no text beside the pointer while a mark or a tip is held or the menu
+  is open; and *Remove Vertex* in the menu, where it is and is not, its click,
+  and its refusal.
 - **The side controls** (`image_detail/edge_sides/tests.rs`): when they are
   there, their greying and its reasons, and the step each click asks for.
-  `dock/tests.rs` covers the gestures and a click on *Surface on right* reaching
-  the bench.
+  `dock/tests.rs` covers the three kept on one row at several panel widths, and
+  all drawn in a panel narrower than they are, the gestures and a click on
+  *Surface on right* reaching the bench.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, never over the Scene tree, and frames the finite endpoints
   without turning, both inside the middle half; one finite endpoint keeps the
@@ -2188,7 +2201,8 @@ at-infinity case is covered by the Rust tests.
   while it is held doing the same, and a frame with no image selected, with
   another reconstruction's image loading or without the panel, and the image
   deleted or sorted to another index; the drag carried on through a second pass,
-  a resize and a photograph read again; a measurement with
+  a resize and a photograph read again; no text beside the pointer while a
+  handle is held; a measurement with
   mismatched columns and a pixel that is not a number drawn without a panic,
   that pixel with no mark and no line;
   no handle on a view-only bench; the indicator pointing to the endpoints

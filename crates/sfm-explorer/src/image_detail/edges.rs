@@ -46,8 +46,9 @@ const HEAD_LENGTH: f32 = 9.0;
 /// Half the width of the arrow's head, in panel points.
 const HEAD_HALF_WIDTH: f32 = 4.5;
 
-/// Length of a flagged side's tick from its vertex, in panel points.
-const TICK_LENGTH: f32 = 15.0;
+/// Length of a flagged side's tick from the ring of its vertex's mark, in
+/// panel points, so that a larger mark hides none of it.
+const TICK_LENGTH: f32 = 10.0;
 
 /// One edge the panel draws.
 #[derive(Debug, Clone, PartialEq)]
@@ -516,7 +517,8 @@ struct VertexShapes {
 
 impl VertexShapes {
     /// The arrow and ticks of `vertex`, whose mark has its centre at `pos` and
-    /// the radius `radius`, or `None` where its tangent is no direction.
+    /// the radius `radius`: a tick is measured from the ring, and the arrow's
+    /// tip, a handle, from the vertex. `None` where its tangent is no direction.
     ///
     /// With `y` down, a driver heading along `(tx, ty)` has `(-ty, tx)` on the
     /// right and `(ty, -tx)` on the left
@@ -526,7 +528,7 @@ impl VertexShapes {
         let right = Vec2::new(-along.y, along.x);
         let tip = pos + along * TANGENT_LENGTH;
         let back = tip - along * HEAD_LENGTH;
-        let tick = |side: Vec2| [pos + side * radius, pos + side * TICK_LENGTH];
+        let tick = |side: Vec2| [pos + side * radius, pos + side * (radius + TICK_LENGTH)];
         Some(Self {
             shaft: [pos + along * radius, back],
             head: [

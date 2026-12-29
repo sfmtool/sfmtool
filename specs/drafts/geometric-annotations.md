@@ -3945,8 +3945,8 @@ can carry the edges.
      Image Detail {on|off}` and `Edge vertex annotations in Image Detail
      {on|off}`, in the form *Show all measurements* has there.
    - *The sizes.* The arrow's tip is 26 screen points from the vertex and a tick
-     ends 15 points from it, at any zoom. The marks and lines have the
-     measurements' sizes, widths, halo and colours.
+     is 10 long from the ring of the vertex's mark, at any zoom. The marks and
+     lines have the measurements' sizes, widths, halo and colours.
    - *The order.* The edges are drawn under the measurements, and of the edges
      the selected one is over the others and the focused item over it. For a
      press, the marks of both kinds come before the lines of both, and within
@@ -4028,8 +4028,9 @@ can carry the edges.
      another focused item. It follows its vertex through every step and through
      one undo or redo, and a jump over several versions clears it unless the
      edge has the same vertices.
-   - *The one flag that is set.* Its toggle is greyed with core's sentence,
-     rather than taking a click that is refused.
+   - *The one flag that is set.* Its toggle is greyed, rather than taking a
+     click that is refused, with a hover text of its own that says to tick the
+     other side first.
    - *The whole edge's flags.* A button beside the toggles, *Sides to All
      Vertices*, rather than a menu entry.
    - *The removal's entry.* *Remove Vertex N*, with the vertex's index, in a group

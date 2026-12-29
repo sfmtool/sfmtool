@@ -42,8 +42,6 @@ pub(crate) struct EdgeSidesControls {
     /// Why all three are greyed: a step on the item refused, or no vertex
     /// selected.
     refusal: Option<String>,
-    /// Why the only flag set cannot be cleared, where one alone is.
-    only_side: Option<String>,
 }
 
 impl EdgeSidesControls {
@@ -55,23 +53,16 @@ impl EdgeSidesControls {
             let held = state.bench_annotation(id, &item)?.as_edge()?;
             Some((index, held.vertices.get(index)?.sides))
         });
-        let neither = EdgeSides {
-            left: false,
-            right: false,
-        };
         Some(Self {
             refusal: state
                 .bench_edit_refusal(id, ViewOnlyStep::AnnotationEdit)
                 .or_else(|| vertex.is_none().then(|| NO_VERTEX_SELECTED.to_string())),
-            only_side: vertex
-                .filter(|(_, sides)| sides.left != sides.right)
-                .and_then(|(index, _)| state.vertex_sides_refusal(id, &item, index, neither)),
             item,
             vertex,
         })
     }
 
-    /// Draw the controls in the toolbar's wrapping row and return the step a
+    /// Draw the controls in the toolbar's row and return the step a
     /// click on one asks for.
     pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<AnnotationStep> {
         let mut step = None;
@@ -79,16 +70,27 @@ impl EdgeSidesControls {
         let name = self
             .vertex
             .map_or_else(String::new, |(index, _)| format!("vertex {index}"));
-        for (label, side, left) in [
-            (SURFACE_ON_LEFT_LABEL, "left", true),
-            (SURFACE_ON_RIGHT_LABEL, "right", false),
+        let one_alone = sides.is_some_and(|s| s.left != s.right);
+        for (label, other, side, left) in [
+            (SURFACE_ON_LEFT_LABEL, SURFACE_ON_RIGHT_LABEL, "left", true),
+            (
+                SURFACE_ON_RIGHT_LABEL,
+                SURFACE_ON_LEFT_LABEL,
+                "right",
+                false,
+            ),
         ] {
             let mut on = sides.is_some_and(|s| if left { s.left } else { s.right });
             // The flag set alone cannot be cleared: the other is ticked first.
-            let refusal = self
-                .refusal
-                .as_deref()
-                .or(self.only_side.as_deref().filter(|_| on));
+            // The step's refusal is about the vertex the click would leave,
+            // and would read as false beside a ticked box.
+            let only = (on && one_alone).then(|| {
+                format!(
+                    "A vertex needs a surface on at least one side, and {name} has one on the \
+                     {side} alone. To clear it, tick {other} first."
+                )
+            });
+            let refusal = self.refusal.as_deref().or(only.as_deref());
             let toggle = ui
                 .add_enabled(refusal.is_none(), egui::Checkbox::new(&mut on, label))
                 .on_disabled_hover_text(refusal.unwrap_or_default())

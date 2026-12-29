@@ -285,9 +285,27 @@ impl ImageDetail {
         }
     }
 
+    /// Whether the panel paints no text beside the pointer: while a press on a
+    /// mark or an arrow's tip is held, where it would cover the photograph
+    /// about the place a handle is dragged to, and while the panel's context
+    /// menu is open, which it would stick out behind.
+    pub(super) fn hides_hover_text(&self, interact: &egui::Response) -> bool {
+        let on_a_mark = self.measurement_press.as_ref().is_some_and(|press| {
+            matches!(
+                press.target,
+                Target::Mark(..)
+                    | Target::Edge {
+                        vertex: Some(_),
+                        ..
+                    }
+            )
+        });
+        on_a_mark || crate::context_menu::is_open(interact)
+    }
+
     /// Draw the edges and then the measurements over the photograph, a held
     /// handle at the pixel it would set, and the hovered one's text beside
-    /// the pointer. `vertex_annotations` draws the stored edges' arrows and
+    /// the pointer, unless [`ImageDetail::hides_hover_text`]. `vertex_annotations` draws the stored edges' arrows and
     /// ticks; the focused edge item's are drawn whatever it says.
     pub(super) fn draw_measurements(
         &self,
@@ -321,6 +339,9 @@ impl ImageDetail {
             self.measurements.layer(),
             ui.visuals().warn_fg_color,
         );
+        if self.hides_hover_text(interact) {
+            return;
+        }
         let Some(pos) = interact.hover_pos() else {
             return;
         };

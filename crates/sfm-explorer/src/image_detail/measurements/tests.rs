@@ -171,7 +171,7 @@ fn at_pixel(
     at.image_rect.min + egui::vec2(x as f32, y as f32) * at.scale
 }
 
-fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
+pub(in crate::image_detail) fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -862,6 +862,28 @@ fn state_with_a_handle() -> (AppState, egui::Pos2) {
 fn a_frame_without_the_photograph_abandons_a_handle_drag() {
     let (_, a) = state_with_a_handle();
     assert_a_gap_abandons_a_press(|| state_with_a_handle().0, a, egui::vec2(42.0, 21.0));
+}
+
+/// No text is painted beside the pointer while a handle is held, and it is
+/// back once the button comes up.
+#[test]
+fn no_hover_text_is_painted_while_a_handle_is_held() {
+    let (state, a) = state_with_a_handle();
+    let photograph = pyramid();
+    let (mut detail, ctx) = settled(&state, &photograph);
+    // The panel's own texts, the intrinsics grid's among them.
+    let idle = frame(&mut detail, &ctx, &state, &photograph, Vec::new()).texts;
+    let mut texts = |event| frame(&mut detail, &ctx, &state, &photograph, vec![event]).texts;
+    let (moved, to) = (egui::Event::PointerMoved, a + egui::vec2(42.0, 21.0));
+    texts(moved(a));
+    let hovered = texts(moved(a));
+    assert_ne!(hovered, idle, "test setup");
+    for event in [press(a, true), moved(to), moved(to)] {
+        assert_eq!(texts(event), idle);
+    }
+    texts(press(to, false));
+    texts(moved(a));
+    assert_eq!(texts(moved(a)), hovered);
 }
 
 /// A second pass of a frame, a resize of the panel and the photograph read

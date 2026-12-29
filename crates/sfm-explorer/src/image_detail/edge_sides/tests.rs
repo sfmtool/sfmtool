@@ -108,7 +108,9 @@ fn row(left: (bool, bool), right: (bool, bool), all_greyed: bool) -> Vec<(String
 /// They are there only with an edge item focused, greyed with the reason
 /// until a vertex is selected, and then show its flags: a click sets or clears
 /// one and keeps the other, and the button gives the edge the pair, each made
-/// as one version. The only flag set is greyed in the step's own sentence.
+/// as one version. The only flag set is greyed with a text that is true of the
+/// vertex as it stands, not the step's sentence about the one a click would
+/// leave.
 #[test]
 fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     let (mut state, id) = editable_edged_state();
@@ -148,9 +150,11 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     assert_eq!(drawn(&controls), row((false, false), (true, true), false));
     let (step, texts) = click(&controls, SURFACE_ON_RIGHT_LABEL);
     assert_eq!(step, None);
+    let why = "A vertex needs a surface on at least one side, and vertex 2 has one on the right \
+               alone. To clear it, tick Surface on left first.";
+    assert!(texts.iter().any(|t| t == why), "{texts:?}");
     let why = "Cannot set the sides of vertex 2 of edge #0: vertex 2 has neither side flag set: a \
                vertex states a surface to the left of the edge, to the right, or both.";
-    assert!(texts.iter().any(|t| t == why), "{texts:?}");
     let neither = AnnotationStep::SetVertexSides {
         vertex: 2,
         sides: EdgeSides {
@@ -161,7 +165,7 @@ fn the_side_controls_show_and_set_the_selected_vertexs_flags() {
     assert_eq!(
         state.step_bench_annotation(id, "edge #0", &neither),
         Err(why.to_string()),
-        "the step refuses in other words"
+        "the step's sentence changed"
     );
 
     // The left set beside it, the right can be cleared.

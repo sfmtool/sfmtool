@@ -1931,7 +1931,7 @@ impl TabContext<'_> {
 /// as many rows as they need, so every one of them is drawn.
 ///
 /// `edge_sides` are the side controls of the edge item focused on the node
-/// shown, drawn after *Edge vertex annotations*; the step a click on one asks
+/// shown, drawn after *Edge vertex annotations* as a group of their own; the step a click on one asks
 /// for comes back, for the caller to make.
 pub(crate) fn show_overlay_toolbar(
     ui: &mut egui::Ui,
@@ -1993,6 +1993,7 @@ fn show_overlay_toolbar_row(
 ) -> Option<crate::bench::annotation::AnnotationStep> {
     let mut step = None;
     ui.horizontal_wrapped(|ui| {
+        let row_width = ui.available_width();
         // A wrapping layout would otherwise break a checkbox's text across two
         // rows; a control moves to the next row whole instead.
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -2099,7 +2100,8 @@ fn show_overlay_toolbar_row(
              either way.",
         );
         if let Some(edge_sides) = edge_sides {
-            step = edge_sides.show(ui);
+            ui.separator();
+            step = toolbar_group_within(ui, "edge_sides", row_width, |ui| edge_sides.show(ui));
         }
 
         // The layer's own report, built here so that the popup's footer and the
@@ -2135,7 +2137,7 @@ fn toolbar_group<R>(
     name: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let id = ui.scope_id().with(("toolbar_group", name));
+    let id = toolbar_group_id(ui, name);
     let known = ui.data(|data| data.get_temp::<f32>(id));
     let desired = egui::vec2(known.unwrap_or(0.0), ui.spacing().interact_size.y);
     let group = ui.allocate_ui_with_layout(
@@ -2150,6 +2152,29 @@ fn toolbar_group<R>(
             .request_discard("an Image Detail toolbar group changed width");
     }
     group.inner
+}
+
+/// [`toolbar_group`] where the group is no wider than `row_width`, and the
+/// controls one by one in the wrapping row where it is, so that a panel
+/// narrower than the group cuts none of them off. The first pass draws the
+/// group, to measure it, and is discarded.
+fn toolbar_group_within<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    row_width: f32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let id = toolbar_group_id(ui, name);
+    let known = ui.data(|data| data.get_temp::<f32>(id));
+    if known.is_some_and(|width| width > row_width) {
+        return add_contents(ui);
+    }
+    toolbar_group(ui, name, add_contents)
+}
+
+/// Where egui's memory keeps the width of the toolbar group `name`.
+fn toolbar_group_id(ui: &egui::Ui, name: &str) -> egui::Id {
+    ui.scope_id().with(("toolbar_group", name))
 }
 
 /// Return the image indices in the selected point's track, or empty if none.

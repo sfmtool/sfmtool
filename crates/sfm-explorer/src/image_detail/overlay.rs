@@ -820,13 +820,15 @@ impl ImageDetail {
                         format!("Point3D #{point_idx}")
                     }
                 });
-                draw_tooltip(
-                    painter,
-                    pointer_pos,
-                    panel_rect,
-                    feature_text.as_deref(),
-                    intrinsics_readout,
-                );
+                if !self.hides_hover_text(interact_response) {
+                    draw_tooltip(
+                        painter,
+                        pointer_pos,
+                        panel_rect,
+                        feature_text.as_deref(),
+                        intrinsics_readout,
+                    );
+                }
             }
         }
     }
