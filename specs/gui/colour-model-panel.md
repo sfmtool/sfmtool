@@ -306,7 +306,7 @@ What the section shows under its heading:
 | State | Shown |
 |---|---|
 | Nothing computed for the reconstruction | `Not computed` |
-| A run for this version under way | `Computing · 64% · points 336/1243`, or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
+| A run for this version under way | `Computing · 6% · images 10/85` while it reads the photographs, then `Computing · 64% · points 336/1243`; or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
 | Computed for this version | the counts, the histograms and the ticks |
 | Computed for another version | `Computed for v4; the reconstruction is at v5` |
 | Residuals cannot be computed: the reconstruction stores no keypoints | the reason, with the button greyed |
