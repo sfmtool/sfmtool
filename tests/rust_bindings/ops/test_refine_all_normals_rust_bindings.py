@@ -229,9 +229,9 @@ def test_a_list_of_points_refines_those_and_leaves_the_rest(sample, images, refi
     assert none["not_asked"] == sample.point_count
 
 
-def test_a_run_that_writes_nothing_leaves_its_input_and_its_indexes(sample, images):
-    """On an input with pending edits: every index the caller held, and every
-    entry of ``values["points"]``, names the point it named before the run. The
+def test_a_run_that_writes_nothing_merges_the_pending_edits(sample, images):
+    """The map leads each index the caller held to the same point in the merged
+    reconstruction, and ``values["points"]`` goes by the indexes there. The
     points asked for are at infinity, which the run skips, one of them behind a
     pending replacement."""
     far = np.flatnonzero(np.asarray(sample.point_is_at_infinity)).tolist()
@@ -246,16 +246,24 @@ def test_a_run_that_writes_nothing_leaves_its_input_and_its_indexes(sample, imag
         {"normal": {"op": "grown_plane_normal"}, "point_indexes": asked},
         images=images,
     )
-    assert done.changed is False
+    assert done.changed is True
     assert done.outcome == "0 of 0 finite points turned, 2 points at infinity skipped"
     out = done.reconstruction
-    assert out.is_deleted(0) and out.is_deleted(3)
-    assert out.live_indexes().tolist() == live
-    assert [done.map.forward(i) for i in live] == live
+    every = list(range(len(live)))
+    assert out.base_point_count == len(live)
+    assert out.live_indexes().tolist() == every
+    led = [done.map.forward(i) for i in live]
+    assert sorted(led) == every and led != live
+    for old, new in zip(live, led, strict=True):
+        np.testing.assert_array_equal(
+            out.point(new)["position"], edited.point(old)["position"]
+        )
+    assert done.map.forward(0) is None and done.map.forward(3) is None
     points = done.values["points"]
-    assert [p["index"] for p in points] == live
-    assert [p["index"] for p in points if _word(p) == "at_infinity"] == asked
-    assert {_word(p) for p in points if p["index"] not in asked} == {"not_asked"}
+    assert [p["index"] for p in points] == every
+    skipped = [p["index"] for p in points if _word(p) == "at_infinity"]
+    assert skipped == sorted(done.map.forward(i) for i in asked)
+    assert {_word(p) for p in points if p["index"] not in skipped} == {"not_asked"}
 
 
 def test_a_run_that_only_discards_a_surface_changes_the_reconstruction(sample, images):

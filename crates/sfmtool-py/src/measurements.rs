@@ -12,11 +12,11 @@
 use numpy::IntoPyArray;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 
 use sfmtool_sfmr_format::{DistanceMeasurementsData, MeasurementsData};
 
-use crate::helpers::{dtype_name, get_item, get_optional_item};
+use crate::helpers::{dtype_name, extract_labels, get_item, get_optional_item, type_name};
 
 /// The keys of the kinds of measurement, as the `.sfmr` file names their
 /// subdirectories of `measurements/`.
@@ -31,15 +31,6 @@ pub(crate) const DISTANCE_COLUMN_KEYS: [&str; 5] = [
     "endpoints_xy",
     "labels",
 ];
-
-/// The qualified name of `value`'s type, for an error message.
-fn type_name(value: &Bound<'_, PyAny>) -> String {
-    value
-        .get_type()
-        .qualname()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|_| "unknown".to_string())
-}
 
 /// Extract one required numpy array from a distance measurements dict, copied
 /// into standard (C) layout so Fortran-ordered and strided inputs work
@@ -119,23 +110,7 @@ fn distance_measurements_from_py(value: &Bound<'_, PyAny>) -> PyResult<DistanceM
         extract_array::<u32, ndarray::Ix2>(d, "image_indexes", "a 2D uint32 array")?;
     let endpoints_xy = extract_array::<f32, ndarray::Ix3>(d, "endpoints_xy", "a 3D float32 array")?;
 
-    let labels_obj = get_item(d, "labels")?;
-    let labels_list = labels_obj.cast::<PyList>().map_err(|_| {
-        PyTypeError::new_err(format!(
-            "measurements['distance']['labels'] must be a list of str, got {}",
-            type_name(&labels_obj)
-        ))
-    })?;
-    let mut labels = Vec::with_capacity(labels_list.len());
-    for (i, item) in labels_list.iter().enumerate() {
-        let s: String = item.extract().map_err(|_| {
-            PyTypeError::new_err(format!(
-                "measurements['distance']['labels'][{i}] must be str, got {}",
-                type_name(&item)
-            ))
-        })?;
-        labels.push(s);
-    }
+    let labels = extract_labels(d, "measurements['distance']")?;
 
     for key in d.keys() {
         let valid = key
@@ -164,12 +139,13 @@ fn distance_measurements_from_py(value: &Bound<'_, PyAny>) -> PyResult<DistanceM
 ///
 /// Raises `TypeError` for a non-dict value or kind, a wrong array dtype/rank,
 /// or non-list / non-str `labels`; `KeyError` for a missing required column;
-/// and `ValueError` for an unknown kind or column key, or for a dict naming no
-/// kind (`None` is the form for no measurements). Value and shape constraints
+/// and `ValueError` for an unknown kind or column key, for a dict naming no
+/// kind (`None` is the form for no measurements), or for a label that is not
+/// Unicode text ([`extract_labels`]). Value and shape constraints
 /// (`N >= 1`, consistent column lengths, positive finite distances or NaN for
 /// none, valid unit codes, in-bounds image indexes and endpoint coordinates or
-/// an absent endpoint's `0xFFFFFFFF` and NaN coordinates, labels that are not
-/// empty) are enforced by `sfmtool_sfmr_format::validate_measurements`, so the
+/// an absent endpoint's `0xFFFFFFFF` and NaN coordinates, the rule for a
+/// label) are enforced by `sfmtool_sfmr_format::validate_measurements`, so the
 /// arrays carry the file's sentinels as they are.
 pub(crate) fn measurements_from_py(value: &Bound<'_, PyAny>) -> PyResult<MeasurementsData> {
     if value.is_none() {

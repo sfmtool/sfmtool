@@ -704,9 +704,9 @@ impl History {
     /// unchanged.
     ///
     /// An unchanged run's version shares the document half of the version
-    /// before it, as a bench step's does, so its pending edits stay pending
-    /// and a clean node stays clean. Every finished run makes a version, so
-    /// that one Undo takes back one run.
+    /// before it, as a bench step's does, so a clean node stays clean. An op
+    /// leaves only an input with no pending edits unchanged. Every finished run
+    /// makes a version, so that one Undo takes back one run.
     pub(crate) fn push_op_run(
         &mut self,
         next: Option<(EditedReconstruction, PointMap)>,

@@ -61,6 +61,7 @@ use crate::progress::Progress;
 use crate::reconstruction::data::Point3D;
 use crate::reconstruction::edited::{EditedReconstruction, PointMap, PointRecord};
 use crate::reconstruction::SfmrReconstruction;
+use crate::StoredLabelError;
 
 use scene::{
     edited as edited_fixture, fixture_of, fixture_with_columns, with_columns, Scene, IMG_H, IMG_W,
@@ -8996,4 +8997,40 @@ fn an_upgrade_measures_the_noise_in_a_share_of_its_progress_of_its_own() {
     for (phase, fraction) in &entered[3..] {
         assert!(*fraction <= 0.1 + 1e-6, "{phase} entered at {fraction}");
     }
+}
+
+/// Labels the file does not store, each with the error and the sentence that
+/// every step and commit of a measurement or an annotation refuses it with.
+fn refused_labels() -> Vec<(String, StoredLabelError, String)> {
+    let control = |character, index| StoredLabelError::ControlCharacter { character, index };
+    let holds = |code: &str| {
+        format!(
+            "a label must not hold a control character, and this one holds {code} at index 1, \
+             counting characters from 0"
+        )
+    };
+    let blank = "a label must not be empty or only white space".to_string();
+    vec![
+        (String::new(), StoredLabelError::Blank, blank.clone()),
+        (" \t\n".into(), StoredLabelError::Blank, blank),
+        (
+            "é".repeat(513),
+            StoredLabelError::TooLong { characters: 513 },
+            "a label has at most 512 characters, and this one has 513".into(),
+        ),
+        ("é\0a".into(), control('\0', 1), holds("U+0000")),
+        ("é\na".into(), control('\n', 1), holds("U+000A")),
+        ("é\ta".into(), control('\t', 1), holds("U+0009")),
+        ("é\u{85}a".into(), control('\u{85}', 1), holds("U+0085")),
+        (
+            "é\u{2028}a".into(),
+            StoredLabelError::LineBreak {
+                character: '\u{2028}',
+                index: 1,
+            },
+            "a label is one line of text, and this one holds the line break U+2028 at index 1, \
+             counting characters from 0"
+                .into(),
+        ),
+    ]
 }

@@ -14,11 +14,11 @@ use sfmtool_progress::Progress;
 use crate::context::{OpContext, PhotographScope};
 use crate::error::OpError;
 use crate::normal::{noun, TrackNormalFamily};
-use crate::op::{Op, OpMeta};
+use crate::op::{CostClass, Op, OpMeta};
 use crate::output::Replaced;
 use crate::photographs::{note_region_reads, read_views};
 use crate::port::Inputs;
-use crate::reconstruction::{of_the_input, ReconstructionInput};
+use crate::reconstruction::ReconstructionInput;
 use crate::text::{OpText, VersionLabel};
 
 mod outcome;
@@ -48,12 +48,11 @@ pub struct RefineAllNormalsOptions {
 /// [`points`](RefineNormalsReport::points) go by the indexes of the output.
 /// They are the same for an input with no pending edits.
 ///
-/// A run that wrote no point leaves the input unchanged
-/// ([`Replaced::Unchanged`]), and its report goes by the indexes of
-/// the input as it was given. A point is written where its normal turned away
-/// from the stored one, and also where the step discarded the measured patch
-/// surface the point held, so a run that turned no normal and discarded a
-/// surface writes a next version.
+/// A run that wrote no point gives the input with its pending edits merged, or
+/// leaves it unchanged ([`Replaced::Unchanged`]) where it has none. A point is
+/// written where its normal turned away from the stored one, and also where the
+/// step discarded the measured patch surface the point held, so a run that
+/// turned no normal and discarded a surface changed the reconstruction.
 ///
 /// The run loads the photographs of the images that some point of the input
 /// observes, from the cache of its context and before the first point's step, so
@@ -73,11 +72,17 @@ impl Op for RefineAllNormals {
     fn meta() -> OpMeta {
         OpMeta {
             title: "Refine All Normals",
+            task_name: "Refine all normals",
             doc: "Run a normal step on each finite point and commit the turned patch. A \
                   run that turns no normal and discards no measured patch surface \
                   leaves the reconstruction unchanged. \
                   `point_indexes` number the points of the reconstruction the run is given.",
             good_for: "",
+            // The read of the photographs polls the flag between them, and
+            // `refine_normals_by` in front of each stage and of each point's
+            // step and inside the step.
+            cancellable: true,
+            cost: CostClass::Slow,
         }
     }
 
@@ -127,14 +132,13 @@ impl Op for RefineAllNormals {
             &p_refine,
         );
         note_region_reads(&pool, &p_refine);
-        let (next, mut report) = refined?;
-        // A run that wrote no point has no version to make: a normal that a
-        // step turned back to what the point stores counts as none.
+        let (next, report) = refined?;
+        // A normal that a step turned back to what the point stores counts as
+        // no point written.
         let output = if report.changed() {
             Replaced::next(next, map)
         } else {
-            report.points = of_the_input(report.points, &map);
-            Replaced::Unchanged
+            inputs.nothing_changed(recon, map)
         };
         Ok((output, report))
     }
@@ -148,6 +152,7 @@ impl Op for RefineAllNormals {
                 format!("with the {}", noun(title)),
             ),
             outcome: outcome::outcome(report),
+            sentence: None,
         }
     }
 }

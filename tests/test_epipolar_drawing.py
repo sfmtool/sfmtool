@@ -10,7 +10,6 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
-import pycolmap
 import pytest
 from click.testing import CliRunner
 
@@ -31,11 +30,11 @@ def _epipolar(sfmr: Path, *options: str):
     return CliRunner().invoke(main, ["epipolar", str(sfmr), *options])
 
 
-def _pinhole(focal: float) -> CameraIntrinsics:
-    """A 200 x 200 pinhole camera."""
+def _pinhole(focal: float, size: int = 200) -> CameraIntrinsics:
+    """A pinhole camera of square pictures, with the axis at the middle."""
     parameters = {"focal_length_x": focal, "focal_length_y": focal}
-    parameters |= {"principal_point_x": 100.0, "principal_point_y": 100.0}
-    return CameraIntrinsics("PINHOLE", 200, 200, parameters)
+    parameters |= {"principal_point_x": size / 2, "principal_point_y": size / 2}
+    return CameraIntrinsics("PINHOLE", size, size, parameters)
 
 
 def test_a_default_marker_and_curve_are_on_the_pixel_that_covers_the_point():
@@ -98,34 +97,64 @@ def test_undistorted_marks_at_a_pixel_border_are_on_the_pixel_after_it():
     assert np.flatnonzero(line[:, :, 0].any(axis=1)).tolist() == [11]
 
 
+def _turned(degrees: float) -> np.ndarray:
+    """The rotation by an angle about the vertical axis."""
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
 def test_a_rectified_picture_shows_a_point_where_rectify_points_puts_it():
-    camera = pycolmap.Camera(
-        model="PINHOLE", width=400, height=400, params=[300, 300, 200, 200]
-    )
+    camera = _pinhole(300.0, 400)
     # Image 2 is turned by 40 degrees and in front of image 1 as much as beside
     # it, so rectification turns and scales both pictures.
-    angle = np.radians(40)
-    rotation = np.array(
-        [
-            [np.cos(angle), 0.0, np.sin(angle)],
-            [0.0, 1.0, 0.0],
-            [-np.sin(angle), 0.0, np.cos(angle)],
-        ]
-    )
-    rectification = compute_stereo_rectification(
-        camera, camera, camera, camera, rotation, np.array([-1.0, 0.2, 0.7])
+    views = compute_stereo_rectification(
+        camera, camera, _turned(40), np.array([-1.0, 0.2, 0.7])
     )
     point = np.array([[230.5, 180.5]])
     y, x = np.mgrid[0:400, 0:400] + 0.5
     # Weights that fall off smoothly, whose centroid is the point.
     photograph = 255 * np.exp(-((x - 230.5) ** 2 + (y - 180.5) ** 2) / 50)
-    for rectify_image, rectify_points in (
-        (rectification.rectify_image_1, rectification.rectify_points_1),
-        (rectification.rectify_image_2, rectification.rectify_points_2),
-    ):
-        picture = rectify_image(photograph.astype(np.float32))
+    for view in views:
+        picture = view.rectify_image(photograph.astype(np.float32))
         shown = np.array([(x * picture).sum(), (y * picture).sum()]) / picture.sum()
-        assert np.abs(shown - rectify_points(point)[0]).max() < 0.1
+        assert np.abs(shown - view.rectify_points(point)[0]).max() < 0.1
+
+
+def test_rectified_pictures_hold_both_whole_pictures():
+    """Also of cameras that turn towards each other, whose shared points OpenCV's
+    own projection leaves out of view, and of pictures of two sizes."""
+    parameters = {"focal_length_x": 200.0, "focal_length_y": 220.0}
+    parameters |= {"principal_point_x": 150.0, "principal_point_y": 70.0}
+    pinholes = _pinhole(150.0), CameraIntrinsics("PINHOLE", 300, 150, parameters)
+    views = compute_stereo_rectification(
+        *pinholes, _turned(50), np.array([-1.0, 0.1, 0.5])
+    )
+    corners = []
+    for view, pinhole in zip(views, pinholes):
+        w, h = pinhole.width, pinhole.height
+        assert (view.width, view.height) == (300, 200)
+        corners.append(view.rectify_points(np.array([[0, 0], [w, 0], [w, h], [0, h]])))
+    low, high = np.min(corners, axis=(0, 1)), np.max(corners, axis=(0, 1))
+    assert (low > -1e-6).all()
+    assert (high < np.array([300, 200]) + 1e-6).all()
+    # They fill the width or the height.
+    assert np.isclose((high - low) / [300, 200], 1.0).any()
+
+
+@pytest.mark.parametrize(
+    "degrees, translation",
+    [
+        (0, [0.0, 0.0, -1.0]),  # straight ahead
+        (0, [0.3, 0.0, -1.0]),  # ahead, with the epipole inside the pictures
+        (120, [-1.0, 0.0, 1.0]),  # turned too far apart
+        # The epipole is just outside the pictures, which a sliver would show.
+        (0, [0.68, 0.0, -1.0]),
+    ],
+)
+def test_a_pair_that_no_rectified_view_shows_is_not_rectified(degrees, translation):
+    camera = _pinhole(150.0)
+    args = camera, camera, _turned(degrees), np.array(translation)
+    assert compute_stereo_rectification(*args) is None
 
 
 @pytest.fixture
@@ -178,6 +207,51 @@ def test_embedded_keypoints_are_drawn(embedded_pairs, tmp_path, at_infinity):
         assert len(keypoints) == 6
         for (x, y), color in zip(np.floor(keypoints).astype(int), colors):
             assert tuple(picture[y, x]) == color
+
+
+def test_a_rectified_picture_shows_the_photograph(embedded_pairs, tmp_path):
+    recon = SfmrReconstruction.load(embedded_pairs)
+    out = tmp_path / "e.png"
+    options = ("--rectify", "--no-lines", "--max-features", "1", "--side-by-side")
+    result = _epipolar(embedded_pairs, "1", "3", *options, "--draw", str(out))
+    assert result.exit_code == 0, result.output
+    views = [display._UndistortedView.from_recon(recon, i) for i in (0, 2)]
+    poses = display._PairPoses.from_recon(recon, 0, 2)
+    rectified = compute_stereo_rectification(
+        views[0].pinhole, views[1].pinhole, *poses.relative_pose_cv()
+    )
+    y, x = np.mgrid[20:460:5, 20:250:5].reshape(2, -1)
+    pictures = np.split(read_image_rgb(out).astype(int), 2, axis=1)
+    for i, view, rectify, picture in zip((0, 2), views, rectified, pictures):
+        photograph = read_image_rgb(embedded_pairs.parent / recon.image_names[i])
+        points = view.undistort_points(np.column_stack([x, y]) + 0.5)
+        columns, rows = np.floor(rectify.rectify_points(points)).astype(int).T
+        difference = np.abs(picture[rows, columns] - photograph[y, x].astype(int))
+        # Between a pixel and its place in a resampled picture; a grey picture
+        # or one with its channels exchanged is off by 20 or more.
+        assert np.median(difference, axis=0).max() < 10
+
+
+def test_a_pair_with_one_camera_ahead_of_the_other_is_not_rectified(
+    embedded_pairs, tmp_path
+):
+    """The error comes before anything is written, and `--undistort` draws it."""
+    recon = SfmrReconstruction.load(embedded_pairs)
+    # Image 2 looks where image 1 does, from 1 unit ahead.
+    quaternions = np.array(recon.quaternions_wxyz)
+    translations = np.array(recon.translations)
+    quaternions[1] = quaternions[0]
+    translations[1] = translations[0] + [0.0, 0.0, 1.0]
+    recon.clone_with_changes(
+        quaternions_wxyz=quaternions, translations=translations
+    ).save(embedded_pairs)
+    out = tmp_path / "out" / "e.png"
+    result = _epipolar(embedded_pairs, "1", "2", "--rectify", "--draw", str(out))
+    assert result.exit_code == 1
+    assert "no rectified view shows both" in result.output
+    assert not out.parent.exists()
+    result = _epipolar(embedded_pairs, "1", "2", "--undistort", "--draw", str(out))
+    assert result.exit_code == 0, result.output
 
 
 def test_a_sweep_of_an_embedded_patches_reconstruction_is_refused(

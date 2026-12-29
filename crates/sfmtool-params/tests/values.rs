@@ -382,17 +382,13 @@ fn a_value_per_point_writes_each_entry_under_the_index_of_its_point() {
     assert!(entry["shift"].is_object());
 }
 
-/// Renumbered, the entries go by the new indexes, in their order, and an entry
-/// whose point has none is left out.
 #[test]
-fn a_value_per_point_follows_its_points_to_other_indexes() {
-    let turns = PerPoint::of_every_point(vec!["a", "b", "c", "d"]);
-    let to = [Some(2), Some(7), None, Some(5)];
-    let turns = turns.renumbered(|index| to[index as usize]);
+fn a_value_per_point_is_read_by_the_index_of_a_point() {
+    let turns = PerPoint::of_every_point(vec!["a", "b", "c"]);
     let entries: Vec<(u32, &str)> = turns.iter().map(|(i, name)| (i, *name)).collect();
-    assert_eq!(entries, [(2, "a"), (5, "d"), (7, "b")]);
+    assert_eq!(entries, [(0, "a"), (1, "b"), (2, "c")]);
     assert_eq!(turns.len(), 3);
-    assert_eq!((turns.get(5), turns.get(3)), (Some(&"d"), None));
+    assert_eq!((turns.get(2), turns.get(3)), (Some(&"c"), None));
 }
 
 #[test]

@@ -14,10 +14,26 @@ pub struct OpText {
     /// What the run did, starting in lower case and with no full stop, as it
     /// follows the label and a colon.
     pub outcome: String,
+    /// The sentence that reports the run, where it is not the label, a colon
+    /// and the outcome ([`Self::sentence`]).
+    pub(crate) sentence: Option<VersionLabel>,
+}
+
+impl OpText {
+    /// The sentence that reports the run on what is called `name`, with no
+    /// full stop: the label, a colon and the outcome, unless the op writes a
+    /// sentence of its own.
+    pub fn sentence(&self, name: &str) -> String {
+        match &self.sentence {
+            Some(sentence) => sentence.with_name(name),
+            None => format!("{}: {}", self.label.with_name(name), self.outcome),
+        }
+    }
 }
 
 /// The label of the version a run made, without the name of the node or
-/// track it ran on, which only the surface knows.
+/// track it ran on, which only the surface knows. An op's own sentence
+/// ([`OpText::sentence`]) is one too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionLabel {
     before: String,
@@ -36,6 +52,15 @@ impl VersionLabel {
             } else {
                 format!(" {after}")
             },
+        }
+    }
+
+    /// The text that reads `before`, the name, then `after`, with no space
+    /// added.
+    pub(crate) fn exactly(before: impl Into<String>, after: impl Into<String>) -> Self {
+        Self {
+            before: before.into(),
+            after: after.into(),
         }
     }
 

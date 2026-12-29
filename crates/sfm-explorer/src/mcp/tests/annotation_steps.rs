@@ -503,8 +503,8 @@ fn a_vertex_added_with_no_tangent_takes_the_offer_or_is_refused() {
 /// and pushes no version: a vertex index that is negative, fractional, of
 /// the wrong type, missing or past the vertices; a pixel or a tangent that
 /// is null, of the wrong shape or outside what the step takes; both flags
-/// false or one flag alone; a label that is empty; the only vertex removed;
-/// and an item that is missing or of another kind.
+/// false or one flag alone; a label the file does not store; the only vertex
+/// removed; and an item that is missing or of another kind.
 #[test]
 fn the_step_tools_refuse_what_they_cannot_do() {
     let (mut state, id, mut viewer) = editable();
@@ -740,14 +740,27 @@ fn the_step_tools_refuse_what_they_cannot_do() {
         (
             "set_bench_annotation_label",
             json!({ "label": "" }),
-            "Cannot set the label of edge #0: an annotation needs a label, and this one is \
-             empty or only white space."
+            "Cannot set the label of edge #0: a label must not be empty or only white space."
                 .to_string(),
         ),
         (
             "set_bench_annotation_label",
-            json!({ "label": " \t" }),
-            "an annotation needs a label".to_string(),
+            json!({ "label": "é".repeat(200_000) }),
+            "Cannot set the label of edge #0: a label has at most 512 characters, and this one \
+             has 200000."
+                .to_string(),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": "rim\nleft" }),
+            "a label must not hold a control character, and this one holds U+000A at index 3"
+                .to_string(),
+        ),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": "rim\u{2028}left" }),
+            "a label is one line of text, and this one holds the line break U+2028 at index 3"
+                .to_string(),
         ),
         (
             "set_bench_annotation_label",
@@ -778,6 +791,7 @@ fn the_step_tools_refuse_what_they_cannot_do() {
     ] {
         let error = refused_step(&mut state, &mut viewer, tool, arguments.clone());
         assert!(error.contains(&expected), "{tool} {arguments}: {error}");
+        assert!(error.len() < 2000, "{tool}: {} bytes", error.len());
     }
     // Each tool with the least it takes: without the reconstruction's label,
     // and with one that names none.

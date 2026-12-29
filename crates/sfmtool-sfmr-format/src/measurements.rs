@@ -16,6 +16,7 @@
 use ndarray::{Array1, Array2, Array3};
 use serde::{Deserialize, Serialize};
 
+use crate::label::validate_label_row;
 use crate::types::{SfmrCamera, SfmrMetadata, WORLD_SPACE_UNITS};
 
 /// Physical length unit for a measurement distance — the meaning behind a
@@ -145,7 +146,7 @@ pub struct DistanceMeasurementRow {
     pub distance: Option<f32>,
     /// The unit the stated distance is in, or is given in once there is one.
     pub unit: LengthUnit,
-    /// The label ([`is_valid_measurement_label`]).
+    /// The label ([`validate_stored_label`](crate::validate_stored_label)).
     pub label: String,
 }
 
@@ -222,8 +223,7 @@ pub struct DistanceMeasurementsData {
     /// On disk `measurements/distance/endpoints_xy.{N}.2.2.float32.zst`.
     pub endpoints_xy: Array3<f32>,
     /// `N` human-readable labels or descriptions, one per measurement, each
-    /// valid by [`is_valid_measurement_label`]: not empty and not only white
-    /// space.
+    /// valid by [`validate_stored_label`](crate::validate_stored_label).
     ///
     /// On disk `measurements/distance/labels.json.zst`.
     pub labels: Vec<String>,
@@ -333,12 +333,6 @@ impl DistanceMeasurementsData {
             labels: rows.iter().map(|r| r.label.clone()).collect(),
         }
     }
-}
-
-/// Whether `label` is one a stored measurement may carry: not empty, and not
-/// only white space (`str::trim`). The label is stored as given, untrimmed.
-pub fn is_valid_measurement_label(label: &str) -> bool {
-    !label.trim().is_empty()
 }
 
 /// The measurements a `.sfmr` file stores in its optional `measurements/`
@@ -475,7 +469,7 @@ pub fn validate_measurements(
 /// all five columns agree in shape, every distance is NaN (none stated) or
 /// finite and strictly positive, every unit code is a canonical
 /// [`LengthUnit`] code (`0..=4`), every label is valid
-/// ([`is_valid_measurement_label`]), and every endpoint is either absent,
+/// ([`validate_stored_label`](crate::validate_stored_label)), and every endpoint is either absent,
 /// [`ABSENT_ENDPOINT_IMAGE`] with both coordinates `NaN`, or present, an image
 /// index below `camera_indexes.len()` with a valid camera index and an
 /// `(x, y)` that is finite and within `[0, width) × [0, height)` of its
@@ -545,13 +539,7 @@ pub fn validate_distance_measurements(
                 LengthUnit::ALL.len()
             ));
         }
-        let label = &measurements.labels[i];
-        if !is_valid_measurement_label(label) {
-            return Err(format!(
-                "measurements/distance/labels row {i} is {label:?}, and a label must not be \
-                 empty or only white space"
-            ));
-        }
+        validate_label_row("measurements/distance/labels", i, &measurements.labels[i])?;
         for k in 0..2 {
             let x = measurements.endpoints_xy[[i, k, 0]];
             let y = measurements.endpoints_xy[[i, k, 1]];

@@ -15,7 +15,6 @@ import pycolmap
 from ..camera.cameras import (
     EQUIRECTANGULAR,
     _refuse_panorama,
-    colmap_camera_from_intrinsics,
     get_intrinsic_matrix,
 )
 from .._image_load import require_camera_size
@@ -27,7 +26,7 @@ from .._sfmtool.flow import WarpMap
 from .._sfmtool.geometry import CameraIntrinsics, RotQuaternion
 from .._undistort_images import _features_in_frame
 from ._common import covering_pixel, covering_pixels, get_color_palette
-from ._rectification import compute_stereo_rectification
+from ._rectification import RectifiedView, compute_stereo_rectification
 
 
 # Two camera centres closer than this fraction of the distance to the points the
@@ -220,7 +219,8 @@ def _has_baseline(recon, image1_idx: int, image2_idx: int, poses: _PairPoses) ->
 
 @dataclass
 class _UndistortedView:
-    """One image with its lens distortion removed, as `--undistort` draws it.
+    """One image with its lens distortion removed, as `--undistort` draws it
+    and `--rectify` starts from.
 
     `intrinsics` are the image's own, with its intrinsic adjustment applied.
     `pinhole` is the camera of the undistorted picture, made by
@@ -279,62 +279,25 @@ def _undistorted_camera(camera: CameraIntrinsics) -> CameraIntrinsics:
     return CameraIntrinsics("PINHOLE", camera.width, camera.height, parameters)
 
 
-@dataclass
-class _UndistortedPair:
-    """Both images and their COLMAP cameras, before and after removing lens
-    distortion, as `--rectify` uses them."""
-
-    cam1: pycolmap.Camera
-    cam2: pycolmap.Camera
-    bitmap1: pycolmap.Bitmap
-    bitmap2: pycolmap.Bitmap
-    undist_cam1: pycolmap.Camera
-    undist_cam2: pycolmap.Camera
-
-    def rgb_images(self) -> tuple[np.ndarray, np.ndarray]:
-        """The undistorted images as RGB arrays of their own, ready to draw on."""
-        img1 = np.array(self.bitmap1.to_array())
-        img2 = np.array(self.bitmap2.to_array())
-        return img1, img2
-
-
-def _read_and_undistort(
-    recon, image1_idx: int, image2_idx: int, image1_path: Path, image2_path: Path
-) -> _UndistortedPair:
-    """Read both images, build their pycolmap cameras, and undistort them."""
-    bitmap1 = pycolmap.Bitmap.read(str(image1_path), as_rgb=True)
-    bitmap2 = pycolmap.Bitmap.read(str(image2_path), as_rgb=True)
-    if bitmap1 is None or bitmap2 is None:
-        raise ValueError("Could not read image files as Bitmaps.")
-
-    cam1 = colmap_camera_from_intrinsics(recon.image_intrinsics(image1_idx))
-    cam2 = colmap_camera_from_intrinsics(recon.image_intrinsics(image2_idx))
-
-    options = pycolmap.UndistortCameraOptions()
-    options.blank_pixels = 0
-    undist_bitmap1, undist_cam1 = pycolmap.undistort_image(options, bitmap1, cam1)
-    undist_bitmap2, undist_cam2 = pycolmap.undistort_image(options, bitmap2, cam2)
-    return _UndistortedPair(
-        cam1=cam1,
-        cam2=cam2,
-        bitmap1=undist_bitmap1,
-        bitmap2=undist_bitmap2,
-        undist_cam1=undist_cam1,
-        undist_cam2=undist_cam2,
+def _rectified_views(
+    views: tuple[_UndistortedView, _UndistortedView],
+    poses: _PairPoses,
+    image1_name: str,
+    image2_name: str,
+) -> tuple[RectifiedView, RectifiedView]:
+    """The rectified views of a pair with a baseline, or `ValueError` when it has
+    none that shows both undistorted pictures."""
+    rectified = compute_stereo_rectification(
+        views[0].pinhole, views[1].pinhole, *poses.relative_pose_cv()
     )
-
-
-def _compute_rectification(undistorted: _UndistortedPair, poses: _PairPoses):
-    """The stereo rectification of an undistorted image pair."""
-    R_rel, t_rel = poses.relative_pose_cv()
-    return compute_stereo_rectification(
-        undistorted.cam1,
-        undistorted.cam2,
-        undistorted.undist_cam1,
-        undistorted.undist_cam2,
-        R_rel,
-        t_rel,
-    )
+    if rectified is None:
+        raise ValueError(
+            f"--rectify cannot draw '{image1_name}' and '{image2_name}': no "
+            "rectified view shows both, as when one camera is ahead of the other "
+            "or they are turned far apart. Use the default visualization or "
+            "--undistort."
+        )
+    return rectified
 
 
 def _subsample_evenly(count: int, max_count: int | None) -> np.ndarray | None:
@@ -401,7 +364,7 @@ def _seen_in_both(
     if not keep.any():
         raise ValueError(
             f"None of the {len(keep)} shared features lies inside both "
-            "undistorted pictures. Draw the pair without --undistort."
+            "undistorted pictures. Use the default visualization."
         )
     if not keep.all():
         print(
@@ -413,16 +376,11 @@ def _seen_in_both(
 
 @dataclass
 class _SweepResult:
-    """Sort-and-sweep matches between the two images.
-
-    `rectification_safe` is false when the epipole lies in the frame, in which
-    case the matcher swept in polar coordinates and no rectified view exists.
-    """
+    """Sort-and-sweep matches between the two images."""
 
     feature_pairs: list[tuple[int, int]]
     positions1: np.ndarray
     positions2: np.ndarray
-    rectification_safe: bool
 
 
 def _sweep_matches(
@@ -512,7 +470,6 @@ def _sweep_matches(
         feature_pairs=feature_pairs,
         positions1=positions1,
         positions2=positions2,
-        rectification_safe=rectification_safe,
     )
 
 
@@ -742,8 +699,9 @@ def draw_epipolar_visualization(
     Raises `ValueError`, before anything is written, for a pair that cannot be
     drawn: one with no shared track, one with a photograph that is not its
     camera's size, one with a `.sift` file that is not the one a `sift_files`
-    reconstruction was built from, or, with `rectify`, one whose images have
-    the same camera centre.
+    reconstruction was built from, or, with `rectify`, one with a fisheye
+    camera, one whose images have the same camera centre, or one that no
+    rectified view shows whole.
 
     A file at `output_path` is replaced. When the second image goes to a file
     of its own, named with `_other`, and that file exists, this raises
@@ -757,7 +715,8 @@ def draw_epipolar_visualization(
         max_features: Maximum number of shared features to visualize (default: all)
         line_thickness: Thickness of epipolar lines in pixels
         feature_size: Size of feature point markers in pixels
-        rectify: Whether to rectify images
+        rectify: Whether to remove lens distortion, as `undistort` does, and
+            rectify the undistorted images
         undistort: Whether to remove lens distortion. Features outside either
             undistorted image are left out
         side_by_side: Whether to combine images side-by-side or save separately
@@ -825,11 +784,13 @@ def draw_epipolar_visualization(
         )
 
     views = None
-    if undistort:
+    if rectify or undistort:
         views = (
             _UndistortedView.from_recon(recon, image1_idx),
             _UndistortedView.from_recon(recon, image2_idx),
         )
+    if rectify:
+        rectified = _rectified_views(views, poses, image1_name, image2_name)
 
     sweep = None
     if sweep_max_features is not None:
@@ -868,51 +829,36 @@ def draw_epipolar_visualization(
 
     colors = get_color_palette(len(pts1))
 
-    if rectify and sweep is not None and not sweep.rectification_safe:
-        print(
-            "Warning: Rectified visualization not available for in-frame epipole cases."
-        )
-        print("         Falling back to standard epipolar visualization.")
-        rectify = False
-
-    if rectify:
-        undistorted = _read_and_undistort(
-            recon, image1_idx, image2_idx, image1_path, image2_path
-        )
-        rectification = _compute_rectification(undistorted, poses)
-        rect_pts1 = rectification.rectify_points_1(pts1)
-        rect_pts2 = rectification.rectify_points_2(pts2)
-        img1, img2 = undistorted.rgb_images()
-        img1 = rectification.rectify_image_1(img1)
-        img2 = rectification.rectify_image_2(img2)
-        _draw_rectified(
-            img1, img2, rect_pts1, rect_pts2, colors, feature_size, draw_lines
-        )
-    else:
-        try:
-            img1 = read_image_rgb(image1_path)
-            img2 = read_image_rgb(image2_path)
-        except OSError as e:
-            raise ValueError(f"Failed to load image files: {e}") from e
+    try:
+        img1 = read_image_rgb(image1_path)
+        img2 = read_image_rgb(image2_path)
+    except OSError as e:
+        raise ValueError(f"Failed to load image files: {e}") from e
 
     if views is not None:
         view1, view2 = views
-        img1 = view1.undistort_image(img1)
-        img2 = view2.undistort_image(img2)
+        img1, pts1 = view1.undistort_image(img1), view1.undistort_points(pts1)
+        img2, pts2 = view2.undistort_image(img2), view2.undistort_points(pts2)
+    if rectify:
+        rectified1, rectified2 = rectified
+        img1, pts1 = rectified1.rectify_image(img1), rectified1.rectify_points(pts1)
+        img2, pts2 = rectified2.rectify_image(img2), rectified2.rectify_points(pts2)
+        _draw_rectified(img1, img2, pts1, pts2, colors, feature_size, draw_lines)
+    elif undistort:
         _draw_undistorted(
             img1,
             img2,
             view1.pinhole,
             view2.pinhole,
             poses,
-            view1.undistort_points(pts1),
-            view2.undistort_points(pts2),
+            pts1,
+            pts2,
             colors,
             feature_size,
             line_thickness,
             draw_lines and has_baseline,
         )
-    elif not rectify:
+    else:
         _draw_on_original(
             img1,
             img2,

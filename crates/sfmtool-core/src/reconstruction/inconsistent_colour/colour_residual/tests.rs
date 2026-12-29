@@ -619,6 +619,34 @@ fn input_the_residuals_cannot_be_read_from_is_an_error() {
     ));
 }
 
+/// One point's read stops at a view once it is cancelled, over photographs in
+/// memory, whose tiles are read without looking for a cancel.
+#[test]
+fn a_cancelled_read_of_one_point_reads_no_view() {
+    let photographs = Photographs::new(plain(), &demo_pixels());
+    let views = photographs.views();
+    let keypoints = plain().keypoints_xy().unwrap();
+    let cloud = PatchCloud::from_stored_patch_frames(plain()).unwrap();
+    let patch = &cloud.unwrap().patches[0];
+    let of_point: Vec<ColourResidualView<'_>> = (0..views.len())
+        .map(|row| ColourResidualView {
+            image: row as u32,
+            view: views[row],
+            keypoint: Some([0, 1].map(|axis| f64::from(keypoints[[row, axis]]))),
+            is_in: true,
+        })
+        .collect();
+    let reader = ColourResidualReader::new(plain()).unwrap();
+    let read =
+        |progress: &Progress<'_>| reader.read(patch, None, None, &of_point, test_pool(), progress);
+    assert!(read(&Progress::none()).unwrap().iter().all(Result::is_ok));
+    let flag = AtomicBool::new(true);
+    assert!(matches!(
+        read(&Progress::none().cancelled_by(&flag)),
+        Err(ColourResidualError::Cancelled)
+    ));
+}
+
 // ---- The calibrated demo scene ----
 
 #[test]

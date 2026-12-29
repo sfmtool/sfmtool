@@ -41,28 +41,19 @@ struct Report {
     fit: Fit,
 }
 
-/// `entries` under the indexes beside them.
-fn at<T>(entries: Vec<(u32, T)>) -> PerPoint<T> {
-    let (indexes, entries): (Vec<u32>, Vec<T>) = entries.into_iter().unzip();
-    PerPoint::of_every_point(entries).renumbered(|i| Some(indexes[i as usize]))
-}
-
 fn report() -> Report {
-    let stage = |points: &[(u32, f64)]| Stage {
-        offsets: at(points.to_vec()),
+    let stage = |points: &[f64]| Stage {
+        offsets: PerPoint::of_every_point(points.to_vec()),
     };
     Report {
         read: 3,
         images: vec![7, 8],
-        points: at(vec![
-            (0, Status { turned: true }),
-            (4, Status { turned: false }),
-        ]),
-        stage: Some(stage(&[(4, 0.5)])),
-        stages: vec![stage(&[]), stage(&[(0, 1.5), (4, 2.5)])],
+        points: PerPoint::of_every_point(vec![Status { turned: true }, Status { turned: false }]),
+        stage: Some(stage(&[0.75, 0.5])),
+        stages: vec![stage(&[]), stage(&[1.5, 2.5])],
         fit: Fit::Ran {
             rounds: 2,
-            residuals: at(vec![(2, 0.25)]),
+            residuals: PerPoint::of_every_point(vec![0.25]),
         },
     }
 }
@@ -83,7 +74,7 @@ fn each_value_per_point_is_replaced_by_its_count() {
             "read": 3,
             "images": [7, 8],
             "points": { "count": 2 },
-            "stage": { "offsets": { "count": 1 } },
+            "stage": { "offsets": { "count": 2 } },
             "stages": [{ "offsets": { "count": 0 } }, { "offsets": { "count": 2 } }],
             "fit": { "kind": "ran", "rounds": 2, "residuals": { "count": 1 } },
         })
@@ -94,7 +85,7 @@ fn each_value_per_point_is_replaced_by_its_count() {
 fn a_point_s_records_are_given_by_the_path_of_the_value() {
     let of = |index| Value::Object(run().records_of(index).expect("held"));
     assert_eq!(
-        of(4),
+        of(1),
         json!({
             "points": { "turned": false },
             "stage.offsets": { "value": 0.5 },
@@ -103,7 +94,8 @@ fn a_point_s_records_are_given_by_the_path_of_the_value() {
             "fit.residuals": null,
         })
     );
-    assert_eq!(of(2)["fit.residuals"], json!({ "value": 0.25 }));
+    assert_eq!(of(0)["fit.residuals"], json!({ "value": 0.25 }));
+    assert_eq!(of(0)["points"], json!({ "turned": true }));
     assert_eq!(of(2)["points"], Value::Null);
 }
 

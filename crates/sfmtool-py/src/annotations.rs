@@ -11,11 +11,11 @@
 use numpy::IntoPyArray;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 
 use sfmtool_sfmr_format::{AnnotationsData, EdgeAnnotationsData};
 
-use crate::helpers::{dtype_name, get_item, get_optional_item};
+use crate::helpers::{dtype_name, extract_labels, get_item, get_optional_item, type_name};
 
 /// The keys of the kinds of annotation, as the `.sfmr` file names their
 /// subdirectories of `annotations/`.
@@ -30,15 +30,6 @@ pub(crate) const EDGE_COLUMN_KEYS: [&str; 6] = [
     "vertex_sides_left_right",
     "labels",
 ];
-
-/// The qualified name of `value`'s type, for an error message.
-fn type_name(value: &Bound<'_, PyAny>) -> String {
-    value
-        .get_type()
-        .qualname()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|_| "unknown".to_string())
-}
 
 /// Extract one required numpy array from an edge dict, copied into standard
 /// (C) layout so Fortran-ordered and strided inputs work unchanged.
@@ -128,23 +119,7 @@ fn edge_annotations_from_py(value: &Bound<'_, PyAny>) -> PyResult<EdgeAnnotation
     let vertex_sides_left_right =
         extract_array::<u8, ndarray::Ix2>(d, "vertex_sides_left_right", "a 2D uint8 array")?;
 
-    let labels_obj = get_item(d, "labels")?;
-    let labels_list = labels_obj.cast::<PyList>().map_err(|_| {
-        PyTypeError::new_err(format!(
-            "annotations['edge']['labels'] must be a list of str, got {}",
-            type_name(&labels_obj)
-        ))
-    })?;
-    let mut labels = Vec::with_capacity(labels_list.len());
-    for (i, item) in labels_list.iter().enumerate() {
-        let s: String = item.extract().map_err(|_| {
-            PyTypeError::new_err(format!(
-                "annotations['edge']['labels'][{i}] must be str, got {}",
-                type_name(&item)
-            ))
-        })?;
-        labels.push(s);
-    }
+    let labels = extract_labels(d, "annotations['edge']")?;
 
     for key in d.keys() {
         let valid = key
@@ -174,11 +149,12 @@ fn edge_annotations_from_py(value: &Bound<'_, PyAny>) -> PyResult<EdgeAnnotation
 ///
 /// Raises `TypeError` for a non-dict value or kind, a wrong array dtype/rank,
 /// or non-list / non-str `labels`; `KeyError` for a missing required column;
-/// and `ValueError` for an unknown kind or column key, or for a dict naming no
-/// kind (`None` is the form for no annotations). Value and shape constraints
+/// and `ValueError` for an unknown kind or column key, for a dict naming no
+/// kind (`None` is the form for no annotations), or for a label that is not
+/// Unicode text ([`extract_labels`]). Value and shape constraints
 /// (at least one edge, at least two vertices per edge, consistent column
 /// lengths, in-bounds image indexes and pixels, unit tangents, side flags of
-/// `0` or `1` with one set, labels that are not empty) are enforced by
+/// `0` or `1` with one set, the rule for a label) are enforced by
 /// `sfmtool_sfmr_format::validate_annotations`.
 pub(crate) fn annotations_from_py(value: &Bound<'_, PyAny>) -> PyResult<AnnotationsData> {
     if value.is_none() {

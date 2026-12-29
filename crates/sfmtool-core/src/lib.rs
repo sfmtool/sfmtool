@@ -85,15 +85,22 @@ pub use sfmtool_sfmr_format::THUMBNAIL_SIZE;
 /// or building measurements needs to name them without depending on
 /// `sfmtool-sfmr-format` itself.
 pub use sfmtool_sfmr_format::{
-    is_valid_measurement_label, DistanceMeasurementEndpoint, DistanceMeasurementRow,
-    DistanceMeasurementsData, LengthUnit, MeasurementsData, LENGTH_UNIT_CM, LENGTH_UNIT_FT,
-    LENGTH_UNIT_IN, LENGTH_UNIT_M, LENGTH_UNIT_MM,
+    DistanceMeasurementEndpoint, DistanceMeasurementRow, DistanceMeasurementsData, LengthUnit,
+    MeasurementsData, LENGTH_UNIT_CM, LENGTH_UNIT_FT, LENGTH_UNIT_IN, LENGTH_UNIT_M,
+    LENGTH_UNIT_MM,
 };
+
 /// Re-exported alongside [`ImageSet::annotations`], whose kinds are these
 /// types, for the same reason.
 pub use sfmtool_sfmr_format::{
     AnnotationsData, EdgeAnnotationRow, EdgeAnnotationsData, EdgeVertex, EDGE_MIN_VERTEX_COUNT,
     EDGE_TANGENT_LENGTH_TOLERANCE,
+};
+
+/// The rule for the label of a stored measurement or annotation, re-exported
+/// with them so a caller that sets one checks it as the file does.
+pub use sfmtool_sfmr_format::{
+    validate_stored_label, StoredLabelError, STORED_LABEL_MAX_CHARACTERS,
 };
 /// Re-exported for the same reason, one level up: [`ImageSet::rig_frame_data`]
 /// is a public field whose type nothing downstream could otherwise name, so a

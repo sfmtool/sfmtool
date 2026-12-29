@@ -11,6 +11,8 @@
 //!   response, plotted.
 //! - [`points`] — the *Points* section: the sizes of the points'
 //!   view-direction terms.
+//! - [`residuals`] — the *Residuals* section: the colour residuals of every
+//!   view, computed when asked for ([`crate::colour_residuals`]).
 //! - [`figures`] — the numbers: each image's record, the connected sets and
 //!   their histograms, each camera's curves and the points' terms, which the
 //!   MCP tools report too.
@@ -21,6 +23,7 @@
 use egui::{pos2, vec2, Align2, Rect, RichText, Sense};
 
 use crate::click::Click;
+use crate::colour_residuals::ResidualsState;
 use crate::document::VersionSerial;
 use crate::histogram::{self, Highlight, HistogramResponse};
 use crate::image_menu::{ImageMenu, ImageMenuAction};
@@ -33,6 +36,7 @@ use crate::table_sort::{
 mod cameras;
 pub(crate) mod figures;
 mod points;
+mod residuals;
 
 #[cfg(test)]
 mod tests;
@@ -293,25 +297,32 @@ impl View {
 pub(crate) struct ColourModelResponse {
     /// The image a clicked row shows, or a clicked bin gives.
     pub(crate) select_image: Option<usize>,
+    /// The view a clicked bin of the residuals gives, as its point and its
+    /// image.
+    pub(crate) select_view: Option<(usize, usize)>,
     /// The camera whose title was clicked.
     pub(crate) select_camera: Option<usize>,
     /// The point a clicked bin of the terms' sizes gives.
     pub(crate) select_point: Option<usize>,
-    /// Which of rule G1's clicks `select_image`, `select_camera` or
-    /// `select_point` was made with.
+    /// Which of rule G1's clicks `select_image`, `select_view`,
+    /// `select_camera` or `select_point` was made with.
     pub(crate) click: Click,
-    /// The image whose row was double-clicked without Ctrl held.
+    /// The image whose row or tick was double-clicked without Ctrl held.
     pub(crate) request_camera_view: Option<usize>,
     /// The camera whose title was double-clicked without Ctrl held, whose
     /// images are to be framed in the 3D view.
     pub(crate) zoom_to_camera: Option<usize>,
-    /// The image of the row under the pointer, or the one a click on the bin
-    /// under it would select.
+    /// The image of the row or the tick under the pointer, or the one a click
+    /// on the bin under it would select.
     pub(crate) hovered_image: Option<usize>,
     /// The point a click on the bin under the pointer would select.
     pub(crate) hovered_point: Option<usize>,
     /// Whether the pointer is over the panel.
     pub(crate) has_pointer: bool,
+    /// Whether *Compute Residuals* was clicked.
+    pub(crate) compute_residuals: bool,
+    /// The task whose *Cancel* was clicked in the *Residuals* section.
+    pub(crate) cancel_residuals: Option<u64>,
     /// The entry chosen in the image menu, and the image it was opened on.
     pub(crate) menu_action: Option<(usize, ImageMenuAction)>,
 }
@@ -327,6 +338,9 @@ pub(crate) struct ColourModelPanel {
     /// The bin of the terms' sizes last clicked in the version on show, which
     /// *List in Track Table* lists; dropped with [`Self::view`].
     chosen_bin: Option<usize>,
+    /// The view last clicked in a bin of the residuals, by its place in them;
+    /// dropped with [`Self::view`].
+    chosen_view: Option<usize>,
     /// The sizes *List in Track Table* was clicked for, kept for `app.rs` to
     /// apply after the dock is back in the state. See [`Self::take_term_list`].
     term_list: Option<[Option<f64>; 2]>,
@@ -348,6 +362,7 @@ impl ColourModelPanel {
             sort: TableSort::first_click(Column::Image),
             chosen_set: None,
             chosen_bin: None,
+            chosen_view: None,
             term_list: None,
             view: None,
             order: None,
@@ -369,10 +384,12 @@ impl ColourModelPanel {
     }
 
     /// Show the colour model of `node`, with the bins and rows of its images
-    /// `highlight` and the bins of its points `points` marked, and the title of
-    /// `selected_camera` drawn as selected.
+    /// `highlight` and the bins of its points `points` marked, the title of
+    /// `selected_camera` drawn as selected, and `residuals` in the *Residuals*
+    /// section.
     /// `menu` gives the node's image menu, and is asked only while a row's menu
     /// is up.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -380,6 +397,7 @@ impl ColourModelPanel {
         highlight: Highlight,
         points: Highlight,
         selected_camera: Option<usize>,
+        residuals: &ResidualsState<'_>,
         menu: &dyn Fn() -> Option<ImageMenu>,
     ) -> ColourModelResponse {
         let panel = ui.available_rect_before_wrap();
@@ -395,6 +413,7 @@ impl ColourModelPanel {
             None => {
                 self.order = None;
                 self.chosen_bin = None;
+                self.chosen_view = None;
                 View::of(node)
             }
         };
@@ -420,6 +439,7 @@ impl ColourModelPanel {
                     highlight,
                     points,
                     selected_camera,
+                    residuals,
                     scrolled,
                     menu,
                     &mut response,
@@ -432,15 +452,16 @@ impl ColourModelPanel {
         // The panel's own click has its target on screen already, and a click
         // on a bin that scrolled to the row would move the bin away from the
         // pointer that is stepping through it.
-        if let Some(image) = response.select_image {
+        let of_view = response.select_view.map(|(_, image)| image);
+        if let Some(image) = response.select_image.or(of_view) {
             self.seen_selection = Some((node.id, image));
         }
         response
     }
 
-    /// The header and the *Images*, *Cameras* and *Points* sections, the
-    /// table's columns `scrolled` sideways; the width of the table, or zero with
-    /// none on show.
+    /// The header and the *Images*, *Cameras*, *Points* and *Residuals*
+    /// sections, the table's columns `scrolled` sideways; the width of the
+    /// table, or zero with none on show.
     #[allow(clippy::too_many_arguments)]
     fn show_contents(
         &mut self,
@@ -450,6 +471,7 @@ impl ColourModelPanel {
         highlight: Highlight,
         points: Highlight,
         selected_camera: Option<usize>,
+        residuals: &ResidualsState<'_>,
         scrolled: f32,
         menu: &dyn Fn() -> Option<ImageMenu>,
         response: &mut ColourModelResponse,
@@ -487,6 +509,16 @@ impl ColourModelPanel {
                 self.chosen_bin = clicked.bin.or(self.chosen_bin);
                 self.term_list = clicked.list.or(self.term_list);
             });
+        let heading = egui::CollapsingHeader::new("Residuals")
+            .id_salt("colour_model_residuals")
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                let chosen = &mut self.chosen_view;
+                residuals::show_residuals(ui, node, residuals, highlight, points, chosen, response);
+            })
+            .header_response
+            .rect;
+        residuals::show_button(ui, heading, residuals, response);
         table_width
     }
 

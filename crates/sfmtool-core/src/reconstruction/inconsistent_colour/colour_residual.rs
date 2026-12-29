@@ -337,10 +337,11 @@ impl ColourResidualReader {
     /// # Errors
     ///
     /// [`ColourResidualError::SurfaceResolution`] for a surface not at
-    /// [`Self::resolution`], [`ColourResidualError::Cancelled`] and
-    /// [`ColourResidualError::Photograph`] for a cancelled call and a
-    /// photograph read that failed, and [`ColourResidualError::Model`] where
-    /// a view cannot be taken into the common colour space.
+    /// [`Self::resolution`], [`ColourResidualError::Cancelled`] for a
+    /// cancelled call, which is looked for before each view is read,
+    /// [`ColourResidualError::Photograph`] for a photograph read that failed,
+    /// and [`ColourResidualError::Model`] where a view cannot be taken into
+    /// the common colour space.
     pub fn read(
         &self,
         patch: &OrientedPatch,
@@ -394,6 +395,7 @@ impl ColourResidualReader {
         let mut lights: Vec<Vec<Option<[f32; 3]>>> = Vec::with_capacity(readable.len());
         let mut predicted: Vec<f32> = Vec::with_capacity(readable.len());
         for &(k, photograph, record) in &readable {
+            progress.check_cancel()?;
             let surface = surface.map(|s| surface_seen_by(patch, s.clone(), &photograph));
             let view = read_view(
                 patch,
