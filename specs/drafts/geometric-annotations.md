@@ -2613,10 +2613,10 @@ the module `annotation_view.rs` with its tests under `annotation_view/`, the
 struct `AnnotationView`, and the spec `gui/annotation-view.md`. Counted in the
 viewer's source before the rename, tests included: the variant was written as
 `Tab::MeasurementView` in 10 places outside the tests; `MeasurementView`
-appeared 105 times in 16 files; and the title `Measurement View` appeared 95
-times in 34 files, 13 of those lines in the MCP tool catalog's descriptions.
+appeared 105 times in 16 files; and the title `Measurement View` appeared 97
+times in 36 files, 13 of those lines in the MCP tool catalog's descriptions.
 The `ui_basic` tests named the panel 18 times by its title and 16 by its wire
-name. 79 links in 30 files pointed at `measurement-view.md`, this draft's own
+name. 83 links in 30 files pointed at `measurement-view.md`, this draft's own
 included, 8 of those files Rust sources whose comments cite the spec. The
 module is 2,704 lines and nearly all of it is the distance measurement's body.
 The rename moved the files and changed the names and nothing else. Proposed:

@@ -1086,9 +1086,9 @@ default-layout test lives here too, beside the layout it checks.
   `point_track`, and one naming `track_edit`, is refused with the unknown-panel
   message listing `track_view`, one naming `background_task` with the
   message listing `background_tasks`, and one naming `measurement_view` with
-  the message listing `annotation_view`; the stock layout an earlier viewer wrote, with
-  both names in one leaf, is refused at the first of them with the leaf's path;
-  and `track_view` in two leaves is refused by the at-most-once rule like any
+  the message listing `annotation_view`; the stock layout an earlier viewer
+  wrote, with both names in one leaf, is refused at the first of them with the
+  leaf's path; and `track_view` in two leaves is refused by the at-most-once rule like any
   other panel.
 - **A default-layout file the viewer cannot read starts it on the stock grid:**
   `load_layout_file` over a file named `.sfm-explorer-default-layout.json` that
