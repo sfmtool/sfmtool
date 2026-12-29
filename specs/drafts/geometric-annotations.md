@@ -2391,7 +2391,7 @@ this draft's proposal, each part open for the maintainer to change. The
 decision answers
 one point that § 6 and question 7 left open, whether an edge has a panel,
 and puts the other, a commit on request or with each step, in the terms of
-the panel's Auto-Commit. It changes choices that the two built parts of
+the panel's Auto-Commit. It changes choices that the built parts of
 step 4 made. "[The panel steps](#the-panel-steps)"
 in the step plan gives the pull requests and names each of those choices.
 Of this section, the one selection is built (panel step P1,
@@ -3958,8 +3958,8 @@ the panel's name, the refused old wire name and the one Auto-Commit.
 left it to whoever builds the steps ("Choose the order, whichever seems
 best"), so it is this draft's choice and not the maintainer's decision. It
 is the order the draft proposed before the answer, kept because the
-dependencies below hold: P3 needs P1 and P2, and P4 needs the third part of
-step 4, which is built. P1 and P2 depend on neither each other nor that
+dependencies below hold: P3 needs P1 and P2, and P4 needs P3 and the third
+part of step 4, which is built. P1 and P2 depend on neither each other nor that
 part, so either can come first, and P1 is put first, as the draft had it.
 The rename lands
 before the panel shows an edge, in a pull request of its own.
@@ -4106,7 +4106,7 @@ position in its row, and the framing of an edge on a double-click.
   Annotations row. Commit stays on request in this step. Screenshots of
   each state. *Changes these built choices:* in the bench part, "A panel or
   none" (none, with no raise); the rows of G2 for a stored annotation and
-  for an item on the bench, which the two built parts wrote; and the
+  for an item on the bench, which the first two parts of step 4 wrote; and the
   sentence of [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items)
   that no panel edits an annotation item. *Waits on:* nothing in the open
   questions; what a vertex row shows is § 9's proposal. Needs P1, so that
@@ -4125,8 +4125,10 @@ position in its row, and the framing of an edge on a double-click.
   `create_bench_edge`; the same choice in the third part of step 4; and the
   sentence of [gui/bench.md § "Annotation items"](../gui/bench.md#annotation-items)
   that an annotation item is committed only by `commit_bench_annotation`.
-  *Waits on:* nothing; the third part of step 4, which it needs, is built
-  (pull request 1985). That one setting covers both kinds
+  *Waits on:* nothing in the open questions. Needs P3, whose toolbar,
+  header and vertex rows for an annotation item it changes, and the third
+  part of step 4, which is built (pull request 1985). That one setting
+  covers both kinds
   is decided (question 14); the case of an edge of one vertex and the
   fields of the replies are § 9's proposal.
 
