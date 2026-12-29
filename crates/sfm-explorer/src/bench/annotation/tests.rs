@@ -1155,15 +1155,6 @@ fn a_refused_commit_leaves_the_edit_step_on_the_bench() {
         state.commit_bench_annotation(id, "edge #1").map(|_| ()),
         Err(PROPOSAL_OPEN_HINT.to_string())
     );
-    // A start gives the proposal's sentence too, not the one-vertex one.
-    let started = state
-        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
-        .unwrap();
-    assert_eq!(
-        started.commit,
-        AutoCommit::Refused(PROPOSAL_OPEN_HINT.to_string())
-    );
-    state.undo(id).unwrap();
 
     assert!(state.drop_camera_model_proposal(id, Dropped::Cancelled));
     // Reversed again, the item is what its row holds.
@@ -1183,6 +1174,25 @@ fn a_refused_commit_leaves_the_edit_step_on_the_bench() {
 }
 
 // ---- Auto-Commit -----------------------------------------------------------
+
+/// A new edge started while a camera model proposal is open is refused its
+/// commit in the proposal's sentence, not for its one vertex.
+#[test]
+fn a_start_under_a_proposal_gives_the_proposals_sentence() {
+    use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
+    let (mut state, id) = edged_state();
+    state
+        .open_camera_model_proposal(crate::scene::CameraRef::new(id, 0), None)
+        .expect("opens");
+    state.settle_camera_model_proposal_job();
+    let started = state
+        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
+        .unwrap();
+    assert_eq!(
+        started.commit,
+        AutoCommit::Refused(PROPOSAL_OPEN_HINT.to_string())
+    );
+}
 
 /// The outcome of a step whose commit named row `index`.
 fn committed(
