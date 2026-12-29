@@ -19,3 +19,24 @@ What the change that made an edge item's marks and arrow tips handles
 - Proposed fix: add `!p.cancelled` to the filter, with a frame test that presses,
   moves, sends Escape and compares the mark's place.
 - Effort: small. Risk: low.
+
+**A drag of a bench track's handle edits the patch on a kept photograph.**
+
+- Location: `ImageDetail::update_bench_drag` in
+  `crates/sfm-explorer/src/image_detail/mod.rs`.
+- Problem: while Image Detail keeps drawing the previous photograph as the
+  selected one loads, rule G13 of
+  [`specs/gui/interaction-rules.md`](../specs/gui/interaction-rules.md) says
+  that it takes no drag, and
+  [`specs/STANDARDS.md`](../specs/STANDARDS.md#a-viewer-gesture-follows-the-interaction-rules)
+  holds every gesture to the rules. The panel gives itself a hover-only sense
+  then, but this function takes its press from the raw pointer and
+  `contains_pointer`, and does not read the sense. Confirmed in a headless frame
+  test: with image 0 kept and image 1 selected and loading, a press on the
+  outline of the focused track in image 0, a drag and a release return a
+  `ResizeToPixel` edit for the dock to apply. A drag begun before the other
+  image was selected is released the same way.
+- Proposed fix: take no press where the response senses no click, as
+  `measurement_marks::follow` does, and abandon a held drag there, with a frame
+  test of each.
+- Effort: small. Risk: low.

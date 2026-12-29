@@ -452,8 +452,8 @@ pub(crate) struct ImageDetailResponse {
     /// tools make: one version, one Action Log row, one undo.
     pub(crate) bench_edit: Option<crate::bench::PatchEdit>,
     /// What a click, a double-click or a handle drag on a drawn measurement
-    /// or edge asked for, applied by the dock. The marks are on top, so a press they take selects no
-    /// feature's point and pans nothing.
+    /// or edge asked for, applied by the dock. The marks are on top, so a press
+    /// they take selects no feature's point and pans nothing.
     pub(crate) measurement_gesture: Option<crate::measurement_marks::MeasurementGesture>,
     /// What the panel ended this frame looking at, or `None` on a frame that
     /// drew no image.

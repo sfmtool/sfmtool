@@ -1006,8 +1006,8 @@ pub(crate) enum MeasurementGesture {
 
 /// What a click on `target` asks for, where it is a mark, an arrow's tip or a
 /// line; nothing on the focused edge item's line, the item being focused
-/// already. A Ctrl
-/// double-click is two Ctrl-clicks, and looks through nothing (G1).
+/// already. A Ctrl double-click is two Ctrl-clicks, and looks through nothing
+/// (G1).
 pub(crate) fn click_gesture(
     target: &Target,
     double: bool,

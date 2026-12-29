@@ -731,8 +731,8 @@ impl AppState {
 
     /// The one place the focused item changes, so the selected observations
     /// and the selected vertex go with it: they are indexes into the item that
-    /// was focused. A newly
-    /// focused item moves to the front of [`AppState::recent_items`].
+    /// was focused. A newly focused item moves to the front of
+    /// [`AppState::recent_items`].
     pub(crate) fn set_focused_item(&mut self, next: Option<FocusedItem>) {
         if self.focused_item != next {
             self.focused_item = next;

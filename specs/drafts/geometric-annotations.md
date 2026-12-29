@@ -1284,7 +1284,8 @@ tentatively, § 2), so a first vertex needs flags before it is accepted, as
 it needs a tangent. In core the step that starts an edge takes the two flags
 as an argument, with no default, and so does the wire tool that makes that
 step: a caller states them. What the viewer gives the step for a first
-vertex is **open**. The options:
+vertex was open, and is decided since: both flags set (step 5, "Decided: the
+gestures"), not built. The options were:
 
 - *Both set.* The two toggles of "Setting the side flags" below start
   ticked, and the first vertex takes what they show, drawn before the press
@@ -1362,7 +1363,8 @@ edge's default label is, given that a measurement's is `measurement N`.
   on, with the other image's name in its hover text and a click that shows
   that image; and a line toward the pixel the neighbour's position projects
   to, where it has one (§ 8), drawn so that it does not read as a segment a
-  person drew. Decided: the sign (step 5), not built. The projected line depends on the
+  person drew. Decided: a small sign that can be clicked to go to the other
+  image (step 5), not built. The projected line depends on the
   reconstruction and is not a mark.
 - **Continuing an edge in another photograph**, decided (step 5) and not built:
   the edge is continued by showing the other photograph and placing on, and new
@@ -1392,10 +1394,11 @@ edge's default label is, given that a measurement's is `measurement N`.
   The ticks are on the side they state, so a person checks a flag against
   the photograph directly. Whether the stretch between two vertices that
   flag the same side is hatched on that side is open.
-- **Setting the side flags**, decided for the two toggles and built (step 5). While an edge is the focused item,
-  two toggles, *Surface on left* and *Surface on right*, show and set the
-  flags of the vertex last placed or picked, and a new vertex takes them as
-  "What a new vertex's flags are" above says. Unticking the one toggle
+- **Setting the side flags**, decided for the two toggles and built (step 5).
+  While an edge is the focused item, two toggles, *Surface on left* and
+  *Surface on right*, show and set the flags of the vertex last placed or
+  picked, and a new vertex takes them as "What a new vertex's flags are" above
+  says. Unticking the one toggle
   that is ticked is refused, with the reason, since it would leave the
   vertex with neither flag set (§ 2); a person who wants the other side
   alone ticks it first. A command sets the whole edge's flags to those of
@@ -3093,12 +3096,11 @@ proposes none. That is the one part of question 12 still open.
    it), which approximation it offers within a run of vertices, and whether
    an offer follows the neighbours while the item is on the bench. Decided
    (step 5): the gestures in Image Detail, and that the first vertex of a new
-   edge has both flags set, drawn before the press. Open: whether a later vertex's
-   flags carry into another image; whether an edge can be reversed; where
-   the flags are set; how an edge is continued in another photograph (proposed:
-   the focused edge takes a vertex in whichever image Image Detail shows);
-   what Image Detail draws at a vertex whose neighbour is in another image
-   (proposed: a sign that the edge goes on; nothing is drawn yet); how the
+   edge has both flags set, drawn before the press; the two toggles that set
+   the flags; that an edge is continued in another photograph by showing it and
+   placing on; and a small sign, not drawn yet, at a vertex whose neighbour is
+   in another image. Open: whether a later vertex's flags carry into another
+   image; whether an edge can be reversed; how the
    tangent and the flags are drawn (built as § 6 proposes); in the 3D view,
    what is drawn at a vertex with no position
    (proposed: the polyline is broken there); the option that shows the

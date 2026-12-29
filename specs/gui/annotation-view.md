@@ -1669,9 +1669,10 @@ stored edge it came from, or over another edge, its mark is taken before the
 other's mark and its line before the other's line. Another edge's mark under
 the item's line is taken before the line, as one measurement's mark is before
 another's line. The pointer takes the open hand over a handle, the closed hand
-while one is dragged, and the pointing hand over the rest, and the hover text is that of the one a press would take. A right-click
-is not theirs, as it is not a measurement's: it opens the photograph's menu at
-that pixel and selects nothing (G3).
+while one is dragged, and the pointing hand over the rest, and the hover text
+is that of the one a press would take. A right-click is not theirs, as it is
+not a measurement's: it opens the photograph's menu at that pixel and selects
+nothing (G3).
 
 A tip is taken before a line, so an arrow that points along the line to the next
 vertex can be dragged. A mark is taken before a tip, so where the next vertex's
@@ -1685,10 +1686,11 @@ them, so each can be dragged off the others.
 **The layer is built when it changes.** `EdgeLayerCache` holds the drawn
 vertices grouped by image, and builds them again only when what they are read
 from changes: the reconstruction shown and its document serial, tint and
-visibility, the selected edge, the focused item, and *Show all edges*. The selected vertex and whether the item has
-handles are read on every frame, and neither builds the layer again. A frame
-reads the vertices of the image shown in place, so panning, zooming and going
-to another image build nothing, and what lies outside the panel is not painted.
+visibility, the selected edge, the focused item, and *Show all edges*. The
+selected vertex and whether the item has handles are read on every frame, and
+neither builds the layer again. A frame reads the vertices of the image shown
+in place, so panning, zooming and going to another image build nothing, and
+what lies outside the panel is not painted.
 A drag changes one vertex as it is drawn, and copies nothing else.
 
 ## The side controls
@@ -1887,6 +1889,9 @@ at-infinity case is covered by the Rust tests.
   tried before a line of either kind, and another edge's mark before the item's
   line; the layer built once for each change and not for another image; and
   coincident, non-finite and out-of-view vertices and an item of one vertex.
+  `dock/tests.rs` covers the gestures' effect, the item staying focused after a
+  double-click on its mark, and the two checkboxes in a narrow toolbar, and
+  `mcp/tests/display.rs` the two fields and their Action Log rows.
 - **The edge item's handles** (`image_detail/edges/tests/handles.rs`): a drag of
   a mark, inside the photograph and past its edge, and of a tip, at zoom 1 and
   under a zoom and a pan with *Edge vertex annotations* off, each one version
@@ -1900,10 +1905,6 @@ at-infinity case is covered by the Rust tests.
   there, their greying and its reasons, and the step each click asks for.
   `dock/tests.rs` covers the gestures and a click on *Surface on right* reaching
   the bench.
-  `dock/tests.rs` covers the
-  gestures' effect, the item staying focused after a double-click on its mark,
-  and the two checkboxes in a narrow toolbar, and
-  `mcp/tests/display.rs` the two fields and their Action Log rows.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, never over the Scene tree, and frames the finite endpoints
   without turning, both inside the middle half; one finite endpoint keeps the

@@ -509,9 +509,8 @@ impl VertexShapes {
     /// The arrow and ticks of `vertex`, whose mark has its centre at `pos` and
     /// the radius `radius`, or `None` where its tangent is no direction.
     ///
-    /// With `y`
-    /// down, a driver heading along `(tx, ty)` has `(-ty, tx)` on the right
-    /// and `(ty, -tx)` on the left
+    /// With `y` down, a driver heading along `(tx, ty)` has `(-ty, tx)` on the
+    /// right and `(ty, -tx)` on the left
     /// (`specs/formats/sfmr-file-format.md` § "Annotations").
     fn of(vertex: &DrawnVertex, pos: Pos2, radius: f32) -> Option<Self> {
         let along = vertex.along()?;

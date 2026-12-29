@@ -2806,7 +2806,8 @@ none of one vertex.
 `bench/annotation/selected_vertex/tests.rs` covers the selected vertex: its
 click and Ctrl-click, its index through each step with that step's undo and
 redo, with Auto-Commit ticked and clear, a jump over several versions, an image
-delete and its undo, and what clears it.
+delete and its undo, and what clears it. The test of an image sort in
+`bench/annotation/tests.rs` covers the sort keeping it.
 `mcp/tests/annotation_steps.rs` covers the eight step tools: an edge of three
 vertices in two images built from nothing, committed, read back, put on the
 bench again, reversed, with a vertex moved and one removed, and committed

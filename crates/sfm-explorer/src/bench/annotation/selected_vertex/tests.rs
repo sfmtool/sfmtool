@@ -3,8 +3,9 @@
 
 //! The selected vertex of the focused edge item: its clicks, and that it
 //! keeps naming the same vertex, told apart by its pixel, across the item's
-//! steps, undo and redo, the delete and the sort of images, and that a change
-//! of focus or of image clears it.
+//! steps, undo and redo and the delete of an image, and that a change of focus
+//! or of image and `clear_selection` clear it. An image sort's test in
+//! `bench/annotation/tests.rs` checks that the sort keeps it.
 
 use sfmtool_core::bench::EdgeSides;
 
@@ -175,8 +176,7 @@ fn the_selected_vertex_follows_an_image_delete_and_a_rename() {
     assert_eq!(state.selected_edge_vertex(id), Some(0));
     assert_eq!(selected_x(&state, id), Some(17.0));
     state.undo(id).unwrap();
-    assert_ne!(selected_x(&state, id), Some(15.0));
-    assert_ne!(selected_x(&state, id), Some(16.0));
+    assert_eq!(state.selected_edge_vertex(id), None, "the undo");
 
     let (mut state, id) = state_with_the_eave(1);
     state.delete_image(ImageRef::new(id, 2)).unwrap();
@@ -187,8 +187,8 @@ fn the_selected_vertex_follows_an_image_delete_and_a_rename() {
     assert_eq!(state.selected_edge_vertex(id), None);
 }
 
-/// Another image, another focused item, an unfocus and a closed node each
-/// clear it, and a step on an item that is not focused leaves it.
+/// Another image, another focused item, an unfocus, `clear_selection` and a
+/// closed node each clear it, and a step on an item that is not focused leaves it.
 #[test]
 fn another_image_and_another_focus_clear_the_selected_vertex() {
     let (mut state, id) = state_with_the_eave(1);
@@ -214,6 +214,11 @@ fn another_image_and_another_focus_clear_the_selected_vertex() {
     );
     state.unfocus_bench_item();
     assert_eq!(state.selected_vertex, None);
+
+    let (mut state, id) = state_with_the_eave(1);
+    state.clear_selection();
+    assert_eq!(state.selected_vertex, None);
+    assert_eq!(state.focused_annotation_label(id), Some(EAVE));
 
     let (mut state, id) = state_with_the_eave(1);
     state.close_node(id).unwrap();
