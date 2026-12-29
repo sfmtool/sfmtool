@@ -3191,8 +3191,8 @@ impl AppState {
                 Err(OpError::Cancelled) => Finished::Cancelled,
                 Err(OpError::WorkspaceCache(e)) => failed(refusal_sentence(e)),
                 Err(e) => failed(e.to_string()),
-                Ok((outputs, report)) => {
-                    let turned = Arc::unwrap_or_clone(outputs.track);
+                Ok((turned, report)) => {
+                    let turned = Arc::unwrap_or_clone(turned);
                     if let NormalEstimate::MaskedPlane(fit) = &report.estimate {
                         let cells = masked_plane_states::MaskedPlaneCells::of_fit(fit, &turned);
                         states.keep(id, &label, &turned, cells);

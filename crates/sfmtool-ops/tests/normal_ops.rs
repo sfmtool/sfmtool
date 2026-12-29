@@ -26,9 +26,9 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry::{self, OPS, TRACK_NORMAL};
 use sfmtool_ops::{
-    DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
-    PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, RefineAllNormals,
-    RefineAllNormalsOptions, TrackInputs, TrackNormalMember,
+    replaced_reconstruction, DynOp, GrownPlaneNormal, ObjectType, ObjectValue, Op, OpContext,
+    OpError, OutputValue, PhotographScope, PortRole, ReconstructionInput, RefineAllNormals,
+    RefineAllNormalsOptions, Replaced, TrackInputs, TrackNormalMember,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{FieldType, ParamPath, Params, ParamsErrorKind, Values};
@@ -229,12 +229,28 @@ fn the_registry_lists_every_op_and_the_family_s_members() {
         op.params_schema().check_defaults().unwrap();
         op.params_schema().check_conditions().unwrap();
         assert!(!op.meta().title.is_empty() && op.meta().doc.ends_with('.'));
+        let mut replaced = Vec::new();
         for port in op.outputs() {
-            let Some(PortRole::Replaces(input)) = port.role else {
-                panic!("{}'s output replaces an input", op.id());
-            };
-            assert!(op.inputs().iter().any(|p| p.name == input));
+            let at = format!("{}'s output {}", op.id(), port.name);
+            let of_its_name = op.inputs().iter().find(|p| p.name == port.name);
+            match port.role {
+                Some(PortRole::Replaces(input)) => {
+                    let input = op.inputs().iter().find(|p| p.name == input);
+                    let input = input.unwrap_or_else(|| panic!("{at} replaces no input"));
+                    assert_eq!(port.object_type, input.object_type, "{at}");
+                    // An output has an input's name only where it replaces it.
+                    assert!(of_its_name.is_none_or(|p| p == input), "{at}");
+                    replaced.push(input.name);
+                }
+                Some(PortRole::New) => assert_eq!(of_its_name, None, "{at}"),
+                None => panic!("{at} has no role"),
+            }
         }
+        // At most one output replaces an input.
+        let outputs = replaced.len();
+        replaced.sort_unstable();
+        replaced.dedup();
+        assert_eq!(replaced.len(), outputs, "{}", op.id());
         assert!(op.inputs().iter().all(|port| port.role.is_none()));
         // The defaults run with no choice made.
         assert_eq!(op.check_params(&json!({})), Ok(()));
@@ -337,15 +353,19 @@ fn assert_op_is_the_step(
     };
     let ctx = OpContext::new(&truth.cache);
     let (typed, typed_report) = (member.run(&json!({}), inputs, &ctx, &Progress::none())).unwrap();
-    assert_eq!(*typed.track, track);
+    let Replaced::Next { object, maps: () } = &typed.track else {
+        panic!("a next track, not {:?}", typed.track);
+    };
+    assert_eq!(**object, track);
     // By their text, which gives every digit, since a view with no reading holds
     // a NaN.
     assert_eq!(format!("{typed_report:?}"), format!("{report:?}"));
     assert_eq!(run.outputs.len(), 1);
-    let OutputValue::Track(turned) = &run.outputs[0] else {
+    let OutputValue::Next { object, maps } = &run.outputs[0] else {
         panic!("a next track, not {:?}", run.outputs[0]);
     };
-    assert_eq!(**turned, track);
+    assert_eq!(object.get::<EditableTrack>(), Some(&track));
+    assert_eq!(maps.points(), None);
     assert_ne!(patch_normal(&track), given);
     // The text: the op's title in the words of a sentence, and the report's.
     let label = run.text.label.with_name("a");
@@ -737,7 +757,11 @@ fn refine_through_op(
         let input = ReconstructionInput { reconstruction };
         <RefineAllNormals as Op>::run(input, &typed, &OpContext::new(&cache), progress).unwrap()
     });
-    let ReconstructionOutput::Next { reconstruction, .. } = output else {
+    let Replaced::Next {
+        object: reconstruction,
+        ..
+    } = output
+    else {
         panic!("a refinement that turned a normal writes a next version");
     };
     let read = cache.stats().photographs;
@@ -779,12 +803,13 @@ fn refine_through_op(
         )
         .unwrap();
     assert_eq!(dynamic.values, report.to_value());
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
-        reconstruction: given,
-        ..
-    })] = &dynamic.outputs[..]
-    else {
-        panic!("one next reconstruction, not {:?}", dynamic.outputs);
+    let output = replaced_reconstruction(
+        registry::op("refine_all_normals").unwrap(),
+        dynamic.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next { object: given, .. } = output else {
+        panic!("a next reconstruction, not {output:?}");
     };
     assert_eq!(content(&given.base), content(&reconstruction.base));
     RefineNormalsReport::schema()
@@ -992,10 +1017,17 @@ fn refine_all_normals_loads_only_what_the_live_points_observe() {
     )
     .unwrap();
     assert_eq!(run.values, report.to_value());
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next { reconstruction, .. })] =
-        &run.outputs[..]
+    let output = replaced_reconstruction(
+        registry::op("refine_all_normals").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next {
+        object: reconstruction,
+        ..
+    } = output
     else {
-        panic!("one next reconstruction, not {:?}", run.outputs);
+        panic!("a next reconstruction, not {output:?}");
     };
     assert_eq!(content(&reconstruction.base), content(&direct));
 }
@@ -1054,13 +1086,19 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
             &Progress::none(),
         )
         .unwrap();
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
-        reconstruction: output,
-        map,
-    })] = &run.outputs[..]
+    let output = replaced_reconstruction(
+        registry::op("refine_all_normals").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next {
+        object: output,
+        maps,
+    } = output
     else {
-        panic!("one next reconstruction, not {:?}", run.outputs);
+        panic!("a next reconstruction, not {output:?}");
     };
+    let map = maps.points;
     assert!(!output.has_edits());
 
     // The report has one status per point of the output, at its index there.
@@ -1078,7 +1116,7 @@ fn refine_all_normals_takes_the_indexes_of_an_edited_input() {
         .filter(|p| p["outcome"]["kind"] != "not_asked")
         .map(|p| p["index"].as_u64().unwrap() as u32)
         .collect();
-    let refined_at: Vec<_> = refined.iter().map(|&i| position(output, i)).collect();
+    let refined_at: Vec<_> = refined.iter().map(|&i| position(&output, i)).collect();
     let asked_at = [replacement, 5, added].map(|i| position(&edited, i));
     assert_eq!(refined_at, asked_at);
     // The map leads from the asked indexes to the rows that were refined, and
@@ -1122,10 +1160,12 @@ fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
             &Progress::none(),
         )
         .unwrap();
-    let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] = &run.outputs[..]
-    else {
-        panic!("an unchanged reconstruction, not {:?}", run.outputs);
-    };
+    let output = replaced_reconstruction(
+        registry::op("refine_all_normals").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    assert!(matches!(output, Replaced::Unchanged), "{output:?}");
     RefineNormalsReport::schema()
         .check_values(&run.values)
         .unwrap();
@@ -1135,7 +1175,9 @@ fn a_refinement_that_writes_no_point_leaves_its_input_unchanged() {
     let index = |p: &Value| p["index"].as_u64().unwrap() as u32;
     let indexes: Vec<u32> = points.iter().map(index).collect();
     assert_eq!(indexes, edited.live_indexes().collect::<Vec<_>>());
-    assert!(indexes.iter().all(|&i| output.map().forward(i) == Some(i)));
+    assert!(indexes
+        .iter()
+        .all(|&i| output.maps().points.forward(i) == Some(i)));
     // Each status is with its own point: the two asked for and no other were
     // read as points at infinity.
     let skipped: Vec<u32> = (points.iter())

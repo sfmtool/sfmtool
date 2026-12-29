@@ -178,7 +178,7 @@ fn run(
     params: &ExpandTrackViewsOptions,
     ctx: &OpContext<'_>,
     progress: &Progress<'_>,
-) -> Result<(ReconstructionOutput, ExpandTrackViewsReport), OpError> {
+) -> Result<(Replaced<EditedReconstruction>, ExpandTrackViewsReport), OpError> {
     let (recon, map) = inputs.merged(progress);
     let [p_index, p_read, p_run] = progress.split([0.2, 0.8, 9.0]);
     let index = if params.sift_index.enabled {

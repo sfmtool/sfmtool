@@ -33,8 +33,9 @@ use sfmtool_core::workspace::cache::{WorkspaceCache, WorkspaceCacheError, Worksp
 use sfmtool_core::{EditedReconstruction, RigidTransform, SfmrReconstruction};
 use sfmtool_ops::registry;
 use sfmtool_ops::{
-    DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError, OutputValue,
-    PhotographScope, PortRole, ReconstructionInput, ReconstructionOutput, SiftIndexAbsent,
+    replaced_reconstruction, DynRun, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext,
+    OpError, OutputValue, PhotographScope, PortRole, ReconstructionInput, Replaced,
+    SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{ParamPath, Params, ParamsErrorKind, Values};
@@ -301,10 +302,17 @@ fn content(recon: &SfmrReconstruction) -> String {
 
 /// The content hash of the next reconstruction that `run` gives.
 fn next_content(run: &DynRun) -> String {
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next { reconstruction, .. })] =
-        &run.outputs[..]
+    let output = replaced_reconstruction(
+        registry::op("expand_all_track_views").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next {
+        object: reconstruction,
+        ..
+    } = output
     else {
-        panic!("one next reconstruction, not {:?}", run.outputs);
+        panic!("a next reconstruction, not {output:?}");
     };
     assert!(!reconstruction.has_edits());
     content(&reconstruction.base)
@@ -325,13 +333,10 @@ fn observations(recon: &SfmrReconstruction, p: usize) -> Vec<(u32, [f32; 2])> {
 }
 
 /// The next reconstruction of `output`, with its map.
-fn next_of(output: ReconstructionOutput) -> (Arc<EditedReconstruction>, PointMap) {
+fn next_of(output: Replaced<EditedReconstruction>) -> (Arc<EditedReconstruction>, PointMap) {
     match output {
-        ReconstructionOutput::Next {
-            reconstruction,
-            map,
-        } => (reconstruction, map),
-        ReconstructionOutput::Unchanged => panic!("the run changed something"),
+        Replaced::Next { object, maps } => (object, maps.points),
+        Replaced::Unchanged => panic!("the run changed something"),
     }
 }
 
@@ -358,11 +363,15 @@ fn an_expansion_that_adds_nothing_leaves_its_input_unchanged() {
             &Progress::none(),
         )
         .expect("the op runs");
-    let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] = &run.outputs[..]
-    else {
-        panic!("an unchanged reconstruction, not {:?}", run.outputs);
-    };
-    assert!(live.iter().all(|&i| output.map().forward(i) == Some(i)));
+    let output = replaced_reconstruction(
+        registry::op("expand_all_track_views").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    assert!(matches!(output, Replaced::Unchanged), "{output:?}");
+    assert!(live
+        .iter()
+        .all(|&i| output.maps().points.forward(i) == Some(i)));
     // The run numbered the replaced point second, as the merged input does,
     // and its status goes by the index the point has in the input.
     let points = run.values["points"].as_array().unwrap();
@@ -532,13 +541,19 @@ fn the_op_is_expand_track_views_and_gives_back_the_observations_taken_out() {
     // The three give one report and one reconstruction.
     assert_eq!(typed_report, direct_report);
     assert_eq!(dynamic.values, direct_report.to_value());
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
-        reconstruction: output,
-        map,
-    })] = &dynamic.outputs[..]
+    let output = replaced_reconstruction(
+        registry::op("expand_all_track_views").unwrap(),
+        dynamic.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next {
+        object: output,
+        maps,
+    } = output
     else {
-        panic!("one next reconstruction, not {:?}", dynamic.outputs);
+        panic!("a next reconstruction, not {output:?}");
     };
+    let map = maps.points;
     assert_eq!(map.forward(2), Some(2));
     let (typed, _) = next_of(typed);
     assert!(!output.has_edits() && !typed.has_edits());
@@ -746,10 +761,7 @@ fn an_index_the_run_cannot_have_is_reported_with_its_reason() {
         let alone = json!({ "geometry": { "enabled": false } });
         let (alone, _) = workspace.run(cache, &alone);
         let alone = alone.expect("an absent index is not a refusal");
-        assert!(matches!(
-            &alone.outputs[..],
-            [OutputValue::Reconstruction(ReconstructionOutput::Unchanged)]
-        ));
+        assert!(matches!(&alone.outputs[..], [OutputValue::Unchanged]));
         assert_eq!(alone.values["sift_index_skipped"], json!(wire));
         assert_eq!(alone.values["candidates"], json!(0));
         let said = &alone.text.outcome;

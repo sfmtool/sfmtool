@@ -29,8 +29,9 @@ use sfmtool_progress::Progress;
 use crate::context::OpContext;
 use crate::dyn_op::DynOp;
 use crate::error::OpError;
-use crate::object::{ObjectType, ObjectValue, OutputValue};
+use crate::object::{ObjectType, ObjectValue};
 use crate::op::{Op, OpMeta};
+use crate::output::{OutputValue, Replaced};
 use crate::photographs::{note_region_reads, read_views};
 use crate::port::{check_count, take, Inputs, Outputs, Port, PortRole};
 use crate::text::{OpText, VersionLabel};
@@ -74,7 +75,27 @@ impl Inputs for TrackInputs {
 #[derive(Debug, Clone)]
 pub struct TrackOutputs {
     /// The track at the step's normal, the next version of the input track.
-    pub track: Arc<EditableTrack>,
+    pub track: Replaced<EditableTrack>,
+}
+
+impl TrackOutputs {
+    /// The turned track that a run of `op` wrote, for a caller that takes a
+    /// next track alone.
+    ///
+    /// # Errors
+    ///
+    /// [`OpError::UnexpectedOutput`] naming `op` and the port where the run
+    /// says that its track is unchanged, which neither normal step does.
+    pub fn into_next_track(self, op: &dyn DynOp) -> Result<Arc<EditableTrack>, OpError> {
+        match self.track {
+            Replaced::Next { object, maps: () } => Ok(object),
+            Replaced::Unchanged => Err(OpError::UnexpectedOutput {
+                op: op.id(),
+                port: Self::PORTS[0].name,
+                got: "\"unchanged\"".to_string(),
+            }),
+        }
+    }
 }
 
 impl Outputs for TrackOutputs {
@@ -86,7 +107,7 @@ impl Outputs for TrackOutputs {
     }];
 
     fn into_values(self) -> Vec<OutputValue> {
-        vec![OutputValue::Track(self.track)]
+        vec![self.track.into()]
     }
 }
 
@@ -142,7 +163,10 @@ fn load_and_run(
     let turned = step(&read.views(), &pool, &p_step);
     note_region_reads(&pool, &p_step);
     let (track, report) = turned?;
-    let track = Arc::new(track);
+    let track = Replaced::Next {
+        object: Arc::new(track),
+        maps: (),
+    };
     Ok((TrackOutputs { track }, report))
 }
 

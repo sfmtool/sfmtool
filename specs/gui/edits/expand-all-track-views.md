@@ -195,8 +195,8 @@ one, builds nothing and reads no keypoints.
 
 A build has the first three quarters of the bar. What is left, all of it where nothing
 is built, splits 1 : 9 between the decode and the rest. The job answers with
-`Finished::RanOp`, which holds the op's output (`ReconstructionOutput`): `Next`,
-with the value and the fold's map, since the run itself moves no index, or
+`Finished::RanOp`, made from the op's output, a `Replaced<EditedReconstruction>`:
+`Next`, with the value and the fold's map, since the run itself moves no index, or
 `Unchanged`, which the op gives for a run that added no observation. The op's
 `OpError::Cancelled` is answered with `Finished::Cancelled`.
 

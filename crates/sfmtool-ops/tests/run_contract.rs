@@ -30,9 +30,9 @@ use sfmtool_core::reconstruction::ObservationSource;
 use sfmtool_core::workspace::cache::WorkspaceCache;
 use sfmtool_core::{EditedReconstruction, SfmrReconstruction};
 use sfmtool_ops::{
-    registry, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op, OpContext, OpError,
-    OutputValue, PhotographScope, PruneCoveredObservations, ReconstructionInput,
-    ReconstructionOutput, RefineAllNormals, RefineAllNormalsOptions, ResectImage, SiftIndexAbsent,
+    registry, replaced_reconstruction, DynOp, ExpandAllTrackViews, ObjectType, ObjectValue, Op,
+    OpContext, OpError, PhotographScope, PruneCoveredObservations, ReconstructionInput,
+    RefineAllNormals, RefineAllNormalsOptions, Replaced, ResectImage, SiftIndexAbsent,
 };
 use sfmtool_params::serde_json::{json, Value};
 use sfmtool_params::{Params, ParamsErrorKind, Values};
@@ -503,20 +503,22 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
     let replaced = edited.replace_point(survivor, record).unwrap();
 
     let run = prune(&edited, wide().to_value());
-    let [OutputValue::Reconstruction(ReconstructionOutput::Next {
-        reconstruction: next,
-        map,
-    })] = &run.outputs[..]
-    else {
-        panic!("one next reconstruction, not {:?}", run.outputs);
+    let output = replaced_reconstruction(
+        registry::op("prune_covered_observations").unwrap(),
+        run.outputs.clone(),
+    )
+    .unwrap();
+    let Replaced::Next { object: next, maps } = output else {
+        panic!("a next reconstruction, not {output:?}");
     };
+    let map = maps.points;
     assert!(!next.has_edits());
     let position =
         |recon: &EditedReconstruction, i: u32| recon.point(i).map(|p| p.point().position);
     let mut reached = Vec::new();
     for i in edited.live_indexes() {
         if let Some(j) = map.forward(i) {
-            assert_eq!(position(next, j), position(&edited, i), "point {i}");
+            assert_eq!(position(&next, j), position(&edited, i), "point {i}");
             assert_eq!(map.inverse(j), Some(i));
             reached.push(j);
         }
@@ -529,12 +531,12 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
     // replacement retired lead nowhere, and the replacement's index does.
     assert_eq!((map.forward(0), map.forward(survivor)), (None, None));
     let landed = map.forward(replaced).expect("the replaced point is kept");
-    assert_eq!(position(next, landed), position(&solve(), survivor));
+    assert_eq!(position(&next, landed), position(&solve(), survivor));
 
     // The core step gives the same value, map and report.
     let (direct, direct_map, report) =
         prune_covered_observations(&edited, &wide(), &Progress::none()).unwrap();
-    assert_eq!(*map, direct_map);
+    assert_eq!(map, direct_map);
     assert_eq!(run.values, report.to_value());
     PruneCoveredReport::schema()
         .check_values(&run.values)
@@ -543,7 +545,7 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
         let hashes = recon.base.content_xxh128().expect("hashes");
         hashes.content_xxh128
     };
-    assert_eq!(hash(next), hash(&direct));
+    assert_eq!(hash(&next), hash(&direct));
     assert_eq!(
         run.text.outcome,
         format!(
@@ -563,15 +565,16 @@ fn a_prune_that_retires_nothing_leaves_its_input_unchanged() {
     edited.delete_points(&[0]).unwrap();
     for input in [solve(), edited] {
         let run = prune(&input, json!({}));
-        let [OutputValue::Reconstruction(output @ ReconstructionOutput::Unchanged)] =
-            &run.outputs[..]
-        else {
-            panic!("an unchanged reconstruction, not {:?}", run.outputs);
-        };
+        let output = replaced_reconstruction(
+            registry::op("prune_covered_observations").unwrap(),
+            run.outputs.clone(),
+        )
+        .unwrap();
+        assert!(matches!(output, Replaced::Unchanged), "{output:?}");
         // The input is not renumbered, and the values name no point.
         assert!(input
             .live_indexes()
-            .all(|i| output.map().forward(i) == Some(i)));
+            .all(|i| output.maps().points.forward(i) == Some(i)));
         assert_eq!(run.values["changed"], json!(false));
         assert_eq!(
             run.text.outcome,

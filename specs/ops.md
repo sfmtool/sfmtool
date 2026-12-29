@@ -43,8 +43,13 @@ nothing in the workspace below it depends on it.
 pub enum ObjectType { Reconstruction, Track }
 impl ObjectType { pub fn name(self) -> &'static str; } // "reconstruction", "track"
 
-pub trait Object: Any + Send + Sync { const TYPE: ObjectType; }
-// EditedReconstruction is a Reconstruction, EditableTrack a Track.
+pub trait Object: Any + Send + Sync {
+    const TYPE: ObjectType;
+    // One map for each sort of element that has one, () for none.
+    type Maps: Clone + Debug + Send + Sync + Into<IndexMaps>;
+}
+// EditedReconstruction is a Reconstruction, whose Maps is ReconstructionMaps;
+// EditableTrack is a Track, whose Maps is ().
 
 #[derive(Clone)]
 pub struct ObjectValue { /* object type, Arc<dyn Any + Send + Sync> */ }
@@ -55,11 +60,23 @@ impl ObjectValue {
     pub fn get<T: Object>(&self) -> Option<&T>;
     pub fn get_arc<T: Object>(&self) -> Option<Arc<T>>;
 }
-// What a run did on an output port.
-pub enum OutputValue {
-    Reconstruction(ReconstructionOutput),
-    Track(Arc<EditableTrack>),
+
+// What a run did on a port that replaces an input, in an op's typed Outputs.
+pub enum Replaced<T: Object> {
+    Unchanged, // the input stands as it was given
+    Next { object: Arc<T>, maps: T::Maps },
 }
+pub struct ReconstructionMaps { pub points: PointMap }
+// The maps of a next version of any object type.
+pub struct IndexMaps { /* the points' map, or none */ }
+impl IndexMaps { pub fn points(&self) -> Option<&PointMap>; }
+// What a run did on any output port, type-erased.
+pub enum OutputValue {
+    Unchanged,                                    // on a Replaces port
+    Next { object: ObjectValue, maps: IndexMaps }, // on a Replaces port
+    New(Vec<ObjectValue>),                        // on a New port
+}
+impl<T: Object> From<Replaced<T>> for OutputValue;
 
 pub struct Port {
     pub name: &'static str,
@@ -140,6 +157,12 @@ pub enum OpError {
     PortCount { expected: usize, got: usize },
     WrongObjectType { port: &'static str, expected: ObjectType, got: ObjectType },
     NoSuchPoint { path: ParamPath, port: &'static str, point: u32 },
+    NoImageGiven { path: ParamPath },
+    NoSuchImage { path: ParamPath, port: &'static str, image: usize, image_count: usize },
+    TooFewPosedImages { others: usize },
+    ResectionRefused { image: String, reason: String },
+    ResectionFailed { image: String, problem: String },
+    NoClusterPatches(SiftIndexAbsent),
     WorkspaceCache(WorkspaceCacheError), // sfmtool_core::workspace::cache's
     Cancelled,
     Normal(NormalError),
@@ -147,6 +170,8 @@ pub enum OpError {
     NoViewSource { path: ParamPath },
     ExpandTrackViews(ExpandTrackViewsError),
     PruneCovered(PruneCoveredError),
+    // `got` says in words what the run gave on the port.
+    UnexpectedOutput { op: &'static str, port: &'static str, got: String },
 }
 impl OpError {
     // Each path into the params moved under `at`, where the caller wrote them.
@@ -186,22 +211,28 @@ pub struct MaskedPlaneNormal;     // masked_plane_normal
 pub struct RefineAllNormals;      // refine_all_normals
 pub struct ExpandAllTrackViews;   // expand_all_track_views
 pub struct PruneCoveredObservations; // prune_covered_observations
+pub struct ResectImage;           // resect_image
 
 pub struct TrackInputs { pub track: Arc<EditableTrack>, pub reconstruction: Arc<EditedReconstruction> }
-pub struct TrackOutputs { pub track: Arc<EditableTrack> } // Replaces("track")
+pub struct TrackOutputs { pub track: Replaced<EditableTrack> } // Replaces("track")
+impl TrackOutputs {
+    // The turned track; UnexpectedOutput for an unchanged one.
+    pub fn into_next_track(self, op: &dyn DynOp) -> Result<Arc<EditableTrack>, OpError>;
+}
 // The ports of the ops that read one reconstruction and write its next version:
 pub struct ReconstructionInput { pub reconstruction: Arc<EditedReconstruction> }
-pub enum ReconstructionOutput { // Replaces("reconstruction")
-    Unchanged, // the input stands, its pending edits still pending
-    Next { reconstruction: Arc<EditedReconstruction>, map: PointMap },
-}
-impl ReconstructionOutput {
+impl Outputs for Replaced<EditedReconstruction>; // Replaces("reconstruction")
+impl Replaced<EditedReconstruction> {
     // From an index of the input to the index of the same point in the
     // reconstruction the run returned; the identity for Unchanged.
-    pub fn map(&self) -> &PointMap;
+    pub fn maps(&self) -> &ReconstructionMaps;
 }
 // Whether an op's ports are those two.
 pub fn edits_one_reconstruction(op: &dyn DynOp) -> bool;
+// What a run of such an op did, from the outputs of its DynRun;
+// UnexpectedOutput for anything else.
+pub fn replaced_reconstruction(op: &dyn DynOp, outputs: Vec<OutputValue>)
+    -> Result<Replaced<EditedReconstruction>, OpError>;
 
 #[derive(Params)]
 pub struct RefineAllNormalsOptions {
@@ -260,7 +291,25 @@ pub struct SiftIndexViewSourceOptions {
   `PortRole` says what an
   output is: `Replaces(input)` for the next version of that input, which the
   viewer pushes as a version of the input's node, and `New` for a new
-  object. A report is not a port; it is the op's values.
+  object. A report is not a port; it is the op's values. At most one output
+  replaces a given input, and an output has the name of an input only where it
+  replaces that input, which a test checks for every registered op.
+- **A run answers each output port on its own, and the cases do not depend on
+  the object type.** On a port that replaces an input it gives a `Replaced<T>`:
+  `Unchanged`, or `Next` with the object and its maps. On a port of new objects it
+  gives the objects, which have no earlier version and so no maps. `Replaced` is
+  generic, so no object type's output can lack a case, and only the maps differ:
+  `Object::Maps` is a struct of the object type, so an op that leaves out one of
+  its maps does not compile. A reconstruction's holds the map of its points; its
+  images and cameras have none, and neither have a track's observations.
+  `OutputValue` is the same with the types erased, one per port in a `DynRun`.
+- **A caller that does not take an output says so with an error.** No registered
+  op makes a `New` object or leaves a track unchanged, but the types allow both. The
+  surfaces that run any op that edits one reconstruction read its outputs with
+  `replaced_reconstruction`, and a caller of a normal step reads the turned track
+  with `TrackOutputs::into_next_track`. For an output of another case or object
+  type, or another count of outputs, both give `OpError::UnexpectedOutput`, which
+  names the op and the port.
 - **`ObjectType` is closed.** Every object type lives in this workspace, so
   a surface matches on it exhaustively and a new type shows every place that
   has to handle it. An `ObjectValue` holds its object behind an `Arc<dyn Any>`
@@ -295,6 +344,7 @@ pub struct SiftIndexViewSourceOptions {
   | `NoImageGiven`, `NoSuchImage`, `TooFewPosedImages`, `ResectionRefused` | all | |
   | `NoClusterPatches`, `ResectionFailed` | | all: the workspace has no cluster patches and the run could not build them, or the core function could not read what it was given |
   | `Cancelled` | | all |
+  | `UnexpectedOutput` | | all: a fault of the op or of its caller |
   | `WorkspaceCache` | | all: a file that is not there or cannot be read, the missing features of another tool than `sfmtool`, a photograph that is not its camera's size, or a cache that does not serve the reconstruction |
   | `Normal` | the track cannot be turned (`ClusterStage`, `NoPatchFrame`, `AtInfinity`, `TooFewObservations`), a `Bad…Option`, and `Evaluate` for a reading that needs too much memory | `Tilt`, any other `Evaluate`, `Photograph`, `Cancelled` |
   | `RefineNormals` | `NoKeypoints`, `NoPatchFrames`, `NoPosedImage`, `ImageOutOfRange`, `BadOption`, `TooLarge`, `PointOutOfRange` | `ViewsMissing`, `Photograph`, `Cancelled` |
@@ -359,12 +409,12 @@ pub struct SiftIndexViewSourceOptions {
   returned.** For a `Next` that is the next version, and for an `Unchanged` the
   input as it was given. So an index in the values can be looked up in the
   reconstruction beside them, whatever the op and whether or not the run changed
-  anything. `ReconstructionOutput::map` leads from an index of the input to the
-  index of the same point there, and carries a selection to it.
-- **`Unchanged` has no map of its own.** It says that the run found nothing to
+  anything. The points' map of `Replaced::maps` leads from an index of the input to
+  the index of the same point there, and carries a selection to it.
+- **`Unchanged` has no maps of its own.** It says that the run found nothing to
   change: there is no next value, and the input stands with its
   edits pending and its indexes as they were, so an index the caller held before
-  the run names the same point after it, and `map()` gives the identity. A run
+  the run names the same point after it, and `maps()` gives the identity. A run
   that merged the pending edits before it read the points measured them under
   the merged numbering, and puts its per-point entries back under the input's
   own indexes. A map to a merged numbering that no returned reconstruction has
@@ -412,7 +462,7 @@ pub struct SiftIndexViewSourceOptions {
 ### Example
 
 ```rust
-use sfmtool_ops::{registry, ObjectValue, OpContext, OutputValue};
+use sfmtool_ops::{registry, replaced_reconstruction, ObjectValue, OpContext};
 use sfmtool_params::serde_json::json;
 use sfmtool_progress::Progress;
 
@@ -425,12 +475,11 @@ let run = refine.run(
     &ctx,
     &Progress::none(),
 )?;
-if let OutputValue::Reconstruction(output) = &run.outputs[0] {
-    if let Some(index) = output.map().forward(5) {
-        let points = run.values["points"].as_array().expect("a list");
-        let entry = points.iter().find(|entry| entry["index"] == index);
-        println!("point 5: {}", entry.expect("a live point")["outcome"]["kind"]);
-    }
+let output = replaced_reconstruction(refine, run.outputs)?;
+if let Some(index) = output.maps().points.forward(5) {
+    let points = run.values["points"].as_array().expect("a list");
+    let entry = points.iter().find(|entry| entry["index"] == index);
+    println!("point 5: {}", entry.expect("a live point")["outcome"]["kind"]);
 }
 println!("{}: {}", run.text.label.with_name("bull"), run.text.outcome);
 ```
@@ -485,7 +534,7 @@ run maps them to the materialised rows with the `RowMap` that
 indexes of the output. The two numberings agree for an input with no
 pending edits; otherwise a deletion moves the later points down, a replacement
 takes the row of the point it replaced, and an added point follows the base's.
-The output's map leads from the first numbering to the second.
+The output's map of the points leads from the first numbering to the second.
 
 A run that wrote no point says that its input is unchanged, and its report goes
 by the input's own indexes. `RefineNormalsReport::changed` decides it: a point
@@ -904,7 +953,9 @@ surfaces.
 seoul_bull ground truth and its checked-in photographs, loaded once, with the
 first point that has eight observations evaluated on the bench and its last
 observation then set `out`. It checks that the registry lists every op and the family's
-members in order, with consistent ports and params schemas; that every member,
+members in order, with consistent ports and params schemas, each output replacing
+an input of its object type that no other output replaces, or having a name that no
+input has; that every member,
 and every variant with settings inside the bench's `FitOptions`, says what it
 is good for; that each normal op, loading from the files of a workspace that holds the
 photographs of the track's images alone, gives the same track, its
@@ -997,6 +1048,12 @@ each op, which are also the ones the viewer writes for Refine All Normals,
 Expand All Track Views and Prune Covered Observations.
 `tests/normal_ops.rs` checks the same of the normal ops, where it applies to
 them.
+[`output/tests.rs`](../crates/sfmtool-ops/src/output/tests.rs) runs an op of its own
+through `DynOp` that replaces a track and a reconstruction and makes new tracks. It
+checks that each port's case arrives in the ports' order with the object itself, its
+maps or the new objects; that `replaced_reconstruction` gives the reconstruction
+without a copy, or "unchanged" with maps that keep every index; and that it and
+`TrackOutputs::into_next_track` refuse each other output by the op and the port.
 [`tests/resect_ops.rs`](../crates/sfmtool-ops/tests/resect_ops.rs) runs Resect Image in a
 workspace of its own ([gui/edits/resect-image.md](gui/edits/resect-image.md#testing)).
 [`tests/test_op_surfaces.py`](../tests/test_op_surfaces.py) goes through the
@@ -1022,8 +1079,9 @@ gives at settings that are not the defaults; the version of a run that changes
 nothing shares the reconstruction of the one before it, is labelled with the
 sentence, leaves a clean node clean and the selection where it was, and is taken
 back by one Undo; a cancelled run pushes no version; the selection
-follows the op's map from an input with a deleted point; a refusal is the op's
-reason; and an op that takes a track is refused by what it declares.
+follows the op's map from an input with a deleted point; a run that gives a new
+object fails, naming the op and the port, and pushes no version; a refusal is the
+op's reason; and an op that takes a track is refused by what it declares.
 [`tests/context.rs`](../crates/sfm-explorer/src/state/edits/run_op/tests/context.rs)
 beside it checks that a run's context holds the one cache the state keeps for the
 node's workspace, for an op that reads no file too.

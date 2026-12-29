@@ -57,6 +57,7 @@ mod expand;
 mod normal;
 mod object;
 mod op;
+mod output;
 mod photographs;
 mod port;
 mod prune_covered;
@@ -74,11 +75,14 @@ pub use normal::{
     GrownPlaneNormal, MaskedPlaneNormal, TrackInputs, TrackNormalFamily, TrackNormalMember,
     TrackOutputs,
 };
-pub use object::{Object, ObjectType, ObjectValue, OutputValue};
+pub use object::{Object, ObjectType, ObjectValue};
 pub use op::{Op, OpMeta};
+pub use output::{IndexMaps, OutputValue, Replaced};
 pub use port::{Inputs, Outputs, Port, PortRole};
 pub use prune_covered::PruneCoveredObservations;
-pub use reconstruction::{edits_one_reconstruction, ReconstructionInput, ReconstructionOutput};
+pub use reconstruction::{
+    edits_one_reconstruction, replaced_reconstruction, ReconstructionInput, ReconstructionMaps,
+};
 pub use refine::{RefineAllNormals, RefineAllNormalsOptions};
 pub use resect::{ResectImage, ResectOneImageOptions};
 /// Why a workspace has no SIFT index or cluster patches to give, which the report

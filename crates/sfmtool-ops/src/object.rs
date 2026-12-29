@@ -10,7 +10,8 @@ use std::sync::Arc;
 use sfmtool_core::bench::EditableTrack;
 use sfmtool_core::EditedReconstruction;
 
-use crate::reconstruction::ReconstructionOutput;
+use crate::output::IndexMaps;
+use crate::reconstruction::ReconstructionMaps;
 
 /// The type of an object on a port.
 ///
@@ -43,18 +44,25 @@ impl fmt::Display for ObjectType {
     }
 }
 
-/// A Rust type that an [`ObjectValue`] carries, with its [`ObjectType`].
+/// A Rust type that an [`ObjectValue`] carries, with its [`ObjectType`] and
+/// the maps its next version comes with.
 pub trait Object: Any + Send + Sync {
     /// The object type of a value of this Rust type.
     const TYPE: ObjectType;
+    /// Where the elements of an input of this type are in its next version: a
+    /// struct with one map for each sort of element that has one, so an op
+    /// cannot leave a map out, and `()` for an object type that has none.
+    type Maps: Clone + fmt::Debug + Send + Sync + Into<IndexMaps>;
 }
 
 impl Object for EditedReconstruction {
     const TYPE: ObjectType = ObjectType::Reconstruction;
+    type Maps = ReconstructionMaps;
 }
 
 impl Object for EditableTrack {
     const TYPE: ObjectType = ObjectType::Track;
+    type Maps = ();
 }
 
 /// An object on an input port, of any object type: what
@@ -101,15 +109,4 @@ impl fmt::Debug for ObjectValue {
             .field("object_type", &self.object_type)
             .finish_non_exhaustive()
     }
-}
-
-/// What a run did on an output port that replaces an input, one variant per
-/// object type.
-#[derive(Debug, Clone)]
-pub enum OutputValue {
-    /// What a run did to a reconstruction: its next version, or that it
-    /// changed nothing, with the map of the points in either case.
-    Reconstruction(ReconstructionOutput),
-    /// The next version of a track.
-    Track(Arc<EditableTrack>),
 }
