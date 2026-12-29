@@ -208,7 +208,7 @@ fn what_no_sfmr_file_uses_is_deleted_and_nothing_else_is() {
     // An index of an older format version, of the same images.
     let names = first.image_set.images[..WITH_SIFT].iter().enumerate();
     let images = names.map(|(i, image)| {
-        let hash = read_sift_content_hash(&first.sift_path_for_image(i)).unwrap();
+        let hash = read_sift_content_hash(&first.sift_path_for_image(i).unwrap()).unwrap();
         (image.name.as_str(), hash)
     });
     let of_version = |version| {
@@ -390,7 +390,7 @@ fn what_an_unreadable_file_may_use_is_kept_and_the_file_is_named() {
         drop(held);
     }
 
-    let locked = recon.sift_path_for_image(1);
+    let locked = recon.sift_path_for_image(1).unwrap();
     if let Some(held) = Unreadable::new(&locked) {
         let orphan = fixture.write(mip_level);
         let report = clean(&fixture);
@@ -415,7 +415,7 @@ fn a_file_the_reader_refuses_uses_no_entry_and_is_named() {
     let other = fixture.save("other.sfmr", ".", "b");
     let [index, patches] = write_entries(&recon, &fixture.root);
     let used = write_entries(&other, &fixture.root);
-    let broken_sift = recon.sift_path_for_image(0);
+    let broken_sift = recon.sift_path_for_image(0).unwrap();
     std::fs::write(&broken_sift, b"not an archive").unwrap();
     // Whoever has only the error learns from it, once, which file it is of.
     let named = broken_sift.display().to_string();
@@ -437,7 +437,7 @@ fn a_file_of_an_older_version_is_refused_and_named_once() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
     let entries = write_entries(&recon, &fixture.root);
-    let sift = recon.sift_path_for_image(0);
+    let sift = recon.sift_path_for_image(0).unwrap();
     set_json_key(&sift, "metadata.json.zst", "version", 1.into());
     let older = fixture.path("older.sfmr");
     std::fs::copy(fixture.path("scene.sfmr"), &older).unwrap();
@@ -463,7 +463,7 @@ fn a_content_hash_that_cannot_be_parsed_is_refused_and_the_file_named_once() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
     let entries = write_entries(&recon, &fixture.root);
-    let sift = recon.sift_path_for_image(0);
+    let sift = recon.sift_path_for_image(0).unwrap();
     let entry = "content_hash.json.zst";
     set_json_key(&sift, entry, "content_xxh128", "not a hash".into());
 
@@ -487,7 +487,7 @@ fn a_content_hash_that_cannot_be_parsed_is_refused_and_the_file_named_once() {
 fn a_refused_sift_file_is_not_taken_as_missing() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
-    let sift = recon.sift_path_for_image(0);
+    let sift = recon.sift_path_for_image(0).unwrap();
     std::fs::remove_file(&sift).unwrap();
     let without = write_entries(&recon, &fixture.root);
     assert_eq!(kept(&clean(&fixture)), set(without.clone()));
