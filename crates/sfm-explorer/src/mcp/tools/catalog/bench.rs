@@ -289,8 +289,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           is Track View's or Annotation View's Edit box cleared. For a track it \
                           selects the item's origin point, or clears the point selection when \
                           the item has none, so the panel shows that point's committed track; a \
-                          measurement leaves the selection as it is. It names no reconstruction, since there is \
-                          one focused item for the viewer. Not a step: it pushes no version and \
+                          measurement or an annotation leaves the selection as it is. It names no \
+                          reconstruction, since there is one focused item for the viewer. Not a step: it pushes no version and \
                           writes one Selection row. The reply names the item it unfocused; with \
                           nothing focused, both are null and changed is false. get_bench then \
                           reports focused_item as null.",
@@ -1161,7 +1161,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "put_annotation_on_bench",
             description: "Put a stored annotation on the bench and focus it, as a double-click \
-                          on its Scene tree Annotations row does: one version labelled like \
+                          on its Scene tree Annotations row does, without raising \
+                          Annotation View: one version labelled like \
                           \"Put edge #2 on the bench\", the item labelled by its kind and row \
                           (edge #2, with a suffix where another item holds that) and listed \
                           under Bench Annotations. The annotation is selected first. Where an \
@@ -1263,8 +1264,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           annotation_kind, annotation_index and replaced. A commit onto a row \
                           that already holds exactly what the item holds pushes no version \
                           and answers changed: false. Naming no item commits the focused one. \
-                          An annotation item is committed only by this tool: Measurement \
-                          View's Auto-Commit does not apply to it.",
+                          Annotation View's Commit does the same for the item it shows, \
+                          and its Auto-Commit does not apply to an annotation item.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(

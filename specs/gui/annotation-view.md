@@ -14,6 +14,12 @@ reconstruction makes of the length between them. The 3D position of an
 endpoint comes from
 [core/reconstruction/measurement-endpoint.md](../core/reconstruction/measurement-endpoint.md).
 
+The panel also shows a stored annotation, which states no quantity and says
+only where something is. The one kind is the **edge**, a polyline along an edge
+of the scene, each of its **vertices** a pixel in one image. The panel lists
+its vertices, and commits, renames or discards one that is on the bench
+(§ "The edge").
+
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
 double-click on its row puts it on the bench as an item and focuses it, the
 panel's **Edit** box shows that item with its readings taken live from it, and
@@ -51,7 +57,9 @@ The code is in
 [measurements.rs](../../crates/sfm-explorer/src/measurements.rs) (the
 reference, the readings and their text, and an item's live readings),
 [annotation_view.rs](../../crates/sfm-explorer/src/annotation_view.rs) (the
-panel),
+panel and a measurement's body),
+[annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
+(what it shows of an edge),
 [bench/measurement.rs](../../crates/sfm-explorer/src/bench/measurement.rs)
 (putting a measurement on the bench, the commit and the delete),
 [scene_graph/measurements.rs](../../crates/sfm-explorer/src/scene_graph/measurements.rs)
@@ -120,7 +128,8 @@ impl AppState {
     pub(crate) fn start_measurement_at_point(&mut self, spot: PointSpot, from: Tab);
     /// Why the 3D view's entry is greyed, by node.
     pub(crate) fn measurement_start(&self) -> MeasurementStart;
-    pub(crate) fn set_measurement_editing(&mut self, id: ReconId, on: bool)
+    /// The panel's Edit box (§ "The Edit box").
+    pub(crate) fn set_measurement_or_annotation_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
     pub(crate) fn commit_bench_measurement(&mut self, id: ReconId, label: &str)
         -> Result<MeasurementCommitted, String>;
@@ -520,15 +529,24 @@ panel existed loads with it closed ([panel-layout.md](panel-layout.md)
 
 **No reconstruction loaded**: one line saying so.
 
-Otherwise the panel opens with the **Edit** box (§ "The Edit box"). With it
-clear, the panel shows the selected stored measurement, read-only, as below;
-with it ticked, the focused measurement item (§ "The edited mode").
+Otherwise the panel opens with the **Edit** box (§ "The Edit box"), and under
+it one of these. There is one selection and at most one focused item, so they
+exclude each other:
 
-**No measurement selected**: one line saying so, then, where the selected
-reconstruction has measurements, each listed as the Scene tree lists it, as a
-link that selects it, so the panel is usable without the tree.
+| The state | The panel shows |
+|---|---|
+| A measurement item focused, the box ticked | The item with the controls that edit it (§ "The edited mode") |
+| An annotation item focused, the box ticked | The item's toolbar, header and vertices (§ "The edge") |
+| A stored measurement selected, the box clear | The header, then the body for its kind, read-only, as below |
+| A stored edge selected, the box clear | Its header and its vertices, read-only (§ "The edge") |
+| Neither selected | `No measurement or annotation selected`, then the lists below |
 
-**A measurement selected**: the header, then the body for its kind.
+**Neither selected**: the reconstruction's measurements, then its annotations,
+each listed as the Scene tree lists it, as a link that selects it, so the panel
+is usable without the tree. A click on a link is a click on the tree's row
+(G1). A kind the reconstruction stores none of has no list, and where it stores
+neither, one line says so. The lists scroll together, so a long list of
+measurements does not put the annotations out of reach.
 
 ### The header
 
@@ -686,31 +704,101 @@ In the edited mode a click on a block selects the endpoint and its image with a
 reveal of the item's pixel (`AppState::click_item_endpoint`), and a
 double-click enters camera view toward it, as for a stored row.
 
+## The edge
+
+[annotation_view/edge.rs](../../crates/sfm-explorer/src/annotation_view/edge.rs)
+draws an edge, stored or on the bench. An edge states no quantity, so it has no
+reading, no result and no median line, and what the panel shows of a vertex is
+what the file stores.
+
+**A stored edge** is read-only:
+
+- **The header**: the kind and index (`Edge #2`) and the reconstruction's
+  label, then the edge's own label, or *No label* for one that is empty or
+  only white space.
+- **The count line**: `3 vertices in 2 images`, as the Scene tree's row has it
+  (`annotations::count_text`).
+- **One row per vertex**, in the edge's order, of three lines: its index and
+  its image's name (`Vertex 0  IMG_0004.jpg`); its pixel and its tangent
+  (`(412.3, 230.5)  tangent (0.600, 0.800)`), the edge's unit direction there
+  pointing the way the vertex index increases; and on which sides of the edge
+  there is a surface, in words (`surface on the left`, `surface on the right`,
+  `surface on the left and right`; `annotations::sides_words`). Its hover text
+  gives the whole name and the numbers unrounded.
+
+**An annotation item**, with the **Edit** box ticked, has the same count line
+and rows, read from the item, under:
+
+- **The toolbar**: *Commit*, which writes the item into the reconstruction
+  (`AppState::commit_bench_annotation`) and is greyed with the sentence the
+  commit would refuse with (`AppState::annotation_commit_refusal`), such as an
+  edge of one vertex; *Discard*, which takes the item off the bench; and
+  *Rename*, which opens a field in place for the item's label **on the bench**,
+  as a measurement item's does, and not for the edge's own label. *Discard* and
+  *Rename* are greyed only while a background task holds the node. An edge is
+  committed on request alone, so the toolbar has no Auto-Commit box, and
+  *Commit* is always shown.
+- **The header**: the item's label on the bench and its node; `From Edge #2:
+  Commit replaces it`, or `From no stored row: Commit adds it as a new row`
+  where its origin resolves to none; and the edge's own label.
+
+The vertices are changed by the step tools over MCP
+([mcp-server.md](mcp-server.md#the-edge-items-step-tools)), and a step made
+there is on the panel's next frame.
+
+**A vertex row's gestures** are an endpoint block's (§ "Endpoint gestures"),
+under the same rules. The whole row is the target.
+
+- **Click** (G1, G5): select the vertex's image and reveal its pixel in Image
+  Detail (`AppState::click_image`). The viewer holds no selected vertex, so a
+  Ctrl-click on a row of the selected image clears the image, as one on a
+  Track View row in Viewed mode does.
+- **Double-click** (G2): the click, then camera view through the image, turned
+  toward the pixel (`Viewer3D::look_through_toward_feature`).
+- **Hover** (G6): the row sets the hovered image and is drawn with the hover
+  fill.
+- **Right-click** (G3): opens no menu.
+
+A vertex whose image index is past the image set, which only a value built by
+hand holds, is drawn as `image #99` and takes no gesture.
+
+**The rows' cost.** Each row is the same height, and only the rows the panel
+shows are laid out, drawn and tested against the pointer, however many
+vertices the edge has. The rows are placed by
+hand inside the panel's one vertical scroll area rather than with
+`ScrollArea::show_rows`, since the header scrolls with them. That needs the
+height of a row before it is drawn, which is why a name too long for the panel
+is shortened with an ellipsis rather than wrapped. The edge's own label is
+kept to one line in the same way, a line break in it drawn as a space.
+
 ## The Edit box
 
 Track View's **Edit** box, with the same meaning: it is ticked exactly when the
-focused item is a measurement on the selected node's bench
-(`AppState::focused_measurement_label`). Track View and Annotation View each
-tick their box only for their own kind of item, so with a measurement focused
-Track View's box is clear, and the reverse.
+focused item is a measurement or an annotation on the selected node's bench
+(`AppState::focused_measurement_label`, `AppState::focused_annotation_label`).
+Track View and Annotation View each tick their box only for their own kinds of
+item, so with a measurement or an annotation focused Track View's box is clear,
+and the reverse.
 
-- **Ticking it with a measurement selected** puts that measurement on the bench
-  and focuses it (`AppState::set_measurement_editing`, which calls
-  `put_measurement_on_bench`): one version, `Put distance #2 on the bench`,
-  the item labelled by the measurement's kind and row. Where an item on the
+- **Ticking it with a measurement or an annotation selected** puts that one on
+  the bench and focuses it (`AppState::set_measurement_or_annotation_editing`,
+  which calls `put_measurement_on_bench` or `put_annotation_on_bench`): one
+  version, `Put distance #2 on the bench` or `Put edge #2 on the bench`, the
+  item labelled by its kind and row. Where an item on the
   bench already came from that row (its origin, followed to the cursor), that
   item is focused instead and no version is pushed. Only the put is refused
   while a background task holds the node, and the box is greyed with the
   node's sentence then.
-- **Ticking it with none selected** focuses the most recently focused
-  measurement item still on a bench (`AppState::most_recent_item_of`), and with
-  none of those the box is greyed, naming the gestures that put a measurement
-  on the bench.
+- **Ticking it with neither selected** focuses the most recently focused
+  measurement or annotation item still on a bench
+  (`AppState::most_recent_measurement_or_annotation_item`), and with
+  none of those the box is greyed, naming the gestures that put one on the
+  bench.
 - **Clearing it** unfocuses the item, which stays on the bench; the selection
   is left as it is.
 
-A double-click on a Measurements row and *Edit on Bench* in its menu do what a
-tick does, and raise the panel. On a `sift_files` reconstruction the
+A double-click on a Measurements or an Annotations row and *Edit on Bench* in
+its menu do what a tick does, and raise the panel. On a `sift_files` reconstruction the
 measurement goes on the bench and is viewed as on any other, and its commit is
 refused with the view-only sentence, ending *then commit the measurement
 again.* ([bench.md](bench.md) § "A view-only bench").
@@ -725,7 +813,8 @@ another node, unfocuses it
 
 ## The edited mode
 
-With the box ticked the panel shows the focused item:
+With the box ticked and a measurement item focused the panel shows the item
+(an annotation item's is § "The edge"):
 
 - **The toolbar**: the **Auto-Commit** checkbox (§ "Auto-Commit"); *Commit*
   (§ "The commit"), greyed with the refusal the step would give, and, while
@@ -1542,6 +1631,23 @@ at-infinity case is covered by the Rust tests.
   with no measurements and present with one row per measurement; a row's click
   selects it and asks for nothing else; a double-click asks for it to be
   opened, which the panel keeps once; a right-click selects nothing.
+- **An edge in the panel** (`annotation_view/tests/edge.rs`): a stored edge's
+  title, label, count line and vertex rows, with no toolbar; an item's
+  toolbar, origin line and own label, its rows following a step on the item
+  while the stored edge's stay, and its label on the bench changed by a rename;
+  an item of one vertex with *Commit* greyed in the commit's own sentence, and
+  enabled by a second vertex; *Commit*, *Discard* and *Rename* naming the item,
+  and all three greyed while a task holds the node; a vertex row's click,
+  Ctrl-click, double-click, Ctrl double-click, right-click and hover; a vertex
+  of an image past the image set taking none of them; an empty, blank, very
+  long or two-line label taking one line; an edge of 600 vertices drawing only
+  the rows in view, and its last row clicked after a scroll; the empty state's
+  links, and its line for a reconstruction that stores neither kind; and the
+  **Edit** box's state, hover text and greying. `annotation_view/tests/layout.rs`
+  covers an edge with long names at every width, `dock/tests.rs` the vertex
+  row's effect on the image and the camera and the edge's requests reaching
+  their steps, and `bench/annotation/tests.rs` the box's steps and *Commit*'s
+  refusals.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, and frames the finite endpoints without turning, both inside
   the middle half; one finite endpoint keeps the orbit distance; a row past

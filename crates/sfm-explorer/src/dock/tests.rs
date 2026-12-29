@@ -588,6 +588,109 @@ fn an_endpoints_double_click_looks_through_its_image_toward_its_pixel() {
     assert_eq!(state.selected_image, Some(image));
 }
 
+/// A vertex row in Annotation View reaches the image selection and the camera
+/// view through the dock: a click selects the image and asks Image Detail for
+/// the pixel, a Ctrl-click there clears it, and a double-click ends where
+/// `Viewer3D::look_through_toward_feature` ends for that pixel.
+#[test]
+fn a_vertex_rows_gestures_select_and_look_through_its_image() {
+    use crate::click::Click;
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    let image = ImageRef::new(id, 1);
+    let pixel = [111.0, 20.0];
+    let mut expected = Viewer3D::new();
+    let node = crate::scene::node_by_id(&state.scene, id).unwrap();
+    let mut log = crate::action_log::ActionLog::default();
+    expected.look_through_toward_feature(image, node, pixel, 0.0, &mut log);
+    let expected = expected.transition_end().expect("a transition");
+
+    let mut track_view = TrackView::new();
+    let mut apply = |state: &mut AppState, click, look| {
+        let mut end = None;
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            tabs.apply_annotation_view_response(
+                ui,
+                crate::annotation_view::AnnotationViewResponse {
+                    select_vertex: Some((image, pixel)),
+                    look_through_vertex: look,
+                    click,
+                    ..Default::default()
+                },
+            );
+            end = tabs.viewer_3d.transition_end();
+        });
+        end
+    };
+    assert_eq!(state.selected_image, None);
+    assert!(apply(&mut state, Click::Select, None).is_none());
+    assert_eq!(state.selected_image, Some(image));
+    assert_eq!(
+        state.take_look(image),
+        Some(crate::image_detail::Look::Reveal { pixel })
+    );
+    assert!(apply(&mut state, Click::Toggle, None).is_none());
+    assert_eq!(state.selected_image, None);
+    let end = apply(&mut state, Click::Select, Some((image, pixel))).expect("a transition");
+    assert_eq!(end.3, Some(image), "not in camera view on the image");
+    assert!(end.1.angle_to(&expected.1) < 1e-9, "turned differently");
+    assert!((end.0 - expected.0).norm() < 1e-9, "stands elsewhere");
+}
+
+/// Annotation View's requests on an edge reach their steps through the dock:
+/// a link selects the edge, the *Edit* box puts it on the bench, *Commit*
+/// writes the item, and a commit that is refused is one failed row.
+#[test]
+fn an_edges_requests_reach_their_steps() {
+    use crate::annotation_view::AnnotationViewResponse;
+    use crate::annotations::AnnotationRef;
+    use crate::bench::annotation::AnnotationStep;
+    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    let mut track_view = TrackView::new();
+    let mut apply = |state: &mut AppState, response: AnnotationViewResponse| {
+        with_tabs(state, &mut track_view, |tabs, ui| {
+            tabs.apply_annotation_view_response(ui, response)
+        });
+    };
+    let edge = AnnotationRef::edge(id, 1);
+    assert_eq!(state.selected_annotation(), None);
+    apply(
+        &mut state,
+        AnnotationViewResponse {
+            select_annotation: Some(edge),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.selected_annotation(), Some(edge));
+    apply(
+        &mut state,
+        AnnotationViewResponse {
+            set_edit: Some((id, true)),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    let step = AnnotationStep::SetLabel("lintel".into());
+    state.step_bench_annotation(id, "edge #1", &step).unwrap();
+    let label = |state: &AppState| {
+        let node = state.node(id).unwrap();
+        crate::annotations::edge_rows(node.edited().annotations())[1]
+            .label
+            .clone()
+    };
+    assert_eq!(label(&state), "sill");
+    let commit = |item: &str| AnnotationViewResponse {
+        commit_annotation: Some((id, item.to_string())),
+        ..Default::default()
+    };
+    apply(&mut state, commit("edge #1"));
+    assert_eq!(label(&state), "lintel");
+    assert!(!state.action_log.entries().last().unwrap().failed);
+    apply(&mut state, commit("edge #9"));
+    let last = state.action_log.entries().last().unwrap();
+    assert!(last.failed);
+    assert_eq!(last.text, "Nothing on the bench is called edge #9.");
+}
+
 /// A Viewed-mode row's Ctrl-click reaches `AppState::click_image` through the
 /// dock: on the selected image's row it clears the image, keeping its camera,
 /// and a click there keeps it.

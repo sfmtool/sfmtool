@@ -179,17 +179,23 @@ fn each_panel_s_label_is_its_own_kind_s() {
 fn the_edit_box_puts_focuses_and_unfocuses() {
     let (mut state, id) = measured_state(Some("m"));
     assert_eq!(
-        state.set_measurement_editing(id, true),
+        state.set_measurement_or_annotation_editing(id, true),
         Err(super::nothing_to_edit())
     );
     state.select_measurement(MeasurementRef::distance(id, 2));
-    state.set_measurement_editing(id, true).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, true)
+        .unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
-    state.set_measurement_editing(id, false).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, false)
+        .unwrap();
     assert_eq!(state.focused_item(), None);
     assert_eq!(state.bench(id).unwrap().len(), 1);
     state.selected_measurement_or_annotation = None;
-    state.set_measurement_editing(id, true).unwrap();
+    state
+        .set_measurement_or_annotation_editing(id, true)
+        .unwrap();
     assert_eq!(state.focused_measurement_label(id), Some("distance #2"));
 }
 

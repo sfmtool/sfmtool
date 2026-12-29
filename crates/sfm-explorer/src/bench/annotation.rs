@@ -159,16 +159,26 @@ fn same_as_stored(a: &EditableAnnotation, b: &EditableAnnotation) -> bool {
         })
 }
 
+/// A commit refusal in the panel's and the wire's words.
+fn commit_refused(label: &str, refusal: &bench::AnnotationCommitRefusal) -> String {
+    format!("Cannot commit {label}: {refusal}.")
+}
+
 /// The sentence a step asked for an annotation names a track or a measurement
 /// item with (`held`, the kind of item the label names).
-#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 pub(crate) fn not_an_annotation(label: &str, held: &str) -> String {
     format!("{label} is a {held}, not an annotation.")
 }
 
 impl AppState {
+    /// The label the focused item carries on `id`'s bench when it is an
+    /// annotation, or `None`: what Annotation View shows with its toolbar.
+    pub(crate) fn focused_annotation_label(&self, id: ReconId) -> Option<&str> {
+        let label = self.focused_item_label(id)?;
+        self.bench(id)?.annotation(label).map(|_| label)
+    }
+
     /// The annotation called `label` on `id`'s bench, at that node's cursor.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn bench_annotation(
         &self,
         id: ReconId,
@@ -547,8 +557,33 @@ impl AppState {
         Ok(done)
     }
 
+    /// Why committing the annotation `label` on `id`'s bench is refused, or
+    /// `None`: the node busy or a camera model proposal open on it, a
+    /// view-only bench, and then core's refusal of the item it would commit
+    /// (`commit_annotation_preconditions`).
+    ///
+    /// What greys Annotation View's *Commit* for an annotation item, so the
+    /// button and the step give one sentence.
+    pub(crate) fn annotation_commit_refusal(&self, id: ReconId, label: &str) -> Option<String> {
+        if let Some(why) = self
+            .bench_edit_refusal(id, ViewOnlyStep::AnnotationCommit)
+            .or_else(|| self.proposal_refusal(id))
+        {
+            return Some(why);
+        }
+        let node = self.node(id)?;
+        let Some(item) = node.history.current_bench().annotation(label) else {
+            return Some(format!("Nothing on the bench is called {label}."));
+        };
+        let origin = self.resolved_annotation_origin(node, item);
+        bench::commit_annotation_preconditions(node.edited(), item, origin)
+            .err()
+            .map(|e| commit_refused(label, &e))
+    }
+
     /// Write the annotation called `label` into the node's reconstruction:
-    /// the wire's `commit_bench_annotation`.
+    /// *Commit* in Annotation View's toolbar, and the wire's
+    /// `commit_bench_annotation`.
     ///
     /// The item's origin is followed to the cursor first: where it names a
     /// row, that row is replaced, and where it names none (the item has no
@@ -571,7 +606,6 @@ impl AppState {
     /// node, on a view-only bench, for a label that names no item or an item
     /// of another kind, and, in core's sentence, for what
     /// `commit_annotation` refuses.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn commit_bench_annotation(
         &mut self,
         id: ReconId,
@@ -596,7 +630,7 @@ impl AppState {
         let serial = node.history.current_version().serial;
         let node_label = node.label.clone();
         let commit = bench::commit_annotation(node.edited(), &item, origin)
-            .map_err(|e| format!("Cannot commit {label}: {e}."))?;
+            .map_err(|e| commit_refused(label, &e))?;
         let written = AnnotationRef {
             recon: id,
             kind: commit.kind,

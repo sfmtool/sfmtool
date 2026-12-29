@@ -24,7 +24,13 @@ const WIDTHS: [(f32, bool); 5] = [
 /// The measurement fixture with long image names, in a node with a long
 /// label, as a file of a real dataset has.
 fn long_named_state() -> (AppState, ReconId) {
-    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    long_named(crate::measurements::fixture::measured_reconstruction(Some(
+        "m",
+    )))
+}
+
+/// `recon` with long image names, in a node with a long label.
+fn long_named(mut recon: sfmtool_core::SfmrReconstruction) -> (AppState, ReconId) {
     for image in &mut recon.image_set.images {
         image.name = format!(
             "a_long_directory_name/{}_with_a_long_suffix.jpg",
@@ -198,6 +204,33 @@ fn an_unplaced_endpoint_fits_every_width() {
         .unwrap();
     let faults = layout_faults(&state);
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// An edge whose label and image names are long, stored and on the bench as
+/// an item with a long label there, and its link in the empty state: nothing
+/// is wider than the panel at any width.
+#[test]
+fn an_edge_fits_every_width() {
+    use crate::annotations::AnnotationRef;
+    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let mut rows = crate::annotations::fixture::edges_in_three_images();
+    rows[0].label = "ridge_of_the_roof".repeat(40);
+    recon.image_set.annotations.edge = Some(sfmtool_core::EdgeAnnotationsData::from_rows(&rows));
+    let (mut state, id) = long_named(recon);
+    let faults = layout_faults(&state);
+    assert!(faults.is_empty(), "with nothing selected: {faults:#?}");
+    state.select_annotation(AnnotationRef::edge(id, 0));
+    let faults = layout_faults(&state);
+    assert!(faults.is_empty(), "stored: {faults:#?}");
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    state
+        .rename_bench_item(id, "edge #0", &"a long name of my own ".repeat(8))
+        .unwrap();
+    assert!(state.focused_annotation_label(id).is_some());
+    let faults = layout_faults(&state);
+    assert!(faults.is_empty(), "on the bench: {faults:#?}");
 }
 
 /// The first frame at a new width is laid out for that width: from 900

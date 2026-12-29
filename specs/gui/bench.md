@@ -26,7 +26,7 @@ Related specs: [`track-view.md`](track-view.md) (the panel that edits the focuse
 item with its *Edit* box ticked), [`multi-panel-image-browser.md`](multi-panel-image-browser.md) (the Image
 Detail panel, which carries the three steps that name a pixel and draws the focused
 item as its bench layer), [`annotation-view.md`](annotation-view.md) (the
-panel that edits a focused measurement), [`edits/commit-track.md`](edits/commit-track.md) (the step that writes
+panel that edits a focused measurement and shows a focused annotation), [`edits/commit-track.md`](edits/commit-track.md) (the step that writes
 a track into the reconstruction), [`document-model.md`](document-model.md) (the version the
 bench is a half of), [`edit-history.md`](edit-history.md) (the cursor that walks
 it), [`scene-graph.md`](scene-graph.md) (the tree the two Bench groups are
@@ -320,7 +320,7 @@ impl AppState {
     pub(crate) fn start_measurement(&mut self, image: ImageRef, pixel: [f64; 2])
         -> Result<MeasurementStarted, String>;
     /// Annotation View's Edit box.
-    pub(crate) fn set_measurement_editing(&mut self, id: ReconId, on: bool)
+    pub(crate) fn set_measurement_or_annotation_editing(&mut self, id: ReconId, on: bool)
         -> Result<(), String>;
     /// What greys Annotation View's Commit.
     /// Bench steps on one measurement item: its own label, and its stated
@@ -1808,8 +1808,15 @@ which deselects a selected measurement and unfocuses a focused measurement
 item (§ "The focused item"), then puts it on in one version (`Put edge #2 on the bench`), labelled by its
 kind and row, and focuses it. Putting an annotation on the bench twice focuses
 the item it already made, with no version: the test is the item's origin
-followed to the cursor (`bench_item_from_annotation`). No panel is raised and
-no view moves, since no panel edits an annotation item and no view draws one.
+followed to the cursor (`bench_item_from_annotation`). The two gestures also
+raise Annotation View beside the Scene tree (`app::apply_annotation_open`), as
+a measurement's do; the tool does not. No view moves, since none draws an edge.
+
+**Annotation View shows the focused annotation item**
+([`annotation-view.md`](annotation-view.md) § "The edge"): its toolbar with
+*Commit*, *Discard* and *Rename*, where it came from, its own label, and a
+read-only row per vertex. Ticking the panel's *Edit* box with a stored edge
+selected puts the edge on the bench, and clearing it unfocuses the item.
 
 **Following the origin.** The origin names a row at the version the item was
 read from. The viewer follows it with `History::follow_annotation`, a walk of
@@ -1948,7 +1955,7 @@ pass of clicks down the tree pushes no versions. A Ctrl-click on the focused ite
 row unfocuses it, as clearing *Edit* does, and on any other row is a click
 (`AppState::click_bench_item`). A **double-click** focuses the item, selects the node and
 raises the panel that edits it on it, Track View for a track and Annotation
-View for a measurement, and no panel for an annotation, which none edits
+View for a measurement or an annotation
 (`AppState::edit_bench_item_at`), with no version and
 the one `Selection` row a focus writes; on the item that is focused already it
 writes no row, since the gesture asked for the panel. On a track-stage item the
@@ -2678,7 +2685,10 @@ unfocusing a focused annotation item; a view-only bench taking a put and a
 delete and refusing a new edge and a commit; each step's refusal while a
 background task holds the node; a commit and a delete refused while a camera
 model proposal is open; and a double-click on a Bench Annotations row
-focusing the item and raising no panel; every editing step refused on a
+focusing the item and raising Annotation View, never over the Scene tree; the
+panel's *Edit* box putting, focusing and unfocusing an edge, and going back to
+the last item of either kind; *Commit*'s greying in the commit's own sentences;
+every editing step refused on a
 view-only bench and while a task holds the node, and each taken as one
 version with the item still focused and the stored rows unchanged; a pixel or
 a tangent that is not finite refused by each step that takes one; and a step

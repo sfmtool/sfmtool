@@ -5837,7 +5837,7 @@ fn hovering_an_annotation_row_lists_its_vertices() {
                     the right\n\
                     Vertex 1: image_002.jpg at (14.0, 20.0), tangent (0.60, 0.80), surface on \
                     the right\n\
-                    Click to select, double-click to put on the bench";
+                    Click to select, double-click to edit on the bench in Annotation View";
     assert!(
         hovered.iter().any(|text| text == expected),
         "{expected:?} was not the tooltip: {hovered:?}"
@@ -5895,11 +5895,15 @@ fn an_annotation_rows_click_selects_it_and_nothing_else() {
     let edge = crate::annotations::AnnotationRef::edge(id, 1);
     let pos = panel.hit_rect(row).expect("the row was drawn").center();
     let first = click(&mut panel, &ctx, &mut state, row);
+    assert_eq!(panel.take_annotation_open(), None);
     let second = click_at(&mut panel, &ctx, &mut state, pos);
     // The first click selects and opens nothing; the second, a double-click,
-    // also asks for the edge to be put on the bench.
+    // also asks for the edge to be put on the bench, kept for `app.rs` until
+    // it is taken.
     assert_eq!(first.open_annotation, None);
     assert_eq!(second.open_annotation, Some(edge));
+    assert_eq!(panel.take_annotation_open(), Some(edge));
+    assert_eq!(panel.take_annotation_open(), None);
     for response in [first, second] {
         assert_eq!(response.select_annotation, Some(edge));
         assert_eq!(response.click, Click::Select);

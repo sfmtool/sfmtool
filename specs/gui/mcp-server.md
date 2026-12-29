@@ -1999,8 +1999,8 @@ An item's vertices and its label are changed by the eight step tools of
 one vertex, which a commit refuses, since a stored edge has at least two;
 `add_bench_edge_vertex` adds the second.
 
-`put_annotation_on_bench` is an Annotations row's double-click
-(`AppState::put_annotation_on_bench`): the annotation selected, put on the
+`put_annotation_on_bench` is an Annotations row's double-click without the
+raise of Annotation View (`AppState::put_annotation_on_bench`): the annotation selected, put on the
 bench as `edge #0` and focused, in one version, `Put edge #0 on the bench`,
 or its item focused with no version where it is on the bench already. The
 reply adds `item`, the item's label, and where the item was there already
@@ -2064,8 +2064,9 @@ that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
 edge #0:* for an edge with fewer than two vertices, an empty label, and a
 vertex whose image is past the image set or whose pixel is outside its image.
-An annotation item is committed only by this tool: Annotation View's
-Auto-Commit does not apply to it.
+This tool and *Commit* in Annotation View are the only two ways an annotation
+item is committed, both through that one step: Annotation View's Auto-Commit
+does not apply to it.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in

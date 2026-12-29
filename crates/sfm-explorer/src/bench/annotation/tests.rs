@@ -716,11 +716,11 @@ fn the_steps_are_refused_while_a_task_holds_the_node() {
     assert_eq!(state.focused_item_label(id), Some("edge #0"));
 }
 
-/// A double-click on a Bench Annotations row focuses the item and raises no
-/// panel (G2): no panel edits an annotation item, so the panel in front of
-/// Track View stays in front.
+/// A double-click on a Bench Annotations row focuses the item and raises
+/// Annotation View (G2), over the panel in front of it, and never over the
+/// Scene tree (G9).
 #[test]
-fn a_bench_annotation_rows_double_click_focuses_it_and_raises_no_panel() {
+fn a_bench_annotation_rows_double_click_focuses_it_and_raises_annotation_view() {
     use crate::dock::Tab;
     let (mut state, id) = edged_state();
     state
@@ -731,15 +731,9 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_no_panel() {
     state.select_annotation(AnnotationRef::edge(id, 0));
     assert_eq!(state.focused_item_label(id), None, "test setup");
     state.show_panel(Tab::AnnotationView);
-    assert!(state.panel_is_in_front(Tab::AnnotationView), "test setup");
-    assert!(!state.panel_is_in_front(Tab::TrackView), "test setup");
-    let in_front = |state: &AppState| -> Vec<Tab> {
-        Tab::ALL
-            .into_iter()
-            .filter(|tab| state.panel_is_in_front(*tab))
-            .collect()
-    };
-    let before = in_front(&state);
+    state.show_panel(Tab::TrackView);
+    assert!(!state.panel_is_in_front(Tab::AnnotationView), "test setup");
+    assert!(state.panel_is_in_front(Tab::TrackView), "test setup");
 
     state.edit_bench_item_at(id, 0);
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
@@ -747,8 +741,130 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_no_panel() {
         state.selected_annotation(),
         Some(AnnotationRef::edge(id, 1))
     );
-    assert_eq!(in_front(&state), before);
-    assert!(!state.panel_is_in_front(Tab::TrackView));
+    assert!(state.panel_is_in_front(Tab::AnnotationView));
+    assert!(state.panel_is_in_front(Tab::SceneGraph));
+
+    // Docked behind the Scene tree, it stays behind.
+    state.hide_panel(Tab::AnnotationView);
+    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
+    let leaf = state.dock.leaf_mut(at.node_path()).expect("a leaf");
+    leaf.append_tab(Tab::AnnotationView);
+    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
+    let _ = state.dock.set_active_tab(at);
+    state.unfocus_bench_item();
+    state.edit_bench_item_at(id, 0);
+    assert_eq!(state.focused_item_label(id), Some("edge #1"));
+    assert!(state.panel_is_in_front(Tab::SceneGraph));
+    assert!(!state.panel_is_in_front(Tab::AnnotationView));
+}
+
+/// The Edit box for an edge: ticked with one selected it puts it on, cleared
+/// it unfocuses and keeps the selection, and ticked with neither kind
+/// selected it goes back to the last item of either kind, passing over a
+/// track. A tick for a node that does not hold the selection does not put it
+/// on.
+#[test]
+fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
+    use crate::measurements::MeasurementRef;
+    let (mut state, id) = crate::annotations::fixture::measured_and_edged_state();
+    assert_eq!(
+        state.set_measurement_or_annotation_editing(id, true),
+        Err(crate::bench::measurement::nothing_to_edit())
+    );
+    state.select_annotation(AnnotationRef::edge(id, 1));
+    state
+        .set_measurement_or_annotation_editing(id, true)
+        .unwrap();
+    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    assert_eq!(state.focused_measurement_label(id), None);
+    state
+        .set_measurement_or_annotation_editing(id, false)
+        .unwrap();
+    assert_eq!(state.focused_item(), None);
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
+
+    state
+        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .unwrap();
+    let tick_with_nothing_selected = |state: &mut AppState| {
+        state.unfocus_bench_item();
+        state.selected_measurement_or_annotation = None;
+        state
+            .set_measurement_or_annotation_editing(id, true)
+            .unwrap();
+        state.focused_item_label(id).map(str::to_string)
+    };
+    assert_eq!(
+        tick_with_nothing_selected(&mut state).as_deref(),
+        Some("distance #0")
+    );
+    state.focus_bench_item(id, "edge #1").unwrap();
+    state
+        .put_point_on_bench(PointRef::new(id, 0), None)
+        .unwrap();
+    assert_eq!(state.focused_annotation_label(id), None);
+    assert_eq!(
+        tick_with_nothing_selected(&mut state).as_deref(),
+        Some("edge #1")
+    );
+}
+
+/// What greys the panel's *Commit* is the sentence the commit refuses with:
+/// for a busy node, a view-only bench, an open proposal, a label that names
+/// no annotation and an edge of one vertex, and nothing for one it takes.
+#[test]
+fn the_commit_buttons_refusal_is_the_commits() {
+    use crate::background::{Finished, Operation};
+    fn refusal(state: &mut AppState, id: ReconId, label: &str) -> String {
+        let shown = state
+            .annotation_commit_refusal(id, label)
+            .expect("a refusal");
+        let commit = state.commit_bench_annotation(id, label).map(|_| ());
+        assert_eq!(commit, Err(shown.clone()));
+        shown
+    }
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    assert_eq!(state.annotation_commit_refusal(id, "edge #1"), None);
+    let none = refusal(&mut state, id, "edge #7");
+    assert_eq!(none, "Nothing on the bench is called edge #7.");
+    let one = state
+        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
+        .unwrap();
+    assert!(refusal(&mut state, id, &one).starts_with(&format!("Cannot commit {one}: ")));
+    state
+        .open_camera_model_proposal(crate::scene::CameraRef::new(id, 0), None)
+        .expect("opens");
+    state.settle_camera_model_proposal_job();
+    assert_eq!(
+        refusal(&mut state, id, "edge #1"),
+        crate::camera_model_proposal::PROPOSAL_OPEN_HINT
+    );
+
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    state
+        .start_background_task(
+            Operation::BENCH_FIT,
+            id,
+            Box::new(move |_| Finished::Cancelled),
+        )
+        .expect("nothing else is running");
+    let busy = state.busy_refusal(id).expect("busy");
+    assert_eq!(refusal(&mut state, id, "edge #1"), busy);
+
+    let (mut state, id) = crate::annotations::fixture::edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    assert!(refusal(&mut state, id, "edge #1").contains("view-only"));
 }
 
 /// While a camera model proposal is open on the node, a commit and a delete

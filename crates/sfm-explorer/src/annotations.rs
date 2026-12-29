@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The annotations a reconstruction stores, as the viewer reads them: the
-//! selection that names one, and the text the Scene tree's rows and the wire
-//! print.
+//! selection that names one, and the text the Scene tree's rows, Annotation
+//! View and the wire print.
 //!
 //! An annotation is named by an [`AnnotationRef`]: its node, its kind and its
 //! row within that kind's subdirectory of the file's `annotations/` section.
@@ -12,7 +12,8 @@
 //! two side flags. An annotation states no quantity, so a row has no reading:
 //! what the viewer shows of an edge is what the file stores.
 //!
-//! See `specs/gui/scene-graph.md` ("Annotations group row").
+//! See `specs/gui/scene-graph.md` ("Annotations group row") and
+//! `specs/gui/annotation-view.md`.
 
 use sfmtool_core::{AnnotationsData, EdgeAnnotationRow, SfmrReconstruction, EDGE_MIN_VERTEX_COUNT};
 
@@ -88,15 +89,44 @@ pub(crate) fn annotation_count(annotations: &AnnotationsData) -> usize {
         .sum()
 }
 
-/// How many different images the vertices of `row` are in.
-pub(crate) fn image_count(row: &EdgeAnnotationRow) -> usize {
-    let mut images: Vec<u32> = row.vertices.iter().map(|vertex| vertex.image).collect();
+/// How many different images `images` names, one entry per vertex.
+pub(crate) fn distinct_images(images: impl IntoIterator<Item = u32>) -> usize {
+    let mut images: Vec<u32> = images.into_iter().collect();
     images.sort_unstable();
     images.dedup();
     images.len()
 }
 
-/// A Scene tree row's whole text: `Edge #0  ridge  3 vertices in 2 images`,
+/// How many different images the vertices of `row` are in.
+pub(crate) fn image_count(row: &EdgeAnnotationRow) -> usize {
+    distinct_images(row.vertices.iter().map(|vertex| vertex.image))
+}
+
+/// `3 vertices in 2 images`, for an edge with one vertex in each of `images`.
+pub(crate) fn count_text(images: impl IntoIterator<Item = u32>) -> String {
+    let images: Vec<u32> = images.into_iter().collect();
+    let vertices = images.len();
+    let images = distinct_images(images);
+    format!(
+        "{vertices} {} in {images} {}",
+        if vertices == 1 { "vertex" } else { "vertices" },
+        if images == 1 { "image" } else { "images" },
+    )
+}
+
+/// A vertex's side flags in words: on which sides of the edge there is a
+/// surface, left and right being a driver's when driving along the tangent.
+pub(crate) fn sides_words(left: bool, right: bool) -> &'static str {
+    match (left, right) {
+        (true, true) => "surface on the left and right",
+        (true, false) => "surface on the left",
+        (false, true) => "surface on the right",
+        (false, false) => "no surface on either side",
+    }
+}
+
+/// A Scene tree row's whole text, and that of a link in Annotation View's
+/// empty state: `Edge #0  ridge  3 vertices in 2 images`,
 /// the label left out where it is empty.
 pub(crate) fn row_text(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> String {
     let mut text = annotation.title();
@@ -104,12 +134,9 @@ pub(crate) fn row_text(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> St
         text.push_str("  ");
         text.push_str(&row.label);
     }
-    let vertices = row.vertices.len();
-    let images = image_count(row);
     format!(
-        "{text}  {vertices} {} in {images} {}",
-        if vertices == 1 { "vertex" } else { "vertices" },
-        if images == 1 { "image" } else { "images" },
+        "{text}  {}",
+        count_text(row.vertices.iter().map(|vertex| vertex.image))
     )
 }
 
