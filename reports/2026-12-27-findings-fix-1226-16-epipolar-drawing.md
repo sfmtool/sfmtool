@@ -27,6 +27,11 @@ refuses, on branch `fix-1226-16-epipolar-drawing`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-28): **Done** — `--rectify` reads the photographs with
+> `read_image_rgb`, as every other mode does, and nothing in the package calls
+> `pycolmap.Bitmap.read`. Images 62 and 63 of `dino_dog_toy` are drawn in
+> their colours, branch `fix-1226-25-rectify-any-camera`._
+
 **`sfm epipolar --rectify` draws rows as the epipolar lines of a pair with a vertical baseline**
 
 - **Location:** `_draw_rectified` in
@@ -45,6 +50,11 @@ refuses, on branch `fix-1226-16-epipolar-drawing`, outside that change.
   baseline in y (`P2[1, 3] != 0`).
 - **Effort:** Small.
 - **Risk:** Low.
+
+> _Status (2026-12-28): **Not done** — `compute_stereo_rectification` still takes
+> its rotations from `cv2.stereoRectify` and now discards `P2`, so the fix has to
+> return the direction of the baseline from there, branch
+> `fix-1226-25-rectify-any-camera`._
 
 **The default pictures of `sfm epipolar` judge one camera centre by a distance in scene units**
 

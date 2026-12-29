@@ -14,7 +14,8 @@
 
 use serde_json::{json, Map, Value};
 use sfmtool_core::analysis::track_table::{
-    query_points, ColumnBounds, SortOrder, TrackTable, TrackTableColumn, TrackTableQueryOptions,
+    query_points, ColumnBounds, ColumnCost, SortOrder, TrackTable, TrackTableColumn,
+    TrackTableQueryOptions,
 };
 
 use super::{edit, CameraImageSel, Outcome, ToolError, ToolOutput};
@@ -138,6 +139,9 @@ pub(super) fn find_points(state: &mut AppState, request: FindPointsRequest) -> O
                 .filter(|c| needed.contains(c))
                 .filter(|&c| !state.track_table(id).is_some_and(|table| table.has(c)))
                 .collect();
+            if let Some(refusal) = residuals_refusal(state, id, &missing) {
+                return Outcome::Done(Err(refusal));
+            }
             if missing.is_empty() {
                 return super::done(answer_now(state, &page, &options));
             }
@@ -152,6 +156,29 @@ pub(super) fn find_points(state: &mut AppState, request: FindPointsRequest) -> O
             }
         }
     }
+}
+
+/// The refusal of a call that names a column of the colour residuals among
+/// `missing`, the columns the cached table lacks, while the residuals of the
+/// version at the cursor are not computed: *Find points* reads no photograph.
+/// `None` for any other call, and where the residuals are held, which fill the
+/// column when the table lands.
+fn residuals_refusal(
+    state: &AppState,
+    id: ReconId,
+    missing: &[TrackTableColumn],
+) -> Option<ToolError> {
+    let column = (missing.iter()).find(|column| column.cost() == ColumnCost::Supplied)?;
+    if state.colour_residuals(id).is_some() {
+        return None;
+    }
+    Some(ToolError::new(format!(
+        "find_points reads the column {} from the colour residuals of {}, which are not computed \
+         for the version at the cursor: call get_colour_residuals, which computes them, then call \
+         find_points again.",
+        column.wire_name(),
+        state.node(id).expect("just resolved").label
+    )))
 }
 
 /// Resolve the call against the scene: the node, the core query and the

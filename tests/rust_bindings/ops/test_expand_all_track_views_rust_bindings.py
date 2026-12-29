@@ -190,10 +190,10 @@ def test_the_geometrys_bar_reaches_the_search(shortened, images, expanded):
         )
 
 
-def test_a_run_that_adds_nothing_leaves_its_input_and_its_indexes(shortened, images):
-    """On an input with pending edits, a deleted and a replaced point: every
-    live index, and every entry of ``values["points"]``, names the point it
-    named before the run."""
+def test_a_run_that_adds_nothing_merges_the_pending_edits(shortened, images):
+    """On an input with pending edits, a deleted and a replaced point: the map
+    leads each live index to the point's place in the merged reconstruction, and
+    ``values["points"]`` goes by the indexes there."""
     edited = EditedReconstruction(shortened[0])
     edited.delete_point(0)
     replacement = edited.replace_point(3, edited.point(3))
@@ -201,10 +201,15 @@ def test_a_run_that_adds_nothing_leaves_its_input_and_its_indexes(shortened, ima
     assert live == [1, 2, 4, 5, replacement]
     params = {"geometry": {"min_relative_zncc": 1.0}}
     done = run(OP, edited, params, images=images)
-    assert done.changed is False
-    assert done.reconstruction.live_indexes().tolist() == live
-    assert [done.map.forward(i) for i in live] == live
-    assert [p["index"] for p in done.values["points"]] == live
+    assert done.values["added"] == 0
+    assert done.changed is True
+    out = done.reconstruction
+    assert out.base_point_count == 5
+    assert out.live_indexes().tolist() == list(range(5))
+    # The replacement takes the place of the point it replaced.
+    assert [done.map.forward(i) for i in live] == [0, 1, 3, 4, 2]
+    assert done.map.forward(0) is None and done.map.forward(3) is None
+    assert [p["index"] for p in done.values["points"]] == list(range(5))
 
 
 @pytest.mark.parametrize(

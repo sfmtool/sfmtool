@@ -1323,8 +1323,8 @@ because an entry is there and the cache takes it as missing when it opens it
 one for a step that reads the index, one for a step that reads the cluster patches and one
 for a step that reads both,
 and the waiting, running and finished task each hold the queue it was given.
-[operations.md](operations.md) plans to replace the field with a fixed
-cost class of each op: these steps would need a class that depends on the files.
+An op declares a cost class in its place ([operations.md](operations.md)), and Resect
+Image's is one that depends on the files.
 
 Moving a running step to the slow queue when it finds that it must build is not proposed,
 since that queue may be busy and the step would have to stop and wait.

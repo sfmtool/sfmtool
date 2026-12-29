@@ -31,7 +31,9 @@
 //!   panel keeps the old version's rows on show, the computed columns a bound
 //!   or the sort names are computed in the same run as the stored ones, so the
 //!   old rows stay until the whole query can apply to the new version rather
-//!   than the rows falling back to another order in between.
+//!   than the rows falling back to another order in between. The column of the
+//!   colour residuals ([`ColumnCost::Supplied`]) is in no job: it is filled
+//!   from their cache when a table lands ([`AppState::merge_track_table`]).
 //! - **One job is queued at a time.** A job runs [`TrackTable::compute`] for
 //!   its columns of the value at the cursor when it was queued, and sends the
 //!   table back. The GUI thread merges it into the cache with
@@ -397,7 +399,7 @@ impl AppState {
         if current != Some(inputs.document) {
             return;
         }
-        if let Err(error) = self.track_tables.merge(inputs.node, inputs.document, table) {
+        if let Err(error) = self.merge_track_table(inputs.node, inputs.document, table) {
             // Equal serials hold equal rows, so this is a bug, not a state a
             // person can reach; the next frame queues the job again.
             log::warn!("Track Table columns: {error}");

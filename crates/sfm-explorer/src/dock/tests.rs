@@ -777,6 +777,26 @@ fn the_measurement_header_fields_reach_their_steps() {
         "Cannot set the stated distance of distance #0: the stated distance is 0, which must \
          be finite and strictly positive."
     );
+    // A label the file does not store is a failed row too, and the item
+    // keeps the label it had.
+    with_tabs(&mut state, &mut track_view, |tabs, ui| {
+        tabs.apply_annotation_view_response(
+            ui,
+            crate::annotation_view::AnnotationViewResponse {
+                set_label: Some((id, "distance #0".into(), "x".repeat(513))),
+                ..Default::default()
+            },
+        );
+    });
+    let last = state.action_log.entries().last().expect("a row");
+    assert!(last.failed);
+    assert_eq!(
+        last.text,
+        "Cannot set the label of distance #0: a label has at most 512 characters, and this one \
+         has 513."
+    );
+    let item = state.bench_measurement(id, "distance #0").unwrap();
+    assert_eq!(item.label, "paw width");
 }
 
 /// A row of the *Switch image…* popup reaches its step through the dock: one
@@ -1204,6 +1224,62 @@ fn the_colour_model_panels_points_reach_the_track_table() {
     assert!(state.panel_is_in_front(Tab::TrackTable));
     assert_eq!(list(&mut state, [Some(0.0), Some(0.5)]), [5, 3]);
     assert_eq!(list(&mut state, [Some(1.0), Some(1.5)]), [9]);
+}
+
+/// A bin of the residuals selects the point and the image of its view, and a
+/// Ctrl-click on that view deselects the point alone. *Compute Residuals*
+/// starts the run and its *Cancel* stops it, and one that cannot start is a
+/// failed row.
+#[test]
+fn the_colour_model_panels_residuals_go_through_the_shared_paths() {
+    use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state, colour_state_of};
+    let apply = |state: &mut AppState, id, response: ColourModelResponse| {
+        with_tabs(state, &mut TrackView::new(), |tabs, ui| {
+            tabs.apply_colour_model_response(ui, id, response)
+        });
+    };
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let click = |view, click| ColourModelResponse {
+        select_view: Some(view),
+        click,
+        ..Default::default()
+    };
+    let selected = |state: &AppState| {
+        let point = state.selected_point.map(|point| point.index());
+        (point, state.selected_image.map(|image| image.index()))
+    };
+    use crate::click::Click::{Select, Toggle};
+    apply(&mut state, id, click((5, 2), Select));
+    assert_eq!(selected(&state), (Some(5), Some(2)));
+    // The same image's view of another point is another view.
+    apply(&mut state, id, click((6, 2), Toggle));
+    assert_eq!(selected(&state), (Some(6), Some(2)));
+    apply(&mut state, id, click((6, 2), Toggle));
+    assert_eq!(selected(&state), (None, Some(2)));
+
+    let compute = || ColourModelResponse {
+        compute_residuals: true,
+        ..Default::default()
+    };
+    apply(&mut state, id, compute());
+    let run = state.residuals_state(id).run.expect("started");
+    let cancel = ColourModelResponse {
+        cancel_residuals: Some(run.task),
+        ..Default::default()
+    };
+    apply(&mut state, id, cancel);
+    assert!(state.running_task(run.task).unwrap().stopping());
+    state.finish_background_tasks();
+    assert!(state.colour_residuals.latest(id).is_none());
+
+    let (mut state, id) = colour_state();
+    apply(&mut state, id, compute());
+    let entry = state.action_log.entries().last().expect("a row");
+    assert!(
+        entry.failed && entry.text.contains("no image is calibrated"),
+        "{}",
+        entry.text
+    );
 }
 
 /// A click on a camera's title in the Colour Model tab selects the camera and

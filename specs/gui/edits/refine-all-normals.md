@@ -216,8 +216,8 @@ clear, or an undo past its put, and when the node is closed.
 
 ## Mechanism
 
-The operation is `Operation::REFINE_ALL_NORMALS` (`Refine all normals`,
-cancellable, `Kind::Edit`, on the slow queue, locking the node), one operation
+The operation is the background task `Refine all normals` (cancellable,
+`Kind::Edit`, on the slow queue, locking the node), one operation
 for both steps, started by `AppState::start_op` with the op Refine All Normals,
 as every op that edits a reconstruction is ([../../ops.md](../../ops.md) §
 "The surfaces"). On the GUI thread the start asks the gate and clones
@@ -250,8 +250,8 @@ workspace cache, and the op
 The op splits the bar 1 : 9 between the decode and the rest. The job answers with
 `Finished::RanOp`, which holds the op's output: for a run that wrote a point the
 next value with the fold's map, since the refinement moves no index, and for one
-that wrote none (`RefineNormalsReport::changed` is false) that the input is
-unchanged.
+that wrote none (`RefineNormalsReport::changed` is false) the fold alone, or that the
+input is unchanged where there was nothing to fold in.
 
 The cancel flag is read in front of the decode, between the photographs, after
 the decode, and by the core function in front of each stage and of each point's
@@ -346,11 +346,10 @@ worker, pushes no version and writes one failed entry beginning `Refine all
 normals of seoul_bull refused:`.
 
 A run that **writes no point** pushes a version too, so that one Undo takes back
-one run whatever it found. The version shares the reconstruction of the version
-before it, and its label is the whole sentence, so the Edit History panel says
-that no point turned. The
-pending point edits stay pending, the selection stays on its point, and a node
-that was clean stays clean. That is a
+one run whatever it found. Its label is the whole sentence, so the Edit History
+panel says that no point turned. The version shares the reconstruction of the version
+before it, or holds it with its pending edits merged where it has any, as for every op
+([ops.md](../../ops.md#the-surfaces)). That is a
 run that turned no normal, or turned each only to what its point stores (`3 of 8
 finite points turned, 3 of them as stored`), and discarded no measured patch
 surface. A run that turned no normal and discarded a surface wrote those points,
@@ -380,10 +379,11 @@ over Refit All Points' fixture, and beside the other entries' tests.
   with no per-cell state, and Undo returns the base.
 - **A pending point edit is folded in**, and the selection follows the fold.
 - **A run that turns nothing**, over the points with one observation that are left
-  when the others are deleted, pushes a version that shares the document of the one
-  before it: the deletions stay pending, the selection keeps its index, the
-  version's label and the entry say that no point turned, the entry is not a failed
-  one, and Undo leaves the deletions.
+  when the others are deleted, pushes a version with a document of its own, the
+  deletions merged: the selection, the origin of a track on the bench and the id of a
+  point follow the fold, the version's label and the entry say that no point turned
+  and that pending edits were merged, the entry is not a failed one, and one Undo
+  brings the deletions back pending.
 - **A cancelled run**, of either step, pushes no version and writes the failed
   `cancelled` entry.
 - **The photographs are loaded inside the op's run**: the job reports `decode

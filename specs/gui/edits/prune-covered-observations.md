@@ -136,14 +136,15 @@ dropped, how many pinned rows were spared, and how many rows carried no usable
 footprint. Each clause appears only when its count is non-zero, so a run that
 spared nothing does not say so.
 
-**A prune that retires nothing pushes a version of the same reconstruction**, so
+**A prune that retires nothing pushes a version too**, so
 that one Undo takes back one run whatever it found. The operation ran and found
 nothing to do, which is a success and not a refusal. The row reads
 `Pruned covered observations in seoul_bull: no effect, no observation is covered
 by a finer one`, then the serials, and the version's label is that sentence, so a
 reader of the Edit History panel can tell it from a prune that retired something.
-Pending point edits stay pending, the selection stays, and a node that was clean
-stays clean.
+The version shares the reconstruction of the one before it, or holds it with its
+pending edits merged where it has any, which both sentences then say
+([../../ops.md](../../ops.md#the-surfaces)).
 
 A refusal pushes no version and writes one failed entry, `Prune covered
 observations of <node> refused: `, then the words the greyed menu entry

@@ -20,6 +20,7 @@ use sfmtool_params::Schema;
 
 mod context;
 mod expand_all_track_views;
+mod patch_surfaces;
 mod refine_all_normals;
 
 pub(crate) use expand_all_track_views::expand_state;

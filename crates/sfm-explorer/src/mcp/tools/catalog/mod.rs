@@ -111,7 +111,8 @@ fn op_tool(op: &dyn sfmtool_ops::DynOp, examples: Vec<ToolExample>) -> ToolSpec 
         "{} Does what the Scene panel's {} does, at the settings given. The next version is a \
          whole new base, so a point index read before the call may no longer mean what it meant. A \
          run that changes nothing makes a version that holds the same reconstruction and replies \
-         changed: false. values holds what the run measured, with only the count of entries of a \
+         changed: false, or, where edits were pending, one with them merged and changed: true. \
+         values holds what the run measured, with only the count of entries of a \
          value that has one per point, whose entries get_op_values gives. Runs on a worker \
          thread, so one still going after 200 ms replies with running: true and an operation_id \
          instead of the version; cancel_background_tasks stops it.",
@@ -301,6 +302,20 @@ fn edited_label_schema() -> Value {
             "Which reconstruction, by the label get_scene reports. Named rather than defaulting \
              to the selected one: the selection belongs to the human at the window and can move \
              between calls.",
+    })
+}
+
+/// The label of a measurement or an annotation, the text the `.sfmr` file
+/// stores for it. `what` names whose label it is. The step refuses a label the
+/// format's `validate_stored_label` refuses, and the lengths here are its.
+fn stored_label_schema(what: &str) -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": sfmtool_core::STORED_LABEL_MAX_CHARACTERS,
+        "description": format!(
+            "{what}: one line of text, not only white space, with no control character."
+        ),
     })
 }
 

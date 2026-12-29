@@ -218,6 +218,29 @@ fn a_large_population_is_binned_between_its_percentiles() {
     }
 }
 
+/// A value stands at its place on the axis, and one in an end bin in the
+/// middle of that bin, however far past the axis it is.
+#[test]
+fn a_value_s_place_is_on_the_axis_or_in_the_middle_of_its_end_bin() {
+    let histogram = Histogram::new(with_far_values(), 0.5, [0.0, 1.0]);
+    let bins = histogram.bins.len();
+    // Each bin is 10 wide on screen, from 1 to `right - 1`.
+    let right = 10.0 * bins as f32 + 2.0;
+    let place = |value| histogram.place_of(value, 0.0, right).unwrap();
+    assert!((place(-5.0) - 6.0).abs() < 1e-3, "{}", place(-5.0));
+    assert!(
+        (place(90.0) - (right - 6.0)).abs() < 1e-3,
+        "{}",
+        place(90.0)
+    );
+    let first = histogram.inner_edges()[0];
+    assert!((place(first) - 11.0).abs() < 1e-3, "{}", place(first));
+    let inside = place(first + 0.125);
+    assert!((inside - 36.0).abs() < 1e-3, "{inside}");
+    let empty = Histogram::new(Vec::new(), 0.0, [f64::NAN; 2]);
+    assert_eq!(empty.place_of(0.0, 0.0, 100.0), None);
+}
+
 /// Four hundred values are still binned over their whole range, an end with
 /// nothing past it has no end bin, and a population whose two percentiles
 /// agree falls back to its whole range.
