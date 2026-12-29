@@ -3636,7 +3636,8 @@ texels, so their geometry is checked without reading pixels off the screen.
     the view-direction term against core's values, a row that is `out` fainter,
     and yellow marks with no residual or no term; and, while an evaluation is
     on its way over rows that carry earlier residuals, a yellow mark whose name
-    and hover say the residual is being evaluated. `term_picture/tests.rs`
+    and hover say the residual is being evaluated, and which stop saying so in
+    the same panel once it has failed. `term_picture/tests.rs`
     holds the fill's zero, its ends and the marks' texts.
   - The tiles and the crops: a tile on every row at both stages, a fresh row's
     cut around its seed; the track-stage tile re-anchored on each
