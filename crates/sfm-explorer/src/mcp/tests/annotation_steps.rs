@@ -4,11 +4,12 @@
 //! The step tools of an annotation item on the fixture in
 //! `crate::annotations::fixture`: an edge built from nothing, committed, read
 //! back, edited and committed again; each step as one bench version that an
-//! undo takes back; the offered tangent, read and taken by a vertex added
+//! undo takes back, and with Auto-Commit ticked as one version with its commit; the offered tangent, read and taken by a vertex added
 //! with none; and the refusals.
 
 use super::*;
 use crate::annotations::fixture::SLANTED;
+use crate::bench::annotation::AnnotationStep;
 
 /// The fixture's edges on a reconstruction with embedded patches, whose bench
 /// takes every step, labelled `edged`. Its images are 1920 x 1080.
@@ -59,13 +60,20 @@ fn stored_fields(read: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// An edge of three vertices in two images is built over MCP from nothing,
-/// committed as a new row and read back as it was built; put on the bench
+/// With Auto-Commit cleared, an edge of three vertices in two images is built
+/// over MCP from nothing, committed as a new row and read back as it was built; put on the bench
 /// again, reversed, with one vertex moved and one removed, its commit
 /// replaces the row with what the steps left.
 #[test]
 fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
     let (mut state, _, mut viewer) = editable();
+    let cleared = call(
+        &mut state,
+        &mut viewer,
+        "set_measurement_auto_commit",
+        json!({ "enabled": false }),
+    );
+    assert_eq!(cleared["committed"], Value::Null);
     let made = step(
         &mut state,
         &mut viewer,
@@ -127,7 +135,12 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
         json!({ "label": "rim" }),
     );
     assert_eq!(labelled["annotation_label"], "rim");
-    // No step wrote the reconstruction.
+    // No step wrote the reconstruction, or asked to.
+    for reply in [&made, &second, &third, &labelled] {
+        assert_eq!(reply["auto_commit"], false, "{reply}");
+        assert_eq!(reply["committed"], Value::Null, "{reply}");
+        assert!(reply.get("commit_refused").is_none(), "{reply}");
+    }
     assert_eq!(labelled["dirty"], false);
 
     let committed = step(
@@ -231,18 +244,15 @@ fn an_edge_is_built_committed_read_back_edited_and_committed_again() {
     assert_eq!(listed["annotation_counts"], json!({ "edge": 4 }));
 }
 
-/// Each step on an item is one bench version labelled for what it did, a
-/// step that leaves the item as it is pushes none and says so, and no step
-/// writes the stored row, also with Annotation View's Auto-Commit ticked.
+/// With Auto-Commit cleared, each step on an item is one bench version
+/// labelled for what it did, a step that leaves the item as it is pushes none
+/// and says so, and no step writes the stored row.
 /// An undo takes the last step back and a redo makes it again, the item
 /// focused throughout.
 #[test]
 fn each_step_is_a_bench_version_that_an_undo_takes_back() {
     let (mut state, id, mut viewer) = editable();
-    assert!(
-        state.measurement_auto_commit,
-        "test setup: ticked at launch"
-    );
+    state.measurement_auto_commit = false;
     step(
         &mut state,
         &mut viewer,
@@ -351,6 +361,131 @@ fn each_step_is_a_bench_version_that_an_undo_takes_back() {
     assert_eq!(last_image(&mut state, &mut viewer), 3);
 }
 
+/// With Auto-Commit ticked, as it is at launch, the start of an edge says why
+/// it is not committed; each of the eight step tools then answers with the row
+/// its step was committed under, appended by the second vertex and replaced
+/// from then on; a step that changes nothing names no row; a removal that
+/// leaves one vertex says why it is not committed; and with the box cleared
+/// and ticked again, `set_measurement_auto_commit` names the row it wrote.
+#[test]
+fn the_edge_tools_follow_auto_commit() {
+    let (mut state, id, mut viewer) = editable();
+    let stored = |state: &AppState| {
+        crate::annotations::edge_rows(state.node(id).unwrap().edited().annotations())
+    };
+    let made = step(
+        &mut state,
+        &mut viewer,
+        "create_bench_edge",
+        json!({
+            "camera_image": 2,
+            "pixel": [100.0, 200.0],
+            "tangent": [1.0, 0.0],
+            "surface_left": true,
+            "surface_right": false,
+        }),
+    );
+    let item = made["item"].as_str().expect("the item").to_string();
+    let one_vertex =
+        format!("Cannot commit {item}: a stored edge has at least 2 vertices, and this one has 1.");
+    assert_eq!(made["auto_commit"], true, "{made}");
+    assert_eq!(made["committed"], Value::Null, "{made}");
+    assert_eq!(made["commit_refused"], one_vertex, "{made}");
+    assert_eq!(made["label"], format!("Put {item} on the bench"));
+    assert_eq!(made["dirty"], false);
+
+    let row = |replaced: bool| json!({ "annotation_kind": "edge", "annotation_index": 3, "replaced": replaced });
+    for (tool, arguments, replaced) in [
+        (
+            "add_bench_edge_vertex",
+            json!({ "camera_image": 2, "pixel": [130.0, 240.0] }),
+            false,
+        ),
+        (
+            "set_bench_edge_vertex",
+            json!({ "vertex": 0, "camera_image": 2, "pixel": [90.0, 210.0] }),
+            true,
+        ),
+        (
+            "set_bench_edge_vertex_tangent",
+            json!({ "vertex": 0, "tangent": [0, 1] }),
+            true,
+        ),
+        (
+            "set_bench_edge_vertex_sides",
+            json!({ "vertex": 0, "surface_left": true, "surface_right": true }),
+            true,
+        ),
+        (
+            "set_bench_edge_sides",
+            json!({ "surface_left": false, "surface_right": true }),
+            true,
+        ),
+        ("reverse_bench_edge", json!({}), true),
+        (
+            "set_bench_annotation_label",
+            json!({ "label": "rim" }),
+            true,
+        ),
+    ] {
+        let before = version_count(&state, id);
+        let was = stored(&state);
+        let done = step(&mut state, &mut viewer, tool, arguments);
+        assert_eq!(done["auto_commit"], true, "{done}");
+        assert_eq!(done["committed"], row(replaced), "{done}");
+        assert!(done.get("commit_refused").is_none(), "{done}");
+        assert_eq!(done["dirty"], true, "{done}");
+        let commit = if replaced { "committed" } else { "added" };
+        let label = done["label"].as_str().expect("a label");
+        assert!(
+            label.ends_with(&format!(" and {commit} edge #3 in edged")),
+            "{label}"
+        );
+        assert_eq!(version_count(&state, id), before + 1, "{tool}");
+        assert_ne!(stored(&state), was, "{tool}");
+    }
+    let same = step(
+        &mut state,
+        &mut viewer,
+        "set_bench_annotation_label",
+        json!({ "label": "rim" }),
+    );
+    assert_eq!(same["changed"], false, "{same}");
+    assert_eq!(same["auto_commit"], true, "{same}");
+    assert_eq!(same["committed"], Value::Null, "{same}");
+    assert!(same.get("commit_refused").is_none(), "{same}");
+
+    let was = stored(&state);
+    let cut = step(
+        &mut state,
+        &mut viewer,
+        "remove_bench_edge_vertex",
+        json!({ "vertex": 0 }),
+    );
+    assert_eq!(cut["changed"], true, "{cut}");
+    assert_eq!(cut["vertex_count"], 1, "{cut}");
+    assert_eq!(cut["committed"], Value::Null, "{cut}");
+    assert_eq!(cut["commit_refused"], one_vertex, "{cut}");
+    assert_eq!(stored(&state), was);
+
+    let mut set = |state: &mut AppState, enabled: bool| {
+        let arguments = json!({ "enabled": enabled });
+        call(state, &mut viewer, "set_measurement_auto_commit", arguments)
+    };
+    set(&mut state, false);
+    // The tick commits no edge of one vertex.
+    assert_eq!(set(&mut state, true)["committed"], Value::Null);
+    set(&mut state, false);
+    state.undo(id).expect("the cut is taken back");
+    let relabel = AnnotationStep::SetLabel("gutter".into());
+    state.step_bench_annotation(id, &item, &relabel).unwrap();
+    assert_eq!(stored(&state)[3].label, "rim");
+    let ticked = set(&mut state, true);
+    assert_eq!(ticked["measurement_auto_commit"]["enabled"], true);
+    assert_eq!(ticked["committed"], row(true), "{ticked}");
+    assert_eq!(stored(&state)[3].label, "gutter");
+}
+
 /// `get_annotation` with `item` gives each vertex the tangent offered for it
 /// or the reason there is none, and a vertex added with no `tangent` takes
 /// the offer for its place: from the vertex before it at the end, the
@@ -359,6 +494,8 @@ fn each_step_is_a_bench_version_that_an_undo_takes_back() {
 #[test]
 fn a_vertex_added_with_no_tangent_takes_the_offer_or_is_refused() {
     let (mut state, id, mut viewer) = editable();
+    // Auto-Commit cleared: each version's label is the step's alone.
+    state.measurement_auto_commit = false;
     let made = step(
         &mut state,
         &mut viewer,

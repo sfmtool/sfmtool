@@ -227,8 +227,8 @@ spelling").
 | `delete_measurement` | write | Delete one stored measurement, the rows after it renumbered |
 | `put_measurement_on_bench` | write | Put a stored measurement on the bench and focus it, or focus the item already there |
 | `create_bench_measurement` | write | Start a new measurement item on the bench with endpoint A at a pixel of a camera image, and focus it, appending it as a new row in the same version while Auto-Commit is ticked |
-| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on a measurement item with it |
-| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused measurement item holds uncommitted |
+| `get_measurement_auto_commit` | read | Whether Annotation View's Auto-Commit is ticked, which commits each step on a measurement or annotation item with it |
+| `set_measurement_auto_commit` | write | Tick or clear Annotation View's Auto-Commit; a tick commits what the focused measurement or annotation item holds uncommitted |
 | `commit_bench_measurement` | write | Write a measurement item into the reconstruction, replacing its row or appending one |
 | `set_bench_measurement_label` | write | Set a measurement item's own label, as a bench step, committed with it while Auto-Commit is ticked |
 | `set_bench_measurement_distance` | write | Set a measurement item's stated distance from a number with an optional unit, as a bench step, committed with it while Auto-Commit is ticked |
@@ -242,14 +242,14 @@ spelling").
 | `get_annotation` | read | One stored annotation whole, as the file stores it, or one annotation item on the bench: for an edge, its label and each vertex's camera image, pixel, tangent and two side flags |
 | `put_annotation_on_bench` | write | Put a stored annotation on the bench and focus it, or focus its item where it is on the bench already |
 | `create_bench_edge` | write | Start a new edge on the bench with one vertex, at a pixel of a camera image with its tangent and two side flags, and focus it |
-| `add_bench_edge_vertex` | write | Add a vertex to an edge item, at the end or between two vertices, with its tangent given or worked out from its neighbours |
-| `set_bench_edge_vertex` | write | Move one vertex of an edge item to a pixel of a camera image |
-| `set_bench_edge_vertex_tangent` | write | Set the tangent of one vertex of an edge item |
-| `set_bench_edge_vertex_sides` | write | Set the two side flags of one vertex of an edge item |
-| `set_bench_edge_sides` | write | Set the two side flags of every vertex of an edge item |
-| `reverse_bench_edge` | write | Put the vertices of an edge item in the opposite order, each tangent negated and its flags exchanged |
-| `remove_bench_edge_vertex` | write | Take one vertex out of an edge item |
-| `set_bench_annotation_label` | write | Set an annotation item's own label, the one the file stores |
+| `add_bench_edge_vertex` | write | Add a vertex to an edge item, at the end or between two vertices, with its tangent given or worked out from its neighbours, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_edge_vertex` | write | Move one vertex of an edge item to a pixel of a camera image, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_edge_vertex_tangent` | write | Set the tangent of one vertex of an edge item, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_edge_vertex_sides` | write | Set the two side flags of one vertex of an edge item, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_edge_sides` | write | Set the two side flags of every vertex of an edge item, as a step committed with the item while Auto-Commit is ticked |
+| `reverse_bench_edge` | write | Put the vertices of an edge item in the opposite order, each tangent negated and its flags exchanged, as a step committed with the item while Auto-Commit is ticked |
+| `remove_bench_edge_vertex` | write | Take one vertex out of an edge item, as a step committed with the item while Auto-Commit is ticked |
+| `set_bench_annotation_label` | write | Set an annotation item's own label, the one the file stores, as a step committed with the item while Auto-Commit is ticked |
 | `commit_bench_annotation` | write | Write an annotation item into the reconstruction: its origin's row replaced, or a row appended |
 | `delete_annotation` | write | Delete one stored annotation from the reconstruction |
 
@@ -2030,7 +2030,9 @@ two flags:
   "item": "edge from IMG_0004@121,250",
   "camera_image": 1, "pixel": [120.5, 250.25],
   "tangent": [0.6000000238418579, 0.800000011920929],
-  "surface_left": true, "surface_right": false }
+  "surface_left": true, "surface_right": false,
+  "auto_commit": true, "committed": null,
+  "commit_refused": "Cannot commit edge from IMG_0004@121,250: a stored edge has at least 2 vertices, and this one has 1." }
 ```
 
 It is refused while a background task holds the node, on a view-only bench (in
@@ -2038,6 +2040,13 @@ the sentence that ends *then start the edge again.*), and in core's sentence
 after *Cannot start an edge there:* for a pixel outside `[0, width) x [0,
 height)` of the image, a tangent that is zero, and both flags false
 ([editable-annotation.md](../core/bench/editable-annotation.md)).
+
+The reply also carries `auto_commit`, `committed` and `commit_refused`, with
+the meanings the measurement tools give them
+(§ "The bench family"). A stored edge has at least two
+vertices, so `committed` is always null here, and while Annotation View's
+Auto-Commit is ticked `commit_refused` is *Cannot commit edge from
+IMG_0004@121,250: a stored edge has at least 2 vertices, and this one has 1.*
 
 `commit_bench_annotation` takes `item`, the focused item where it names none,
 and writes it into the reconstruction (`AppState::commit_bench_annotation`):
@@ -2064,9 +2073,11 @@ that ends *then commit the annotation again.*), for a label that names no
 item or an item of another kind, and in core's sentence after *Cannot commit
 edge #0:* for an edge with fewer than two vertices, an empty label, and a
 vertex whose image is past the image set or whose pixel is outside its image.
-This tool and *Commit* in Annotation View are the only two ways an annotation
-item is committed, both through that one step: Annotation View's Auto-Commit
-does not apply to it.
+*Commit* in Annotation View is this step. While the panel's Auto-Commit is
+ticked, each step tool commits the item with its step
+(§ "The edge item's step tools"), so this tool is for an item that holds what
+its row does not. A caller that wants to build an edge on the bench and commit
+it once clears the setting first, with `set_measurement_auto_commit`.
 
 `delete_annotation` is *Delete* in an Annotations row's menu
 (`AppState::delete_annotation`): one `Edit` version, `Deleted edge #0 in
@@ -2107,12 +2118,17 @@ edge of two or more vertices from nothing and write it, and with
 
 Each takes `reconstruction_label` and `item`, the focused item where it names
 none. A vertex is named by `vertex`, its index in the edge from 0, as
-`get_annotation` with `item` lists the vertices. Each step is **one bench
-version**, with one `Bench` row in the Action Log, so `undo` takes it back
-and `redo` makes it again, and the item stays focused. **No step writes the
-reconstruction**: the node is not marked dirty, and the stored row changes
-only when `commit_bench_annotation` is called, whatever Annotation View's
-Auto-Commit says. A step that leaves the item as the file would store it
+`get_annotation` with `item` lists the vertices. Each step is **one version**,
+so `undo` takes it back and `redo` makes it again, and the item stays focused.
+**The steps follow Annotation View's Auto-Commit**
+([annotation-view.md](annotation-view.md) § "Auto-Commit"), which is ticked at
+launch. While it is ticked the item is committed with the step, in the same
+version, as `commit_bench_annotation` would: one `Edit` version labelled with
+both, `Reversed edge #0 and committed edge #0 in seoul_bull`, or `… and added
+edge #2 in seoul_bull` for the step that adds a new edge's second vertex, so
+one `undo` takes back both. While it is clear a step is a bench version with one
+`Bench` row, the node is not marked dirty, and the stored row changes only when
+`commit_bench_annotation` is called. A step that leaves the item as the file would store it
 pushes no version and answers `changed: false`, its `report` the row with
 *no effect* and why.
 
@@ -2120,12 +2136,19 @@ The reply is the edit reply with `item`, `annotation_label` (the annotation's
 own label after the call; `label` is the version's), `vertex_count`, and, for
 the four tools that add or change one vertex, `vertex`: that vertex as the
 item holds it after the call, in the shape `get_annotation` with `item` gives
-a vertex, its `offered_tangent` included.
+a vertex, its `offered_tangent` included. It also carries `auto_commit`, the
+setting; `committed`, the row the item was committed under, as
+`commit_bench_annotation`'s `annotation` names it (`annotation_kind`,
+`annotation_index`, `replaced`), or `null` where the setting is clear or the
+step changed nothing; and, where the commit was refused and the step stands on
+the bench alone, `commit_refused`, the sentence. That is an edge with one
+vertex, such as a stored edge of two with one removed, whose row then keeps
+both, and any step while a camera model proposal is open on the node.
 
 ```jsonc
 { "reconstruction_label": "seoul_bull", "cursor": "v5", "serial": "v5",
-  "label": "Added vertex 1 of edge from IMG_0004@121,250 at IMG_0004.jpg (150.5, 290.2), its tangent worked out from the vertex before it",
-  "dirty": false, "report": "… (v4 → v5)", "changed": true,
+  "label": "Added vertex 1 of edge from IMG_0004@121,250 at IMG_0004.jpg (150.5, 290.2), its tangent worked out from the vertex before it and added edge #2 in seoul_bull",
+  "dirty": true, "report": "… (v4 → v5)", "changed": true,
   "item": "edge from IMG_0004@121,250", "annotation_label": "edge 1",
   "vertex_count": 2,
   "vertex": { "vertex": 1, "camera_image": 1, "camera_image_name": "IMG_0004.jpg",
@@ -2134,10 +2157,12 @@ a vertex, its `offered_tangent` included.
               "surface_left": true, "surface_right": false,
               "offered_tangent": { "tangent": [0.6000000238418579, 0.800000011920929],
                                    "from": "previous_vertex", "reason": null } },
-  "tangent_from": "previous_vertex" }
+  "tangent_from": "previous_vertex",
+  "auto_commit": true,
+  "committed": { "annotation_kind": "edge", "annotation_index": 2, "replaced": false } }
 ```
 
-| Tool | The step | Its version's label |
+| Tool | The step | Its version's label, before the commit's |
 |---|---|---|
 | `add_bench_edge_vertex` | One more vertex at `pixel` of `camera_image`, which may be any image of the reconstruction. It goes at the end, or takes the index `vertex`, from 1 to the number of vertices, the vertices from there on each moving up by one. No vertex is added before vertex 0, since core's `add_edge_vertex` places a vertex after another one: an edge is extended at its start by `reverse_bench_edge`, an add at the end, and `reverse_bench_edge` again. | `Added vertex 2 of edge #0 at IMG_0004.jpg (150.5, 290.2)`, with `, its tangent worked out from the vertex before it` (or `the vertex after it`, or `the vertices before and after it`) where no `tangent` was given |
 | `set_bench_edge_vertex` | The vertex moved to `pixel` of `camera_image`. It keeps its flags. Within its image it keeps its tangent unless `tangent` is given; a move to another image needs `tangent`, since the one held is a direction in the other image's axes. | `Moved vertex 1 of edge #0 to IMG_0004.jpg (152.0, 291.0)` |
@@ -2176,7 +2201,7 @@ the node and on a view-only bench (in the sentence that ends *then edit the
 annotation again.*), for a label that names no item (*Nothing on the bench is
 called nope.*) and for a track or a measurement item (*"distance #3 is a
 measurement, not an annotation."*). A camera model proposal does not refuse a
-step, since the step writes no reconstruction; it refuses the commit. A
+step; it refuses the commit, which leaves the step on the bench. A
 `camera_image` that names no image is refused as every tool that takes one
 refuses it, and an argument that is missing or of the wrong type by the
 argument parser, which also refuses a `vertex` that is negative or
@@ -6969,7 +6994,9 @@ both, `Set the label of distance #2 to "paw width" and committed distance #2
 in dino`, or `Put distance from IMG_0042@142,198 on the bench and added
 distance #5 in dino`, so one `undo` takes back both. While it is clear they
 are bench versions that leave the reconstruction alone until
-`commit_bench_measurement`. Each reply carries `auto_commit`, the setting;
+`commit_bench_measurement`. The setting covers an annotation item too, whose
+tools follow it in the same way (§ "The edge item's step tools"). Each reply
+carries `auto_commit`, the setting;
 `committed`, the row the item was committed under, as
 `commit_bench_measurement`'s `measurement` names it (`measurement_kind`,
 `measurement_index`, `replaced`), or `null` where the setting is clear or the
@@ -6986,9 +7013,11 @@ Both answer `{ "measurement_auto_commit": { "enabled": true } }`, and the set
 adds `committed`. Setting it is the checkbox's call
 (`AppState::set_measurement_auto_commit`): one `Display` row, `Auto-Commit on`
 or `Auto-Commit off`, only when the value changes; and a tick commits the
-focused measurement item at once where it holds what its row does not and its
-commit is not refused, writing that commit's own `Edit` row, whose row
-`committed` names, or `null` where nothing was committed. The setting lives for
+focused measurement or annotation item at once where it holds what its row does
+not and its commit is not refused, writing that commit's own `Edit` row.
+`committed` names the row written, in the shape of the item's kind
+(`measurement_kind` and `measurement_index`, or `annotation_kind` and
+`annotation_index`, with `replaced`), or is `null` where nothing was committed. The setting lives for
 the session.
 
 **A `sift_files` node's bench is view-only.** `create_bench_track` puts a

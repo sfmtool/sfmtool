@@ -21,9 +21,10 @@ use sfmtool_core::bench::{
 };
 use sfmtool_core::EdgeAnnotationRow;
 
+use super::measurements::insert_auto_commit;
 use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
 use crate::annotations::{self, AnnotationKind, AnnotationRef};
-use crate::bench::annotation::{not_an_annotation, AnnotationStep};
+use crate::bench::annotation::{not_an_annotation, AnnotationCommitted, AnnotationStep};
 use crate::scene::{ReconId, SceneNode};
 use crate::state::AppState;
 
@@ -254,8 +255,9 @@ pub(super) fn put_annotation_on_bench(
 
 /// `create_bench_edge`: a new edge item on the node's bench with one vertex,
 /// at `pixel` of the camera image named with the tangent and the side flags
-/// given, focused ([`AppState::start_edge`]). The reply names the item and
-/// carries the vertex as the item holds it, the tangent normalised.
+/// given, focused ([`AppState::start_edge`]). The reply names the item,
+/// carries the vertex as the item holds it, the tangent normalised, and says
+/// what became of the commit ([`insert_auto_commit`]).
 pub(super) fn create_bench_edge(
     state: &mut AppState,
     reconstruction_label: &str,
@@ -270,13 +272,16 @@ pub(super) fn create_bench_edge(
     let mut reply = edit::edited(state, id, |state| {
         state
             .start_edge(image, pixel, tangent, sides)
-            .map(|label| started = Some(label))
+            .map(|done| started = Some(done))
     })?;
-    let item = started.expect("a start that succeeded named its item");
+    let started = started.expect("a start that succeeded named its item");
+    let item = started.label;
     let held = state
         .bench_annotation(id, &item)
         .and_then(|annotation| annotation.as_edge()?.vertices.first().copied());
+    let on = state.measurement_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
+    insert_auto_commit(object, on, &started.commit, committed_row);
     object.insert("item".into(), json!(item));
     object.insert("camera_image".into(), json!(image.index()));
     object.insert("pixel".into(), json!(pixel));
@@ -337,7 +342,8 @@ fn offered_tangent(annotation: &EditableAnnotation, vertex: usize) -> Value {
 /// already held what was asked for), with `item`, the annotation's own label
 /// as `annotation_label`, `vertex_count`, and, for a step that adds or
 /// changes one vertex, that vertex as the item holds it after the call
-/// ([`item_vertex`]). A vertex added with no `tangent` given carries
+/// ([`item_vertex`]), and what became of the commit
+/// ([`insert_auto_commit`]). A vertex added with no `tangent` given carries
 /// `tangent_from`, which neighbours its tangent was worked out from, and one
 /// added with a tangent carries `tangent_from: "argument"`.
 pub(super) fn step_bench_annotation(
@@ -356,7 +362,9 @@ pub(super) fn step_bench_annotation(
     let done = done.expect("a step that succeeded said what it did");
     let node = state.node(id).expect("resolved by the target");
     let annotation = bench_annotation(state, id, &item)?;
+    let on = state.measurement_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
+    insert_auto_commit(object, on, &done.commit, committed_row);
     object.insert("item".into(), json!(item));
     object.insert("annotation_label".into(), json!(annotation.label));
     object.insert("vertex_count".into(), json!(annotation.vertex_count()));
@@ -461,15 +469,18 @@ pub(super) fn commit_bench_annotation(
     let committed = committed.expect("a commit that succeeded named its row");
     let object = reply.as_object_mut().expect("an edit reply is an object");
     object.insert("item".into(), json!(item));
-    object.insert(
-        "annotation".into(),
-        json!({
-            "annotation_kind": committed.annotation.kind.name(),
-            "annotation_index": committed.annotation.index(),
-            "replaced": committed.replaced,
-        }),
-    );
+    object.insert("annotation".into(), committed_row(&committed));
     Ok(reply)
+}
+
+/// The row a commit wrote, or that already held the item: its kind, its
+/// index, and whether it was replaced rather than appended.
+pub(super) fn committed_row(committed: &AnnotationCommitted) -> Value {
+    json!({
+        "annotation_kind": committed.annotation.kind.name(),
+        "annotation_index": committed.annotation.index(),
+        "replaced": committed.replaced,
+    })
 }
 
 /// `delete_annotation`: *Delete* in an Annotations row's menu

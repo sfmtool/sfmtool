@@ -638,7 +638,9 @@ fn a_vertex_rows_gestures_select_and_look_through_its_image() {
 
 /// Annotation View's requests on an edge reach their steps through the dock:
 /// a link selects the edge, the *Edit* box puts it on the bench, *Commit*
-/// writes the item, and a commit that is refused is one failed row.
+/// writes the item, a tick of Auto-Commit writes what the item holds, the
+/// label field is the label step, committed with it, and a commit and a label
+/// that are refused are one failed row each.
 #[test]
 fn an_edges_requests_reach_their_steps() {
     use crate::annotation_view::AnnotationViewResponse;
@@ -669,6 +671,11 @@ fn an_edges_requests_reach_their_steps() {
         },
     );
     assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    let auto = |on| AnnotationViewResponse {
+        set_auto_commit: Some(on),
+        ..Default::default()
+    };
+    apply(&mut state, auto(false));
     let step = AnnotationStep::SetLabel("lintel".into());
     state.step_bench_annotation(id, "edge #1", &step).unwrap();
     let label = |state: &AppState| {
@@ -689,6 +696,28 @@ fn an_edges_requests_reach_their_steps() {
     let last = state.action_log.entries().last().unwrap();
     assert!(last.failed);
     assert_eq!(last.text, "Nothing on the bench is called edge #9.");
+
+    let set_label = |to: &str| AnnotationViewResponse {
+        set_annotation_label: Some((id, "edge #1".to_string(), to.to_string())),
+        ..Default::default()
+    };
+    apply(&mut state, set_label("rim"));
+    assert_eq!(state.bench_annotation(id, "edge #1").unwrap().label, "rim");
+    assert_eq!(label(&state), "lintel");
+    apply(&mut state, auto(true));
+    assert_eq!(label(&state), "rim");
+    apply(&mut state, set_label("soffit"));
+    assert_eq!(label(&state), "soffit");
+    apply(&mut state, set_label(" "));
+    let last = state.action_log.entries().last().unwrap();
+    assert!(last.failed);
+    assert_eq!(last.kind, crate::action_log::Kind::Bench);
+    assert_eq!(
+        last.text,
+        "Cannot set the label of edge #1: an annotation needs a label, and this one is empty or \
+         only white space."
+    );
+    assert_eq!(label(&state), "soffit");
 }
 
 /// A Viewed-mode row's Ctrl-click reaches `AppState::click_image` through the

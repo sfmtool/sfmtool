@@ -20,6 +20,7 @@ use sfmtool_core::bench::{self, BenchItem, EditableMeasurement, ItemKind};
 use sfmtool_core::LengthUnit;
 
 use crate::action_log::{version_step_text, Kind};
+use crate::bench::annotation::AnnotationCommitted;
 use crate::bench::ViewOnlyStep;
 use crate::document::MeasurementMap;
 use crate::measurements::{EndpointSide, MeasurementRef};
@@ -87,30 +88,42 @@ pub(crate) struct MeasurementStarted {
 }
 
 /// What became of the commit Annotation View's **Auto-Commit** makes with a
-/// step on a measurement item (`specs/gui/annotation-view.md` § "The
-/// commit").
+/// step on a measurement item, or on an annotation item, whose rows are named
+/// by an [`AnnotationCommitted`] (`specs/gui/annotation-view.md` §
+/// "Auto-Commit").
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum AutoCommit {
+pub(crate) enum AutoCommit<Row = MeasurementCommitted> {
     /// No commit was made: Auto-Commit is clear, or the step pushed no
     /// version.
     NotAsked,
     /// The row holds the item: the row the commit wrote in the step's own
     /// version, or, where the step brought the item back to what its row
     /// holds, that row, with nothing written (`changed: false`).
-    Committed(MeasurementCommitted),
+    Committed(Row),
     /// The commit was refused, in this sentence, and the step stands on the
     /// bench alone.
     Refused(String),
 }
 
-impl AutoCommit {
+impl<Row> AutoCommit<Row> {
     /// The row the item was committed under, or `None`.
-    pub(crate) fn committed(&self) -> Option<&MeasurementCommitted> {
+    pub(crate) fn committed(&self) -> Option<&Row> {
         match self {
             AutoCommit::Committed(done) => Some(done),
             AutoCommit::NotAsked | AutoCommit::Refused(_) => None,
         }
     }
+}
+
+/// The row that ticking Auto-Commit wrote the focused item to
+/// ([`AppState::set_measurement_auto_commit`]).
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusedCommitted {
+    /// The focused item is a measurement.
+    Measurement(MeasurementCommitted),
+    /// The focused item is an annotation.
+    Annotation(AnnotationCommitted),
 }
 
 /// How a step that moves an endpoint was asked for, which says how its
@@ -751,15 +764,16 @@ impl AppState {
     ///
     /// A change writes one `Display` row (`Auto-Commit on`, `Auto-Commit
     /// off`), and the value it holds already writes none. Ticking it commits
-    /// the focused measurement item at once where it holds something its row
+    /// the focused measurement or annotation item at once where it holds something its row
     /// does not and its commit is not refused, as *Commit* would
-    /// ([`Self::commit_bench_measurement`]), so that while the box is ticked
-    /// the row holds what the panel shows; that commit comes back. Clearing it
-    /// commits nothing.
+    /// ([`Self::commit_bench_measurement`], [`Self::commit_bench_annotation`]),
+    /// so that while the box is ticked the row holds what the panel shows;
+    /// that commit comes back. An edge of one vertex stays on the bench, since
+    /// its commit is refused. Clearing it commits nothing.
     pub(crate) fn set_measurement_auto_commit(
         &mut self,
         on: bool,
-    ) -> Option<Result<MeasurementCommitted, String>> {
+    ) -> Option<Result<FocusedCommitted, String>> {
         if on == self.measurement_auto_commit {
             return None;
         }
@@ -774,15 +788,24 @@ impl AppState {
             return None;
         }
         let focused = *self.focused_item()?;
-        let label = self.focused_measurement_label(focused.node)?.to_string();
-        if !self.measurement_uncommitted(focused.node, &label)
-            || self
-                .measurement_commit_refusal(focused.node, &label)
-                .is_some()
+        let id = focused.node;
+        if let Some(label) = self.focused_annotation_label(id).map(str::to_string) {
+            if !self.annotation_uncommitted(id, &label)
+                || self.annotation_commit_refusal(id, &label).is_some()
+            {
+                return None;
+            }
+            let done = self.commit_bench_annotation(id, &label);
+            return Some(done.map(FocusedCommitted::Annotation));
+        }
+        let label = self.focused_measurement_label(id)?.to_string();
+        if !self.measurement_uncommitted(id, &label)
+            || self.measurement_commit_refusal(id, &label).is_some()
         {
             return None;
         }
-        Some(self.commit_bench_measurement(focused.node, &label))
+        let done = self.commit_bench_measurement(id, &label);
+        Some(done.map(FocusedCommitted::Measurement))
     }
 
     /// Set the measurement's own label of the item `label` on `id`'s bench
@@ -1211,7 +1234,7 @@ pub(crate) const AUTO_COMMIT_LABEL: &str = "Auto-Commit";
 
 /// `text` with its first letter in lower case: a commit's sentence
 /// (`Committed distance #2 in dino`) where it follows a step's in one label.
-fn lower_first(text: &str) -> String {
+pub(super) fn lower_first(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_lowercase().chain(chars).collect(),

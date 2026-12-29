@@ -216,9 +216,10 @@ Texts are the exact strings, with `{…}` for the values that vary.
 | Edit | — | User / MCP | `Go to: {what the version was labelled} ({from} → {to})` -- an Edit History panel jump |
 | Edit | — | User / MCP | `Committed track: {n} observations in {label}, replacing point {index} ({from} → {to})` -- the bench's one edit ([edits/commit-track.md](edits/commit-track.md)) |
 | Edit | — | User / MCP | `Committed edge #{n} in {label} ({from} → {to})`, or `Added edge #{n} in {label} ({from} → {to})` where the commit appended the row: an annotation item written into the reconstruction ([bench.md](bench.md#annotation-items)) |
+| Edit | — | User / MCP | a bench step on a measurement or annotation item that Annotation View's Auto-Commit committed with it: the step's own words, then ` and committed {distance or edge} #{n} in {label}`, or ` and added …` where the commit appended the row, then ` ({from} → {to})`, such as `Reversed edge #2 and committed edge #2 in dino (v4 → v5)` ([annotation-view.md](annotation-view.md#auto-commit)) |
 | Edit | — | User / MCP | `Deleted edge #{n} in {label} ({from} → {to})`: *Delete* in an Annotations row's menu, and `delete_annotation` |
 | Edit | — | User / MCP | the reason an edit, undo, redo or jump was refused — **failed** |
-| Bench | — | User / MCP | one row per bench step, in that step's own words: `Put point {index} on the bench as {item}`, `Turned {image} out of {item}`, `Fitted {item}: …`, `Set {item} to the {stage} stage`, `Put edge #{n} on the bench`, `Put edge from {image stem}@{x},{y} on the bench`, the eight steps on an annotation item (`Added vertex {v} of {item} at {image} ({x}, {y})`, with `, its tangent worked out from the vertex before it` and its two other forms where the tangent was not given, `Moved vertex {v} of {item} to {image} ({x}, {y})`, `Set the tangent of vertex {v} of {item} to ({tx}, {ty})`, `Set the sides of vertex {v} of {item} to {left|right|left and right}`, `Set the sides of {item} to {…}`, `Reversed {item}`, `Removed vertex {v} of {item}`, `Set the label of {item} to "{label}"`; [bench.md](bench.md#annotation-items)), `Discarded {item} from the bench`, each with ` ({from} → {to})` ([bench.md](bench.md)). The evaluation that follows each step writes no row: it runs on its own after every change and pushes no version ([bench.md](bench.md) § "Live evaluation") |
+| Bench | — | User / MCP | one row per bench step that Auto-Commit did not commit with it, in that step's own words: `Put point {index} on the bench as {item}`, `Turned {image} out of {item}`, `Fitted {item}: …`, `Set {item} to the {stage} stage`, `Put edge #{n} on the bench`, `Put edge from {image stem}@{x},{y} on the bench`, the eight steps on an annotation item (`Added vertex {v} of {item} at {image} ({x}, {y})`, with `, its tangent worked out from the vertex before it` and its two other forms where the tangent was not given, `Moved vertex {v} of {item} to {image} ({x}, {y})`, `Set the tangent of vertex {v} of {item} to ({tx}, {ty})`, `Set the sides of vertex {v} of {item} to {left|right|left and right}`, `Set the sides of {item} to {…}`, `Reversed {item}`, `Removed vertex {v} of {item}`, `Set the label of {item} to "{label}"`; [bench.md](bench.md#annotation-items)), `Discarded {item} from the bench`, each with ` ({from} → {to})` ([bench.md](bench.md)). The evaluation that follows each step writes no row: it runs on its own after every change and pushes no version ([bench.md](bench.md) § "Live evaluation") |
 | Bench | — | User / MCP | the reason a bench step was refused, and a report that came home to a bench its item had left — **failed** |
 | Selection | `reconstruction` | User / MCP | `Selected reconstruction {label}` |
 | Selection | `image` | User / MCP | `Selected image {name} in {label}` |
@@ -477,8 +478,8 @@ pub(crate) enum Kind {
     Edit,
     /// A step on the bench beside a reconstruction. A kind of its own because
     /// nothing here touches the file: the bench step that does is the
-    /// commit, whose row is an `Edit`, as is the row of a measurement step
-    /// that Auto-Commit commits with it. See `specs/gui/bench.md`.
+    /// commit, whose row is an `Edit`, as is the row of a step on a
+    /// measurement or an annotation that Auto-Commit commits with it. See `specs/gui/bench.md`.
     Bench,
     Selection,
     View,

@@ -206,7 +206,8 @@ fn focusing_an_item_sets_or_clears_the_one_selection_for_both_kinds() {
     };
     let new_edge = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], sides)
-        .unwrap();
+        .unwrap()
+        .label;
     assert_eq!(state.focused_item_label(id), Some(new_edge.as_str()));
     assert_eq!(state.selected_measurement_or_annotation, None);
     assert_eq!(state.selected_endpoint, None);

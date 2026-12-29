@@ -1212,12 +1212,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           image; both are required and at least one is true. The item has no \
                           stored row behind it, so its commit appends one, and a stored edge \
                           has at least two vertices: add_bench_edge_vertex adds the second, \
-                          and commit_bench_annotation then writes the edge. Refused, in the step's \
-                          words, for a pixel outside [0, width) x [0, height) of the image, a \
+                          and with Auto-Commit ticked (get_measurement_auto_commit; on by \
+                          default) that step writes the edge, or else \
+                          commit_bench_annotation does. Refused, in the step's words, for a pixel outside [0, width) x [0, height) of the image, a \
                           tangent that is zero, both flags false, on a sift_files \
                           reconstruction (view-only bench) and while a background task holds \
                           the node. The reply names the item and carries camera_image, pixel, \
-                          tangent as held, surface_left and surface_right.",
+                          tangent as held, surface_left and surface_right, with \
+                          auto_commit, committed, which is null, and, with Auto-Commit \
+                          ticked, commit_refused, which says that an edge of one vertex is \
+                          not stored.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1268,8 +1272,11 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           annotation_kind, annotation_index and replaced. A commit onto a row \
                           that already holds exactly what the item holds pushes no version \
                           and answers changed: false. Naming no item commits the focused one. \
-                          Annotation View's Commit does the same for the item it shows, \
-                          and its Auto-Commit does not apply to an annotation item.",
+                          Annotation View's Commit does the same for the item it shows. \
+                          With Auto-Commit ticked each step tool of an edge commits the item \
+                          already, so this is for an item that holds what its row does not: \
+                          one edited with Auto-Commit clear, or whose step's commit was \
+                          refused, or whose row was deleted or undone.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1285,10 +1292,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "add_bench_edge_vertex",
-            description: "Add a vertex to an edge item on the bench: one bench version \
-                          labelled like \"Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, \
-                          230.5)\", which leaves the reconstruction alone until \
-                          commit_bench_annotation. The vertex is at the pixel of the camera \
+            description: "Add a vertex to an edge item on the bench: one version labelled \
+                          like \"Added vertex 2 of edge #1 at IMG_0042.jpg (412.0, 230.5)\". \
+                          With Auto-Commit ticked (get_measurement_auto_commit; on by \
+                          default) the item is also committed in the same version, as \
+                          commit_bench_annotation does, the label gaining \" and committed \
+                          edge #1 in dino\" (or \" and added edge #4 in dino\", as the second \
+                          vertex of a new edge does), so one undo takes back both; cleared, \
+                          the step leaves the reconstruction alone until \
+                          commit_bench_annotation. The reply carries auto_commit, committed \
+                          (the row, or null) and, where the commit was refused, \
+                          commit_refused, the step then standing on the bench alone. The \
+                          vertex is at the pixel of the camera \
                           image named, which may be any image of the reconstruction, whichever \
                           images the other vertices are in. It goes at the end of the edge, or \
                           takes the index vertex, from 1 to the number of vertices, the \
@@ -1370,18 +1385,20 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "set_bench_edge_vertex",
             description: "Move one vertex of an edge item to a pixel of a camera image: one \
-                          bench version labelled like \"Moved vertex 1 of edge #1 to \
-                          IMG_0042.jpg (412.0, 230.5)\". The vertex keeps its side flags. A \
-                          move within its image keeps its tangent unless tangent is given; a \
-                          move to another image needs tangent, the edge's direction in that \
-                          image's pixel axes, and is refused without it. A vertex already at \
-                          that image and pixel, as the file would store the pixel, with the \
-                          tangent it has, pushes no version (changed: false). Refused, in the \
-                          step's words, for a vertex past the vertices, a pixel outside the \
-                          image, a tangent that is zero, on a sift_files reconstruction and \
-                          while a background task holds the node. The reply names the item \
-                          and carries annotation_label, vertex_count and the vertex as the \
-                          item holds it. Naming no item acts on the focused one.",
+                          version labelled like \"Moved vertex 1 of edge #1 to IMG_0042.jpg \
+                          (412.0, 230.5)\". With Auto-Commit ticked the item is committed \
+                          with the step, and the reply says so, as add_bench_edge_vertex \
+                          does. The vertex keeps its side flags. A move within its image \
+                          keeps its tangent unless tangent is given; a move to another \
+                          image needs tangent, the edge's direction in that image's pixel \
+                          axes, and is refused without it. A vertex already at that image \
+                          and pixel, as the file would store the pixel, with the tangent it \
+                          has, pushes no version (changed: false). Refused, in the step's \
+                          words, for a vertex past the vertices, a pixel outside the image, \
+                          a tangent that is zero, on a sift_files reconstruction and while \
+                          a background task holds the node. The reply names the item and \
+                          carries annotation_label, vertex_count and the vertex as the item \
+                          holds it. Naming no item acts on the focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1410,17 +1427,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_bench_edge_vertex_tangent",
-            description: "Set the tangent of one vertex of an edge item: one bench version \
+            description: "Set the tangent of one vertex of an edge item: one version \
                           labelled like \"Set the tangent of vertex 1 of edge #1 to (0.600, \
-                          0.800)\". Any finite direction that is not zero is taken and held as \
-                          a unit vector; it is not compared with the neighbouring vertices. \
-                          To take the offered tangent, read offered_tangent from get_annotation \
-                          with item and pass it here. The tangent the vertex has already \
-                          pushes no version (changed: false). Refused, in the step's words, \
-                          for a vertex past the vertices and a tangent that is zero, on a \
-                          sift_files reconstruction and while a background task holds the \
-                          node. The reply is set_bench_edge_vertex's. Naming no item acts on \
-                          the focused one.",
+                          0.800)\". With Auto-Commit ticked the item is committed with the \
+                          step, and the reply says so, as add_bench_edge_vertex does. Any \
+                          finite direction that is not zero is taken and held as a unit \
+                          vector; it is not compared with the neighbouring vertices. To \
+                          take the offered tangent, read offered_tangent from \
+                          get_annotation with item and pass it here. The tangent the vertex \
+                          has already pushes no version (changed: false). Refused, in the \
+                          step's words, for a vertex past the vertices and a tangent that \
+                          is zero, on a sift_files reconstruction and while a background \
+                          task holds the node. The reply is set_bench_edge_vertex's. Naming \
+                          no item acts on the focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1440,17 +1459,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_bench_edge_vertex_sides",
-            description: "Set the two side flags of one vertex of an edge item: one bench \
-                          version labelled like \"Set the sides of vertex 1 of edge #1 to left \
-                          and right\". surface_left and surface_right say whether there is a \
-                          surface to the left and to the right of the edge there, a driver's \
-                          left and right when driving along the vertex's tangent on its \
-                          image; both are required and at least one is true. The flags the \
-                          vertex has already push no version (changed: false). Refused, in \
-                          the step's words, for a vertex past the vertices and both flags \
-                          false, on a sift_files reconstruction and while a background task \
-                          holds the node. The reply is set_bench_edge_vertex's. Naming no \
-                          item acts on the focused one.",
+            description: "Set the two side flags of one vertex of an edge item: one version \
+                          labelled like \"Set the sides of vertex 1 of edge #1 to left and \
+                          right\". With Auto-Commit ticked the item is committed with the \
+                          step, and the reply says so, as add_bench_edge_vertex does. \
+                          surface_left and surface_right say whether there is a surface to \
+                          the left and to the right of the edge there, a driver's left and \
+                          right when driving along the vertex's tangent on its image; both \
+                          are required and at least one is true. The flags the vertex has \
+                          already push no version (changed: false). Refused, in the step's \
+                          words, for a vertex past the vertices and both flags false, on a \
+                          sift_files reconstruction and while a background task holds the \
+                          node. The reply is set_bench_edge_vertex's. Naming no item acts \
+                          on the focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1482,11 +1503,13 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_bench_edge_sides",
-            description: "Set the two side flags of every vertex of an edge item at once: one \
-                          bench version labelled like \"Set the sides of edge #1 to right\". \
-                          Each vertex's left and right are its own, along its own tangent on \
-                          its own image. Both flags are required and at least one is true. \
-                          Where every vertex has those flags already no version is pushed \
+            description: "Set the two side flags of every vertex of an edge item at once: \
+                          one version labelled like \"Set the sides of edge #1 to right\". \
+                          With Auto-Commit ticked the item is committed with the step, and \
+                          the reply says so, as add_bench_edge_vertex does. Each vertex's \
+                          left and right are its own, along its own tangent on its own \
+                          image. Both flags are required and at least one is true. Where \
+                          every vertex has those flags already no version is pushed \
                           (changed: false). Refused, in the step's words, for both flags \
                           false, on a sift_files reconstruction and while a background task \
                           holds the node. The reply names the item and carries \
@@ -1522,15 +1545,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "reverse_bench_edge",
-            description: "Put the vertices of an edge item in the opposite order: one bench \
-                          version labelled like \"Reversed edge #1\". Each vertex's tangent is \
-                          negated, so it still points the way the vertex index increases, and \
-                          its two side flags are exchanged, so each flag still states the \
-                          same side of the edge in the photograph. Reversing twice gives the \
-                          item back. Refused on a sift_files reconstruction and while a \
-                          background task holds the node. The reply names the item and \
-                          carries annotation_label and vertex_count; get_annotation with item \
-                          reads the vertices. Naming no item acts on the focused one.",
+            description: "Put the vertices of an edge item in the opposite order: one \
+                          version labelled like \"Reversed edge #1\". With Auto-Commit \
+                          ticked the item is committed with the step, and the reply says \
+                          so, as add_bench_edge_vertex does. Each vertex's tangent is \
+                          negated, so it still points the way the vertex index increases, \
+                          and its two side flags are exchanged, so each flag still states \
+                          the same side of the edge in the photograph. Reversing twice \
+                          gives the item back. Refused on a sift_files reconstruction and \
+                          while a background task holds the node. The reply names the item \
+                          and carries annotation_label and vertex_count; get_annotation \
+                          with item reads the vertices. Naming no item acts on the focused \
+                          one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1546,17 +1572,19 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "remove_bench_edge_vertex",
-            description: "Take one vertex out of an edge item: one bench version labelled \
-                          like \"Removed vertex 1 of edge #1\". The other vertices keep their \
-                          order, their tangents and their flags, and each one after it takes \
-                          the index one lower. Refused, in the step's words, for a vertex \
-                          past the vertices and for the only vertex of an edge (an edge on \
-                          the bench keeps at least one; discard_bench_item takes the item \
-                          off), on a sift_files reconstruction and while a background task \
-                          holds the node. An edge left with one vertex stays on the bench and \
-                          cannot be committed until it has two. The reply names the item and \
-                          carries annotation_label and vertex_count. Naming no item acts on \
-                          the focused one.",
+            description: "Take one vertex out of an edge item: one version labelled like \
+                          \"Removed vertex 1 of edge #1\". With Auto-Commit ticked the item \
+                          is committed with the step, and the reply says so, as \
+                          add_bench_edge_vertex does. The other vertices keep their order, \
+                          their tangents and their flags, and each one after it takes the \
+                          index one lower. Refused, in the step's words, for a vertex past \
+                          the vertices and for the only vertex of an edge (an edge on the \
+                          bench keeps at least one; discard_bench_item takes the item off), \
+                          on a sift_files reconstruction and while a background task holds \
+                          the node. An edge left with one vertex stays on the bench and \
+                          cannot be committed until it has two. The reply names the item \
+                          and carries annotation_label and vertex_count. Naming no item \
+                          acts on the focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1576,15 +1604,17 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "set_bench_annotation_label",
             description: "Set an annotation item's own label, the one the file stores and \
-                          the Scene tree's Annotations row shows, as one bench version \
-                          labelled like \"Set the label of edge #1 to \"rim\"\". It is not the \
-                          item's bench label, which rename_bench_item changes. Labels need \
-                          not be unique, and the text is kept as given. The label the item \
-                          has already pushes no version (changed: false). Refused for a label \
+                          the Scene tree's Annotations row shows, as one version labelled \
+                          like \"Set the label of edge #1 to \"rim\"\". With Auto-Commit \
+                          ticked the item is committed with the step, and the reply says \
+                          so, as add_bench_edge_vertex does. It is not the item's bench \
+                          label, which rename_bench_item changes. Labels need not be \
+                          unique, and the text is kept as given. The label the item has \
+                          already pushes no version (changed: false). Refused for a label \
                           that is empty or only white space, on a sift_files reconstruction \
                           and while a background task holds the node. The reply names the \
-                          item and carries annotation_label and vertex_count. Naming no item \
-                          acts on the focused one.",
+                          item and carries annotation_label and vertex_count. Naming no \
+                          item acts on the focused one.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1688,8 +1718,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             name: "get_measurement_auto_commit",
             description: "Whether Annotation View's Auto-Commit checkbox is ticked: whether \
                           each set_bench_measurement_* step and create_bench_measurement \
-                          commit the measurement item into the reconstruction in the same \
-                          version as the step. On by default, and it lives only as long as the \
+                          commit the measurement item, and each step tool of an edge the \
+                          annotation item, into the reconstruction in the same version as \
+                          the step. One setting for both kinds. On by default, and it lives only as long as the \
                           session.",
             kind: ToolKind::Read,
             category: ToolCategory::Measurements,
@@ -1703,13 +1734,16 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             description: "Tick or clear Annotation View's Auto-Commit checkbox, which writes \
                           the same Action Log entry the checkbox does (\"Auto-Commit on\", \
                           \"Auto-Commit off\"). Ticked, each set_bench_measurement_* step and \
-                          create_bench_measurement also commit the item in the same version; \
-                          cleared, they leave the reconstruction alone until \
-                          commit_bench_measurement. Ticking it commits the focused measurement \
-                          item at once where it holds what its row does not and its commit is \
+                          create_bench_measurement also commit the item in the same version, \
+                          and so does each step tool of an edge (add_bench_edge_vertex, \
+                          set_bench_edge_vertex and the others) where the edge has two or \
+                          more vertices; cleared, they leave the reconstruction alone until \
+                          commit_bench_measurement or commit_bench_annotation. Ticking it \
+                          commits the focused measurement or annotation item at once where it holds what its row does not and its commit is \
                           not refused, as the checkbox does. The reply is the document \
                           get_measurement_auto_commit returns, with committed naming the row \
-                          that commit wrote, or null.",
+                          that commit wrote, as measurement_kind and measurement_index or as \
+                          annotation_kind and annotation_index, with replaced, or null.",
             kind: Write,
             category: ToolCategory::Measurements,
             schema: object(
@@ -1721,7 +1755,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
             ),
             examples: vec![
                 example(
-                    "Clear Auto-Commit, so measurement steps leave the reconstruction alone until a commit",
+                    "Clear Auto-Commit, so the steps on measurements and edges leave the reconstruction alone until a commit",
                     json!({ "enabled": false }),
                 ),
             ],

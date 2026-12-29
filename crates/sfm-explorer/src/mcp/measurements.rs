@@ -27,7 +27,7 @@ use sfmtool_core::reconstruction::measurement_endpoint::{
 };
 
 use super::{edit, render, resolve_reconstruction, JsonReply, ToolError};
-use crate::bench::measurement::{AutoCommit, MeasurementCommitted};
+use crate::bench::measurement::{AutoCommit, FocusedCommitted, MeasurementCommitted};
 use crate::measurements::{
     self, DistanceResult, DistanceRow, EndpointSide, MeasurementKind, MeasurementRef,
 };
@@ -410,7 +410,7 @@ pub(super) fn create_bench_measurement(
     object.insert("item".into(), json!(started.label));
     object.insert("camera_image".into(), json!(image.index()));
     object.insert("pixel".into(), json!(pixel));
-    insert_auto_commit(object, on, &started.commit);
+    insert_auto_commit(object, on, &started.commit, committed_row);
     Ok(reply)
 }
 
@@ -446,15 +446,21 @@ fn committed_row(committed: &MeasurementCommitted) -> Value {
     })
 }
 
-/// What a step tool's reply says of the commit Auto-Commit makes with the
-/// step: `auto_commit`, whether the setting is ticked; `committed`, the row
-/// the item was committed under, as `commit_bench_measurement` names it, or
-/// `null` where it was not; and `commit_refused`, the sentence, where the
+/// What the reply of a step tool, on an item of either kind, says of the
+/// commit Auto-Commit makes with the step: `auto_commit`, whether the setting
+/// is ticked; `committed`, the row the item was committed under, as `row`
+/// writes it, in the shape the kind's commit tool names it, or `null` where it
+/// was not; and `commit_refused`, the sentence, where the
 /// commit was refused and the step stands on the bench alone.
-fn insert_auto_commit(object: &mut serde_json::Map<String, Value>, on: bool, commit: &AutoCommit) {
+pub(super) fn insert_auto_commit<Row>(
+    object: &mut serde_json::Map<String, Value>,
+    on: bool,
+    commit: &AutoCommit<Row>,
+    row: impl Fn(&Row) -> Value,
+) {
     let (committed, refused) = match commit {
         AutoCommit::NotAsked => (Value::Null, None),
-        AutoCommit::Committed(done) => (committed_row(done), None),
+        AutoCommit::Committed(done) => (row(done), None),
         AutoCommit::Refused(why) => (Value::Null, Some(why)),
     };
     object.insert("auto_commit".into(), json!(on));
@@ -511,7 +517,7 @@ pub(super) fn set_bench_measurement_label(
     let object = reply.as_object_mut().expect("an edit reply is an object");
     object.insert("item".into(), json!(item));
     object.insert("measurement_label".into(), json!(label));
-    insert_auto_commit(object, on, &step.commit);
+    insert_auto_commit(object, on, &step.commit, committed_row);
     Ok(reply)
 }
 
@@ -540,7 +546,7 @@ pub(super) fn set_bench_measurement_distance(
     object.insert("item".into(), json!(item));
     object.insert("stated_distance".into(), json!(stated));
     object.insert("unit".into(), json!(unit.name()));
-    insert_auto_commit(object, on, &set.commit);
+    insert_auto_commit(object, on, &set.commit, committed_row);
     Ok(reply)
 }
 
@@ -699,7 +705,7 @@ pub(super) fn set_bench_measurement_endpoint(
     let step = step.expect("a step that succeeded said what it did");
     let on = state.measurement_auto_commit;
     let object = reply.as_object_mut().expect("an edit reply is an object");
-    insert_auto_commit(object, on, &step.commit);
+    insert_auto_commit(object, on, &step.commit, committed_row);
     object.insert("item".into(), json!(item));
     object.insert("endpoint".into(), json!(side.wire_name()));
     object.insert("camera_image".into(), json!(image));
@@ -717,12 +723,13 @@ pub(super) fn get_measurement_auto_commit(state: &AppState) -> JsonReply {
 /// Auto-Commit, through the call the checkbox makes
 /// ([`AppState::set_measurement_auto_commit`]), so it writes the checkbox's
 /// row and a tick commits what the focused item holds uncommitted. The reply
-/// is the document, with `committed` naming the row that commit wrote, or
-/// `null`; a refusal of that commit is the tool's error, the setting still
+/// is the document, with `committed` naming the row that commit wrote, a
+/// measurement's or an annotation's, or `null`; a refusal of that commit is the tool's error, the setting still
 /// changed.
 pub(super) fn set_measurement_auto_commit(state: &mut AppState, enabled: bool) -> JsonReply {
     let committed = match state.set_measurement_auto_commit(enabled) {
-        Some(Ok(done)) => committed_row(&done),
+        Some(Ok(FocusedCommitted::Measurement(done))) => committed_row(&done),
+        Some(Ok(FocusedCommitted::Annotation(done))) => super::annotations::committed_row(&done),
         Some(Err(why)) => return Err(ToolError::new(why)),
         None => Value::Null,
     };

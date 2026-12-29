@@ -964,7 +964,8 @@ fn an_annotation_items_chip_says_its_kind_and_vertex_count() {
     };
     let started = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], sides)
-        .expect("the start runs");
+        .expect("the start runs")
+        .label;
     // The item focused last is left out of the strip, so unfocus it.
     state.unfocus_bench_item();
     assert_eq!(

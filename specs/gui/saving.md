@@ -298,7 +298,7 @@ a save of any of them would write the same bytes and the bench is not written at
 all; each version records which version it shares its document half with, and
 that is what the two are compared by. A commit, the one bench step that writes
 the reconstruction, makes the node dirty like any other edit, and so does a
-measurement step that Annotation View's Auto-Commit commits in the same
+step on a measurement or an edge that Annotation View's Auto-Commit commits in the same
 version.
 
 A node is **not** dirty until something is done to it: its disk serial starts

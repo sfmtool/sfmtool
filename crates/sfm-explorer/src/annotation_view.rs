@@ -112,9 +112,12 @@ pub(crate) struct AnnotationViewResponse {
     pub(crate) discard: Option<(ReconId, String)>,
     /// *Rename* was committed: the item, and the label it should take.
     pub(crate) rename: Option<(ReconId, String, String)>,
-    /// The label field was committed: the item, and the label it should
-    /// hold.
+    /// The label field of a measurement item was committed: the item, and the
+    /// label it should hold.
     pub(crate) set_label: Option<(ReconId, String, String)>,
+    /// The label field of an annotation item was committed: the item, and the
+    /// label it should hold.
+    pub(crate) set_annotation_label: Option<(ReconId, String, String)>,
     /// The stated distance field was committed: the item, and the text typed.
     pub(crate) set_distance: Option<(ReconId, String, String)>,
     /// A row of an endpoint's *Switch image…* popup was clicked.
@@ -276,6 +279,78 @@ fn draft_field(
         *slot = None;
     }
     (None, rect)
+}
+
+/// The two columns of an edited mode's header: each field's name, and the
+/// field.
+///
+/// The fields take what the panel has beside the widest name, up to their full
+/// width, so no row is wider than the panel. Rows with the names at the
+/// measured width line the fields up as a grid would, without the grid's
+/// column widths from the frame before, which on the frame the panel narrows
+/// would be the old ones.
+struct HeaderColumns {
+    /// The width of the names' column, in points.
+    name: f32,
+    /// The width of each field, in points.
+    field: f32,
+}
+
+impl HeaderColumns {
+    /// The columns of a header whose fields are called `names`, in a panel
+    /// `panel_width` points wide.
+    fn new(ui: &egui::Ui, panel_width: f32, names: &[&str]) -> Self {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let name = names
+            .iter()
+            .map(|name| {
+                ui.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
+                        .size()
+                        .x
+                })
+            })
+            .fold(0.0, f32::max);
+        Self {
+            name,
+            field: (panel_width - name - ui.spacing().item_spacing.x)
+                .clamp(HEADER_FIELD_MIN_WIDTH, HEADER_FIELD_WIDTH),
+        }
+    }
+
+    /// Draw the name of a field in the names' column.
+    fn name_cell(&self, ui: &mut egui::Ui, name: &str) {
+        ui.allocate_ui_with_layout(
+            egui::vec2(self.name, ui.spacing().interact_size.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(self.name);
+                ui.label(name);
+            },
+        );
+    }
+}
+
+/// What the edited mode's toolbar reads of the item it is drawn for.
+struct ToolbarItem<'a> {
+    /// The node whose bench holds the item.
+    node: ReconId,
+    /// The item's label on the bench.
+    label: &'a str,
+    /// What the toolbar calls the item in its hover texts.
+    noun: &'static str,
+    /// The name of the field *Rename* opens.
+    rename_name: &'static str,
+    /// Why committing the item is refused, or `None`.
+    commit_refusal: Option<String>,
+    /// Whether Auto-Commit is ticked and the item holds what its row does
+    /// not.
+    uncommitted: bool,
+    /// Whether the refusal is a state every such item passes through, whose
+    /// line is drawn in the ordinary text colour rather than the error
+    /// colour.
+    refusal_expected: bool,
 }
 
 /// One of an endpoint block's two pixel fields.
@@ -470,6 +545,12 @@ pub(crate) struct AnnotationView {
     /// Where each header field was drawn on the last frame, for the tests
     /// that click one.
     fields: [Option<Rect>; 2],
+    /// The typing in progress in an annotation item's label field, and the
+    /// node of the item.
+    annotation_label_draft: Option<(ReconId, FieldDraft)>,
+    /// Where an annotation item's label field was drawn on the last frame,
+    /// for the tests that click it.
+    annotation_label_rect: Option<Rect>,
     /// Where each endpoint block's name was drawn on the last frame, for the
     /// tests that click one.
     names: [Option<Rect>; 2],
@@ -486,8 +567,9 @@ pub(crate) struct AnnotationView {
     /// What the toolbar drew on the last frame, for the tests that read it.
     toolbar: Vec<(String, Option<String>)>,
     /// The line under the toolbar saying why the item's commit is refused
-    /// while Auto-Commit is ticked, as the last frame drew it.
-    refusal_line: Option<String>,
+    /// while Auto-Commit is ticked, as the last frame drew it, and its
+    /// colour.
+    refusal_line: Option<(String, Color32)>,
     /// Where the toolbar's *Auto-Commit* box was drawn on the last frame, for
     /// the tests that click it.
     auto_commit_box: Option<Rect>,
@@ -554,6 +636,12 @@ impl AnnotationView {
         self.fields[field.index()]
     }
 
+    /// Where an annotation item's label field was drawn on the last frame.
+    #[cfg(test)]
+    pub(crate) fn annotation_label_rect(&self) -> Option<Rect> {
+        self.annotation_label_rect
+    }
+
     /// Where the empty state's measurement links were drawn on the last frame.
     #[cfg(test)]
     pub(crate) fn link_rects(&self) -> &[Rect] {
@@ -584,7 +672,13 @@ impl AnnotationView {
     /// as the last frame drew it.
     #[cfg(test)]
     pub(crate) fn refusal_line(&self) -> Option<&str> {
-        self.refusal_line.as_deref()
+        self.refusal_line.as_ref().map(|(line, _)| line.as_str())
+    }
+
+    /// The colour of the line [`Self::refusal_line`] gives.
+    #[cfg(test)]
+    pub(crate) fn refusal_line_colour(&self) -> Option<Color32> {
+        self.refusal_line.as_ref().map(|(_, colour)| *colour)
     }
 
     /// Where the toolbar's *Auto-Commit* box was drawn on the last frame.
@@ -656,6 +750,7 @@ impl AnnotationView {
         }
         self.names = [None, None];
         self.fields = [None, None];
+        self.annotation_label_rect = None;
         self.links.clear();
         self.annotation_links.clear();
         self.vertex_rows.clear();
@@ -691,6 +786,10 @@ impl AnnotationView {
         let editing = state.focused_measurement_label(node.id).map(str::to_string);
         let editing_annotation = state.focused_annotation_label(node.id).map(str::to_string);
         let shown_item = editing.as_ref().or(editing_annotation.as_ref());
+        self.annotation_label_draft = self
+            .annotation_label_draft
+            .take()
+            .filter(|(id, _)| *id == node.id && editing_annotation.is_some());
         self.renaming = self
             .renaming
             .take()
@@ -806,7 +905,19 @@ impl AnnotationView {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let width = ui.available_width();
-                self.show_toolbar(ui, state, node.id, label, response);
+                let toolbar = ToolbarItem {
+                    node: node.id,
+                    label,
+                    noun: MEASUREMENT_NOUN,
+                    rename_name: RENAME_NAME,
+                    commit_refusal: state.measurement_commit_refusal(node.id, label),
+                    uncommitted: state.measurement_auto_commit
+                        && state.measurement_uncommitted(node.id, label),
+                    refusal_expected: false,
+                };
+                if self.show_toolbar(ui, state, toolbar, response) {
+                    response.commit = Some((node.id, label.to_string()));
+                }
                 ui.separator();
                 show_item_origin(ui, node, label, &item, origin);
                 self.show_header_fields(ui, width, state, node, label, &item, response);
@@ -865,35 +976,10 @@ impl AnnotationView {
         let stated = measurements::item_row(item)
             .stated_text()
             .unwrap_or_default();
-        // The fields take what the panel has beside the wider name, up to
-        // their full width, so neither row is wider than the panel. Two rows
-        // with the names at the measured width line the fields up as a grid
-        // would, without the grid's column widths from the frame before,
-        // which on the frame the panel narrows would be the old ones.
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let names = ["Label", "Stated distance"].map(|name| {
-            ui.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
-                    .size()
-                    .x
-            })
-        });
-        let name_width = names[0].max(names[1]);
-        let width = (panel_width - name_width - ui.spacing().item_spacing.x)
-            .clamp(HEADER_FIELD_MIN_WIDTH, HEADER_FIELD_WIDTH);
-        let name_cell = |ui: &mut egui::Ui, name: &str| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(name_width, ui.spacing().interact_size.y),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_width(name_width);
-                    ui.label(name);
-                },
-            );
-        };
+        let columns = HeaderColumns::new(ui, panel_width, &["Label", "Stated distance"]);
+        let width = columns.field;
         ui.horizontal(|ui| {
-            name_cell(ui, "Label");
+            columns.name_cell(ui, "Label");
             if let Some(to) = self.header_field(
                 ui,
                 label,
@@ -914,7 +1000,7 @@ impl AnnotationView {
             bare.name()
         );
         ui.horizontal(|ui| {
-            name_cell(ui, "Stated distance");
+            columns.name_cell(ui, "Stated distance");
             if let Some(to) = self.header_field(
                 ui,
                 label,
@@ -967,66 +1053,81 @@ impl AnnotationView {
         committed
     }
 
-    /// The toolbar of the edited mode: *Auto-Commit*; *Commit*, greyed with
-    /// the refusal the step would give, and shown while Auto-Commit is ticked
-    /// only where the item holds what its row does not; *Discard* and
-    /// *Rename*, greyed only while a task holds the node, since neither edits
-    /// the item. Under it, while Auto-Commit is ticked and the item holds what
-    /// its row does not, the line saying why its commit is refused.
+    /// The toolbar of the edited mode, for an item of either kind:
+    /// *Auto-Commit*; *Commit*, greyed with the refusal the step would give,
+    /// and shown while Auto-Commit is ticked only where the item holds what
+    /// its row does not; *Discard* and *Rename*, greyed only while a task
+    /// holds the node, since neither edits the item. Under it, while
+    /// Auto-Commit is ticked and the item holds what its row does not, the
+    /// line saying why its commit is refused. Whether *Commit* was clicked
+    /// comes back.
+    ///
+    /// The buttons and the line are drawn in one child of `ui`, so the line's
+    /// coming and going does not change the widget IDs of what is drawn after
+    /// it, and a header field being typed in keeps the focus.
     fn show_toolbar(
         &mut self,
         ui: &mut egui::Ui,
         state: &AppState,
-        id: ReconId,
-        label: &str,
+        item: ToolbarItem<'_>,
         response: &mut AnnotationViewResponse,
-    ) {
+    ) -> bool {
+        let ToolbarItem {
+            node: id,
+            label,
+            noun,
+            rename_name,
+            commit_refusal,
+            uncommitted,
+            refusal_expected,
+        } = item;
         let busy = state.busy_refusal(id);
-        let commit_refusal = state.measurement_commit_refusal(id, label);
         let auto = state.measurement_auto_commit;
-        let uncommitted = auto && state.measurement_uncommitted(id, label);
-        ui.horizontal_wrapped(|ui| {
-            let mut ticked = auto;
-            let checkbox = ui
-                .checkbox(&mut ticked, AUTO_COMMIT_LABEL)
-                .on_hover_text(if auto {
-                    "Each change to this measurement is written into the reconstruction \
-                     with it. Clear to keep changes on the bench until Commit"
-                } else {
-                    "Write each change to this measurement into the reconstruction with \
-                     it, and what the bench holds now at once"
-                });
-            self.auto_commit_box = Some(checkbox.rect);
-            if checkbox.changed() {
-                response.set_auto_commit = Some(ticked);
-            }
-            if !auto || uncommitted {
-                self.toolbar
-                    .push(("Commit".to_string(), commit_refusal.clone()));
-                if entry(
-                    ui,
-                    "Commit",
-                    commit_refusal.clone(),
-                    "Write this measurement into the reconstruction",
-                ) {
-                    response.commit = Some((id, label.to_string()));
+        let mut commit = false;
+        ui.vertical(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let mut ticked = auto;
+                let checkbox = ui
+                    .checkbox(&mut ticked, AUTO_COMMIT_LABEL)
+                    .on_hover_text(if auto {
+                        format!(
+                            "Each change to this {noun} is written into the reconstruction \
+                                 with it. Clear to keep changes on the bench until Commit"
+                        )
+                    } else {
+                        format!(
+                            "Write each change to this {noun} into the reconstruction with \
+                                 it, and what the bench holds now at once"
+                        )
+                    });
+                self.auto_commit_box = Some(checkbox.rect);
+                if checkbox.changed() {
+                    response.set_auto_commit = Some(ticked);
                 }
+                if !auto || uncommitted {
+                    self.toolbar
+                        .push(("Commit".to_string(), commit_refusal.clone()));
+                    commit = entry(
+                        ui,
+                        "Commit",
+                        commit_refusal.clone(),
+                        &format!("Write this {noun} into the reconstruction"),
+                    );
+                }
+                self.show_discard_and_rename(ui, id, label, busy, noun, rename_name, response);
+            });
+            if let Some(why) = commit_refusal.filter(|_| uncommitted) {
+                let line = format!("Not committed: {why}");
+                let colour = if refusal_expected {
+                    ui.visuals().text_color()
+                } else {
+                    ui.visuals().error_fg_color
+                };
+                ui.colored_label(colour, &line);
+                self.refusal_line = Some((line, colour));
             }
-            self.show_discard_and_rename(
-                ui,
-                id,
-                label,
-                busy,
-                MEASUREMENT_NOUN,
-                RENAME_NAME,
-                response,
-            );
         });
-        if let Some(why) = commit_refusal.filter(|_| uncommitted) {
-            let line = format!("Not committed: {why}");
-            ui.colored_label(ui.visuals().error_fg_color, &line);
-            self.refusal_line = Some(line);
-        }
+        commit
     }
 
     /// The toolbar's *Discard* and *Rename*, which any item has: both greyed

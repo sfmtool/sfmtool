@@ -16,7 +16,8 @@ use crate::annotations::fixture::{
     edged_reconstruction, edges, editable_edged_state as edged_state, with_edges, SLANTED,
 };
 use crate::annotations::{edge_rows, AnnotationRef};
-use crate::bench::annotation::AnnotationStep;
+use crate::bench::annotation::{AnnotationCommitted, AnnotationStep};
+use crate::bench::measurement::{AutoCommit, FocusedCommitted};
 use crate::bench::ViewOnlyStep;
 use crate::scene::{ImageRef, PointRef, ReconId, SceneNode};
 use crate::state::AppState;
@@ -54,6 +55,11 @@ fn item_images(state: &AppState, id: ReconId, label: &str) -> Vec<u32> {
     let item = item(state, id, label);
     let edge = item.as_edge().unwrap();
     edge.vertices.iter().map(|v| v.image).collect()
+}
+
+/// What a commit of the item `label` is refused with while it has one vertex.
+fn one_vertex(label: &str) -> String {
+    format!("Cannot commit {label}: a stored edge has at least 2 vertices, and this one has 1.")
 }
 
 fn log_texts(state: &AppState) -> Vec<String> {
@@ -173,9 +179,10 @@ fn a_new_edge_holds_one_vertex_as_given_and_is_focused() {
     let (mut state, id) = edged_state();
     state.select_annotation(AnnotationRef::edge(id, 0));
     let before = version_count(&state, id);
-    let label = state
+    let started = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [3.0, 4.0], LEFT)
         .unwrap();
+    let label = started.label;
     assert_eq!(label, "edge from image_002@15,20");
     assert_eq!(version_count(&state, id), before + 1);
     let held = item(&state, id, &label);
@@ -195,7 +202,14 @@ fn a_new_edge_holds_one_vertex_as_given_and_is_focused() {
         row.starts_with("Put edge from image_002@15,20 on the bench"),
         "{row}"
     );
-    // Nothing is stored until a commit.
+    // Auto-Commit is ticked, and an edge of one vertex cannot be stored, so
+    // the start stands on the bench alone.
+    assert_eq!(started.commit, AutoCommit::Refused(one_vertex(&label)));
+    assert_eq!(
+        state.action_log.entries().last().unwrap().kind,
+        crate::action_log::Kind::Bench
+    );
+    assert!(!state.node(id).unwrap().history.is_dirty());
     assert_eq!(stored_labels(&state, id), ["ridge", "sill", "eave"]);
 }
 
@@ -338,7 +352,8 @@ fn a_commit_of_a_new_edge_appends_a_row() {
     let (mut state, id) = edged_state();
     let label = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
-        .unwrap();
+        .unwrap()
+        .label;
     add_vertex(&mut state, id, &label, 3, 30.0);
     let done = state.commit_bench_annotation(id, &label).unwrap();
     assert_eq!(done.annotation, AnnotationRef::edge(id, 3));
@@ -380,7 +395,8 @@ fn a_commit_is_refused_for_one_vertex_no_item_and_another_kind() {
     let (mut state, id) = edged_state();
     let edge = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
-        .unwrap();
+        .unwrap()
+        .label;
     let measurement = state
         .start_measurement(ImageRef::new(id, 0), [10.0, 20.0])
         .unwrap()
@@ -388,9 +404,7 @@ fn a_commit_is_refused_for_one_vertex_no_item_and_another_kind() {
     let before = version_count(&state, id);
     assert_eq!(
         state.commit_bench_annotation(id, &edge),
-        Err(format!(
-            "Cannot commit {edge}: a stored edge has at least 2 vertices, and this one has 1."
-        ))
+        Err(one_vertex(&edge))
     );
     assert_eq!(
         state.commit_bench_annotation(id, "nope"),
@@ -553,7 +567,8 @@ fn an_image_delete_discards_an_item_with_no_vertex_left() {
     let (mut state, id) = edged_state();
     let label = state
         .start_edge(ImageRef::new(id, 5), [14.6, 20.2], [1.0, 0.0], LEFT)
-        .unwrap();
+        .unwrap()
+        .label;
     state
         .delete_image(ImageRef::new(id, 5))
         .expect("the delete");
@@ -840,7 +855,8 @@ fn the_commit_buttons_refusal_is_the_commits() {
     assert_eq!(none, "Nothing on the bench is called edge #7.");
     let one = state
         .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
-        .unwrap();
+        .unwrap()
+        .label;
     assert!(refusal(&mut state, id, &one).starts_with(&format!("Cannot commit {one}: ")));
     state
         .open_camera_model_proposal(crate::scene::CameraRef::new(id, 0), None)
@@ -995,8 +1011,10 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
     }
     assert_eq!(version_count(&state, id), before);
 
-    // The same steps with nothing in the way, each one version.
+    // The same steps with nothing in the way, each one version of the bench
+    // alone with Auto-Commit clear.
     let (mut state, id) = edged_state();
+    state.measurement_auto_commit = false;
     state
         .put_annotation_on_bench(AnnotationRef::edge(id, 0))
         .unwrap();
@@ -1006,13 +1024,18 @@ fn the_edit_steps_are_refused_on_a_view_only_bench_and_while_a_task_holds_the_no
             .step_bench_annotation(id, "edge #0", &step)
             .unwrap_or_else(|why| panic!("{step:?}: {why}"));
         assert!(done.changed, "{step:?}");
+        assert_eq!(done.commit, AutoCommit::NotAsked, "{step:?}");
         assert_eq!(version_count(&state, id), before + 1, "{step:?}");
         assert_eq!(state.focused_item_label(id), Some("edge #0"), "{step:?}");
+        let row = state.action_log.entries().last().unwrap();
+        assert_eq!(row.kind, crate::action_log::Kind::Bench, "{step:?}");
     }
     assert_eq!(item(&state, id, "edge #0").label, "rim");
     assert_eq!(item_images(&state, id, "edge #0"), [3, 1, 0]);
-    // The stored rows are as they were: no step commits.
+    // The stored rows are as they were, and the node is clean.
     assert_eq!(stored(&state, id), edges());
+    assert!(!state.node(id).unwrap().history.is_dirty());
+    assert!(state.annotation_uncommitted(id, "edge #0"));
 }
 
 /// A pixel or a tangent that is not finite is refused in core's sentence by
@@ -1094,10 +1117,14 @@ fn a_pixel_or_a_tangent_that_is_not_finite_is_refused() {
 }
 
 /// A camera model proposal open on the node refuses a commit and not an edit
-/// step, which writes no reconstruction.
+/// step: with Auto-Commit ticked the step stands on the bench alone, with the
+/// proposal's sentence, and once the proposal has ended the next step commits
+/// both. A step that brings the item back to its row is pushed alone and names
+/// the row.
 #[test]
-fn an_edit_step_is_taken_while_a_proposal_is_open() {
-    use crate::camera_model_proposal::PROPOSAL_OPEN_HINT;
+fn a_refused_commit_leaves_the_edit_step_on_the_bench() {
+    use crate::action_log::Kind;
+    use crate::camera_model_proposal::{Dropped, PROPOSAL_OPEN_HINT};
     use crate::scene::CameraRef;
     let (mut state, id) = edged_state();
     state
@@ -1108,13 +1135,307 @@ fn an_edit_step_is_taken_while_a_proposal_is_open() {
         .expect("opens");
     state.settle_camera_model_proposal_job();
     assert_eq!(state.busy_refusal(id), None, "test setup");
+    assert!(!state.annotation_uncommitted(id, "edge #1"));
+    let before = version_count(&state, id);
     let done = state
         .step_bench_annotation(id, "edge #1", &AnnotationStep::Reverse)
         .expect("a bench step");
     assert!(done.changed);
+    assert_eq!(
+        done.commit,
+        AutoCommit::Refused(PROPOSAL_OPEN_HINT.to_string())
+    );
+    assert_eq!(version_count(&state, id), before + 1);
+    assert_eq!(version_label(&state, id), "Reversed edge #1");
+    assert_eq!(state.action_log.entries().last().unwrap().kind, Kind::Bench);
     assert_eq!(item_images(&state, id, "edge #1"), [2, 1]);
+    assert_eq!(stored(&state, id), edges());
+    assert!(state.annotation_uncommitted(id, "edge #1"));
     assert_eq!(
         state.commit_bench_annotation(id, "edge #1").map(|_| ()),
         Err(PROPOSAL_OPEN_HINT.to_string())
     );
+
+    assert!(state.drop_camera_model_proposal(id, Dropped::Cancelled));
+    // Reversed again, the item is what its row holds.
+    let back = state
+        .step_bench_annotation(id, "edge #1", &AnnotationStep::Reverse)
+        .unwrap();
+    assert_eq!(back.commit, committed(id, 1, true, false));
+    assert_eq!(version_count(&state, id), before + 2);
+    assert_eq!(version_label(&state, id), "Reversed edge #1");
+    assert_eq!(stored(&state, id), edges());
+    assert!(!state.annotation_uncommitted(id, "edge #1"));
+
+    let label = AnnotationStep::SetLabel("lintel".into());
+    let next = state.step_bench_annotation(id, "edge #1", &label).unwrap();
+    assert_eq!(next.commit, committed(id, 1, true, true));
+    assert_eq!(stored_labels(&state, id), ["ridge", "lintel", "eave"]);
+}
+
+// ---- Auto-Commit -----------------------------------------------------------
+
+/// The outcome of a step whose commit named row `index`.
+fn committed(
+    id: ReconId,
+    index: usize,
+    replaced: bool,
+    changed: bool,
+) -> AutoCommit<AnnotationCommitted> {
+    AutoCommit::Committed(AnnotationCommitted {
+        annotation: AnnotationRef::edge(id, index),
+        replaced,
+        changed,
+    })
+}
+
+/// The label of the version `id` stands at.
+fn version_label(state: &AppState, id: ReconId) -> String {
+    let node = state.node(id).unwrap();
+    node.history.current_version().label.clone()
+}
+
+/// The row the item `label` would be stored as.
+fn as_row(item: &EditableAnnotation) -> EdgeAnnotationRow {
+    EdgeAnnotationRow {
+        vertices: item
+            .as_edge()
+            .unwrap()
+            .vertices
+            .iter()
+            .map(|v| sfmtool_core::EdgeVertex {
+                image: v.image,
+                xy: v.pixel.map(|c| c as f32),
+                tangent_xy: v.tangent,
+                surface_left: v.sides.left,
+                surface_right: v.sides.right,
+            })
+            .collect(),
+        label: item.label.clone(),
+    }
+}
+
+/// With Auto-Commit ticked, a step of each kind and its commit are one
+/// version labelled with both, with one `Edit` row: the stored row holds what
+/// the item does, the node is dirty and the row is selected. One undo takes
+/// back the item and the row together, and a redo puts both back.
+#[test]
+fn with_auto_commit_each_annotation_step_and_its_commit_are_one_version() {
+    use crate::action_log::Kind;
+    let (mut state, id) = edged_state();
+    assert!(state.measurement_auto_commit, "ticked at launch");
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    assert!(!state.node(id).unwrap().history.is_dirty());
+    // The item and the stored rows at each version, from the put on.
+    let shown = |state: &AppState| (as_row(&item(state, id, "edge #0")), stored(state, id));
+    let mut passed = vec![shown(&state)];
+    for step in every_step() {
+        let before = version_count(&state, id);
+        let edits = |state: &AppState| {
+            let entries = state.action_log.entries();
+            entries.filter(|e| e.kind == Kind::Edit).count()
+        };
+        let edits_before = edits(&state);
+        state.selected_measurement_or_annotation = None;
+        let done = state.step_bench_annotation(id, "edge #0", &step).unwrap();
+        assert_eq!(done.commit, committed(id, 0, true, true), "{step:?}");
+        assert_eq!(version_count(&state, id), before + 1, "{step:?}");
+        assert_eq!(edits(&state), edits_before + 1, "{step:?}");
+        let label = version_label(&state, id);
+        let (text, commit) = label.split_once(" and committed ").expect("both");
+        assert!(text.contains("edge #0"), "{label}");
+        assert_eq!(commit, "edge #0 in edged");
+        let (held, rows) = shown(&state);
+        assert_eq!(rows[0], held, "{step:?}");
+        assert_ne!(rows[0], passed.last().unwrap().1[0], "{step:?}");
+        assert_eq!(rows[1..], edges()[1..], "{step:?}");
+        assert!(state.node(id).unwrap().history.is_dirty());
+        assert_eq!(
+            state.selected_annotation(),
+            Some(AnnotationRef::edge(id, 0))
+        );
+        assert_eq!(state.focused_item_label(id), Some("edge #0"));
+        assert!(!state.annotation_uncommitted(id, "edge #0"));
+        passed.push((held, rows));
+    }
+    assert_eq!(
+        version_label(&state, id),
+        "Set the label of edge #0 to \"rim\" and committed edge #0 in edged"
+    );
+    for expected in passed.iter().rev().skip(1) {
+        state.undo(id).unwrap();
+        assert_eq!(&shown(&state), expected);
+    }
+    assert!(!state.node(id).unwrap().history.is_dirty());
+    for expected in &passed[1..] {
+        state.redo(id).unwrap();
+        assert_eq!(&shown(&state), expected);
+    }
+
+    // The label it holds already: no version, and no commit asked.
+    let before = version_count(&state, id);
+    let same = AnnotationStep::SetLabel("rim".to_string());
+    let done = state.step_bench_annotation(id, "edge #0", &same).unwrap();
+    assert!(!done.changed);
+    assert_eq!(done.commit, AutoCommit::NotAsked);
+    assert_eq!(version_count(&state, id), before);
+}
+
+/// A vertex at the end of an edge, at `x` of image `image`.
+fn add_at_end(image: u32, x: f64) -> AnnotationStep {
+    AnnotationStep::AddVertex {
+        vertex: None,
+        image,
+        pixel: [x, 20.0],
+        tangent: Some([1.0, 0.0]),
+        sides: None,
+    }
+}
+
+/// With Auto-Commit ticked, the step that adds a new edge's second vertex is
+/// the first one committed, and appends the row; the next replaces it. An undo
+/// of the append leaves the item with its first vertex and no row.
+#[test]
+fn with_auto_commit_a_new_edges_second_vertex_appends_its_row() {
+    let (mut state, id) = edged_state();
+    let label = state
+        .start_edge(ImageRef::new(id, 2), [14.0, 20.0], [1.0, 0.0], LEFT)
+        .unwrap()
+        .label;
+    // A step on the one vertex stays on the bench as the start did.
+    let sides = AnnotationStep::SetSides(EdgeSides::BOTH);
+    let step = state.step_bench_annotation(id, &label, &sides).unwrap();
+    assert_eq!(step.commit, AutoCommit::Refused(one_vertex(&label)));
+    assert_eq!(stored(&state, id), edges());
+    assert!(!state.node(id).unwrap().history.is_dirty());
+
+    let before = version_count(&state, id);
+    let second = state
+        .step_bench_annotation(id, &label, &add_at_end(2, 40.0))
+        .unwrap();
+    assert_eq!(second.commit, committed(id, 3, false, true));
+    assert_eq!(version_count(&state, id), before + 1);
+    assert_eq!(
+        version_label(&state, id),
+        format!(
+            "Added vertex 1 of {label} at image_002.jpg (40.0, 20.0) and added edge #3 in edged"
+        )
+    );
+    assert_eq!(stored(&state, id)[3], as_row(&item(&state, id, &label)));
+    assert_eq!(origin_row(&state, id, &label), Some(3));
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 3))
+    );
+    let third = state
+        .step_bench_annotation(id, &label, &add_at_end(3, 50.0))
+        .unwrap();
+    assert_eq!(third.commit, committed(id, 3, true, true));
+    assert_eq!(stored(&state, id).len(), 4);
+
+    state.undo(id).unwrap();
+    state.undo(id).unwrap();
+    assert_eq!(item_images(&state, id, &label), [2]);
+    assert_eq!(origin_row(&state, id, &label), None);
+    assert_eq!(stored(&state, id), edges());
+}
+
+/// With Auto-Commit ticked, removing one of a stored edge's two vertices
+/// stands on the bench alone, the row keeping both, and the next vertex added
+/// is committed onto that row.
+#[test]
+fn with_auto_commit_an_edge_cut_to_one_vertex_keeps_its_row() {
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    let cut = AnnotationStep::RemoveVertex { vertex: 0 };
+    let done = state.step_bench_annotation(id, "edge #1", &cut).unwrap();
+    assert_eq!(done.commit, AutoCommit::Refused(one_vertex("edge #1")));
+    assert_eq!(item_images(&state, id, "edge #1"), [2]);
+    assert_eq!(stored(&state, id), edges());
+    assert_eq!(origin_row(&state, id, "edge #1"), Some(1));
+    let done = state
+        .step_bench_annotation(id, "edge #1", &add_at_end(5, 50.0))
+        .unwrap();
+    assert_eq!(done.commit, committed(id, 1, true, true));
+    assert_eq!(stored(&state, id)[1], as_row(&item(&state, id, "edge #1")));
+    assert_eq!(stored(&state, id).len(), 3);
+}
+
+/// With Auto-Commit ticked, a step follows the item's row where a delete has
+/// moved it, and adds the row back where a delete has taken it, as a
+/// measurement's step does; discarding the item then leaves that row.
+#[test]
+fn with_auto_commit_a_step_follows_its_row_and_adds_a_deleted_one_back() {
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    let label = |to: &str| AnnotationStep::SetLabel(to.into());
+    let done = state
+        .step_bench_annotation(id, "edge #1", &label("lintel"))
+        .unwrap();
+    assert_eq!(done.commit, committed(id, 0, true, true));
+    assert_eq!(stored_labels(&state, id), ["lintel", "eave"]);
+
+    state.delete_annotation(AnnotationRef::edge(id, 0)).unwrap();
+    assert_eq!(stored_labels(&state, id), ["eave"]);
+    assert_eq!(state.selected_annotation(), None);
+    assert!(state.annotation_uncommitted(id, "edge #1"));
+    let done = state
+        .step_bench_annotation(id, "edge #1", &label("rim"))
+        .unwrap();
+    assert_eq!(done.commit, committed(id, 1, false, true));
+    assert_eq!(stored_labels(&state, id), ["eave", "rim"]);
+    assert_eq!(
+        state.selected_annotation(),
+        Some(AnnotationRef::edge(id, 1))
+    );
+    state.discard_bench_item(id, "edge #1").unwrap();
+    assert!(state.bench(id).unwrap().is_empty());
+    assert_eq!(stored_labels(&state, id), ["eave", "rim"]);
+}
+
+/// Ticking Auto-Commit commits what the focused annotation item holds
+/// uncommitted, as *Commit* would, in a version of its own; clearing it
+/// commits nothing, and neither does a tick over an item its row holds or over
+/// an edge of one vertex.
+#[test]
+fn ticking_auto_commit_commits_the_focused_edge() {
+    let (mut state, id) = edged_state();
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 1))
+        .unwrap();
+    assert_eq!(state.set_measurement_auto_commit(false), None);
+    let label = AnnotationStep::SetLabel("lintel".into());
+    state.step_bench_annotation(id, "edge #1", &label).unwrap();
+    assert_eq!(stored(&state, id), edges());
+    let before = version_count(&state, id);
+    assert_eq!(
+        state.set_measurement_auto_commit(true),
+        Some(Ok(FocusedCommitted::Annotation(AnnotationCommitted {
+            annotation: AnnotationRef::edge(id, 1),
+            replaced: true,
+            changed: true,
+        })))
+    );
+    assert_eq!(version_count(&state, id), before + 1);
+    assert_eq!(version_label(&state, id), "Committed edge #1 in edged");
+    assert_eq!(stored_labels(&state, id), ["ridge", "lintel", "eave"]);
+
+    state.set_measurement_auto_commit(false);
+    let before = version_count(&state, id);
+    assert_eq!(state.set_measurement_auto_commit(true), None);
+    state.set_measurement_auto_commit(false);
+    state
+        .start_edge(ImageRef::new(id, 2), [14.0, 20.0], [1.0, 0.0], LEFT)
+        .unwrap();
+    assert_eq!(state.set_measurement_auto_commit(true), None);
+    // The start is the one version since.
+    assert_eq!(version_count(&state, id), before + 1);
+    assert_eq!(stored(&state, id).len(), 3);
 }

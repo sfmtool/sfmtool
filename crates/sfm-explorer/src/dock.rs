@@ -1207,6 +1207,12 @@ impl TabContext<'_> {
                 self.state.action_log.fail(Kind::Bench, why);
             }
         }
+        if let Some((id, label, to)) = response.set_annotation_label {
+            let step = crate::bench::annotation::AnnotationStep::SetLabel(to);
+            if let Err(why) = self.state.step_bench_annotation(id, &label, &step) {
+                self.state.action_log.fail(Kind::Bench, why);
+            }
+        }
         if let Some((id, label, text)) = response.set_distance {
             if let Err(why) = self.state.set_bench_measurement_distance(id, &label, &text) {
                 self.state.action_log.fail(Kind::Bench, why);
