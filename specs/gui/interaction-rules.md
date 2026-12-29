@@ -65,7 +65,7 @@ does. What a Ctrl-click on the selected item clears, by what the target denotes:
 | A camera (a Camera Intrinsics row in the Scene tree, a camera's title in the Colour Model panel) | The camera, and the image taken through it with it (`select_camera(None)`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row, a bin of the Colour Model panel's histogram of the view-direction terms' sizes) | The point. A histogram bin names the point its click would select. A focused item stays focused. |
 | A stored measurement (a Measurements row, its line in the 3D view or Image Detail) | The measurement and its endpoint. |
-| A stored annotation (an Annotations row, its link in Annotation View with nothing selected) | The annotation. A focused bench item stays as it is, a focused annotation item included. |
+| A stored annotation (an Annotations row, its link in Annotation View with nothing selected, an edge's mark or line in Image Detail) | The annotation. A focused bench item stays as it is, a focused annotation item included. |
 | An endpoint (an endpoint block in Annotation View, its mark in the 3D view or Image Detail) | The endpoint alone: the image and the stored measurement its click selected stay selected, and a focused measurement item stays focused. |
 | An item on the bench (a Bench row) | The focus: the focused item is unfocused, as clearing *Edit* does (`AppState::unfocus_bench_item`). Its node stays selected. |
 
@@ -79,11 +79,11 @@ first.** It is the click, then one action chosen by what the target denotes:
 | The target denotes | The double-click |
 |---|---|
 | An image (a thumbnail, an image row, a frustum, a Colour Model panel row, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
-| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
+| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row, an endpoint's or a stored edge's vertex's mark in Image Detail) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Annotation View for a measurement or an annotation), and move the 3D view onto a track's point under G4. |
 | A stored measurement (a Measurements row) | Put it on the bench when it is not there already, which pushes a version, raise Annotation View on it, and frame its endpoints in the 3D view. |
-| A stored annotation (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, and raise Annotation View on it. No view draws an annotation, so none moves. |
+| A stored annotation (an Annotations row) | Put it on the bench when it is not there already, which pushes a version, and raise Annotation View on it. No view moves, since a vertex of an edge has no 3D position to frame. |
 | A set of things (a reconstruction, a camera's images) | Frame the set in the 3D view. |
 | A part of the reconstruction that one panel shows (the Colour Model row in the Scene tree) | Raise that panel, which follows the reconstruction the click selected. |
 | A position inside a picture with nothing on it (empty photograph in Image Detail) | Zoom the picture about the pointer. |

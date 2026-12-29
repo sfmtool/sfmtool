@@ -18,7 +18,9 @@ The panel also shows a stored annotation, which states no quantity and says
 only where something is. The one kind is the **edge**, a polyline along an edge
 of the scene, each of its **vertices** a pixel in one image. The panel lists
 its vertices, and sets the label of, commits, renames or discards one that is
-on the bench (§ "The edge").
+on the bench (§ "The edge"). Image Detail draws the selected edge and the one
+being edited on the photograph, with the direction of the edge at each vertex
+and the sides that have a surface (§ "Drawing edges").
 
 A measurement is edited on the bench, as a track is ([bench.md](bench.md)): a
 double-click on its row puts it on the bench as an item and focuses it, the
@@ -283,6 +285,9 @@ pub(crate) enum MeasurementGesture {
     SelectEndpoint(DrawnId, EndpointSide, Click),
     LookThrough(DrawnId, EndpointSide),
     SetEndpoint(EndpointSet),
+    // On a stored edge drawn in Image Detail.
+    SelectEdge(AnnotationRef, Click),
+    LookThroughVertex(AnnotationRef, ImageRef, [f64; 2]),
 }
 ```
 
@@ -1551,6 +1556,69 @@ and index (`Distance #2`) behind it. A click on either is the indicator's.
 The indicator follows the selection only. With *Show all measurements* on, the
 others are clipped as any scene geometry is.
 
+## Drawing edges
+
+Image Detail draws edges on the photograph it shows, on the model of the
+measurements above. The 3D view draws none. The code is
+[image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
+
+**Which edges are drawn.** The selected edge, where its reconstruction is
+visible, and the focused edge item. A **Show all edges** checkbox in Image
+Detail's toolbar, off by default and beside *Show all measurements*, draws
+every other stored edge of every visible reconstruction as well: the panel
+shows one image, so those with a vertex in that image. A hidden reconstruction
+draws none of its stored edges, and the focused item is drawn whatever the
+node's eye says. An edge with no vertex in the image shown draws nothing.
+
+**What is drawn of one.** A mark at each vertex that is in the image shown, and
+a line between two vertices that follow each other in the edge where both are
+in it. Two vertices in the image with one in another image between them are not
+joined. The marks, the lines, their halo, the colours and the widths are the
+measurements': the node's tint or the light grey for a stored edge, 55% opacity
+for the others and 3.5 points for the selected one with *Show all edges* on,
+and the bench's violet for the focused item, drawn last, over the stored edge
+it came from. The edges are drawn under the measurements.
+
+**The tangent and the sides.** At each vertex a short arrow points along the
+stored tangent, and a short tick at a right angle to it points toward each side
+that is flagged as having a surface. The sides are a driver's, driving along
+the edge in the direction of increasing vertex index: with the tangent
+`(tx, ty)` in image pixels, `y` down, the right is `(-ty, tx)`, so a tangent to
+the right in the image has its right below it
+([formats/sfmr-file-format.md](../formats/sfmr-file-format.md) § 12
+"Annotations"). The arrow is 26 points from the vertex to its tip and a tick
+ends 15 points from it, at any zoom; neither length states a value. The
+checkbox **Edge vertex annotations**, on by default and beside *Show all edges*,
+shows or hides the arrows and the ticks, and leaves the marks and the lines.
+
+A vertex whose pixel is not finite, which only a value built in memory holds,
+draws no mark and no line, and one whose tangent has no length draws no arrow
+and no tick. A vertex of an image the reconstruction lacks is never in the
+image shown.
+
+**Hover and click.** Hovering a mark or a line shows the edge's row text, the
+Scene tree row's for a stored edge and, for the item, its label on the bench
+with its own label and its counts. A click on a stored edge's mark or line
+selects the edge, a Ctrl-click clears it (G1), and a double-click on a mark
+selects the edge and enters camera view through the vertex's image, turned
+toward its pixel, as a double-click on the vertex's row does (G2). A stored
+edge's marks and lines own their press (G7), with the reaches of the
+measurements' and in one order with them: a measurement's mark, an edge's mark,
+a measurement's line, an edge's line, the topmost first within each.
+
+**The focused item takes no press.** It has no handle, and a click on it would
+select what is focused already, so a press on it goes to what is under it: a
+drag pans the photograph, a click selects the feature there or another stored
+edge. The selected edge under the item, which is the one it came from, takes
+none there either, since the two are usually drawn at the same place.
+
+**The layer is built when it changes.** `EdgeLayerCache` holds the drawn
+vertices grouped by image, and builds them again only when what they are read
+from changes: the reconstruction shown and its document serial, tint and
+visibility, the selected edge, the focused item, and *Show all edges*. A frame
+reads the vertices of the image shown in place, so panning, zooming and going
+to another image build nothing, and what lies outside the panel is not painted.
+
 ## MCP
 
 The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
@@ -1607,7 +1675,9 @@ The panel's content is reachable over MCP ([mcp-server.md](mcp-server.md)):
 - `get_viewer_3d_display` and `set_viewer_3d_display` carry the 3D view's
   *Show all measurements* as `show_all_measurements`, and
   `get_image_detail_display` and `set_image_detail_display` carry Image
-  Detail's under the same name. No tool sets an endpoint's 3D position.
+  Detail's under the same name, with *Show all edges* as `show_all_edges` and
+  *Edge vertex annotations* as `show_edge_vertex_annotations`. No tool sets an
+  endpoint's 3D position.
 
 ## Artificial measurements
 
@@ -1707,6 +1777,18 @@ at-infinity case is covered by the Rust tests.
   row's effect on the image and the camera and the edge's requests reaching
   their steps, and `bench/annotation/tests.rs` the box's steps and *Commit*'s
   refusals.
+- **Edges in Image Detail** (`image_detail/edges/tests.rs`): a mark at each
+  vertex in the image shown and a line only between consecutive ones; the
+  arrow's tip and each tick at explicit positions at zoom 1 and under a zoom
+  and a pan; *Edge vertex annotations* off hiding the arrows and ticks alone;
+  what *Show all edges* draws, in which order and width, and what a hidden
+  node draws; a click, a double-click, a Ctrl-click, a drag and the hover on a
+  stored edge; the focused item leaving a click and a drag to what is under
+  it; a mark tried before a line of either kind; the layer built once for each
+  change and not for another image; and coincident, non-finite and
+  out-of-view vertices and an item of one vertex. `dock/tests.rs` covers the
+  gestures' effect and the two checkboxes in a narrow toolbar, and
+  `mcp/tests/display.rs` the two fields and their Action Log rows.
 - **The double-click's effect** (`app/tests.rs`): it selects the measurement,
   opens the panel, never over the Scene tree, and frames the finite endpoints
   without turning, both inside the middle half; one finite endpoint keeps the
@@ -1981,7 +2063,8 @@ at-infinity case is covered by the Rust tests.
   one more.
 - **`ui_basic`, drawing**: on the measured copy, endpoint A of the focused item
   dragged in Image Detail moves to the pixel under the release in one version,
-  and Image Detail's *Show all measurements* checkbox turns its option on.
+  and Image Detail's *Show all measurements*, *Show all edges* and *Edge vertex
+  annotations* checkboxes each switch their option.
 - **The script** (`tests/test_add_artificial_measurements.py`): every case
   with its known scale read back through the resolver, the copy without a
   unit, the recorded workspace, and a path under `test-data/` refused with

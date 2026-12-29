@@ -1101,6 +1101,21 @@ current zoom. See [annotation-view.md](annotation-view.md) § "Drawing
 measurements"; the code is
 [image_detail/measurements.rs](../../crates/sfm-explorer/src/image_detail/measurements.rs).
 
+#### The edges
+
+The selected edge, the focused edge item and, with the toolbar's *Show all
+edges* on, every stored edge of the reconstruction with a vertex in the image
+shown are drawn over the bench layer and under the measurements: a mark at each
+vertex in the image shown, a line between two consecutive vertices that are
+both in it, and, with *Edge vertex annotations* on, an arrow along each
+vertex's tangent and a tick toward each side that has a surface. Hovering a
+mark or a line shows the edge's row text, a click on a stored edge selects it,
+and a double-click on its mark looks through the vertex's image. A press on a
+stored edge is the edge's (G7); the focused item's marks are not handles and
+take no press. See [annotation-view.md](annotation-view.md) § "Drawing edges";
+the code is
+[image_detail/edges.rs](../../crates/sfm-explorer/src/image_detail/edges.rs).
+
 #### Feature Filtering
 
 Extracted `.sift` files list features by decreasing size (largest first); a derived file,
@@ -1135,12 +1150,19 @@ struct FeatureDisplaySettings {
     /// with an endpoint in the image shown, not only the selected one and the
     /// focused measurement item.
     show_all_measurements: bool,
+    /// The panel's *Show all edges*: draw every stored edge with a vertex in
+    /// the image shown, not only the selected one and the focused item.
+    show_all_edges: bool,
+    /// The panel's *Edge vertex annotations*: draw the tangent's arrow and the
+    /// flagged sides' ticks at each vertex of a drawn edge.
+    show_edge_vertex_annotations: bool,
 }
 ```
 
 **Defaults**: `overlay_mode: Features`, `max_features: None` (all), `tracked_only: true`,
 size filters disabled with persisted slider values (min: 0.0, max: 50.0),
-`show_all_measurements: false`.
+`show_all_measurements: false`, `show_all_edges: false`,
+`show_edge_vertex_annotations: true`.
 
 These settings, together with the intrinsics layer's, are also readable and
 writable over MCP as one `image_detail_display` document
@@ -1171,7 +1193,7 @@ requires reading affine shapes to check, but since features are sorted, only
 mode selector:
 
 ```
-[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Intrinsics] [⚙]
+[Overlay: Features ▾]  [Max: All ▾]  [☐ Min/max size: 0.0  50.0]  [☑ Tracked only]  [☐ Show all measurements]  [☐ Show all edges]  [☑ Edge vertex annotations]  [☐ Intrinsics] [⚙]
 ```
 
 The row wraps: in a panel narrower than it, the controls go on as many rows as
@@ -1204,6 +1226,14 @@ image area starts below the last row.
   the reconstruction with an endpoint in the image shown as well (§ "The
   measurements"). It records as `Show all measurements in Image Detail on`, so
   its row is told from the 3D view's checkbox of the same name.
+- **Show all edges**: checkbox, shown in every mode. Off, the panel draws the
+  selected edge and the focused edge item; on, every stored edge of the
+  reconstruction with a vertex in the image shown as well (§ "The edges"). It
+  records as `Show all edges in Image Detail on`.
+- **Edge vertex annotations**: checkbox, on at launch and shown in every mode.
+  It draws the arrows and ticks at the vertices of the drawn edges, whose marks
+  and lines stay when it is off. It records as `Edge vertex annotations in
+  Image Detail off`.
 
 #### Data Loading
 
