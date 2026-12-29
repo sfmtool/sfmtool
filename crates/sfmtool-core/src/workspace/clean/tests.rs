@@ -54,6 +54,15 @@ impl Fixture {
         }
         recon
     }
+
+    /// The `.sift` file of `recon`'s image `index`, in the workspace at the root and
+    /// in the spelling a report gives, which starts with the path the run was given.
+    /// `recon` itself has the workspace's resolved path, which differs where the
+    /// temporary directory is reached through a link or a short name.
+    fn sift(&self, recon: &SfmrReconstruction, index: usize) -> PathBuf {
+        let prefix = &recon.metadata.workspace.contents.feature_prefix_dir;
+        sift_path(&self.root, prefix, &recon.image_set.images[index].name)
+    }
 }
 
 fn write_workspace_file(dir: &Path, json: &str) {
@@ -342,7 +351,7 @@ impl Unreadable {
         #[cfg(not(windows))]
         let held = {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
             Self {
                 path: path.to_path_buf(),
             }
@@ -390,7 +399,7 @@ fn what_an_unreadable_file_may_use_is_kept_and_the_file_is_named() {
         drop(held);
     }
 
-    let locked = recon.sift_path_for_image(1).unwrap();
+    let locked = fixture.sift(&recon, 1);
     if let Some(held) = Unreadable::new(&locked) {
         let orphan = fixture.write(mip_level);
         let report = clean(&fixture);
@@ -415,7 +424,7 @@ fn a_file_the_reader_refuses_uses_no_entry_and_is_named() {
     let other = fixture.save("other.sfmr", ".", "b");
     let [index, patches] = write_entries(&recon, &fixture.root);
     let used = write_entries(&other, &fixture.root);
-    let broken_sift = recon.sift_path_for_image(0).unwrap();
+    let broken_sift = fixture.sift(&recon, 0);
     std::fs::write(&broken_sift, b"not an archive").unwrap();
     // Whoever has only the error learns from it, once, which file it is of.
     let named = broken_sift.display().to_string();
@@ -437,7 +446,7 @@ fn a_file_of_an_older_version_is_refused_and_named_once() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
     let entries = write_entries(&recon, &fixture.root);
-    let sift = recon.sift_path_for_image(0).unwrap();
+    let sift = fixture.sift(&recon, 0);
     set_json_key(&sift, "metadata.json.zst", "version", 1.into());
     let older = fixture.path("older.sfmr");
     std::fs::copy(fixture.path("scene.sfmr"), &older).unwrap();
@@ -463,13 +472,14 @@ fn a_content_hash_that_cannot_be_parsed_is_refused_and_the_file_named_once() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
     let entries = write_entries(&recon, &fixture.root);
-    let sift = recon.sift_path_for_image(0).unwrap();
+    let sift = fixture.sift(&recon, 0);
     let entry = "content_hash.json.zst";
     set_json_key(&sift, entry, "content_xxh128", "not a hash".into());
 
     let error = SiftIndexKey::of(&recon, &Progress::none()).unwrap_err();
     let error = error.to_string();
-    let named = sift.display().to_string();
+    let named = recon.sift_path_for_image(0).unwrap();
+    let named = named.display().to_string();
     assert_eq!(error.matches(&named).count(), 1, "{error}");
     assert!(error.contains("content hash"), "{error}");
 
@@ -487,7 +497,7 @@ fn a_content_hash_that_cannot_be_parsed_is_refused_and_the_file_named_once() {
 fn a_refused_sift_file_is_not_taken_as_missing() {
     let fixture = fixture();
     let recon = fixture.save("scene.sfmr", ".", "a");
-    let sift = recon.sift_path_for_image(0).unwrap();
+    let sift = fixture.sift(&recon, 0);
     std::fs::remove_file(&sift).unwrap();
     let without = write_entries(&recon, &fixture.root);
     assert_eq!(kept(&clean(&fixture)), set(without.clone()));
