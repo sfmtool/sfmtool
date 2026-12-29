@@ -950,7 +950,8 @@ fn a_prune_s_map_follows_the_points_of_an_edited_input() {
 }
 
 /// Settings under which `op` finds nothing to change in the solve file, or `None`
-/// for an op that changes any input it takes, or for one this does not know.
+/// for an op that changes any input it takes. Panics for an op that is not named
+/// here, so that an op added later says which of the two it is.
 fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
     match op.id() {
         RefineAllNormals::ID => Some(json!({ "point_indexes": [] })),
@@ -961,7 +962,11 @@ fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
         })),
         // No observation is a billion times finer than another.
         PruneCoveredObservations::ID => Some(json!({ "ratio": 1e9 })),
-        _ => None,
+        ConvertToPatchSurfaces::ID | DropPatchSurfaces::ID | DropColourModel::ID => None,
+        other => panic!(
+            "no settings here under which {other} changes nothing; add them, or `None` if it \
+             changes every input it takes"
+        ),
     }
 }
 
@@ -970,8 +975,8 @@ fn settings_that_change_nothing(op: &dyn DynOp) -> Option<Value> {
 /// changed nothing. An input with none is left unchanged by such a run.
 ///
 /// The run of Resect Image needs files that a workspace of this module does not
-/// have; `resect_ops.rs` holds it to the same rule. An op that is not named in
-/// this module runs on the solve file at its defaults.
+/// have; `resect_ops.rs` holds it to the same rule. For any other op that
+/// [`settings_that_change_nothing`] does not name, this test fails.
 #[test]
 fn a_finished_run_leaves_no_pending_edits() {
     for op in registry::OPS

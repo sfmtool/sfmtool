@@ -1170,9 +1170,11 @@ settings under which the op changes nothing where it has such settings: the next
 version has no pending edits, the map leads each live point to the same point and a
 deleted or replaced index nowhere, the values per point go by the next version's
 indexes, a run that changed nothing gives the content of the merge alone, and the
-same run on that output gives `Unchanged` with the same values. An op the test does
-not name runs at its defaults. Resect Image reads files that the module does not
-build, so `tests/resect_ops.rs` makes the same assertions, which the two share in
+same run on that output gives `Unchanged` with the same values. The test
+fails for an op that it does not name, until the op's settings that change nothing are
+added to it or it is listed as one that changes every input it takes. Resect
+Image reads files that the module does not build, so `tests/resect_ops.rs` makes the
+same assertions, which the two share in
 [`tests/support/pending_edits.rs`](../crates/sfmtool-ops/tests/support/pending_edits.rs).
 [`output/tests.rs`](../crates/sfmtool-ops/src/output/tests.rs) runs an op of its own
 through `DynOp` that replaces a track and a reconstruction and makes new tracks. It
