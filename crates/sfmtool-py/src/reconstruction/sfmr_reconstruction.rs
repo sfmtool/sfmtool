@@ -2433,9 +2433,10 @@ impl PySfmrReconstruction {
     ///     float32); ``level_uncertainty_stops`` and
     ///     ``chroma_uncertainty_stops``, the sizes expected of the two
     ///     (float32); ``read_texels``, the texels the view was compared on,
-    ///     and ``view_counts``, the views its point's level was taken over
-    ///     (uint32); and ``no_residual_reasons`` (uint8 codes indexing the
-    ///     list ``no_residual_reason_names``: ``"image_not_calibrated"``,
+    ///     and ``view_counts``, the views its point's level was taken over, in
+    ///     the channel with the fewest (uint32); and ``no_residual_reasons``
+    ///     (uint8 codes indexing the list
+    ///     ``no_residual_reason_names``: ``"image_not_calibrated"``,
     ///     ``"no_photograph"``, ``"no_patch"``,
     ///     ``"too_few_calibrated_views"``, ``"no_texel_read"``; 255 for a
     ///     view that has a residual). A view with none has NaN for its
