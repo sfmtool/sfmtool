@@ -247,9 +247,12 @@ fn with_unusable_sift_files(dir: &std::path::Path, inline: bool) -> (AppState, V
         recon.fill_keypoints_from_sift(&sfmtool_core::progress::Progress::none());
     }
     assert_eq!(recon.keypoints_xy().is_some(), inline);
-    std::fs::remove_file(recon.sift_path_for_image(0)).expect("remove image 0's file");
-    std::fs::copy(recon.sift_path_for_image(2), recon.sift_path_for_image(1))
-        .expect("replace image 1's file");
+    std::fs::remove_file(recon.sift_path_for_image(0).unwrap()).expect("remove image 0's file");
+    std::fs::copy(
+        recon.sift_path_for_image(2).unwrap(),
+        recon.sift_path_for_image(1).unwrap(),
+    )
+    .expect("replace image 1's file");
 
     let mut state = AppState::new();
     state.append_node(SceneNode::from_path(&dir.join("run_a.sfmr"), recon));

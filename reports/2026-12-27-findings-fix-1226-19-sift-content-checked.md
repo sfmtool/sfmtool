@@ -37,6 +37,15 @@ branch `fix-1226-19-sift-content-checked`, outside that change.
 - **Effort:** Small.
 - **Risk:** Low.
 
+> _Status (2026-12-28): **Done** — confirmed with tests that panicked before
+> the change. `sift_path_for_image` returns `ImageIndexOutOfRange`, and a caller
+> that holds the image takes the path from the new `sift_path_for_image_name`,
+> which has no index. `compute_observation_reprojection_errors` had the same
+> defect and returns the same error, and `move_camera::pose_of` takes the image
+> rather than its index. `image_intrinsics` has it too and is recorded in
+> `2026-12-27-findings-fix-1226-22-sift-path-index.md`. Branch
+> `fix-1226-22-sift-path-index`._
+
 ## GUI
 
 **`get_point` reports pixel (0, 0) for an observation whose `.sift` file cannot be used, though the reconstruction holds its keypoint**

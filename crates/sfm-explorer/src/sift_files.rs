@@ -139,7 +139,8 @@ impl AppState {
             return true;
         };
         let recon = node.recon();
-        (0..recon.image_set.images.len()).any(|image| recon.sift_path_for_image(image).is_file())
+        (recon.image_set.images.iter())
+            .any(|image| recon.sift_path_for_image_name(&image.name).is_file())
     }
 
     /// Switch `id`'s workspace definition to the `sfmtool` feature tool with its

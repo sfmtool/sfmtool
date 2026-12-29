@@ -1369,7 +1369,9 @@ fn every_operation_names_at_least_one_stage() {
             // Back to the pose image 1's own keypoints were computed at, which
             // is what `adjustable_scene` moved it off.
             let truth = crate::scene_graph::tests::resectable_node("/runs/truth.sfmr");
-            let pose = sfmtool_core::reconstruction::move_camera::pose_of(truth.recon(), 1);
+            let pose = sfmtool_core::reconstruction::move_camera::pose_of(
+                &truth.recon().image_set.images[1],
+            );
             state
                 .move_camera(ImageRef::new(id, 1), &pose)
                 .expect("the fixture's image 1 can be posed");

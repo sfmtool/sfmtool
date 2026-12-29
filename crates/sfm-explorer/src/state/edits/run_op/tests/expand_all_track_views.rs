@@ -314,7 +314,7 @@ fn the_node_s_sift_index_reaches_the_run_and_its_absence_is_reported() {
     {
         let recon = state.node(id).expect("loaded").recon();
         write_sift(
-            &recon.sift_path_for_image(2),
+            &recon.sift_path_for_image(2).unwrap(),
             &recon.image_set.images[2].name,
             &vec![vec![7u8; 128]; 4],
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0], [70.0, 80.0]],
@@ -469,7 +469,7 @@ fn only_a_run_that_asks_the_sift_index_reads_the_keypoints() {
 
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (state, id, _) = searchable(dir.path());
-    let broken = state.scene[0].recon().sift_path_for_image(2);
+    let broken = state.scene[0].recon().sift_path_for_image(2).unwrap();
     std::fs::write(&broken, b"not a .sift file").expect("written");
     assert!(state.sift_index(id).is_some());
     let job = |params: Value| {

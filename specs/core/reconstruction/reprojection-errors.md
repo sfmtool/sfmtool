@@ -40,7 +40,8 @@ The error is `ReconstructionError::SiftRead`, naming the file, when a `.sift`
 file the call needs cannot be read or is not
 [the one the reconstruction was built from](../../formats/sfmr-file-format.md#imagessift_content_hashesnuint128zst-sift_files-only).
 A call that fails part way may have
-changed some points' values.
+changed some points' values. `compute_observation_reprojection_errors` returns
+`ReconstructionError::ImageIndexOutOfRange` for an index past the images.
 
 The edits that change some points and know which do not score every point;
 they call one of two crate-private methods with a mask, one entry per point,

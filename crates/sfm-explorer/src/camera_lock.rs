@@ -89,7 +89,9 @@ impl CameraLock {
     fn of(node: &SceneNode, image: ImageRef) -> Self {
         let edited = node.edited();
         let recon = node.recon();
-        let stored = sfmtool_core::reconstruction::move_camera::pose_of(recon, image.index());
+        let stored = sfmtool_core::reconstruction::move_camera::pose_of(
+            &recon.image_set.images[image.index()],
+        );
         let samples = edited_image_reprojection_samples(edited, image.index());
         let camera = recon.image_set.image_intrinsics(image.index()).into_owned();
         let stored_residual = residual_quantiles_px(&camera, &stored, &samples);
@@ -532,10 +534,10 @@ pub(crate) fn resnap_camera_view(viewer: &mut Viewer3D, state: &AppState) {
     let Some(node) = state.node(image.recon) else {
         return;
     };
-    if image.index() >= node.recon().image_set.images.len() {
+    let Some(row) = node.recon().image_set.images.get(image.index()) else {
         return;
-    }
-    let pose = sfmtool_core::reconstruction::move_camera::pose_of(node.recon(), image.index());
+    };
+    let pose = sfmtool_core::reconstruction::move_camera::pose_of(row);
     snap_to(viewer, &pose, node);
 }
 

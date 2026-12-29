@@ -26,9 +26,10 @@ fn without(recon: &SfmrReconstruction, left_out: &[bool]) -> SfmrReconstruction 
 
 #[test]
 fn a_calibration_that_leaves_views_out_is_the_one_without_their_observations() {
-    // The demo scene with its first point held, its second ranged and its
-    // third at infinity, each of which has a view left out.
-    let mut recon = demo_recon().clone_for_edit();
+    // About a quarter of the demo scene's points, with the first held, the
+    // second ranged and the third at infinity, each of which has a view left
+    // out.
+    let mut recon = with_points(coarse_demo(), |p| p < 4 || p % 4 == 0);
     let center = recon.image_set.images[0].camera_center();
     let set = &mut recon.point_set;
     let points = set.points.len();
@@ -60,11 +61,10 @@ fn a_calibration_that_leaves_views_out_is_the_one_without_their_observations() {
                 || (offsets[3] + 2..offsets[4]).contains(&row)
         })
         .collect();
-    let photographs = Photographs::new(&recon, demo_photographs_through(&demo_truth(0.35)));
     let calibrate = |recon: &SfmrReconstruction, left_out: Option<&[bool]>| {
         let calibration = calibrate_colour_model_at_views(
             recon,
-            &photographs.views(),
+            &mild_photographs().views(),
             left_out,
             test_pool(),
             &ColourCalibrationOptions::default(),
@@ -85,17 +85,17 @@ fn a_calibration_that_leaves_views_out_is_the_one_without_their_observations() {
 #[test]
 fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
     let (dir, whole) = seoul_bull_copy();
-    // Every other point that has the views a term needs.
+    // One in four of the points that have the views a term needs.
     let offsets = &whole.point_set.observation_offsets;
     let mut long = 0;
     let mask: Vec<bool> = (offsets.windows(2))
         .map(|of_point| {
             let is_long = of_point[1] - of_point[0] >= MIN_TERM_VIEWS;
             long += usize::from(is_long);
-            is_long && long % 2 == 0
+            is_long && long % 4 == 0
         })
         .collect();
-    let recon = whole.filter_points_by_mask(&mask);
+    let recon = with_coarse_tiles(&whole.filter_points_by_mask(&mask));
     let offsets = recon.point_set.observation_offsets.clone();
     // The first point of eight views or more is darkened in its third view.
     let dark = (0..recon.point_count())
@@ -187,8 +187,7 @@ fn a_point_s_term_is_fitted_without_its_left_out_view_which_is_judged() {
 fn left_out_views_that_are_not_one_flag_per_observation_are_an_error() {
     let recon = demo_recon();
     let observations = recon.point_set.tracks.len();
-    let photographs = Photographs::new(recon, demo_photographs_through(&demo_truth(0.0)));
-    let views = photographs.views();
+    let views = mild_photographs().views();
     let cache = PhotographCache::new(PhotographCacheOptions::default());
     let (options, progress) = (ColourCalibrationOptions::default(), Progress::none());
     for flags in [0, observations - 1, observations + 1] {

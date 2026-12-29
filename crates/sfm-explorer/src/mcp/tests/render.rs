@@ -1364,7 +1364,7 @@ fn the_index_files_and_the_search_are_on_the_wire() {
     {
         let recon = state.node(id).expect("loaded").recon();
         fixture::write_sift(
-            &recon.sift_path_for_image(2),
+            &recon.sift_path_for_image(2).unwrap(),
             &recon.image_set.images[2].name,
             &vec![vec![5u8; 128]; 3],
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
@@ -1419,7 +1419,7 @@ fn the_sift_extraction_is_switched_on_the_wire() {
     let recon = state.node(id).expect("loaded").recon();
     let contents = &recon.metadata.workspace.contents;
     assert_eq!(contents.feature_tool, "sfmtool");
-    assert!(!recon.sift_path_for_image(0).exists());
+    assert!(!recon.sift_path_for_image(0).unwrap().exists());
 
     let command = tools::parse(tool, arguments.as_object()).expect("a valid call");
     let error = refused(&mut state, &mut viewer, command);

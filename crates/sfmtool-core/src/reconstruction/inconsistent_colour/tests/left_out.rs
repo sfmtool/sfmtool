@@ -280,6 +280,9 @@ fn the_noise_floors_are_read_from_the_views_left_in_and_the_null_from_all() {
     let left_out: Vec<bool> = (recon.point_set.tracks.iter())
         .map(|track| track.image_index == 0)
         .collect();
+    // The floors with no view left out and no square, which the settings of the
+    // null have no part in.
+    let whole_clean = demo_with_test().colour_model().colour_test().unwrap();
     let read =
         |pixels: &[Pixels], left_out: Option<&[bool]>, options: &ClearInconsistentColourOptions| {
             let photographs = Photographs::new(recon, pixels);
@@ -289,8 +292,10 @@ fn the_noise_floors_are_read_from_the_views_left_in_and_the_null_from_all() {
                 .unwrap()
                 .to_stored(options)
         };
+    let mut spoiled_floors = Vec::new();
     for options in [ClearInconsistentColourOptions::default(), wide()] {
         let whole = read(&spoiled, None, &options);
+        spoiled_floors.push(whole.noise_floor_variances_levels2);
         let left = read(&spoiled, Some(&left_out), &options);
         let left_clean = read(&clean, Some(&left_out), &options);
         assert_eq!(
@@ -304,7 +309,7 @@ fn the_noise_floors_are_read_from_the_views_left_in_and_the_null_from_all() {
         // With no view left out the square moves them.
         assert_ne!(
             whole.noise_floor_variances_levels2,
-            read(&clean, None, &options).noise_floor_variances_levels2
+            whole_clean.noise_floor_variances_levels2
         );
         // The null holds the views of image 0, so what they show is in the
         // bar.
@@ -318,6 +323,7 @@ fn the_noise_floors_are_read_from_the_views_left_in_and_the_null_from_all() {
         );
         assert!(left.bar > left_clean.bar, "{left:?} {left_clean:?}");
     }
+    assert_eq!(spoiled_floors[0], spoiled_floors[1]);
 }
 
 #[test]

@@ -91,7 +91,11 @@ fn a_reader_that_needs_the_file_refuses_another_extraction() {
     }
 
     recon.reverse_sift_features(IMAGE);
-    let path = recon.sift_path_for_image(IMAGE).display().to_string();
+    let path = recon
+        .sift_path_for_image(IMAGE)
+        .unwrap()
+        .display()
+        .to_string();
     for (reader, outcome) in failing_readers(&recon, &inline) {
         let message = outcome.expect_err(reader);
         assert!(
@@ -131,7 +135,7 @@ fn a_reader_that_can_do_without_the_file_does_not_use_another_extraction() {
     let right = read();
     recon.reverse_sift_features(IMAGE);
     let other = read();
-    std::fs::remove_file(recon.sift_path_for_image(IMAGE)).unwrap();
+    std::fs::remove_file(recon.sift_path_for_image(IMAGE).unwrap()).unwrap();
     let missing = read();
     assert_eq!(other, missing);
     assert_ne!(other.0, right.0);
@@ -144,18 +148,43 @@ fn a_reader_that_can_do_without_the_file_does_not_use_another_extraction() {
 
 #[test]
 fn an_image_index_past_the_images_is_an_error() {
-    let recon = SfmrReconstruction::demo(4);
-    let count = recon.image_count();
+    let sift = SfmrReconstruction::demo(4);
+    let embedded = super::demo_embedded_projected(4);
     let hash = sfmtool_sift_format::SiftContentHash::default();
-    let outcomes = [
-        recon.checked_sift_path(count).map(|_| ()),
-        recon.check_sift_content(count, &hash),
-        recon.read_sift_positions(usize::MAX, 1).map(|_| ()),
-    ];
-    for (outcome, index) in outcomes.into_iter().zip([count, count, usize::MAX]) {
-        assert_eq!(
-            outcome.expect_err("no such image").to_string(),
-            format!("image index {index} is out of range ({count} images)")
-        );
+    for recon in [&sift, &embedded] {
+        let count = recon.image_count();
+        for index in [count, usize::MAX] {
+            let outcomes = [
+                recon.sift_path_for_image(index).map(|_| ()),
+                recon.checked_sift_path(index).map(|_| ()),
+                recon.check_sift_content(index, &hash),
+                recon.read_sift_positions(index, 1).map(|_| ()),
+                recon
+                    .compute_observation_reprojection_errors(index)
+                    .map(|_| ()),
+            ];
+            for outcome in outcomes {
+                assert_eq!(
+                    outcome.expect_err("no such image").to_string(),
+                    format!("image index {index} is out of range ({count} images)")
+                );
+            }
+        }
     }
+}
+
+/// The path of an image by index and by name is the same one: the feature
+/// folder is beside the photograph, in the directory the name gives.
+#[test]
+fn an_image_s_sift_path_is_in_the_feature_folder_beside_it() {
+    let mut recon = SfmrReconstruction::demo(4);
+    recon.workspace_dir = "workspace".into();
+    recon.metadata.workspace.contents.feature_prefix_dir = "features/sift-x".into();
+    recon.image_set.images[1].name = "left/frame_01.jpg".into();
+    let expected = std::path::Path::new("workspace/left/features/sift-x/frame_01.jpg.sift");
+    assert_eq!(recon.sift_path_for_image(1).unwrap(), expected);
+    assert_eq!(
+        recon.sift_path_for_image_name("left/frame_01.jpg"),
+        expected
+    );
 }

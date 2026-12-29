@@ -188,7 +188,7 @@ fn every_part_of_the_record_changes_the_key() {
         ..options
     });
 
-    std::fs::remove_file(recon.sift_path_for_image(0)).unwrap();
+    std::fs::remove_file(recon.sift_path_for_image(0).unwrap()).unwrap();
     keys.push(ClusterPatchesKey::of(
         some_index_key(&recon),
         Some(&options),
@@ -241,7 +241,7 @@ fn a_build_writes_the_file_at_its_keys_path_over_the_index_s_images() {
         ClusterPatchesKey::record(index.key, None)
     );
     for (row, image) in [2, 1, 0].into_iter().enumerate() {
-        let sift = recon.sift_path_for_image(image);
+        let sift = recon.sift_path_for_image(image).unwrap();
         let (_, metadata, hashes) = sfmtool_sift_format::read_sift_metadata(&sift).unwrap();
         assert_eq!(data.feature_counts[row], metadata.feature_count);
         assert_eq!(data.image_dims.row(row).to_vec(), [SIZE.0, SIZE.1]);
@@ -365,7 +365,7 @@ fn assert_the_file_holds_what_the_two_cli_steps_make(recon: &SfmrReconstruction)
         .map(|name| {
             let images = &recon.image_set.images;
             let image = images.iter().position(|image| image.name == *name).unwrap();
-            let path = recon.sift_path_for_image(image);
+            let path = recon.sift_path_for_image(image).unwrap();
             let count = sfmtool_sift_format::read_sift_metadata(&path).unwrap().1;
             let count = count.feature_count as usize;
             sfmtool_sift_format::read_sift_partial(&path, count, &Progress::none()).unwrap()
@@ -579,7 +579,11 @@ fn an_index_of_other_features_is_refused() {
     assert!(problem(&fewer).contains("an image that the reconstruction does not have"));
 
     // The features of another photograph, in this image's file.
-    std::fs::copy(recon.sift_path_for_image(1), recon.sift_path_for_image(0)).unwrap();
+    std::fs::copy(
+        recon.sift_path_for_image(1).unwrap(),
+        recon.sift_path_for_image(0).unwrap(),
+    )
+    .unwrap();
     assert!(problem(&recon).contains("frame_10.png.sift"));
 }
 
@@ -603,7 +607,7 @@ fn what_cannot_be_read_or_written_is_an_error_that_names_it() {
     ));
     std::fs::remove_file(&workspace_file).unwrap();
 
-    let sift = recon.sift_path_for_image(0);
+    let sift = recon.sift_path_for_image(0).unwrap();
     let bytes = std::fs::read(&sift).unwrap();
     std::fs::write(&sift, b"not a .sift file").unwrap();
     let text = failure(&recon, &index).to_string();
