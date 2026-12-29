@@ -895,7 +895,8 @@ fn a_cancelled_operation_writes_a_failed_entry_and_pushes_nothing() {
 /// that is not an op yet that makes it is held to it: cancelled, each one stops.
 #[test]
 fn every_operation_that_says_it_is_cancellable_really_is() {
-    let ops = (registry::OPS.iter()).map(|op| TaskDescription::of_op(*op).expect(op.id()));
+    let ops =
+        (registry::OPS.iter()).map(|op| TaskDescription::of_op(*op).expect("it writes an object"));
     let constants = Operation::ALL.map(TaskDescription::from);
     let operations: Vec<_> = ops.chain(constants).collect();
     // An operation that becomes an op leaves one list and joins the other, and
