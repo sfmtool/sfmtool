@@ -22,7 +22,7 @@ use crate::PySfmrReconstruction;
 
 /// The wire names of the columns of `ALL` that `compute` fills and `keep`
 /// keeps, in catalogue order, for an error message.
-fn names(keep: impl Fn(TrackTableColumn) -> bool) -> String {
+fn column_names(keep: impl Fn(TrackTableColumn) -> bool) -> String {
     TrackTableColumn::ALL
         .into_iter()
         .filter(|&c| c.cost() != ColumnCost::Supplied && keep(c))
@@ -118,7 +118,7 @@ fn track_table<'py>(
                 let column = TrackTableColumn::from_wire_name(name).ok_or_else(|| {
                     PyValueError::new_err(format!(
                         "{name:?} is not a track table column; the columns are {}",
-                        names(|_| true)
+                        column_names(|_| true)
                     ))
                 })?;
                 if column.cost() == ColumnCost::Supplied {
@@ -126,13 +126,13 @@ fn track_table<'py>(
                         "track_table does not compute the column {name}, which is read from the \
                          photographs; SfmrReconstruction.colour_residuals reads the residuals. The \
                          columns are {}",
-                        names(|_| true)
+                        column_names(|_| true)
                     )));
                 }
                 if !column.is_available(edited) {
                     return Err(PyValueError::new_err(format!(
                         "this reconstruction cannot supply the column {name}; it has {}",
-                        names(|c| c.is_available(edited))
+                        column_names(|c| c.is_available(edited))
                     )));
                 }
                 wanted.push(column);
