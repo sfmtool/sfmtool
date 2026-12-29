@@ -1427,7 +1427,8 @@ impl TabContext<'_> {
     /// The Colour Model tab: the images, the cameras and the points of the
     /// selected reconstruction's colour model, and the selection, hover, camera
     /// view, framing and image menu its rows, histograms and camera titles
-    /// report back, with the start and the stop of the residuals' run. The click on *List in Track Table* is `app.rs`'s to apply
+    /// report back, with the start and the stop of the residuals' run. The
+    /// click on *List in Track Table* is `app.rs`'s to apply
     /// ([`ColourModelPanel::take_term_list`]).
     fn show_colour_model(&mut self, ui: &mut egui::Ui) {
         let node = selected_node(&self.state.scene, self.state.selected_recon);

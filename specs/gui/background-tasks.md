@@ -29,9 +29,9 @@ columns a `find_points` call needs and the track table cache lacks
 ([mcp-server.md](mcp-server.md) § "`find_points`"), and `Compute colour
 residuals` reads the colour residual of every view from the photographs into its
 own cache ([colour-model-panel.md](colour-model-panel.md#computing-them)).
-`Switch camera model` is a camera model proposal's Apply: the switch of one camera followed by the
-retriangulation of the tracks its images observe, as one version
-([edits/switch-camera-model.md](edits/switch-camera-model.md)); it polls the
+`Switch camera model` is a camera model proposal's Apply: the switch of one
+camera followed by the retriangulation of the tracks its images observe, as one
+version ([edits/switch-camera-model.md](edits/switch-camera-model.md)); it polls the
 flag on either side of the switch and inside the retriangulation. Every
 operation is **cancellable**. Five of them are **quiet tasks**: work the viewer
 starts by itself to keep a panel current, which runs from the fast queue,

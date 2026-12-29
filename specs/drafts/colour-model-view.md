@@ -110,9 +110,10 @@ It sorts largest first.
 It differs from every column there is: `TrackTable::compute` takes the
 reconstruction alone, and this column needs the photographs. It is read from
 the [colour residual cache](../gui/colour-model-panel.md#computing-them), whose
-views are in order of their point. Until residuals are computed for the version, its cells
-read `…` and the line under the header says that *Compute Residuals* in the
-Colour Model panel fills it. Ticking the column does not read every photograph.
+views are in order of their point. Until residuals are computed for the version,
+its cells read `…` and the line under the header says that *Compute Residuals*
+in the Colour Model panel fills it. Ticking the column does not read every
+photograph.
 
 ## MCP
 

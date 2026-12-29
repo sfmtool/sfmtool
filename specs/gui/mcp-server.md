@@ -379,7 +379,7 @@ spelling").
 | `press_key` | input | Press and release one key, with modifiers, optionally with the pointer moved over a panel first |
 | `type_text` | input | Type a string into the focused text input or number box, or into one named by its widget id |
 
-Every tool is annotated: the thirty-three reads that answer with JSON and `screenshot` carry
+Every tool is annotated: the thirty-four reads that answer with JSON and `screenshot` carry
 `readOnlyHint: true`, the one hundred and five writes `destructiveHint: false` (none of them
 deletes or overwrites a file the person made or loses a change no undo brings
 back: `set_window_layout` changes the window and the dock, not the layout file the

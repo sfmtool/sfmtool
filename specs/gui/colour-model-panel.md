@@ -418,8 +418,8 @@ heading, bin, tick and camera title is a widget with a name, `Image #3
 images/IMG_0003.jpg`, `Sort by Exposure`, `exposure offset 0.2 to 0.4 stops: 3
 images`, `Camera #0 · SFMTOOL_FISHEYE`, `view-direction term size 0.5 to 1.0
 stops: 12 points`, `List in Track Table`, `residual level 0 to 0.2 stops: 31
-views`, `residual level of images/IMG_0003.jpg: +0.120 stops`, so `get_widgets` lists it and `click`
-presses it.
+views`, `residual level of images/IMG_0003.jpg: +0.120 stops`, so `get_widgets`
+lists it and `click` presses it.
 
 ## Testing
 

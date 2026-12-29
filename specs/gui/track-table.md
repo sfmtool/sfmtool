@@ -1299,6 +1299,10 @@ the panel among the twelve.
 - The picture columns are not returned on the wire: `find_points` refuses
   `crop` and `patch` ([mcp-server.md](mcp-server.md) § "`find_points`"), and
   an agent sees them with `screenshot {"panel_name": "track_table"}`.
+- A column of the colour residuals. Every value column is computed from the
+  reconstruction alone, and a residual needs the photographs; a column read from
+  the Colour Model panel's cache of them is proposed in
+  [drafts/colour-model-view.md](../drafts/colour-model-view.md#track-table).
 - Multi-column sort. One column orders the rows; ties keep ascending point
   index.
 - The query is not saved, in the layout file or anywhere else.
