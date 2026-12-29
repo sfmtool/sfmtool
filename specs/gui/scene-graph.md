@@ -1908,8 +1908,8 @@ bundle from `retain_nodes` on the next frame.
   click reports the edge and nothing else, the second click of a double-click
   also asks for it to be put on the bench, which the panel keeps once, and a
   Ctrl double-click does not; `app/tests.rs` has that request putting the edge
-  on the bench and raising Annotation View, and raising nothing where the put
-  is refused;
+  on the bench and raising Annotation View, never over the tree, and raising
+  nothing where the put is refused;
   the row of the selected edge is the one painted with the selection
   fill; a right-click selects nothing and opens the row's menu, whose *Edit
   on Bench* and *Delete* report the edge, *Delete* greyed while a task holds

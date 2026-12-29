@@ -257,15 +257,18 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "focus_bench_item",
-            description: "Focus one item on the bench: the item Track View edits, and the item \
-                          a bench tool acts on when it names none. There is one focused item for \
-                          the whole viewer, so focusing an item unfocuses any other, on this \
-                          bench or another. Not a step: it pushes no version and writes one \
+            description: "Focus one item on the bench: the item Track View (a track) or \
+                          Annotation View (a measurement or an annotation) shows with its Edit \
+                          box ticked, and the item a bench tool acts on when it names none. \
+                          There is one focused item for the whole viewer, so focusing an item \
+                          unfocuses any other, on this bench or another. Not a step: it pushes no version and writes one \
                           Selection row in the Action Log, and a background task on the \
                           reconstruction does not refuse it. It selects the item's \
                           reconstruction and its origin point, or clears the point selection \
-                          when the item has none; a measurement item selects its origin \
-                          measurement instead and leaves the point selection alone. The reply \
+                          when the item has none; a measurement or an annotation item \
+                          instead selects its origin, a stored measurement or annotation, or \
+                          clears that selection when it has none, and leaves the point \
+                          selection alone. The reply \
                           names the item, with changed: false when it was focused already.",
             kind: Write,
             category: ToolCategory::Bench,
@@ -290,9 +293,9 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           selects the item's origin point, or clears the point selection when \
                           the item has none, so the panel shows that point's committed track; a \
                           measurement or an annotation leaves the selection as it is. It names no \
-                          reconstruction, since there is one focused item for the viewer. Not a step: it pushes no version and \
-                          writes one Selection row. The reply names the item it unfocused; with \
-                          nothing focused, both are null and changed is false. get_bench then \
+                          reconstruction, since there is one focused item for the viewer. Not a \
+                          step: it pushes no version and writes one Selection row. The reply \
+                          names the item it unfocused; with nothing focused, both are null and changed is false. get_bench then \
                           reports focused_item as null.",
             kind: Write,
             category: ToolCategory::Bench,
@@ -1607,7 +1610,7 @@ pub(super) fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "put_measurement_on_bench",
             description: "Put a stored measurement on the bench and focus it, as a double-click \
-                          on its Scene tree Measurements row does, without raising Measurement \
+                          on its Scene tree Measurements row does, without raising Annotation \
                           View or framing the measurement: one version labelled like \"Put \
                           distance #2 on the bench\", the item labelled by its kind and row \
                           (distance #2, with a suffix where another item holds that). The \

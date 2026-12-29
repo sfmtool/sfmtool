@@ -97,11 +97,6 @@ pub(crate) fn distinct_images(images: impl IntoIterator<Item = u32>) -> usize {
     images.len()
 }
 
-/// How many different images the vertices of `row` are in.
-pub(crate) fn image_count(row: &EdgeAnnotationRow) -> usize {
-    distinct_images(row.vertices.iter().map(|vertex| vertex.image))
-}
-
 /// `3 vertices in 2 images`, for an edge with one vertex in each of `images`.
 pub(crate) fn count_text(images: impl IntoIterator<Item = u32>) -> String {
     let images: Vec<u32> = images.into_iter().collect();

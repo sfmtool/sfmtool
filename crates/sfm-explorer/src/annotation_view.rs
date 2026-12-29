@@ -458,8 +458,9 @@ pub(crate) struct AnnotationView {
     /// The focused item's live readings, as the node's cache gave them on the
     /// last frame ([`SceneNode::item_reading`]).
     reading: Option<Arc<ItemReading>>,
-    /// A rename in progress: the item, and the text typed so far.
-    renaming: Option<(String, String)>,
+    /// A rename in progress: the node and the item, and the text typed so
+    /// far. It ends when that item is not the one the panel shows for editing.
+    renaming: Option<((ReconId, String), String)>,
     /// Each header field's typing in progress, indexed by
     /// [`HeaderField::index`]. One per field, so moving the focus straight from
     /// one field to the other commits the first rather than losing it.
@@ -687,6 +688,11 @@ impl AnnotationView {
             .filter(|a| a.recon == node.id && state.holds_annotation(*a));
         let editing = state.focused_measurement_label(node.id).map(str::to_string);
         let editing_annotation = state.focused_annotation_label(node.id).map(str::to_string);
+        let shown_item = editing.as_ref().or(editing_annotation.as_ref());
+        self.renaming = self
+            .renaming
+            .take()
+            .filter(|((id, item), _)| *id == node.id && Some(item) == shown_item);
         show_edit_box(
             ui,
             state,
@@ -715,9 +721,6 @@ impl AnnotationView {
             return response;
         }
         self.reading = None;
-        if editing_annotation.is_none() {
-            self.renaming = None;
-        }
         self.drafts = [None, None];
         self.endpoint_fields = Default::default();
         self.offers = None;
@@ -1052,20 +1055,19 @@ impl AnnotationView {
             response.discard = Some((id, label.to_string()));
         }
         self.toolbar.push(("Rename".to_string(), busy.clone()));
-        match self.renaming.as_mut().filter(|(item, _)| item == label) {
+        match self.renaming.as_mut() {
             None => {
                 if entry(ui, "Rename", busy, "Give this item a name of your own") {
-                    self.renaming = Some((label.to_string(), label.to_string()));
+                    self.renaming = Some(((id, label.to_string()), label.to_string()));
                 }
             }
-            Some((item, text)) => {
-                let item = item.clone();
+            Some((_, text)) => {
                 let field = ui.add(egui::TextEdit::singleline(text).desired_width(140.0));
                 crate::widget_name::set_widget_name(&field, field_name);
                 let commit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let typed = text.clone();
                 if commit || ui.button("Set").clicked() {
-                    response.rename = Some((id, item, typed));
+                    response.rename = Some((id, label.to_string(), typed));
                     self.renaming = None;
                 } else if ui.button("Cancel").clicked() {
                     self.renaming = None;

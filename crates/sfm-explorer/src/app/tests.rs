@@ -890,6 +890,22 @@ fn opening_an_annotation_puts_it_on_the_bench_and_raises_its_panel() {
     assert_eq!(Some(last.text.clone()), state.busy_refusal(id));
 }
 
+/// A double-click on an Annotations row raises Annotation View beside the
+/// Scene tree, never over it (G2, G9): docked behind the tree, the panel stays
+/// there while the edge goes on the bench.
+#[test]
+fn opening_an_annotation_never_covers_the_scene_tree() {
+    use crate::annotations::AnnotationRef;
+    use crate::dock::Tab;
+    let (mut state, id) = crate::annotations::fixture::editable_edged_state();
+    crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
+    assert_eq!(state.focused_item(), None);
+    super::apply_annotation_open(&mut state, AnnotationRef::edge(id, 1));
+    assert_eq!(state.focused_annotation_label(id), Some("edge #1"));
+    assert!(state.panel_is_in_front(Tab::SceneGraph));
+    assert!(!state.panel_is_in_front(Tab::AnnotationView));
+}
+
 /// A `wgpu` device on the noop backend, for the frame's writes into the
 /// renderer's buffers.
 fn noop_device() -> (wgpu::Device, wgpu::Queue) {

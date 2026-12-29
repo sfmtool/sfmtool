@@ -130,6 +130,17 @@ fn vertex(image: u32, x: f32) -> EdgeVertex {
     }
 }
 
+/// The wheel turned down further than any list here is long.
+fn wheel_down() -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -1.0e6),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
 /// With nothing selected the panel lists the edges under the measurements as
 /// the Scene tree lists them, and a click on one reports it. A
 /// reconstruction that stores neither says so.
@@ -430,6 +441,115 @@ fn a_vertex_of_an_image_the_reconstruction_lacks_takes_no_gesture() {
     assert!(driver.panel.toolbar()[0].1.is_some());
 }
 
+/// An open *Rename* field belongs to the item it was opened on: it stays
+/// while that item is focused, and is closed once another is, a measurement
+/// or an edge, on this bench or on another node's with the same label.
+#[test]
+fn a_rename_field_closes_when_another_item_is_focused() {
+    let (mut state, id) = measured_and_edged_state();
+    let other = state.append_node(crate::scene::SceneNode::from_path(
+        std::path::Path::new("other.sfmr"),
+        crate::annotations::fixture::editable_edged_reconstruction(),
+    ));
+    state
+        .put_measurement_on_bench(MeasurementRef::distance(id, 0))
+        .unwrap();
+    for annotation in [edge(id, 0), edge(id, 1), edge(other, 0)] {
+        state.put_annotation_on_bench(annotation).unwrap();
+    }
+    let open = |driver: &Driver| {
+        [RENAME_NAME, ANNOTATION_RENAME_NAME]
+            .iter()
+            .map(|name| driver.form.all(Role::TextInput, name).len())
+            .sum::<usize>()
+    };
+    for ((from_node, from), (to_node, to)) in [
+        ((id, "distance #0"), (id, "edge #0")),
+        ((id, "edge #0"), (id, "distance #0")),
+        ((id, "edge #0"), (id, "edge #1")),
+        ((id, "edge #0"), (other, "edge #0")),
+    ] {
+        state.focus_bench_item(from_node, from).unwrap();
+        let mut driver = Driver::new(&state, SIZE);
+        assert_eq!(open(&driver), 0);
+        driver.press_button(&state, "Rename");
+        driver.frame(&state, Vec::new());
+        driver.frame(&state, Vec::new());
+        assert_eq!(open(&driver), 1, "{from} did not open its field");
+        state.focus_bench_item(to_node, to).unwrap();
+        driver.frame(&state, Vec::new());
+        assert_eq!(open(&driver), 0, "{to} shows the field of {from}");
+        state.focus_bench_item(from_node, from).unwrap();
+        driver.frame(&state, Vec::new());
+        assert_eq!(open(&driver), 0, "{from} kept its field over {to}");
+    }
+}
+
+/// A vertex row's text is shortened to the row where the panel is narrow, and
+/// is drawn whole where it is wide.
+#[test]
+fn a_vertex_rows_text_is_shortened_to_the_row() {
+    let (mut state, id) = editable_edged_state();
+    state.select_annotation(edge(id, 0));
+    let first_line = |width: f32| {
+        let mut panel = AnnotationView::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 700.0))),
+            ..Default::default()
+        };
+        let texts =
+            crate::test_support::painted_text_rects(&egui::Context::default(), input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| panel.show(ui, &state));
+            });
+        let (_, row) = panel.vertex_rows()[0];
+        let text = texts
+            .into_iter()
+            .find(|text| text.text.starts_with("Vertex 0  "))
+            .expect("the row's first line");
+        (text.rect, row)
+    };
+    let (whole, row) = first_line(420.0);
+    assert!(whole.right() <= row.right());
+    let (shortened, row) = first_line(120.0);
+    assert!(
+        whole.width() > row.width(),
+        "the text fits without shortening"
+    );
+    assert!(
+        shortened.right() <= row.right(),
+        "the text reaches {} in a row that ends at {}",
+        shortened.right(),
+        row.right()
+    );
+}
+
+/// The empty state's two lists scroll together: an edge listed below the
+/// panel's bottom edge comes into view with the wheel, and its link selects it.
+#[test]
+fn the_empty_states_lists_scroll_to_the_last_edge() {
+    let mut recon = crate::measurements::fixture::measured_reconstruction(Some("m"));
+    let rows = vec![crate::annotations::fixture::edges_in_three_images().remove(0); 60];
+    recon.image_set.annotations.edge = Some(EdgeAnnotationsData::from_rows(&rows));
+    let mut state = AppState::new();
+    let id = state.append_node(crate::scene::SceneNode::from_path(
+        std::path::Path::new("many.sfmr"),
+        recon,
+    ));
+    let mut driver = Driver::new(&state, SIZE);
+    let last = |driver: &Driver| *driver.panel.annotation_link_rects().last().expect("a link");
+    assert!(last(&driver).top() > SIZE.y, "the lists fit the panel");
+    let over = driver.panel.link_rects()[0].center();
+    driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
+    driver.frame(&state, vec![wheel_down()]);
+    for _ in 0..60 {
+        driver.frame(&state, Vec::new());
+    }
+    assert!(last(&driver).bottom() <= SIZE.y, "{:?}", last(&driver));
+    let (primary, none) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    let clicked = driver.click_at(&state, last(&driver).center(), primary, none, 1);
+    assert_eq!(clicked[1].select_annotation, Some(edge(id, 59)));
+}
+
 /// The own label takes one line whatever it holds: a line break is drawn as
 /// a space, a long label is shortened to the panel, and an empty or blank
 /// one reads as no label. The rows start at one height for all of them.
@@ -489,16 +609,9 @@ fn a_long_edge_draws_only_the_rows_in_view_and_scrolls_to_the_last() {
     assert_eq!(first[0], 0);
     assert!((5..40).contains(&first.len()), "{first:?}");
 
-    let wheel = egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -1.0e6),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        modifiers: egui::Modifiers::NONE,
-    };
     let over = driver.row(0).center();
     driver.frame(&state, vec![egui::Event::PointerMoved(over)]);
-    driver.frame(&state, vec![wheel]);
+    driver.frame(&state, vec![wheel_down()]);
     for _ in 0..60 {
         driver.frame(&state, Vec::new());
     }

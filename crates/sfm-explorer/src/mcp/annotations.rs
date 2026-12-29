@@ -507,7 +507,9 @@ fn summary(annotation: AnnotationRef, row: &EdgeAnnotationRow) -> Value {
         "label": row.label,
         "row_text": annotations::row_text(annotation, row),
         "vertex_count": row.vertices.len(),
-        "camera_image_count": annotations::image_count(row),
+        "camera_image_count": annotations::distinct_images(
+            row.vertices.iter().map(|vertex| vertex.image),
+        ),
     })
 }
 

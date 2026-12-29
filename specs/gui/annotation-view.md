@@ -737,7 +737,9 @@ and rows, read from the item, under:
   as a measurement item's does, and not for the edge's own label. *Discard* and
   *Rename* are greyed only while a background task holds the node. An edge is
   committed on request alone, so the toolbar has no Auto-Commit box, and
-  *Commit* is always shown.
+  *Commit* is always shown. An open *Rename* field, an edge's or a
+  measurement's, belongs to the item it was opened on and closes when that item
+  is no longer the focused one.
 - **The header**: the item's label on the bench and its node; `From Edge #2:
   Commit replaces it`, or `From no stored row: Commit adds it as a new row`
   where its origin resolves to none; and the edge's own label.
@@ -1641,8 +1643,11 @@ at-infinity case is covered by the Rust tests.
   Ctrl-click, double-click, Ctrl double-click, right-click and hover; a vertex
   of an image past the image set taking none of them; an empty, blank, very
   long or two-line label taking one line; an edge of 600 vertices drawing only
-  the rows in view, and its last row clicked after a scroll; the empty state's
-  links, and its line for a reconstruction that stores neither kind; and the
+  the rows in view, and its last row clicked after a scroll; a row's text
+  shortened to a narrow panel; an open *Rename* field closed by the focus of
+  another item of either kind; the empty state's links, the last of a long list
+  clicked after a scroll, and its line for a reconstruction that stores neither
+  kind; and the
   **Edit** box's state, hover text and greying. `annotation_view/tests/layout.rs`
   covers an edge with long names at every width, `dock/tests.rs` the vertex
   row's effect on the image and the camera and the edge's requests reaching

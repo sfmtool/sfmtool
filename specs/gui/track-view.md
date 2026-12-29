@@ -151,8 +151,8 @@ impl AppState {
     /// it: the selection the box and `set_editing` both read, so a deleted or
     /// out-of-range point counts as no point selected.
     pub(crate) fn selected_point_held_in(&self, id: ReconId) -> Option<usize>;
-    /// The item Track View edits, one for the viewer, and its node and origin
-    /// selected; no version, one `Selection` row ([`bench.md`](bench.md)
+    /// The item Track View or Annotation View edits, one for the viewer, and
+    /// its node and origin selected; no version, one `Selection` row ([`bench.md`](bench.md)
     /// § "The focused item").
     pub(crate) fn focus_bench_item(&mut self, id: ReconId, label: &str) -> Result<(), String>;
     /// Leave no item focused, every item staying on its bench, and select the

@@ -1027,8 +1027,8 @@ pub(crate) struct AppState {
     /// does a change of focused item. See [`crate::bench::BenchRows`].
     pub(crate) bench_rows: Option<crate::bench::BenchRows>,
 
-    /// What Track View edits while its *Edit* box is ticked: at most one item,
-    /// on one node's bench, for the whole viewer.
+    /// What Track View or Annotation View shows while its *Edit* box is
+    /// ticked: at most one item, on one node's bench, for the whole viewer.
     ///
     /// Beside the selection rather than in a version: focusing and unfocusing
     /// push none, and an undo does not restore it. Changed only through

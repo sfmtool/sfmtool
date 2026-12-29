@@ -683,7 +683,8 @@ pub(super) fn found_nearby_reply(
     Ok(super::ToolOutput::Json(reply))
 }
 
-/// `focus_bench_item`: the item Track View edits, and the item a bench tool
+/// `focus_bench_item`: the item Track View (a track) or Annotation View (a
+/// measurement or an annotation) shows for editing, and the item a bench tool
 /// acts on when it names none.
 ///
 /// Not a step: it pushes no version, so the reply is the item now focused and
@@ -700,8 +701,8 @@ pub(super) fn focus_bench_item(state: &mut AppState, label: &str, item: &str) ->
     }))
 }
 
-/// `unfocus_bench_item`: Track View's *Edit* box cleared. Every item stays on
-/// its bench and none is focused.
+/// `unfocus_bench_item`: Track View's or Annotation View's *Edit* box cleared.
+/// Every item stays on its bench and none is focused.
 ///
 /// Not a step, and it names no node: there is one focused item for the
 /// viewer. The reply names the item it unfocused, or null for both fields and

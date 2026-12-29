@@ -745,12 +745,7 @@ fn a_bench_annotation_rows_double_click_focuses_it_and_raises_annotation_view() 
     assert!(state.panel_is_in_front(Tab::SceneGraph));
 
     // Docked behind the Scene tree, it stays behind.
-    state.hide_panel(Tab::AnnotationView);
-    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
-    let leaf = state.dock.leaf_mut(at.node_path()).expect("a leaf");
-    leaf.append_tab(Tab::AnnotationView);
-    let at = state.dock.find_tab(&Tab::SceneGraph).expect("docked");
-    let _ = state.dock.set_active_tab(at);
+    crate::test_support::dock_behind_the_scene_tree(&mut state, Tab::AnnotationView);
     state.unfocus_bench_item();
     state.edit_bench_item_at(id, 0);
     assert_eq!(state.focused_item_label(id), Some("edge #1"));
@@ -771,7 +766,17 @@ fn the_edit_box_puts_focuses_and_unfocuses_an_edge() {
         state.set_measurement_or_annotation_editing(id, true),
         Err(crate::bench::measurement::nothing_to_edit())
     );
+    let other = state.append_node(crate::scene::SceneNode::from_path(
+        std::path::Path::new("other.sfmr"),
+        crate::annotations::fixture::editable_edged_reconstruction(),
+    ));
     state.select_annotation(AnnotationRef::edge(id, 1));
+    assert_eq!(
+        state.set_measurement_or_annotation_editing(other, true),
+        Err(crate::bench::measurement::nothing_to_edit())
+    );
+    assert_eq!(state.focused_item(), None);
+    assert_eq!(state.bench_annotation(id, "edge #1"), None);
     state
         .set_measurement_or_annotation_editing(id, true)
         .unwrap();
