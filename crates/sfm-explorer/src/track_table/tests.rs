@@ -1,15 +1,19 @@
 // Copyright The SfM Tool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The track table cache's keying, and *Find points* filling it.
+//! The track table cache's keying, *Find points* filling it, and the colour
+//! residuals filling the one column that is theirs.
 
 use sfmtool_core::analysis::track_table::{
     ColumnBounds, SortOrder, TrackTableColumn, TrackTableQueryOptions,
 };
 
 use crate::background::{Operation, TaskState};
-use crate::scene::{PointRef, ReconId};
+use crate::colour_residuals::tests::read_by_core;
+use crate::scene::{ImageRef, PointRef, ReconId};
+use crate::state::edits::colour_model_tests::{calibrated_demo, colour_state_of};
 use crate::state::AppState;
+use crate::track_table::RESIDUAL_COLUMN;
 
 /// A scene holding one node of 120 points, selected.
 fn one_node() -> (AppState, ReconId) {
@@ -232,4 +236,58 @@ fn a_cancelled_run_caches_nothing() {
     } else {
         assert!(state.track_table(id).is_some());
     }
+}
+
+/// The cached table's column of the residuals, by point, against the views
+/// core reads of the version at the cursor.
+#[track_caller]
+fn assert_residual_column(state: &AppState, id: ReconId) {
+    let mut expected = std::collections::BTreeMap::new();
+    for view in read_by_core(state, id) {
+        if let Ok(residual) = view.residual {
+            let largest = expected.entry(view.point).or_insert(0.0_f32);
+            *largest = largest.max(residual.level_stops.abs());
+        }
+    }
+    assert!(!expected.is_empty());
+    let table = state.track_table(id).expect("cached");
+    let values = table.values(RESIDUAL_COLUMN).expect("filled");
+    let held: std::collections::BTreeMap<u32, f32> = (table.point_indexes().iter().copied())
+        .zip(values.iter().copied())
+        .filter(|(_, value)| !value.is_nan())
+        .collect();
+    assert_eq!(held, expected);
+}
+
+/// The residuals fill their column whichever of the two lands first, by the
+/// version's own point indexes: with a hole where a point was deleted, and
+/// after a deletion of an image has renumbered the points.
+#[test]
+fn the_residuals_fill_their_column_by_the_points_of_their_version() {
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let length = [TrackTableColumn::TrackLength];
+    find(&mut state, id, &length, Default::default());
+    assert!(!state.track_table(id).unwrap().has(RESIDUAL_COLUMN));
+    let compute = |state: &mut AppState| {
+        state.start_colour_residuals(id).expect("calibrated");
+        state.finish_background_tasks();
+    };
+    compute(&mut state);
+    assert_residual_column(&state, id);
+
+    // A table of another version takes nothing from the residuals of this one.
+    state.delete_point(PointRef::new(id, 0)).unwrap();
+    find(&mut state, id, &length, Default::default());
+    assert!(!state.track_table(id).unwrap().has(RESIDUAL_COLUMN));
+    compute(&mut state);
+    assert_eq!(state.track_table(id).unwrap().point_indexes()[0], 1);
+    assert_residual_column(&state, id);
+
+    state.delete_image(ImageRef::new(id, 1)).unwrap();
+    compute(&mut state);
+    assert!(state.track_table(id).is_none(), "the residuals came first");
+    find(&mut state, id, &length, Default::default());
+    let table = state.track_table(id).unwrap();
+    assert_eq!(table.point_indexes()[0], 0, "renumbered");
+    assert_residual_column(&state, id);
 }

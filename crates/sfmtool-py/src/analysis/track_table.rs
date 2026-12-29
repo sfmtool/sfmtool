@@ -13,17 +13,19 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use sfmtool_core::analysis::track_table::{TrackTable, TrackTableColumn};
+use sfmtool_core::analysis::track_table::{ColumnCost, TrackTable, TrackTableColumn};
 use sfmtool_core::progress::Progress;
 use sfmtool_core::EditedReconstruction;
 
 use crate::reconstruction::edited::PyEditedReconstruction;
 use crate::PySfmrReconstruction;
 
-/// The wire names of every column, in catalogue order, for an error message.
-fn all_names() -> String {
+/// The wire names of the columns of `ALL` that `compute` fills and `keep`
+/// keeps, in catalogue order, for an error message.
+fn names(keep: impl Fn(TrackTableColumn) -> bool) -> String {
     TrackTableColumn::ALL
-        .iter()
+        .into_iter()
+        .filter(|&c| c.cost() != ColumnCost::Supplied && keep(c))
         .map(|c| c.wire_name())
         .collect::<Vec<_>>()
         .join(", ")
@@ -73,8 +75,10 @@ fn all_names() -> String {
 ///     each computed self-similarity column.
 ///
 /// Raises:
-///     ValueError: where a name is not a column, or names a column the
-///         reconstruction cannot supply (``normal_confidence`` without that
+///     ValueError: where a name is not a column, names
+///         ``max_colour_residual_level_stops``, the one column of the viewer's
+///         table that is read from the photographs and not computed here, or
+///         names a column the reconstruction cannot supply (``normal_confidence`` without that
 ///         column, ``min_zncc`` without observation confidences,
 ///         ``min_blur_matched_bitmap_zncc`` and
 ///         ``max_zncc_self_similarity_radius`` without observation
@@ -114,18 +118,21 @@ fn track_table<'py>(
                 let column = TrackTableColumn::from_wire_name(name).ok_or_else(|| {
                     PyValueError::new_err(format!(
                         "{name:?} is not a track table column; the columns are {}",
-                        all_names()
+                        names(|_| true)
                     ))
                 })?;
+                if column.cost() == ColumnCost::Supplied {
+                    return Err(PyValueError::new_err(format!(
+                        "track_table does not compute the column {name}, which is read from the \
+                         photographs; SfmrReconstruction.colour_residuals reads the residuals. The \
+                         columns are {}",
+                        names(|_| true)
+                    )));
+                }
                 if !column.is_available(edited) {
-                    let available: Vec<&str> = TrackTableColumn::ALL
-                        .iter()
-                        .filter(|c| c.is_available(edited))
-                        .map(|c| c.wire_name())
-                        .collect();
                     return Err(PyValueError::new_err(format!(
                         "this reconstruction cannot supply the column {name}; it has {}",
-                        available.join(", ")
+                        names(|c| c.is_available(edited))
                     )));
                 }
                 wanted.push(column);

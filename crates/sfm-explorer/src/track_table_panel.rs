@@ -6,6 +6,8 @@
 //! and filtered by a minimum and a maximum per column. The stored columns are
 //! computed first and the computed ones a visible column, a bound or the sort
 //! needs after them ([`job`]); a cell of a column not computed yet shows `…`.
+//! The column of the colour residuals is filled when a person has them
+//! computed in the Colour Model panel, and never by this panel.
 //!
 //! See `specs/gui/track-table.md`. The panel reads the track table cache
 //! ([`crate::track_table`]) that `find_points` reads, and its quiet table job
@@ -57,6 +59,7 @@ use crate::state::{AppState, PeekedRead, PhotographSource};
 use crate::table_sort::{
     paint_sort_triangle, sort_hover, sort_name, SortRule, TableSort, SORT_TRIANGLE_HALF_WIDTH,
 };
+use crate::track_table::RESIDUAL_COLUMN;
 use pictures::{
     hover_size, paint_picture, patch_image, Absent, CellPicture, Made, NotCut, PictureColumn,
     PictureKey, PictureTextures, DEFAULT_PICTURE_SIZE, PICTURE_PAD, PICTURE_SIZES,
@@ -144,8 +147,8 @@ pub(crate) const SCROLL_SETTLE_S: f64 = 0.15;
 impl SortRule for TrackTableColumn {
     /// The columns whose large values are the bad end: the defect counts,
     /// the errors, the condition number, the self-similarity radii and the
-    /// elongation, the viewing angle, and the view-direction term's size and
-    /// range.
+    /// elongation, the viewing angle, the view-direction term's size and
+    /// range, and the largest colour residual.
     fn worst_first_descending(self) -> bool {
         matches!(
             self,
@@ -160,6 +163,7 @@ impl SortRule for TrackTableColumn {
                 | TrackTableColumn::MaxViewingAngleDeg
                 | TrackTableColumn::ViewDirectionTermSizeStops
                 | TrackTableColumn::ViewDirectionTermRangeStops
+                | TrackTableColumn::MaxColourResidualLevelStops
         )
     }
 
@@ -208,6 +212,7 @@ fn column_title(column: TrackTableColumn) -> &'static str {
         TrackTableColumn::InverseDepthZ => "Inv. depth z",
         TrackTableColumn::ViewDirectionTermSizeStops => "Dir. term (stops)",
         TrackTableColumn::ViewDirectionTermRangeStops => "Dir. range (stops)",
+        TrackTableColumn::MaxColourResidualLevelStops => "Max. colour res. (stops)",
     }
 }
 
@@ -330,6 +335,14 @@ fn column_description(column: TrackTableColumn) -> &'static str {
              how much of the term the photographs show, where the size can lie along a \
              direction none was taken from. A point with no term has no value. Computed after \
              the stored columns."
+        }
+        TrackTableColumn::MaxColourResidualLevelStops => {
+            "The level of the point's largest colour residual, in stops and without its sign: \
+             how much brighter or darker than the colour model predicts the photograph shows \
+             the patch in the view that differs most. With few views a residual is smaller \
+             than the same error gives with many. A point none of whose views has a residual \
+             has no value. Compute Residuals in the Colour Model panel fills the column for \
+             the version on show, since it reads every calibrated photograph."
         }
     }
 }
@@ -616,6 +629,9 @@ struct RowInputs {
     document: VersionSerial,
     /// The columns the cached table held, in [`TrackTableColumn::ALL`] order.
     held: Vec<TrackTableColumn>,
+    /// Which filling of the colour residuals' column it held
+    /// ([`crate::track_table::TrackTableCache::residual_filling`]).
+    residual_filling: u64,
     bounds: Vec<ColumnBounds>,
     seen_in_image: Option<u32>,
     order_by: Option<(TrackTableColumn, SortOrder)>,
@@ -782,9 +798,13 @@ struct Unapplied {
     /// Columns holding a bound or the sort that the reconstruction cannot
     /// supply: kept, and applied again once one that can is selected.
     unsupplied: Vec<TrackTableColumn>,
-    /// Columns holding a bound that the cache does not hold yet.
+    /// Columns holding a bound that the cache does not hold yet and a job
+    /// computes. One the photographs fill is in neither list: nothing computes
+    /// it until a person asks, so the rest of the query does not wait for it,
+    /// and [`residuals_text`] says that it is not applied.
     pending_bounds: Vec<TrackTableColumn>,
-    /// The sort's column, when the cache does not hold it yet.
+    /// The sort's column, when the cache does not hold it yet and a job
+    /// computes it.
     pending_sort: Option<TrackTableColumn>,
 }
 
@@ -1019,6 +1039,7 @@ impl TrackTablePanel {
         &self,
         node: &SceneNode,
         table: &TrackTable,
+        residual_filling: u64,
         selected_image: Option<u32>,
     ) -> (RowInputs, Unapplied) {
         let edited = node.edited();
@@ -1032,7 +1053,9 @@ impl TrackTablePanel {
             if !offered(column, edited) {
                 unapplied.unsupplied.push(column);
             } else if !table.has(column) {
-                unapplied.pending_bounds.push(column);
+                if column.cost() != ColumnCost::Supplied {
+                    unapplied.pending_bounds.push(column);
+                }
             } else {
                 bounds.extend(text.parsed(column));
             }
@@ -1044,7 +1067,8 @@ impl TrackTablePanel {
                 }
                 false
             } else if !table.has(sort.column) {
-                unapplied.pending_sort = Some(sort.column);
+                unapplied.pending_sort =
+                    Some(sort.column).filter(|c| c.cost() != ColumnCost::Supplied);
                 false
             } else {
                 true
@@ -1065,6 +1089,7 @@ impl TrackTablePanel {
                 .into_iter()
                 .filter(|&c| table.has(c))
                 .collect(),
+            residual_filling,
             bounds,
             seen_in_image: if self.query.seen_in_selected_image {
                 selected_image
@@ -1196,7 +1221,12 @@ impl TrackTablePanel {
         // rest of the query is applied.
         let mut reordered = false;
         let unapplied = table.map(|table| {
-            let (inputs, unapplied) = self.row_inputs(node, table, selected_image);
+            let (inputs, unapplied) = self.row_inputs(
+                node,
+                table,
+                state.track_tables.residual_filling(id),
+                selected_image,
+            );
             let waiting = unapplied.is_pending()
                 && self.rows.error.is_none()
                 && self
@@ -1244,6 +1274,7 @@ impl TrackTablePanel {
         if let Some(unapplied) = &unapplied {
             show_unapplied(ui, node, unapplied);
         }
+        self.show_residuals_line(ui, state, id);
         ui.separator();
 
         let Some(table) = table else {
@@ -1351,6 +1382,28 @@ impl TrackTablePanel {
         self.show_headings(ui, heading_band, left, &layout);
         self.show_bounds(ui, bounds_band, left, &layout);
         asked
+    }
+
+    /// The line under the header that says the colour residuals' column is
+    /// empty and what fills it, while it is shown for the node `id` and the
+    /// residuals of the version at its cursor are not computed.
+    fn show_residuals_line(&self, ui: &mut egui::Ui, state: &AppState, id: ReconId) {
+        let node = state.node(id).expect("the selected node is loaded");
+        let filled = (state.track_table(id)).is_some_and(|table| table.has(RESIDUAL_COLUMN));
+        if filled
+            || state.colour_residuals(id).is_some()
+            || !self.query.is_shown(RESIDUAL_COLUMN, &[])
+            || !offered(RESIDUAL_COLUMN, node.edited())
+        {
+            return;
+        }
+        let text = residuals_text(
+            state.colour_residuals_run(id).is_some(),
+            self.query.bound(RESIDUAL_COLUMN).is_set(),
+            (self.query.sort).is_some_and(|sort| sort.column == RESIDUAL_COLUMN),
+        );
+        ui.label(egui::RichText::new(text).weak())
+            .on_hover_text(column_description(RESIDUAL_COLUMN));
     }
 
     /// The header line: the reconstruction, the count of matched rows against
@@ -1753,6 +1806,28 @@ fn waiting_text(unapplied: &Unapplied) -> String {
             .join(", "),
         if pending.len() == 1 { "is" } else { "are" }
     )
+}
+
+/// The line that says the colour residuals' column is empty: that a run is
+/// computing them or what does, and what of the query it leaves out until
+/// then.
+fn residuals_text(running: bool, bounded: bool, sorted: bool) -> String {
+    let title = column_title(RESIDUAL_COLUMN);
+    let state = if running {
+        format!("{title} is being computed.")
+    } else {
+        format!(
+            "{title} is not computed for this version; Compute Residuals in the Colour Model \
+             panel fills it."
+        )
+    };
+    let doing = match (bounded, sorted) {
+        (true, true) => "filtering or sorting",
+        (true, false) => "filtering",
+        (false, true) => "sorting",
+        (false, false) => return state,
+    };
+    format!("{state} Not {doing} by it until then.")
 }
 
 /// One column the table draws.
