@@ -693,8 +693,9 @@ pub(super) fn needs_extraction(recon: &SfmrReconstruction, progress: &Progress<'
 
 /// The images of `recon` that have no `.sift` file, at one stat for each image.
 pub(super) fn images_without_features(recon: &SfmrReconstruction) -> Vec<usize> {
-    (0..recon.image_set.images.len())
-        .filter(|&image| !recon.sift_path_for_image(image).is_file())
+    (recon.image_set.images.iter().enumerate())
+        .filter(|(_, image)| !recon.sift_path_for_image_name(&image.name).is_file())
+        .map(|(index, _)| index)
         .collect()
 }
 
@@ -754,18 +755,17 @@ fn warn_of_images_left_out(recon: &SfmrReconstruction, why: &str, progress: &Pro
 /// It opens no file. A file written again with the same length within one tick
 /// of the file system's clock is the change it does not see.
 fn sift_files_digest(recon: &SfmrReconstruction) -> u64 {
-    let of_image = |image: usize| {
-        let Some(seen) = stamp(&recon.sift_path_for_image(image)) else {
+    let of_image = |name: &str| {
+        let Some(seen) = stamp(&recon.sift_path_for_image_name(name)) else {
             return 0;
         };
         let mut hasher = DefaultHasher::new();
-        recon.image_set.images[image].name.hash(&mut hasher);
+        name.hash(&mut hasher);
         seen.hash(&mut hasher);
         hasher.finish()
     };
-    let files = (0..recon.image_set.images.len())
-        .into_par_iter()
-        .map(of_image)
+    let files = (recon.image_set.images.par_iter())
+        .map(|image| of_image(&image.name))
         .reduce(|| 0, u64::wrapping_add);
     let mut hasher = DefaultHasher::new();
     let contents = &recon.metadata.workspace.contents;

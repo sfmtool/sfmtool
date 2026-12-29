@@ -177,8 +177,8 @@ impl SfmrReconstruction {
             }
         }
         if !self.workspace_dir.as_os_str().is_empty() {
-            for index in 0..self.image_set.images.len() {
-                let path = self.sift_path_for_image(index);
+            for image in &self.image_set.images {
+                let path = self.sift_path_for_image_name(&image.name);
                 if !path.is_file() {
                     continue;
                 }
@@ -417,7 +417,7 @@ impl SfmrReconstruction {
         }
         // The hash the photograph must have, once known.
         let mut image_hash = self.image_file_hashes().map(|hashes| hashes[index]);
-        let sift = self.sift_path_for_image(index);
+        let sift = self.sift_path_for_image_name(&name);
         let sift_reason = match self.sift_readings(index, &sift, image_to_gray, &mut image_hash) {
             Ok(row) => return FirstPass::Done(Ok((row, ImageReadingSource::Sift))),
             Err(SiftReadingsError::Unreadable(e)) => e.to_string(),

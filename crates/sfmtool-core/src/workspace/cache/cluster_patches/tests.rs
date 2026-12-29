@@ -85,8 +85,8 @@ fn the_file_is_found_by_the_features_and_by_nothing_else_of_the_reconstruction()
     let mut fewer = recon.clone();
     fewer.image_set.images.remove(0);
     assert_eq!(found(&fewer), Err(SiftIndexAbsent::NotBuilt));
-    let sift = recon.sift_path_for_image(3);
-    std::fs::copy(recon.sift_path_for_image(0), &sift).unwrap();
+    let sift = recon.sift_path_for_image(3).unwrap();
+    std::fs::copy(recon.sift_path_for_image(0).unwrap(), &sift).unwrap();
     assert_eq!(found(&recon), Err(SiftIndexAbsent::NotBuilt));
     std::fs::remove_file(sift).unwrap();
     assert_eq!(found(&recon).as_ref(), Ok(&built));
@@ -105,7 +105,7 @@ fn the_file_is_found_by_the_features_and_by_nothing_else_of_the_reconstruction()
     assert_eq!(found(&recon), Ok(built));
 
     for image in 0..3 {
-        std::fs::remove_file(recon.sift_path_for_image(image)).unwrap();
+        std::fs::remove_file(recon.sift_path_for_image(image).unwrap()).unwrap();
     }
     assert_eq!(found(&recon), Err(SiftIndexAbsent::NoFeatures));
 }
@@ -242,7 +242,7 @@ fn cached_files(recon: &SfmrReconstruction) -> [Vec<Stamp>; 3] {
             .collect()
     };
     let sift = (0..recon.image_set.images.len())
-        .map(|image| stamp(&recon.sift_path_for_image(image)))
+        .map(|image| stamp(&recon.sift_path_for_image(image).unwrap()))
         .filter(Option::is_some);
     [
         sift.collect(),
@@ -314,7 +314,7 @@ fn a_request_builds_what_is_missing_and_nothing_else() {
 
     // With no features there is no key to look by, and features to extract.
     for image in 0..recon.image_set.images.len() {
-        std::fs::remove_file(recon.sift_path_for_image(image)).unwrap();
+        std::fs::remove_file(recon.sift_path_for_image(image).unwrap()).unwrap();
     }
     would(true);
 }

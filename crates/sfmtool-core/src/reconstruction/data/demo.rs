@@ -296,9 +296,9 @@ impl SfmrReconstruction {
     /// so this value is one built from them. An `embedded_patches` value records
     /// none and is left as it is.
     pub(crate) fn record_sift_content_hashes(&mut self) {
-        let hashes = (0..self.image_set.images.len())
+        let hashes = (self.image_set.images.iter())
             .map(|image| {
-                let path = self.sift_path_for_image(image);
+                let path = self.sift_path_for_image_name(&image.name);
                 let (_, _, stored) = sfmtool_sift_format::read_sift_metadata(&path).unwrap();
                 sfmtool_archive_io::parse_hash_bytes(&stored.content_xxh128).unwrap()
             })
@@ -318,7 +318,7 @@ impl SfmrReconstruction {
     pub(crate) fn reverse_sift_features(&self, image: usize) {
         use ndarray::{s, Array};
 
-        let path = self.sift_path_for_image(image);
+        let path = self.sift_path_for_image(image).unwrap();
         let none = crate::progress::Progress::none();
         let mut data = sfmtool_sift_format::read_sift(&path, &none).unwrap();
         fn standard<T: Clone, D: ndarray::Dimension>(

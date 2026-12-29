@@ -2112,14 +2112,16 @@ fn read_image_scales(recon: &SfmrReconstruction, image_index: usize) -> ImageSca
         return ImageScales::Unreadable;
     };
     let read_count = max_feature as usize + 1;
-    let Ok(path) = recon.checked_sift_path(image_index) else {
-        let path = recon.sift_path_for_image(image_index);
+    let Ok(path) = recon.sift_path_for_image(image_index) else {
+        return ImageScales::Unreadable;
+    };
+    if recon.checked_sift_path(image_index).is_err() {
         return if path.exists() {
             ImageScales::Unreadable
         } else {
             ImageScales::FileNotFound(path)
         };
-    };
+    }
     let Ok((_, shapes)) = sfmtool_sift_format::read_sift_keypoints(&path, read_count) else {
         return ImageScales::Unreadable;
     };

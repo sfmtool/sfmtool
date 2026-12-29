@@ -348,7 +348,7 @@ fn the_reads_leave_the_find_its_share_of_the_bar() {
     recon.workspace_dir = dir.path().to_path_buf();
     let images = recon.image_count();
     let paths: Vec<_> = (0..images)
-        .map(|image| recon.sift_path_for_image(image))
+        .map(|image| recon.sift_path_for_image(image).unwrap())
         .collect();
     for (image, path) in paths.iter().enumerate() {
         std::fs::create_dir_all(path.parent().expect("a feature directory")).unwrap();

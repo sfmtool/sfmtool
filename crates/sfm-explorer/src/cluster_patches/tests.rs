@@ -110,7 +110,7 @@ fn features_extracted_again_have_no_cluster_patches() {
     let built = patches_of(dir.path());
     let recon = state.node(id).expect("loaded").recon();
     crate::sift_index::tests::write_sift(
-        &recon.sift_path_for_image(2),
+        &recon.sift_path_for_image(2).unwrap(),
         &recon.image_set.images[2].name,
         &vec![vec![7u8; 128]; 2],
         &[[10.0, 20.0], [30.0, 40.0]],

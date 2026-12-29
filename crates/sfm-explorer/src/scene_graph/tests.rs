@@ -5123,7 +5123,7 @@ fn the_index_files_rows_say_none_when_the_features_changed() {
     {
         let recon = state.node(id).expect("loaded").recon();
         crate::sift_index::tests::write_sift(
-            &recon.sift_path_for_image(2),
+            &recon.sift_path_for_image(2).unwrap(),
             &recon.image_set.images[2].name,
             &vec![vec![5u8; 128]; 3],
             &[[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]],
@@ -5146,7 +5146,12 @@ fn the_index_files_rows_say_none_when_the_features_changed() {
 fn a_tooltip_that_opens_looks_for_the_index_files() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, id) = indexed(dir.path());
-    let sift = state.node(id).unwrap().recon().sift_path_for_image(4);
+    let sift = state
+        .node(id)
+        .unwrap()
+        .recon()
+        .sift_path_for_image(4)
+        .unwrap();
     let aside = sift.with_extension("aside");
     let (mut panel, ctx) = settled(&mut state);
     std::fs::rename(&sift, &aside).unwrap();

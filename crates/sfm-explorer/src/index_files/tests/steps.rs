@@ -170,7 +170,8 @@ fn a_step_that_builds_is_given_the_slow_queue_and_any_other_the_fast_one() {
         .node(id)
         .unwrap()
         .recon()
-        .sift_path_for_image(4);
+        .sift_path_for_image(4)
+        .unwrap();
     for step in STEPS {
         std::fs::remove_file(&sift).unwrap();
         let (queue, phases) = run(&mut unbuilt, step);
@@ -271,7 +272,7 @@ fn a_step_fails_over_a_file_that_does_not_read() {
     let patches = crate::cluster_patches::tests::patches_of(dir.path());
     let index = crate::sift_index::tests::index_of(dir.path());
     let recon = state.node(id).expect("loaded").recon();
-    let features = recon.sift_path_for_image(3);
+    let features = recon.sift_path_for_image(3).unwrap();
     let all = &STEPS[..];
     for (path, steps) in [(patches, &STEPS[1..]), (index, all), (features, all)] {
         let kept = std::fs::read(&path).unwrap();

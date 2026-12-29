@@ -351,7 +351,7 @@ fn image_facts(
             if phase.is_cancelled() {
                 return Ok(None);
             }
-            let path = recon.sift_path_for_image(image);
+            let path = recon.sift_path_for_image_name(&recon.image_set.images[image].name);
             let (_, metadata, hashes) =
                 sfmtool_sift_format::read_sift_metadata(&path).map_err(|e| {
                     BuildClusterPatchesError::SiftFile {

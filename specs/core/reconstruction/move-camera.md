@@ -95,7 +95,7 @@ use sfmtool_core::reconstruction::move_camera::{move_camera, pose_of};
 use sfmtool_core::{RotQuaternion, Se3Transform};
 
 // Where image 7 stands now, and half a metre to its left.
-let stored = pose_of(&recon, 7);
+let stored = pose_of(&recon.image_set.images[7]);
 let moved = Se3Transform::new(
     stored.rotation.clone(),
     stored.translation + nalgebra::Vector3::new(-0.5, 0.0, 0.0),
@@ -110,7 +110,7 @@ the same residual the report carries, for a pose the value does not hold yet:
 
 ```rust
 /// Where an image stands, in the form `move_camera` takes.
-pub fn pose_of(recon: &SfmrReconstruction, image: usize) -> Se3Transform;
+pub fn pose_of(image: &SfmrImage) -> Se3Transform;
 
 /// One observation as the residual measures it.
 pub struct ReprojectionSample {

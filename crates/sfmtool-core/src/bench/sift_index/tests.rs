@@ -138,7 +138,7 @@ const NAMES: [&str; 4] = [
 /// Write the `.sift` file of `recon`'s image `index`: `features` features whose
 /// descriptors are all `value`.
 fn write_sift(recon: &SfmrReconstruction, index: usize, features: usize, value: u8) {
-    let path = recon.sift_path_for_image(index);
+    let path = recon.sift_path_for_image(index).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let data = SiftData {
         feature_tool_metadata: FeatureToolMetadata {
@@ -216,7 +216,7 @@ fn the_key_is_the_hash_of_the_images_with_a_sift_file_and_names_the_index() {
     let dir = tempfile::tempdir().unwrap();
     let recon = workspace(dir.path());
     let hash = |index: usize| {
-        let path = recon.sift_path_for_image(index);
+        let path = recon.sift_path_for_image(index).unwrap();
         let (_, _, hashes) = sfmtool_sift_format::read_sift_metadata(&path).unwrap();
         hashes.content_xxh128
     };
@@ -264,7 +264,7 @@ fn the_key_changes_with_the_features_and_with_nothing_else() {
     write_sift(&recon, 3, 1, 1);
     let more = key(&recon);
     assert_ne!(more, first);
-    std::fs::remove_file(recon.sift_path_for_image(3)).unwrap();
+    std::fs::remove_file(recon.sift_path_for_image(3).unwrap()).unwrap();
     assert_eq!(key(&recon), first);
 
     // The same images under another feature directory.
@@ -276,9 +276,9 @@ fn the_key_changes_with_the_features_and_with_nothing_else() {
         None
     );
     for index in 0..NAMES.len() - 1 {
-        let to = elsewhere.sift_path_for_image(index);
+        let to = elsewhere.sift_path_for_image(index).unwrap();
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::copy(recon.sift_path_for_image(index), to).unwrap();
+        std::fs::copy(recon.sift_path_for_image(index).unwrap(), to).unwrap();
     }
     assert_ne!(key(&elsewhere), first);
 
@@ -416,7 +416,7 @@ fn a_reconstruction_with_no_features_has_no_index_and_builds_none() {
     let read = |recon: &SfmrReconstruction| build_sift_index(recon, &Progress::none()).err();
 
     // A `.sift` file that does not read stops both, by name.
-    let path = recon.sift_path_for_image(1);
+    let path = recon.sift_path_for_image(1).unwrap();
     std::fs::write(&path, b"not an archive").unwrap();
     let named = path.display().to_string();
     std::fs::create_dir(dir.path().join(SIFT_INDEX_DIR_NAME)).unwrap();
@@ -538,8 +538,8 @@ fn an_unreadable_file_is_named_and_it_is_the_first_of_them() {
     let dir = tempfile::tempdir().unwrap();
     let recon = workspace(dir.path());
     // `cover.jpg`, which is first by name, and `walk/frame_10.jpg`.
-    let first = recon.sift_path_for_image(2);
-    for path in [&first, &recon.sift_path_for_image(0)] {
+    let first = recon.sift_path_for_image(2).unwrap();
+    for path in [&first, &recon.sift_path_for_image(0).unwrap()] {
         std::fs::write(path, b"not a .sift file").unwrap();
     }
     for _ in 0..8 {
