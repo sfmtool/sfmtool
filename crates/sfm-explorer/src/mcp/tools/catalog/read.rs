@@ -432,7 +432,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           reference_zncc_self_similarity_radius, \
                           reference_zncc_self_similarity_elongation, max_ray_angle_deg, \
                           max_viewing_angle_deg, condition_number, inverse_depth_z, \
-                          view_direction_term_size_stops and view_direction_term_range_stops. \
+                          view_direction_term_size_stops, view_direction_term_range_stops and \
+                          max_colour_residual_level_stops. \
                           repeat_observations is the track's observations beyond one per \
                           image, and back_facing_observations the observations that see the \
                           point's patch at a viewing angle of 90 degrees or more; anything but \
@@ -455,7 +456,12 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           compare the number whatever the flag says. \
                           The two view_direction_term_ columns are what get_point's \
                           view_direction_term gives as size_stops and range_stops, null for a \
-                          point with no term. A bound keeps the points whose \
+                          point with no term. max_colour_residual_level_stops is the largest \
+                          magnitude of level_stops among the colour residuals \
+                          get_colour_residuals gives the point's views, null for a point none \
+                          of whose views has one; a call that names it is refused until \
+                          get_colour_residuals has computed them for the version at the \
+                          cursor. A bound keeps the points whose \
                           value is at least min and at most max, both inclusive; a point with \
                           no value in a column fails any bound on it and sorts last whichever \
                           way the sort runs. A value is null where the point has none: x, y, z, \

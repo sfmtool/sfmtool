@@ -15,6 +15,10 @@
 //! that landed last and no other. An edit does not drop it, so an undo back to
 //! the version it is of finds it again, and a close does.
 //!
+//! The answer also holds the largest magnitude of the level of each point's
+//! views, taken once on the worker, which fills the Track Table's *Max. colour
+//! res.* column ([`crate::track_table`]).
+//!
 //! *Compute colour residuals* ([`Operation::COMPUTE_COLOUR_RESIDUALS`]) is an
 //! asked-for slow-queue task that locks nothing, since it pushes no version. A
 //! run that lands after its node has moved on is kept under the version it
@@ -63,6 +67,9 @@ pub(crate) struct ColourResiduals {
     /// How many of them have none, by reason, the reasons that hold of none
     /// left out.
     without: Vec<(NoColourResidualReason, usize)>,
+    /// Each point with a view that has a residual, increasing, with the
+    /// largest magnitude of the level of those views, in stops.
+    max_level_stops: Vec<(u32, f32)>,
     /// The histogram of the levels, in stops, `None` where no view has a
     /// residual.
     pub(crate) level: Option<Histogram>,
@@ -97,8 +104,16 @@ impl ColourResiduals {
             })
             .filter(|&(_, count)| count > 0)
             .collect();
+        let max_level_stops = (views.chunk_by(|a, b| a.point == b.point))
+            .filter_map(|views| {
+                let levels = views.iter().filter_map(|view| view.residual.as_ref().ok());
+                let largest = levels.map(|r| r.level_stops.abs()).reduce(f32::max)?;
+                Some((views[0].point, largest))
+            })
+            .collect();
         Self {
             without,
+            max_level_stops,
             level: histogram(|residual| residual.level_stops, true),
             chroma: histogram(|residual| residual.chroma_stops, false),
             views,
@@ -121,6 +136,19 @@ impl ColourResiduals {
     pub(crate) fn view_of(&self, point: usize, image: usize) -> Option<usize> {
         self.of_point(point)
             .find(|&k| self.views[k].image as usize == image)
+    }
+
+    /// For each of `points`, which increase, the largest magnitude of the
+    /// level residual of its views in stops, and NaN where none has one.
+    pub(crate) fn max_level_stops_of(&self, points: &[u32]) -> Vec<f32> {
+        let mut held = self.max_level_stops.iter().peekable();
+        (points.iter())
+            .map(|&point| {
+                while held.next_if(|&&(of, _)| of < point).is_some() {}
+                held.next_if(|&&(of, _)| of == point)
+                    .map_or(f32::NAN, |&(_, largest)| largest)
+            })
+            .collect()
     }
 
     /// How many views have a residual.
@@ -266,7 +294,6 @@ fn read_views(
 impl AppState {
     /// The colour residuals held for `node` at its cursor, or `None` where
     /// there are none for that version.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub(crate) fn colour_residuals(&self, node: ReconId) -> Option<&ColourResiduals> {
         let document = self.node(node)?.history.current_version().document_serial;
         let (of, residuals) = self.colour_residuals.latest(node)?;
@@ -289,7 +316,7 @@ impl AppState {
 
     /// The task of the run under way for `node` at its cursor, running or
     /// waiting, and not one that has been asked to stop.
-    fn colour_residuals_run(&self, node: ReconId) -> Option<u64> {
+    pub(crate) fn colour_residuals_run(&self, node: ReconId) -> Option<u64> {
         let document = self.node(node)?.history.current_version().document_serial;
         let runs = self.colour_residuals.runs.iter();
         runs.filter(|run| run.node == node && run.document == document)
@@ -360,8 +387,8 @@ impl AppState {
     }
 
     /// Land a *Compute colour residuals* run on the node at `index`: keep its
-    /// answer, and give the row's sentence, which names the version where the
-    /// cursor has left it.
+    /// answer, fill the track table's column with it, and give the row's
+    /// sentence, which names the version where the cursor has left it.
     pub(crate) fn land_colour_residuals(
         &mut self,
         index: usize,
@@ -381,7 +408,9 @@ impl AppState {
         if node.history.current_version().document_serial != document {
             text += &format!(", for {document}");
         }
-        self.colour_residuals.insert(node.id, document, residuals);
+        let id = node.id;
+        self.colour_residuals.insert(id, document, residuals);
+        self.supply_colour_residuals(id);
         text
     }
 }

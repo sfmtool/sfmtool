@@ -37,14 +37,14 @@ inverse-depth z), how well its worst observation fits (the largest
 reprojection error) and how good its patch is (the reference view's
 self-similarity radius and elongation, the largest viewing angle and the count
 of back-facing observations) and how far its brightness changes between its
-views by its view-direction term, and two picture columns: **Crop**, the
-point's reference photograph cut around its patch (§ "The Crop column"), and
-**Patch**, its patch bitmap (§ "The Patch column"). A box under the header
-applies the table's filter to the 3D Viewer, dimming or hiding the points it
-does not list
-(§ "Filtering the 3D view"). `get_track_table_query` and
-`set_track_table_query` read and write the panel's query over the wire
-(§ "The query is panel state").
+views by its view-direction term, one column read from the photographs, a
+point's largest colour residual (§ "The colour residual column"), and two
+picture columns: **Crop**, the point's reference photograph cut around its patch
+(§ "The Crop column"), and **Patch**, its patch bitmap (§ "The Patch column"). A
+box under the header applies the table's filter to the 3D Viewer, dimming or
+hiding the points it does not list (§ "Filtering the 3D view").
+`get_track_table_query` and `set_track_table_query` read and write the panel's
+query over the wire (§ "The query is panel state").
 
 ## Placement
 
@@ -136,6 +136,7 @@ are still loading.
   | Inv. depth z | `inverse_depth_z` | as Cond.; `∞` where the depth uncertainty is 0; `-` for a point at infinity |
   | Dir. term (stops) | `view_direction_term_size_stops` | three significant digits, at most three decimals; `0` for a term fitted at zero; `-` for a point with no term |
   | Dir. range (stops) | `view_direction_term_range_stops` | as Dir. term; `-` also for a point with no view of a calibrated image |
+  | Max. colour res. (stops) | `max_colour_residual_level_stops` | as Dir. term, without a sign; `-` for a point none of whose views has a residual; `…` until the residuals are computed (§ "The colour residual column") |
 
   Back-facing obs., Max. error, the two Ref. columns, Ray angle, Viewing
   angle, Cond., Inv. depth z and Dir. range are the computed columns
@@ -174,6 +175,11 @@ are still loading.
   - *Dir. range (stops)*: the largest less the smallest brightness the term
     gives the point's views of calibrated images, which says how much of the
     term the photographs show.
+  - *Max. colour res. (stops)*: how much brighter or darker than the colour
+    model predicts the photograph shows the patch in the view that differs
+    most, that with few views a residual is smaller than the same error gives
+    with many, and that *Compute Residuals* in the Colour Model panel fills the
+    column.
 
   **A lower bound** in the three self-similarity columns, a row the core
   table flags with `TrackTable::is_at_least`
@@ -193,7 +199,8 @@ are still loading.
   A point with no value in a column (a NaN in the table: a point at infinity's
   `x`) shows `-`. A column the cache does not hold yet shows `…` in every
   row, as a computed column does while the table job computes it
-  (§ "Computing the columns"). The number
+  (§ "Computing the columns") and the colour residuals' does until a person has
+  them computed. The number
   cells are right-aligned. There is no column that flags a point at infinity:
   its Distance is `∞`, so a sort by Distance gathers the points at infinity at
   one end and a minimum of `inf` keeps only them.
@@ -243,8 +250,9 @@ are still loading.
   `max_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_radius`,
   `reference_zncc_self_similarity_elongation`,
-  `max_viewing_angle_deg`, `view_direction_term_size_stops` and
-  `view_direction_term_range_stops` descending, `track_length`,
+  `max_viewing_angle_deg`, `view_direction_term_size_stops`,
+  `view_direction_term_range_stops` and
+  `max_colour_residual_level_stops` descending, `track_length`,
   `max_ray_angle_deg`, `inverse_depth_z`, `min_zncc`,
   `min_blur_matched_bitmap_zncc` and `normal_confidence` ascending. The inverse-depth z is the depth over its
   uncertainty, and a small one is a point that cannot be told from one at
@@ -309,7 +317,47 @@ are still loading.
   listed yet, as on a first open when the stored columns land, the rows are
   listed by the rest of the query, so the table is usable while the column is
   computed. After an edit the old rows stay on show instead (§ "After an
-  edit"). The line's hover text says the same.
+  edit"). The line's hover text says the same. The colour residuals' column is
+  not waited for (§ "The colour residual column").
+
+## The colour residual column
+
+*Max. colour res. (stops)*, `max_colour_residual_level_stops`, is for each
+point the largest magnitude of the **level** of its views'
+[colour residuals](../core/reconstruction/colour-residual.md), over the views
+that have one: how far, in stops, the view that differs most is from what the
+colour model predicts for it. A sort by it lists the points to look at first
+where a highlight, a passing person or a wrong observation has changed one
+photograph. The Columns menu offers it for a reconstruction whose residuals can
+be read, one with a calibrated image and inline keypoints, and it is hidden
+until it is chosen there.
+
+- **It is read from the colour residual cache**, which *Compute Residuals* in
+  the Colour Model panel or a `get_colour_residuals` call fills
+  ([colour-model-panel.md](colour-model-panel.md#computing-them)). Showing,
+  bounding or sorting by the column computes nothing, since the residuals read
+  every calibrated photograph. The largest magnitudes are taken once, on the
+  worker that reads the residuals, and kept with them. They are written into the
+  cached track table (`TrackTable::supply`) when the table and the residuals are
+  of one version: when the residuals land, and when a table lands
+  (`AppState::merge_track_table`). So a frame reads the column as it reads any
+  other, and `find_points` reads the same values.
+- **Until then its cells read `…`**, and while it is shown a line under the
+  header says so: *Max. colour res. (stops) is not computed for this version;
+  Compute Residuals in the Colour Model panel fills it.*, or *Max. colour res.
+  (stops) is being computed.* while a run for the version is under way.
+- **The rest of the query does not wait for it.** No job is on its way to fill
+  the column, so a bound or the sort on it applies nothing and the other bounds
+  apply at once. The line then goes on with *Not filtering by it until then.*,
+  *Not sorting …* or *Not filtering or sorting …*. The whole query applies in
+  the frame the residuals land.
+- **An edit empties it**, since the residuals are of the version before. The old
+  rows stay on show until the new version's table lands (§ "After an edit"), and
+  the cells of the new rows read `…`. An undo to the version the residuals are of
+  fills the column again once its table is computed. A bench step moves no
+  document serial and keeps it.
+- **Residuals computed again for one version replace it**, since a photograph
+  can have changed on disk, and the rows are filtered and sorted anew.
 
 ## The Patch column
 
@@ -889,10 +937,11 @@ sideways.
 The panel reads the **track table cache** that `find_points` reads: one core
 `TrackTable` per node, for the version at its cursor, keyed by
 `(ReconId, document_serial)` (`AppState::track_tables`;
-[mcp-server.md](mcp-server.md) § "`find_points`"). The columns are computed by
-the **table job**, a quiet, read-only task on the fast queue, *Track Table
-columns* (`Operation::TRACK_TABLE_COLUMNS`;
-[background-tasks.md](background-tasks.md) § "Quiet tasks").
+[mcp-server.md](mcp-server.md) § "`find_points`"). Every column but the colour
+residuals' (§ "The colour residual column") is computed by the **table job**, a
+quiet, read-only task on the fast queue, *Track Table columns*
+(`Operation::TRACK_TABLE_COLUMNS`; [background-tasks.md](background-tasks.md)
+§ "Quiet tasks").
 
 - **It starts when the panel is drawn.** Each frame the panel draws, it names
   the node it shows and the computed columns its query needs
@@ -969,8 +1018,8 @@ The rows that pass the query, in its order, are the **row list**: a `Vec<u32>`
 of point indexes the panel keeps between frames. It is computed with
 `query_points` over the cached table only when what it was computed from
 changes: the node, its document serial, the set of columns the cache holds,
-the parsed bounds it applies, the image the selected-image box keeps and the
-sort. Each frame compares those inputs with the last ones, which costs nothing
+which filling of the colour residuals' column it holds, the parsed bounds it
+applies, the image the selected-image box keeps and the sort. Each frame compares those inputs with the last ones, which costs nothing
 beside a query over a million rows, so a frame with an unchanged query does not
 compute the rows again. A hover, a selection, a scroll or a repaint does not
 move the inputs; selecting an image moves them only while the selected-image
@@ -1150,6 +1199,19 @@ The MCP tests hold that a `find_points` call ordered by `max_ray_angle_deg`
 answers in the frame from the column the panel's job computed, and that a
 bound and a sort on `max_error_px` return core's values in its order.
 
+[track_table_panel/tests/colour_residual.rs](../../crates/sfm-explorer/src/track_table_panel/tests/colour_residual.rs)
+runs the colour residual column over the calibrated demo scene, with residuals
+given for four points: it is hidden by default, offered only where a residual
+can be read, and its first click sorts the largest first; its cells read `…`
+under the line that says what fills it, then the magnitudes, a negative level's
+among them, with `-` for a point that has none, then `…` after an edit and the
+values after its undo; no job is queued for it; it sorts both ways and bounds;
+the rest of the query applies while it is empty; residuals landing again for the
+version order the rows anew; and the line names a run under way. That the
+values are those of core's residuals by each version's own point indexes, also
+after a deletion has renumbered the points, is in
+[track_table/tests.rs](../../crates/sfm-explorer/src/track_table/tests.rs).
+
 [track_table_panel/tests/pictures.rs](../../crates/sfm-explorer/src/track_table_panel/tests/pictures.rs)
 runs the Patch column over the same reconstruction given an 8 × 8 bitmap per
 point, one of them all zero:
@@ -1299,10 +1361,6 @@ the panel among the twelve.
 - The picture columns are not returned on the wire: `find_points` refuses
   `crop` and `patch` ([mcp-server.md](mcp-server.md) § "`find_points`"), and
   an agent sees them with `screenshot {"panel_name": "track_table"}`.
-- A column of the colour residuals. Every value column is computed from the
-  reconstruction alone, and a residual needs the photographs; a column read from
-  the Colour Model panel's cache of them is proposed in
-  [drafts/colour-model-view.md](../drafts/colour-model-view.md#track-table).
 - Multi-column sort. One column orders the rows; ties keep ascending point
   index.
 - The query is not saved, in the layout file or anywhere else.

@@ -44,8 +44,8 @@ so showing them opens no file. Their figures are computed once for a version and
 kept until the panel shows another (`(ReconId, document_serial)`). How far each
 view is from what the model predicts is not stored: the
 [*Residuals*](#residuals) section shows it once a person has asked for it to be
-computed. A Track Table column of it is proposed in
-[drafts/colour-model-view.md](../drafts/colour-model-view.md).
+computed, and the Track Table then has each point's largest in a column
+([track-table.md](track-table.md#the-colour-residual-column)).
 
 ## The Scene tree's row
 
@@ -297,14 +297,16 @@ under `(ReconId, document_serial)`, and is not written to the file. What bounds
 its memory is that a node has one answer, that of the run that landed last, as
 it has one track table: about 80 bytes a view, 48 for the view and 16 in each of
 two histograms, which is 1.9 MB for the 23,432 views of `dino_dog_toy` and
-160 MB for 2 million. An edit does not drop it, and closing the node does.
+160 MB for 2 million. The largest level of each point, which the Track Table's
+column shows, takes 8 bytes a point more. An edit does not drop it, and closing
+the node does.
 
 What the section shows under its heading:
 
 | State | Shown |
 |---|---|
 | Nothing computed for the reconstruction | `Not computed` |
-| A run for this version under way | `Computing · 34% · image 12/85`, or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
+| A run for this version under way | `Computing · 6% · images 10/85` while it reads the photographs, then `Computing · 64% · points 336/1243`; or the phase it is in while it has reported no share, or `Waiting to compute` behind another task, with a **Cancel** button; the section's button is greyed |
 | Computed for this version | the counts, the histograms and the ticks |
 | Computed for another version | `Computed for v4; the reconstruction is at v5` |
 | Residuals cannot be computed: the reconstruction stores no keypoints | the reason, with the button greyed |
@@ -372,9 +374,9 @@ By the [interaction rules](interaction-rules.md):
   select, and clears the hovered image.
 - **Click a bin of the residuals**: G1 for a view of a point, through
   `AppState::click_view`. It selects the point and the image of the bin's first
-  view by value, so Track View shows that view's row, and further clicks step
-  through the bin. A Ctrl-click on a view already selected clears the point and
-  keeps the image.
+  view by value, and further clicks step through the bin. Track View then shows
+  the point's track, and does not scroll to the row of that view. A Ctrl-click
+  on a view already selected clears the point and keeps the image.
 - **Hover such a bin**: G6. It sets the hovered point to that of the view a
   click would select, and clears the hovered image.
 - **Click a tick**: G1 for an image, that of the view, through

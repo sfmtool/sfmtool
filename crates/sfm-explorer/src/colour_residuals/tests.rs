@@ -55,6 +55,20 @@ pub(crate) fn seven_views() -> ColourResiduals {
     ])
 }
 
+/// Land `residuals` on the node `id` as those of the version at its cursor.
+pub(crate) fn land(state: &mut AppState, id: ReconId, residuals: ColourResiduals) {
+    let index = (state.scene.iter().position(|node| node.id == id)).expect("a node");
+    let document = (state.scene[index].history.current_version()).document_serial;
+    let residuals = Box::new(residuals);
+    state.land_colour_residuals(
+        index,
+        ColourResidualsRun {
+            document,
+            residuals,
+        },
+    );
+}
+
 // -- The answer --------------------------------------------------------------
 
 /// The histograms are of the level and of the chroma in stops, over every view
@@ -119,6 +133,30 @@ fn a_point_s_views_are_found_by_the_point_and_the_image() {
     assert_eq!(residuals.view_of(2, 2), None);
 }
 
+/// Each point's largest level is by magnitude, so a negative one can be it;
+/// a point none of whose views has a residual has no value, nor has one with
+/// no view, before, between or past the points that have.
+#[test]
+fn a_point_s_largest_level_is_by_magnitude() {
+    let residuals = residuals_of(&[
+        (6, 0, Some([0.1, 0.9])),
+        (2, 0, Some([0.2, 0.0])),
+        (2, 1, Some([-0.5, 0.0])),
+        (2, 2, None),
+        (3, 0, None),
+        (4, 0, Some([0.25, 0.0])),
+        (4, 1, Some([-0.125, 0.0])),
+    ]);
+    let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let nan = f32::NAN;
+    assert_eq!(
+        bits(&residuals.max_level_stops_of(&[0, 2, 3, 4, 5, 6, 9])),
+        bits(&[nan, 0.5, nan, 0.25, nan, 0.1, nan])
+    );
+    assert_eq!(residuals.max_level_stops_of(&[4]), [0.25]);
+    assert!(residuals.max_level_stops_of(&[]).is_empty());
+}
+
 // -- The operation -----------------------------------------------------------
 
 /// Compute the residuals of `id` to the end of the run; the newest row's text.
@@ -131,7 +169,7 @@ fn compute(state: &mut AppState, id: ReconId) -> String {
 }
 
 /// The views and what core reads of them, by the version's point indexes.
-fn read_by_core(state: &AppState, id: ReconId) -> Vec<ViewResidual> {
+pub(crate) fn read_by_core(state: &AppState, id: ReconId) -> Vec<ViewResidual> {
     let node = state.node(id).unwrap();
     let pool = RegionPool::for_kernel_call();
     let (value, map) = node.edited().materialize();

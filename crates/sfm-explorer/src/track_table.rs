@@ -23,6 +23,12 @@
 //! (`crate::track_table_panel::job`) fills it with the stored columns and the
 //! computed ones the panel needs the same way, so the panel and `find_points`
 //! share every column either computed.
+//!
+//! One column, `max_colour_residual_level_stops`, is of the photographs, so
+//! neither job computes it. It is filled from the colour residual cache
+//! ([`crate::colour_residuals`]) when a table and the residuals of one version
+//! meet: when a table lands ([`AppState::merge_track_table`]) and when the
+//! residuals do.
 
 use sfmtool_core::analysis::track_table::{
     query_points, TrackTable, TrackTableColumn, TrackTableMergeError, TrackTableQueryError,
@@ -32,6 +38,7 @@ use sfmtool_core::analysis::track_table::{
 use sfmtool_core::progress::Progress;
 
 use crate::background::{Finished, Job, Operation};
+use crate::colour_residuals::ColourResiduals;
 use crate::document::VersionSerial;
 use crate::scene::ReconId;
 use crate::state::AppState;
@@ -44,13 +51,23 @@ struct CachedTable {
     node: ReconId,
     document: VersionSerial,
     table: TrackTable,
+    /// Which filling of its [`RESIDUAL_COLUMN`] the table holds, by
+    /// [`TrackTableCache::fillings`], and 0 before the first.
+    filling: u64,
 }
+
+/// The column the colour residual cache fills.
+pub(crate) const RESIDUAL_COLUMN: TrackTableColumn = TrackTableColumn::MaxColourResidualLevelStops;
 
 /// The track table cache: at most one [`TrackTable`] per node, for one
 /// document serial.
 #[derive(Default)]
 pub(crate) struct TrackTableCache {
     entries: Vec<CachedTable>,
+    /// How many times a table's [`RESIDUAL_COLUMN`] has been filled. The
+    /// residuals of one version can be computed again, from photographs that
+    /// have changed, and the count tells the second column from the first.
+    fillings: u64,
 }
 
 impl TrackTableCache {
@@ -77,6 +94,38 @@ impl TrackTableCache {
             .map(|entry| (entry.document, &entry.table))
     }
 
+    /// Which filling of its [`RESIDUAL_COLUMN`] the table held for `node` has,
+    /// a number that no other filling shares, and 0 for none.
+    pub(crate) fn residual_filling(&self, node: ReconId) -> u64 {
+        let entry = self.entries.iter().find(|entry| entry.node == node);
+        entry.map_or(0, |entry| entry.filling)
+    }
+
+    /// Fill the [`RESIDUAL_COLUMN`] of the table held for `node` with what
+    /// `residuals` gives its points, where that table is of `document`.
+    fn fill_residuals(
+        &mut self,
+        node: ReconId,
+        document: VersionSerial,
+        residuals: &ColourResiduals,
+    ) {
+        let mut entries = self.entries.iter_mut();
+        let entry = entries.find(|entry| entry.node == node && entry.document == document);
+        let Some(entry) = entry else {
+            return;
+        };
+        let values = residuals.max_level_stops_of(entry.table.point_indexes());
+        match entry.table.supply(RESIDUAL_COLUMN, values) {
+            Ok(()) => {
+                self.fillings += 1;
+                entry.filling = self.fillings;
+            }
+            // One value per row of a supplied column, so this is a bug, not a
+            // state a person can reach.
+            Err(error) => log::warn!("Track Table: {error}"),
+        }
+    }
+
     /// Merge `table`, computed for `node` at `document`, into the cache.
     ///
     /// Into the entry for that serial when there is one, with
@@ -89,7 +138,7 @@ impl TrackTableCache {
     ///
     /// [`TrackTableMergeError`] when `table`'s rows are not those of the entry
     /// already held for that serial, which leaves the entry as it was.
-    pub(crate) fn merge(
+    fn merge(
         &mut self,
         node: ReconId,
         document: VersionSerial,
@@ -100,6 +149,7 @@ impl TrackTableCache {
             Some(entry) => {
                 entry.document = document;
                 entry.table = table;
+                entry.filling = 0;
                 Ok(())
             }
             None => {
@@ -107,6 +157,7 @@ impl TrackTableCache {
                     node,
                     document,
                     table,
+                    filling: 0,
                 });
                 Ok(())
             }
@@ -180,6 +231,35 @@ fn found_sentence(matched: usize, live: usize, label: &str) -> String {
 }
 
 impl AppState {
+    /// Merge `table`, computed for `node` at `document`, into the cache
+    /// ([`TrackTableCache::merge`]), and fill its [`RESIDUAL_COLUMN`] where the
+    /// colour residual cache holds that version's.
+    ///
+    /// # Errors
+    ///
+    /// [`TrackTableMergeError`] as [`TrackTableCache::merge`] says.
+    pub(crate) fn merge_track_table(
+        &mut self,
+        node: ReconId,
+        document: VersionSerial,
+        table: TrackTable,
+    ) -> Result<(), TrackTableMergeError> {
+        self.track_tables.merge(node, document, table)?;
+        let held = self.track_tables.get(node, document);
+        if held.is_some_and(|table| !table.has(RESIDUAL_COLUMN)) {
+            self.supply_colour_residuals(node);
+        }
+        Ok(())
+    }
+
+    /// Fill the [`RESIDUAL_COLUMN`] of the table cached for `node` from the
+    /// colour residuals cached for it, where the two are of one version.
+    pub(crate) fn supply_colour_residuals(&mut self, node: ReconId) {
+        if let Some((document, residuals)) = self.colour_residuals.latest(node) {
+            (self.track_tables).fill_residuals(node, document, residuals);
+        }
+    }
+
     /// The track table cached for `node` at its cursor, or `None` when there
     /// is none for that version.
     pub(crate) fn track_table(&self, node: ReconId) -> Option<&TrackTable> {
@@ -257,7 +337,7 @@ impl AppState {
                 None,
             );
         }
-        if let Err(error) = self.track_tables.merge(id, document, table) {
+        if let Err(error) = self.merge_track_table(id, document, table) {
             return (Err(format!("Find points of {label}: {error}")), None);
         }
         let table = self.track_tables.get(id, document).expect("just merged");

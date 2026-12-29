@@ -21,6 +21,7 @@ use crate::state::AppState;
 use crate::table_sort::TableSort;
 use crate::test_support::{painted_text_rects, painted_texts, run_frame_headless, viewer_context};
 
+mod colour_residual;
 mod computed;
 mod crop;
 mod filter_3d;

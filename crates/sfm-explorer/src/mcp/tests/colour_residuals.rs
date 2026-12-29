@@ -3,11 +3,12 @@
 
 //! `get_colour_residuals`: a page of the views' colour residuals with the
 //! panel's histograms, answered in the frame from the cache and on landing
-//! where it has none.
+//! where it has none; and `find_points`' column of them.
 
 use super::super::edit::background_reply;
 use super::super::find_points::shortest;
 use super::super::{BackgroundReply, Deferred};
+use super::find_points::answered;
 use super::*;
 use crate::scene::PointRef;
 use crate::state::edits::colour_model_tests::{
@@ -218,4 +219,99 @@ fn a_call_whose_version_moved_or_whose_run_was_cancelled_is_refused() {
     );
     state.undo(id).unwrap();
     cached(&mut state, json!({}));
+}
+
+/// A `find_points` call that names the residuals' column, to bound, to sort by
+/// or to return, is refused until `get_colour_residuals` has computed them for
+/// the version at the cursor, and queues nothing; any other call is answered.
+/// Then the column is answered from them, with the track table cached or not.
+#[test]
+fn find_points_reads_the_residuals_column_once_they_are_computed() {
+    const COLUMN: &str = "max_colour_residual_level_stops";
+    let (mut state, id) = colour_state_of(calibrated_demo().clone());
+    let mut viewer = Viewer3D::new();
+    let refused = |state: &mut AppState| {
+        for arguments in [
+            json!({ "bounds": [{ "column": COLUMN, "min": 0 }] }),
+            json!({ "order_by": { "column": COLUMN } }),
+            json!({ "columns": ["track_length", COLUMN] }),
+        ] {
+            let command = tools::parse("find_points", arguments.as_object()).unwrap();
+            match agent(state, &mut Viewer3D::new(), command) {
+                Outcome::Done(Err(error)) => assert_eq!(
+                    error.0,
+                    "find_points reads the column max_colour_residual_level_stops from the \
+                     colour residuals of demo, which are not computed for the version at the \
+                     cursor: call get_colour_residuals, which computes them, then call \
+                     find_points again."
+                ),
+                _ => panic!("expected a refusal: {arguments}"),
+            }
+        }
+        assert_eq!(state.running_tasks().count(), 0);
+    };
+    refused(&mut state);
+
+    // Computed with no table cached: Find points makes one for the column.
+    deferred(ask(&mut state, json!({})));
+    state.finish_background_tasks();
+    assert!(state.track_table(id).is_none());
+    let query = json!({
+        "bounds": [{ "column": COLUMN, "min": 0 }],
+        "order_by": { "column": COLUMN, "descending": true },
+        "columns": [COLUMN],
+        "limit": 500,
+    });
+    let reply = answered(&mut state, &mut viewer, query.clone());
+    let mut expected = std::collections::BTreeMap::new();
+    for view in state.colour_residuals(id).unwrap().views() {
+        if let Ok(residual) = view.residual {
+            let largest = expected.entry(view.point).or_insert(0.0_f32);
+            *largest = largest.max(residual.level_stops.abs());
+        }
+    }
+    let mut expected: Vec<(u32, f32)> = expected.into_iter().collect();
+    expected.sort_by(|a, b| b.1.total_cmp(&a.1));
+    assert_eq!(reply["matched"], expected.len(), "{reply}");
+    let rows: Vec<(Value, Value)> = (reply["points"].as_array().unwrap().iter())
+        .map(|row| (row["index"].clone(), row[COLUMN].clone()))
+        .collect();
+    let expected: Vec<(Value, Value)> = (expected.iter().take(500))
+        .map(|&(point, largest)| (json!(point), json!(shortest(largest))))
+        .collect();
+    assert_eq!(rows, expected);
+
+    // An edit moves the version, whose residuals are not computed; a call that
+    // does not name the column is not refused.
+    state.delete_point(PointRef::new(id, 1)).unwrap();
+    refused(&mut state);
+    let length = json!({ "columns": ["track_length"] });
+    let reply = answered(&mut state, &mut viewer, length);
+    assert_eq!(reply["matched"], calibrated_demo().point_count() - 1);
+    refused(&mut state);
+
+    // Computed with a table cached, the call answers in the frame.
+    deferred(ask(&mut state, json!({})));
+    state.finish_background_tasks();
+    let command = tools::parse("find_points", query.as_object()).unwrap();
+    match agent(&mut state, &mut viewer, command) {
+        Outcome::Done(Ok(ToolOutput::Json(reply))) => {
+            let points = reply["points"].as_array().unwrap();
+            assert!(!points.is_empty() && points.iter().all(|point| point["index"] != 1));
+        }
+        _ => panic!("the table holds the column"),
+    }
+
+    // A reconstruction that has no residuals cannot supply the column.
+    let (mut state, _) = colour_state();
+    let command = tools::parse("find_points", query.as_object()).unwrap();
+    match agent(&mut state, &mut viewer, command) {
+        Outcome::Done(Err(error)) => assert!(
+            error
+                .0
+                .starts_with("demo cannot supply the column max_colour_residual_level_stops:"),
+            "{error}"
+        ),
+        _ => panic!("expected a refusal"),
+    }
 }
