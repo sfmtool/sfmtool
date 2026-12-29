@@ -139,7 +139,8 @@ pub(crate) struct EdgeStarted {
     /// The new item's label on the bench.
     pub(crate) label: String,
     /// What became of the commit Auto-Commit makes with the start: refused
-    /// while the setting is ticked, since a stored edge has two vertices.
+    /// while the setting is ticked, since a stored edge has at least two
+    /// vertices.
     pub(crate) commit: AutoCommit<AnnotationCommitted>,
 }
 
@@ -514,7 +515,8 @@ impl AppState {
     }
 
     /// Make one editing step on the annotation item `label` on `id`'s bench:
-    /// the label field in Annotation View, and the wire's `add_bench_edge_vertex`, `set_bench_edge_vertex`,
+    /// the label field in Annotation View, and the wire's
+    /// `add_bench_edge_vertex`, `set_bench_edge_vertex`,
     /// `set_bench_edge_vertex_tangent`, `set_bench_edge_vertex_sides`,
     /// `set_bench_edge_sides`, `reverse_bench_edge`,
     /// `remove_bench_edge_vertex` and `set_bench_annotation_label`.

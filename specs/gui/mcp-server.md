@@ -2042,11 +2042,12 @@ height)` of the image, a tangent that is zero, and both flags false
 ([editable-annotation.md](../core/bench/editable-annotation.md)).
 
 The reply also carries `auto_commit`, `committed` and `commit_refused`, with
-the meanings the measurement tools give them
-(§ "The bench family"). A stored edge has at least two
-vertices, so `committed` is always null here, and while Annotation View's
-Auto-Commit is ticked `commit_refused` is *Cannot commit edge from
-IMG_0004@121,250: a stored edge has at least 2 vertices, and this one has 1.*
+the meanings the measurement tools give them (§ "The bench family"). A stored
+edge has at least two vertices, so `committed` is always null here, and while
+Annotation View's Auto-Commit is ticked `commit_refused` is *Cannot commit edge
+from IMG_0004@121,250: a stored edge has at least 2 vertices, and this one has
+1.*, or the proposal's sentence while a camera model proposal is open on the
+node.
 
 `commit_bench_annotation` takes `item`, the focused item where it names none,
 and writes it into the reconstruction (`AppState::commit_bench_annotation`):

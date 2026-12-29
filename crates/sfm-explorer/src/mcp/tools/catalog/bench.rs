@@ -1214,14 +1214,15 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           has at least two vertices: add_bench_edge_vertex adds the second, \
                           and with Auto-Commit ticked (get_measurement_auto_commit; on by \
                           default) that step writes the edge, or else \
-                          commit_bench_annotation does. Refused, in the step's words, for a pixel outside [0, width) x [0, height) of the image, a \
+                          commit_bench_annotation does. Refused, in the step's words, \
+                          for a pixel outside [0, width) x [0, height) of the image, a \
                           tangent that is zero, both flags false, on a sift_files \
                           reconstruction (view-only bench) and while a background task holds \
                           the node. The reply names the item and carries camera_image, pixel, \
                           tangent as held, surface_left and surface_right, with \
                           auto_commit, committed, which is null, and, with Auto-Commit \
                           ticked, commit_refused, which says that an edge of one vertex is \
-                          not stored.",
+                          not stored, or that a camera model proposal is open.",
             kind: Write,
             category: ToolCategory::Annotations,
             schema: object(
@@ -1720,8 +1721,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           each set_bench_measurement_* step and create_bench_measurement \
                           commit the measurement item, and each step tool of an edge the \
                           annotation item, into the reconstruction in the same version as \
-                          the step. One setting for both kinds. On by default, and it lives only as long as the \
-                          session.",
+                          the step. One setting for both kinds. On by default, and it \
+                          lives only as long as the session.",
             kind: ToolKind::Read,
             category: ToolCategory::Measurements,
             schema: object(&[], &[]),
@@ -1739,7 +1740,8 @@ pub(super) fn specs() -> Vec<ToolSpec> {
                           set_bench_edge_vertex and the others) where the edge has two or \
                           more vertices; cleared, they leave the reconstruction alone until \
                           commit_bench_measurement or commit_bench_annotation. Ticking it \
-                          commits the focused measurement or annotation item at once where it holds what its row does not and its commit is \
+                          commits the focused measurement or annotation item at once \
+                          where it holds what its row does not and its commit is \
                           not refused, as the checkbox does. The reply is the document \
                           get_measurement_auto_commit returns, with committed naming the row \
                           that commit wrote, as measurement_kind and measurement_index or as \

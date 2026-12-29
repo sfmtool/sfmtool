@@ -1155,6 +1155,15 @@ fn a_refused_commit_leaves_the_edit_step_on_the_bench() {
         state.commit_bench_annotation(id, "edge #1").map(|_| ()),
         Err(PROPOSAL_OPEN_HINT.to_string())
     );
+    // A start gives the proposal's sentence too, not the one-vertex one.
+    let started = state
+        .start_edge(ImageRef::new(id, 2), [14.6, 20.2], [1.0, 0.0], LEFT)
+        .unwrap();
+    assert_eq!(
+        started.commit,
+        AutoCommit::Refused(PROPOSAL_OPEN_HINT.to_string())
+    );
+    state.undo(id).unwrap();
 
     assert!(state.drop_camera_model_proposal(id, Dropped::Cancelled));
     // Reversed again, the item is what its row holds.
@@ -1401,8 +1410,8 @@ fn with_auto_commit_a_step_follows_its_row_and_adds_a_deleted_one_back() {
 }
 
 /// Ticking Auto-Commit commits what the focused annotation item holds
-/// uncommitted, as *Commit* would, in a version of its own; clearing it
-/// commits nothing, and neither does a tick over an item its row holds or over
+/// uncommitted, as *Commit* would, in a version of its own, and no other item;
+/// clearing it commits nothing, and neither does a tick over an item its row holds or over
 /// an edge of one vertex.
 #[test]
 fn ticking_auto_commit_commits_the_focused_edge() {
@@ -1411,6 +1420,13 @@ fn ticking_auto_commit_commits_the_focused_edge() {
         .put_annotation_on_bench(AnnotationRef::edge(id, 1))
         .unwrap();
     assert_eq!(state.set_measurement_auto_commit(false), None);
+    // Another item that holds what its row does not, which is not focused.
+    state
+        .put_annotation_on_bench(AnnotationRef::edge(id, 0))
+        .unwrap();
+    let other = AnnotationStep::SetLabel("hip".into());
+    state.step_bench_annotation(id, "edge #0", &other).unwrap();
+    state.focus_bench_item(id, "edge #1").unwrap();
     let label = AnnotationStep::SetLabel("lintel".into());
     state.step_bench_annotation(id, "edge #1", &label).unwrap();
     assert_eq!(stored(&state, id), edges());
@@ -1426,6 +1442,7 @@ fn ticking_auto_commit_commits_the_focused_edge() {
     assert_eq!(version_count(&state, id), before + 1);
     assert_eq!(version_label(&state, id), "Committed edge #1 in edged");
     assert_eq!(stored_labels(&state, id), ["ridge", "lintel", "eave"]);
+    assert!(state.annotation_uncommitted(id, "edge #0"));
 
     state.set_measurement_auto_commit(false);
     let before = version_count(&state, id);

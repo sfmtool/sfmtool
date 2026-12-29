@@ -724,8 +724,8 @@ pub(super) fn get_measurement_auto_commit(state: &AppState) -> JsonReply {
 /// ([`AppState::set_measurement_auto_commit`]), so it writes the checkbox's
 /// row and a tick commits what the focused item holds uncommitted. The reply
 /// is the document, with `committed` naming the row that commit wrote, a
-/// measurement's or an annotation's, or `null`; a refusal of that commit is the tool's error, the setting still
-/// changed.
+/// measurement's or an annotation's, or `null`; a refusal of that commit is
+/// the tool's error, the setting still changed.
 pub(super) fn set_measurement_auto_commit(state: &mut AppState, enabled: bool) -> JsonReply {
     let committed = match state.set_measurement_auto_commit(enabled) {
         Some(Ok(FocusedCommitted::Measurement(done))) => committed_row(&done),

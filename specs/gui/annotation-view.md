@@ -746,9 +746,9 @@ and rows, read from the item, under:
   item off the bench; and *Rename*, which opens a field in place for the
   item's label **on the bench**, as a measurement item's does, and not for the
   edge's own label. *Discard* and *Rename* are greyed only while a background
-  task holds the node. Under it, while Auto-Commit is ticked and the item's
-  commit is refused, is the line saying why (§ "Auto-Commit", "An edge of one
-  vertex"). An open *Rename* field, an edge's or a
+  task holds the node. Under it, while Auto-Commit is ticked, the item holds
+  what its row does not and its commit is refused, is the line saying why
+  (§ "Auto-Commit", "An edge of one vertex"). An open *Rename* field, an edge's or a
   measurement's, belongs to the item it was opened on: it closes when that item
   is no longer the focused one, or is renamed elsewhere, as over MCP, and a step
   on the item or its commit leaves it open.
@@ -1257,8 +1257,7 @@ since the commit would write nothing.
 **A refused commit leaves the step on the bench.** Busy and view-only nodes
 refuse the step itself, and core's refusals do not follow an allowed step on
 a measurement item put on from a stored row or started in the viewer: the label
-step
-refuses an empty label, the endpoint steps and the start refuse an image past
+step refuses an empty label, the endpoint steps and the start refuse an image past
 the image set and a pixel outside the image, and a row read from a file holds
 neither, since the format refuses both. What is left is a camera model
 proposal open on the node, which refuses a commit but no bench step. Then the

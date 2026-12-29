@@ -764,8 +764,9 @@ impl AppState {
     ///
     /// A change writes one `Display` row (`Auto-Commit on`, `Auto-Commit
     /// off`), and the value it holds already writes none. Ticking it commits
-    /// the focused measurement or annotation item at once where it holds something its row
-    /// does not and its commit is not refused, as *Commit* would
+    /// the focused measurement or annotation item at once where it holds
+    /// something its row does not and its commit is not refused, as *Commit*
+    /// would
     /// ([`Self::commit_bench_measurement`], [`Self::commit_bench_annotation`]),
     /// so that while the box is ticked the row holds what the panel shows;
     /// that commit comes back. An edge of one vertex stays on the bench, since

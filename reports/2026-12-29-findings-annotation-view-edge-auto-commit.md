@@ -31,3 +31,29 @@ item of the same label on another reconstruction's bench**
   pixel field across two reconstructions.
 - **Effort:** small.
 - **Risk:** low; a draft is dropped in one more case.
+
+## Hygiene
+
+**Annotation View copies the version's added points on each frame that shows
+an item its row holds**
+
+- **Location:** `crates/sfm-explorer/src/bench/measurement.rs`,
+  `AppState::measurement_uncommitted`, and
+  `crates/sfm-explorer/src/bench/annotation.rs`,
+  `AppState::annotation_uncommitted`; core's `commit_measurement` and
+  `commit_annotation`.
+- **Problem:** with Auto-Commit ticked the panel asks on every frame whether
+  the row holds the focused item, by making the commit and reading `wrote`.
+  Where the row holds the item, the commit gives back `base.clone()`, which the
+  panel drops. The clone shares the base, the patch bitmaps and the patch
+  surfaces, and copies the other columns of the points added since the base,
+  the per-image hashes and the set of deleted points. The cost grows with the
+  edits since the last operation that made a new base, not with the
+  reconstruction's points. The measurement's question was there before this
+  branch, which adds the same one for an annotation. Read from the code; the
+  time was not measured.
+- **Proposed fix:** have core answer the question without making the value, as
+  `commit_annotation_preconditions` answers the refusals from the same plan,
+  and call that from both functions.
+- **Effort:** small.
+- **Risk:** low.

@@ -4,8 +4,9 @@
 //! The step tools of an annotation item on the fixture in
 //! `crate::annotations::fixture`: an edge built from nothing, committed, read
 //! back, edited and committed again; each step as one bench version that an
-//! undo takes back, and with Auto-Commit ticked as one version with its commit; the offered tangent, read and taken by a vertex added
-//! with none; and the refusals.
+//! undo takes back, and with Auto-Commit ticked as one version with its
+//! commit; the offered tangent, read and taken by a vertex added with none;
+//! and the refusals.
 
 use super::*;
 use crate::annotations::fixture::SLANTED;
