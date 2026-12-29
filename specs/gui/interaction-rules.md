@@ -79,7 +79,7 @@ first.** It is the click, then one action chosen by what the target denotes:
 | The target denotes | The double-click |
 |---|---|
 | An image (a thumbnail, an image row, a frustum, a Colour Model panel row, the image name in the extrinsics header in Camera Intrinsics) | Enter camera view through it. |
-| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row, an endpoint's or a stored edge's vertex's mark in Image Detail) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
+| A pixel of an image (a Track View observation row or its mark in the picture of the view-direction term, an Annotation View endpoint block or vertex row, an endpoint's mark in the 3D view or Image Detail, the mark of a stored edge's vertex in Image Detail) | Enter camera view through its image, turned until the pixel is inside the middle 1/2 of the viewport (`Viewer3D::look_through_toward_feature`). |
 | A point (a dot in the 3D view, a feature in Image Detail, a Points row, a Track Table row) | Put its track on the bench when it is not there already, which pushes a version, raise Track View on it, and move the 3D view onto it under G4. |
 | An item on the bench (a Bench row) | Focus it, raise the panel that edits it on it (Track View for a track, Annotation View for a measurement or an annotation), and move the 3D view onto a track's point under G4. |
 | A stored measurement (a Measurements row) | Put it on the bench when it is not there already, which pushes a version, raise Annotation View on it, and frame its endpoints in the 3D view. |

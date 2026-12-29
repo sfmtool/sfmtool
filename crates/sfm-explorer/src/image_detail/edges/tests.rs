@@ -504,8 +504,18 @@ fn the_layer_is_built_only_when_what_it_reads_changes() {
     updated(&state, true, 5, "a step on the item");
     state.commit_bench_annotation(id, "edge #0").unwrap();
     updated(&state, true, 6, "the commit");
+    state.undo(id).unwrap();
+    updated(&state, true, 7, "an undo");
+    state.redo(id).unwrap();
+    updated(&state, true, 8, "a redo");
+    state.rename_bench_item(id, "edge #0", "renamed").unwrap();
+    updated(&state, true, 9, "the item's label on the bench");
+    state.scene[0].tint = crate::scene::NodeTint::Tint(&crate::scene::TINT_PALETTE[1]);
+    updated(&state, true, 10, "the tint");
+    state.delete_image(ImageRef::new(id, 1)).unwrap();
+    updated(&state, true, 11, "an image deleted");
     state.scene[0].visible = false;
-    updated(&state, true, 7, "the eye");
+    updated(&state, true, 12, "the eye");
 }
 
 /// Degenerate vertices draw what can be drawn and take a press without a
